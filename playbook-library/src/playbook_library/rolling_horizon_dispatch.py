@@ -12,6 +12,7 @@ from playbook.blocks.core import BlockDims, MantaBlock, SolveError
 from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
+    Aggregation,
     LoadSheddingConfig,
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeRollingHorizonConfig,
@@ -69,13 +70,13 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     load-shedding generator at every bus before it dispatches.
     """
 
-    time_aggregation: str | None = None
-    """The time aggregation to solve by: the `name` given to an earlier `time_partition` block.
+    aggregation: Aggregation = Field(default_factory=Aggregation)
+    """What to merge before dispatching: snapshots, buses or assets, each by a property of
+    the model.
 
-    A time aggregation groups the snapshots into clusters. With one, `horizon` and
-    `overlap` count clusters, not snapshots, and the results are spread over every
-    snapshot. A model without that time aggregation is refused. So is a model with
-    storage that each window cycles or starts afresh. None solves at full resolution.
+    With a time aggregation, `horizon` and `overlap` count clusters, not snapshots, and a
+    model with storage that each window cycles or starts afresh is refused. The results
+    cover the model at full resolution.
     """
 
 
@@ -259,7 +260,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             self.fix_capacities(n_new, base, decided, periods)
         if not self.config.optimize_config.multi_investment_periods:
             unscope_global_constraints(n_new)
-        if self.config.time_aggregation is not None:
+        if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
         if self.config.load_shedding is not None:
             n_new.optimize.add_load_shedding(**self.config.load_shedding.model_dump())
@@ -269,6 +270,6 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             n_new,
             base,
             self.optimize,
-            self.config.time_aggregation,
+            self.config.aggregation,
             multi_investment_periods=self.config.optimize_config.multi_investment_periods,
         )[1]
