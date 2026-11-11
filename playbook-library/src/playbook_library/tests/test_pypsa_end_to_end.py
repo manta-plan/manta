@@ -33,8 +33,8 @@ def network(store_revision, new_single_period_network) -> Revision:
 
 TINY_NETWORK_SETTINGS = {
     "cluster": {"name": "agg_3h", "n_hours": 3, "segments": None},
-    "expansion_overnight": {"time_aggregation": "agg_3h"},
-    "expansion_myopic": {"time_aggregation": "agg_3h"},
+    "expansion_overnight": {"aggregation": {"snapshot": "agg_3h"}},
+    "expansion_myopic": {"aggregation": {"snapshot": "agg_3h"}},
     "dispatch": {"optimize_config": {"horizon": 4}},
 }
 
