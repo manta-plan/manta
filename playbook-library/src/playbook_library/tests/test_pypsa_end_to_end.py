@@ -17,7 +17,6 @@ from datarecord import Revision
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.run import open_revision
 
-from playbook_library.examples import EXAMPLE_PLAYBOOK
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
@@ -39,8 +38,8 @@ TINY_NETWORK_SETTINGS = {
 }
 
 
-def test_the_example_playbook_runs_from_one_network_to_another(network, workspace, tuned_playbook):
-    ref = tuned_playbook(EXAMPLE_PLAYBOOK).run(RevisionRef.from_revision(network), {})
+def test_the_expand_playbook_runs_from_one_network_to_another(network, workspace, tuned_playbook):
+    ref = tuned_playbook("expand").run(RevisionRef.from_revision(network), {})
     result = open_revision(workspace, ref)
 
     assert result.store is network.store
