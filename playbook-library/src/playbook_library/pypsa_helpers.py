@@ -21,7 +21,7 @@ import pandas as pd
 import pypsa
 from datarecord import RecordLike, Revision, Selection
 from datarecord.tools.base import UnsupportedRecordError
-from datarecord.tools.pypsa import PyPSA
+from datarecord.tools.pypsa import PyPSA, PyPSATool
 from playbook.blocks.core import (
     BlockDefinitionError,
     ConfigSchema,
@@ -30,6 +30,8 @@ from playbook.blocks.core import (
     SolveError,
 )
 
+from playbook_library.ogschema.manifest import FORMAT as OGSCHEMA_FORMAT
+from playbook_library.ogschema.pypsa import OGSchema, OGSchemaTool
 from playbook_library.pypsa_configs import (
     Aggregation,
     PyPSAOptimizeBlockConfig,
@@ -70,9 +72,18 @@ def nominal_attr(component_name: str) -> str:
     return {"Store": "e_nom", "Line": "s_nom", "Transformer": "s_nom"}.get(component_name, "p_nom")
 
 
+def tool_for(record: RecordLike) -> PyPSATool | OGSchemaTool:
+    """Return the tool that reads `record` as a network, by the format its schema names.
+
+    A record whose schema follows OGSchema names it in `meta`. Any other record is in
+    PyPSA's own format.
+    """
+    return OGSchema if record.schema.meta.get("format") == OGSCHEMA_FORMAT else PyPSA
+
+
 def _build(record: RecordLike) -> pypsa.Network:
     try:
-        return PyPSA.build(record)
+        return tool_for(record).build(record)
     except UnsupportedRecordError as exc:
         raise DataRecordError(str(exc)) from exc
 
@@ -126,7 +137,7 @@ def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False
     """
     con = parent.store.workspace.con
     base = parent.record if results_only else unnarrowed(parent)
-    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    source = tool_for(base).to_datarecord(n, con, results_only=results_only, base=base)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
     return parent.store.commit(source, parent=parent)
 

@@ -46,6 +46,21 @@ def workspace() -> Iterator["Workspace"]:
         yield ws
 
 
+@pytest.fixture(scope="session")
+def store_ogschema_network() -> Callable[["pypsa.Network", str], DataRecord]:
+    """Return a function that stores a network, typed for OGSchema, as the root of a new store."""
+    from datarecord import Workspace
+
+    from playbook_library.ogschema.pypsa import OGSchema
+
+    def store(n: "pypsa.Network", url: str) -> DataRecord:
+        ws = Workspace()
+        rev = ws.store(url).commit(OGSchema.to_datarecord(n, ws.con), parent=None)
+        return DataRecord(url=url, uuid=rev.id)
+
+    return store
+
+
 @pytest.fixture
 def store_revision(
     tmp_path: Path, workspace: "Workspace", store_network

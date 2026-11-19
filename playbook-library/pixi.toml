@@ -44,6 +44,7 @@ pandas = ">=3,<3.1"
 
 [feature.pypsa.pypi-dependencies]
 datarecord = { version = "==0.1.0a3", extras = ["remote", "pypsa"] }
+power-openapi-models = "==0.5.0"
 # --8<-- [end:docs-deps]
 
 [pypi-options]
