@@ -12,7 +12,11 @@ from playbook.playbooks.planner import Planned, PlannedBlock, PlannedGroup, plan
 from playbook.playbooks.playbook import BlockStep, Playbook, PlaybookStep, Step
 from playbook.playbooks.settings import apply_settings
 from playbook.playbooks.syntax import BlockStepDoc, InputSpec, PlaybookDoc, PlaybookStepDoc, StepDoc
-from playbook.playbooks.validation import find_playbook_issues, raise_for_playbook_issues
+from playbook.playbooks.validation import (
+    find_playbook_issues,
+    raise_for_playbook_issues,
+    records_by_step,
+)
 from playbook.playbooks.yaml_io import (
     FilePlaybookLoader,
     LoadedPlaybook,
@@ -57,5 +61,6 @@ __all__ = [
     "playbook_from_doc",
     "playbook_to_doc",
     "raise_for_playbook_issues",
+    "records_by_step",
     "resolve_inputs",
 ]

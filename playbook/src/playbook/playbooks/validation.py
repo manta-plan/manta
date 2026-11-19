@@ -22,7 +22,15 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 from pydantic import ValidationError
 
-from playbook.blocks import BlockDims, BlockSpec, ConfigSchema, EnvironmentSpec
+from playbook.blocks import (
+    BlockDims,
+    BlockSpec,
+    ConfigSchema,
+    EnvironmentSpec,
+    RecordContents,
+    record_schema,
+)
+from playbook.blocks.record_refs import created_properties
 from playbook.playbooks.expressions import Node, Ref, map_expressions, parse, refs
 from playbook.playbooks.inputs import collect_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
@@ -33,11 +41,15 @@ from playbook.playbooks.syntax import InputSpec
 _BLOCKING = frozenset({"structure", "reference"})
 
 
-def find_playbook_issues(playbook: Playbook, inputs: dict | None = None) -> list[PlaybookIssue]:
+def find_playbook_issues(
+    playbook: Playbook, inputs: dict | None = None, record: RecordContents | None = None
+) -> list[PlaybookIssue]:
     """Every problem with `playbook`, returned rather than raised.
 
     Without `inputs`, only the checks that need no input values run. With `inputs`,
-    the input values are checked first, and then every block that runs with them.
+    the input values are checked first, and then every block that runs with them. With
+    `record` as well, settings that name part of the record have to name something the
+    record, or an earlier step, provides.
     """
     circular = _circular_nesting_issues(playbook, frozenset())
     if circular:
@@ -50,19 +62,59 @@ def find_playbook_issues(playbook: Playbook, inputs: dict | None = None) -> list
     except PlaybookHasIssuesError as exc:
         return [*issues, *exc.issues]
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
+    records = {} if record is None else _records_by_path(planned, record)
     return [
         *issues,
         *_dims_issues(planned)[1],
-        *_config_issues(blocks),
+        *_config_issues(blocks, records),
         *_environment_issues(blocks),
     ]
 
 
-def raise_for_playbook_issues(playbook: Playbook, inputs: dict | None = None) -> None:
+def raise_for_playbook_issues(
+    playbook: Playbook, inputs: dict | None = None, record: RecordContents | None = None
+) -> None:
     """Raise `PlaybookHasIssuesError` if `find_playbook_issues` finds anything."""
-    issues = find_playbook_issues(playbook, inputs)
+    issues = find_playbook_issues(playbook, inputs, record)
     if issues:
         raise PlaybookHasIssuesError(issues)
+
+
+def records_by_step(
+    playbook: Playbook, inputs: dict, record: RecordContents
+) -> dict[tuple[str, ...], RecordContents]:
+    """Get the record contents each step that runs will see with the given input values.
+
+    A step sees the input record plus the properties added by earlier steps that run
+    (e.g., a time aggregation created by a time partition step).
+
+    Args:
+        playbook (Playbook): playbook whose steps to walk, nested playbooks included.
+        inputs (dict): input values, which set the steps that run and the properties they add.
+        record (RecordContents): names in the input record.
+
+    Returns:
+        dict[tuple[str, ...], RecordContents]:
+            record contents per step path, for every step that runs with `inputs`.
+
+    Raises:
+        PlaybookHasIssuesError: If the playbook cannot be planned with `inputs`.
+    """
+    return _records_by_path(plan(playbook, inputs), record)
+
+
+def _records_by_path(
+    group: PlannedGroup, record: RecordContents
+) -> dict[tuple[str, ...], RecordContents]:
+    records = {}
+    for step in walk_planned(group):
+        if step is group:
+            continue
+        records[step.path] = record
+        if isinstance(step, PlannedBlock):
+            for dim, name in created_properties(step.block.config_schema, step.settings):
+                record = record.with_property(dim, name)
+    return records
 
 
 def _static_issues(playbook: Playbook, prefix: tuple[str, ...]) -> list[PlaybookIssue]:
@@ -197,34 +249,44 @@ def _dims_issues(group: PlannedGroup) -> tuple[BlockDims, list[PlaybookIssue]]:
     return BlockDims(requires=initial, adds=dims - initial, removes=removed), issues
 
 
-def _config_issues(blocks: list[PlannedBlock]) -> list[PlaybookIssue]:
+def _config_issues(
+    blocks: list[PlannedBlock], records: Mapping[tuple[str, ...], RecordContents]
+) -> list[PlaybookIssue]:
     """Return an issue for each setting that does not fit what its block accepts."""
     return [
         PlaybookIssue(kind="config", message=message, step_path=step.path, setting_path=where)
         for step in blocks
-        for where, message in _block_settings_problems(step.block, step.settings)
+        for where, message in _block_settings_problems(
+            step.block, step.settings, records.get(step.path)
+        )
     ]
 
 
-def _block_settings_problems(block: BlockSpec, values: dict) -> list[tuple[SettingPath, str]]:
+def _block_settings_problems(
+    block: BlockSpec, values: dict, record: RecordContents | None
+) -> list[tuple[SettingPath, str]]:
     """Return each place where `values` do not fit what `block` accepts, and the reason.
 
     Where the block can be imported, its own settings model does the checking and
     catches everything. Where it cannot - because it belongs to another environment -
     the description of its settings is used instead, which catches wrong types,
-    missing and unknown settings, but not rules the block expresses in code.
+    missing and unknown settings, but not rules the block expresses in code. Either
+    way, a setting naming part of `record` has to name something in it.
     """
     model = block.config_model()
     if model is not None:
-        return _settings_model_problems(model, values)
-    return _settings_schema_problems(block.config_schema, values)
+        return _settings_model_problems(model, values, record)
+    schema = block.config_schema
+    return _settings_schema_problems(
+        schema if record is None else record_schema(schema, record), values
+    )
 
 
 def _settings_model_problems(
-    model: type[ConfigSchema], values: dict
+    model: type[ConfigSchema], values: dict, record: RecordContents | None
 ) -> list[tuple[SettingPath, str]]:
     try:
-        model.model_validate(values)
+        model.model_validate(values, context=None if record is None else {"record": record})
     except ValidationError as exc:
         problems = []
         for error in exc.errors():
