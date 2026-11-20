@@ -109,12 +109,12 @@ def test_water_values_chain_from_the_expansion_into_the_dispatch(
         "cluster": ZONED_TINY_NETWORK_SETTINGS["cluster"],
         "expansion_overnight": ZONED_TINY_NETWORK_SETTINGS["expansion_overnight"],
         "dispatch": {**ZONED_TINY_NETWORK_SETTINGS["dispatch"], "periods": None},
-        "cluster_daily": {"name": "agg_2h", "n_hours": 2},
+        "cluster_monthly": {"name": "agg_2h", "n_hours": 2},
         "water_value": {
+            "periods": None,
             "carriers": ["battery"],
             "aggregation": {"snapshot": "agg_2h", **ZONES_AND_CARRIERS},
             "load_shedding": {},
-            "optimize_config": {"horizon": 2, "overlap": 1},
         },
     }
 
