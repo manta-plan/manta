@@ -58,6 +58,10 @@ def as_the_backend_sees_it(tuned_playbook):
             "cluster-expand-dispatch",
             ["cluster", "expansion_overnight", "expansion_myopic", "dispatch"],
         ),
+        (
+            "expand-water-value-dispatch",
+            ["cluster", "cluster_daily", "expansion_overnight", "water_value", "dispatch"],
+        ),
     ],
 )
 def test_the_library_ships_the_playbook(name, steps):

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Manta Blocks contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../../../playbook/src/playbook/playbooks/playbook.schema.json
+
+name: expand-water-value-dispatch
+
+initial_data:
+  dims: [snapshot]
+
+steps:
+  - id: cluster
+    block: time_partition
+
+  - id: cluster_daily
+    block: time_partition
+
+  - id: expansion_overnight
+    block: overnight_capacity_expansion
+
+  - id: water_value
+    block: water_value_calculation
+
+  - id: dispatch
+    block: rolling_horizon_dispatch
