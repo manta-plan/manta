@@ -2,10 +2,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Annotated
+
 import pypsa
 from datarecord import Revision
+from playbook.blocks import RecordDimCoord
 from playbook.blocks.core import BlockDims, MantaBlock
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
@@ -20,10 +23,7 @@ from playbook_library.pypsa_helpers import (
 class OvernightCapacityExpansionConfig(PyPSAOptimizeBlockConfig):
     model_config = ConfigDict(title="Overnight Capacity Expansion")
 
-    period: int | None = None
-    """The investment period to build for, in a model with investment periods.
-
-    None takes the last one. A model without investment periods is solved whole."""
+    period: Annotated[int, RecordDimCoord("period")] | None = Field(default=None)
 
 
 class OvernightCapacityExpansion(MantaBlock[OvernightCapacityExpansionConfig]):
