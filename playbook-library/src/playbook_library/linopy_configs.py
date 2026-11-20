@@ -43,7 +43,8 @@ class HighsOptions(ConfigSchema):
     # don't have to maintain it manually.
     model_config = ConfigDict(title="HiGHS Solver Options")
 
-    solver: Literal["simplex", "ipm", "hipo"] = "hipo"
+    solver: Literal["simplex", "ipx", "hipo"] = "hipo"
+    """The HiGHS algorithm: the simplex method, or the IPX or HiPO interior point method."""
     parallel: Literal["on", "off"] = "on"
     primal_feasibility_tolerance: float = 1.0e-05
     dual_feasibility_tolerance: float = 1.0e-05
