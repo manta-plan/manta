@@ -60,7 +60,7 @@ def as_the_backend_sees_it(tuned_playbook):
         ),
         (
             "expand-water-value-dispatch",
-            ["cluster", "cluster_daily", "expansion_overnight", "water_value", "dispatch"],
+            ["cluster", "cluster_monthly", "expansion_overnight", "water_value", "dispatch"],
         ),
     ],
 )

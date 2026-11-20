@@ -13,7 +13,7 @@ steps:
   - id: cluster
     block: time_partition
 
-  - id: cluster_daily
+  - id: cluster_monthly
     block: time_partition
 
   - id: expansion_overnight
