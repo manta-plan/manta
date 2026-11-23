@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Manta contributors
+//
+// SPDX-License-Identifier: MIT
+
 import type { InspectionCanvas, InspectionContent } from "../../analyse/data/inspections";
 import type { PageSetup, Report, ReportBlock, ReportPage } from "../../analyse/data/reports";
 import type { ReportTheme } from "../../analyse/data/report-themes";

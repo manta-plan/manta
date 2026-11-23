@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Manta contributors
+//
+// SPDX-License-Identifier: MIT
+
 import { INITIAL_RUNS } from "../../data/runs";
 import { INITIAL_SCENARIOS } from "../../data/scenarios";
 import type { ScenarioMutation } from "../../data/scenarios";

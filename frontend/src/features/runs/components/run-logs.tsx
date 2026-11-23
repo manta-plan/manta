@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Manta contributors
+//
+// SPDX-License-Identifier: MIT
+
 import { Button } from "@base-ui/react/button";
 import { useEffect, useRef } from "react";
 import { FiRefreshCw } from "react-icons/fi";

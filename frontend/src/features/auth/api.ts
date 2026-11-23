@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2026 Manta contributors
+//
+// SPDX-License-Identifier: MIT
+
 import { postJson } from "../../api/manta";
 import { clearSession, getRefreshToken, startSession } from "./session";
 import type { LoginResponse } from "./types";
