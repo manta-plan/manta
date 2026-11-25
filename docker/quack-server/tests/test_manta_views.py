@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """The record catalogue and the `manta` views against the sample store
 BEL-pre-aggregated-incl-patches-incl-results (the inputs, a patch,
