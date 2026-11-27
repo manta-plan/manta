@@ -21,10 +21,10 @@ services:
     image: ${MANTA_FRONTEND_IMAGE:-manta-frontend}:${IMAGE_TAG:-latest}
     build:
       context: ../frontend
-      # The repo's git metadata, from which the image reads the commit and
-      # date shown in the About dialog (see frontend/Dockerfile).
-      additional_contexts:
-        git: ../.git
+      args:
+        # Shown in the About dialog; set by scripts/deploy/vm-deploy.sh.
+        GIT_COMMIT: ${GIT_COMMIT:-}
+        GIT_COMMIT_DATE: ${GIT_COMMIT_DATE:-}
     environment:
       BACKEND_URL: http://backend:8000
       # Empty or unset: plain HTTP on :80 (local, or behind a load balancer
