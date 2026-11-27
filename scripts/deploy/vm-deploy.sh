@@ -13,7 +13,7 @@
 # backend/.env, and the images are pulled from a registry, where
 # .github/workflows/publish-images.yml pushed them tagged with the commit SHA.
 #
-#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]' \
+#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--no-guest-login] [--reset-data]' \
 #     < scripts/deploy/vm-deploy.sh
 #
 # --image-prefix is the registry path the images share (ghcr.io/manta-plan),
@@ -28,6 +28,11 @@
 # Caddy gets and renews a Let's Encrypt certificate for it and serves the site
 # over HTTPS. The certificate lives in the caddy-data volume and outlives
 # redeployments.
+#
+# --no-guest-login hides "Continue as guest" and makes the backend refuse guest
+# logins (GUEST_LOGIN_ENABLED=false), so only existing users can sign in. Both
+# follow from the backend's setting at runtime, so the same images serve
+# instances with and without guest logins.
 #
 # --reset-data also deletes the data volumes (database, stored files, Keycloak
 # users), so the instance starts from scratch. It keeps caddy-data: Let's
@@ -44,6 +49,7 @@ SITE_HOST=""
 IMAGE_PREFIX=""
 IMAGE_TAG=""
 BIND_IP=0.0.0.0
+GUEST_LOGIN_ENABLED=true
 # Compose's project name (`name:` in compose-dev-fullstack.yaml) and the
 # volume that holds Caddy's certificates.
 PROJECT=manta
@@ -57,6 +63,7 @@ compose() {
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \
+    GUEST_LOGIN_ENABLED=$GUEST_LOGIN_ENABLED \
     COMPOSE_PROFILES=temporary-quack-setup \
     MANTA_IMAGE_PREFIX=$IMAGE_PREFIX \
     IMAGE_TAG=$IMAGE_TAG \
@@ -132,11 +139,12 @@ main() {
       --image-prefix) IMAGE_PREFIX=$2 && shift 2 ;;
       --bind-ip) BIND_IP=$2 && shift 2 ;;
       --reset-data) reset_data=true && shift ;;
+      --no-guest-login) GUEST_LOGIN_ENABLED=false && shift ;;
       *) echo "Unknown argument: $1" >&2 && exit 2 ;;
     esac
   done
   if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$SITE_HOST" ] || [ -z "$IMAGE_PREFIX" ]; then
-    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--reset-data]" >&2
+    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--no-guest-login] [--reset-data]" >&2
     exit 2
   fi
   IMAGE_TAG=$sha
