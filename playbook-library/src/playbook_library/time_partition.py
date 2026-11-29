@@ -151,7 +151,7 @@ def input_series(base: RecordLike) -> list[str]:
         name
         for name in base.attributes
         if name in _pypsa_inputs()
-        and "snapshot" in base.schema.coordinates_of(name)
+        and "snapshot" in base.schema.dimensions_of(name)
         and base.schema.attributes[name].dtype == "float"
     ]
     if not floats:
