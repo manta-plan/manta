@@ -21,7 +21,7 @@ import { useProjectStore } from "../project/store/project-store";
 import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
-import { levelCtes, scopeKey } from "./level-sql";
+import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
 import {
   SPLIT_HEIGHT_DEFAULT,
   SPLIT_HEIGHT_MAX,
@@ -141,7 +141,9 @@ function PeriodsError() {
 function PeriodControl() {
   const { periods, period } = usePeriods();
   const setPeriod = useLevelStore((s) => s.setPeriod);
-  if (periods.length === 0 || period === null) return <div className="h-8" />;
+  // A record without investment periods has the time window alone.
+  if (periods.length === 0 || period === null || period === NO_PERIOD)
+    return <div className="h-8" />;
   // Equal columns, so any number of periods lines up; many scroll in the track.
   return (
     <Segmented
