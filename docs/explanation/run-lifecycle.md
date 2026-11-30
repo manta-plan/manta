@@ -51,9 +51,12 @@ The web app does not use these endpoints yet: it starts the `expand` playbook wi
 `POST /v1/runs` does five things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
-2. It finds the playbook by name in `playbook-library`, and takes the playbook's default config when the request has none. A config has the input values under `inputs`, and the settings of each step under its id.
-3. It merges the settings into each step's `with` with `apply_settings`, and checks the playbook against the input values. It refuses the run with HTTP 422 and every issue if any are found.
-4. It starts a `run-playbook` flow run, without waiting for it. The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
+2. It finds the playbook by name in `playbook-library`, and takes the playbook's default config when the request has none.
+   A config has the input values under `inputs`, and the settings of each step under its id.
+3. It merges the settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
+   It refuses the run with HTTP 422 and every issue if any are found.
+4. It starts a `run-playbook` flow run, without waiting for it.
+   The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
 5. It inserts a `runs` row that links the project and the playbook name to the flow run id.
 
 The request names the starting record itself, as a store URL and a revision uuid.
