@@ -91,6 +91,8 @@ def test_authenticate_validates_token_with_cached_signing_keys(
 ) -> None:
     # Given
     existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    existing_user.id = 1
+    existing_user.uuid = uuid4()
     mock_db = mock_db_class(query_results={User: existing_user})
     mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
 

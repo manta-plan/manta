@@ -15,10 +15,13 @@ from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
 from manta.config.example_data_config import example_project_for_new_users_enabled
-
-from manta.config.keycloak_config import get_keycloak_openid, get_keycloak_openid, well_known
+from manta.config.keycloak_config import (
+    get_keycloak_admin,
+    get_keycloak_openid,
+    get_signing_keys,
+    well_known,
+)
 from manta.config.keycloak_signing_keys import SigningKeyCache
-
 from manta.entities import User
 from manta.services.errors import AuthenticationError, BackendError
 from manta.services.example_data_service import ExampleDataService

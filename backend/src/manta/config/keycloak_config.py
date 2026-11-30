@@ -30,18 +30,18 @@ def keycloak_client_id() -> str:
 def keycloak_client_secret() -> str:
     load_dotenv()
     return os.environ["IDP_CLIENT_SECRET"]
-  
+
 
 def keycloak_jwks_ttl_seconds() -> float:
     load_dotenv()
     return float(os.environ.get("KEYCLOAK_JWKS_TTL_SECONDS", "600"))
 
-  
+
 def keycloak_admin_username() -> str:
     load_dotenv()
     return os.environ["KEYCLOAK_ADMIN_USERNAME"]
 
-  
+
 def keycloak_admin_password() -> str:
     load_dotenv()
     return os.environ["KEYCLOAK_ADMIN_PASSWORD"]
