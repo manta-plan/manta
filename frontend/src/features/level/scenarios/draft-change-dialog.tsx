@@ -21,6 +21,7 @@ import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId } from "../level";
+import { NO_PERIOD, inPeriod } from "../level-sql";
 import { usePeriods } from "../periods";
 import { loadMatches } from "./change-sql";
 import { opWords, plural } from "./change-wording";
@@ -154,7 +155,7 @@ export function DraftChangeDialog() {
   // The filter's matches in the period shown, and the numeric or series attributes they store.
   const matches = useShownData(
     "change-matches",
-    seed && isFilter && filter && period
+    seed && isFilter && filter && period !== null
       ? [filter.ctype, filter.carrier, filter.location, period]
       : null,
     () => loadMatches(filter!, period!),
@@ -214,7 +215,7 @@ export function DraftChangeDialog() {
         series > 0
           ? ` (${series.toLocaleString()} with a time series, ${op === "set" ? "replaced by a constant" : "changed value by value"})`
           : "";
-      return `${attribute}: ${opWords(op, number, unit)} for ${plural(matchData.matching, "entity", "entities")}${seriesNote}, counted in ${period}.`;
+      return `${attribute}: ${opWords(op, number, unit)} for ${plural(matchData.matching, "entity", "entities")}${seriesNote}, counted${inPeriod(period ?? NO_PERIOD)}.`;
     }
     const change = describeOp(op, number, unit);
     if (detail.status === "loading") return `${attribute}: ${change}`;
@@ -308,7 +309,7 @@ export function DraftChangeDialog() {
         hint={
           isFilter
             ? matchData
-              ? `${plural(matchData.matching, "matching entity", "matching entities")}${period ? ` in ${period}` : ""}`
+              ? `${plural(matchData.matching, "matching entity", "matching entities")}${period === null ? "" : inPeriod(period)}`
               : matches.status === "error"
                 ? "Couldn't count the matching entities."
                 : "Counting…"
