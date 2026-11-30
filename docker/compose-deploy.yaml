@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
 # Layered on compose-dev-fullstack.yaml by scripts/deploy/vm-deploy.sh, for a
 # deployed instance. It does two things the dev files leave out on purpose:
 #
