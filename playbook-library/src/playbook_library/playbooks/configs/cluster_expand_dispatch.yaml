@@ -2,9 +2,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-globals:
-  expansion_mode: overnight
-
 cluster:
   name: seg_730
   segments: 730

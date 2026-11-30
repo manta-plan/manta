@@ -213,13 +213,9 @@
       },
       "doc": "Decide what to build one investment period at a time, in order.",
       "env": "pypsa",
-      "inputs": [],
       "manifest": null,
       "module": "playbook_library.myopic_capacity_expansion:MyopicCapacityExpansion",
-      "name": "myopic_capacity_expansion",
-      "outputs": [
-        "output"
-      ]
+      "name": "myopic_capacity_expansion"
     },
     "overnight_capacity_expansion": {
       "config_schema": {
@@ -445,13 +441,9 @@
       },
       "doc": "Decide what to build, treating the whole model as one moment in time.",
       "env": "pypsa",
-      "inputs": [],
       "manifest": null,
       "module": "playbook_library.overnight_capacity_expansion:OvernightCapacityExpansion",
-      "name": "overnight_capacity_expansion",
-      "outputs": [
-        "output"
-      ]
+      "name": "overnight_capacity_expansion"
     },
     "perfect_capacity_expansion": {
       "config_schema": {
@@ -666,13 +658,9 @@
       },
       "doc": "Decide what to build in every investment period at once, with perfect foresight.",
       "env": "pypsa",
-      "inputs": [],
       "manifest": null,
       "module": "playbook_library.perfect_capacity_expansion:PerfectCapacityExpansion",
-      "name": "perfect_capacity_expansion",
-      "outputs": [
-        "output"
-      ]
+      "name": "perfect_capacity_expansion"
     },
     "rolling_horizon_dispatch": {
       "config_schema": {
@@ -844,26 +832,6 @@
             "title": "PyPSAOptimizeRollingHorizonConfig",
             "type": "object"
           },
-          "RevisionRef": {
-            "description": "Where a block's data lives, as it travels between processes.\n\nOnly ever a pointer - never the data itself - because it is passed between\nprocesses and machines, which a loaded model could not survive. `store` names a\ndatarecord store, either a local directory or an `s3://` address, and `id` names\none revision in that store: the fields a datarecord `Revision` serialises to.",
-            "properties": {
-              "id": {
-                "format": "uuid",
-                "title": "Id",
-                "type": "string"
-              },
-              "store": {
-                "title": "Store",
-                "type": "string"
-              }
-            },
-            "required": [
-              "store",
-              "id"
-            ],
-            "title": "RevisionRef",
-            "type": "object"
-          },
           "_PyPSAOptimizeTransmissionLossesSchema": {
             "additionalProperties": false,
             "properties": {
@@ -910,19 +878,6 @@
         },
         "additionalProperties": false,
         "properties": {
-          "capacity_source": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/RevisionRef"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Capacity data source",
-            "x-manta-input": true
-          },
           "load_shedding": {
             "anyOf": [
               {
@@ -978,15 +933,9 @@
       },
       "doc": "Decide how to run a system, one window of time at a time.",
       "env": "pypsa",
-      "inputs": [
-        "capacity_source"
-      ],
       "manifest": null,
       "module": "playbook_library.rolling_horizon_dispatch:RollingHorizonDispatch",
-      "name": "rolling_horizon_dispatch",
-      "outputs": [
-        "output"
-      ]
+      "name": "rolling_horizon_dispatch"
     },
     "time_partition": {
       "config_schema": {
@@ -1038,16 +987,12 @@
       },
       "doc": "Group a model's snapshots into clusters, so later blocks can solve a smaller model.",
       "env": "pypsa",
-      "inputs": [],
       "manifest": null,
       "module": "playbook_library.time_partition:TimePartition",
-      "name": "time_partition",
-      "outputs": [
-        "output"
-      ]
+      "name": "time_partition"
     }
   },
-  "catalogue_version": 1,
+  "catalogue_version": 2,
   "environments": {
     "pypsa": {
       "image": null,
@@ -1055,5 +1000,5 @@
       "name": "pypsa"
     }
   },
-  "generated_in_env": "pypsa"
+  "generated_in_env": "full"
 }
