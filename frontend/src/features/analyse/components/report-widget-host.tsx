@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useMemo, type ReactNode } from "react";
 import type { BlockContent } from "../data/reports";
 import { EMPTY_FILTERS, InspectFilterContext } from "../lib/inspect-filters";

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useRef, type DragEvent, type ReactNode } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { LuGripVertical } from "react-icons/lu";

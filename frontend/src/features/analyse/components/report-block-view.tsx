@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { WidgetSkeleton } from "../../../components/widget-states";
 import ReactMarkdown from "react-markdown";

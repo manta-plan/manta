@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { IconType } from "react-icons";
 

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { HiOutlineDocumentMagnifyingGlass } from "react-icons/hi2";

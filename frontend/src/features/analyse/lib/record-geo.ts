@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useMemo } from "react";
 import { useRegions, type RegionRow } from "../../level/map-graph/map-graph-data";
 import type { WktPolygonal } from "../../project/lib/wkt";

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { WidgetSetItem } from "../lib/widget-sets";
 import type { ReportTheme } from "./report-themes";
 

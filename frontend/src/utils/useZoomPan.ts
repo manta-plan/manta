@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 // Zoom and pan an element with a CSS transform: wheel zooms around the

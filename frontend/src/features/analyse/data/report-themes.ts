@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // A report's look as plain data: colours, fonts and how cards are drawn. A
 // theme is stored inside the report (a copy of a preset, then edited), so
 // changing a preset later never alters a saved report.
