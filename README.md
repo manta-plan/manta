@@ -244,15 +244,21 @@ what you see:
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
    - Playbook: `cluster-expand-dispatch`
-   - Data record: `ac-dc-meshed`
+   - Data record: `ac-dc-meshed` (the form starts on the BEL record, so change it)
    - Expansion mode: `overnight`
 
-   Then click **Create Run**. This opens a draft run with its steps (blocks).
-   Click a step to change its configuration in the right sidebar. The defaults
-   are the safest choice.
+   Then click **Create Run**. This opens a draft run with its three steps
+   (blocks).
+
+   Click the `cluster` step and set **Segments** to `10`. Its default, 730, is
+   more than the 10 time steps `ac-dc-meshed` has, so the run would fail at that
+   step with `Cannot provide more clusters than samples`. Leave **Name** as
+   `seg_730`, because the other steps refer to it. Leave the other steps at
+   their defaults. Click a step to change its configuration in the right sidebar.
 6. **Start the run** (**Start run**) and watch the steps go through to
-   completed. The Prefect UI at `localhost:4200` shows each step's flow run and
-   logs.
+   completed. The page can lag behind the run, so use **Refresh** in the logs
+   panel if it still shows a step as running. The Prefect UI at
+   `localhost:4200` shows each step's flow run and logs.
 7. **Open Inspect.** It shows the BEL record's results (see above), so use it
    to check the level pages and the run-result views work.
 8. **Open Analyse** and explore its reports and widgets.
@@ -262,7 +268,7 @@ what you see:
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `cluster-expand-dispatch` in `overnight` mode, from the app | `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
+| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
 | Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
 | Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
