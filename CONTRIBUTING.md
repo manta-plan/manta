@@ -6,8 +6,8 @@ SPDX-License-Identifier: CC-BY-4.0
 # Contributing to Manta
 
 Manta is a monorepo containing a Python backend (`backend/`), a Javascript
-frontend (`frontend/`), and the modelling packages `playbook/` and
-`playbook-library/`. This document is the canonical reference for coding
+frontend (`frontend/`), the modelling packages `playbook/` and
+`playbook-library/`, and the datarecord session service (`datarecord-session/`). This document is the canonical reference for coding
 standards on the project. It applies to everyone pushing code — core team,
 energy modelers, and outside contributors alike.
 
@@ -71,6 +71,12 @@ must stay human and honest. Three rules:
 In the tree nothing is marked: a `Co-Authored-By:` trailer naming the AI tool
 is the record.
 
+### Architecture decisions
+
+A decision that is costly to reverse or reaches across services is recorded as an architecture decision record (ADR).
+An ADR can contain a plan, reviewed before or with the implementation, and ends as a summary of the design as built.
+[Architecture decision records](https://github.com/manta-plan/manta/blob/main/docs/contributing/decisions/index.md) sets out when to write one and how.
+
 ### Commits
 
 We squash-merge PRs, so the **PR title** becomes the commit message — that's
@@ -94,6 +100,8 @@ commits get squashed together:
   a changelog.
 - The description should be imperative and descriptive — read it as
   completing "If applied, this commit will...".
+- The description starts with a lowercase letter (`feat: add login endpoint`,
+  not `feat: Add login endpoint`), as commitlint requires.
 - Header (the whole `<type>[!]: <description>` line) must be 100 characters
   or fewer, and the description must not end with a full stop.
 - CI enforces this on the PR title via
@@ -255,6 +263,38 @@ installs far more reliably from conda-forge and a block library needs several
 environments side by side. Each package's README explains how to run its tests, and
 a change to either is expected to keep both suites green.
 <!-- --8<-- [end:docs-playbooks] -->
+
+## Datarecord session (`datarecord-session/`)
+<!-- --8<-- [start:docs-datarecord-session] -->
+
+`datarecord-session/` is the service that runs in one container per user and
+project. It opens one DuckDB connection with a datarecord workspace, serves
+read-only SQL on it over Quack (DuckDB's remote query protocol), and takes
+registrations from the backend through an internal HTTP API. The
+[datarecord-session README](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md)
+describes its settings and its API.
+
+It is not a Model-Service-Controller app, so the backend's layout and naming
+rules do not apply: `main.py` defines the internal API on one `Session` object.
+It keeps the same Ruff rules as the backend and uses uv. Every source and test
+file has the SPDX MIT header that the playbook packages use. The tests live in
+`datarecord-session/tests/`, start the session in its own process, and query it
+with a native Quack client. Run these commands from the `datarecord-session`
+folder, and install the DuckDB extensions `quack` and `httpfs` once before the
+first test run:
+
+```bash
+uv sync
+uv run python -c "import duckdb; c = duckdb.connect(); [c.install_extension(e) for e in ('quack', 'httpfs')]"
+uv run ruff check src tests
+uv run ruff format --check src tests
+uv run pytest
+```
+
+The SQL guard in `src/datarecord_session/guard.py` started as a copy of
+`docker/quack-server/app/quack.py`. Until the quack-server is removed, make
+every change to the rules of one in the other as well.
+<!-- --8<-- [end:docs-datarecord-session] -->
 
 ## Frontend
 
