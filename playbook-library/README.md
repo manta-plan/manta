@@ -109,14 +109,15 @@ Keep PyPSA imports inside the block modules.
 ## Adding a playbook
 
 1. Write it as a YAML document in `playbooks/`.
-   For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md), and for a real playbook, see `expand.yaml`.
+   For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md).
+   For a real playbook, see `culster-expand-dispatch.yaml`.
 2. Write in the step's `with` only the settings that a run must not change.
    A run can give every other setting of the block.
 3. Declare an input for a value that decides which steps run, or that several steps share.
    `cluster_expand_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
    Give every input a default, so that a user can run the playbook without setting any.
 4. Write the default of every other setting in `playbooks/configs/`, in a file with the same name as the playbook file, by step id.
-   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `time_aggregation` each expansion step solves by, the dispatch windows of `dispatch`, and that `dispatch` sheds load where its fixed capacities fall short.
+   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `aggregation` each expansion step solves by, and the dispatch windows of `dispatch`.
    A run starts from these settings and can change each of them.
 5. Run the tests.
    The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs and default settings, so a default that cannot run fails there.
