@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { format } from "date-fns";
 
 export function formatRunStartedAt(startedAt: string) {

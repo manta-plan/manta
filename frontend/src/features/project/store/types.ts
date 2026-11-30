@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { InspectionCanvas, InspectionContent } from "../../analyse/data/inspections";
 import type { PageSetup, Report, ReportBlock, ReportPage } from "../../analyse/data/reports";
 import type { ReportTheme } from "../../analyse/data/report-themes";

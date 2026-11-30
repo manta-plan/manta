@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """A playbook in memory: its inputs, and its steps with the block of each one resolved.
 

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import Mapped
 
@@ -12,7 +16,7 @@ class User(Base):
 
     # A cached copy of the IdP's `preferred_username` claim - not an identity
     # key (that's idp_subject) and not guaranteed unique or stable: the IdP
-    # can rename a user, and our copy won't reflect it.
+    # can rename a user, and our copy follows on their next login or token refresh.
     username: Mapped[str]
     # the openid connect subject that authenticates to this user
     idp_subject: Mapped[str]

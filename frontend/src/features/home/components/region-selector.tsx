@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { MIN_SELECTION, rectFromPoints, type Rect } from "../lib/capture-region";

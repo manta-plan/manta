@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { Report } from "../data/reports";
 import { presetTheme } from "../data/report-themes";
 import { mergeWithStored } from "./stored-lists";

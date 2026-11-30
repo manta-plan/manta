@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { CSSProperties } from "react";
 import type { Backdrop, ReportTheme } from "../data/report-themes";
 

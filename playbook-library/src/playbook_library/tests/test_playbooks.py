@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """The playbooks that ship with the library, found, read and checked without PyPSA.
 
@@ -73,7 +73,9 @@ def test_the_library_ships_the_playbook(name, steps):
         (
             "cluster-expand-dispatch",
             {
-                "cluster": {"n_hours": 3},
+                "cluster": {"name": "seg_730", "segments": 730},
+                "expansion_overnight": {"time_aggregation": "seg_730"},
+                "expansion_myopic": {"time_aggregation": "seg_730"},
                 "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
             },
         ),
@@ -108,8 +110,11 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
         (
             "overnight",
             {
-                "cluster": {"n_hours": 3},
-                "expansion_overnight": {"optimize_config": {"solver_name": "highs"}},
+                "cluster": {"name": "seg_730", "segments": 730},
+                "expansion_overnight": {
+                    "time_aggregation": "seg_730",
+                    "optimize_config": {"solver_name": "highs"},
+                },
                 "dispatch": {
                     "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24}
                 },
@@ -118,8 +123,11 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
         (
             "myopic",
             {
-                "cluster": {"n_hours": 3},
-                "expansion_myopic": {"optimize_config": {"solver_name": "highs"}},
+                "cluster": {"name": "seg_730", "segments": 730},
+                "expansion_myopic": {
+                    "time_aggregation": "seg_730",
+                    "optimize_config": {"solver_name": "highs"},
+                },
             },
         ),
     ],
@@ -158,11 +166,11 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 
 @pytest.mark.pypsa
 def test_a_rule_a_block_writes_in_code_is_only_checked_where_the_block_imports(tuned_playbook):
-    # `cluster_time` needs exactly one of `n_hours` and `segments`: a rule written in
+    # `time_partition` needs exactly one of `n_hours` and `segments`: a rule written in
     # Python, which its JSON schema cannot carry. So the backend, knowing the block
     # only from the catalogue, lets this through; the block refuses it when it runs.
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    tuned = tuned_playbook("cluster-expand-dispatch", {"cluster": {"n_hours": None}})
+    tuned = tuned_playbook("cluster-expand-dispatch", {"cluster": {"segments": None}})
 
     assert described_only(tuned).find_issues({}) == []
 

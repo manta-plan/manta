@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import pytest
 from fastapi import HTTPException
 from playbook.playbooks import parse_doc
@@ -86,9 +90,9 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     # Then
     assert result.default_config == {
         "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
-        "cluster": {"n_hours": 3},
-        "expansion_overnight": {},
-        "expansion_myopic": {},
+        "cluster": {"name": "seg_730", "segments": 730},
+        "expansion_overnight": {"time_aggregation": "seg_730"},
+        "expansion_myopic": {"time_aggregation": "seg_730"},
         "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
     }
 
@@ -99,7 +103,7 @@ def test_default_config_leaves_out_a_required_input() -> None:
         {
             "name": "needs",
             "inputs": {"hours": {"type": "number", "required": True}, "on": {"type": "boolean"}},
-            "steps": [{"id": "cluster", "block": "cluster_time"}],
+            "steps": [{"id": "cluster", "block": "time_partition"}],
         }
     )
 
@@ -129,7 +133,7 @@ def test_a_condition_the_web_app_cannot_show_is_refused_with_a_501(condition, re
                 "on": {"type": "boolean", "default": True},
                 "mode": {"type": "string", "default": "a"},
             },
-            "steps": [{"id": "cluster", "block": "cluster_time", "if": condition}],
+            "steps": [{"id": "cluster", "block": "time_partition", "if": condition}],
         }
     )
 
@@ -154,7 +158,7 @@ def test_a_condition_the_web_app_cannot_show_is_refused_with_a_501(condition, re
 )
 def test_a_step_called_inputs_is_refused_with_a_501(request_playbook) -> None:
     # Given a playbook with a step whose id is the key of the inputs in a config
-    service = _service_of({"name": "named", "steps": [{"id": "inputs", "block": "cluster_time"}]})
+    service = _service_of({"name": "named", "steps": [{"id": "inputs", "block": "time_partition"}]})
 
     # When/Then
     with pytest.raises(HTTPException) as exc_info:
@@ -193,10 +197,13 @@ def test_get_playbook_lists_a_nested_playbook_step_without_a_block() -> None:
         {
             "name": "outer",
             "steps": [
-                {"id": "cluster", "block": "cluster_time"},
+                {"id": "cluster", "block": "time_partition"},
                 {
                     "id": "inner",
-                    "playbook": {"name": "inner", "steps": [{"id": "x", "block": "cluster_time"}]},
+                    "playbook": {
+                        "name": "inner",
+                        "steps": [{"id": "x", "block": "time_partition"}],
+                    },
                 },
             ],
         }
@@ -219,11 +226,11 @@ def test_config_of_run_keeps_a_skipped_step_as_written_and_lists_nested_settings
     child = {
         "name": "child",
         "initial_data": {"dims": ["snapshot"]},
-        "steps": [{"id": "x", "block": "cluster_time"}],
+        "steps": [{"id": "x", "block": "time_partition"}],
     }
     skipped = {
         "id": "cluster",
-        "block": "cluster_time",
+        "block": "time_partition",
         "if": "${{ inputs.mode == 'on' }}",
         "with": {"n_hours": "${{ inputs.mode < 5 }}"},
     }

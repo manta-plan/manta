@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useContext, useMemo, useState } from "react";
 import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
 import { querySql } from "../lib/custom-query";
