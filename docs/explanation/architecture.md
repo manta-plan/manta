@@ -11,7 +11,7 @@ A run saves its results at each step (after every block) as revisions in a data 
 
 Manta keeps its modelling code separate from the code that schedules and runs it.
 So you can write and test a block without any of Manta's services.
-This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services and the backend inside.
+This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services, the datarecord sessions, and the backend inside.
 It then follows one playbook run, and states where each kind of data is kept and which technologies Manta uses.
 It assumes you know what a block and a playbook are, which are defined in the [user guide concepts page](../user-guide/concepts.md).
 
@@ -76,15 +76,16 @@ The local stack runs Keycloak for this.
 
 ## The packages and their dependencies
 
-Manta is a monorepo of five packages.
+Manta is a monorepo of six packages.
 
-| Package            | Directory           | What it is                                                                                   |
-| ------------------ | ------------------- | -------------------------------------------------------------------------------------------- |
-| `manta`            | `backend/`          | The FastAPI web service: REST API, authentication, projects and runs.                        |
-| frontend           | `frontend/`         | The React web app, served by Vite, which passes `/v1` requests to the backend.              |
-| `playbook`         | `playbook/`         | The modelling framework: what a block and a playbook are, how to check and run a playbook.  |
-| `playbook-library` | `playbook-library/` | The blocks and playbooks Manta ships, built on PyPSA.                                        |
-| `runner`           | `runner/`           | The Prefect flows that run a playbook and run each of its blocks in a container.             |
+| Package              | Directory             | What it is                                                                                                                  |
+| -------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `manta`              | `backend/`            | The FastAPI web service: REST API, authentication, projects, runs, and the datarecord store and revision listings.          |
+| frontend             | `frontend/`           | The React web app, served by Vite, which passes `/v1` requests to the backend.                                              |
+| `playbook`           | `playbook/`           | The modelling framework: what a block and a playbook are, how to check and run a playbook.                                  |
+| `playbook-library`   | `playbook-library/`   | The blocks and playbooks Manta ships, built on PyPSA.                                                                       |
+| `runner`             | `runner/`             | The Prefect flows that run a playbook and run each of its blocks in a container.                                            |
+| `datarecord-session` | `datarecord-session/` | The service that serves read-only SQL on one project's datarecord stores over Quack, in one container per user and project. |
 
 The arrows below show which package imports which.
 A dotted arrow marks an import that is forbidden, and the test named on it fails if the import appears.
@@ -99,6 +100,7 @@ flowchart TB
     runner --> framework
     runner --> orchestration
     library --> framework
+    backend -- "HTTP, internal API" --> session["datarecord-session"]
 
     runner -. "must not import<br/>runner/tests/test_isolation.py" .-> library
     runner -. "must not import<br/>runner/tests/test_isolation.py" .-> backend
@@ -112,6 +114,7 @@ The solid arrows point from a package to what it imports.
 The backend imports all three Python packages and Prefect, and `runner` imports `playbook` and Prefect.
 `playbook-library` imports only `playbook` among Manta's packages.
 The frontend imports none of them and reaches the backend over HTTP.
+`datarecord-session` imports none of them either, and the backend reaches it over HTTP.
 
 Each dotted arrow is a rule, checked by an import scan in the test file written on it:
 
@@ -178,6 +181,48 @@ Two one-shot services run when the stack starts and then exit.
 `block-image-builder-pypsa` builds the block image for the `pypsa` environment.
 `playbooks-provision` runs `python -m runner.deploy`, which creates both work pools, registers the two deployments, and points Prefect's result storage at the object store.
 
+## Datarecord sessions
+
+A datarecord session is a container that serves read-only SQL on one project's datarecord stores to one user, over Quack (DuckDB's remote query protocol).
+The backend starts one per user and project, and the session reads the project's folder of the object store, `s3://<bucket>/<project uuid>/`.
+The web app does not use the sessions yet.
+It reads its data from the temporary record server, `docker/quack-server`, which [`docker/README.md`](https://github.com/manta-plan/manta/blob/main/docker/README.md) describes.
+
+```mermaid
+flowchart LR
+    browser["Browser"] -- "HTTP: /v1 API and /quack" --> caddy["Caddy<br/>(frontend container)"]
+    caddy -- "HTTP: /v1 API" --> backend["Backend<br/>(manta, FastAPI)"]
+    caddy -- "forward auth:<br/>GET /v1/datarecord-session/quack-auth" --> backend
+    caddy -- "Quack, port 9494" --> session["Session container<br/>(one per user and project)"]
+    backend -- "Docker socket:<br/>starts and removes containers" --> session
+    backend -- "internal API, port 8080:<br/>health and registrations" --> session
+    backend -- "sessions and registrations" --> postgres[("Postgres")]
+    session -- "S3 API: reads the<br/>project's datarecord stores" --> seaweed[("SeaweedFS<br/>(S3 object store)")]
+```
+
+A client opens a session with `POST /v1/projects/{project_uuid}/datarecord-session`.
+If no container runs for the session, or its container does not answer, the backend starts one through the Docker daemon.
+It waits until the container is healthy, then applies the session's registrations from Postgres to it.
+The answer has the Quack path `/quack` and the session's Quack token.
+Its status is 200, or 207 Multi-Status when a registration could not be applied, which `skipped_registrations` lists.
+The other session routes register a revision, read a registration, delete one, and suspend the session, as the [REST API reference](../reference/backend/rest-api.md) lists.
+The backend calls the session's internal API by container name on the stack's Docker network, so it has to run in Compose, as [Deployment topology](deployment.md#the-local-stack) states.
+
+Quack requests go through Caddy in the frontend container, which serves the built web app.
+For a `/quack` request with an `X-Manta-Project` header, Caddy first asks the backend at `GET /v1/datarecord-session/quack-auth`.
+The backend checks the user's token and that the user owns the project, and starts no session for the check.
+It answers with the session container's address in `X-Session-Upstream`, or with 409 when the project has no active session.
+Caddy then passes the request to that container, without the user's token.
+A `/quack` request without the header still goes to the record server, and the Vite development server passes `/quack` to the record server only.
+
+Every backend process sweeps the sessions once a minute.
+The sweep stops each session that has not been used for one minute longer than `DATARECORD_SESSION_MAX_IDLE_MINUTES` (10 by default).
+Opening the session, putting or reading a registration, and a Quack check each count as a use.
+A Quack check updates the time of last use at most once a minute.
+The sweep keeps the registrations of a stopped session, so the next open starts the session again and registers them.
+It also removes every session container on the stack's network that no active session points to.
+`DATARECORD_SESSION_SWEEP=false` turns the sweep off.
+
 ## Inside the backend
 
 The backend is one FastAPI process.
@@ -189,6 +234,7 @@ flowchart LR
     routes --> projects["ProjectService"]
     routes --> playbooks["PlaybookService"]
     routes --> runs["RunService"]
+    routes --> stores["DatarecordStoreService"]
     runs --> playbooks
     runs --> storage["S3FileStorageService"]
     auth -- "log in,<br/>verify tokens" --> keycloak["Keycloak"]
@@ -200,6 +246,13 @@ flowchart LR
     playbooks -- "build and check<br/>a playbook" --> framework["playbook"]
     playbooks -- "shipped playbooks<br/>and catalogue" --> library["playbook-library"]
     storage -- "S3 API" --> s3[("Object store")]
+    stores -- "read stores<br/>(datarecord)" --> s3
+    routes --> session_service["DatarecordSessionService"]
+    sweep["Sweep task<br/>(every 60 s)"] --> session_service
+    session_service --> db
+    session_service -- "start, stop,<br/>and list containers" --> launcher["DockerDatarecordSessionLauncher"]
+    launcher -- "Docker socket" --> docker["Docker daemon"]
+    session_service -- "internal API" --> session_containers["Session containers"]
 ```
 
 `PlaybookService` serves the playbooks that `playbook-library` ships.
@@ -207,6 +260,15 @@ It lists them, returns one with each step's block summary and settings schema fr
 `RunService` checks the settings through `PlaybookService` before it starts a run.
 It then starts the `run-playbook` flow run and records it, and later reads the run's state, steps, log and output files back.
 `AuthService` logs a user in through Keycloak and checks each request's token.
+
+`DatarecordStoreService` lists a project's versioned stores of model data (datarecord stores), and the revisions and named references of one store.
+It checks that the user owns the project, then reads the stores from the object store through datarecord's `Workspace`.
+The listings are read-only: the backend writes no store or revision, and keeps no table of them in Postgres.
+
+`DatarecordSessionService` opens and suspends the datarecord sessions, manages their registrations, and answers Caddy's Quack check.
+It keeps each session and its registrations in Postgres, and starts, stops, and lists containers through a `DatarecordSessionLauncher`.
+The one launcher, `DockerDatarecordSessionLauncher`, talks to the Docker daemon through the Docker socket.
+A task that starts with the app runs the service's sweep every 60 seconds.
 
 The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
 It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [Planned changes](planned-changes.md) covers.
@@ -277,7 +339,7 @@ Each kind of data has one home, and Prefect holds pointers to model data but nev
 
 | Store              | What it contains                                                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres           | The backend's `users`, `projects` and `runs` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name and the Prefect flow run id. |
+| Postgres           | The backend's `users`, `projects`, `runs`, `datarecord_sessions`, and `datarecord_session_registrations` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name and the Prefect flow run id. A `datarecord_sessions` row has a session's state, tokens, and container, and its registrations have the revisions registered on it. |
 | Object store       | The versioned stores of model data (datarecord stores), where every block writes a new revision of the model. Prefect's result storage, under `prefect-results/`. The folder `<project uuid>/runs/<run uuid>/output/`, where the backend lists a run's output files. |
 | Prefect            | Each flow run's parameters, state and logs. The parameters of a `run-playbook` flow run are the playbook document, the settings, the starting record and the catalogue. |
 
@@ -308,7 +370,9 @@ Each layer of Manta uses one main technology.
 | Identity provider    | Keycloak, over OpenID Connect                                                               |
 
 Every part except the web app is Python, so a modeller who writes a block reads the same language as the code that runs it.
-The model data format comes from the [datarecord](https://github.com/energy-models/datarecord) package, and only `playbook-library` reads or writes it.
+The model data format comes from the [datarecord](https://github.com/energy-models/datarecord) package.
+`playbook-library` reads and writes datarecord stores, and the backend only reads them, for its store and revision listings.
+The datarecord session also only reads them.
 
 ## Where to read next
 
@@ -317,6 +381,7 @@ The package READMEs go into each package in detail:
 - [`playbook/README.md`](https://github.com/manta-plan/manta/blob/main/playbook/README.md) explains how to write a block and a playbook, and how a playbook is checked.
 - [`playbook-library/README.md`](https://github.com/manta-plan/manta/blob/main/playbook-library/README.md) lists the shipped blocks and playbooks and their environments.
 - [`runner/README.md`](https://github.com/manta-plan/manta/blob/main/runner/README.md) explains the two flows, the work pools and the block images.
+- [`datarecord-session/README.md`](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md) lists the settings of the datarecord session and its internal API.
 - [`docker/README.md`](https://github.com/manta-plan/manta/blob/main/docker/README.md) describes each local service.
 - [`CONTRIBUTING.md`](https://github.com/manta-plan/manta/blob/main/CONTRIBUTING.md) sets out the backend's layers and the coding standards.
 
