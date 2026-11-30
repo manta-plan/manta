@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ReactNode } from "react";
 import { LuPlus } from "react-icons/lu";
 import { FaFly } from "react-icons/fa";

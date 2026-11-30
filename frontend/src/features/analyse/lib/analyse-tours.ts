@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useProjectStore } from "../../project/store/project-store";
 import { startAfterRender } from "../../project/lib/workspace-tours";
 

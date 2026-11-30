@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Toast } from "@base-ui/react/toast";
 
 // The app's toasts: short, non-blocking notes about something that just

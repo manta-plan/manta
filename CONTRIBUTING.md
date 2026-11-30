@@ -1,8 +1,13 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Contributing to Manta
 
 Manta is a monorepo containing a Python backend (`backend/`), a Javascript
-frontend (`frontend/`), and the modelling packages `playbook/` and
-`playbook-library/`. This document is the canonical reference for coding
+frontend (`frontend/`), the modelling packages `playbook/` and
+`playbook-library/`, and the datarecord session service (`datarecord-session/`). This document is the canonical reference for coding
 standards on the project. It applies to everyone pushing code — core team,
 energy modelers, and outside contributors alike.
 
@@ -108,6 +113,38 @@ states. Add the trailer when you commit with `git commit -s`, or add it to an
 existing commit with `git commit --amend -s`. A
 [GitHub check](https://github.com/dcoapp/app) enforces this on every PR. To
 sign off an open PR, you can add an empty commit with just the trailer.
+
+### Licence headers
+
+Manta follows the [REUSE specification](https://reuse.software/spec-3.3/), and
+CI checks it on every PR. Every new file needs an SPDX header with its
+copyright holder and licence. The licence depends on the kind of file:
+
+| Kind of file | Licence | Examples |
+| --- | --- | --- |
+| Source code, and the files that build or describe a package | Apache-2.0 | Python and TypeScript modules, shell scripts, Dockerfiles, `pyproject.toml`, `pixi.toml`, `package.json`, and playbook YAML |
+| Documentation and images | CC-BY-4.0 | Pages in `docs/`, `README.md` in the repository root, `frontend/README.md`, logos, and diagrams |
+| Configuration of tools and services, and lock files | CC0-1.0 | CI workflows, Docker Compose files, `.env` files, `mkdocs.yml`, `.gitignore`, formatter and linter settings, and `uv.lock` |
+
+A Markdown file uses CC-BY-4.0 unless a Python wheel includes it. A file that a
+wheel includes uses the licence of that package. For example,
+`backend/README.md` uses Apache-2.0, because `backend/pyproject.toml` sets it
+as the `readme` of the `manta` wheel.
+
+Add the header with
+[`reuse annotate`](https://reuse.readthedocs.io/en/stable/man/reuse-annotate.html),
+and set `--license` to the licence of the file's kind:
+
+```sh
+uvx --from 'reuse[charset-normalizer]' reuse annotate --copyright "Manta contributors" --exclude-year --license Apache-2.0 <file>
+```
+
+[`CONTRIBUTORS.md`](https://github.com/manta-plan/manta/blob/main/CONTRIBUTORS.md) lists the people that "Manta contributors" refers to.
+Add your name to it in your first pull request.
+
+A file that cannot take a comment, such as JSON, an image or a lock file,
+needs an entry in `REUSE.toml` instead. Check the whole repository with
+`uvx --from 'reuse[charset-normalizer]' reuse lint`.
 <!-- --8<-- [end:docs-general] -->
 
 ## Backend (Python)
@@ -152,7 +189,7 @@ backend/
 ### Naming
 
 Use explicit suffixes so a filename alone tells you the layer: `user_route.py`,
-`user_service.py`... Same for class names: `GetUserResult`, `UserService`, `AuthMiddleware`... 
+`user_service.py`... Same for class names: `GetUserResult`, `UserService`, `AuthMiddleware`...
 Entities are named after themselves (e.g. `user.py` / `User`), no suffix needed.
 
 ### Services & dependency injection
@@ -218,6 +255,38 @@ installs far more reliably from conda-forge and a block library needs several
 environments side by side. Each package's README explains how to run its tests, and
 a change to either is expected to keep both suites green.
 <!-- --8<-- [end:docs-playbooks] -->
+
+## Datarecord session (`datarecord-session/`)
+<!-- --8<-- [start:docs-datarecord-session] -->
+
+`datarecord-session/` is the service that runs in one container per user and
+project. It opens one DuckDB connection with a datarecord workspace, serves
+read-only SQL on it over Quack (DuckDB's remote query protocol), and takes
+registrations from the backend through an internal HTTP API. The
+[datarecord-session README](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md)
+describes its settings and its API.
+
+It is not a Model-Service-Controller app, so the backend's layout and naming
+rules do not apply: `main.py` defines the internal API on one `Session` object.
+It keeps the same Ruff rules as the backend and uses uv. Every source and test
+file has the SPDX MIT header that the playbook packages use. The tests live in
+`datarecord-session/tests/`, start the session in its own process, and query it
+with a native Quack client. Run these commands from the `datarecord-session`
+folder, and install the DuckDB extensions `quack` and `httpfs` once before the
+first test run:
+
+```bash
+uv sync
+uv run python -c "import duckdb; c = duckdb.connect(); [c.install_extension(e) for e in ('quack', 'httpfs')]"
+uv run ruff check src tests
+uv run ruff format --check src tests
+uv run pytest
+```
+
+The SQL guard in `src/datarecord_session/guard.py` started as a copy of
+`docker/quack-server/app/quack.py`. Until the quack-server is removed, make
+every change to the rules of one in the other as well.
+<!-- --8<-- [end:docs-datarecord-session] -->
 
 ## Frontend
 

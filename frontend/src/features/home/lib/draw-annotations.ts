@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Annotorious draws its shapes as an SVG overlay, so the exported PNG needs
 // them painted onto the screenshot itself.
 

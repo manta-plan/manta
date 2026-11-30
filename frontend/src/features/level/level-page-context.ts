@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext } from "react";
 import type { InspectResult } from "../project/lib/record-results";
 import type { Level } from "./level";
@@ -13,7 +17,7 @@ export interface LevelPageValue {
   /** The run result shown, on Inspect; null on Build or with a scenario shown. */
   result: InspectResult | null;
   scope: LevelQueryScope | null;
-  /** Opens another level (navigates; the tree follows). */
+  /** Opens another level (navigates; the tree follows), or narrows this one by a pick from the other tree (level-pick). */
   openLevel: (level: Level) => void;
 }
 

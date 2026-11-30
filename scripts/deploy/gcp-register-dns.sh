@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 # Points $SITE_HOST at the VM: an A record to the VM's static IP, in the
 # public Cloud DNS zone of $SITE_HOST's parent domain (manta-plan.org) in
 # $GCP_DNS_PROJECT. The frontend's Caddy then gets a Let's Encrypt certificate

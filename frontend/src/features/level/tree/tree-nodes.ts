@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { busLabel, entityLabel } from "../../project/lib/record-format";
 import type { LoadedRecord } from "../../project/store/types";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
@@ -81,6 +85,16 @@ export function locationNodeId(location: string): string {
 
 export function busNodeId(bus: string, location: string): string {
   return `bus:${bus}@${location}`;
+}
+
+/** The node with this id, anywhere under `nodes`. */
+export function findTreeNode(nodes: TreeNode[], id: string): TreeNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const found = node.children ? findTreeNode(node.children, id) : null;
+    if (found) return found;
+  }
+  return null;
 }
 
 // Rows shown for a folder's children until they load.

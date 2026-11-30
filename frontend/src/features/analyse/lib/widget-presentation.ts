@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext } from "react";
 import type { ReportTheme } from "../data/report-themes";
 import { useAppStore } from "../../home/store";

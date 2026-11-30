@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 import logging
 import threading
@@ -104,7 +104,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
         A revision without the result `p` or without investment periods has none.
         """
-        if "p" not in rev.record.attributes or "period" not in rev.record.dims:
+        if "p" not in rev.record.attributes or "period" not in rev.record.dimensions:
             return []
         solved = rev.record.attributes["p"].filter("snapshot IS NOT NULL")
         held = solved.project("snapshot.period").distinct()

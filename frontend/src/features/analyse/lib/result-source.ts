@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { Aggregate, CustomQuery, QueryResult } from "./custom-query";
 import type { ValueKind } from "./result-queries";
 import type { InspectFilters } from "./inspect-filters";

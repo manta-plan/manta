@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
