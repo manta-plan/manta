@@ -19,3 +19,6 @@ minimumReleaseAgeExclude:
   - "@oxfmt/binding-win32-ia32-msvc@0.63.0"
   - "@oxfmt/binding-win32-x64-msvc@0.63.0"
   - oxfmt@0.63.0
+
+overrides:
+  tinypool: ^2.1.2
