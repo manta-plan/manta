@@ -155,7 +155,7 @@ both) to check before pushing.
 
 ### Integration tests
 
-Integration tests need a running [Docker](https://docs.docker.com/) daemon. 
+Integration tests need a running [Docker](https://docs.docker.com/) daemon.
 `tests/integration/conftest.py` boots the required service
 containers itself (via [testcontainers](https://testcontainers-python.readthedocs.io/),
 reusing [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml)) and
