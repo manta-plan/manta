@@ -66,6 +66,9 @@ def test_the_library_ships_the_playbook(name, steps):
     assert [step.id for step in playbooks[name].doc.steps] == steps
 
 
+ZONES_AND_GROUPS = {"bus": "busmap_5", "entity": "technology_group"}
+SEG_730_ZONES_AND_GROUPS = {"snapshot": "seg_730", **ZONES_AND_GROUPS}
+
 @pytest.mark.parametrize(
     ("name", "default_settings"),
     [
@@ -74,9 +77,13 @@ def test_the_library_ships_the_playbook(name, steps):
             "cluster-expand-dispatch",
             {
                 "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_overnight": {"time_aggregation": "seg_730"},
-                "expansion_myopic": {"time_aggregation": "seg_730"},
-                "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
+                "expansion_overnight": {"aggregation": SEG_730_ZONES_AND_GROUPS},
+                "expansion_myopic": {"aggregation": SEG_730_ZONES_AND_GROUPS},
+                "dispatch": {
+                    "aggregation": ZONES_AND_GROUPS,
+                    "load_shedding": {},
+                    "optimize_config": {"horizon": 168, "overlap": 24},
+                },
             },
         ),
     ],
@@ -112,11 +119,13 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
             {
                 "cluster": {"name": "seg_730", "segments": 730},
                 "expansion_overnight": {
-                    "time_aggregation": "seg_730",
+                    "aggregation": SEG_730_ZONES_AND_GROUPS,
                     "optimize_config": {"solver_name": "highs"},
                 },
                 "dispatch": {
-                    "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24}
+                    "aggregation": ZONES_AND_GROUPS,
+                    "load_shedding": {},
+                    "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
                 },
             },
         ),
@@ -125,7 +134,7 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
             {
                 "cluster": {"name": "seg_730", "segments": 730},
                 "expansion_myopic": {
-                    "time_aggregation": "seg_730",
+                    "aggregation": SEG_730_ZONES_AND_GROUPS,
                     "optimize_config": {"solver_name": "highs"},
                 },
             },

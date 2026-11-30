@@ -74,7 +74,7 @@ def bel_status_record(bel, store_revision) -> Revision:
 
 
 def _run(block_cls, config: dict, rev: Revision) -> Revision:
-    return block_cls(block_cls.merge_config(config, {})).run(rev)
+    return block_cls(config).run(rev)
 
 
 @pytest.mark.parametrize("ctype", ["Generator", "Load", "StorageUnit", "Store"])
