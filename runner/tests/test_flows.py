@@ -309,10 +309,9 @@ def _run_a_step_that_takes(monkeypatch: pytest.MonkeyPatch, looks: int, seconds_
     monkeypatch.setattr(flows, "run_deployment", MagicMock(return_value=running))
     PrefectBlockRunner().run_block(
         _spec(),
-        step_name="cluster",
+        step_path=("cluster",),
         config={},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
-        inputs={},
     )
     return running
 
@@ -368,10 +367,9 @@ def test_a_step_that_has_ended_is_not_reported_as_awaited(
     # When
     PrefectBlockRunner().run_block(
         _spec(),
-        step_name="cluster",
+        step_path=("cluster",),
         config={},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
-        inputs={},
     )
 
     # Then
