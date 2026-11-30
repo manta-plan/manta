@@ -15,6 +15,8 @@ from manta.services.results.playbook_result import (
 )
 
 _LIBRARY_PLAYBOOK = "expand"
+_HIPO = {"solver": "hipo"}
+_IPX = {"solver": "ipx", "run_crossover": "on"}
 
 
 def _library_service() -> PlaybookService:
@@ -65,7 +67,11 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         "required": False,
         "description": "How to optimise capacities over the investment periods.",
     }
-    assert result.default_settings == {}
+    assert result.default_settings == {
+        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
+        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
+        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
+    }
 
     # ...the document has each step as the playbook writes it...
     assert result.doc == library_doc
@@ -97,12 +103,22 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     seg_730_zones_and_groups = {"snapshot": "seg_730", **zones_and_groups}
     assert result.default_settings == {
         "cluster": {"name": "seg_730", "segments": 730},
-        "expansion_overnight": {"aggregation": seg_730_zones_and_groups},
-        "expansion_myopic": {"aggregation": seg_730_zones_and_groups},
+        "expansion_overnight": {
+            "aggregation": seg_730_zones_and_groups,
+            "optimize_config": {"solver_options": _HIPO},
+        },
+        "expansion_myopic": {
+            "aggregation": seg_730_zones_and_groups,
+            "optimize_config": {"solver_options": _IPX},
+        },
         "dispatch": {
             "aggregation": zones_and_groups,
             "load_shedding": {},
-            "optimize_config": {"horizon": 168, "overlap": 24},
+            "optimize_config": {
+                "horizon": 168,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
         },
     }
     dispatch = result.doc.steps[-1]
@@ -524,7 +540,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         valid=True,
         issues=[],
         skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
-        resolved_settings={"expansion_overnight": {}},
+        resolved_settings={"expansion_overnight": {"optimize_config": {"solver_options": _HIPO}}},
     )
 
 
@@ -545,11 +561,16 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
     assert result.resolved_settings == {
         "cluster": {"name": "seg_730", "segments": 730},
         "expansion_overnight": {
-            "optimize_config": {"solver_name": "highs"},
+            "optimize_config": {"solver_name": "highs", "solver_options": _HIPO},
             "aggregation": {"snapshot": "seg_730", **zones_and_groups},
         },
         "dispatch": {
-            "optimize_config": {"solver_name": "highs", "horizon": 48, "overlap": 24},
+            "optimize_config": {
+                "solver_name": "highs",
+                "horizon": 48,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
             "aggregation": zones_and_groups,
             "load_shedding": {},
         },
