@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 from datarecord import LazyRelations, RecordLike, Revision, Schema
-from datarecord.resolve.owner_keys import cast_declared
+from datarecord.schema.schema import cast_declared
 from datarecord.tools.pypsa import PyPSA
 from duckdb import CaseExpression, DuckDBPyConnection, DuckDBPyRelation
 from duckdb import ColumnExpression as col
@@ -44,7 +44,7 @@ PYPSA_TIME = TimeAxis("snapshot", "timestep", "period")
 
 def has_periods(schema: Schema) -> bool:
     """Whether a record of `schema` has investment periods, so `snapshot` is a multi-dim."""
-    return PYPSA_TIME.dim in schema.multi_dims
+    return PYPSA_TIME.dim in schema.multi_dimensions
 
 
 def pypsa_time(schema: Schema) -> TimeAxis:

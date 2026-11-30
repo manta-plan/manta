@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.14.*"
 
 [[package]]
@@ -944,6 +944,7 @@ dependencies = [
     { name = "alembic" },
     { name = "boto3" },
     { name = "boto3-stubs", extra = ["s3"] },
+    { name = "cachetools" },
     { name = "fastapi" },
     { name = "httpx2" },
     { name = "playbook" },
@@ -971,6 +972,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.18.5" },
     { name = "boto3", specifier = ">=1.43.73" },
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.43.73" },
+    { name = "cachetools", specifier = ">=7.1.8" },
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "httpx2", specifier = ">=2.9.1" },
     { name = "playbook", editable = "../playbook" },
@@ -1132,7 +1134,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "datarecord", marker = "extra == 'run'", git = "https://github.com/energy-models/datarecord?rev=8889d623865e3cab80d7a18681e48a6c2536741d" },
+    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a2" },
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml", specifier = ">=6" },
