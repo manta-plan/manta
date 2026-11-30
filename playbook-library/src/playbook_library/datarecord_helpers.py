@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """What block settings can name in a datarecord revision."""
 
@@ -28,7 +28,7 @@ def record_contents(rev: Revision, coordinate_dims: Iterable[str]) -> RecordCont
     base = rev.record
     return RecordContents(
         coordinates={
-            dim: frozenset(coord for (coord,) in base.dims[dim].fetchall())
+            dim: frozenset(coord for (coord,) in base.dimensions[dim].fetchall())
             for dim in coordinate_dims
         },
         properties={dim: frozenset(names) for dim, names in base.schema.properties.items()},
