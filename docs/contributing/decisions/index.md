@@ -47,3 +47,4 @@ This includes a decision made for the MVP and revisited after it.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
+| [N](NNNN-answer-questions-about-results-with-a-language-model.md) | Answer questions about results with a language model whose queries the browser runs | Proposed |

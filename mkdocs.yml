@@ -158,3 +158,5 @@ nav:
       - Test deployment: contributing/test-deployment.md
       - Architecture decisions:
           - contributing/decisions/index.md
+          - "ADR N: Answer questions about results with a language model": contributing/decisions/NNNN-answer-questions-about-results-with-a-language-model.md
+          - "Plan for ADR N": contributing/decisions/NNNN-answer-questions-about-results-with-a-language-model/plan.md
