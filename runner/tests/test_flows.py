@@ -271,10 +271,9 @@ def test_a_step_is_dispatched_without_waiting_and_then_waited_for(
     # When
     result = PrefectBlockRunner().run_block(
         _spec(),
-        step_name="cluster",
+        step_path=("cluster",),
         config={},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
-        inputs={},
     )
 
     # Then: the dispatch only created the flow run, so the waiting is the runner's
@@ -297,10 +296,9 @@ def test_a_step_that_timed_out_fails_the_playbook_as_a_timeout(
     with pytest.raises(BlockTimedOutError) as exc_info:
         PrefectBlockRunner().run_block(
             _spec(),
-            step_name="cluster",
+            step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
-            inputs={},
         )
     assert isinstance(exc_info.value, TimeoutError)
     assert isinstance(exc_info.value, BlockRunFailedError)
@@ -327,10 +325,9 @@ def test_a_step_still_running_when_the_playbook_run_ends_is_cancelled(
     with pytest.raises(_PlaybookRunEnding):
         PrefectBlockRunner().run_block(
             _spec(),
-            step_name="cluster",
+            step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
-            inputs={},
         )
 
     # ...and the step is not left running with nothing waiting for it.
@@ -356,10 +353,9 @@ def test_a_step_that_cannot_be_cancelled_does_not_hide_why_the_playbook_run_ende
     with pytest.raises(_PlaybookRunEnding):
         PrefectBlockRunner().run_block(
             _spec(),
-            step_name="cluster",
+            step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
-            inputs={},
         )
 
 

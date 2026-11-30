@@ -401,7 +401,10 @@ def test_dispatch_of_one_period_keeps_the_cohorts_myopic_expansion_built(
 
     result = _dispatch(expanded, periods=[2050])
 
-    dispatch = _stored(result, "p").groupby("entity")["value"].sum().to_dict()
+    frame = _snapshots(result)
+    in_2050 = frame["snapshot"][frame["period"] == 2050]
+    p = _stored(result, "p")
+    dispatch = p[p["snapshot"].isin(in_2050)].groupby("entity")["value"].sum().to_dict()
     expected = {"gen-2030": 200.0, "gen-2040": 0.0, "gen-2050": 200.0, "load": 400.0}
     assert dispatch == pytest.approx(expected, abs=1e-3)
 

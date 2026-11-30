@@ -23,7 +23,7 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
 
     steps:
       - id: cluster
-        block: cluster_time
+        block: time_partition
         with:
           n_hours: 3
 
@@ -42,14 +42,14 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
         name="cluster_and_expand",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
-            BlockStepDoc(id="cluster", block="cluster_time", with_={"n_hours": 3}),
+            BlockStepDoc(id="cluster", block="time_partition", with_={"n_hours": 3}),
             BlockStepDoc(id="expansion", block="overnight_capacity_expansion"),
         ],
     )
     playbook = playbook_from_doc(doc, catalogue=library_catalogue())
     ```
 
-In step `cluster`, `cluster_time` aggregates the time series to a resolution of three hours, and `overnight_capacity_expansion` then optimises capacities on the aggregated time series.
+In step `cluster`, `time_partition` aggregates the time series to a resolution of three hours, and `overnight_capacity_expansion` then optimises capacities on the aggregated time series.
 
 ## Documents and playbooks
 
@@ -71,7 +71,7 @@ Because `if` and `with` are Python keywords, their names in Python are `if_` and
 For a block it finds neither way, `playbook_from_doc` raises `PlaybookLoadError`:
 
 ```text
-step 'cluster': No block registered under 'clusterr_time'. Available blocks: ['cluster_time', 'myopic_capacity_expansion', 'overnight_capacity_expansion', 'perfect_capacity_expansion', 'rolling_horizon_dispatch']
+step 'cluster': No block registered under 'time_partitionn'. Available blocks: ['myopic_capacity_expansion', 'overnight_capacity_expansion', 'perfect_capacity_expansion', 'rolling_horizon_dispatch', 'time_partition']
 ```
 
 The message lists every block name that is known in the running process.
@@ -185,7 +185,7 @@ inputs.n_hours.number
 
 The location `inputs.n_hours.number` is the declaration of the `number` input `n_hours`.
 
-This playbook has two inputs: the number of hours that `cluster_time` aggregates into one, and the length of each rolling horizon dispatch window:
+This playbook has two inputs: the number of hours that `time_partition` aggregates into one, and the length of each rolling horizon dispatch window:
 
 === "YAML"
 
@@ -207,7 +207,7 @@ This playbook has two inputs: the number of hours that `cluster_time` aggregates
 
     steps:
       - id: cluster
-        block: cluster_time
+        block: time_partition
         with:
           n_hours: ${{ inputs.n_hours }}
 
@@ -241,7 +241,7 @@ This playbook has two inputs: the number of hours that `cluster_time` aggregates
         },
         steps=[
             BlockStepDoc(
-                id="cluster", block="cluster_time", with_={"n_hours": "${{ inputs.n_hours }}"}
+                id="cluster", block="time_partition", with_={"n_hours": "${{ inputs.n_hours }}"}
             ),
             BlockStepDoc(
                 id="dispatch",
@@ -317,7 +317,7 @@ In an issue, a step is written as its path of ids from the outermost playbook in
 
 ### `block`
 
-`block` is the registered name of the block that the step runs, such as `cluster_time`.
+`block` is the registered name of the block that the step runs, such as `time_partition`.
 The [`with`](#with) of the step sets the settings of the block that a run cannot change.
 
 ### `playbook`
@@ -470,7 +470,7 @@ That check finds wrong types, missing settings, and unknown settings.
 A setting that does not fit is a `config` issue, and the issue contains the path to the setting.
 
 A JSON schema cannot state a rule that a block states in code.
-`cluster_time` needs exactly one of `n_hours` and `segments`, so where `cluster_time` cannot be imported, the block enforces this rule only when it runs.
+`time_partition` needs exactly one of `n_hours` and `segments`, so where `time_partition` cannot be imported, the block enforces this rule only when it runs.
 
 ### `if`
 
@@ -595,7 +595,7 @@ for issue in find_playbook_issues(playbook, {"expansion_mode": "greenfield"}):
 The loop prints one issue, because `greenfield` is not one of the options of `expansion_mode`.
 
 `find_playbook_issues` finds a misspelt setting in the same way.
-This playbook sets `n_hour` on `cluster_time`, which has a setting called `n_hours`:
+This playbook sets `n_hour` on `time_partition`, which has a setting called `n_hours`:
 
 === "YAML"
 
@@ -607,7 +607,7 @@ This playbook sets `n_hour` on `cluster_time`, which has a setting called `n_hou
 
     steps:
       - id: cluster
-        block: cluster_time
+        block: time_partition
         with:
           n_hour: 3
 
@@ -626,7 +626,7 @@ This playbook sets `n_hour` on `cluster_time`, which has a setting called `n_hou
         name="cluster_and_expand",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
-            BlockStepDoc(id="cluster", block="cluster_time", with_={"n_hour": 3}),
+            BlockStepDoc(id="cluster", block="time_partition", with_={"n_hour": 3}),
             BlockStepDoc(id="expansion", block="overnight_capacity_expansion"),
         ],
     )
@@ -705,7 +705,7 @@ dispatch:
     overlap: 24
 ```
 
-With these settings, `cluster_time` aggregates the time series to a resolution of three hours.
+With these settings, `time_partition` aggregates the time series to a resolution of three hours.
 The rolling horizon dispatch then runs in windows of 168 hours that overlap by 24 hours.
 
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
