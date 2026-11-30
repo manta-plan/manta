@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext } from "react";
 
 // Shared filters for the Analyse page: one set of period, bus and carrier

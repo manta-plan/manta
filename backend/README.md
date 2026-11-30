@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+
+SPDX-License-Identifier: Apache-2.0
+-->
+
 # Manta Backend
 
 The Manta backend is built with [Python](https://www.python.org/) and [FastAPI](https://fastapi.tiangolo.com/), using [uv](https://docs.astral.sh/uv/) for dependency management.
@@ -51,7 +57,7 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-11-11` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-11-24` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
@@ -62,20 +68,21 @@ With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered 
 A failed copy only logs a warning: the project is still created, just without the data.
 
 Projects get copies so their runs can write new revisions into them without touching anyone else's.
-The stores, sizes and `inputs` revisions:
+The stores, sizes and `base` revisions:
 
-| Store | Size | `inputs` revision |
+| Store | Size | `base` revision |
 | --- | --- | --- |
 | `ac-dc-meshed` | 0.1 MB | `1bad4cfd-9f32-4675-aa4b-6cd71660cbc1` |
-| `model-energy` | 0.1 MB | `fc70f1c9-1082-46a9-8774-66bd5fad7297` |
+| `model-energy` | 0.3 MB | `fc70f1c9-1082-46a9-8774-66bd5fad7297` |
 | `BEL-pre-aggregated` | 0.5 MB | `8ff7a95a-8aed-42a3-9acb-a2e36906685f` |
 | `BEL-pre-aggregated-hourly` | 3.5 MB | `8b7175d6-f540-4aa0-98c0-2df460693ff1` |
-| `BEL-pre-aggregated-incl-patches-incl-results` | 13.2 MB | `9ec88f52-d2d7-4785-9cbb-0c9a1da9b827` |
+| `BEL-pre-aggregated-incl-patches-incl-results` | 13.3 MB | `9ec88f52-d2d7-4785-9cbb-0c9a1da9b827` |
 | `BEL-full-res` | 36.3 MB | `0921e11f-1998-4983-9992-9a2f923ed392` |
-| `europe-full-res-2030` | 124.4 MB | `2f276825-9deb-4abc-ad57-ceb08f57ea94` |
+| `europe-full-resolution` | 1379.4 MB | `dfff61bc-6bed-4d6f-8c45-815ba5dd5ce8` |
 
-Each store's `revisions.json` names its revisions, `inputs` being the one a run starts from.
-`europe-full-res-2030` is left out of `EXAMPLE_DATA_STORES` by default for its size.
+Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
+A download or copy is complete once a store has its `store.json`, which is written last.
+`europe-full-resolution` is left out of `EXAMPLE_DATA_STORES` by default for its size.
 The integration tests download only `ac-dc-meshed`.
 
 Keycloak only imports the realm into a fresh database.
@@ -142,7 +149,7 @@ The backend proxies Keycloak's token calls.
 ### Refresh tokens
 
 - `POST /v1/auth/login` returns `access_token`, `expires_in`, `refresh_token` and `refresh_expires_in`.
-  Lifetimes are in seconds; in the dev realm, 300 and 1800.
+  Lifetimes are in seconds; in the dev realm, 3600 (1 hour) and 604800 (7 days).
 - `POST /v1/auth/refresh` with `{"refresh_token": ...}` returns the same fields.
   No `Authorization` header.
 - Every refresh issues a new refresh token.
@@ -154,10 +161,25 @@ The backend proxies Keycloak's token calls.
 
 - `POST /v1/auth/logout` with `{"refresh_token": ...}` ends the Keycloak session and returns `204`.
   No `Authorization` header.
-- The session's refresh tokens stop working.
-  Access tokens already issued stay valid until they expire, since they're verified by signature alone.
+- The session's refresh tokens stop working, and so do its access tokens: the backend asks Keycloak whether a token's session is still active.
+  A token the backend accepted in the last 30 seconds can keep working for up to 30 seconds after logout.
 - Logging out an already-ended session returns `204`.
   An invalid refresh token returns `401`.
+
+### Updating an existing Keycloak
+
+Keycloak only imports `docker/conf/manta-realm.json` into a fresh database, so a Keycloak that already has the realm keeps its old settings.
+The backend needs two of them:
+
+- Token lifetimes: access token 1 hour, session idle and max 7 days.
+- An audience mapper on the client, so Keycloak reports whether a token's session is still active.
+  Without it, every authenticated request returns `401`.
+
+The `keycloak` service in `docker/compose-dev-services.yaml` applies both each time its container starts.
+If Keycloak is already running from before this change, run `docker compose up` again so the container is recreated with the new settings.
+Deployed servers get them on their next deploy, because `scripts/deploy/vm-deploy.sh` stops and restarts the whole stack.
+
+Users who are already signed in keep their old session limits until they sign in again.
 <!-- --8<-- [end:docs-dev] -->
 
 ## Manually testing a run

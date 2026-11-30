@@ -1,6 +1,10 @@
-import { serverName, sqlString } from "../../project/lib/record-server/client";
-import { levelFilter, type Level } from "../level";
-import { levelCtes, spanCondition, type LevelQueryScope } from "../level-sql";
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { serverName } from "../../project/lib/record-server/client";
+import type { Level } from "../level";
+import { levelConditions, levelCtes, spanCondition, type LevelQueryScope } from "../level-sql";
 
 // The tiles' SQL (the handover's 5.1–5.6): one query of the inputs and, on
 // Inspect, one of the run result, each a single row whose nested parts are
@@ -60,17 +64,7 @@ export function inputParts(level: Level, results: boolean): InputParts {
 
 /** The level's entities whether active in the period or not (for "not active"), at the selected locations. */
 function levelAllSql(scope: LevelQueryScope): string {
-  const f = levelFilter(scope.level);
-  const conditions = ["true"];
-  const literal = (value: string) => sqlString(value);
-  if (f.ctype !== null) conditions.push(`ctype = ${literal(f.ctype)}`);
-  if (f.carrier !== null) conditions.push(`carrier IS NOT DISTINCT FROM ${literal(f.carrier)}`);
-  if (f.location !== null) conditions.push(`list_contains(locations, ${literal(f.location)})`);
-  if (f.bus !== null) conditions.push(`list_contains(buses, ${literal(f.bus)})`);
-  if (f.entity !== null) conditions.push(`entity = ${literal(f.entity)}`);
-  const locations = scope.locations ?? [];
-  if (locations.length > 0)
-    conditions.push(`list_has_any(locations, [${locations.map(sqlString).join(", ")}])`);
+  const conditions = ["true", ...levelConditions(scope.level, scope.locations, scope.filter)];
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 
@@ -84,7 +78,7 @@ function hoursCtes(scope: LevelQueryScope): string {
     ),
     hours AS (
       SELECT (SELECT coalesce(sum(w), 0) FROM weights) AS span_hours,
-             (SELECT sum(coalesce(w.value, 1)) FROM ${serverName("dims.snapshot")} d
+             (SELECT sum(coalesce(w.value, 1)) FROM ${serverName("dimensions.snapshot")} d
                 LEFT JOIN ${weighting} w ON w.snapshot = d.snapshot
               WHERE ${spanCondition("d.snapshot", scope.period, null)}) AS period_hours
     )`;
@@ -304,7 +298,8 @@ export function resultsSql(scope: LevelQueryScope, parts: ResultParts): string {
     `flows AS (
       SELECT m.ctype, a.value AS v, w.w
       FROM ${p} a
-      JOIN members m ON m.entity = a.connection.entity AND m.bus = a.connection.bus
+      JOIN ${serverName("properties.connection")} c ON c.connection = a.connection
+      JOIN members m ON m.entity = c.connection.entity AND m.bus = c.bus
       JOIN weights w ON w.snapshot = a.snapshot
       WHERE m.ctype <> 'Load' AND ${span("a.snapshot")}
     )`,

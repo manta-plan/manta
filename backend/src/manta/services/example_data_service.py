@@ -1,8 +1,12 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Example data for local development and the integration tests.
 
 TODO: temporary, until projects can get real data in some other way. It is deliberately
 self-contained, so removing it means deleting this module, its config and its callers
-(create_app() and AuthService.register()). That is also why it talks to S3 directly
+(create_app() and AuthService). That is also why it talks to S3 directly
 rather than through S3FileStorageService: the originals live outside every project,
 which that service rightly refuses to address, and growing it for this alone isn't
 worth it. The resulting duplication of key building and error handling is accepted.
@@ -39,12 +43,12 @@ PUBLIC_OBJECTS_URL = "https://storage.googleapis.com/storage/v1/b/manta-public-t
 """The public bucket of example datarecord stores (the same ones playbook-library's
 own tests run on), listed through Google Cloud Storage's JSON API."""
 
-PUBLIC_DATA_VERSION = "2026-11-11"
+PUBLIC_DATA_VERSION = "2026-11-24"
 """The bucket folder holding the stores written with the pinned datarecord version."""
 
 _PUBLIC_PREFIX = f"{PUBLIC_DATA_VERSION}/"
 
-_MARKER = "revisions.json"
+_MARKER = "store.json"
 # boto3's own connection pool size: any more and it discards connections, with a warning.
 _CONCURRENT_COPIES = 10
 _DESCRIPTION = "Example datarecord stores to start runs from."
@@ -57,8 +61,8 @@ def _http_client() -> httpx2.Client:
 
 
 def _copy_store(store: str, names: Collection[str], copy: Callable[[str], object]) -> None:
-    """Copies a store's files concurrently, `revisions.json` only once everything else is in,
-    so a store with a `revisions.json` is complete."""
+    """Copies a store's files concurrently, `store.json` only once everything else is in, so a
+    store with a `store.json` is complete."""
     marker = f"{store}/{_MARKER}"
     with ThreadPoolExecutor(_CONCURRENT_COPIES) as pool:
         list(pool.map(copy, [name for name in names if name != marker]))
@@ -132,8 +136,8 @@ class ExampleDataService:
 
         self._fill_project(project.uuid)
 
-    def create_project(self, owner: User) -> None:
-        project = Project(name=EXAMPLE_PROJECT_NAME, description=_DESCRIPTION, owner_id=owner.id)
+    def create_project(self, owner_id: int) -> None:
+        project = Project(name=EXAMPLE_PROJECT_NAME, description=_DESCRIPTION, owner_id=owner_id)
         self.db.add(project)
         self.db.commit()
         logger.info("Created project %r (uuid=%s)", project.name, project.uuid)
@@ -144,7 +148,7 @@ class ExampleDataService:
         """Copies the given stores (all downloaded ones when none are given), skipping those
         already in the project."""
         for store, names in self._downloaded_stores().items():
-            # Without a revisions.json, its download was cut short (see _copy_store()).
+            # Without a store.json, its download was cut short (see _copy_store()).
             if (stores and store not in stores) or f"{store}/{_MARKER}" not in names:
                 continue
             if self._exists(f"{project_uuid}/{store}/{_MARKER}"):
@@ -161,13 +165,13 @@ class ExampleDataService:
             )
 
     def data_record(self, project_uuid: UUID, store: str) -> DataRecordResult:
-        """The record a run on one of the project's copied stores starts from: its
-        `inputs` revision."""
+        """The record a run on one of the project's copied stores starts from: the `base`
+        revision its `store.json` references."""
         prefix = f"{project_uuid}/{store}"
-        revisions = self.client.get_object(Bucket=self.bucket, Key=f"{prefix}/{_MARKER}")
+        content = self.client.get_object(Bucket=self.bucket, Key=f"{prefix}/{_MARKER}")
         return DataRecordResult(
             store_url=f"s3://{self.bucket}/{prefix}",
-            revision_uuid=json.loads(revisions["Body"].read())["inputs"],
+            revision_uuid=json.loads(content["Body"].read())["references"]["base"]["revision"],
         )
 
     def _fill_project(self, project_uuid: UUID) -> None:
@@ -193,10 +197,14 @@ class ExampleDataService:
         return stores
 
     def _public_stores(self, http: httpx2.Client) -> list[str]:
-        listing = http.get(PUBLIC_OBJECTS_URL, params={"delimiter": "/", "prefix": _PUBLIC_PREFIX})
+        """The public folders with a `store.json`."""
+        listing = http.get(
+            PUBLIC_OBJECTS_URL,
+            params={"prefix": _PUBLIC_PREFIX, "matchGlob": f"{_PUBLIC_PREFIX}*/{_MARKER}"},
+        )
         return [
-            prefix.removeprefix(_PUBLIC_PREFIX).removesuffix("/")
-            for prefix in listing.raise_for_status().json()["prefixes"]
+            item["name"].removeprefix(_PUBLIC_PREFIX).removesuffix(f"/{_MARKER}")
+            for item in listing.raise_for_status().json()["items"]
         ]
 
     def _download_store(self, http: httpx2.Client, store: str) -> None:

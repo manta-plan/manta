@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { CSSProperties } from "react";
 import type { EChartsOption } from "echarts";
 import { CARD_SHADOWS, FONT_STACKS, type ReportTheme } from "../data/report-themes";

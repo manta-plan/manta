@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { SubmitEvent } from "react";
 import { useState } from "react";
 import { FiAlertCircle, FiRefreshCw, FiUser } from "react-icons/fi";
@@ -99,7 +103,12 @@ export function LoginPage() {
           />
 
           <label className="flex items-center gap-2 text-[12px] text-slate-500">
-            <input className="accent-secondary size-3.5 rounded" name="remember" type="checkbox" />
+            <input
+              className="accent-secondary size-3.5 rounded"
+              name="remember"
+              type="checkbox"
+              defaultChecked
+            />
             Remember me
           </label>
 

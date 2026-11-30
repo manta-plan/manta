@@ -31,27 +31,13 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    uv run manta
    ```
 
-3. In the third terminal, log in as the dev user and keep the token (from `backend/`).
-   This also registers the user with Manta, which every other request needs:
+3. In the third terminal, log in as the dev user and keep the token:
 
    ```bash
-   export TOKEN=$(uv run python -c "
-   import base64, json, urllib.request
-
-   def post(path, body):
-       request = urllib.request.Request(
-           f'http://localhost:8000{path}',
-           data=json.dumps(body).encode(),
-           headers={'Content-Type': 'application/json'},
-       )
-       return json.load(urllib.request.urlopen(request))
-
-   token = post('/v1/auth/login', {'username': 'manta-admin', 'password': 'manta-admin'})['access_token']
-   payload = token.split('.')[1]
-   claims = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
-   post('/v1/auth/register', {'username': 'manta-admin', 'idp_subject': claims['sub'], 'idp_source': claims['iss']})
-   print(token)
-   ")
+   export TOKEN=$(curl -s http://localhost:8000/v1/auth/login \
+     -H 'Content-Type: application/json' \
+     -d '{"username": "manta-admin", "password": "manta-admin"}' \
+     | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
    ```
 
    The token expires after 5 minutes.
@@ -74,12 +60,12 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s -X POST http://localhost:8000/v1/playbooks/expand/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"config": {"globals": {"expansion_mode": "myopic"}}}'
+     -d '{"config": {"inputs": {"expansion_mode": "myopic"}}}'
    ```
 
    Sending `{}` instead checks the `default_config`, which has no issues.
 
-6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `inputs` revision of its `BEL-pre-aggregated` store.
+6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.config` runs the playbook with its `default_config`.
    A config with issues is refused with a `422` listing the same issues the check above returns:
@@ -95,6 +81,9 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
 7. Follow the run.
    The first request returns the run's overall `status`, and the `config` and `data_record` it was started with.
+   The `config` is resolved: it has the default of each input that the run left out, and each step has its `with` merged in.
+   A step that runs has every expression evaluated, and a step that does not run has its `with` as written.
+   A run cannot set what `with` sets, so for a playbook with settings in `with`, the backend refuses this `config` for a new run.
    The second returns each step's `status`: `SKIPPED` when the run's config turns the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
    The third returns the run's logs:
 

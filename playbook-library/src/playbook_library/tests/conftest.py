@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """Fixtures shared by the tests that run real blocks.
 
@@ -15,8 +15,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from playbook.playbooks import Playbook, apply_settings, playbook_from_doc
 
+from playbook_library import library_catalogue
 from playbook_library.examples import inputs_ref
+from playbook_library.playbooks import library_playbooks
 from playbook_library.public_data import download_public_store
 
 if TYPE_CHECKING:
@@ -153,7 +156,7 @@ def public_revision(
 ) -> Callable[[str], "Revision"]:
     """Return a function that copies a store of the public test data under `tmp_path`.
 
-    The function takes the store's folder name, and opens its `inputs` revision.
+    The function takes the store's folder name, and opens its `base` revision.
     """
     from playbook.blocks.run import open_revision
 
@@ -175,3 +178,30 @@ def bel(public_revision) -> "Revision":
 def bel_hourly(public_revision) -> "Revision":
     """Copy BEL at hourly resolution, over three investment periods."""
     return public_revision("BEL-pre-aggregated-hourly")
+
+
+@pytest.fixture
+def model_energy(public_revision) -> "Revision":
+    """Copy PyPSA's model-energy example, a year at 3-hourly resolution."""
+    return public_revision("model-energy")
+
+
+@pytest.fixture
+def tuned_playbook() -> Callable[..., Playbook]:
+    """Build a library playbook with its default settings, some of them replaced.
+
+    The fixture takes the name of the playbook, then the settings to replace, by step id
+    and setting name. Every other setting is as the library ships it. A block that
+    cannot be imported is known from the committed catalogue.
+    """
+
+    def tune(name: str, settings: dict[str, dict] | None = None) -> Playbook:
+        shipped = library_playbooks()[name]
+        defaults = shipped.default_settings
+        replaced = {
+            step: {**defaults.get(step, {}), **value} for step, value in (settings or {}).items()
+        }
+        playbook = playbook_from_doc(shipped.doc, catalogue=library_catalogue())
+        return apply_settings(playbook, {**defaults, **replaced})
+
+    return tune

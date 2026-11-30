@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """Shared PyPSA work for the blocks in this library.
 
@@ -56,9 +56,9 @@ def investment_periods(rev: Revision) -> list[int]:
 
     A network without investment periods has none.
     """
-    if "period" not in rev.record.dims:
+    if "period" not in rev.record.dimensions:
         return []
-    return [period for (period,) in rev.record.dims["period"].fetchall()]
+    return [period for (period,) in rev.record.dimensions["period"].fetchall()]
 
 
 def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False) -> Revision:

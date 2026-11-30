@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Images placed on a report are stored inside it, in the browser's local
 // storage, so they are shrunk first. Small PNG, JPEG, WebP, GIF and SVG
 // files go in as they are.

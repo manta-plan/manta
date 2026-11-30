@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { PageSetup, Report, ReportPage } from "../data/reports";
 import type { ReportTheme } from "../data/report-themes";
 

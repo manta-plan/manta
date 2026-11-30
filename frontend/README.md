@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Manta Frontend
 
 <!-- --8<-- [start:docs-setup] -->
@@ -30,14 +36,8 @@ pnpm install
 ## Record server
 
 The data records (the New Project drawer, the Data Catalog, and the data record of a run) come from the record server in `docker/quack-server`, which runs only with the `temporary-quack-setup` Compose profile (see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#services)).
-Point the app at it in a file named `.env.local` in the `frontend` folder:
-
-```bash
-VITE_RECORD_SERVER=localhost:8010
-VITE_RECORD_TOKEN=devtoken
-```
-
-The port is `QUACK_SERVER_PORT` in `backend/.env`, and the token must match `QUACK_TOKEN` there.
+The dev server proxies `/api` and `/quack` to it on `localhost:${QUACK_SERVER_PORT}` (`8010`), and takes that port and the token from `QUACK_SERVER_PORT` and `QUACK_TOKEN` in `backend/.env`.
+No `.env.local` or `VITE_*` variables are needed.
 
 ## Running
 
@@ -59,7 +59,7 @@ A project has four tabs, switched from the header or with the keys `1` to `4` (`
 | Build   | `/project/:id/build[/:pageId]`     | The record and its scenarios: the level pages, plus drafting scenario changes |
 | Run     | `/project/:id/run[/:runId]`        | Runs and playbooks                                                            |
 | Inspect | `/project/:id/inspect[/:pageId]`   | The same level pages over a run result                                        |
-| Analyse | `/project/:id/analyse[/:reportId]` | Reports (a placeholder for now)                                               |
+| Analyse | `/project/:id/analyse[/:reportId]` | Inspections, data pages and reports over the record and its run results       |
 
 `/project/:id` opens Build.
 On Build and Inspect the sidebar holds the Scenarios panel over the Record tree, and the main area is a **level page** (`src/features/level/`): the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.

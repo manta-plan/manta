@@ -1,9 +1,17 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.0
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: ^(backend|playbook|playbook-library)/
+        files: ^(backend|datarecord-session|playbook|playbook-library)/
       - id: ruff-format
-        files: ^(backend|playbook|playbook-library)/
+        files: ^(backend|datarecord-session|playbook|playbook-library)/
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: v6.2.0
+    hooks:
+      - id: reuse-lint-file

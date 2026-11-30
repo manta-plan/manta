@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext, useMemo } from "react";
 import useSWRImmutable from "swr/immutable";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState } from "react";
 import { LuDatabase, LuFolderPlus, LuX } from "react-icons/lu";
 import { useLocation } from "wouter";

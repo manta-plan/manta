@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { isRunResult } from "./record-scenarios";
 import type { RecordInfo } from "./record-server/types";
 
