@@ -209,22 +209,11 @@ needs two of them:
   session is still active. Without it, every authenticated request returns
   `401`.
 
-**Local dev:** `docker compose up` applies both on every start (see the
-`keycloak` service in `docker/compose-dev-services.yaml`). Nothing to do.
-
-**Deployed servers:** apply both once, before deploying a backend that needs
-them, inside the Keycloak container:
-
-```bash
-KC=/opt/keycloak/bin/kcadm.sh
-$KC config credentials --server http://localhost:8080/ --realm master --user <admin> --password <password>
-$KC update realms/manta -s accessTokenLifespan=3600 -s ssoSessionIdleTimeout=604800 -s ssoSessionMaxLifespan=604800
-CID=$($KC get clients -r manta -q clientId=manta-client --fields id --format csv --noquotes)
-$KC create clients/$CID/protocol-mappers/models -r manta \
-  -s name=manta-client-audience -s protocol=openid-connect -s protocolMapper=oidc-audience-mapper \
-  -s 'config."included.client.audience"=manta-client' -s 'config."id.token.claim"=false' \
-  -s 'config."access.token.claim"=true' -s 'config."introspection.token.claim"=true'
-```
+The `keycloak` service in `docker/compose-dev-services.yaml` applies both
+each time its container starts. If Keycloak is already running from before
+this change, run `docker compose up` again so the container is recreated with
+the new settings. Deployed servers get them on their next deploy, because
+`scripts/deploy/vm-deploy.sh` stops and restarts the whole stack.
 
 Users who are already signed in keep their old session limits until they
 sign in again.
