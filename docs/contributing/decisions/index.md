@@ -7,7 +7,6 @@ SPDX-License-Identifier: CC-BY-4.0
 
 An architecture decision record (ADR) is a page about one decision on how Manta is built.
 It states what was decided, why, and the design that came out of it.
-It is written for Manta developers who were not part of the discussion.
 
 An ADR may be accompanied by a plan of how the decision should be implemented.
 If the plan is _short_, include it in the `design` section of your ADR.
@@ -17,7 +16,7 @@ Once implementation is merged, the plan folder should be **removed**, leaving th
 
 The last PR to merge, whether the ADR PR or an implementation PR, completes the ADR.
 It rewrites the design section to describe the design as built, deletes any plan folder, and sets the status to Implemented.
-The ADR then links to the plan at its last commit, so the detail stays in the history.
+The ADR then links to the plan at its last commit or ADR PR in case we ever need to consult the plan again.
 
 An implemented ADR is not edited, except to update its status or to make its prose clearer.
 To change a decision, write a new ADR and set the old one's status to "Superseded by ADR N".
