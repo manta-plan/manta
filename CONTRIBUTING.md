@@ -218,7 +218,9 @@ everywhere, so which package a file is in never changes how it should look.
   [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) for one-time setup.
 - **In CI**, the same Ruff checks run read-only on every PR: they fail the
   build on violations but never push a fixup commit. If pre-commit was
-  skipped or bypassed, fix locally and re-push.
+  skipped or bypassed, fix locally and re-push. The other pre-commit hooks,
+  which check whitespace, YAML, merge conflict markers, and large files, run in
+  CI the same way.
 
 ### Testing
 
