@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useChartHeight } from "./use-chart-height";
 import { useMemo } from "react";
 import { format } from "echarts";

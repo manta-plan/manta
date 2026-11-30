@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext, useEffect, type RefObject } from "react";
 import type { WidgetSetItem } from "./widget-sets";
 

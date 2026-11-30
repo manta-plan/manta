@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Small colour helpers for deriving shades from a theme's few base colours.
 
 function channels(hex: string): [number, number, number] {

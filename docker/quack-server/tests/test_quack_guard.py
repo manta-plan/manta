@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """The authorization macro (quack.py) that every client query passes.
 
 First the macro alone, on a bare connection: it decides on the parsed query,

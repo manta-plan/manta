@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect } from "react";
 import { hasUnfinishedRun } from "./status";
 import { useRunsStore } from "./store/runs-store";

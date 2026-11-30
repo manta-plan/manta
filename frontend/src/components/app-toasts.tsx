@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ReactNode } from "react";
 import { Toast } from "@base-ui/react/toast";
 import { LuX } from "react-icons/lu";

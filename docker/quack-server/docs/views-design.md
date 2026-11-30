@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # How the record server exposes a record over SQL
 
 As of 2026-11-24 (datarecord 0.1.0a2, the 24 November records). A proposal, open to change: nothing outside this repo

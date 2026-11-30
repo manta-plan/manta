@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field

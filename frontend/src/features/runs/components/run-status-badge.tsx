@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { formatRunStatus, getRunStatusHint, getStatusBadgeMeta } from "../status";
 import type { RunStatus } from "../types";
 

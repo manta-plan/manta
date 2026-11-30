@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useShownData } from "../../../project/lib/record-data";
 import { serverName, serverQuery } from "../../../project/lib/record-server/client";
 import { levelCtes, scopeKey, type LevelQueryScope } from "../../level-sql";
