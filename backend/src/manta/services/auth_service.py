@@ -68,15 +68,18 @@ def _is_known_active(token: str) -> bool:
         return expires_at is not None and expires_at > now
 
 
-def _remember_active(token: str) -> None:
+def _remember_active(token: str, expires_at: float) -> None:
+    # `expires_at` comes from a clock reading taken before introspection, so a
+    # slow answer can't push the window past ACTIVE_SESSION_CACHE_SECONDS after
+    # a logout that happened while the request was in flight.
     now = time.monotonic()
     with _active_tokens_lock:
         if len(_active_tokens) >= _MAX_CACHED_TOKENS:
-            for key in [k for k, expires_at in _active_tokens.items() if expires_at <= now]:
+            for key in [k for k, deadline in _active_tokens.items() if deadline <= now]:
                 del _active_tokens[key]
             if len(_active_tokens) >= _MAX_CACHED_TOKENS:
                 _active_tokens.clear()
-        _active_tokens[_token_key(token)] = now + ACTIVE_SESSION_CACHE_SECONDS
+        _active_tokens[_token_key(token)] = expires_at
 
 
 def _forget_active_tokens() -> None:
@@ -90,13 +93,14 @@ def _check_session_active(kc_client: KeycloakOpenID, token: str) -> None:
     # introspection asks Keycloak whether the token's session is still active.
     if _is_known_active(token):
         return
+    expires_at = time.monotonic() + ACTIVE_SESSION_CACHE_SECONDS
     try:
         introspection = kc_client.introspect(token)
     except KeycloakError as e:
         raise BackendError from e
     if introspection.get("active") is not True:
         raise AuthenticationError(detail="session is no longer active")
-    _remember_active(token)
+    _remember_active(token, expires_at)
 
 
 def _authenticate(db: Session, kc_client: KeycloakOpenID, token: str) -> AuthenticatedUserResult:
@@ -114,9 +118,10 @@ def _authenticate(db: Session, kc_client: KeycloakOpenID, token: str) -> Authent
 
     # decode_token(validate=True) checks the signature (via JWKS) and exp/nbf,
     # but NOT iss or aud - check iss explicitly against our single known realm.
-    # aud is intentionally not checked: manta-client has no audience mapper
-    # configured yet, so the claim isn't meaningful.
-    # TODO: configure / add an auth mapper
+    # aud isn't checked here: manta-client's audience mapper (manta-realm.json)
+    # puts the client in every access token's aud, and the introspection in
+    # _check_session_active reports a token active only when its aud names
+    # manta-client, so that check covers it.
     expected_issuer = well_known(kc_client)["issuer"]
     if claims.get("iss") != expected_issuer:
         raise AuthenticationError(

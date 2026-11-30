@@ -8,6 +8,7 @@ from keycloak.exceptions import KeycloakError, KeycloakPostError
 from sqlalchemy.exc import OperationalError
 
 from manta.entities import User
+from manta.services import auth_service
 from manta.services.auth_service import AuthService, _authenticate, _forget_active_tokens
 from manta.services.errors import AuthenticationError, BackendError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
@@ -143,6 +144,35 @@ def test_authenticate_asks_keycloak_once_per_token_while_cached(
     _authenticate(mock_db, mock_kc_client, "other-token")
 
     # Then
+    assert mock_kc_client.introspect.call_count == 2
+
+
+def test_authenticate_caches_from_before_a_slow_introspection(
+    mock_db_class, mock_kc_client, monkeypatch
+) -> None:
+    # Given
+    # A logout can land while introspection is in flight, so the cache window
+    # must start when the request starts, not when the slow answer arrives.
+    clock = [1000.0]
+    monkeypatch.setattr(auth_service.time, "monotonic", lambda: clock[0])
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    existing_user.id = 1
+    existing_user.uuid = uuid4()
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
+
+    def slow_introspect(token: str) -> dict:
+        clock[0] += 2.0
+        return {"active": True}
+
+    mock_kc_client.introspect.side_effect = slow_introspect
+
+    # When
+    _authenticate(mock_db, mock_kc_client, "some-token")
+    clock[0] = 1000.0 + auth_service.ACTIVE_SESSION_CACHE_SECONDS + 1.0
+    _authenticate(mock_db, mock_kc_client, "some-token")
+
+    # Then - 31 s after the first request started, Keycloak is asked again
     assert mock_kc_client.introspect.call_count == 2
 
 
