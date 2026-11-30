@@ -10,8 +10,9 @@
 #   (e.g. ghcr.io/manta-plan) and IMAGE_TAG, and `up --no-build`.
 # - Restarts every long-lived service after a reboot or a Docker upgrade. The
 #   dev files have no restart policy so that a crash stays visible locally. The
-#   one-shot services (block-image-builder-pypsa, playbooks-provision) get no
-#   restart policy.
+#   one-shot services (block-image-builder-pypsa,
+#   datarecord-session-image-builder, playbooks-provision) get no restart
+#   policy.
 #
 # A new service needs a line here, and a matching entry in publish-images.yml
 # if it has its own image.
@@ -35,7 +36,12 @@ services:
   backend:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
     restart: unless-stopped
-    environment: *env-images
+    environment:
+      <<: *env-images
+      DATARECORD_SESSION_IMAGE: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
+
+  datarecord-session-image-builder:
+    image: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
 
   frontend:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-frontend:${IMAGE_TAG:?}

@@ -300,7 +300,7 @@ The frontend's Caddy gets and renews a Let's Encrypt certificate for the hostnam
 The certificate lives in the `caddy-data` volume and survives redeployments, including `reset_data`.
 For how HTTPS is configured, see [docker/README.md](docker/README.md#https-on-a-domain).
 
-The VM pulls the images without logging in, so the five packages must be public.
+The VM pulls the images without logging in, so the six packages must be public.
 GitHub creates them private on the first publish: in the organisation's **Packages**, open each `manta-*` package, then **Package settings > Change visibility > Public**.
 This is needed once.
 
