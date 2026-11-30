@@ -35,7 +35,7 @@ TINY_NETWORK_SETTINGS = {
     "cluster": {"name": "agg_3h", "n_hours": 3, "segments": None},
     "expansion_overnight": {"aggregation": {"snapshot": "agg_3h"}},
     "expansion_myopic": {"aggregation": {"snapshot": "agg_3h"}},
-    "dispatch": {"optimize_config": {"horizon": 4}},
+    "dispatch": {"aggregation": {}, "load_shedding": None, "optimize_config": {"horizon": 4}},
 }
 ZONES_AND_CARRIERS = {"bus": "zone", "entity": "carrier"}
 ZONED_TINY_NETWORK_SETTINGS = {
