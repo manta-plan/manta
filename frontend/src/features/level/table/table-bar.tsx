@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ReactNode } from "react";
 import { LuBoxes, LuFilter, LuMap, LuMapPin, LuX } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";

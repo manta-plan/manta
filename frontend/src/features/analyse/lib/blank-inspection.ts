@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useProjectStore } from "../../project/store/project-store";
 import { DEFAULT_QUERY } from "./custom-query";
 import { newCustomItem, type CustomItem } from "./widget-sets";

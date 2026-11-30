@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // The record server serves datarecord stores that an admin uploads to its
 // bucket. Only its catalogue is read here: the list of records a project can
 // be created from.
@@ -7,8 +11,9 @@ export type RecordSummary = {
   id: string;
   label: string;
   description: string;
-  // Its named revisions, scenarios and run results alike.
-  revisions: string[];
+  // Its named revisions, scenarios and run results alike, as its store.json
+  // references them: id is the reference's name, revision the layer id.
+  references: { id: string; label: string; revision: string }[];
   size: number;
   modified: string | null;
   files: number;
@@ -67,7 +72,7 @@ export function getRecordCatalogue(): Promise<RecordCatalogue> {
   return recordServerGet<RecordCatalogue>("/api/records");
 }
 
-// A record's revision UUIDs by revision name, e.g. `{ inputs: "1bad4cfd-…" }`.
+// A record's revision UUIDs by revision name, e.g. `{ base: "1bad4cfd-…" }`.
 export async function getRecordRevisions(id: string): Promise<Record<string, string>> {
   const record = await recordServerGet<{ revisions: Record<string, string> | null }>(
     `/api/records/${encodeURIComponent(id)}/files`,

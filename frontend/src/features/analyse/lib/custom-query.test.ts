@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, it } from "vitest";
 import { parseQuerySql, querySql, type CustomQuery } from "./custom-query";
 import type { ResultTableInfo } from "./result-source";

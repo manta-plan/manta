@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """Run the `expand` playbook on the Belgian test model from the public test data bucket.
 
@@ -29,9 +29,9 @@ EXAMPLE_PLAYBOOK = "expand"
 
 
 def inputs_ref(store_dir: Path) -> RevisionRef:
-    """Point at the `inputs` revision that `revisions.json` of a public store lists."""
-    revisions = json.loads((store_dir / "revisions.json").read_text())
-    return RevisionRef(store=str(store_dir), id=UUID(revisions["inputs"]))
+    """Point at the `base` revision that `store.json` of a public store references."""
+    references = json.loads((store_dir / "store.json").read_text())["references"]
+    return RevisionRef(store=str(store_dir), id=UUID(references["base"]["revision"]))
 
 
 def main(argv: list[str]) -> int:

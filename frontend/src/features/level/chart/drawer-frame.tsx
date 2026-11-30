@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import type { ReactNode } from "react";

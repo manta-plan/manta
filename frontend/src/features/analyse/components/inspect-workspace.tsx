@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { PageSkeleton } from "../../../components/widget-states";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";

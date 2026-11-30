@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Segmented } from "../../../components/segmented";
 import { useRef, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";

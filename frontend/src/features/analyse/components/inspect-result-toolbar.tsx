@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Toolbar } from "@base-ui/react/toolbar";
 import { LuChartColumn, LuCircleOff, LuGitCompareArrows } from "react-icons/lu";
 import {
