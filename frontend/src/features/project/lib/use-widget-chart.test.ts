@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, it } from "vitest";
 import { graphic } from "echarts";
 import { ZOOM_HANDLE_HEIGHT, ZOOM_HANDLE_ICON, timeZoom } from "./use-widget-chart";

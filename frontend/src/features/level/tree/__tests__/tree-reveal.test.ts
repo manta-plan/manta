@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, it } from "vitest";
 import type { LoadedRecord } from "../../../project/store/types";
 import { levelPageId, type Level } from "../../level";

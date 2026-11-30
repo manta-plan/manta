@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { Level } from "./level";
 
 // Picks across the two trees (Entities and Locations). The level open is the
