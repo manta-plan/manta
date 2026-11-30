@@ -314,7 +314,7 @@ def _frame(rev: RecordLike, name: str) -> pd.DataFrame:
     frame = series_frame(rev, name)
     if "connection" in frame:
         frame["entity"] = frame["connection"].str.get("entity")
-        frame["bus"] = frame["connection"].str.get("bus")
+        frame["port"] = frame["connection"].str.get("port")
     return frame
 
 
@@ -393,7 +393,8 @@ def test_clustering_refuses_clusters_that_are_not_contiguous_runs(broken, multi_
 def test_expanded_results_stand_at_every_snapshot_once(name, expanded):
     rev, _, result = expanded
     frame = _stored(result, name)
-    counts = frame.groupby([c for c in ["entity", "bus"] if c in frame])["snapshot"].nunique()
+    keys = [c for c in ["entity", "port", "bus"] if c in frame]
+    counts = frame.groupby(keys)["snapshot"].nunique()
 
     assert len(frame) == counts.sum()
     assert (counts == len(snapshot_frame(rev.record))).all()
@@ -535,7 +536,7 @@ def test_expanding_over_expanded_results_replaces_them(expanded):
     rev, n_c, result = expanded
     again = write_expanded_results(n_c, n_c, result, "agg_3h", n_c.has_periods)
 
-    keys = ["entity", "bus", "snapshot"]
+    keys = ["entity", "port", "snapshot"]
     before = _stored(result, "p").drop(columns="connection").sort_values(keys, ignore_index=True)
     after = _stored(again, "p").drop(columns="connection").sort_values(keys, ignore_index=True)
     pd.testing.assert_frame_equal(after, before)
@@ -576,9 +577,10 @@ def test_expanded_prices_are_per_hour_whatever_the_weighting(
     assert np.allclose(prices["value"], 10.0)
 
 
-@pytest.mark.slow
-def test_expanding_bel_covers_every_hour_and_keeps_the_energy_of_each_cluster(bel_hourly):
-    rev = _aggregated(bel_hourly, "agg", resample_starts, 168)
+def test_expanding_model_energy_covers_every_snapshot_and_keeps_the_energy_of_each_cluster(
+    model_energy,
+):
+    rev = _aggregated(model_energy, "agg", resample_starts, 168)
     n_c = _solved(rev, "agg")
     result = write_expanded_results(n_c, n_c, rev, "agg", n_c.has_periods)
 
@@ -587,19 +589,16 @@ def test_expanding_bel_covers_every_hour_and_keeps_the_energy_of_each_cluster(be
     clustered = PyPSA.to_datarecord(n_c, con, results_only=True, base=expanded)
     flows = expanded.attributes["p"].join(expanded.properties["snapshot"], "snapshot")
     per_cluster = flows.aggregate(
-        "connection, snapshot.period AS period, agg, sum(value) AS energy, count(*) AS size, "
-        "count(DISTINCT snapshot) AS n",
-        "connection, snapshot.period, agg",
+        "connection, agg, sum(value) AS energy, count(*) AS size, count(DISTINCT snapshot) AS n",
+        "connection, agg",
     ).set_alias("e")
     at = per_cluster.join(
         clustered.attributes["p"].set_alias("c"),
-        "e.connection = c.connection AND e.period = c.snapshot.period "
-        "AND e.agg = c.snapshot.timestep",
+        "e.connection = c.connection AND e.agg = c.snapshot",
     )
-    keys = "e.connection.entity AS entity, e.connection.bus AS bus"
-    frame = at.project(f"{keys}, energy, size, n, c.value").df()
+    frame = at.project("e.connection::VARCHAR AS connection, energy, size, n, c.value").df()
 
     assert len(frame) == len(_clustered(n_c, rev, "p"))
     assert (frame["size"] == frame["n"]).all()
-    assert (frame.groupby(["entity", "bus"])["size"].sum() == len(snapshot_frame(rev.record))).all()
+    assert (frame.groupby("connection")["size"].sum() == len(snapshot_frame(rev.record))).all()
     assert np.allclose(frame["energy"], frame["value"] * frame["size"], rtol=1e-6, atol=1e-3)

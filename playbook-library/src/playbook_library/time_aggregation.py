@@ -50,7 +50,7 @@ class TimeLabels:
 
 def time_relation(record: RecordLike, axis: TimeAxis) -> DuckDBPyRelation:
     """Return the time dim of `record`, with its properties where it has any."""
-    relations = record.properties if axis.dim in record.properties else record.dims
+    relations = record.properties if axis.dim in record.properties else record.dimensions
     return relations[axis.dim]
 
 
@@ -65,7 +65,7 @@ def settled(record: RecordLike, attribute: str, axis: TimeAxis) -> DuckDBPyRelat
 
     A row without a step reaches every step that no row of its own coordinates names.
     """
-    labels = {axis.dim: record.dims[axis.dim]}
+    labels = {axis.dim: record.dimensions[axis.dim]}
     return settle(record.attributes[attribute], labels, record.flags()[attribute])
 
 
@@ -90,7 +90,7 @@ class Overlay:
         attributes: Relations | None = None,
     ) -> None:
         self.source = source
-        self.dims = source.dims
+        self.dimensions = source.dimensions
         self.schema = source.schema if schema is None else schema
         self.properties = source.properties if properties is None else properties
         self.attributes = source.attributes if attributes is None else attributes

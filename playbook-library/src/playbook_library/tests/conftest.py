@@ -153,7 +153,7 @@ def public_revision(
 ) -> Callable[[str], "Revision"]:
     """Return a function that copies a store of the public test data under `tmp_path`.
 
-    The function takes the store's folder name, and opens its `inputs` revision.
+    The function takes the store's folder name, and opens its `base` revision.
     """
     from playbook.blocks.run import open_revision
 
@@ -175,3 +175,9 @@ def bel(public_revision) -> "Revision":
 def bel_hourly(public_revision) -> "Revision":
     """Copy BEL at hourly resolution, over three investment periods."""
     return public_revision("BEL-pre-aggregated-hourly")
+
+
+@pytest.fixture
+def model_energy(public_revision) -> "Revision":
+    """Copy PyPSA's model-energy example, a year at 3-hourly resolution."""
+    return public_revision("model-energy")
