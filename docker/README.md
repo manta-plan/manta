@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Manta Docker
 
 Local development services, run via [Docker Compose](https://docs.docker.com/compose/).

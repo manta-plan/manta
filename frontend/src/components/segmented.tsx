@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useId, type ReactNode } from "react";
 import { motion } from "motion/react";
 import type { IconType } from "react-icons";

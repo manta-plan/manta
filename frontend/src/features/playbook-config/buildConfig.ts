@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { isConstant, isLinkedInput, resolveSchema } from "../../utils/jsonSchema";
 import type { JsonSchemaProperty, PlaybookConfig, PlaybookDetail } from "../../utils/playbookTypes";
 

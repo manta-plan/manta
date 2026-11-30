@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Manta Frontend
 
 <!-- --8<-- [start:docs-setup] -->

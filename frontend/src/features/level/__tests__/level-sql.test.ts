@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterEach, describe, expect, it } from "vitest";
 import { setRecordCatalog } from "../../project/lib/record-server/client";
 import { entitiesSql, levelCtes, membersSql, scopeKey, spanCondition, spanSql } from "../level-sql";
@@ -54,7 +58,7 @@ describe("level SQL", () => {
     expect(sql).toContain("rec__base.properties.entity");
     expect(sql).toContain("rec__base.manta.attribute_summary");
     expect(sql).toContain("rec__base.manta.branches");
-    expect(spanSql("2030", null)).toContain("rec__base.dims.snapshot");
+    expect(spanSql("2030", null)).toContain("rec__base.dimensions.snapshot");
   });
 
   it("keys a scope by level, period, window and locations", () => {
