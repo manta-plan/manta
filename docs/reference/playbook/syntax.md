@@ -25,10 +25,13 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
       - id: cluster
         block: time_partition
         with:
+          name: agg_3h
           n_hours: 3
 
       - id: expansion
         block: overnight_capacity_expansion
+        with:
+          time_aggregation: agg_3h
     ```
 
 === "Python"
@@ -42,14 +45,21 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
         name="cluster_and_expand",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
-            BlockStepDoc(id="cluster", block="time_partition", with_={"n_hours": 3}),
-            BlockStepDoc(id="expansion", block="overnight_capacity_expansion"),
+            BlockStepDoc(
+                id="cluster", block="time_partition", with_={"name": "agg_3h", "n_hours": 3}
+            ),
+            BlockStepDoc(
+                id="expansion",
+                block="overnight_capacity_expansion",
+                with_={"time_aggregation": "agg_3h"},
+            ),
         ],
     )
     playbook = playbook_from_doc(doc, catalogue=library_catalogue())
     ```
 
-In step `cluster`, `time_partition` aggregates the time series to a resolution of three hours, and `overnight_capacity_expansion` then optimises capacities on the aggregated time series.
+In step `cluster`, `time_partition` aggregates the time series to a resolution of three hours and keeps the result as the time aggregation `agg_3h`.
+In step `expansion`, `overnight_capacity_expansion` then optimises capacities by `agg_3h`.
 
 ## Documents and playbooks
 
@@ -697,7 +707,14 @@ Its default settings, in [`configs/cluster_expand_dispatch.yaml`](https://github
 
 ```yaml
 cluster:
-  n_hours: 3
+  name: seg_730
+  segments: 730
+
+expansion_overnight:
+  time_aggregation: seg_730
+
+expansion_myopic:
+  time_aggregation: seg_730
 
 dispatch:
   optimize_config:
@@ -705,7 +722,8 @@ dispatch:
     overlap: 24
 ```
 
-With these settings, `time_partition` aggregates the time series to a resolution of three hours.
+With these settings, `time_partition` aggregates the time series into 730 segments and keeps the result as the time aggregation `seg_730`.
+The expansion step that runs then solves by `seg_730`.
 The rolling horizon dispatch then runs in windows of 168 hours that overlap by 24 hours.
 
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
