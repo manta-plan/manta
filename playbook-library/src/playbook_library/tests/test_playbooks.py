@@ -73,7 +73,7 @@ def test_the_library_ships_the_playbook(name, steps):
 ZONES_AND_GROUPS = {"bus": "busmap_5", "entity": "technology_group"}
 SEG_730_ZONES_AND_GROUPS = {"snapshot": "seg_730", **ZONES_AND_GROUPS}
 HIPO = {"solver_options": {"solver": "hipo"}}
-IPX = {"solver_options": {"solver": "ipx"}}
+IPX = {"solver_options": {"solver": "ipx", "run_crossover": "on"}}
 SIMPLEX = {"solver_options": {"solver": "simplex"}}
 
 
