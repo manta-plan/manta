@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+name: expand_and_dispatch
+
+initial_data:
+  dims: [snapshot]
+
+inputs:
+  dispatch_resolution: {type: string, required: true}
+
+steps:
+  - id: plan
+    playbook: capacity_expansion
+    inputs: inherit
+
+  - id: partition_weekly
+    block: timeseries_partitioning
+    with:
+      method: resample
+      resolution: ${{ inputs.dispatch_resolution }}
+      property: weekly
+
+  - id: dispatch
+    block: dispatch_optimisation
+    with:
+      aggregation:
+        snapshot: weekly
+        bus: ${{ inputs.bus }}
