@@ -625,7 +625,7 @@ def test_a_setting_the_solve_would_refuse_is_refused_as_config(setting, value):
     for key in reversed(setting.split(".")):
         config = {key: config}
     with pytest.raises(ValidationError, match=setting):
-        RollingHorizonDispatch.merge_config(config, {})
+        RollingHorizonDispatch(config)
 
 
 @pytest.mark.parametrize(
