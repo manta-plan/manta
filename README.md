@@ -304,6 +304,13 @@ The VM pulls the images without logging in, so the six packages must be public.
 GitHub creates them private on the first publish: in the organisation's **Packages**, open each `manta-*` package, then **Package settings > Change visibility > Public**.
 This is needed once.
 
+On the VM only the frontend's Caddy publishes ports, 80 and 443: the compose
+override drops every other service's published port. By default they are
+published on every interface. To bind them to one address (for example
+`127.0.0.1`, or a private address behind a load balancer), set the repository
+variable `BIND_IP`, or the same variable on the VM's environment to override it
+for that VM. The next deployment applies it, with no change to the scripts.
+
 ### Deploying the `app` branch
 
 [`deploy-app.yml`](.github/workflows/deploy-app.yml) calls the same workflow on every push to the `app` branch and deploys it to `app.manta-plan.org`.

@@ -36,9 +36,11 @@ services:
       # HTTPS certificate, which needs ports 80 and 443 reachable.
       SITE_ADDRESS: ${SITE_ADDRESS:-:80}
     ports:
-      - "${FRONTEND_PORT:-80}:80"
+      # BIND_IP is the host address the ports are published on: every interface
+      # by default, or e.g. 127.0.0.1 to keep the app off the network.
+      - "${BIND_IP:-0.0.0.0}:${FRONTEND_PORT:-80}:80"
       # Only used when SITE_ADDRESS is a domain.
-      - "${FRONTEND_HTTPS_PORT:-443}:443"
+      - "${BIND_IP:-0.0.0.0}:${FRONTEND_HTTPS_PORT:-443}:443"
     volumes:
       # Caddy's certificates and ACME account: without it every recreate
       # asks Let's Encrypt for a new certificate, and its rate limits bite.
