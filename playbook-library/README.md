@@ -132,7 +132,7 @@ catalogue must all keep working in an environment that has never heard of PyPSA.
    every input a default, so that a user can run the playbook without setting any.
 4. Write the default of every other setting in `playbooks/configs/`, in a file with
    the same name as the playbook file, by step id. `configs/cluster_expand_dispatch.yaml`
-   sets the time aggregation of `cluster`, the `time_aggregation` each expansion step
+   sets the time aggregation of `cluster`, the `aggregation` each expansion step
    solves by, and the dispatch windows of `dispatch`. A run starts from
    these settings and can change each of them.
 5. Run the tests. The tests in `tests/test_playbooks.py` check every playbook in

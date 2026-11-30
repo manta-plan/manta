@@ -216,8 +216,8 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
         **default_config,
         "inputs": {},
         "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {"time_aggregation": "seg_10"},
-        "expansion_myopic": {"time_aggregation": "seg_10"},
+        "expansion_overnight": {"aggregation": {"snapshot": "seg_10"}},
+        "expansion_myopic": {"aggregation": {"snapshot": "seg_10"}},
     }
 
     # When
@@ -239,14 +239,18 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
         "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
         "cluster": {"name": "seg_10", "segments": 10},
         "expansion_overnight": {
-            "time_aggregation": "seg_10",
+            "aggregation": {"snapshot": "seg_10"},
             "optimize_config": {"solver_name": "highs"},
         },
         "expansion_myopic": {
-            "time_aggregation": "seg_10",
+            "aggregation": {"snapshot": "seg_10"},
             "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
         },
-        "dispatch": {"optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24}},
+        "dispatch": {
+            "aggregation": {"bus": "busmap_5", "entity": "technology_group"},
+            "load_shedding": {},
+            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
+        },
     }
 
 

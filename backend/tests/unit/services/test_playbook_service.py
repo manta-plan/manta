@@ -88,12 +88,18 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     result = service.get_playbook("cluster-expand-dispatch")
 
     # Then
+    zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
+    seg_730_zones_and_groups = {"snapshot": "seg_730", **zones_and_groups}
     assert result.default_config == {
         "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
         "cluster": {"name": "seg_730", "segments": 730},
-        "expansion_overnight": {"time_aggregation": "seg_730"},
-        "expansion_myopic": {"time_aggregation": "seg_730"},
-        "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
+        "expansion_overnight": {"aggregation": seg_730_zones_and_groups},
+        "expansion_myopic": {"aggregation": seg_730_zones_and_groups},
+        "dispatch": {
+            "aggregation": zones_and_groups,
+            "load_shedding": {},
+            "optimize_config": {"horizon": 168, "overlap": 24},
+        },
     }
 
 
