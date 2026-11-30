@@ -55,13 +55,13 @@ docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
   --profile temporary-quack-setup up --build
 ```
 
-This builds the backend and frontend images and starts them along with
-Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, the playbook workers and
-the temporary record server (`quack-server`), which serves the example data
-records: the list you pick from when creating a project, and the data the
-Build, Inspect and Analyse tabs read. The `--profile temporary-quack-setup`
-flag is what starts the record server; without it the frontend has no records
-to show.
+This builds the backend, frontend, and datarecord session images, and starts
+the first two along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak,
+the playbook workers and the temporary record server (`quack-server`), which
+serves the example data records: the list you pick from when creating a
+project, and the data the Build, Inspect and Analyse tabs read. The `--profile
+temporary-quack-setup` flag is what starts the record server; without it the
+frontend has no records to show.
 
 All configuration comes from [`backend/.env`](backend/.env), which already has
 working local defaults. Nothing needs to be filled in.
@@ -197,6 +197,7 @@ manta/
 ├── runner/            # the Prefect runtime that executes playbooks — see runner/README.md
 ├── playbook/          # blocks and playbooks: the modelling framework
 ├── playbook-library/  # the blocks and playbooks Manta ships, built on PyPSA
+├── datarecord-session/ # read-only SQL on a project's datarecord stores, one container per user and project
 ├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak, record server) — see docker/README.md
 ├── docs/              # the documentation site, built with MkDocs
 ├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
@@ -216,6 +217,7 @@ the package-level READMEs for setup instructions:
 - [runner/README.md](runner/README.md) for the Prefect runtime that executes playbooks.
 - [playbook/README.md](playbook/README.md) for writing blocks and playbooks.
 - [playbook-library/README.md](playbook-library/README.md) for the blocks and playbooks Manta ships.
+- [datarecord-session/README.md](datarecord-session/README.md) for the datarecord session service.
 - [docker/README.md](docker/README.md) for local services and Docker notes.
 
 <!-- --8<-- [start:docs-test-deployment] -->

@@ -59,9 +59,10 @@ The local stack is Docker Compose, from `docker/compose-dev-services.yaml`.
 The stack is its own apply layer.
 The `playbooks-provision` service creates the pools and deployments, and the workers are two Compose services.
 Neither has a restart policy, so a crashed service stays visible rather than restarting quietly.
-The backend runs outside Compose, as a process on the host.
+The backend runs either as a process on the host or as a Compose service, from `docker/compose-dev-backend.yaml`.
+Only the backend in Compose reaches the datarecord session containers, because it calls them by container name on the stack's network.
 
-The block worker starts each block container through the host's Docker socket.
+The block worker starts each block container through the host's Docker socket, and the backend starts each [datarecord session](architecture.md#datarecord-sessions) container through the same socket.
 Those containers are siblings of the Compose services, joined to the stack's network so that they reach the object store.
 Access to the Docker socket gives control of the host's Docker, which is acceptable for a development stack only.
 
