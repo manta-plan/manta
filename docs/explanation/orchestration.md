@@ -187,6 +187,31 @@ A block that does not is stopped by the playbook timeout instead.
 
 Either way the playbook run reaches a final state, which frees its slot in the playbooks pool.
 
+### What ends a run whose process is gone
+
+The timeouts above are enforced by the process that executes the flow, so they cannot end a playbook run whose process is gone.
+A playbook worker that is killed leaves such runs behind.
+Prefect keeps each one in the state it was in, so it counts against its user's limit and the container of its step runs on.
+
+So a playbook run sends two reports at an interval, and `python -m runner.deploy` registers one Prefect automation for each.
+An automation acts once its report has been missing for the heartbeat timeout:
+
+| Report                        | Sent as                                             | Automation                        | When the report stops                                             |
+| ----------------------------- | --------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------- |
+| The process is alive          | Prefect's own heartbeat event                       | `crash-silent-playbook-runs`      | Prefect sets the playbook run to `CRASHED`, which frees its slot. |
+| The run is waiting for a step | A `manta.playbook-step.awaited` event for that step | `cancel-unawaited-playbook-steps` | Prefect sets the step to `CANCELLING`, which stops its container. |
+
+`MANTA_PLAYBOOK_HEARTBEAT_SECONDS` sets the interval, and `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` the timeout.
+`python -m runner.deploy` refuses an interval below 30 seconds, the shortest Prefect accepts, and a timeout below three intervals.
+One late report therefore ends nothing.
+
+Prefect watches a playbook run from the moment a worker claims it, so a queued run is never ended.
+It watches a step from the moment the step is dispatched, so a step still queued when the reports stop never starts.
+
+A deploy replaces both automations, and Prefect then no longer knows which flow runs they were watching.
+So `python -m runner.deploy` also sends a `manta.flow-run.watched` event for every claimed playbook run and every unfinished step.
+A run whose process was gone before the deploy is still ended that way.
+
 ### What the backend does
 
 The backend does three things with Prefect, and each is small:
@@ -242,5 +267,5 @@ The local stack publishes the Prefect UI on `localhost:4200`, for development on
 A change to what a run does belongs in `playbook` or a block library.
 A change to where or how a step runs belongs in a work pool, a worker or an image.
 `runner` and the stack set those up.
-Retries, timeouts and the limit on concurrent playbook runs are Prefect settings, so a change to them belongs in Prefect's configuration, not in the backend.
+Retries, timeouts, the limit on concurrent playbook runs and what ends a run whose process is gone are Prefect settings, so a change to them belongs in Prefect's configuration, not in the backend.
 The limit on one user's active runs is the exception: it depends on who owns a run, which only the backend knows.

@@ -100,7 +100,7 @@ Once every environment is an image, `MANIFEST` could be dropped, or read as wher
 
 ### Should a run resume from its last finished step? {#resuming-a-run}
 
-If the playbook worker stops during a run, the run fails and a step it already started runs on without a parent.
+If the playbook worker stops during a run, the run ends as crashed and the step it was waiting for is cancelled.
 Running the playbook flow on a long-lived process worker makes that rare, not impossible.
 Resuming is substantial work, and may pay off for capacity expansion playbooks that run for hours.
 

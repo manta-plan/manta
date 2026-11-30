@@ -119,6 +119,8 @@ services:
       # Checked against the block timeout below: a playbook timeout that is not
       # the larger of the two fails this service, and the workers never start.
       MANTA_PLAYBOOK_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_TIMEOUT_SECONDS}
+      MANTA_PLAYBOOK_HEARTBEAT_SECONDS: ${MANTA_PLAYBOOK_HEARTBEAT_SECONDS}
+      MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS}
       # Everything below ends up in the blocks pool's job template, i.e. in
       # every block container: what to run, which network to join, and how to
       # reach the object store. Compose-internal names throughout.
@@ -179,6 +181,10 @@ services:
       # The timeout of the run-playbook flow, which this worker executes. (The
       # block timeout reaches each block container through the pool instead.)
       MANTA_PLAYBOOK_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_TIMEOUT_SECONDS}
+      # How often a playbook run reports that it is alive and which step it is
+      # waiting for. Prefect reads the first name, the flow the second.
+      PREFECT_FLOWS_HEARTBEAT_FREQUENCY: ${MANTA_PLAYBOOK_HEARTBEAT_SECONDS}
+      MANTA_PLAYBOOK_HEARTBEAT_SECONDS: ${MANTA_PLAYBOOK_HEARTBEAT_SECONDS}
     depends_on:
       playbooks-provision:
         condition: service_completed_successfully
