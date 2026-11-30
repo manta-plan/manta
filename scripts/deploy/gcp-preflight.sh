@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 # Lists which of the permissions a deployment needs the current identity is
 # missing, in the hosting project and in the project of the DNS zone. Changes
 # nothing, so it is safe to run at any time, also locally:

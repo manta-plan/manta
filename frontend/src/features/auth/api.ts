@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { postJson } from "../../api/manta";
 import { clearSession, getRefreshToken, startSession } from "./session";
 import type { LoginResponse } from "./types";

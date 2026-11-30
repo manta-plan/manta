@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState, type ReactNode } from "react";
 import { LinesSkeleton, PageSkeleton, TableSkeleton } from "../../../components/widget-states";
 import { Link, useLocation, useParams } from "wouter";

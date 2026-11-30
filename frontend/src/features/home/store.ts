@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { create } from "zustand";
 import { removeProjectInspections } from "../analyse/lib/project-inspections";
 import { removeProjectReports } from "../analyse/lib/project-reports";
