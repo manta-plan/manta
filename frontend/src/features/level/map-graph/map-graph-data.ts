@@ -249,10 +249,7 @@ async function readGeometry<T>(sql: string): Promise<T[] | null> {
     // Anything but a missing relation (a timeout...) is thrown, so a later fetch retries.
     if (!isMissingRelation(error)) throw error;
     missingGeometry.add(catalog);
-    console.warn(
-      "No manta.entity_geometry on the record server: the map shows no entity siting.",
-      error,
-    );
+    console.warn("No manta.entity_geometry in the record: the map shows no entity siting.", error);
     return null;
   }
 }

@@ -87,7 +87,7 @@ export function ProjectsSection() {
           </div>
           <h2 className="text-surface-100 mt-3 text-[14px] font-medium">No projects yet</h2>
           <p className="text-surface-400 mt-1 max-w-sm text-[12px] leading-5">
-            Create a project to explore the record on the record server.
+            Create a project to explore its data.
           </p>
           <button
             onClick={openNewProjectDrawer}
