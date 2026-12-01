@@ -39,7 +39,7 @@ flowchart LR
 
 ## Where to start
 
-- To learn what Manta is for and why it exists, read [Manta's purpose](user-guide/purpose.md).
+- To learn about the problem Manta answers, read [Manta's purpose](user-guide/purpose.md).
 - To use the web app as a modeller, read the [user guide](user-guide/index.md).
 - To write or run blocks and playbooks, follow [Blocks and playbooks](installation/blocks-and-playbooks.md), then read the [playbook and playbook-library contributing guide](contributing/playbook.md) and the [`playbook` reference](reference/playbook/api.md).
 - To work on Manta itself, follow [Full stack](installation/full-stack.md), [Backend](installation/backend.md), or [Frontend](installation/frontend.md).

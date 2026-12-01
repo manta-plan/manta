@@ -6,13 +6,13 @@ SPDX-License-Identifier: CC-BY-4.0
 # How a project works in Manta
 
 A project in Manta moves through seven stages from signing in to sharing a report.
-This page explains each stage, and the kinds of analysis that Manta is designed for.
-For why Manta is built this way, see [Manta's purpose](purpose.md).
+This page explains each stage, and the kinds of analysis that Manta is designed to support.
+To learn more about the reasons behind Manta's design, see [Manta's purpose](purpose.md).
 
 !!! warning "Manta is still under development"
 
     Currently, the web app supports only some of the stages on this page, and some of those only in part.
-    For what you can do in each stage today, see the [table of stages](index.md#what-the-web-app-supports-today).
+    For more detail on the current functionality of each stage, see the [table of stages](index.md#what-the-web-app-supports-today).
     Our goal is a web app that supports all seven stages as this page describes them.
 
 ## The stages of a project
@@ -24,9 +24,9 @@ The diagram below shows the seven stages, and the layers of data that they add t
 </div>
 
 The top row shows what you do, from left to right.
-The bottom part shows the store in which Manta keeps the project's model, scenarios, and results as layers (the [data record](concepts.md)).
-A solid arrow marks a stage in which Manta adds a layer.
-A dashed arrow marks a stage in which Manta reads the layers beneath it.
+The bottom part shows the store where Manta keeps the project's model, scenarios, and results as layers (the [data record](concepts.md)).
+A solid arrow marks a stage where Manta adds a layer.
+A dashed arrow marks a stage where Manta reads existing layers.
 
 In the Run stage, Manta adds one result layer to the data record for each unit of work (a [block](#blocks)) in the analysis workflow (a [playbook](#playbooks)) that you run.
 The diagram shows three blocks as an example.
@@ -35,7 +35,7 @@ Manta adds each layer on top of the layers before it, so the layers underneath s
 ## Projects
 
 A project is one energy system study.
-It contains the model that the study starts from, the scenarios it tests, every run on those scenarios, and the results.
+It contains the study's starting model, the scenarios it tests, every run on those scenarios, and the results.
 In the first two stages, you sign in, and then you create a project or open one you made before.
 Manta keeps every change to the data of a project.
 
@@ -60,7 +60,7 @@ In the Model stage, you view the model's network on a map, and you browse its co
     Currently, when you create a project, you pick a ready-made model that an administrator has added to Manta.
     We plan to let you bring in a model of your own.
     We also plan to add a way to build a model in the web app in 2027, from datasets that are ready to use.
-    To track our milestones for this, see the [table of stages](index.md#what-the-web-app-supports-today).
+    To follow progress on this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
 !!! note "Supported modelling frameworks"
 
@@ -101,8 +101,7 @@ It has default settings for each of its blocks, so you change only the settings 
 ### Kinds of analysis
 
 Energy system studies fall into a few broad groups.
-Below are the kinds of studies we are working to support or already support in Manta.
-The table lists analyses from each group, and the question that you answer with each one.
+The table below shows analyses from each group that Manta supports or that we are working to support, with the question each one answers.
 
 | Group              | Analysis                     | Question                                                                                                                       |
 | ------------------ | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -140,7 +139,7 @@ The example playbook for integrated resource planning first aggregates the time 
 It then runs a rolling horizon dispatch, to verify that supply meets demand with those capacities.
 The example playbook for resource adequacy starts from capacities that are already fixed, and tests them in many weather years and outage patterns.
 Both playbooks use the same blocks for the rolling horizon dispatch and for the adequacy metrics.
-So a community-manged library of blocks could be used to create any number of playbooks.
+So a community-managed library of blocks could be used to create any number of playbooks.
 
 ### Configuration
 
@@ -153,7 +152,7 @@ So you can fix a mistake in the configuration before any block runs.
 
 !!! info "See also"
 
-    For what a playbook is made of and how Manta runs one, see [Playbooks and blocks](playbooks.md).
+    For more detail on playbooks, see [Playbooks and blocks](playbooks.md).
 
 ## Runs and results
 
@@ -179,9 +178,9 @@ Once you're ready, you can export the report as a PDF to print or share.
 
 !!! note "Run, Inspect, and Analyse today"
 
-    Currently, a run starts from the input model of the data record, so it leaves out the changes of a scenario.
-    We plan for a run to start from the scenario that you pick, and to add the Analyse stages to the web app.
-    For the milestones that track this work, see the [table of stages](index.md#what-the-web-app-supports-today).
+    Currently, a run starts from the base model of the data record, so a scenario built from that base cannot be run.
+    We plan for a run to start from any scenario of your choice.
+    For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
 !!! info "See also"
 

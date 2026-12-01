@@ -12,7 +12,7 @@ This page explains the problem Manta answers, the kind of application it is, and
 !!! warning "Manta is still under development"
 
     This page describes what Manta is designed to become.
-    The [user guide](index.md#what-the-web-app-supports-today) lists what the web app supports today.
+    For more detail on the web app's current functionality, see the [user guide](index.md#what-the-web-app-supports-today).
 
 ## The usability barrier
 
@@ -32,7 +32,7 @@ It is more than a graphical user interface (GUI), which is a set of screens that
 A GUI alone would fall short.
 It helps one modeller work a little faster, but it ties every study to the one tool underneath.
 The organisation cannot pick the best tool for each question, or move to better tools as the field advances.
-A simple GUI also has no shared projects, no control over who sees what, and no record of what was run.
+A simple GUI also has no shared projects, no control over who sees each result, and no record of past runs.
 
 Manta serves grid operators, regulators, governments, and industry.
 To use a tool for real decisions, these organisations need more than a GUI:
@@ -45,13 +45,13 @@ To use a tool for real decisions, these organisations need more than a GUI:
 - Shared projects, where teams can collaborate.
 - Accounts, with administrators who decide who can view and edit each project.
 
-The [Users and scope](scope.md) page sets out how these needs shape Manta's design.
+To learn more about how these needs influence Manta's design, see [Users and scope](scope.md).
 
 ## A shared structure for the community to fill
 
 Manta does not aim to contain every model and analysis from the start.
 It provides the foundation, and a community of experts adds the parts that run on it.
-The diagram shows who adds what, and who uses it.
+The diagram below shows what each group adds, and who uses it.
 
 ![Tool developers create modular workflow blocks, which analysis experts use to create repeatable playbooks. A data community creates model-ready datasets, which modelling experts use to create transparent and validated models. Analysts run playbooks on models, and see the results in interactive dashboards. Decision makers use the resulting transparent and reproducible analyses.](../static/purpose-community-draft.webp)
 
@@ -74,13 +74,13 @@ Every block describes its settings and its inputs in the same way, so a block fr
 Without that shared shape, each contribution would be a one-off that only its author could connect.
 Manta includes a first set of blocks and playbooks.
 Developers and tool creators can add new blocks, and analysts can build new playbooks from them.
-[Concepts](concepts.md) defines each of these terms.
+For more detail on these terms, see [Concepts](concepts.md).
 
 ## The modelling tools under Manta
 
 Manta's first goal is a consistent, reliable application that grid operators and industry can use, whatever tool runs underneath.
 To reach that goal quickly, the blocks included in Manta currently use [PyPSA](https://pypsa.org), an open-source power system modelling tool.
-For the models you can bring in today, see [Models](how-a-study-works.md#models).
+For more detail on currently supported models, see [Models](how-a-project-works.md#models).
 
 Manta is not a wrapper for PyPSA, though.
 None of its structure is designed for PyPSA: projects, runs, blocks, playbooks and stored results work the same whichever tool a block uses.

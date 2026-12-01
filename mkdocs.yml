@@ -121,7 +121,7 @@ nav:
   - User guide:
       - user-guide/index.md
       - Manta's purpose: user-guide/purpose.md
-      - How a study works in Manta: user-guide/how-a-study-works.md
+      - How a project works in Manta: user-guide/how-a-project-works.md
       - Users and scope: user-guide/scope.md
       - Concepts: user-guide/concepts.md
       - Playbooks and blocks: user-guide/playbooks.md
