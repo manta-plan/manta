@@ -83,6 +83,13 @@ def logout(request: RefreshTokenRequest, service: AuthService = Depends()) -> No
     "/guest",
     response_model=LoginResult,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "description": "Guest login is turned off on this instance "
+            "(`guest_login_enabled` in `GET /v1/auth/config`)",
+        },
+        status.HTTP_429_TOO_MANY_REQUESTS: {"description": "Too many guest logins"},
+    },
     # In this order, so a refused guest login doesn't count against the rate limit.
     dependencies=[Depends(require_guest_login_enabled), Depends(limit_guest_logins)],
 )

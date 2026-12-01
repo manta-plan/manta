@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from collections.abc import Iterator
 
 import pytest
@@ -46,7 +50,7 @@ def test_refused_guest_logins_are_not_rate_limited(monkeypatch, client: TestClie
     response = client.post("/auth/guest")
 
     # Then
-    assert response.status_code != 429
+    assert response.status_code == 201
 
 
 def test_guest_login_works_by_default(monkeypatch, client: TestClient) -> None:
@@ -60,7 +64,10 @@ def test_guest_login_works_by_default(monkeypatch, client: TestClient) -> None:
     assert response.status_code == 201
 
 
-@pytest.mark.parametrize(("value", "expected"), [("false", False), ("true", True)])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("true", True), ("True", True), ("false", False), ("0", False), ("", False)],
+)
 def test_auth_config_reports_whether_guest_login_is_enabled(
     monkeypatch, client: TestClient, value: str, expected: bool
 ) -> None:
