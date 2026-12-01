@@ -112,6 +112,16 @@ HELD = ["status", "start_up", "shut_down"]
 BRANCHES = ["Line", "Transformer"]
 """The components whose members within a merged bus are dropped and keep their capacity."""
 
+LEFT_OUT = ["Transformer", "Shape", "SubNetwork", "LineType", "TransformerType"]
+"""The components a bus aggregation leaves out: transformers, which `spatial_maps` allows
+only within merged buses, shapes, and those PyPSA sets up again."""
+
+CARRIED = ["Bus", "Line", "GlobalConstraint", "Carrier", *ENTITY_COMPONENTS, *LEFT_OUT]
+"""The components a bus aggregation merges, carries over or leaves out."""
+
+REPRESENTATIVE = "representative"
+"""The line attribute by which a bus aggregation has PyPSA merge lines as `SpatialMaps.lines`."""
+
 LINE_FLOWS = ["p0", "p1"]
 """The branch results a solve always sets, even where every branch lies within a merged bus."""
 
@@ -459,23 +469,42 @@ def _s_nom_max(lines: pd.DataFrame, groups: pd.Series) -> pd.Series:
     return limits
 
 
-def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
-    """Return `n` with its buses merged as `maps` says, by PyPSA's clustering.
+def _grid(n: pypsa.Network, lines: pd.DataFrame) -> pypsa.Network:
+    """Return a network of the buses of `n` and of `lines`, at the snapshots and investment
+    periods of `n`, with the time series of `n` that are inputs of lines."""
+    grid = pypsa.Network()
+    grid.set_snapshots(n.snapshots)
+    grid.snapshot_weightings = n.snapshot_weightings
+    if not n.investment_periods.empty:
+        grid.set_investment_periods(n.investment_periods)
+        grid.investment_period_weightings = n.investment_period_weightings
+    grid.c.buses.static = n.c.buses.static
+    grid.c.lines.static = lines
+    for attr in n.c.lines.dynamic.keys() - set(_outputs(n.components["Line"])):
+        grid.c.lines.dynamic[attr] = n.c.lines.dynamic[attr]
+    return grid
 
-    Lines of one cohort merge between each pair of merged buses, under their representative
-    line, as PyPSA merges them: they span the distance between the merged buses and add up
-    their parallels and capacity, and lines of one type keep it and take their impedances
-    from it. Their `s_nom_max` is as `_s_nom_max` says. Raises `ValueError` where lines of
-    different types merge. Lines and transformers within a merged bus are dropped. Assets
-    move to the merged buses, and links keep their length and cost. A link whose ends merge
-    into one bus is kept. The limits PyPSA reads from `nom_min_...` and `nom_max_...` bus
-    attributes add up. Land-use limits `maps.constraints` merges keep the constant of the
-    first until `restate_land_use` states them again. Any other bus or line attribute PyPSA
-    does not know is unset where buses or lines merge if text or a flag, and else the
-    representative's, as is the location. Time series of results of an earlier solve at
-    buses, lines and links are left out.
+
+def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
+    """Return the buses and lines of `n` merged as `maps` says, by PyPSA's clustering, with
+    the carriers and merged global constraints of `n` and none of its assets.
+
+    Lines merge between each pair of merged buses, under their representative line, as
+    PyPSA merges them: they span the distance between the merged buses and add up their
+    parallels and capacity, and lines of one type keep it and take their impedances from
+    it. Their `s_nom_max` is as `_s_nom_max` says. Raises `ValueError` where lines of
+    different types merge. Lines within a merged bus are dropped. The limits PyPSA reads
+    from `nom_min_...` and `nom_max_...` bus attributes add up. Land-use limits
+    `maps.constraints` merges keep the constant of the first until `restate_land_use`
+    states them again. Any other bus or line attribute PyPSA does not know is unset where
+    buses or lines merge if text or a flag, and else the representative's, as is the
+    location. Time series of results of an earlier solve at buses and lines are left out,
+    as are the components of `LEFT_OUT`. Raises `NotImplementedError` naming the
+    components of `n` with assets outside `CARRIED`.
     """
-    n = _without_series_results(n, ["Bus", "Line", "Link"])
+    unknown = [c.name for c in n.components if c.name not in CARRIED and not c.static.empty]
+    if unknown:
+        raise NotImplementedError(f"No rule merges the buses of components {unknown}")
     buses, lines = n.c.buses.static, n.c.lines.static
     known = n.components["Bus"].defaults.index.union(list(DEFAULT_BUS_STRATEGIES))
     columns = buses.columns.difference(known)
@@ -483,42 +512,26 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     strategies = {**_unknown(buses, columns), **dict.fromkeys(limits, _total), "location": "first"}
     known_lines = n.components["Line"].defaults.index.union(list(DEFAULT_LINE_STRATEGIES))
     line_columns = lines.columns.difference(known_lines)
-    line_strategies = {**_unknown(lines, line_columns), **dict.fromkeys(COHORT, "first")}
+    firsts = dict.fromkeys([*COHORT, REPRESENTATIVE], "first")
+    line_strategies = {**_unknown(lines, line_columns), **firsts}
     _check_types(lines, maps.lines)
     s_nom_max = _s_nom_max(lines, maps.lines)
-    clustering = n.cluster.spatial.get_clustering_from_busmap(
+    grid = _grid(n, lines.assign(**{REPRESENTATIVE: maps.lines}))
+    clustered = grid.cluster.spatial.get_clustering_from_busmap(
         maps.buses,
-        aggregate_one_ports={},
         bus_strategies=strategies,
         line_strategies=line_strategies,
-        custom_line_groupers=COHORT,
-        scale_link_capital_costs=False,
-    )
-    clustered = clustering.n
-    _apply_line_types(clustered)
-    clustered.c.global_constraints.static = _merged_constraints(n, maps)
-    clustered.c.links.static["length"] = n.c.links.static["length"]
-    names = {str(g): maps.lines[line] for line, g in clustering.linemap.items()}
+        custom_line_groupers=[REPRESENTATIVE],
+    ).n
+    names = clustered.c.lines.static.pop(REPRESENTATIVE)
     clustered.c.lines.static.rename(index=names, inplace=True)
     for frame in clustered.c.lines.dynamic.values():
         frame.rename(columns=names, inplace=True)
     clustered.c.lines.static.loc[s_nom_max.index, "s_nom_max"] = s_nom_max
-    links = n.c.links.static
-    loops = links.index.difference(clustered.c.links.static.index)
-    dynamic = {attr: df[df.columns.intersection(loops)] for attr, df in n.c.links.dynamic.items()}
-    series = {attr: df for attr, df in dynamic.items() if not df.empty}
-    looped = _mapped(links.loc[loops], maps.buses, _ports(n.components["Link"]))
-    clustered.add("Link", loops, **{**looped, **series})
+    _apply_line_types(clustered)
+    clustered.c.global_constraints.static = _merged_constraints(n, maps)
+    clustered.add("Carrier", n.c.carriers.static.index, **n.c.carriers.static)
     return clustered
-
-
-def _without_series_results(n: pypsa.Network, names: list[str]) -> pypsa.Network:
-    """Return a copy of `n` whose components `names` hold no time series of results."""
-    n = n.copy()
-    for c in n.components[names]:
-        for attr in c.dynamic.keys() & set(_outputs(c)):
-            c.dynamic[attr] = c.dynamic[attr].iloc[:, :0]
-    return n
 
 
 def _split(sizes: pd.Series) -> pd.Series:
@@ -595,21 +608,29 @@ def _span(n: pypsa.Network, static: pd.DataFrame) -> pd.Series:
 
 
 def _aggregated(
-    n: pypsa.Network, c: pypsa.Components, groups: pd.Series, existing: pd.Index
-) -> dict[str, object]:
-    """Return the attributes of the assets `groups` merges, as keyword arguments of `n.add`.
+    n: pypsa.Network,
+    c: pypsa.Components,
+    static: pd.DataFrame,
+    groups: pd.Series,
+    existing: pd.Index,
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """Return the attributes and time series of the assets `groups` merges, rows of
+    `static`, of `c` in `n`, under their representatives.
 
     Each attribute combines as `LINE_STRATEGIES` or `ENTITY_STRATEGIES` says, and one
-    without a rule must agree within each group. An average is weighted by the shares
-    `_shares` gives, by which the results are split back: by capacity, as PyPSA weighs
-    one-ports, for existing assets and those not extendable. Parallel lines span the
+    without a rule must agree within each group. A time series combines where `c` has one
+    for an asset of `static`. An average is weighted by the shares `_shares` gives, by
+    which the results are split back: by capacity, as PyPSA weighs one-ports, for existing
+    assets and those not extendable. Parallel lines span the
     distance between their buses and combine their impedances and cost as PyPSA does,
     scaled by that over their own length. Where their buses have no distance between them,
     such as without coordinates, they keep their own length and impedances. A custom
     attribute is the representative's, but a line's is unset if text or a flag.
     """
-    static = c.static.loc[groups.index]
     outputs = _outputs(c)
+    held = [attr for attr, df in c.dynamic.items() if df.columns.isin(static.index).any()]
+    series = [attr for attr in held if attr not in outputs]
+    static = static.loc[groups.index]
     custom = static.columns.difference(c.defaults.index)
     scale = pd.Series(1.0, static.index)
     if c.name == "Line":
@@ -627,16 +648,14 @@ def _aggregated(
         weighted = _weighted(static[column], strategy, weights, scale)
         static[column], static_strategies[column] = weighted
     merged = static.groupby(groups, sort=False).agg(static_strategies)
-    attributes = {column: merged[column] for column in merged.columns}
-    series = [attr for attr, df in c.dynamic.items() if not df.empty and attr not in outputs]
-    dynamic_strategies = align_strategies(dict(strategies), series, c.name)
-    for attr, strategy in dynamic_strategies.items():
+    dynamic = {}
+    for attr, strategy in align_strategies(dict(strategies), series, c.name).items():
         dense = n.get_switchable_as_dense(c.name, attr, inds=groups.index)
         dense, strategy = _weighted(dense, strategy, weights, scale)
         grouped = dense.T.groupby(groups, sort=False)
         combined = grouped.agg(strategy) if isinstance(strategy, str) else grouped.apply(strategy)
-        attributes[attr] = combined.T
-    return attributes
+        dynamic[attr] = combined.T
+    return merged, dynamic
 
 
 def _merging(groups: pd.Series) -> pd.Series:
@@ -645,15 +664,30 @@ def _merging(groups: pd.Series) -> pd.Series:
 
 
 def _merge(
-    n: pypsa.Network, c: pypsa.Components, groups: pd.Series, existing: pd.Index = NO_ASSETS
+    target: pypsa.Network,
+    n: pypsa.Network,
+    c: pypsa.Components,
+    static: pd.DataFrame,
+    groups: pd.Series,
+    existing: pd.Index = NO_ASSETS,
 ) -> None:
-    """Merge the assets of `c` that `groups` maps to one, under their representative."""
-    merged = _merging(groups)
-    if merged.empty:
-        return
-    attributes = _aggregated(n, c, merged, existing)
-    n.remove(c.name, merged.index)
-    n.add(c.name, merged.unique(), **attributes)
+    """Set the assets of `c` in `target` to `static`, rows of `c` in `n`, with those that
+    `groups` maps to one merged under their representative.
+
+    The others keep their time series. Those merged take theirs from `_aggregated`, and
+    the default as the static value of each attribute with a time series.
+    """
+    merging = _merging(groups)
+    alone = static.index[~static.index.isin(merging.index)]
+    merged, dynamic = _aggregated(n, c, static, merging, existing)
+    assets = pd.concat([static.loc[alone], merged.drop(columns=list(dynamic))])
+    target.remove(c.name, target.components[c.name].static.index)
+    target.add(c.name, assets.index, **assets)
+    for attr, df in c.dynamic.items():
+        frame = pd.concat([df.loc[:, df.columns.isin(alone)], dynamic.get(attr)], axis=1)
+        if not frame.empty:
+            names = frame.columns.astype(object).rename("name")
+            target.components[c.name].dynamic[attr] = frame.set_axis(names, axis=1)
 
 
 def _merge_cohorts(static: pd.DataFrame, groups: pd.Series) -> None:
@@ -669,21 +703,24 @@ def _merge_cohorts(static: pd.DataFrame, groups: pd.Series) -> None:
     static["lifetime"] = retired - built
 
 
-def aggregate_entities(n: pypsa.Network, maps: SpatialMaps) -> None:
-    """Merge the assets of `n` that `maps.entities` maps to one, under their representative.
+def aggregate_entities(target: pypsa.Network, n: pypsa.Network, maps: SpatialMaps) -> None:
+    """Set the assets of `ENTITY_COMPONENTS` in `target` to those of `n`, at the buses
+    `maps.buses` maps theirs to, with those `maps.entities` maps to one merged under their
+    representative.
 
-    The assets `maps.dropped` names are removed. Attributes combine as
+    The assets `maps.dropped` names are left out. Attributes combine as
     PyPSA-Eur merges power plants, and averages are weighted by the shares the results are
     split back by. Each merged asset is built in the last build year of its members and
     retires with the first of them, so a candidate keeps its cohort, and one that maps to
     itself alone is left as it is.
     """
     for c in n.components[ENTITY_COMPONENTS]:
-        n.remove(c.name, c.static.index.intersection(maps.dropped))
-        groups = maps.entities.reindex(c.static.index)
-        if "build_year" in c.static:
-            _merge_cohorts(c.static, groups)
-        _merge(n, c, groups, maps.horizons.index)
+        kept = c.static[~c.static.index.isin(maps.dropped)]
+        static = _mapped(kept, maps.buses, _ports(c))
+        groups = maps.entities.reindex(static.index)
+        if "build_year" in static:
+            _merge_cohorts(static, groups)
+        _merge(target, n, c, static, groups, maps.horizons.index)
 
 
 def _land_use_limits(n: pypsa.Network) -> pd.DataFrame:
@@ -741,8 +778,9 @@ def restate_land_use(n: pypsa.Network) -> None:
     n.remove("GlobalConstraint", limits.index[limits["stated"].isna()])
 
 
-def aggregate_lines(n: pypsa.Network, line_map: pd.Series) -> None:
-    """Merge the parallel lines of `n` that `line_map` maps to one, under their representative.
+def aggregate_lines(target: pypsa.Network, n: pypsa.Network, line_map: pd.Series) -> None:
+    """Set the lines of `target` to those of `n`, with the parallel lines `line_map` maps to
+    one merged under their representative.
 
     A merged line spans the distance between its buses, and its impedances and cost
     combine, as PyPSA merges lines where buses merge. Lines of one type keep it and take
@@ -750,11 +788,12 @@ def aggregate_lines(n: pypsa.Network, line_map: pd.Series) -> None:
     Parallels and capacities add up, `s_nom_max` is as `_s_nom_max` says, and averages are
     weighted by `s_nom`. Each merged line keeps the build year and lifetime of its members.
     """
-    _check_types(n.c.lines.static, line_map)
-    limits = _s_nom_max(n.c.lines.static, line_map)
-    _merge(n, n.components["Line"], line_map)
-    n.c.lines.static.loc[limits.index, "s_nom_max"] = limits
-    _apply_line_types(n)
+    lines = n.c.lines.static
+    _check_types(lines, line_map)
+    limits = _s_nom_max(lines, line_map)
+    _merge(target, n, n.components["Line"], lines, line_map)
+    target.c.lines.static.loc[limits.index, "s_nom_max"] = limits
+    _apply_line_types(target)
 
 
 def clip_p_max_pu(n: pypsa.Network, threshold: float) -> None:
@@ -784,8 +823,8 @@ def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation)
             clustered = aggregate_buses(n, maps)
         else:
             clustered = n.copy()
-            aggregate_lines(clustered, maps.lines)
-        aggregate_entities(clustered, maps)
+            aggregate_lines(clustered, n, maps.lines)
+        aggregate_entities(clustered, n, maps)
         restate_land_use(clustered)
     if aggregation.snapshot is not None:
         clustered = cluster_network(clustered, rev, aggregation.snapshot)
