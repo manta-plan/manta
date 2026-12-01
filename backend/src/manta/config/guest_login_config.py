@@ -3,12 +3,18 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import os
+from functools import cache
 
 from dotenv import load_dotenv
 
-# Once, at import: guest_login_enabled() runs on every request to /v1/auth/config
-# and /v1/auth/guest, and reading the .env file each time would be wasted work.
-load_dotenv()
+
+@cache
+def _load_dotenv_once() -> None:
+    """Reads the .env file on the first call only: guest_login_enabled() runs on every
+    request to /v1/auth/config and /v1/auth/guest. Not at import, which would put
+    backend/.env into the environment of any process that merely imports the routes,
+    and there it overrides docker/.env.test for the integration tests' compose stack."""
+    load_dotenv()
 
 
 def guest_login_enabled() -> bool:
@@ -18,4 +24,5 @@ def guest_login_enabled() -> bool:
 
     Only `true` (in any case) turns it on, like the other on/off settings. Any other
     value turns it off, so a typo can't open an instance that was meant to be closed."""
+    _load_dotenv_once()
     return os.environ.get("GUEST_LOGIN_ENABLED", "true").lower() == "true"
