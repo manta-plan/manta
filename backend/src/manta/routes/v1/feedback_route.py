@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from fastapi import APIRouter, Depends, Security, status
 
 from manta.routes.v1.requests.feedback_request import FeedbackRequest

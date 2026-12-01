@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Manta feedback → Google Sheet and Drive.
 //
 // The backend (POST /v1/feedback) forwards each feedback here. This script only
