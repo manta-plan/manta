@@ -13,6 +13,10 @@ import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
 
+// The beta gives every tester one project, with the example data copied in: creating and
+// removing projects is off until a project can choose its data.
+const PROJECTS_LOCKED_REASON = "Disabled during the beta: every tester gets one project.";
+
 export function ProjectsSection() {
   const projects = useAppStore((s) => s.projects);
   const openNewProjectDrawer = useAppStore((s) => s.openNewProjectDrawer);
@@ -72,7 +76,9 @@ export function ProjectsSection() {
         action={
           <button
             onClick={openNewProjectDrawer}
-            className="bg-accent-600 hover:bg-accent-500 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white"
+            disabled
+            title={PROJECTS_LOCKED_REASON}
+            className="bg-surface-700 text-surface-500 flex h-8 cursor-not-allowed items-center gap-1.5 rounded px-3 text-[12px] font-medium"
           >
             <LuFolderPlus size={14} />
             New Project
@@ -91,7 +97,9 @@ export function ProjectsSection() {
           </p>
           <button
             onClick={openNewProjectDrawer}
-            className="bg-accent-600 hover:bg-accent-500 mt-4 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white"
+            disabled
+            title={PROJECTS_LOCKED_REASON}
+            className="bg-surface-700 text-surface-500 mt-4 flex h-8 cursor-not-allowed items-center gap-1.5 rounded px-3 text-[12px] font-medium"
           >
             <LuFolderPlus size={14} />
             New Project
@@ -145,7 +153,9 @@ export function ProjectsSection() {
                       </Menu.Item>
                       <Menu.Item
                         onClick={() => setProjectToRemove({ id: project.id, name: project.name })}
-                        className="text-danger-500 data-[highlighted]:bg-danger-500 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
+                        disabled
+                        title={PROJECTS_LOCKED_REASON}
+                        className="text-surface-500 flex cursor-not-allowed items-center gap-2 px-3 py-1.5 outline-none"
                       >
                         <LuTrash2 size={14} />
                         <span>Remove</span>
