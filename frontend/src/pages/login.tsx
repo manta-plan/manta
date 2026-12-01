@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { Checkbox } from "@base-ui/react/checkbox";
 import type { SubmitEvent } from "react";
 import { useState } from "react";
 import useSWR from "swr";
-import { FiAlertCircle, FiRefreshCw, FiUser } from "react-icons/fi";
+import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
 import { ApiError } from "../api/manta";
 import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
@@ -111,13 +112,18 @@ export function LoginPage() {
             placeholder="••••••••"
           />
 
-          <label className="flex items-center gap-2 text-[12px] text-slate-500">
-            <input
-              className="accent-secondary size-3.5 rounded"
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-[12px] text-slate-500">
+            {/* value="on" because Base UI's hidden input otherwise submits an empty string. */}
+            <Checkbox.Root
               name="remember"
-              type="checkbox"
+              value="on"
               defaultChecked
-            />
+              className="data-[checked]:border-secondary-active data-[checked]:bg-secondary-active focus-visible:ring-secondary flex size-4 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            >
+              <Checkbox.Indicator className="flex">
+                <FiCheck className="size-3" strokeWidth={3} aria-hidden="true" />
+              </Checkbox.Indicator>
+            </Checkbox.Root>
             Remember me
           </label>
 
