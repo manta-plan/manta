@@ -1,11 +1,15 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useMemo } from "react";
 import { useShownData } from "../project/lib/record-data";
 import { serverName, serverQuery } from "../project/lib/record-server/client";
 import type { Level } from "./level";
 import type { LevelQueryScope } from "./level-sql";
-import { useLevelStore } from "./level-store";
+import { useCrossFilter, useLevelStore } from "./level-store";
 
-// The record's investment periods (dims.snapshot's periods), each with its
+// The record's investment periods (dimensions.snapshot's periods), each with its
 // span of timesteps, and the one shown: global, first by default.
 
 export interface PeriodSpan {
@@ -23,7 +27,7 @@ function loadPeriods(): Promise<PeriodSpan[]> {
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
            strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
            count(*)::INTEGER AS snapshots
-    FROM ${serverName("dims.snapshot")}
+    FROM ${serverName("dimensions.snapshot")}
     GROUP BY ALL ORDER BY min(snapshot.period)`);
 }
 
@@ -59,6 +63,7 @@ export function useLevelScope(level: Level): LevelQueryScope | null {
   const { period } = usePeriods();
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const locations = useLevelStore((s) => s.selectedLocations);
+  const filter = useCrossFilter(level);
   if (period === null) return null;
-  return { level, period, timeWindow, locations };
+  return { level, period, timeWindow, locations, filter };
 }

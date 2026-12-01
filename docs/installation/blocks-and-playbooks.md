@@ -6,8 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # Blocks and playbooks
 
 This page shows how to run the blocks and playbooks Manta ships on your own machine, without Docker or the backend.
-You need [pixi](https://pixi.sh) and a [clone of the repository](full-stack.md#1-clone-the-repository).
-pixi installs Python, PyPSA, and the HiGHS solver into environments of its own, for macOS on Apple silicon and for Linux.
+You need [pixi](https://pixi.sh) and a [clone of the repository](full-stack.md#1-clone-the-repository). pixi installs Python, PyPSA, and the HiGHS solver into environments of its own, for macOS on Apple silicon and for Linux.
 
 ## Run the example playbook
 
@@ -38,5 +37,6 @@ Run these commands from the `playbook` folder.
 
 ## Next steps
 
-- To write a block or a playbook, read the [playbook README](https://github.com/manta-plan/manta/blob/main/playbook/README.md) and the [playbook-library README](https://github.com/manta-plan/manta/blob/main/playbook-library/README.md).
+- To write a playbook, see the [playbook syntax](../reference/playbook/syntax.md).
+- To write a block, read the [playbook README](https://github.com/manta-plan/manta/blob/main/playbook/README.md) and the [playbook-library README](https://github.com/manta-plan/manta/blob/main/playbook-library/README.md).
 - To run the full test suites and the linters, read [Contributing: playbook and playbook-library](../contributing/playbook.md).

@@ -1,12 +1,20 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
+from jwcrypto.jws import InvalidJWSSignature
+from jwcrypto.jwt import JWTExpired
 from keycloak.exceptions import KeycloakError, KeycloakPostError
 from sqlalchemy.exc import OperationalError
 
+from manta.config.keycloak_signing_keys import SigningKeyCache
 from manta.entities import User
-from manta.services.auth_service import AuthService, _authenticate
+from manta.services import auth_service
+from manta.services.auth_service import AuthService, _authenticate, _forget_active_tokens
 from manta.services.errors import AuthenticationError, BackendError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 
@@ -18,9 +26,25 @@ def _stub_well_known(mock_kc_client):
     # AuthService compares each token's `iss` against Keycloak's own discovery
     # document rather than reconstructed config, so that's what needs stubbing.
     mock_kc_client.well_known.return_value = {"issuer": ISSUER}
+    # Every token's session counts as active unless a test says otherwise.
+    mock_kc_client.introspect.return_value = {"active": True}
 
 
-def test_authenticate_returns_existing_user(mock_db_class, mock_kc_client) -> None:
+@pytest.fixture(autouse=True)
+def _empty_active_token_cache():
+    _forget_active_tokens()
+    yield
+    _forget_active_tokens()
+
+
+@pytest.fixture
+def mock_signing_keys() -> MagicMock:
+    return MagicMock(spec=SigningKeyCache)
+
+
+def test_authenticate_returns_existing_user(
+    mock_db_class, mock_kc_client, mock_signing_keys
+) -> None:
     # Given
     existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
     existing_user.id = 1
@@ -29,22 +53,22 @@ def test_authenticate_returns_existing_user(mock_db_class, mock_kc_client) -> No
     mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
 
     # When
-    user = _authenticate(mock_db, mock_kc_client, "some-token")
+    user = _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
 
     # Then
     assert user == AuthenticatedUserResult(id=1, uuid=existing_user.uuid, username="alice")
 
 
-def test_authenticate_rejects_unregistered_user(mock_db, mock_kc_client) -> None:
+def test_authenticate_rejects_unregistered_user(mock_db, mock_kc_client, mock_signing_keys) -> None:
     # Given
     mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
 
     # When / Then
     with pytest.raises(AuthenticationError):
-        _authenticate(mock_db, mock_kc_client, "some-token")
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
 
 
-def test_authenticate_rejects_wrong_issuer(mock_db, mock_kc_client) -> None:
+def test_authenticate_rejects_wrong_issuer(mock_db, mock_kc_client, mock_signing_keys) -> None:
     # Given
     mock_kc_client.decode_token.return_value = {
         "sub": "abc-123",
@@ -53,10 +77,10 @@ def test_authenticate_rejects_wrong_issuer(mock_db, mock_kc_client) -> None:
 
     # When / Then
     with pytest.raises(AuthenticationError):
-        _authenticate(mock_db, mock_kc_client, "some-token")
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
 
 
-def test_authenticate_rejects_invalid_token(mock_db, mock_kc_client) -> None:
+def test_authenticate_rejects_invalid_token(mock_db, mock_kc_client, mock_signing_keys) -> None:
     # Given
     # ValueError is what jwcrypto actually raises for a malformed/garbage bearer
     # token - not a KeycloakError, but still a client-side authentication failure.
@@ -64,16 +88,141 @@ def test_authenticate_rejects_invalid_token(mock_db, mock_kc_client) -> None:
 
     # When / Then
     with pytest.raises(AuthenticationError):
-        _authenticate(mock_db, mock_kc_client, "bad-token")
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "bad-token")
 
 
-def test_authenticate_wraps_keycloak_error_as_backend_error(mock_db, mock_kc_client) -> None:
+def test_authenticate_wraps_keycloak_error_as_backend_error(
+    mock_db, mock_kc_client, mock_signing_keys
+) -> None:
     # Given
     mock_kc_client.decode_token.side_effect = KeycloakError("keycloak unavailable")
 
     # When / Then
     with pytest.raises(BackendError):
-        _authenticate(mock_db, mock_kc_client, "some-token")
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+
+def test_authenticate_validates_token_with_cached_signing_keys(
+    mock_db_class, mock_kc_client, mock_signing_keys
+) -> None:
+    # Given
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    existing_user.id = 1
+    existing_user.uuid = uuid4()
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
+
+    # When
+    _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+    # Then
+    mock_signing_keys.keys_for.assert_called_once_with("some-token")
+    mock_kc_client.decode_token.assert_called_once_with(
+        "some-token", validate=True, key=mock_signing_keys.keys_for.return_value
+    )
+
+
+def test_authenticate_wraps_signing_key_fetch_error_as_backend_error(
+    mock_db, mock_kc_client, mock_signing_keys
+) -> None:
+    # Given
+    mock_signing_keys.keys_for.side_effect = KeycloakError("keycloak unavailable")
+
+    # When / Then
+    with pytest.raises(BackendError):
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+
+@pytest.mark.parametrize(
+    "error", [JWTExpired("token expired"), InvalidJWSSignature("bad signature")]
+)
+def test_authenticate_rejects_expired_or_forged_token(
+    mock_db, mock_kc_client, mock_signing_keys, error
+) -> None:
+    # Given
+    # jwcrypto raises these as JWException, neither a ValueError nor a
+    # KeycloakError. They must be a 401, so the frontend refreshes its token.
+    mock_kc_client.decode_token.side_effect = error
+
+    # When / Then
+    with pytest.raises(AuthenticationError):
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+
+def test_authenticate_rejects_token_of_logged_out_session(
+    mock_db_class, mock_kc_client, mock_signing_keys
+) -> None:
+    # Given
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
+    mock_kc_client.introspect.return_value = {"active": False}
+
+    # When / Then
+    with pytest.raises(AuthenticationError):
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+
+def test_authenticate_wraps_introspection_error_as_backend_error(
+    mock_db_class, mock_kc_client, mock_signing_keys
+) -> None:
+    # Given
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
+    mock_kc_client.introspect.side_effect = KeycloakError("keycloak unavailable")
+
+    # When / Then
+    with pytest.raises(BackendError):
+        _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+
+def test_authenticate_asks_keycloak_once_per_token_while_cached(
+    mock_db_class, mock_kc_client, mock_signing_keys
+) -> None:
+    # Given
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    existing_user.id = 1
+    existing_user.uuid = uuid4()
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
+
+    # When
+    _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+    _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+    _authenticate(mock_db, mock_kc_client, mock_signing_keys, "other-token")
+
+    # Then
+    assert mock_kc_client.introspect.call_count == 2
+
+
+def test_authenticate_caches_from_before_a_slow_introspection(
+    mock_db_class, mock_kc_client, mock_signing_keys, monkeypatch
+) -> None:
+    # Given
+    # A logout can land while introspection is in flight, so the cache window
+    # must start when the request starts, not when the slow answer arrives.
+    clock = [1000.0]
+    monkeypatch.setattr(auth_service.time, "monotonic", lambda: clock[0])
+    existing_user = User(username="alice", idp_subject="abc-123", idp_source=ISSUER)
+    existing_user.id = 1
+    existing_user.uuid = uuid4()
+    mock_db = mock_db_class(query_results={User: existing_user})
+    mock_kc_client.decode_token.return_value = {"sub": "abc-123", "iss": ISSUER}
+
+    def slow_introspect(token: str) -> dict:
+        clock[0] += 2.0
+        return {"active": True}
+
+    mock_kc_client.introspect.side_effect = slow_introspect
+
+    # When
+    _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+    clock[0] = 1000.0 + auth_service.ACTIVE_SESSION_CACHE_SECONDS + 1.0
+    _authenticate(mock_db, mock_kc_client, mock_signing_keys, "some-token")
+
+    # Then - 31 s after the first request started, Keycloak is asked again
+    assert mock_kc_client.introspect.call_count == 2
 
 
 def _login_service(mock_db, mock_kc_client, example_data=None) -> AuthService:

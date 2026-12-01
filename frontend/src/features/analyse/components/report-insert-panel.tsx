@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { IconType } from "react-icons";
 import {

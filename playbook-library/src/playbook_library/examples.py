@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """Run the `expand` playbook on the Belgian test model from the public test data bucket.
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from uuid import UUID
 
 from playbook.blocks.core import RevisionRef
-from playbook.playbooks.yaml_io import playbook_from_doc
+from playbook.playbooks import apply_settings, playbook_from_doc
 
 from playbook_library.playbooks import library_playbooks
 from playbook_library.public_data import download_public_store
@@ -29,18 +29,19 @@ EXAMPLE_PLAYBOOK = "expand"
 
 
 def inputs_ref(store_dir: Path) -> RevisionRef:
-    """Point at the `inputs` revision that `revisions.json` of a public store lists."""
-    revisions = json.loads((store_dir / "revisions.json").read_text())
-    return RevisionRef(store=str(store_dir), id=UUID(revisions["inputs"]))
+    """Point at the `base` revision that `store.json` of a public store references."""
+    references = json.loads((store_dir / "store.json").read_text())["references"]
+    return RevisionRef(store=str(store_dir), id=UUID(references["base"]["revision"]))
 
 
 def main(argv: list[str]) -> int:
     root = Path(argv[0]) if argv else Path(tempfile.mkdtemp(prefix="playbook-example-"))
     ref = inputs_ref(download_public_store(EXAMPLE_STORE, root / EXAMPLE_STORE))
 
-    entry = library_playbooks()[EXAMPLE_PLAYBOOK]
+    example = library_playbooks()[EXAMPLE_PLAYBOOK]
+    playbook = apply_settings(playbook_from_doc(example.doc), example.default_settings)
     print(f"Running {EXAMPLE_PLAYBOOK!r} on revision {ref.id} of {ref.store}")
-    result = playbook_from_doc(entry.doc).run(ref, entry.default_config)
+    result = playbook.run(ref, {})
     print(f"Done. Final result: revision {result.id} of {result.store}")
     return 0
 

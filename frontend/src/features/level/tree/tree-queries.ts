@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { serverName, serverQuery, sqlString } from "../../project/lib/record-server/client";
 import { entitiesSql } from "../level-sql";
 

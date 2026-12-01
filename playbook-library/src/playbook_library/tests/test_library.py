@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """The blocks that ship with Manta, run against a real but tiny network.
 
@@ -16,12 +16,17 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 
 import pandas as pd
 from datarecord import Revision
-from playbook.blocks.core import RevisionRef, SolveError
+from playbook.blocks.core import SolveError
 
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
-from playbook_library.pypsa_helpers import nominal_attr, remove_unbuilt_cohorts, to_network
+from playbook_library.pypsa_helpers import (
+    nominal_attr,
+    remove_unbuilt_cohorts,
+    to_network,
+    write_network,
+)
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
 from playbook_library.time_partition import TimePartition
@@ -31,7 +36,7 @@ pytestmark = pytest.mark.pypsa
 
 def _run(block_cls, config: dict, base: Revision) -> Revision:
     """Run a block on `base`, inside the test's own workspace."""
-    return block_cls(block_cls.merge_config(config, {})).run(base)
+    return block_cls(config).run(base)
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
@@ -104,7 +109,7 @@ def test_clustering_leaves_the_network_it_read_alone(single_period):
 )
 def test_a_time_aggregation_is_named_and_made_one_way(config, match):
     with pytest.raises(Exception, match=match):
-        TimePartition.merge_config(config, {})
+        TimePartition(config)
 
 
 AGGREGATED = [
@@ -297,32 +302,25 @@ def test_myopic_expansion_never_builds_a_cohort_before_the_first_period(
     assert dispatch == pytest.approx(expected, abs=1e-3)
 
 
-def test_dispatch_can_run_against_capacities_another_block_chose(single_period):
+def test_dispatch_runs_against_the_capacities_the_expansion_before_it_chose(single_period):
     expanded = _run(OvernightCapacityExpansion, {}, single_period)
 
-    result = _run(
-        RollingHorizonDispatch,
-        {
-            "capacity_source": RevisionRef.from_revision(expanded),
-            "optimize_config": {"horizon": 12},
-        },
-        single_period,
-    )
+    result = _run(RollingHorizonDispatch, {"optimize_config": {"horizon": 12}}, expanded)
     n = to_network(result)
 
     assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
 
 
 @pytest.mark.parametrize("component", ["Generator", "Line", "Transformer"])
-def test_dispatch_fixes_the_capacities_its_source_decided(component):
+def test_dispatch_fixes_only_the_capacities_its_revision_decided(component):
     attr = nominal_attr(component)
     n = _assets(2030, 30.0, component)
 
-    RollingHorizonDispatch.apply_decided_capacities(n, pd.Series({"built": 40.0, "new": 10.0}))
+    RollingHorizonDispatch.apply_decided_capacities(n, pd.Series({"built": 40.0}))
 
     static = n.c[component].static
-    assert static[attr].to_dict() == {"built": 40.0, "new": 10.0}
-    assert not static[attr + "_extendable"].any()
+    assert static.loc["built", attr] == 40.0
+    assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 
 def test_dispatch_can_run_on_its_own(single_period, store_revision):
@@ -353,17 +351,13 @@ def _periods(rev: Revision) -> list[int]:
 def test_dispatch_writes_the_periods_it_is_given_and_leaves_the_others(periods, multi_period):
     solved = _run(PerfectCapacityExpansion, {}, multi_period)
 
-    fresh = _dispatch(
-        multi_period, capacity_source=RevisionRef.from_revision(solved), periods=periods
-    )
-    again = _dispatch(solved, capacity_source=RevisionRef.from_revision(solved), periods=periods)
+    again = _dispatch(solved, periods=periods)
 
     frame = _snapshots(solved)
     elsewhere = frame["snapshot"][~frame["period"].isin(periods)]
     keys = ["entity", "snapshot"]
     rows = [_stored(r, "p") for r in (solved, again)]
     rows = [r[r["snapshot"].isin(elsewhere)].sort_values(keys, ignore_index=True) for r in rows]
-    assert _periods(fresh) == periods
     assert to_network(again).snapshots.equals(to_network(solved).snapshots)
     pd.testing.assert_frame_equal(rows[1], rows[0])
 
@@ -375,12 +369,10 @@ def test_dispatch_writes_the_periods_it_is_given_and_leaves_the_others(periods, 
         (None, "no results of the periods \\[2030, 2040\\]"),
     ],
 )
-def test_dispatch_refuses_periods_its_model_or_source_lacks(periods, match, multi_period):
+def test_dispatch_refuses_periods_its_model_or_results_lack(periods, match, multi_period):
     expanded = _run(OvernightCapacityExpansion, {}, multi_period)
     with pytest.raises(ValueError, match=match):
-        _dispatch(
-            multi_period, capacity_source=RevisionRef.from_revision(expanded), periods=periods
-        )
+        _dispatch(expanded, periods=periods)
 
 
 def test_dispatch_refuses_periods_of_a_model_without_them(single_period):
@@ -392,9 +384,7 @@ def test_dispatch_refuses_periods_of_a_model_without_them(single_period):
 def test_dispatch_runs_the_period_overnight_expansion_built_for(period, multi_period):
     expanded = _run(OvernightCapacityExpansion, {"period": period}, multi_period)
 
-    result = _dispatch(
-        multi_period, capacity_source=RevisionRef.from_revision(expanded), periods=[period]
-    )
+    result = _dispatch(expanded, periods=[period])
 
     n = to_network(result, select={"period": [period]})
     assert _periods(result) == [period]
@@ -409,21 +399,22 @@ def test_dispatch_of_one_period_keeps_the_cohorts_myopic_expansion_built(
     rev = store_revision(n, "early-cohort")
     expanded = _run(MyopicCapacityExpansion, {}, rev)
 
-    result = _dispatch(rev, capacity_source=RevisionRef.from_revision(expanded), periods=[2050])
+    result = _dispatch(expanded, periods=[2050])
 
-    dispatch = _stored(result, "p").groupby("entity")["value"].sum().to_dict()
+    frame = _snapshots(result)
+    in_2050 = frame["snapshot"][frame["period"] == 2050]
+    p = _stored(result, "p")
+    dispatch = p[p["snapshot"].isin(in_2050)].groupby("entity")["value"].sum().to_dict()
     expected = {"gen-2030": 200.0, "gen-2040": 0.0, "gen-2050": 200.0, "load": 400.0}
     assert dispatch == pytest.approx(expected, abs=1e-3)
 
 
-def test_dispatch_refuses_an_asset_its_source_decided_no_capacity_of(single_period, store_revision):
+def test_dispatch_refuses_an_asset_its_revision_decided_no_capacity_of(single_period):
     expanded = _run(OvernightCapacityExpansion, {}, single_period)
-    n = to_network(single_period)
+    n = to_network(expanded)
     n.add("Generator", "unplanned", bus="bus", p_nom_extendable=True)
     with pytest.raises(ValueError, match="decided no capacity of {'Generator': \\['unplanned'\\]}"):
-        _dispatch(
-            store_revision(n, "unplanned"), capacity_source=RevisionRef.from_revision(expanded)
-        )
+        _dispatch(write_network(n, expanded))
 
 
 @pytest.mark.parametrize(
@@ -508,7 +499,7 @@ def test_dispatch_by_a_time_aggregation_refuses_storage_each_window_cycles(
 
 def test_a_rolling_horizon_must_move_forward():
     with pytest.raises(Exception, match="overlap"):
-        RollingHorizonDispatch.merge_config({"optimize_config": {"horizon": 4, "overlap": 4}}, {})
+        RollingHorizonDispatch({"optimize_config": {"horizon": 4, "overlap": 4}})
 
 
 @pytest.mark.parametrize(
@@ -523,22 +514,9 @@ def test_a_rolling_horizon_must_move_forward():
 def test_a_time_aggregation_is_not_combined_with_chosen_snapshots(block_cls):
     config = {"time_aggregation": "agg", "optimize_config": {"snapshots": [0]}}
     with pytest.raises(Exception, match="snapshots"):
-        block_cls.merge_config(config, {})
+        block_cls(config)
 
 
 def test_dispatch_refuses_an_empty_list_of_periods():
     with pytest.raises(Exception, match="periods"):
-        RollingHorizonDispatch.merge_config({"periods": []}, {})
-
-
-def test_a_wired_capacity_source_is_checked_like_any_other_setting():
-    with pytest.raises(Exception, match="capacity_source"):
-        RollingHorizonDispatch.merge_config({}, {"capacity_source": "not-a-revision"})
-
-
-def test_a_capacity_source_can_be_given_by_its_field_name():
-    # It also has a friendlier name for display, which must not stop the field itself
-    # being set the ordinary way.
-    source = {"store": "somewhere", "id": "00000000-0000-0000-0000-000000000000"}
-    config = RollingHorizonDispatch.merge_config({"capacity_source": source}, {})
-    assert config.capacity_source.store == "somewhere"
+        RollingHorizonDispatch({"periods": []})

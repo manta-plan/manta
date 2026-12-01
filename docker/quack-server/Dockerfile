@@ -1,10 +1,11 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 # Temporary Quack record server for the dev stack (docker/compose-dev-services.yaml).
 # No records in the image: the compose service mounts them at /srv/data/records.
 FROM python:3.12-slim
 
-# git: datarecord and mathspec install from GitHub.
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.9.30 /uv /usr/local/bin/uv
 
 WORKDIR /srv

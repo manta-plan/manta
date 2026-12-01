@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """The committed catalogue of this library's blocks.
 
@@ -39,11 +39,6 @@ def test_the_committed_catalogue_carries_enough_to_offer_a_blocks_settings():
     for name, description in library_catalogue().blocks.items():
         assert description.env, name
         assert "properties" in description.config_schema, name
-
-
-def test_the_committed_catalogue_records_which_settings_are_wired_up():
-    dispatch = library_catalogue().blocks["rolling_horizon_dispatch"]
-    assert dispatch.inputs == frozenset({"capacity_source"})
 
 
 @pytest.mark.pypsa

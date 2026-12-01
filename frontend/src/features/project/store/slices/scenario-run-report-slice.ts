@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { INITIAL_RUNS } from "../../data/runs";
 import { INITIAL_SCENARIOS } from "../../data/scenarios";
 import type { ScenarioMutation } from "../../data/scenarios";

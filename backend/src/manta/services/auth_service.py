@@ -1,11 +1,19 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+import hashlib
 import logging
 import secrets
+import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
+from jwcrypto.common import JWException
 from keycloak import KeycloakAdmin, KeycloakConnectionError, KeycloakOpenID
 from keycloak.exceptions import KeycloakError
 from keycloak.keycloak_openid import KeycloakAuthenticationError
@@ -15,7 +23,13 @@ from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
 from manta.config.example_data_config import example_project_for_new_users_enabled
-from manta.config.keycloak_config import get_keycloak_admin, get_keycloak_openid, well_known
+from manta.config.keycloak_config import (
+    get_keycloak_admin,
+    get_keycloak_openid,
+    get_signing_keys,
+    well_known,
+)
+from manta.config.keycloak_signing_keys import SigningKeyCache
 from manta.entities import User
 from manta.services.errors import AuthenticationError, BackendError
 from manta.services.example_data_service import ExampleDataService
@@ -43,26 +57,90 @@ def _find_user_by_credentials(db: Session, idp_subject: str, idp_source: str) ->
     )
 
 
-def _authenticate(db: Session, kc_client: KeycloakOpenID, token: str) -> AuthenticatedUserResult:
+# How long a "still active" answer from Keycloak is trusted for one access token.
+# A token whose session was logged out keeps working for at most this long, in
+# exchange for asking Keycloak once per token per window instead of per request.
+ACTIVE_SESSION_CACHE_SECONDS = 30.0
+_MAX_CACHED_TOKENS = 10_000
+
+_active_tokens: dict[str, float] = {}
+_active_tokens_lock = threading.Lock()
+
+
+def _token_key(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _is_known_active(token: str) -> bool:
+    now = time.monotonic()
+    with _active_tokens_lock:
+        expires_at = _active_tokens.get(_token_key(token))
+        return expires_at is not None and expires_at > now
+
+
+def _remember_active(token: str, expires_at: float) -> None:
+    # `expires_at` comes from a clock reading taken before introspection, so a
+    # slow answer can't push the window past ACTIVE_SESSION_CACHE_SECONDS after
+    # a logout that happened while the request was in flight.
+    now = time.monotonic()
+    with _active_tokens_lock:
+        if len(_active_tokens) >= _MAX_CACHED_TOKENS:
+            for key in [k for k, deadline in _active_tokens.items() if deadline <= now]:
+                del _active_tokens[key]
+            if len(_active_tokens) >= _MAX_CACHED_TOKENS:
+                _active_tokens.clear()
+        _active_tokens[_token_key(token)] = expires_at
+
+
+def _forget_active_tokens() -> None:
+    with _active_tokens_lock:
+        _active_tokens.clear()
+
+
+def _check_session_active(kc_client: KeycloakOpenID, token: str) -> None:
+    # The signature and expiry alone can't show a logout: Keycloak ends the
+    # session, but the access token stays validly signed until it expires. Token
+    # introspection asks Keycloak whether the token's session is still active.
+    if _is_known_active(token):
+        return
+    expires_at = time.monotonic() + ACTIVE_SESSION_CACHE_SECONDS
     try:
-        claims = kc_client.decode_token(token, validate=True)
-    except (KeycloakAuthenticationError, ValueError) as e:
+        introspection = kc_client.introspect(token)
+    except KeycloakError as e:
+        raise BackendError from e
+    if introspection.get("active") is not True:
+        raise AuthenticationError(detail="session is no longer active")
+    _remember_active(token, expires_at)
+
+
+def _authenticate(
+    db: Session, kc_client: KeycloakOpenID, signing_keys: SigningKeyCache, token: str
+) -> AuthenticatedUserResult:
+    try:
+        claims = kc_client.decode_token(token, validate=True, key=signing_keys.keys_for(token))
+    except (KeycloakAuthenticationError, ValueError, JWException) as e:
         # ValueError: jwcrypto raises this (not a KeycloakError) for input
         # that isn't even well-formed JWT/JWS, e.g. a garbage bearer token.
+        # JWException: jwcrypto's base error for a well-formed token it rejects,
+        # e.g. JWTExpired or a bad signature. Without it these became a 500, and
+        # the frontend only refreshes its token on a 401.
         raise AuthenticationError from e
     except KeycloakError as e:  # catch-all for non-user errors
         raise BackendError from e
 
     # decode_token(validate=True) checks the signature (via JWKS) and exp/nbf,
     # but NOT iss or aud - check iss explicitly against our single known realm.
-    # aud is intentionally not checked: manta-client has no audience mapper
-    # configured yet, so the claim isn't meaningful.
-    # TODO: configure / add an auth mapper
+    # aud isn't checked here: manta-client's audience mapper (manta-realm.json)
+    # puts the client in every access token's aud, and the introspection in
+    # _check_session_active reports a token active only when its aud names
+    # manta-client, so that check covers it.
     expected_issuer = well_known(kc_client)["issuer"]
     if claims.get("iss") != expected_issuer:
         raise AuthenticationError(
             detail=f"unexpected issuer: got {claims.get('iss')!r}, expected {expected_issuer!r}"
         )
+    _check_session_active(kc_client, token)
+
     user = _find_user_by_credentials(db, claims["sub"], claims["iss"])
     if user is None:
         raise AuthenticationError(detail="user is not registered")
@@ -73,10 +151,11 @@ def _authenticate(db: Session, kc_client: KeycloakOpenID, token: str) -> Authent
 def authenticated_user(
     db: Session = Depends(get_db_session),
     kc_client: KeycloakOpenID = Depends(get_keycloak_openid),
+    signing_keys: SigningKeyCache = Depends(get_signing_keys),
     token: str = Depends(oauth2_scheme),
 ) -> AuthenticatedUserResult:
     try:
-        return _authenticate(db, kc_client, token)
+        return _authenticate(db, kc_client, signing_keys, token)
     except AuthenticationError as e:
         logger.warning("Rejected token: %s", e)
         raise
@@ -142,8 +221,9 @@ class AuthService:
     def logout(self, refresh_token: str) -> None:
         # Ends the Keycloak session the refresh token belongs to, so neither it
         # nor any other refresh token from that session can be used again.
-        # Access tokens already issued stay valid until they expire: they are
-        # verified by signature alone, without asking Keycloak.
+        # Access tokens from that session are refused too, once introspection
+        # sees the session has ended: at most ACTIVE_SESSION_CACHE_SECONDS later
+        # on a process that recently accepted them, immediately on any other.
         # Keycloak accepts a token whose session has already ended, so logging
         # out twice is not an error.
         with _translate_keycloak_errors():

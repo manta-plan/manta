@@ -1,3 +1,9 @@
+/*
+ * SPDX-FileCopyrightText: Manta contributors
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 @import "tailwindcss";
 
 /* Clickable things show the pointer (Tailwind v4 leaves buttons on the arrow).
@@ -132,9 +138,14 @@
   animation: auth-logo-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
 }
 
+.auth-guest-enter {
+  animation: auth-logo-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .auth-card-enter,
-  .auth-logo-enter {
+  .auth-logo-enter,
+  .auth-guest-enter {
     animation: none !important;
   }
 }
@@ -180,6 +191,8 @@
 /* Redefining the custom properties re-themes every component with no class
    changes. Written unlayered so they win over Tailwind's theme layer. */
 :root[data-theme="dark"] {
+  /* Native controls and scrollbars (tree, table) follow the theme. */
+  color-scheme: dark;
   --color-surface-950: #05090f;
   --color-surface-900: #0a121d;
   --color-surface-800: #0f1a29;
@@ -194,6 +207,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --color-surface-950: #ffffff;
   --color-surface-900: #f8fafc;
   --color-surface-800: #ffffff;

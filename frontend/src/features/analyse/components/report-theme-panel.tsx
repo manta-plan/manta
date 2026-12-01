@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { RiResetLeftLine } from "react-icons/ri";

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import type { ReactNode } from "react";
@@ -87,7 +91,9 @@ function PeriodNote() {
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const axis = useShownData(
     "level-chart-axis",
-    scope ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [] })] : null,
+    scope
+      ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [], filter: null })]
+      : null,
     () => loadAxis(scope!),
   );
   if (!scope) return null;

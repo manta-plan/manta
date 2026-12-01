@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { InspectionCanvas } from "../data/inspections";
 import { BUILT_IN_INSPECTIONS } from "../data/inspections";
 import type { WidgetRef } from "../data/reports";

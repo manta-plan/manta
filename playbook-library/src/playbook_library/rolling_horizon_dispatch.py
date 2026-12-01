@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 import logging
 import threading
@@ -8,8 +8,7 @@ import threading
 import pandas as pd
 import pypsa
 from datarecord import Revision
-from playbook.blocks.core import BlockDims, MantaBlock, RevisionRef, SolveError
-from playbook.blocks.run import open_revision
+from playbook.blocks.core import BlockDims, MantaBlock, SolveError
 from pydantic import Field
 
 from playbook_library.pypsa_configs import (
@@ -51,17 +50,6 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     optimize_config: PyPSAOptimizeRollingHorizonConfig = Field(
         default_factory=PyPSAOptimizeRollingHorizonConfig
     )
-    capacity_source: RevisionRef | None = Field(default=None, title="Capacity data source")
-    """Where the capacities to dispatch against come from.
-
-    It is normally wired to a capacity-expansion block earlier in the playbook. Left
-    unset, the block dispatches against whatever capacities the model already has. Set,
-    it must have results for every period dispatched, and a capacity for every asset that
-    can be built in them. A cohort is an extendable asset of finite lifetime. When a
-    single period is dispatched, a cohort that only an earlier period could have built
-    may lack a capacity, and is left out.
-    """
-
     periods: list[int] | None = Field(default=None, min_length=1)
     """The investment periods to dispatch, in a model with investment periods.
 
@@ -96,7 +84,6 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
     ENV = "pypsa"
     CONFIG = RollingHorizonDispatchConfig
     DIMS = BlockDims(requires=frozenset({"snapshot"}))
-    INPUTS = frozenset({"capacity_source"})
 
     @staticmethod
     def solved_periods(rev: Revision) -> list[int]:
@@ -104,7 +91,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
         A revision without the result `p` or without investment periods has none.
         """
-        if "p" not in rev.record.attributes or "period" not in rev.record.dims:
+        if "p" not in rev.record.attributes or "period" not in rev.record.dimensions:
             return []
         solved = rev.record.attributes["p"].filter("snapshot IS NOT NULL")
         held = solved.project("snapshot.period").distinct()
@@ -125,9 +112,10 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
     def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
         """Fix in `n` the capacity of each asset that `decided` has one for, matched by name.
 
-        This is how the dispatch runs against the capacities an expansion block chose.
-        Each such asset takes its capacity as given and stops being extendable, so the
-        dispatch cannot change it. Assets that `decided` lacks keep their settings.
+        The rolling horizon dispatch then runs against the capacities that an earlier
+        capacity expansion block optimised. Each such asset takes its capacity as given
+        and is not extendable, so the dispatch cannot change it. An asset that `decided`
+        lacks keeps its settings.
         """
         for c in n.components[BUILT_COMPONENTS]:
             attr = nominal_attr(c.name)
@@ -146,7 +134,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             if not extendable.empty:
                 undecided[c.name] = extendable.tolist()
         if undecided:
-            raise ValueError(f"The capacity source decided no capacity of {undecided}")
+            raise ValueError(f"The revision decided no capacity of {undecided}")
 
     def selected_periods(self, base: Revision) -> list[int]:
         """Return the investment periods of `base` to dispatch, in model order.
@@ -164,18 +152,20 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             raise ValueError(f"The model has no investment periods {missing}: {periods}.")
         return [period for period in periods if period in self.config.periods]
 
-    def fix_capacities(self, n: pypsa.Network, source: Revision, periods: list[int]) -> None:
-        """Fix in `n` the capacities that `source` decided for `periods`, the periods `n` has.
+    def fix_capacities(
+        self, n: pypsa.Network, base: Revision, decided: pd.Series, periods: list[int]
+    ) -> None:
+        """Fix in `n` the capacities `decided` that `base` holds for `periods`, the periods `n` has.
 
         Over a single period, overnight expansion removes the cohorts only an earlier period
-        could have built. So this removes them too, where `source` has no capacity for them. Raises
-        `ValueError` if `source` has no results for one of `periods`, or if an asset of `n`
+        could have built. So this removes them too, where `base` has no capacity for them. Raises
+        `ValueError` if `base` has no results for one of `periods`, or if an asset of `n`
         is left without a decided capacity.
         """
-        unsolved = sorted(set(periods).difference(self.solved_periods(source))) if periods else []
+        unsolved = sorted(set(periods).difference(self.solved_periods(base))) if periods else []
         if unsolved:
-            raise ValueError(f"The capacity source holds no results of the periods {unsolved}.")
-        self.apply_decided_capacities(n, self.decided_capacities(source))
+            raise ValueError(f"The revision holds no results of the periods {unsolved}.")
+        self.apply_decided_capacities(n, decided)
         if len(periods) == 1:
             remove_unbuilt_cohorts(n)
         self.refuse_undecided_capacities(n)
@@ -236,9 +226,9 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
     def run(self, base: Revision) -> Revision:
         periods = self.selected_periods(base)
         n_new = to_network(base, select={"period": periods}) if periods else to_network(base)
-        if self.config.capacity_source is not None:
-            source = open_revision(base.store.workspace, self.config.capacity_source)
-            self.fix_capacities(n_new, source, periods)
+        decided = self.decided_capacities(base)
+        if not decided.empty:
+            self.fix_capacities(n_new, base, decided, periods)
         if self.config.time_aggregation is not None:
             self.refuse_restarting_storage(n_new)
         if self.config.load_shedding is not None:

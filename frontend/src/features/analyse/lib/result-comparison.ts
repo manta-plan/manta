@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext, useState } from "react";
 import type { WidgetData, WidgetDataCell } from "./widget-data";
 

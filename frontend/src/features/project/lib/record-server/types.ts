@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // The record as the app sees it: datarecord's manifest, and the rows the
 // server's `manta` views return (server/app/manta_views.py).
 
@@ -133,7 +137,7 @@ export interface EntityPlace extends EntityListItem {
 
 export interface EntityConnection {
   bus: string;
-  role: string;
+  port: number;
   location: string;
   busCarrier: string;
 }

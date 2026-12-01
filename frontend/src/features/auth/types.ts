@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 export type TokenResponse = {
   access_token: string;
   token_type: "bearer";
@@ -9,3 +13,7 @@ export type TokenResponse = {
 export type LoginResponse = TokenResponse;
 
 export type RefreshResponse = TokenResponse;
+
+export type AuthConfig = {
+  guest_login_enabled: boolean;
+};
