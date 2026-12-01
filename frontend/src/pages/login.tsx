@@ -118,9 +118,9 @@ export function LoginPage() {
               name="remember"
               value="on"
               defaultChecked
-              className="data-[checked]:border-secondary-active data-[checked]:bg-secondary-active focus-visible:ring-secondary flex size-4 shrink-0 items-center justify-center rounded border border-slate-300 bg-white text-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+              className="data-[checked]:border-primary focus-visible:ring-primary flex size-4 shrink-0 items-center justify-center rounded border border-slate-300 bg-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
             >
-              <Checkbox.Indicator className="flex">
+              <Checkbox.Indicator className="text-primary flex">
                 <FiCheck className="size-3" strokeWidth={3} aria-hidden="true" />
               </Checkbox.Indicator>
             </Checkbox.Root>
