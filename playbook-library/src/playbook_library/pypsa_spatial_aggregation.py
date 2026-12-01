@@ -633,10 +633,10 @@ def _aggregated(
     `static`, of `c` in `n`, under their representatives.
 
     Each attribute combines as `LINE_STRATEGIES` or `ENTITY_STRATEGIES` says, and one
-    without a rule must agree within each group. A time series combines where `c` has one
-    for an asset of `static`. An average is weighted by the shares `_shares` gives, by
-    which the results are split back: by capacity, as PyPSA weighs one-ports, for existing
-    assets and those not extendable. Parallel lines span the
+    without a rule must agree within each group. A merged asset gets a time series of an
+    attribute only where one of its members has one. An average is weighted by the shares
+    `_shares` gives, by which the results are split back: by capacity, as PyPSA weighs
+    one-ports, for existing assets and those not extendable. Parallel lines span the
     distance between their buses and combine their impedances and cost as PyPSA does,
     scaled by that over their own length. Where their buses have no distance between them,
     such as without coordinates, they keep their own length and impedances. A custom
@@ -665,9 +665,13 @@ def _aggregated(
     merged = static.groupby(groups, sort=False).agg(static_strategies)
     dynamic = {}
     for attr, strategy in align_strategies(dict(strategies), series, c.name).items():
-        dense = n.get_switchable_as_dense(c.name, attr, inds=groups.index)
-        dense, strategy = _weighted(dense, strategy, weights, scale)
-        grouped = dense.T.groupby(groups, sort=False)
+        with_series = groups.loc[groups.index.intersection(c.dynamic[attr].columns)].unique()
+        timed = groups[groups.isin(with_series)]
+        if timed.empty:
+            continue
+        dense = n.get_switchable_as_dense(c.name, attr, inds=timed.index)
+        dense, strategy = _weighted(dense, strategy, weights[timed.index], scale[timed.index])
+        grouped = dense.T.groupby(timed, sort=False)
         combined = grouped.agg(strategy) if isinstance(strategy, str) else grouped.apply(strategy)
         dynamic[attr] = combined.T
     return merged, dynamic
@@ -690,12 +694,12 @@ def _merge(
     `groups` maps to one merged under their representative.
 
     The others keep their time series. Those merged take theirs from `_aggregated`, and
-    the default as the static value of each attribute with a time series.
+    keep their merged static values.
     """
     merging = _merging(groups)
     alone = static.index[~static.index.isin(merging.index)]
     merged, dynamic = _aggregated(n, c, static, merging, existing)
-    assets = pd.concat([static.loc[alone], merged.drop(columns=list(dynamic))])
+    assets = pd.concat([static.loc[alone], merged])
     target.remove(c.name, target.components[c.name].static.index)
     target.add(c.name, assets.index, **assets)
     for attr, df in c.dynamic.items():
