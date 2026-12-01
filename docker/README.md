@@ -69,7 +69,8 @@ mappings.
 
 `BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
 (every interface), so local runs and deployments behave as before when it is
-unset. Set it to `127.0.0.1` to keep the app off the network, or to a private
+unset. Set it to `127.0.0.1` to keep the app off the network (this needs Docker
+Engine 28.0.0 or later), or to a private
 address behind a load balancer. The Deploy workflow reads it from a repository
 variable, or from the VM's environment (the environment's value wins), and
 passes it on as `--bind-ip`. To reach a Prefect or Keycloak UI on a deployed
