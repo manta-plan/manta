@@ -5,6 +5,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/v1/auth/config": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Config",
+        "operationId": "auth_config_v1_auth_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/login": {
       "post": {
         "tags": [
@@ -138,6 +159,12 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Guest login is turned off on this instance (`guest_login_enabled` in `GET /v1/auth/config`)"
+          },
+          "429": {
+            "description": "Too many guest logins"
           }
         }
       }
@@ -1430,6 +1457,19 @@
   },
   "components": {
     "schemas": {
+      "AuthConfigResult": {
+        "properties": {
+          "guest_login_enabled": {
+            "type": "boolean",
+            "title": "Guest Login Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "guest_login_enabled"
+        ],
+        "title": "AuthConfigResult"
+      },
       "CreateProjectRequest": {
         "properties": {
           "name": {

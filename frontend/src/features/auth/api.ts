@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { postJson } from "../../api/manta";
+import { getJson, postJson } from "../../api/manta";
 import { clearSession, getRefreshToken, startSession } from "./session";
-import type { LoginResponse } from "./types";
+import type { AuthConfig, LoginResponse } from "./types";
 
 type LoginParams = {
   username: string;
@@ -18,6 +18,12 @@ export async function login({ username, password, remember }: LoginParams) {
     password,
   });
   startSession(tokens, remember);
+}
+
+// What the backend allows at sign-in. Read at runtime, so one frontend build
+// serves instances with and without guest login.
+export function getAuthConfig() {
+  return getJson<AuthConfig>("/v1/auth/config");
 }
 
 // Creates a fresh guest account on the backend and signs into it.
