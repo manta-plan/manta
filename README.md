@@ -314,6 +314,7 @@ for that VM. The next deployment applies it, with no change to the scripts.
 ### Deploying the `app` branch
 
 [`deploy-app.yml`](.github/workflows/deploy-app.yml) calls the same workflow on every push to the `app` branch and deploys it to `app.manta-plan.org`.
+Guest login is off on that instance, so only existing users can sign in. Every other VM keeps it.
 To release, fast-forward `app` to the commit you want to ship:
 
 ```bash

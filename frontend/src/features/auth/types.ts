@@ -13,3 +13,7 @@ export type TokenResponse = {
 export type LoginResponse = TokenResponse;
 
 export type RefreshResponse = TokenResponse;
+
+export type AuthConfig = {
+  guest_login_enabled: boolean;
+};
