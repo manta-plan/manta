@@ -4,11 +4,11 @@
 
 name: Publish images
 
-# Builds the five images a deployment runs and pushes them to GitHub Container
+# Builds the six images a deployment runs and pushes them to GitHub Container
 # Registry, tagged with the full commit SHA:
 #
 #   ghcr.io/<owner>/manta-backend, manta-frontend, manta-quack-server,
-#   manta-runner and manta-block-pypsa
+#   manta-runner, manta-block-pypsa and manta-datarecord-session
 #
 # Called by deploy.yml, so a VM only ever pulls images and never builds. An
 # image that already exists for the commit is skipped, which makes a repeat
@@ -63,6 +63,9 @@ jobs:
             file: docker/block-image.Dockerfile
             target: block-prefect-runtime
             build-args: ENV_NAME=pypsa
+          - name: datarecord-session
+            context: datarecord-session
+            file: datarecord-session/Dockerfile
     env:
       SHA: ${{ inputs.sha }}
     steps:
