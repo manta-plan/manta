@@ -112,12 +112,24 @@ HELD = ["status", "start_up", "shut_down"]
 BRANCHES = ["Line", "Transformer"]
 """The components whose members within a merged bus are dropped and keep their capacity."""
 
-LEFT_OUT = ["Transformer", "Shape", "SubNetwork", "LineType", "TransformerType"]
-"""The components a bus aggregation leaves out: transformers, which `spatial_maps` allows
-only within merged buses, shapes, and those PyPSA sets up again."""
+SUPPORTED_COMPONENTS = [
+    "Bus",
+    "Line",
+    "GlobalConstraint",
+    "Carrier",
+    *ENTITY_COMPONENTS,
+    "Transformer",
+    "Shape",
+    "SubNetwork",
+    "LineType",
+    "TransformerType",
+]
+"""The components a bus aggregation knows what to do with.
 
-CARRIED = ["Bus", "Line", "GlobalConstraint", "Carrier", *ENTITY_COMPONENTS, *LEFT_OUT]
-"""The components a bus aggregation merges, carries over or leaves out."""
+It merges buses and lines, carries over carriers and the merged global constraints, and
+merges the assets of `ENTITY_COMPONENTS`. It leaves out transformers, which `spatial_maps`
+allows only within merged buses, shapes, and the sub-networks and line and transformer
+types PyPSA sets up again."""
 
 REPRESENTATIVE = "representative"
 """The line attribute by which a bus aggregation has PyPSA merge lines as `SpatialMaps.lines`."""
@@ -469,9 +481,9 @@ def _s_nom_max(lines: pd.DataFrame, groups: pd.Series) -> pd.Series:
     return limits
 
 
-def _grid(n: pypsa.Network, lines: pd.DataFrame) -> pypsa.Network:
-    """Return a network of the buses of `n` and of `lines`, at the snapshots and investment
-    periods of `n`, with the time series of `n` that are inputs of lines."""
+def _grid(n: pypsa.Network) -> pypsa.Network:
+    """Return a network of the buses, lines and carriers of `n`, at its snapshots and
+    investment periods, with the time series of its lines that are inputs."""
     grid = pypsa.Network()
     grid.set_snapshots(n.snapshots)
     grid.snapshot_weightings = n.snapshot_weightings
@@ -479,7 +491,8 @@ def _grid(n: pypsa.Network, lines: pd.DataFrame) -> pypsa.Network:
         grid.set_investment_periods(n.investment_periods)
         grid.investment_period_weightings = n.investment_period_weightings
     grid.c.buses.static = n.c.buses.static
-    grid.c.lines.static = lines
+    grid.c.lines.static = n.c.lines.static
+    grid.c.carriers.static = n.c.carriers.static
     for attr in n.c.lines.dynamic.keys() - set(_outputs(n.components["Line"])):
         grid.c.lines.dynamic[attr] = n.c.lines.dynamic[attr]
     return grid
@@ -499,12 +512,14 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     states them again. Any other bus or line attribute PyPSA does not know is unset where
     buses or lines merge if text or a flag, and else the representative's, as is the
     location. Time series of results of an earlier solve at buses and lines are left out,
-    as are the components of `LEFT_OUT`. Raises `NotImplementedError` naming the
-    components of `n` with assets outside `CARRIED`.
+    as are transformers and shapes. Raises `NotImplementedError` naming the components of
+    `n` with assets outside `SUPPORTED_COMPONENTS`.
     """
-    unknown = [c.name for c in n.components if c.name not in CARRIED and not c.static.empty]
-    if unknown:
-        raise NotImplementedError(f"No rule merges the buses of components {unknown}")
+    unsupported = [
+        c.name for c in n.components if c.name not in SUPPORTED_COMPONENTS and not c.static.empty
+    ]
+    if unsupported:
+        raise NotImplementedError(f"Bus aggregation supports no components {unsupported}")
     buses, lines = n.c.buses.static, n.c.lines.static
     known = n.components["Bus"].defaults.index.union(list(DEFAULT_BUS_STRATEGIES))
     columns = buses.columns.difference(known)
@@ -516,7 +531,8 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     line_strategies = {**_unknown(lines, line_columns), **firsts}
     _check_types(lines, maps.lines)
     s_nom_max = _s_nom_max(lines, maps.lines)
-    grid = _grid(n, lines.assign(**{REPRESENTATIVE: maps.lines}))
+    grid = _grid(n)
+    grid.c.lines.static = lines.assign(**{REPRESENTATIVE: maps.lines})
     clustered = grid.cluster.spatial.get_clustering_from_busmap(
         maps.buses,
         bus_strategies=strategies,
@@ -530,7 +546,6 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     clustered.c.lines.static.loc[s_nom_max.index, "s_nom_max"] = s_nom_max
     _apply_line_types(clustered)
     clustered.c.global_constraints.static = _merged_constraints(n, maps)
-    clustered.add("Carrier", n.c.carriers.static.index, **n.c.carriers.static)
     return clustered
 
 
