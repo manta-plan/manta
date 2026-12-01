@@ -65,7 +65,7 @@ function changedTitle(
   const was =
     change.seriesRows > 0
       ? `${change.seriesRows.toLocaleString()} values changed`
-      : formatValue(change.before, ctx.manifest.attributes[attribute]);
+      : formatValue(change.before, { ...ctx.manifest.attributes[attribute], name: attribute });
   return `Changed by this scenario; ${ctx.parentLabel} has ${was}`;
 }
 
@@ -449,7 +449,7 @@ export function memberColumns(
       render: (entry) => {
         const picked = series(entry);
         if (picked) return <SeriesChip series={picked} hours={ctx.hours} />;
-        return formatValue(text(entry), { dtype: spec.dtype, unit: null });
+        return formatValue(text(entry), { name: attribute, dtype: spec.dtype, unit: null });
       },
       cellClass: (entry) =>
         change(entry)
