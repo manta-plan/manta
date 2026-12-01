@@ -27,12 +27,12 @@ A result that no one outside the vendor can inspect is hard to trust, however go
 ## A full application, not just an interface
 
 Manta is a complete application that sits on top of existing open-source modelling tools.
-It is more than a graphical user interface (GUI), which is a set of screens that fills in the input files of one tool.
+It is more than a graphical user interface (GUI) for one modelling tool, that is, a set of screens that fills in that tool's input files.
 
-A GUI alone would fall short.
-It helps one modeller work a little faster, but it ties every study to the one tool underneath.
+An interface for one tool would fall short.
+It helps one modeller work a little faster, but it ties every study to that tool.
 The organisation cannot pick the best tool for each question, or move to better tools as the field advances.
-A simple GUI also has no shared projects, no control over who sees each result, and no record of past runs.
+The interface also has no shared projects, no control over who sees each result, and no record of past runs.
 
 Manta serves grid operators, regulators, governments, and industry.
 To use a tool for real decisions, these organisations need more than a GUI:
