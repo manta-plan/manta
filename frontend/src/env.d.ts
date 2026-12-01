@@ -4,10 +4,5 @@
 
 /// <reference types="vite/client" />
 
-interface ImportMetaEnv {
-  /** Google Apps Script web-app URL that appends feedback rows to a sheet. */
-  readonly VITE_FEEDBACK_ENDPOINT?: string;
-}
-
 /** Short git commit of the build, injected by vite.config.ts. */
 declare const __APP_VERSION__: string;

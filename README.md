@@ -169,8 +169,8 @@ That has consequences for what you see:
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
-- The feedback dialog talks to neither.
-  It posts to an external endpoint set by `VITE_FEEDBACK_ENDPOINT`, which the stack doesn't set, so locally the dialog opens and closes but sends nothing.
+- The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
+  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` in `backend/.env`, the backend answers `503` and nothing is sent.
 
 ### 3. Walk through the app
 
