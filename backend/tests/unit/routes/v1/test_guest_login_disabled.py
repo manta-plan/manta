@@ -47,3 +47,29 @@ def test_refused_guest_logins_are_not_rate_limited(monkeypatch, client: TestClie
 
     # Then
     assert response.status_code != 429
+
+
+def test_guest_login_works_by_default(monkeypatch, client: TestClient) -> None:
+    # Given
+    monkeypatch.delenv("GUEST_LOGIN_ENABLED", raising=False)
+
+    # When
+    response = client.post("/auth/guest")
+
+    # Then
+    assert response.status_code == 201
+
+
+@pytest.mark.parametrize(("value", "expected"), [("false", False), ("true", True)])
+def test_auth_config_reports_whether_guest_login_is_enabled(
+    monkeypatch, client: TestClient, value: str, expected: bool
+) -> None:
+    # Given
+    monkeypatch.setenv("GUEST_LOGIN_ENABLED", value)
+
+    # When
+    response = client.get("/auth/config")
+
+    # Then
+    assert response.status_code == 200
+    assert response.json() == {"guest_login_enabled": expected}

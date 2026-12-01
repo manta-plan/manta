@@ -4,9 +4,10 @@
 
 import type { SubmitEvent } from "react";
 import { useState } from "react";
+import useSWR from "swr";
 import { FiAlertCircle, FiRefreshCw, FiUser } from "react-icons/fi";
 import { ApiError } from "../api/manta";
-import { login, loginAsGuest } from "../features/auth/api";
+import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
 import { MantaLogo } from "../features/auth/components/manta-logo";
@@ -15,10 +16,6 @@ import { MantaLogo } from "../features/auth/components/manta-logo";
 // background to the photo once it loads on a slow network.
 const authBackgroundColor = "#42645e";
 
-// Off on instances that only known users may sign in to. Set at build time;
-// the backend refuses guest logins there too (GUEST_LOGIN_ENABLED).
-const isGuestLoginEnabled = import.meta.env.VITE_GUEST_LOGIN_ENABLED !== "false";
-
 export function LoginPage() {
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   // Which sign-in is in flight, so only its button shows a spinner while both
@@ -26,6 +23,14 @@ export function LoginPage() {
   const [pendingSignIn, setPendingSignIn] = useState<"password" | "guest" | null>(null);
   const isSigningIn = pendingSignIn !== null;
   const [signInError, setSignInError] = useState<string | null>(null);
+  // Guest login is off on instances that only known users may sign in to. The
+  // button stays hidden until the backend says it is on, and stays hidden if
+  // that can't be read (the backend refuses guest logins there anyway).
+  const { data: authConfig } = useSWR("/v1/auth/config", getAuthConfig, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
+  const isGuestLoginEnabled = authConfig?.guest_login_enabled === true;
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -142,7 +147,7 @@ export function LoginPage() {
         </form>
 
         {isGuestLoginEnabled ? (
-          <>
+          <div className="auth-guest-enter">
             <div className="my-4 flex items-center gap-3 text-[11px] tracking-wide text-slate-400 uppercase">
               <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
               or
@@ -163,7 +168,7 @@ export function LoginPage() {
             >
               {pendingSignIn === "guest" ? "Signing in..." : "Continue as guest"}
             </AuthButton>
-          </>
+          </div>
         ) : null}
       </section>
     </main>

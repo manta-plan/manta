@@ -13,6 +13,7 @@ from manta.routes.v1.requests.login_request import LoginRequest
 from manta.routes.v1.requests.refresh_token_request import RefreshTokenRequest
 from manta.services.auth_service import AuthService
 from manta.services.rate_limiter import RateLimiter
+from manta.services.results.auth_config_result import AuthConfigResult
 from manta.services.results.login_result import LoginResult
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -54,6 +55,13 @@ def limit_guest_logins(request: Request) -> None:
             detail="Too many guest logins, try again later.",
             headers={"Retry-After": str(math.ceil(retry_after))},
         )
+
+
+@router.get("/config", response_model=AuthConfigResult)
+def auth_config() -> AuthConfigResult:
+    # Unauthenticated by design: the login page reads it before anyone has signed in.
+    # It is read at runtime, so one frontend image serves every instance.
+    return AuthConfigResult(guest_login_enabled=guest_login_enabled())
 
 
 @router.post("/login", response_model=LoginResult)
