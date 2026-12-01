@@ -125,6 +125,14 @@ Write one sentence per line, with no line breaks at a fixed width.
 A diff of an edited sentence then shows that sentence alone, rather than the rest of a reflowed paragraph.
 A sentence too long to read on one line may break after a comma or colon, so each line holds one clause.
 This applies to Markdown files in the repository, not to PR or issue bodies, where GitHub renders each line break.
+
+### Dependency updates
+
+We update dependencies by hand, with no automatic version bumps, because a new version can contain a breaking change that needs manual testing.
+[Dependabot alerts](https://github.com/manta-plan/manta/security/dependabot) report known vulnerabilities, and issue [#289](https://github.com/manta-plan/manta/issues/289) tracks the regular manual audit that follows the MVP.
+
+To test an update, read the changelog of every major version it crosses, run the lint, tests, and build of each package whose lockfile changed, and use the affected features on the local stack.
+State what you ran and what you checked by hand in the PR.
 <!-- --8<-- [end:docs-general] -->
 
 ## Backend (Python)
