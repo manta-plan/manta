@@ -8,9 +8,9 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: ^(backend|playbook|playbook-library)/
+        files: ^(backend|datarecord-session|playbook|playbook-library)/
       - id: ruff-format
-        files: ^(backend|playbook|playbook-library)/
+        files: ^(backend|datarecord-session|playbook|playbook-library)/
   - repo: https://github.com/fsfe/reuse-tool
     rev: v6.2.0
     hooks:

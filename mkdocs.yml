@@ -143,6 +143,8 @@ nav:
       - Open questions: explanation/open-questions.md
   - Reference:
       - reference/index.md
+      - Playbook syntax: reference/playbook/syntax.md
+      - Playbook schema: reference/playbook/schema.md
       - playbook: reference/playbook/api.md
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md
@@ -151,7 +153,10 @@ nav:
       - Backend: contributing/backend.md
       - Frontend: contributing/frontend.md
       - playbook and playbook-library: contributing/playbook.md
+      - datarecord-session: contributing/datarecord-session.md
       - runner: contributing/runner.md
       - Documentation: contributing/docs.md
       - Run a playbook through the REST API: contributing/manual-run.md
       - Test deployment: contributing/test-deployment.md
+      - Architecture decisions:
+          - contributing/decisions/index.md
