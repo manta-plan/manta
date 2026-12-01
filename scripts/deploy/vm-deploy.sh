@@ -13,11 +13,15 @@
 # backend/.env, and the images are pulled from a registry, where
 # .github/workflows/publish-images.yml pushed them tagged with the commit SHA.
 #
-#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--reset-data]' \
+#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]' \
 #     < scripts/deploy/vm-deploy.sh
 #
 # --image-prefix is the registry path the images share (ghcr.io/manta-plan),
 # followed by /manta-backend, /manta-frontend and so on.
+#
+# --bind-ip is the host address the frontend publishes ports 80 and 443 on,
+# 0.0.0.0 (every interface) when left out. It is the only port the stack
+# publishes: docker/compose-deploy.yaml drops the rest.
 #
 # --site-host is the public hostname (<vm_name>.manta-plan.org), which DNS
 # already points at this VM. It becomes the frontend's SITE_ADDRESS, so its
@@ -39,6 +43,7 @@ HTTPS_PORT=443
 SITE_HOST=""
 IMAGE_PREFIX=""
 IMAGE_TAG=""
+BIND_IP=0.0.0.0
 # Compose's project name (`name:` in compose-dev-fullstack.yaml) and the
 # volume that holds Caddy's certificates.
 PROJECT=manta
@@ -51,6 +56,7 @@ compose() {
   FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
+    BIND_IP=$BIND_IP \
     COMPOSE_PROFILES=temporary-quack-setup \
     MANTA_IMAGE_PREFIX=$IMAGE_PREFIX \
     IMAGE_TAG=$IMAGE_TAG \
@@ -124,6 +130,7 @@ main() {
       --sha) sha=$2 && shift 2 ;;
       --site-host) SITE_HOST=$2 && shift 2 ;;
       --image-prefix) IMAGE_PREFIX=$2 && shift 2 ;;
+      --bind-ip) BIND_IP=$2 && shift 2 ;;
       --reset-data) reset_data=true && shift ;;
       *) echo "Unknown argument: $1" >&2 && exit 2 ;;
     esac
@@ -133,6 +140,10 @@ main() {
     exit 2
   fi
   IMAGE_TAG=$sha
+  if ! [[ "$BIND_IP" =~ ^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$ ]]; then
+    echo "--bind-ip must be an IPv4 address, got: $BIND_IP" >&2
+    exit 2
+  fi
 
   install_docker
 
@@ -176,14 +187,18 @@ main() {
   fi
 
   # Over HTTPS, with the site's own name but to this VM, so the check covers
-  # Caddy's certificate too. On plain HTTP Caddy only redirects to HTTPS. A
+  # Caddy's certificate too. Caddy answers on BIND_IP, or on loopback when that
+  # is every interface. On plain HTTP Caddy only redirects to HTTPS. A
   # first certificate usually takes under a minute, more while the DNS record
   # is new.
-  local url="https://$SITE_HOST/v1/health"
+  local url="https://$SITE_HOST/v1/health" probe_ip=$BIND_IP
+  if [ "$probe_ip" = 0.0.0.0 ]; then
+    probe_ip=127.0.0.1
+  fi
   echo "==> Checking $url on this VM"
   for _ in $(seq 1 60); do
     if curl -fsS -o /dev/null --max-time 5 \
-      --resolve "$SITE_HOST:$HTTPS_PORT:127.0.0.1" "$url" 2>/dev/null; then
+      --resolve "$SITE_HOST:$HTTPS_PORT:$probe_ip" "$url" 2>/dev/null; then
       # Each deployment leaves the previous commit's images behind.
       docker image prune --all --force >/dev/null
       echo "==> Deployed $sha"
