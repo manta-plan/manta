@@ -29,7 +29,12 @@ SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
-path = ["frontend/public/*.jpg", "frontend/public/*.png", "frontend/src/assets/*.png"]
+path = [
+    "frontend/public/*.jpg",
+    "frontend/public/*.png",
+    "frontend/src/assets/*.png",
+    "docs/static/*.webp",
+]
 SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 

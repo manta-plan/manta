@@ -57,8 +57,10 @@ The diagram shows who adds what, and who uses it.
 
 Each group works at the level it knows best:
 
-- Tool developers write blocks. A block is one unit of work in an energy model workflow, such as grouping hourly data into fewer, longer periods.
-- Analysis experts chain blocks into playbooks. A playbook is a set of blocks that you can run as one repeatable analysis.
+- Tool developers write blocks.
+  A block is one unit of work in an energy model workflow, such as grouping hourly data into fewer, longer periods.
+- Analysis experts chain blocks into playbooks.
+  A playbook is a set of blocks that you can run as one repeatable analysis.
 - A data community prepares datasets that are ready to use in a model.
 - Modelling experts build models from those datasets, and validate them.
 - Analysts run playbooks on models, and visualise the results in dashboards.
