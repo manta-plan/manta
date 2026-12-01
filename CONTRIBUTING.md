@@ -65,6 +65,7 @@ An ADR can contain a plan, reviewed before or with the implementation, and ends 
 
 ### Commits
 
+We only accept contributions with signed commits. Follow the [commit signing instructions](https://github.com/manta-plan/manta/issues/288) to set up signing.
 We squash-merge PRs, so the **PR title** becomes the commit message — that's what needs to follow a convention, not individual commits.
 We use a reduced version of [Conventional Commits](https://www.conventionalcommits.org/), since the full spec assumes one type per commit, which doesn't hold once a PR's commits get squashed together:
 
