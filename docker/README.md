@@ -60,6 +60,23 @@ A deployed instance doesn't build anything.
 `compose-deploy.yaml` is layered on `compose-dev-fullstack.yaml` by `scripts/deploy/vm-deploy.sh`: it runs the images that CI pushed to GHCR (`MANTA_IMAGE_PREFIX` and `IMAGE_TAG` pick which) and adds restart policies.
 See the root README's "Internal test deployment".
 
+On a deployed instance only the frontend's Caddy publishes ports, 80 and 443.
+`compose-deploy.yaml` drops the dev files' published ports for Postgres,
+SeaweedFS, Prefect, Keycloak, the backend and the record server, which use
+default credentials; the services still reach each other over the compose
+network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
+mappings.
+
+`BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
+(every interface), so local runs and deployments behave as before when it is
+unset. Set it to `127.0.0.1` to keep the app off the network (this needs Docker
+Engine 28.0.0 or later), or to a private
+address behind a load balancer. The Deploy workflow reads it from a repository
+variable, or from the VM's environment (the environment's value wins), and
+passes it on as `--bind-ip`. To reach a Prefect or Keycloak UI on a deployed
+instance, use an SSH tunnel to the container's address (`docker inspect` shows
+it), as nothing is published.
+
 ### HTTPS on a domain
 
 Set `SITE_ADDRESS` in [`backend/.env`](../backend/.env) (or export it before `docker compose`) to the domain name, for example `SITE_ADDRESS=manta.example.org`.
