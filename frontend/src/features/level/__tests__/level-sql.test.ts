@@ -56,8 +56,8 @@ describe("level SQL", () => {
     setRecordCatalog("rec__base");
     const sql = levelCtes(scope);
     expect(sql).toContain("rec__base.properties.entity");
-    expect(sql).toContain("rec__base.manta.attribute_summary");
-    expect(sql).toContain("rec__base.manta.branches");
+    expect(sql).toContain("rec__base.attribute_summary");
+    expect(sql).toContain('rec__base."pypsa-eur".branches');
     expect(spanSql("2030", null)).toContain("rec__base.dimensions.snapshot");
   });
 

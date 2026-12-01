@@ -33,10 +33,12 @@ cd frontend
 pnpm install
 ```
 
-## Record server
+## Datarecord session
 
-The data records (the New Project drawer, the Data Catalog, and the data record of a run) come from the record server in `docker/quack-server`, which runs only with the `temporary-quack-setup` Compose profile (see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#services)).
-The dev server proxies `/api` and `/quack` to it on `localhost:${QUACK_SERVER_PORT}` (`8010`), and takes that port and the token from `QUACK_SERVER_PORT` and `QUACK_TOKEN` in `backend/.env`.
+The project's data comes from its datarecord session, which the backend starts (see [datarecord-session](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md)).
+The browser sends its SQL to `/quack`, where the Caddy of the compose stack's frontend asks the backend and forwards it to the session container.
+The dev server proxies `/quack` to that Caddy on `localhost:80`, so start the full stack first (`docker/compose-dev-fullstack.yaml`).
+Set `QUACK_PROXY_URL` if the frontend container is published on another port.
 No `.env.local` or `VITE_*` variables are needed.
 
 ## Running
@@ -118,23 +120,14 @@ Set these up first, in order.
    It also creates the `manta-admin` user and its "Example project" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), then copies every record into `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`.
    See [Example data](../backend/README.md#example-data).
 
-2. **Record server (quack).** It serves the data records to the app.
+2. **Frontend container.** It serves the app and its Caddy checks and forwards `/quack` to the user's datarecord session.
    From `docker/`:
 
    ```bash
-   docker compose --env-file ../backend/.env -f compose-dev-services.yaml --profile temporary-quack-setup up --build quack-server
+   docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --build frontend
    ```
 
-   Check it:
-
-   ```bash
-   curl -H 'Authorization: Bearer devtoken' localhost:8010/api/records
-   ```
-
-   The response must list the records (for example `BEL-pre-aggregated`).
-   An empty list means the records are not in S3 yet: start the backend once, with network access.
-   If the container is stopped and `docker start` fails with `network ... not found`, recreate it with `up -d --force-recreate --no-deps quack-server` and the same flags.
-   More in [docker/quack-server/README.md](../docker/quack-server/README.md).
+   The backend starts the session containers itself, from the image the `datarecord-session-image-builder` service builds.
 
 3. **Data records in every project's S3 path.** A run reads its data record from `s3://manta/<project_uuid>/<store>`.
    - The "Example project" already has copies of every record (step 1).
@@ -143,14 +136,14 @@ Set these up first, in order.
      For example, `s3://manta/example-data/BEL-pre-aggregated` goes to `s3://manta/<project_uuid>/BEL-pre-aggregated`.
      You can browse and upload in the SeaweedFS dashboard at <http://localhost:23646>.
 
-4. **Check in the app.** With the record server running and the records in S3, the data catalogue lists the records (their metadata is read from the record server), and you can create a project from one.
-   Open the project, create a run, pick a playbook and its data record, and run it.
-   If the app shows "Can't reach the record server.", the record server is not running or not on the port in `backend/.env`.
-   See [Record server](#record-server).
+4. **Check in the app.** With the records in the project's S3 path, the data catalogue lists the project's stores, and the project opens the first one.
+   Create a run, pick a playbook and its data record, and run it.
+   If the app shows a data error, the datarecord session did not start, or `/quack` does not reach the frontend's Caddy.
+   See [Datarecord session](#datarecord-session).
 
-## Record server
+## Datarecord session
 
-The data records (the New Project drawer, the Data Catalog and the data record of a run) come from the quack record server in `docker/quack-server`.
-The dev server proxies `/api` and `/quack` to it, like the Caddy in the deployed frontend, so the app reaches it on its own origin.
-The server's port and token come from `QUACK_SERVER_PORT` and `QUACK_TOKEN` in `backend/.env`, so nothing is needed in `.env.local`.
+The data of a project (the Data Catalog, the data record of a run and the network views) comes from its datarecord session.
+The dev server proxies `/quack` to the Caddy of the compose stack's frontend, as the deployed frontend does itself, so the app reaches the session on its own origin.
+Set `QUACK_PROXY_URL` if that container is not on `localhost:80`.
 <!-- --8<-- [end:docs-dev] -->

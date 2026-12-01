@@ -36,22 +36,17 @@ To run the backend on the host instead (`uv run manta`), stop its container firs
 The frontend container is on port 80 and `pnpm dev` on 5173, so the two can run side by side.
 
 The app is then at <http://localhost> (port 80, `FRONTEND_PORT`).
-The frontend's data catalogue reads from the temporary **quack-server** (see below), which only starts with its profile.
-Deploys therefore run:
+A deploy runs:
 
 ```bash
 cd docker
 
-docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml \
-  --profile temporary-quack-setup up --build
+docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --build
 ```
 
-The frontend container's Caddy proxies `/api/*` and `/quack` to `quack-server:8080`, so the browser reaches it on the frontend's own origin.
-A `/quack` request with an `X-Manta-Project` header goes to the user's datarecord session instead, after the backend's check.
+The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend's check, so the browser reaches it on the frontend's own origin.
 Caddy reaches the session containers by name, so the frontend must stay on `${MANTA_DOCKER_NETWORK}` (`manta_default`, the compose project's network).
-The record server's settings live in [`backend/.env`](../backend/.env) with the rest: `FRONTEND_PORT`, `QUACK_SERVER_PORT` (`8010`) and `QUACK_TOKEN` (`devtoken`).
-The token is also built into the public frontend bundle, so only a dev value belongs there.
-The app calls the server on its own origin, over the page's own protocol, so a plain-HTTP deploy (a VM by IP) works as is, and a domain gets HTTPS from Caddy.
+The app calls the session on its own origin, over the page's own protocol, so a plain-HTTP deploy (a VM by IP) works as is, and a domain gets HTTPS from Caddy.
 No CORS settings are needed.
 
 ### Deployed instances
@@ -62,7 +57,7 @@ See the root README's "Internal test deployment".
 
 On a deployed instance only the frontend's Caddy publishes ports, 80 and 443.
 `compose-deploy.yaml` drops the dev files' published ports for Postgres,
-SeaweedFS, Prefect, Keycloak, the backend and the record server, which use
+SeaweedFS, Prefect, Keycloak and the backend, which use
 default credentials; the services still reach each other over the compose
 network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
 mappings.
@@ -89,8 +84,8 @@ Leave `SITE_ADDRESS` empty to serve plain HTTP on `FRONTEND_PORT`.
 That is also the setup for a load balancer that terminates TLS, such as a Google Cloud HTTPS load balancer with a Google-managed certificate: forward it to port 80, and the VM needs no certificate and no public 443.
 
 The frontend is served on `FRONTEND_PORT` (`80`, in `backend/.env`): <http://localhost>.
-`pnpm dev` stays on 5173, and its Vite server proxies the same record server paths to `localhost:${QUACK_SERVER_PORT}` (`8010`, published on the host's loopback only), reading both that port and the token from `backend/.env`.
-Set `QUACK_SERVER_PORT` to a free host port if 8010 is taken.
+`pnpm dev` stays on 5173, and its Vite server proxies `/quack` to that Caddy on `localhost:80`.
+Set `QUACK_PROXY_URL` if the frontend is published on another port.
 
 ## Services
 
@@ -101,11 +96,6 @@ Set `QUACK_SERVER_PORT` to a free host port if 8010 is taken.
 - **prefect-server** — workflow orchestration, backed by its own Postgres database (not SQLite).
   UI at [localhost:4200](http://localhost:4200).
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
-- **quack-server** — *temporary*, **opt-in** (compose profile `temporary-quack-setup`: add `--profile temporary-quack-setup` to the `up` command above, or name the service) record server that exposes a datarecord to the browser (DuckDB-Wasm) over the Quack protocol, used to port the Build / Inspect / Analyse tabs before datarecord is integrated into the backend.
-  Copied from baby-manta's `server/`; see [quack-server/README.md](quack-server/README.md).
-  Listens on `localhost:${QUACK_SERVER_PORT}`, token `${QUACK_TOKEN}` (both in `backend/.env`).
-  It reads the example stores the backend seeds into SeaweedFS (`s3://${S3_BUCKET}/example-data`, `EXAMPLE_DATA_SEED=true`), so it serves nothing until the backend has started once; it picks them up within a minute.
-  Set `QUACK_RECORDS_ROOT=/srv/data/records` to serve the git-ignored `docker/quack-server/data/records` folder instead.
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
   From that image the backend container starts a session per user and project on `${MANTA_DOCKER_NETWORK}`, through the Docker socket.
   A backend on the host cannot reach those containers by name.

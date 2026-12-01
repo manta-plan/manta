@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { viewName } from "../../project/lib/record-server/view-names";
+
 // The Analyse page's computed tables: our SQL that prepares a solved
 // result's raw tables (attributes.p, marginal_price, p_nom_opt, …) into tables
 // widgets can chart. Each is plain SQL over the record's views, written
@@ -418,12 +420,20 @@ export function builtInQuery(name: string): BuiltInQuery | undefined {
 
 /** The record's schemas a query reads; each name is qualified with the result's catalog. */
 const SCHEMAS = ["attributes", "dimensions", "properties", "manta"];
-const SCHEMA_REFERENCE = new RegExp(`(?<![\\w."'])(${SCHEMAS.join("|")})\\.`, "g");
+const SCHEMA_REFERENCE = new RegExp(`(?<![\\w."'])(${SCHEMAS.join("|")})\\.(\\w*)`, "g");
 
-/** The SQL with every record view in `catalog`: `attributes.p` → `<catalog>.attributes.p`. Strings and comments are left alone. */
+/** The SQL with every record view in `catalog`, the prefix of a registration: `attributes.p` → `<catalog>.attributes.p`, `manta.locations` → `<catalog>."pypsa-eur".locations`. Strings and comments are left alone. */
 export function qualify(sql: string, catalog: string): string {
   return splitCode(sql)
-    .map((part) => (part.code ? part.text.replace(SCHEMA_REFERENCE, `${catalog}.$1.`) : part.text))
+    .map((part) =>
+      part.code
+        ? part.text.replace(SCHEMA_REFERENCE, (_, schema: string, view: string) =>
+            schema === "manta"
+              ? viewName(`manta.${view}`, catalog)
+              : `${catalog}.${schema}.${view}`,
+          )
+        : part.text,
+    )
     .join("");
 }
 

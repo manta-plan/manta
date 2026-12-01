@@ -42,7 +42,7 @@ export type ToolId = "select" | "identify" | "measure-distance" | "measure-area"
 // light/dark variant, so it stays put when the theme toggles.
 export type BasemapId = "vector-dark" | "vector-light" | "satellite";
 
-// What a session loads once from the record server; the tree's entities and
+// What a session loads once from the datarecord session; the tree's entities and
 // an item's attributes are fetched on demand instead.
 export interface LoadedRecord {
   info: RecordInfo;
@@ -169,7 +169,7 @@ export interface ProjectState {
   openNewMutationDrawer: (scenarioId: string) => void;
   closeNewMutationDrawer: () => void;
 
-  // The link to the record server, kept up to date by the client's checks.
+  // The link to the datarecord session, kept up to date by the client.
   connectionStatus: ConnectionStatus;
   reconnect: () => void;
 
@@ -179,7 +179,7 @@ export interface ProjectState {
   // The record asked for: a project's recordId, or null for the server's
   // default; undefined before any.
   recordRequest: string | null | undefined;
-  loadRecord: (id: string | null) => void;
+  loadRecord: (project: string, store: string | null) => void;
   // Shows another scenario: the record's per-scenario parts reload, and the
   // tree, drawers and map follow. The one being loaded, until it's shown.
   switchingScenario: string | null;

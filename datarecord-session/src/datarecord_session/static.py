@@ -19,6 +19,7 @@ import duckdb
 from datarecord import Schema
 from datarecord.schema.dtypes import DUCK_TYPES
 
+from datarecord_session.changes import SUBJECTS
 from datarecord_session.packs import field_of, literal, quote
 
 DTYPES = ("float", "int", "bool", "str")
@@ -59,3 +60,66 @@ def create_static_views(con: duckdb.DuckDBPyConnection, prefix: str, schema: Sch
         con.execute(f"CREATE VIEW {prefix}.static_{dtype} AS {sql}")
         names.append(f"static_{dtype}")
     return names
+
+
+def _summary_select(prefix: str, schema: Schema, attribute: str) -> str:
+    dims = schema.attributes[attribute].dims
+    subject = next(dim for dim in SUBJECTS if dim in dims)
+    table = f"{prefix}.attributes.{quote(attribute)} a"
+    if subject == "connection":
+        entity = field_of(schema, "connection", "entity")
+        dim, label, bus = "entity", f"a.connection.{entity}", "c.bus"
+        table += f" JOIN {prefix}.properties.connection c ON c.connection = a.connection"
+    else:
+        dim, label, bus = subject, f"a.{quote(subject)}", "NULL"
+    series = "snapshot" in dims and subject != "snapshot"
+    constant = (
+        "any_value(a.value::VARCHAR) FILTER (WHERE a.snapshot IS NULL)"
+        if series
+        else "any_value(a.value::VARCHAR)"
+    )
+    rows = "count(*) FILTER (WHERE a.snapshot IS NOT NULL)" if series else "0"
+    return (
+        f"SELECT {literal(attribute)} AS attribute, '{dim}' AS dim, {label}::VARCHAR AS label, "
+        f"{bus}::VARCHAR AS bus, {constant} AS constant, {rows} AS series_rows FROM {table} "
+        "GROUP BY ALL"
+    )
+
+
+def create_summary(con: duckdb.DuckDBPyConnection, prefix: str, schema: Schema) -> list[str]:
+    """`<prefix>.attribute_summary(attribute, dim, label, bus, constant, series_rows)` and
+    `<prefix>.ctype_attributes(ctype, attribute, entities)`.
+
+    The summary has one row per attribute with stored rows and per subject (an entity, or a bus,
+    carrier and so on): its constant value, and how many rows vary by snapshot. A row without a
+    snapshot holds for every snapshot, so whether a value is constant or a series is a property
+    of the rows. It is built once, as a table, since a registered revision does not change, and
+    an entity page would otherwise scan every attribute. `bus` is set for an attribute over
+    `connection`: the bus the port attaches to. `ctype_attributes` lists the attributes with a
+    stored value for some entity of each ctype, where an entity without a value reads the default
+    rather than the attribute not applying to it."""
+    stored = {
+        a for (a,) in con.execute(f"SELECT DISTINCT attribute FROM {prefix}.owner_map").fetchall()
+    }
+    selects = [
+        _summary_select(prefix, schema, attribute)
+        for attribute in sorted(stored & set(schema.attributes))
+    ]
+    empty = (
+        "SELECT NULL::VARCHAR AS attribute, NULL::VARCHAR AS dim, NULL::VARCHAR AS label, "
+        "NULL::VARCHAR AS bus, NULL::VARCHAR AS constant, 0::BIGINT AS series_rows WHERE false"
+    )
+    con.execute(
+        f"CREATE TABLE {prefix}.attribute_summary AS {' UNION ALL '.join(selects) or empty}"
+    )
+    con.execute(
+        f"""
+        CREATE VIEW {prefix}.ctype_attributes AS
+        SELECT e.ctype, s.attribute, count(DISTINCT s.label) AS entities
+        FROM {prefix}.attribute_summary s
+        JOIN {prefix}.properties.entity e ON e.entity = s.label
+        WHERE s.dim = 'entity'
+        GROUP BY ALL
+        """
+    )
+    return ["attribute_summary", "ctype_attributes"]

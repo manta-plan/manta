@@ -86,7 +86,7 @@ export function useLoadResultCatalogue(): CatalogueState {
   if (recordStatus === "error")
     return {
       status: "error",
-      error: recordError ?? "Can't reach the record server.",
+      error: recordError ?? "Can't reach the datarecord session.",
       retry: reconnect,
     };
   if (catalogue) return { status: "ready", catalogue };

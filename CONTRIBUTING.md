@@ -244,8 +244,7 @@ uv run ruff format --check src tests
 uv run pytest
 ```
 
-The SQL guard in `src/datarecord_session/guard.py` started as a copy of `docker/quack-server/app/quack.py`.
-Until the quack-server is removed, make every change to the rules of one in the other as well.
+The SQL guard is `src/datarecord_session/guard.py`.
 <!-- --8<-- [end:docs-datarecord-session] -->
 
 ## Frontend
