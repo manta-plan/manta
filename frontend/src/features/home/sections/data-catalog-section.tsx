@@ -70,7 +70,7 @@ export function DataCatalogSection() {
   return (
     <HomeSectionFrame>
       <SectionHeader
-        title="Data Catalog"
+        title="Data Catalogue"
         description="Data records on the record server, ready to use in a project."
       />
 

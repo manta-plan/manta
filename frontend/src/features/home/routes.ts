@@ -23,7 +23,7 @@ export const HOME_ROUTES: HomeRouteDefinition[] = [
   {
     id: "data",
     path: "/data",
-    label: "Data Catalog",
+    label: "Data Catalogue",
     icon: LuDatabase,
     Component: DataCatalogSection,
   },
