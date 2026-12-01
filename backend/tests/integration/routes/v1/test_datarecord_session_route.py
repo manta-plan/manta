@@ -70,7 +70,15 @@ def test_registration_survives_a_suspend(
     registration_url = f"{session_url}/registrations/base"
     put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
     assert put.status_code == 200
-    assert put.json() == {"name": "base", "prefix": 'manta."base"', **REGISTRATION}
+    assert put.json() == {
+        "name": "base",
+        "prefix": 'manta."base"',
+        **REGISTRATION,
+        "after": None,
+        "before": None,
+        "manifest": {},
+        "views": {},
+    }
 
     # When the session is suspended, and the registration read again
     suspended = datarecord_session_api.delete(session_url, headers=admin_headers)
@@ -427,3 +435,44 @@ def test_quack_auth_refuses(
     assert response.status_code == status_code
     assert "X-Session-Upstream" not in response.headers
     assert datarecord_session_launcher.started == []
+
+
+def test_a_diff_registration_is_put_and_replayed(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given a diff registration
+    after, before = str(uuid4()), str(uuid4())
+    body = {"kind": "diff", "store": STORE, "after": after, "before": before}
+    url = f"{session_url}/registrations/diff-wind"
+    put = datarecord_session_api.put(url, json=body, headers=admin_headers)
+
+    # When the session is suspended and opened again
+    datarecord_session_api.delete(session_url, headers=admin_headers)
+    reopened = datarecord_session_api.post(session_url, headers=admin_headers)
+
+    # Then the answer names both revisions, and the new instance got the same request
+    assert put.status_code == 200
+    assert (put.json()["revision"], put.json()["after"], put.json()["before"]) == (
+        None,
+        after,
+        before,
+    )
+    assert put.json()["views"] == {"diff": ["changes"]}
+    assert reopened.json()["skipped_registrations"] == []
+    [session] = datarecord_session_launcher.running.values()
+    assert session.registrations == {"diff-wind": body}
+
+
+def test_a_diff_registration_needs_both_revisions(
+    datarecord_session_api: TestClient, admin_headers: dict[str, str], session_url: str
+) -> None:
+    body = {"kind": "diff", "store": STORE, "after": str(uuid4())}
+
+    response = datarecord_session_api.put(
+        f"{session_url}/registrations/diff", json=body, headers=admin_headers
+    )
+
+    assert response.status_code == 422

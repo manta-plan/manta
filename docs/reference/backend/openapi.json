@@ -361,7 +361,22 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PutDatarecordSessionRegistrationRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PutDatarecordSessionViewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PutDatarecordSessionDiffRequest"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "view": "#/components/schemas/PutDatarecordSessionViewRequest",
+                    "diff": "#/components/schemas/PutDatarecordSessionDiffRequest"
+                  }
+                },
+                "title": "Request"
               }
             }
           }
@@ -1776,9 +1791,40 @@
             "title": "Store"
           },
           "revision": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Revision"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
           },
           "packs": {
             "items": {
@@ -1786,6 +1832,21 @@
             },
             "type": "array",
             "title": "Packs"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Manifest"
+          },
+          "views": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Views"
           }
         },
         "type": "object",
@@ -1795,7 +1856,11 @@
           "kind",
           "store",
           "revision",
-          "packs"
+          "after",
+          "before",
+          "packs",
+          "manifest",
+          "views"
         ],
         "title": "DatarecordSessionRegistrationResult"
       },
@@ -2473,7 +2538,38 @@
         ],
         "title": "ProjectResult"
       },
-      "PutDatarecordSessionRegistrationRequest": {
+      "PutDatarecordSessionDiffRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "diff",
+            "title": "Kind"
+          },
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "after": {
+            "type": "string",
+            "format": "uuid",
+            "title": "After"
+          },
+          "before": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "store",
+          "after",
+          "before"
+        ],
+        "title": "PutDatarecordSessionDiffRequest"
+      },
+      "PutDatarecordSessionViewRequest": {
         "properties": {
           "kind": {
             "type": "string",
@@ -2504,7 +2600,7 @@
           "store",
           "revision"
         ],
-        "title": "PutDatarecordSessionRegistrationRequest"
+        "title": "PutDatarecordSessionViewRequest"
       },
       "QuackConnectionResult": {
         "properties": {
