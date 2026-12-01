@@ -8,7 +8,7 @@ SPDX-License-Identifier: CC-BY-4.0
 These pages explain why we have built Manta in the way we have.
 They are aimed at a developer who wants to understand the system before changing it.
 For exact interfaces, see the [reference pages](../reference/index.md).
-For the users Manta is designed for and the constraints that they place on its design, see [Users and scope](../user-guide/scope.md).
+To learn more about Manta's target users and how they influence the design, see [Users and scope](../user-guide/scope.md).
 
 ## How Manta works
 

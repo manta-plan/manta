@@ -11,9 +11,9 @@ Today the web app supports the stages from signing in to Run, some only in part,
 
 ## What the web app supports today
 
-A project is one study, and it moves through seven stages from signing in to sharing a report.
-For what you do in each stage, see [How a study works in Manta](how-a-study-works.md).
-Each row names a stage, what the web app lets you do in it, and the milestones that track the work on it.
+A project is one study, which moves through seven stages from signing in to sharing a report.
+For  more detail on these stages, see [How a study works in Manta](how-a-study-works.md).
+The table below shows the current functionality for each stage and lists the milestones that track future functionality.
 
 | Stage                    | What you can do today                                                                                                                                                                                                      | Tracked in                                                                                                                                                                |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
