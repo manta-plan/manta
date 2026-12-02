@@ -184,13 +184,16 @@ The format has no key to pass any other step's revision to a step.
 
 An input is a value a user sets for one run.
 Each input has a `type`, and optionally a `description`, `required`, and a `default`.
-The `type` is `string`, `number`, `boolean`, or `choice`, and a `choice` input also lists its `options`.
+The `type` is `string`, `number`, `boolean`, `choice`, `coordinate`, `list`, or `dict`.
+A `choice` input also lists its `options`, and a `coordinate` input names its dimension in `dim`.
+A `dict` input declares each entry under `properties`, with its own type and default.
 `required` is `false` unless the input sets it to `true`, and a required input has no `default` other than `null`.
 
 Before any step runs, `playbook` checks the input values a run is given and fills in each missing one from its default.
 An optional input without a default is `null` when the run leaves it out.
 `playbook` refuses an unknown name and a required input without a value.
 It also refuses `null` for an input with a default, a value of the wrong type, and a choice outside `options`.
+A `coordinate` value is text or a whole number, and `playbook` passes it on as text.
 
 ### Expressions
 

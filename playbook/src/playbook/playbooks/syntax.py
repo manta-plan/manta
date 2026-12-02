@@ -86,10 +86,46 @@ class ChoiceInput(_Input):
         return self
 
 
-InputSpec = Annotated[
-    StringInput | NumberInput | BooleanInput | ChoiceInput,
+class CoordinateInput(_Input):
+    """One member of the dimension `dim`, such as `2050` of `period`."""
+
+    type: Literal["coordinate"]
+    dim: Identifier
+    default: str | int | None = None
+
+
+class ListInput(_Input):
+    type: Literal["list"]
+    default: list[Any] | None = None
+
+
+ScalarInput = Annotated[
+    StringInput | NumberInput | BooleanInput | ChoiceInput | CoordinateInput | ListInput,
     Field(discriminator="type"),
 ]
+
+
+class DictInput(Strict):
+    """Named entries, each an input of any type but `dict` with its own `required` and `default`."""
+
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["dict"]
+    description: str | None = None
+    properties: dict[Identifier, ScalarInput] = Field(
+        min_length=1, json_schema_extra={"additionalProperties": False}
+    )
+
+    @property
+    def required(self) -> bool:
+        return any(spec.required for spec in self.properties.values())
+
+    @property
+    def default(self) -> dict[str, object]:
+        return {name: spec.default for name, spec in self.properties.items()}
+
+
+InputSpec = Annotated[ScalarInput | DictInput, Field(discriminator="type")]
 
 
 class _StepDoc(Strict):

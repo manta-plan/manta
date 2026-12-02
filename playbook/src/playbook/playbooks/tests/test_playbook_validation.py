@@ -30,6 +30,7 @@ DESCRIBED = Catalogue(
     }
 )
 IMPORTED_OR_DESCRIBED = pytest.mark.parametrize("prefix", ["", "described_"])
+AGGREGATE = {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}}
 
 
 def steps(*listed: dict, **inputs: dict) -> dict:
@@ -86,6 +87,8 @@ def test_a_problem_with_the_playbook_itself_is_found_without_inputs(
     [
         (block("a", **{"if": "${{ inputs.nope }}"}), "no input 'nope'"),
         (block("a", **{"with": {"label": "${{ inputs.mode.x }}"}}), "does not have"),
+        (block("a", **{"with": {"label": "${{ inputs.aggregate.x }}"}}), "does not have"),
+        (block("a", **{"with": {"label": "${{ inputs.aggregate.bus.x }}"}}), "does not have"),
         (block("a", **{"with": {"label": "${{ inputs }}"}}), "as a whole"),
         (block("a", select={"period": "${{ inputs.nope }}"}), "no input 'nope'"),
     ],
@@ -93,7 +96,7 @@ def test_a_problem_with_the_playbook_itself_is_found_without_inputs(
 def test_an_expression_reading_something_that_does_not_exist_is_reported(
     build_playbook, step, message
 ):
-    pb = build_playbook(steps(step, mode={"type": "string", "default": "a"}))
+    pb = build_playbook(steps(step, mode={"type": "string", "default": "a"}, aggregate=AGGREGATE))
     [issue] = pb.find_issues()
     assert (issue.kind, issue.step_path) == ("reference", ("a",))
     assert message in issue.message

@@ -168,6 +168,79 @@ def test_a_step_called_inputs_is_refused_with_a_501(request_playbook) -> None:
     assert "Rename the step" in exc_info.value.detail
 
 
+@pytest.mark.parametrize(
+    ("spec", "fix"),
+    [
+        ({"type": "coordinate", "dim": "period"}, "Give the input a `default`"),
+        ({"type": "list"}, "Give the input a `default`"),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
+            "Give each entry under `properties` a `default`",
+        ),
+        (
+            {"type": "dict", "properties": {"period": {"type": "coordinate", "dim": "period"}}},
+            "Give each entry under `properties` a `default`",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "request_playbook",
+    [
+        lambda service: service.get_playbook("structured"),
+        lambda service: service.validate_playbook_config("structured", config=None),
+        lambda service: service.find_config_issues("structured", {}),
+    ],
+    ids=["detail", "validate", "check-before-run"],
+)
+def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
+    spec, fix, request_playbook
+) -> None:
+    # Given a playbook with a list, dict or coordinate input that has no default
+    service = _service_of(
+        {
+            "name": "structured",
+            "inputs": {"value": spec},
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        request_playbook(service)
+    assert exc_info.value.status_code == 501
+    assert exc_info.value.detail == (
+        f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
+        f"{spec['type']} input. {fix}."
+    )
+
+
+def test_default_config_holds_the_defaults_of_list_dict_and_coordinate_inputs() -> None:
+    # Given
+    service = _service_of(
+        {
+            "name": "structured",
+            "inputs": {
+                "period": {"type": "coordinate", "dim": "period", "default": 2050},
+                "years": {"type": "list", "default": [2030, 2050]},
+                "aggregate": {
+                    "type": "dict",
+                    "properties": {"bus": {"type": "string", "default": "busmap"}},
+                },
+            },
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
+
+    # When
+    config = service.default_config("structured")
+    resolved = config_of_run(service.run_playbook("structured", config), config["inputs"])
+
+    # Then
+    defaults = {"period": 2050, "years": [2030, 2050], "aggregate": {"bus": "busmap"}}
+    assert config["inputs"] == defaults
+    assert resolved["inputs"] == {**defaults, "period": "2050"}, "a run reads a member as text"
+
+
 def test_get_playbook_describes_a_block_used_by_two_steps_once_per_step() -> None:
     # Given a playbook using the same block twice, under two step names
     service = _service_of(

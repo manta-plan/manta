@@ -174,6 +174,24 @@ Each declaration has a `type`, and optionally a `description`, `required`, and a
 | `number` | An integer or a float. `true` and `false` are not numbers. | |
 | `boolean` | `true` or `false`. | |
 | `choice` | One of `options`. | `options`, a list of one or more texts or numbers. A `default` other than `null` must be one of them. |
+| `coordinate` | One member of the dimension `dim`, such as `2050` of `period`. Text or a whole number, passed on as text. | `dim`, the name of the dimension. |
+| `list` | A list of values. | |
+| `dict` | One value for each entry under `properties`. | `properties`, a mapping from the name of each entry to its declaration, of any type but `dict`. A `dict` has no `required` or `default` of its own. |
+
+A `dict` input groups inputs that belong together.
+Each entry has its own default, so a run can set one entry and keep the others:
+
+```yaml
+inputs:
+  aggregate:
+    type: dict
+    properties:
+      bus: {type: string, default: busmap_5}
+      entity: {type: string}
+```
+
+With the inputs `{"aggregate": {"entity": "carrier"}}`, `${{ inputs.aggregate.bus }}` resolves to `busmap_5` and `${{ inputs.aggregate.entity }}` to `carrier`.
+A `dict` input is required if one of its entries is, and it cannot be `null`.
 
 `required` is `true` or `false`, and is `false` when the declaration leaves it out.
 Together with `default`, it sets the value of an input that a run leaves out or gives as `null`:
@@ -504,7 +522,7 @@ initial_data:
   dims: [snapshot, period]
 
 inputs:
-  period: {type: number, default: 2050}
+  period: {type: coordinate, dim: period, default: 2050}
 
 steps:
   - id: dispatch
@@ -784,7 +802,7 @@ For a playbook without such a file, `default_settings` is empty.
 | --- | --- | --- | --- |
 | `expand` | [`expand.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/expand.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Optimises capacities with one capacity expansion block, chosen by `expansion_mode`. It has no time aggregation step, so it is for small models only. |
 | `cluster-expand-dispatch` | [`cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml) | `expansion_mode`: `overnight` or `myopic`, with `overnight` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, then optimises capacities. With `overnight`, a rolling horizon dispatch follows. |
-| `cluster-expand-dispatch-period` | [`cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch_period.yaml) | `period`: text, with `"2050"` as the default. | Aggregates the time series, then optimises capacities with `overnight_capacity_expansion` and runs a rolling horizon dispatch, both on the investment period that `period` names. Its data must have the `period` dimension. |
+| `cluster-expand-dispatch-period` | [`cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch_period.yaml) | `period`: a `coordinate` of `period`, with `"2050"` as the default. | Aggregates the time series, then optimises capacities with `overnight_capacity_expansion` and runs a rolling horizon dispatch, both on the investment period that `period` names. Its data must have the `period` dimension. |
 
 The `with` of each optimisation step in `cluster-expand-dispatch` sets `optimize_config.solver_name` to the `solver_name` input.
 Its default settings, in [`configs/cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch.yaml), are:

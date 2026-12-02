@@ -11,7 +11,8 @@ initial_data:
 
 inputs:
   period:
-    type: string
+    type: coordinate
+    dim: period
     default: "2050"
     description: The investment period to decide what to build for, then to dispatch.
 

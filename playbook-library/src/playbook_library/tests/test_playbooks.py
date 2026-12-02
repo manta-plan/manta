@@ -153,7 +153,9 @@ def test_cluster_expand_dispatch_plans_its_default_settings_and_the_solver(
     assert {step.path[-1]: step.settings for step in blocks} == settings
 
 
-@pytest.mark.parametrize(("inputs", "member"), [({}, "2050"), ({"period": "2040"}, "2040")])
+@pytest.mark.parametrize(
+    ("inputs", "member"), [({}, "2050"), ({"period": "2040"}, "2040"), ({"period": 2040}, "2040")]
+)
 def test_cluster_expand_dispatch_period_expands_and_dispatches_the_period_it_is_given(
     as_the_backend_sees_it, inputs, member
 ):
