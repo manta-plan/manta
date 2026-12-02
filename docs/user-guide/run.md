@@ -67,6 +67,9 @@ While a run in the table is not finished, the statuses update on their own.
 Manta also limits how long a run may take.
 A run that takes longer is stopped and has the status **Timed Out**, which tells it from a run that **Failed** for another reason.
 
+A run whose service stopped before the run finished gets the status **Crashed** a few minutes later.
+A crashed run no longer counts toward your limit, so you can start it again.
+
 - To see the latest status of every run right away, select **Refresh**.
 - To list only runs with certain statuses, pick them from the **All statuses** list above the table.
 - To find one run, enter its run UUID, a long identifier shown in its details, in the search box.
