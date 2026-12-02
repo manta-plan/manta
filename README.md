@@ -283,6 +283,9 @@ The inputs are:
 `machine_type` applies only when the workflow creates the VM.
 If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
 To resize an existing VM, stop it and edit its machine type in GCP.
+The workflow chooses the boot disk type from the machine series.
+The older series that accept Persistent Disk, such as E2 and N2, get `pd-balanced`.
+Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.

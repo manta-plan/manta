@@ -10,7 +10,8 @@
 #   1. Enables the Compute Engine API.
 #   2. Creates the firewall rules for the network tag `manta`.
 #   3. Creates the VM with a static external IP, unless it already exists.
-#      An existing VM keeps its machine type.
+#      An existing VM keeps its machine type. The boot disk type follows the
+#      machine series, unless GCP_BOOT_DISK_TYPE sets it.
 #
 # Writes `created` (true/false) and `ip` to $GITHUB_OUTPUT.
 set -euo pipefail
@@ -26,6 +27,21 @@ IMAGE_FAMILY=${GCP_IMAGE_FAMILY:-debian-13}
 # image alone is several GB), and model runs write their outputs to this disk
 # too, so leave plenty of headroom.
 BOOT_DISK_SIZE=${GCP_BOOT_DISK_SIZE:-200GB}
+
+# boot_disk_type <machine type>
+# Prints the boot disk type the machine series accepts. The series listed are
+# the first and second generation, which take Persistent Disk. Every later
+# series takes only Hyperdisk, so a new series needs no change here.
+boot_disk_type() {
+  case "${1%%-*}" in
+    e2 | n1 | f1 | g1 | custom | n2 | n2d | t2d | t2a | c2 | c2d | c3 | c3d | h3 | z3 | m1 | m2 | m3 | a2 | g2)
+      echo pd-balanced
+      ;;
+    *) echo hyperdisk-balanced ;;
+  esac
+}
+
+BOOT_DISK_TYPE=${GCP_BOOT_DISK_TYPE:-$(boot_disk_type "$GCP_MACHINE_TYPE")}
 TAG=manta
 ADDRESS="${VM_NAME}-ip"
 REGION=${GCP_ZONE%-*}
@@ -92,7 +108,7 @@ else
   fi
   address=$(g compute addresses describe "$ADDRESS" --region "$REGION" --format='value(address)')
 
-  echo "==> Creating VM $VM_NAME ($GCP_MACHINE_TYPE, $IMAGE_FAMILY, $BOOT_DISK_SIZE) at $address"
+  echo "==> Creating VM $VM_NAME ($GCP_MACHINE_TYPE, $IMAGE_FAMILY, $BOOT_DISK_SIZE $BOOT_DISK_TYPE) at $address"
   # OS Login lets the deploy identity SSH in with an IAM role alone. No
   # service account: nothing on the VM calls Google APIs, so a compromised
   # instance holds no GCP credentials.
@@ -102,7 +118,7 @@ else
     --image-family "$IMAGE_FAMILY" \
     --image-project debian-cloud \
     --boot-disk-size "$BOOT_DISK_SIZE" \
-    --boot-disk-type pd-balanced \
+    --boot-disk-type "$BOOT_DISK_TYPE" \
     --network "$NETWORK" \
     --address "$address" \
     --tags "$TAG" \
