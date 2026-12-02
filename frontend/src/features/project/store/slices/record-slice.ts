@@ -17,6 +17,7 @@ import {
   getScenarioChanges,
   getScenarioChangeValues,
 } from "../../lib/record-server/queries";
+import { pickStore } from "../../lib/default-store";
 import { listStores } from "../../lib/record-server/api";
 import { loadRecordInfo, registerScenarioDiffs } from "../../lib/record-server/record-info";
 import { registerView } from "../../lib/record-server/registrations";
@@ -67,13 +68,13 @@ async function fetchScenario(info: RecordInfo, scenario: string | null): Promise
 }
 
 // A project's store, on the scenario the URL names, else its base case. A
-// project that names no store opens its first.
+// project that names no store opens the one with results, else its first.
 async function fetchRecord(project: string, store: string | null): Promise<LoadedRecord> {
   setRecordProject(project);
   const stores = await listStores(project);
   // A store the project no longer has (a name from before stores were copied into projects) is
-  // replaced by its first.
-  const name = stores.find((item) => item.name === store)?.name ?? stores[0]?.name;
+  // replaced like an unnamed one: see pickStore.
+  const name = pickStore(stores, store);
   if (!name) throw new Error("The project has no data store.");
   const opened = await loadRecordInfo(project, name);
   await registerScenarioDiffs(opened);
