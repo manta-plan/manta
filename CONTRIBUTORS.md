@@ -5,8 +5,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Contributors
 
-"Manta contributors" in the copyright notices of this repository means the
-people listed here. Add your name to this list in your first pull request.
+"Manta contributors" in the copyright notices of this repository means the people listed here.
+Add your name to this list in your first pull request.
 
 - Shanti Chellaram
 - Kristijan Faust

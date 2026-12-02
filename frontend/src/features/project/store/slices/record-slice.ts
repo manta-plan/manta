@@ -7,37 +7,46 @@ import {
   onConnectionStatus,
   reconnectRecord,
   setRecordCatalog,
+  setRecordProject,
 } from "../../lib/record-server/client";
 import {
   getCarriers,
   getEntityCounts,
   getLocationZones,
   getLocations,
-  openRecord,
   getScenarioChanges,
   getScenarioChangeValues,
 } from "../../lib/record-server/queries";
-import { getRecordCatalogue } from "../../../home/lib/record-server";
-import {
-  initialScenario,
-  isRunResult,
-  scenarioCatalog,
-  writeScenarioToUrl,
-} from "../../lib/record-scenarios";
+import { listStores } from "../../lib/record-server/api";
+import { loadRecordInfo, registerScenarioDiffs } from "../../lib/record-server/record-info";
+import { registerView } from "../../lib/record-server/registrations";
+import { initialScenario, scenarioCatalog, writeScenarioToUrl } from "../../lib/record-scenarios";
 import type { RecordInfo } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
 
 type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges">;
 
-// The record's info with `name` attached on the server: a run result is
-// attached when first shown.
+// The record's info with `name` registered in the session: a revision other than
+// the default scenario is registered when first shown.
 async function withRevisionOpen(info: RecordInfo, name: string | null): Promise<RecordInfo> {
   const revision = info.revisions.find((item) => item.name === name);
-  return name && isRunResult(revision) && !revision?.open ? openRecord(info.id, name) : info;
+  if (!revision || revision.open) return info;
+  await registerView(info.id, revision.id);
+  return {
+    ...info,
+    revisions: info.revisions.map((item) => (item === revision ? { ...item, open: true } : item)),
+  };
 }
 
-// What differs per scenario: read from its catalog, which every later query
-// reads too.
+// The scenarios that have a base, whose changes the panel lists.
+function changedScenarios(info: RecordInfo): string[] {
+  return info.revisions
+    .filter((revision) => revision.kind === "scenario" && revision.parent)
+    .map((revision) => revision.name);
+}
+
+// What differs per scenario: read from its registration, which every later
+// query reads too.
 async function fetchScenario(info: RecordInfo, scenario: string | null): Promise<ScenarioParts> {
   setRecordCatalog(scenarioCatalog(info, scenario));
   const [carriers, entityCounts, locations, zones, changes] = await Promise.all([
@@ -57,18 +66,21 @@ async function fetchScenario(info: RecordInfo, scenario: string | null): Promise
   };
 }
 
-// A project's record, on the scenario the URL names, else its base case. A
-// project that names no record (made before records could be chosen) opens
-// the server's default one.
-async function fetchRecord(id: string | null): Promise<LoadedRecord> {
-  const recordId = id ?? (await getRecordCatalogue()).default;
-  if (!recordId) throw new Error("The record server has no records.");
-  const opened = await openRecord(recordId);
+// A project's store, on the scenario the URL names, else its base case. A
+// project that names no store opens its first.
+async function fetchRecord(project: string, store: string | null): Promise<LoadedRecord> {
+  setRecordProject(project);
+  const stores = await listStores(project);
+  // A store the project no longer has (a name from before stores were copied into projects) is
+  // replaced by its first.
+  const name = stores.find((item) => item.name === store)?.name ?? stores[0]?.name;
+  if (!name) throw new Error("The project has no data store.");
+  const opened = await loadRecordInfo(project, name);
+  await registerScenarioDiffs(opened);
   const scenario = initialScenario(opened);
   const info = await withRevisionOpen(opened, scenario);
   const parts = await fetchScenario(info, scenario);
-  // Every catalog of the record holds all its scenarios' changes.
-  return { info, scenarioChanges: await getScenarioChanges(), ...parts };
+  return { info, scenarioChanges: await getScenarioChanges(changedScenarios(info)), ...parts };
 }
 
 export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
@@ -80,10 +92,13 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     reconnect: () => {
       reconnectRecord()
         .then(() => {
-          if (get().recordStatus === "error") get().loadRecord(get().recordRequest ?? null);
+          if (get().recordStatus === "error") {
+            const [project, store] = (get().recordRequest ?? "\n").split("\n");
+            if (project) get().loadRecord(project, store || null);
+          }
         })
         .catch((error: unknown) =>
-          console.error("Failed to reconnect to the record server", error),
+          console.error("Failed to reconnect to the datarecord session", error),
         );
     },
 
@@ -91,9 +106,10 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     recordStatus: "idle" as const,
     recordError: null,
     recordRequest: undefined,
-    // Loads a project's record; entering another project with the same record
+    // Loads a project's store; entering another project with the same store
     // keeps what's loaded.
-    loadRecord: (id: string | null) => {
+    loadRecord: (project: string, store: string | null) => {
+      const id = `${project}\n${store ?? ""}`;
       const { recordStatus, recordRequest } = get();
       if (id === recordRequest && (recordStatus === "loading" || recordStatus === "ready")) return;
       // Nothing of the previous record carries over.
@@ -105,7 +121,7 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         switchingScenario: null,
         scenarioChange: null,
       });
-      fetchRecord(id)
+      fetchRecord(project, store)
         .then((record) => {
           if (get().recordRequest !== id) return;
           writeScenarioToUrl(record.info, record.scenario);

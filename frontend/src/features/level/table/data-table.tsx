@@ -13,10 +13,6 @@ import { columnSeries, filterAndSort, type TableColumn } from "./columns";
 import { TableBar } from "./table-bar";
 import { ROW_HEIGHT, useRowWindow } from "./use-row-window";
 
-// The members table: the header bar, a sticky header whose columns sort
-// (↕ ↑ ↓, one at a time) and filter (the funnel), virtualised rows (only
-// those in view render), and the "n of m" footer.
-
 const MIN_CHARS = 6;
 const MAX_CHARS = 36;
 const SAMPLE = 2000;
@@ -49,7 +45,6 @@ export function DataTable<R>({
   status,
 }: {
   title: string;
-  /** "entities" or "locations", for the footer. */
   noun: string;
   columns: TableColumn<R>[];
   rows: readonly R[];
@@ -81,7 +76,7 @@ export function DataTable<R>({
   const { start, end } = useRowWindow(scroller, shownRows.length);
   const filterCount = columns.filter((column) => filters[column.key]).length;
 
-  const footer =
+  const rowCountLabel =
     filterCount > 0 || shownRows.length !== rows.length
       ? `${formatNumber(shownRows.length)} of ${formatNumber(rows.length)} ${noun}`
       : `${formatNumber(rows.length)} ${noun}`;
@@ -90,6 +85,7 @@ export function DataTable<R>({
     <div className="flex h-full min-h-0 flex-col">
       <TableBar
         title={title}
+        rowCountLabel={status === undefined ? rowCountLabel : undefined}
         picker={<ColumnPicker headers={headers} hidden={hidden} onChange={setHidden} />}
         filterCount={filterCount}
       />
@@ -144,9 +140,6 @@ export function DataTable<R>({
             </div>
           )
         )}
-      </div>
-      <div className="border-surface-700 text-surface-400 flex h-7 shrink-0 items-center border-t px-3 text-[11px] tabular-nums">
-        {status === undefined ? footer : ""}
       </div>
     </div>
   );

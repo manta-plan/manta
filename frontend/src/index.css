@@ -138,9 +138,14 @@
   animation: auth-logo-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
 }
 
+.auth-guest-enter {
+  animation: auth-logo-enter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .auth-card-enter,
-  .auth-logo-enter {
+  .auth-logo-enter,
+  .auth-guest-enter {
     animation: none !important;
   }
 }
@@ -284,6 +289,25 @@ body {
 }
 
 /* Project workspace */
+
+@media screen {
+  #report-print-root {
+    position: fixed;
+    top: 0;
+    right: 100%;
+    pointer-events: none;
+  }
+}
+
+@media print {
+  body:has(> #report-print-root) > :not(#report-print-root) {
+    display: none !important;
+  }
+
+  #report-print-root {
+    print-color-adjust: exact;
+  }
+}
 
 /* Seamless horizontal loop for MapLoadingOverlay's wave bands — each band
  * renders its wave tile twice back to back, and shifting left by exactly

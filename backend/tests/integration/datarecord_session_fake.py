@@ -44,6 +44,9 @@ class FakeDatarecordSessionLauncher:
     def stop(self, ref: str) -> None:
         self.running.pop(ref, None)
 
+    def list(self) -> set[str]:
+        return set(self.running)
+
     def _handle(self, request: httpx2.Request) -> httpx2.Response:
         session = self.running.get(request.url.host)
         if session is None or not self.healthy:
@@ -53,7 +56,12 @@ class FakeDatarecordSessionLauncher:
         if request.url.path == "/health":
             return httpx2.Response(200, json={"status": "ok"})
         name = request.url.path.removeprefix("/registrations/")
-        registered = {"name": name, "prefix": f'manta."{name}"'}
+        registered = {
+            "name": name,
+            "prefix": f'manta."{name}"',
+            "manifest": {},
+            "views": {"diff": ["changes"]} if name.startswith("diff") else {},
+        }
         if request.method == "PUT":
             body = json.loads(request.content)
             if body["store"] in self.refusals:
@@ -62,7 +70,7 @@ class FakeDatarecordSessionLauncher:
             if body["store"] not in self.stores:
                 return httpx2.Response(404, json={"detail": f"Store {body['store']} not found"})
             session.registrations[name] = body
-            return httpx2.Response(200, json=registered)
+            return httpx2.Response(200, json={**registered, **body})
         if name not in session.registrations:
             return httpx2.Response(404, json={"detail": f"{name} is not registered"})
         if request.method == "DELETE":

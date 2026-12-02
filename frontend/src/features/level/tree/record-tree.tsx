@@ -311,7 +311,7 @@ export function RecordTree() {
           recordStatus === "error" ? (
             <div className="text-surface-400 flex h-full items-center justify-center px-4 text-center text-[12px]">
               <span>
-                Can't reach the record server.{" "}
+                Can't reach the datarecord session.{" "}
                 <button
                   type="button"
                   onClick={reconnect}

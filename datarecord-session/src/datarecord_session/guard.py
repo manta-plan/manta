@@ -4,7 +4,7 @@
 
 """Serve the session's connection over Quack, restricted to read-only queries.
 
-Moved from `docker/quack-server/app/quack.py`. Quack hands every client the full
+Quack hands every client the full
 SQL surface of the server. Two guards:
 
 1. DuckDB itself: the HTTP file systems are switched off (no reads of

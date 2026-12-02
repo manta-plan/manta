@@ -5,7 +5,7 @@
 """View packs: SQL templates a registration asks for, created below it as `<prefix>."<pack>"`.
 
 The pack `pypsa-eur` holds the map and topology views moved from
-`docker/quack-server/app/manta_views.py`. They encode PyPSA-Eur conventions:
+the earlier record server. They encode PyPSA-Eur conventions:
 
 - A bus's location is its `location` property, or the bus itself where that is
   empty. `VIRTUAL_LOCATIONS` are no places: `EU` is PyPSA-Eur's copper plate,

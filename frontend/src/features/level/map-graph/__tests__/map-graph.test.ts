@@ -198,7 +198,7 @@ describe("layer shading", () => {
 
   it("reads storage volume from max_hours through the attribute summary", () => {
     setRecordCatalog("rec");
-    expect(regionSql("storage-volume", false).sql).toContain("rec.manta.attribute_summary");
+    expect(regionSql("storage-volume", false).sql).toContain("rec.attribute_summary");
   });
 
   it("marks the shadings that need run results", () => {
