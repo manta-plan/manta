@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Registration } from "./api";
-import { query, serverQuery } from "./client";
+import { serverQuery } from "./client";
 import { registerView, registrationPrefix } from "./registrations";
 import { viewName } from "./view-names";
 
@@ -49,10 +49,6 @@ export class RecordHandle {
   /** A record view, `schema.view`, in this revision, as serverQuery reads it. */
   name(view: string): string {
     return viewName(view, this.prefix);
-  }
-
-  query<T>(sql: string): Promise<T[]> {
-    return query<T>(this.project, sql, this.signal);
   }
 
   serverQuery<T>(sql: string): Promise<T[]> {
