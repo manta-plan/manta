@@ -177,7 +177,9 @@ describe("layer shading", () => {
           const { sql } = regionSql(rs, option.id, withResults);
           expect(sql.length).toBeGreaterThan(0);
           // Every relation is qualified; none is bare.
-          expect(sql).not.toMatch(/FROM (attributes|properties|manta)\./);
+          expect(sql.replaceAll(rs.prefix, "rec")).not.toMatch(
+            /FROM (attributes|properties|manta)\./,
+          );
         }
       }
     }
@@ -195,7 +197,7 @@ describe("layer shading", () => {
   });
 
   it("reads storage volume from max_hours through the attribute summary", () => {
-    expect(regionSql(rs, "storage-volume", false).sql).toContain("rec.attribute_summary");
+    expect(regionSql(rs, "storage-volume", false).sql).toContain(`${rs.prefix}.attribute_summary`);
   });
 
   it("marks the shadings that need run results", () => {

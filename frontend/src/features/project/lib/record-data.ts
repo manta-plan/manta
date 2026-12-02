@@ -21,7 +21,7 @@ import { useProjectStore } from "../store/project-store";
 // - Inputs come from a scenario, which may be edited one day: the cached
 //   copy shows at once and is quietly refreshed when asked for again.
 // Every read goes through a RecordScope and is keyed by its project and
-// prefix (useScopeData, recordKey), so nothing is shared by mistake.
+// revision (useScopeData, recordKey), so nothing is shared by mistake.
 //
 // The Build tab's queries read the shown scenario: useShownData and readShown
 // drop a read whose scope stopped being shown (a scenario switch starting,
@@ -102,11 +102,11 @@ export function recordKey(
 ): unknown[] | null {
   return scope === null || args === null
     ? null
-    : ["record", name, scope.project, scope.prefix, ...args];
+    : ["record", name, scope.project, scope.revision, ...args];
 }
 
 /**
- * Something read in `scope`, cached under its project and prefix. `args`
+ * Something read in `scope`, cached under its project and revision. `args`
  * says which; null for either skips. Not refreshed on focus or reconnect,
  * and not retried on error, unless `options` says otherwise.
  */

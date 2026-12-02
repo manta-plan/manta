@@ -15,9 +15,7 @@ export function isRunResult(revision: Revision | undefined): boolean {
 }
 
 export function runResultsOf(info: RecordInfo, scenario: string): Revision[] {
-  return info.revisions.filter(
-    (revision) => isRunResult(revision) && revision.parent === scenario && revision.prefix,
-  );
+  return info.revisions.filter((revision) => isRunResult(revision) && revision.parent === scenario);
 }
 
 // Every revision the page can show: each scenario, then its run results.
@@ -41,17 +39,17 @@ export function shortLabel(info: RecordInfo, revision: Revision): string {
 }
 
 export function selectableScenarios(info: RecordInfo): Revision[] {
-  return info.revisions.filter((revision) => revision.kind === "scenario" && revision.prefix);
+  return info.revisions.filter((revision) => revision.kind === "scenario");
 }
 
 export function defaultScenario(info: RecordInfo): string | null {
   return info.defaultScenario;
 }
 
-export function scenarioPrefix(info: RecordInfo, name: string | null): string {
-  const prefix = info.revisions.find((item) => item.name === name)?.prefix;
-  if (!prefix) throw new Error(`The record has no registered revision ${name} to show.`);
-  return prefix;
+export function revisionId(info: RecordInfo, name: string | null): string {
+  const revision = info.revisions.find((item) => item.name === name);
+  if (!revision) throw new Error(`The record has no revision ${name} to show.`);
+  return revision.id;
 }
 
 // The label of the revision a scenario starts from: what its changes are against.

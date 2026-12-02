@@ -7,7 +7,7 @@ import { RecordScope } from "../../../project/lib/record-server/scope";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../../level";
 import { inputParts, inputsSql, resultParts, resultsSql } from "../tile-sql";
 
-const rs = new RecordScope("project", "store", "rec__base", new Map());
+const rs = new RecordScope("project", "store", "base", new Map());
 
 const generators: Level = { kind: "component", ctype: "Generator" };
 const window = { start: "2030-01-01T00:00:00Z", end: "2030-01-08T00:00:00Z", label: "Week" };
@@ -126,9 +126,9 @@ describe("tile SQL", () => {
     const parts = inputParts(ALL_LOCATIONS, false);
     const inputs = { ...scope, level: ALL_LOCATIONS };
     const sql = inputsSql(rs, inputs, parts);
-    expect(sql).toContain("rec__base.attribute_summary");
-    expect(sql).toContain('rec__base."pypsa-eur".location_zones');
-    expect(sql).toContain("rec__base.attributes.snapshot_weighting_generators");
-    expect(resultsSql(rs, scope, resultParts(generators)!)).toContain("rec__base.attributes.p");
+    expect(sql).toContain(`${rs.prefix}.attribute_summary`);
+    expect(sql).toContain(`${rs.prefix}."pypsa-eur".location_zones`);
+    expect(sql).toContain(`${rs.prefix}.attributes.snapshot_weighting_generators`);
+    expect(resultsSql(rs, scope, resultParts(generators)!)).toContain(`${rs.prefix}.attributes.p`);
   });
 });

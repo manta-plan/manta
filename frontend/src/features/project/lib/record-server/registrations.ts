@@ -19,6 +19,11 @@ export function viewRegistrationName(revision: string): string {
   return `v${compact(revision, 32)}`;
 }
 
+/** The SQL prefix of a revision's view registration. */
+export function registrationPrefix(revision: string): string {
+  return `manta."${viewRegistrationName(revision)}"`;
+}
+
 export function diffRegistrationName(after: string, before: string): string {
   return `d${compact(after, 20)}-${compact(before, 20)}`;
 }

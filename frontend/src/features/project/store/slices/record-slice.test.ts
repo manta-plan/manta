@@ -30,8 +30,7 @@ vi.mock("../../../auth/session", async (importOriginal) => ({
     (await import("../../lib/record-server/__tests__/fake-session")).access(),
 }));
 
-import { registrationPrefix } from "../../lib/record-server/record-info";
-import { viewRegistrationName } from "../../lib/record-server/registrations";
+import { registrationPrefix, viewRegistrationName } from "../../lib/record-server/registrations";
 import type { ProjectState, ProjectStoreSet } from "../types";
 import { createRecordSlice } from "./record-slice";
 
@@ -110,7 +109,7 @@ describe("the record slice", () => {
     await settle();
 
     expect(get().record!.scenario).toBe("y");
-    expect(get().record!.scope.prefix).toBe(registrationPrefix("p1-y"));
+    expect(get().record!.scope.revision).toBe("p1-y");
     expect(get().switchingScenario).toBeNull();
     expect(
       session.queries.filter(({ sql }) => sql.includes(registrationPrefix("p1-x"))),

@@ -172,7 +172,7 @@ describe("change wording", () => {
 describe("change SQL", () => {
   it("builds queries in the scope's revision, quoted and scoped to the period", async () => {
     const sqls: string[] = [];
-    const rs = new RecordScope("project", "store", "rec__base", new Map());
+    const rs = new RecordScope("project", "store", "base", new Map());
     vi.spyOn(rs, "serverQuery").mockImplementation(async (sql: string) => {
       sqls.push(sql);
       return [];
@@ -187,7 +187,7 @@ describe("change SQL", () => {
     expect(matches).toContain("e.in_period AND e.ctype = 'Generator'");
     expect(matches).toContain("e.carrier = 'it''s'");
     expect(matches).toContain("list_contains(e.locations, 'A')");
-    expect(matches).toContain("rec__base");
+    expect(matches).toContain(rs.prefix);
     expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");

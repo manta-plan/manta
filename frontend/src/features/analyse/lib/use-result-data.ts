@@ -14,34 +14,42 @@ import {
 import { loadColumnValues, queryTableInfo, resultScope } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { useScopeData } from "../../project/lib/record-data";
+import type { RecordScope } from "../../project/lib/record-server/scope";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
 // changes, so whatever is read from its registration is cached for good, keyed
-// by its prefix: a duplicate widget, a built-in and its copy, going back to a
+// by its revision: a duplicate widget, a built-in and its copy, going back to a
 // page or flipping back to an earlier filter ask the server nothing.
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The loaded record's scope on a result; null without either. */
+export function useResultScope(result: InspectResult | null): RecordScope | null {
+  const recordScope = useProjectStore((s) => s.record?.scope ?? null);
+  return useMemo(
+    () => (recordScope && result ? resultScope(recordScope, result) : null),
+    [recordScope, result],
+  );
+}
+
 /**
  * Something read from one result's registration, cached for good under the
- * result's scope. `args` says which; null for either skips. With
- * `keepPrevious`, the last key's data stays while the next loads.
+ * result's scope (see useResultScope). `args` says which; null for either
+ * skips. With `keepPrevious`, the last key's data stays while the next loads.
  */
 export function useResultRead<T>(
   name: string,
-  result: InspectResult | null,
+  scope: RecordScope | null,
   args: readonly unknown[] | null,
-  load: () => Promise<T>,
+  load: (scope: RecordScope) => Promise<T>,
   keepPrevious = false,
 ) {
-  const recordScope = useProjectStore((s) => s.record?.scope ?? null);
-  const scope = recordScope && result ? resultScope(recordScope, result) : null;
-  return useScopeData(`analyse-${name}`, scope, args, () => load(), {
+  return useScopeData(`analyse-${name}`, scope, args, load, {
     revalidateIfStale: false,
     keepPreviousData: keepPrevious,
   });
@@ -70,7 +78,7 @@ export function useLoadResultCatalogue(): CatalogueState {
   const results = useMemo(() => (recordInfo ? recordResults(recordInfo) : null), [recordInfo]);
   // Every result has the same periods; the first one's are read.
   const first = results?.[0] ?? null;
-  const periodsRead = useResultRead("periods", first, [], () => resultSource.loadPeriods(first!));
+  const periodsRead = useResultRead("periods", useResultScope(first), [], resultSource.loadPeriods);
   // A record without results has nothing to read periods from, and nothing to show.
   const periods = first ? periodsRead.data : NO_PERIODS;
   const catalogue = useMemo(
@@ -145,15 +153,15 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
 export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
-  const request: QueryRequest | null = query && result ? { query, result, filters } : null;
+  const request: QueryRequest | null = query ? { query, filters } : null;
   const args = request
     ? [JSON.stringify(request.query), JSON.stringify(followedFilters(request))]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
-    result,
+    useResultScope(result),
     args,
-    () => resultSource.runQuery(request!),
+    (scope) => resultSource.runQuery(scope, request!),
     true,
   );
   return useMemo((): QueryState => {
@@ -179,8 +187,11 @@ export function useColumnValues(
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("values", result, column ? [queryName, column] : null, () =>
-    loadColumnValues(result!, queryName, column!),
+  const { data } = useResultRead(
+    "values",
+    useResultScope(result),
+    column ? [queryName, column] : null,
+    (scope) => loadColumnValues(scope, queryName, column!),
   );
   return data ?? null;
 }

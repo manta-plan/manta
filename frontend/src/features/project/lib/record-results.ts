@@ -16,15 +16,15 @@ export interface InspectResult {
   /** The scenario it was solved from. */
   scenario: string | null;
   scenarioLabel: string;
-  /** The SQL prefix of its registration, holding its values. */
-  prefix: string;
+  /** The id of the revision, holding its values. */
+  revision: string;
 }
 
 // The results the Inspect page lists: the record's solved revisions, in the
 // record's order, each with the scenario it was solved from.
 export function recordResults(info: RecordInfo): InspectResult[] {
   return info.revisions.flatMap((revision) => {
-    if (!isRunResult(revision) || !revision.prefix) return [];
+    if (!isRunResult(revision)) return [];
     const scenario = info.revisions.find((item) => item.name === revision.parent) ?? null;
     return [
       {
@@ -32,7 +32,7 @@ export function recordResults(info: RecordInfo): InspectResult[] {
         label: revision.label,
         scenario: scenario?.name ?? null,
         scenarioLabel: scenario?.label ?? "",
-        prefix: revision.prefix,
+        revision: revision.id,
       },
     ];
   });

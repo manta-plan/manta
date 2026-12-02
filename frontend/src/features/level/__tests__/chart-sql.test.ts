@@ -22,8 +22,8 @@ const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow
 
 const queries: string[] = [];
 
-function recordScope(prefix: string): RecordScope {
-  const rs = new RecordScope("project", "store", prefix, new Map());
+function recordScope(revision: string): RecordScope {
+  const rs = new RecordScope("project", "store", revision, new Map());
   vi.spyOn(rs, "serverQuery").mockImplementation(async (sql: string) => {
     queries.push(sql);
     return [];
@@ -47,22 +47,23 @@ describe("chart SQL", () => {
 
   it("reads the axis from the period's snapshots in the scope's revision", async () => {
     await loadAxis(rs, scope);
-    expect(queries[0]).toContain("rec.dimensions.snapshot");
-    expect(queries[0]).toContain("rec.attributes.snapshot_weighting_generators");
+    expect(queries[0]).toContain(`${rs.prefix}.dimensions.snapshot`);
+    expect(queries[0]).toContain(`${rs.prefix}.attributes.snapshot_weighting_generators`);
     expect(queries[0]).toContain("snapshot.period::VARCHAR = '2030'");
   });
 
   it("qualifies every relation with the prefix of the scope it is given", async () => {
     await loadAvailable(rs, scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[0]).toContain("rec.attribute_summary");
-    expect(queries[0]).toContain('rec.attributes."p_max_pu"');
-    await loadAvailable(recordScope("other"), scope, {
+    expect(queries[0]).toContain(`${rs.prefix}.attribute_summary`);
+    expect(queries[0]).toContain(`${rs.prefix}.attributes."p_max_pu"`);
+    const other = recordScope("other");
+    await loadAvailable(other, scope, {
       optimised: false,
       vreOnly: true,
       byCarrier: true,
     });
-    expect(queries[1]).toContain("other.attribute_summary");
-    expect(queries[1]).not.toContain("rec.");
+    expect(queries[1]).toContain(`${other.prefix}.attribute_summary`);
+    expect(queries[1]).not.toContain(rs.prefix);
   });
 
   it("starts every read from the level's CTEs and joins the span", async () => {
@@ -94,7 +95,7 @@ describe("chart SQL", () => {
     await loadAttributeOptions(rs, scope, true);
     const sql = queries.find((q) => q.includes("GROUP BY ALL"))!;
     expect(sql).toContain("ORDER BY 1, 2");
-    expect(queries.some((q) => q.includes('rec."pypsa-eur".bus_location'))).toBe(true);
+    expect(queries.some((q) => q.includes(`${rs.prefix}."pypsa-eur".bus_location`))).toBe(true);
   });
 
   it("returns nothing for Each when no series is found, without a second read", async () => {

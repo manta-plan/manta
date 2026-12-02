@@ -8,7 +8,7 @@ import { ALL_ENTITIES } from "../../level";
 import { geometryCte, peaksCte, withGeometry } from "../table-queries";
 
 const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
-const rs = new RecordScope("project", "store", "rec__base", new Map());
+const rs = new RecordScope("project", "store", "base", new Map());
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -16,7 +16,7 @@ afterEach(() => {
 
 describe("table queries SQL", () => {
   it("reads geometry from the scope's revision, or an empty relation without the view", () => {
-    expect(geometryCte(rs, true)).toContain('rec__base."pypsa-eur".entity_geometry');
+    expect(geometryCte(rs, true)).toContain(`${rs.prefix}."pypsa-eur".entity_geometry`);
     expect(geometryCte(rs, true)).toContain("kind IN ('point', 'route')");
     const without = geometryCte(rs, false);
     expect(without).not.toContain("entity_geometry");
@@ -29,7 +29,7 @@ describe("table queries SQL", () => {
 
   it("scopes load peaks to the period's snapshots and, over entities, to those in the period", () => {
     const sql = peaksCte(rs, scope, "entities", () => true);
-    expect(sql).toContain("rec__base.attributes.p_set");
+    expect(sql).toContain(`${rs.prefix}.attributes.p_set`);
     expect(sql).toContain("m.in_period");
     expect(sql).toContain("a.snapshot.period::VARCHAR = '2030'");
     expect(peaksCte(rs, scope, "members", () => true)).not.toContain("m.in_period");

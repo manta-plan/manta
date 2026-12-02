@@ -4,15 +4,11 @@
 
 import { listRevisions, listStores } from "./api";
 import type { StoreReference, StoreRevisions } from "./api";
-import { registerDiff, registerView, viewRegistrationName } from "./registrations";
+import { registerDiff, registerView } from "./registrations";
 import type { Manifest, RecordInfo, Revision } from "./types";
 
 // A project's store as the app sees it: the store's references as scenarios
 // and run results, and the manifest and views of its default scenario.
-
-export function registrationPrefix(revision: string): string {
-  return `manta."${viewRegistrationName(revision)}"`;
-}
 
 // A reference's base: the one it names, else the reference of its nearest named ancestor
 // revision, as stores written before references had a base.
@@ -72,7 +68,6 @@ function revisionsOf(
       kind: reference.kind as Revision["kind"],
       label: reference.label,
       description: reference.description ?? "",
-      prefix: registrationPrefix(reference.revision),
       open: false,
       results: [],
     }));

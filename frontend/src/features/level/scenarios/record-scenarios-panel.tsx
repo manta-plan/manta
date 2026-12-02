@@ -147,7 +147,6 @@ export function RecordScenariosPanel({
           const ownDrafts = withDrafts
             ? drafts.filter((draft) => draft.parent === scenario.name)
             : [];
-          const canShow = Boolean(scenario.prefix);
           // One of its run results is shown, but not listed here: say which.
           const hiddenRunResult =
             isRunResult(shown) &&
@@ -168,14 +167,12 @@ export function RecordScenariosPanel({
           return (
             <div key={scenario.name}>
               <div
-                onClick={() =>
-                  canShow ? showScenario(scenario.name) : childCount > 0 && toggle(key)
-                }
+                onClick={() => showScenario(scenario.name)}
                 title={
                   [
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
-                    canShow && !isShown && "Click to show it",
+                    !isShown && "Click to show it",
                   ]
                     .filter(Boolean)
                     .join("\n") || undefined

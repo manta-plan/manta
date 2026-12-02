@@ -43,10 +43,8 @@ export interface Revision {
   kind: "scenario" | "result";
   label: string;
   description: string;
-  // The SQL prefix of its registration (`manta."<name>"`), scenarios and run
-  // results alike; `open` once registered. A run result is registered when
+  // Whether it is registered in the session: a run result is registered when
   // first shown.
-  prefix: string | null;
   open: boolean;
   // A run result's result attributes: those it adds to its scenario's.
   results: string[];

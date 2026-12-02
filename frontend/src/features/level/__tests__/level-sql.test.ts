@@ -17,7 +17,7 @@ import {
 } from "../level-sql";
 import { ALL_ENTITIES } from "../level";
 
-const rs = new RecordScope("project", "store", "rec__base", new Map());
+const rs = new RecordScope("project", "store", "base", new Map());
 
 describe("level SQL", () => {
   it("scopes an entity to the investment period by build year and lifetime", () => {
@@ -87,10 +87,10 @@ describe("level SQL", () => {
   it("qualifies every relation with the scope's prefix", () => {
     const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
     const sql = levelCtes(rs, scope);
-    expect(sql).toContain("rec__base.properties.entity");
-    expect(sql).toContain("rec__base.attribute_summary");
-    expect(sql).toContain('rec__base."pypsa-eur".branches');
-    expect(spanSql(rs, "2030", null)).toContain("rec__base.dimensions.snapshot");
+    expect(sql).toContain(`${rs.prefix}.properties.entity`);
+    expect(sql).toContain(`${rs.prefix}.attribute_summary`);
+    expect(sql).toContain(`${rs.prefix}."pypsa-eur".branches`);
+    expect(spanSql(rs, "2030", null)).toContain(`${rs.prefix}.dimensions.snapshot`);
   });
 
   it("keys a scope by level, period, window and locations", () => {

@@ -22,7 +22,7 @@ describe("recordKey", () => {
 
   it("keeps two revisions of one store apart", () => {
     const scope = scopeIn("alpha");
-    const keys = [scope, scope.withPrefix("result_1")].map((rs) =>
+    const keys = [scope, scope.withRevision("result_1")].map((rs) =>
       unstable_serialize(recordKey("buses", rs, [])),
     );
     expect(new Set(keys).size, "each revision has its own cache entry").toBe(2);
@@ -45,12 +45,12 @@ describe("readShown", () => {
   it.each([
     ["keeps a read when the scenario shown again has a new scope object", "base", true],
     ["drops a read when another scenario is shown", "other", false],
-  ])("%s", async (_, shownPrefix, kept) => {
+  ])("%s", async (_, shownRevision, kept) => {
     const first = new RecordScope("alpha", "pypsa-eur", "base", new Map());
     show(first);
     const rows = deferred<string>();
     const read = readShown("buses", first, [], () => rows.promise).read();
-    show(first.withPrefix(shownPrefix));
+    show(first.withRevision(shownRevision));
     rows.resolve("rows");
 
     const outcome = await read.then(

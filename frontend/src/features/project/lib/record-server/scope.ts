@@ -2,12 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { Registration } from "./api";
 import { query, serverQuery } from "./client";
+import { registerView, registrationPrefix } from "./registrations";
 import { viewName } from "./view-names";
 
 /**
  * One shown revision of a loaded record: the project whose session holds it,
- * the store, the SQL prefix of the revision's registration and the prefixes
+ * the store, the revision it reads and the prefixes
  * of its scenarios' diff registrations. Every read of the record goes
  * through one, so a read can't mix two revisions or two projects. Once
  * `signal` aborts (another record was loaded), its reads fail before they
@@ -16,22 +18,32 @@ import { viewName } from "./view-names";
 export class RecordScope {
   readonly project: string;
   readonly store: string;
-  readonly prefix: string;
+  readonly revision: string;
   readonly diffs: ReadonlyMap<string, string>;
   readonly signal: AbortSignal | undefined;
 
   constructor(
     project: string,
     store: string,
-    prefix: string,
+    revision: string,
     diffs: ReadonlyMap<string, string>,
     signal?: AbortSignal,
   ) {
     this.project = project;
     this.store = store;
-    this.prefix = prefix;
+    this.revision = revision;
     this.diffs = diffs;
     this.signal = signal;
+  }
+
+  /** The SQL prefix of the revision's registration. */
+  get prefix(): string {
+    return registrationPrefix(this.revision);
+  }
+
+  /** Registers the revision in the project's session; shared by every reader of it. */
+  register(): Promise<Registration> {
+    return registerView(this.project, this.store, this.revision);
   }
 
   /** A record view, `schema.view`, in this revision, as serverQuery reads it. */
@@ -60,10 +72,10 @@ export class RecordScope {
 
   /** Whether `other` reads the same revision of the same project: what recordKey keys a read by. */
   sameRevision(other: RecordScope): boolean {
-    return this.project === other.project && this.prefix === other.prefix;
+    return this.project === other.project && this.revision === other.revision;
   }
 
-  withPrefix(prefix: string): RecordScope {
-    return new RecordScope(this.project, this.store, prefix, this.diffs, this.signal);
+  withRevision(revision: string): RecordScope {
+    return new RecordScope(this.project, this.store, revision, this.diffs, this.signal);
   }
 }

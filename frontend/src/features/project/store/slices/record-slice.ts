@@ -18,9 +18,8 @@ import {
 import { pickStore } from "../../lib/default-store";
 import { listStores } from "../../lib/record-server/api";
 import { loadRecordInfo, registerScenarioDiffs } from "../../lib/record-server/record-info";
-import { registerView } from "../../lib/record-server/registrations";
 import { RecordScope } from "../../lib/record-server/scope";
-import { initialScenario, scenarioPrefix, writeScenarioToUrl } from "../../lib/record-scenarios";
+import { initialScenario, revisionId, writeScenarioToUrl } from "../../lib/record-scenarios";
 import type { RecordInfo } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
 
@@ -29,13 +28,13 @@ type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges">;
 // The record's info with `name` registered in the session: a revision other than
 // the default scenario is registered when first shown.
 async function withRevisionOpen(
-  project: string,
+  record: RecordScope,
   info: RecordInfo,
   name: string | null,
 ): Promise<RecordInfo> {
   const revision = info.revisions.find((item) => item.name === name);
   if (!revision || revision.open) return info;
-  await registerView(project, info.id, revision.id);
+  await record.withRevision(revision.id).register();
   return {
     ...info,
     revisions: info.revisions.map((item) => (item === revision ? { ...item, open: true } : item)),
@@ -56,7 +55,7 @@ async function fetchScenario(
   info: RecordInfo,
   scenario: string | null,
 ): Promise<ScenarioParts> {
-  const scope = record.withPrefix(scenarioPrefix(info, scenario));
+  const scope = record.withRevision(revisionId(info, scenario));
   const [carriers, entityCounts, locations, zones, changes] = await Promise.all([
     getCarriers(scope),
     getEntityCounts(scope),
@@ -93,16 +92,16 @@ async function fetchRecord(
   signal.throwIfAborted();
   const diffs = await registerScenarioDiffs(project, opened);
   signal.throwIfAborted();
-  const scenario = initialScenario(opened);
-  const info = await withRevisionOpen(project, opened, scenario);
-  signal.throwIfAborted();
   const record = new RecordScope(
     project,
     name,
-    scenarioPrefix(info, info.defaultScenario),
+    revisionId(opened, opened.defaultScenario),
     diffs,
     signal,
   );
+  const scenario = initialScenario(opened);
+  const info = await withRevisionOpen(record, opened, scenario);
+  signal.throwIfAborted();
   const parts = await fetchScenario(record, info, scenario);
   signal.throwIfAborted();
   const scenarioChanges = await getScenarioChanges(parts.scope, changedScenarios(info));
@@ -179,7 +178,7 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       switching = controller;
       const { signal } = controller;
       set({ switchingScenario: name });
-      withRevisionOpen(record.scope.project, record.info, name)
+      withRevisionOpen(record.scope, record.info, name)
         .then(async (info) => {
           signal.throwIfAborted();
           const parts = await fetchScenario(record.scope, info, name);
