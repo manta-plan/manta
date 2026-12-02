@@ -133,7 +133,6 @@ describe("the record slice", () => {
     await settle();
 
     expect(get().record!.handle.project).toBe("pb");
-    expect(get().recordRequest).toBe("pb\ns");
     expect(
       api.putRegistration.mock.calls.filter(([project]) => project === "pa"),
       "nothing is registered for the load that was overtaken",

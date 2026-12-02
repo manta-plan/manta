@@ -57,13 +57,9 @@ export class RecordHandle {
 
   /** The prefix of a scenario's diff registration: what it changed against the scenario it was made from. */
   diff(scenario: string): string {
-    const prefix = this.findDiff(scenario);
+    const prefix = this.diffs.get(scenario);
     if (!prefix) throw new Error(`The changes of ${scenario} are not registered.`);
     return prefix;
-  }
-
-  findDiff(scenario: string): string | undefined {
-    return this.diffs.get(scenario);
   }
 
   /** Whether `other` reads the same revision of the same project: what recordKey keys a read by. */

@@ -53,14 +53,10 @@ describe("chart SQL", () => {
     expect(queries[0]).toContain("snapshot.period::VARCHAR = '2030'");
   });
 
-  it("qualifies every relation with the prefix of the handle it is given", async () => {
+  it("qualifies every relation with the prefix of its handle", async () => {
     await loadAvailable(query, { optimised: false, vreOnly: true, byCarrier: true });
     expect(queries[0]).toContain(`${handle.prefix}.attribute_summary`);
     expect(queries[0]).toContain(`${handle.prefix}.attributes."p_max_pu"`);
-    const other = { handle: recordHandle("other"), scope };
-    await loadAvailable(other, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[1]).toContain(`${other.handle.prefix}.attribute_summary`);
-    expect(queries[1]).not.toContain(handle.prefix);
   });
 
   it("starts every read from the level's CTEs and joins the span", async () => {

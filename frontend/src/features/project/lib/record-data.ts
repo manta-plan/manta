@@ -200,14 +200,11 @@ export function useShownData<T>(
   // Kept from an earlier key: only the same `args` in another scenario.
   const kept = data !== undefined && data.which === which ? data : undefined;
   // A switch, or a read dropped by one, isn't the reader's error.
-  if (kept === undefined && error !== undefined && !(error instanceof ShownMoved)) {
+  if (kept === undefined)
     return {
-      status: "error",
-      error: error instanceof Error ? error.message : String(error),
+      ...toLoaded<T>({ error: error instanceof ShownMoved ? undefined : error }),
       refreshing: false,
     };
-  }
-  if (kept === undefined) return { status: "loading", refreshing: false };
   return {
     status: "ready",
     data: kept.value,

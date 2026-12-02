@@ -63,10 +63,6 @@ const HEARTBEAT_TIMEOUT_S = 3_600;
 // the new attach really gets a new token.
 const TOKEN_LEEWAY_MS = 30_000;
 
-function sqlText(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
 function hostPort(): { host: string; port: string; secure: boolean } {
   const secure = window.location.protocol === "https:";
   const [host, port] = window.location.host.split(":");
@@ -112,14 +108,14 @@ async function attach(
   const { host, port, secure } = hostPort();
   const uri = `quack:${host}:${port}`;
   await connection.query(
-    `CREATE OR REPLACE SECRET manta (TYPE quack, SCOPE ${sqlText(uri)}, TOKEN ${sqlText(quackToken)}, ` +
-      `EXTRA_HTTP_HEADERS MAP {'Authorization': ${sqlText(`Bearer ${accessToken}`)}, ` +
-      `'X-Manta-Project': ${sqlText(project)}})`,
+    `CREATE OR REPLACE SECRET manta (TYPE quack, SCOPE ${sqlString(uri)}, TOKEN ${sqlString(quackToken)}, ` +
+      `EXTRA_HTTP_HEADERS MAP {'Authorization': ${sqlString(`Bearer ${accessToken}`)}, ` +
+      `'X-Manta-Project': ${sqlString(project)}})`,
   );
   attached = null;
   await connection.query("DETACH DATABASE IF EXISTS r");
   await connection.query(
-    `ATTACH ${sqlText(uri)} AS r (DISABLE_SSL ${!secure}, HEARTBEAT_TIMEOUT ${HEARTBEAT_TIMEOUT_S})`,
+    `ATTACH ${sqlString(uri)} AS r (DISABLE_SSL ${!secure}, HEARTBEAT_TIMEOUT ${HEARTBEAT_TIMEOUT_S})`,
   );
   attached = { project, quackToken, tokenExpiresAt };
 }

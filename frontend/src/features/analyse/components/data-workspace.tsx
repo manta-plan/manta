@@ -35,7 +35,6 @@ import {
   useLoadResultCatalogue,
   useResultCatalogue,
   useResultRead,
-  useResultHandle,
 } from "../lib/use-result-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
@@ -196,8 +195,7 @@ type Load<T> =
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
 function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
-  const handle = useResultHandle(useShownResult());
-  const { data, error } = useResultRead("data-page", handle, [key], async (shown) => {
+  const { data, error } = useResultRead("data-page", useShownResult(), [key], async (shown) => {
     const started = performance.now();
     const value = await read(shown);
     return { value, seconds: (performance.now() - started) / 1000 };
@@ -541,12 +539,7 @@ function RawPage({
     return { rows: Number(row.rows), series: Number(row.series) } satisfies RawCounts;
   }, `raw-counts:${attribute}`);
   // The same read as the table registry's grouping, so it's usually cached already.
-  const typesRead = useResultRead(
-    "attribute-types",
-    useResultHandle(result),
-    [],
-    loadAttributeTypes,
-  );
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const ctypes = typesRead.data?.get(attribute) ?? [];
   const isResult =
     info?.revisions.find((item) => item.name === result.id)?.results.includes(attribute) ?? false;

@@ -13,7 +13,6 @@ import {
   type ResultQuery,
   type ValueKind,
 } from "./result-queries";
-import type { InspectResult } from "../../project/lib/record-results";
 import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-source";
 
 // Answers the Analyse page from the record: a widget's query (one aggregate
@@ -42,19 +41,6 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
   };
 }
 
-// ------------------------------------------------------------ Opening results
-
-/** The record's handle on a result: its project, the result's revision. */
-export function resultHandle(handle: RecordHandle, result: InspectResult): RecordHandle {
-  return handle.withRevision(result.revision);
-}
-
-/** A result's handle with its revision registered in the session (the first time it's read; the registration is shared). */
-async function openHandle(handle: RecordHandle): Promise<RecordHandle> {
-  await handle.register();
-  return handle;
-}
-
 // ------------------------------------------------------------ Running SQL
 
 const periodShapes = new Map<string, Promise<boolean>>();
@@ -80,9 +66,9 @@ function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
 export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
-  const opened = await openHandle(handle);
-  const hasPeriods = await snapshotHasPeriods(opened);
-  return opened.serverQuery<T>(compileQuerySql(sql, opened.prefix, BUILT_IN_QUERIES, hasPeriods));
+  await handle.register();
+  const hasPeriods = await snapshotHasPeriods(handle);
+  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -105,7 +91,8 @@ export async function loadAttributeTypes(handle: RecordHandle): Promise<Map<stri
 /** The record's investment periods, from one result (cached by the caller, through SWR). */
 async function loadPeriods(handle: RecordHandle): Promise<string[]> {
   // A record without investment periods has none to list.
-  if (!(await snapshotHasPeriods(await openHandle(handle)))) return [];
+  await handle.register();
+  if (!(await snapshotHasPeriods(handle))) return [];
   const rows = await runResultSql<{ period: string }>(
     handle,
     "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",

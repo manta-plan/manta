@@ -101,11 +101,8 @@ async function fetchRecord(
   );
   const scenario = initialScenario(opened);
   const info = await withRevisionOpen(recordHandle, opened, scenario);
-  signal.throwIfAborted();
   const parts = await fetchScenario(recordHandle, info, scenario);
-  signal.throwIfAborted();
   const scenarioChanges = await getScenarioChanges(parts.handle, changedScenarios(info));
-  signal.throwIfAborted();
   return { info, scenarioChanges, ...parts };
 }
 

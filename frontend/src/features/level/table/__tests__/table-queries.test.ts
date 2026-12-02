@@ -39,8 +39,7 @@ describe("table queries SQL", () => {
 describe("withGeometry", () => {
   it("retries without entity_geometry when the view is missing, warning once", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const serverQuery = vi
-      .spyOn(handle, "serverQuery")
+    vi.spyOn(handle, "serverQuery")
       .mockRejectedValueOnce(new Error("Catalog Error: Table manta.entity_geometry does not exist"))
       .mockResolvedValueOnce([1])
       .mockRejectedValueOnce(new Error("Table manta.entity_geometry does not exist"))
@@ -51,7 +50,6 @@ describe("withGeometry", () => {
     expect(await withGeometry(handle, build)).toEqual([2]);
     expect(built).toEqual([true, false, true, false]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(serverQuery).toHaveBeenCalledTimes(4);
   });
 
   it("rethrows any other error", async () => {

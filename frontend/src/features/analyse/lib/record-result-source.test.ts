@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
-import { resultHandle, runResultSql } from "./record-result-source";
+import { runResultSql } from "./record-result-source";
 
 const api = vi.hoisted(() => ({ putRegistration: vi.fn() }));
 vi.mock("../../project/lib/record-server/api", () => api);
@@ -13,13 +13,7 @@ vi.mock("../../project/lib/record-server/api", () => api);
 describe("result reads", () => {
   it("register and read the revision of the result handle they are given", async () => {
     const record = new RecordHandle("project", "store", "base", new Map());
-    const handle = resultHandle(record, {
-      id: "base/myopic",
-      label: "Base case, myopic",
-      scenario: "base",
-      scenarioLabel: "Base case",
-      revision: "solved",
-    });
+    const handle = record.withRevision("solved");
     const order: string[] = [];
     api.putRegistration.mockImplementation(async (_project: string, name: string) => {
       order.push(`register ${name}`);

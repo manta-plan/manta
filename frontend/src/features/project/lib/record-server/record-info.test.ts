@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { StoreReference } from "./api";
-import { baseOf, forkPoint, rootRevision } from "./record-info";
+import { baseOf, forkPoint, rootOf } from "./record-info";
 import { diffRegistrationName, viewRegistrationName } from "./registrations";
 
 const reference = (name: string, kind: string, revision: string, base: string | null) =>
@@ -27,7 +27,7 @@ describe("forkPoint", () => {
   });
 });
 
-describe("rootRevision", () => {
+describe("rootOf", () => {
   const lineage = { "1": null, "2": "1", "3": "2" };
 
   it("is the scenario without a base, even with a child scenario listed first", () => {
@@ -36,7 +36,7 @@ describe("rootRevision", () => {
       reference("root", "scenario", "1", null),
     ];
 
-    expect(rootRevision(references, lineage)).toBe("1");
+    expect(rootOf(references, lineage).revision).toBe("1");
   });
 
   it("finds the base through the lineage in stores written before references had one", () => {
@@ -46,7 +46,7 @@ describe("rootRevision", () => {
       reference("root", "scenario", "2", null),
     ];
 
-    expect(rootRevision(references, lineage), "the child's nearest named ancestor is root").toBe(
+    expect(rootOf(references, lineage).revision, "the child's nearest named ancestor is root").toBe(
       "2",
     );
   });
@@ -55,8 +55,8 @@ describe("rootRevision", () => {
     const unrelated = { a: null, b: null };
     const two = [reference("x", "scenario", "a", null), reference("y", "scenario", "b", null)];
 
-    expect(() => rootRevision(two, unrelated)).toThrow(/exactly one.*has 2: x, y/);
-    expect(() => rootRevision([reference("r", "result", "a", null)], unrelated)).toThrow(/has 0/);
+    expect(() => rootOf(two, unrelated)).toThrow(/exactly one.*has 2: x, y/);
+    expect(() => rootOf([reference("r", "result", "a", null)], unrelated)).toThrow(/has 0/);
   });
 });
 

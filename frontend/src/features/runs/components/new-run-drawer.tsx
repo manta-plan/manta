@@ -10,7 +10,7 @@ import { humanize } from "../../../utils/jsonSchema";
 import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
 import { useProjectStores } from "../../project/lib/use-project-stores";
-import { lineageOf, rootRevision } from "../../project/lib/record-server/record-info";
+import { lineageOf, rootOf } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
 import { deriveGlobalFields, getIn, setAtPath } from "../../playbook-config/conditions";
 import { projectRunHref } from "../../project/lib/project-route";
@@ -133,7 +133,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
     try {
       // The run starts from the store's root scenario: the one scenario without a base.
       const found = await listRevisions(projectId, dataRecordName);
-      revisionUuid = rootRevision(found.references, lineageOf(found));
+      revisionUuid = rootOf(found.references, lineageOf(found)).revision;
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;

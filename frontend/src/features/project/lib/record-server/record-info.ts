@@ -28,7 +28,7 @@ export function baseOf(
 
 // The root scenario: the one scenario without a base, the default one and
 // the one a run starts from.
-function rootOf(
+export function rootOf(
   references: StoreReference[],
   lineage: Record<string, string | null>,
 ): StoreReference {
@@ -41,14 +41,6 @@ function rootOf(
         (roots.length ? `: ${roots.map((root) => root.name).join(", ")}.` : "."),
     );
   return roots[0];
-}
-
-// The revision of the root scenario, the one a run starts from.
-export function rootRevision(
-  references: StoreReference[],
-  lineage: Record<string, string | null>,
-): string {
-  return rootOf(references, lineage).revision;
 }
 
 function revisionsOf(

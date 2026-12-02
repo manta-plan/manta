@@ -75,9 +75,9 @@ export function stubBrowser() {
   });
 }
 
-/** What getValidAccess returns: a fresh access token, expiring `seconds` from now. */
-export function access(seconds = 300): { accessToken: string; expiresAt: number } {
-  const expiresAt = Date.now() + seconds * 1000;
+/** What getValidAccess returns: a fresh access token, expiring five minutes from now. */
+export function access(): { accessToken: string; expiresAt: number } {
+  const expiresAt = Date.now() + 300_000;
   return { accessToken: `access-${expiresAt}`, expiresAt };
 }
 
@@ -90,8 +90,8 @@ export function deferred<T>() {
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Lets every pending step run: the fake's queries each wait a timer turn. */
-export async function settle(turns = 50) {
-  for (let count = 0; count < turns; count += 1) await turn();
+export async function settle() {
+  for (let count = 0; count < 50; count += 1) await turn();
 }
 
 export async function until(condition: () => boolean, what: string) {
