@@ -4,6 +4,7 @@
 
 import logging
 import threading
+import warnings
 
 import pandas as pd
 import pypsa
@@ -23,6 +24,7 @@ from playbook_library.pypsa_helpers import (
     remove_unbuilt_cohorts,
     solve_and_write,
     to_network,
+    unscope_global_constraints,
     write_network,
 )
 from playbook_library.pypsa_time_aggregation import STATES
@@ -170,6 +172,26 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             remove_unbuilt_cohorts(n)
         self.refuse_undecided_capacities(n)
 
+    @staticmethod
+    def drop_split_global_constraints(n: pypsa.Network) -> None:
+        """Remove the global constraints of `n` with a limit other than 0, with a warning.
+
+        A rolling horizon holds each global constraint within each window in full, so a
+        limit over the whole horizon would apply to every window. A limit of 0 holds the
+        same either way, so those constraints stay.
+        """
+        static = n.c.global_constraints.static
+        split = static.index[static["constant"] != 0]
+        if split.empty:
+            return
+        n.remove("GlobalConstraint", split)
+        warnings.warn(
+            f"Rolling horizon dispatch leaves out the global constraints {split.tolist()}: "
+            "their limit holds over the whole horizon, which a rolling horizon would apply "
+            "to each window in full.",
+            stacklevel=2,
+        )
+
     def with_load_shedding(self, base: Revision) -> Revision:
         """Add load shedding to the network of `base`, and store it as a child revision of it.
 
@@ -229,6 +251,9 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         decided = self.decided_capacities(base)
         if not decided.empty:
             self.fix_capacities(n_new, base, decided, periods)
+        if not self.config.optimize_config.multi_investment_periods:
+            unscope_global_constraints(n_new)
+        self.drop_split_global_constraints(n_new)
         if self.config.time_aggregation is not None:
             self.refuse_restarting_storage(n_new)
         if self.config.load_shedding is not None:

@@ -391,6 +391,29 @@ def test_dispatch_runs_the_period_overnight_expansion_built_for(period, multi_pe
     assert n.generators_t.p.sum(axis=1).to_numpy() == pytest.approx(n.loads_t.p.sum(axis=1))
 
 
+def test_dispatch_of_one_period_leaves_out_the_global_constraints_of_a_limit(
+    store_revision, multi_period_network
+):
+    n = multi_period_network
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.generators["carrier"] = "gas"
+    for period in (2030, 2050):
+        n.add(
+            "GlobalConstraint",
+            f"CO2Limit-{period}",
+            carrier_attribute="co2_emissions",
+            sense="<=",
+            constant=1e6,
+            investment_period=period,
+        )
+    expanded = _run(OvernightCapacityExpansion, {"period": 2050}, store_revision(n, "co2"))
+
+    with pytest.warns(UserWarning, match="global constraints \\['CO2Limit-2050'\\]"):
+        result = _dispatch(expanded, periods=[2050])
+
+    assert _periods(result) == [2050]
+
+
 def test_dispatch_of_one_period_keeps_the_cohorts_myopic_expansion_built(
     store_revision, multi_period_network
 ):
