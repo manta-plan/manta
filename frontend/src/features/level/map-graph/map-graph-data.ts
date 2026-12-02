@@ -8,7 +8,7 @@ import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { parseWktLineString, parseWktPolygonal, type WktPolygonal } from "../../project/lib/wkt";
 import { ALL_ENTITIES, levelPageId, type Level } from "../level";
-import { levelCtes, scopeKey, type LevelQueryScope } from "../level-sql";
+import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
 
 // What the map and the graph read: the record's places (buses, regions,
 // branches between locations, active in the period), what the level
@@ -102,12 +102,12 @@ export function useRegions() {
   return useShownData("side-regions", [], loadRegions);
 }
 
-function loadBranches(handle: RecordHandle, scope: LevelQueryScope): Promise<BranchRow[]> {
-  return handle
+function loadBranches(context: QueryContext): Promise<BranchRow[]> {
+  return context.handle
     .serverQuery<BranchRow>(`
-    WITH ${levelCtes(handle, scope)}
+    WITH ${levelCtes(context)}
     SELECT b.entity, b.ctype, b.carrier, b.bus0, b.bus1, b.location0, b.location1, e.capacity, e.capacity_opt
-    FROM ${handle.name("manta.branches")} b
+    FROM ${context.handle.name("manta.branches")} b
     JOIN entities e ON e.entity = b.entity AND e.in_period
     WHERE b.scope = 'between'
     ORDER BY b.entity`)
@@ -124,7 +124,7 @@ function loadBranches(handle: RecordHandle, scope: LevelQueryScope): Promise<Bra
 export function useBranches(scope: LevelQueryScope | null) {
   const base = scope && baseScope(scope);
   return useShownData("side-branches", base ? [base.period] : null, (handle) =>
-    loadBranches(handle, base!),
+    loadBranches({ handle, scope: base! }),
   );
 }
 
@@ -150,15 +150,15 @@ interface HighlightRow {
   members: number;
 }
 
-function loadHighlight(handle: RecordHandle, scope: LevelQueryScope): Promise<HighlightRow> {
-  return handle
+function loadHighlight(context: QueryContext): Promise<HighlightRow> {
+  return context.handle
     .serverQuery<HighlightRow>(`
-    WITH ${levelCtes(handle, scope)},
+    WITH ${levelCtes(context)},
     nonline AS (SELECT * FROM members WHERE ctype <> 'Line')
     SELECT
       (SELECT list(DISTINCT location) FROM nonline WHERE location IS NOT NULL) AS locations,
       (SELECT list(DISTINCT u.bus) FROM (SELECT unnest(buses) AS bus FROM nonline) u
-         JOIN ${handle.name("manta.bus_location")} b ON b.bus = u.bus WHERE NOT b.virtual) AS buses,
+         JOIN ${context.handle.name("manta.bus_location")} b ON b.bus = u.bus WHERE NOT b.virtual) AS buses,
       (SELECT list(entity) FROM members WHERE ctype = 'Line') AS lines,
       (SELECT count(*) FROM members)::INTEGER AS members`)
     .then((rows) => rows[0] ?? { locations: [], buses: [], lines: [], members: 0 });
@@ -173,7 +173,7 @@ export function useHighlight(
 ): Highlight | null {
   const own = scope && levelOnlyScope(scope);
   const data = useShownData("side-highlight", own ? [scopeKey(own)] : null, (handle) =>
-    loadHighlight(handle, own!),
+    loadHighlight({ handle, scope: own! }),
   );
   const row = data.status === "ready" ? data.data : null;
   const key = levelPageId(level);
@@ -264,13 +264,13 @@ export interface SiteRow {
   lat: number;
 }
 
-function loadSites(handle: RecordHandle, scope: LevelQueryScope): Promise<SiteRow[] | null> {
+function loadSites(context: QueryContext): Promise<SiteRow[] | null> {
   return readGeometry<SiteRow>(
-    handle,
+    context.handle,
     `
-    WITH ${levelCtes(handle, scope)}
+    WITH ${levelCtes(context)}
     SELECT g.entity, m.ctype, m.carrier, m.location, g.lon, g.lat
-    FROM ${handle.name("manta.entity_geometry")} g
+    FROM ${context.handle.name("manta.entity_geometry")} g
     JOIN members m USING (entity)
     WHERE g.kind = 'point' AND g.lon IS NOT NULL AND g.lat IS NOT NULL
     ORDER BY g.entity`,
@@ -283,7 +283,7 @@ function loadSites(handle: RecordHandle, scope: LevelQueryScope): Promise<SiteRo
 export function useSites(scope: LevelQueryScope | null) {
   const own = scope && levelOnlyScope(scope);
   return useShownData("side-sites", own ? [scopeKey(own)] : null, (handle) =>
-    loadSites(handle, own!),
+    loadSites({ handle, scope: own! }),
   );
 }
 
@@ -323,19 +323,15 @@ export interface FocusTarget {
   site: [number, number] | null;
 }
 
-async function loadFocus(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-  entity: string,
-): Promise<FocusTarget | null> {
+async function loadFocus(context: QueryContext, entity: string): Promise<FocusTarget | null> {
   const [rows, sites] = await Promise.all([
-    handle.serverQuery<Omit<FocusTarget, "site">>(`
-      WITH ${levelCtes(handle, scope)}
+    context.handle.serverQuery<Omit<FocusTarget, "site">>(`
+      WITH ${levelCtes(context)}
       SELECT entity, ctype, carrier, location, location1 FROM entities WHERE entity = ${sqlString(entity)}`),
     readGeometry<{ lon: number; lat: number }>(
-      handle,
+      context.handle,
       `
-      SELECT lon, lat FROM ${handle.name("manta.entity_geometry")}
+      SELECT lon, lat FROM ${context.handle.name("manta.entity_geometry")}
       WHERE entity = ${sqlString(entity)} AND kind = 'point' AND lon IS NOT NULL AND lat IS NOT NULL LIMIT 1`,
     ),
   ]);
@@ -349,7 +345,7 @@ async function loadFocus(
 export function useFocusTarget(scope: LevelQueryScope | null, entity: string | null) {
   const base = scope && baseScope(scope);
   return useShownData("side-focus", base && entity ? [base.period, entity] : null, (handle) =>
-    loadFocus(handle, base!, entity!),
+    loadFocus({ handle, scope: base! }, entity!),
   );
 }
 

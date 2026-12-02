@@ -45,10 +45,9 @@ export function PickedView({
     scope ? [scopeKey(scope), JSON.stringify(readable.map((info) => info.query))] : null,
     async (handle) => {
       const [axis, values] = await Promise.all([
-        loadAxis(handle, scope!),
+        loadAxis({ handle, scope: scope! }),
         loadPicked(
-          handle,
-          scope!,
+          { handle, scope: scope! },
           readable.map((info) => info.query),
         ),
       ]);

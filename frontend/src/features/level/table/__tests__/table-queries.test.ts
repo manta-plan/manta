@@ -24,15 +24,15 @@ describe("table queries SQL", () => {
   });
 
   it("makes the peaks CTE empty when the record has no p_set view", () => {
-    expect(peaksCte(handle, scope, "members", () => false)).toContain("WHERE false");
+    expect(peaksCte({ handle, scope }, "members", () => false)).toContain("WHERE false");
   });
 
   it("scopes load peaks to the period's snapshots and, over entities, to those in the period", () => {
-    const sql = peaksCte(handle, scope, "entities", () => true);
+    const sql = peaksCte({ handle, scope }, "entities", () => true);
     expect(sql).toContain(`${handle.prefix}.attributes.p_set`);
     expect(sql).toContain("m.in_period");
     expect(sql).toContain("a.snapshot.period::VARCHAR = '2030'");
-    expect(peaksCte(handle, scope, "members", () => true)).not.toContain("m.in_period");
+    expect(peaksCte({ handle, scope }, "members", () => true)).not.toContain("m.in_period");
   });
 });
 

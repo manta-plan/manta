@@ -343,7 +343,7 @@ function CountPill() {
     scope && !isAllLocations ? [scopeKey(scope)] : null,
     async (handle) => {
       const rows = await handle.serverQuery<{ n: number }>(
-        `WITH ${levelCtes(handle, scope!)} SELECT count(*)::INTEGER AS n FROM members`,
+        `WITH ${levelCtes({ handle, scope: scope! })} SELECT count(*)::INTEGER AS n FROM members`,
       );
       return rows[0]?.n ?? 0;
     },

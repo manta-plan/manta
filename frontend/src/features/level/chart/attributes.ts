@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Manifest } from "../../project/lib/record-server/types";
-import type { LevelQueryScope } from "../level-sql";
+import type { QueryContext } from "../level-sql";
 import type { PickedSeries } from "../level-store";
 import {
   attributeDim,
@@ -164,8 +163,7 @@ export function aggregationCaption(option: AttributeOption, aggregation: Aggrega
 
 /** The chart of an attribute over the level, aggregated. */
 export async function loadAttributeChart(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
+  context: QueryContext,
   option: AttributeOption,
   aggregation: Aggregation,
   inspect: boolean,
@@ -177,12 +175,12 @@ export async function loadAttributeChart(
     optimised: inspect,
   };
   const unit = option.unit ?? "";
-  const axisPromise = loadAxis(handle, scope);
+  const axisPromise = loadAxis(context);
   if (aggregation === "sum" || aggregation === "mean") {
     const how = aggregation === "sum" ? "sum" : isPerUnit(option.unit) ? "weighted" : "mean";
     const [axis, lists] = await Promise.all([
       axisPromise,
-      loadAttributeAggregate(handle, scope, query, how),
+      loadAttributeAggregate(context, query, how),
     ]);
     const values = lists.get("value");
     if (!values) return null;
@@ -203,7 +201,7 @@ export async function loadAttributeChart(
   if (aggregation === "all" && option.n > LINE_THRESHOLD) {
     const [axis, lists] = await Promise.all([
       axisPromise,
-      loadAttributeDistribution(handle, scope, query),
+      loadAttributeDistribution(context, query),
     ]);
     const get = (name: string) => (lists.get(name) ?? []).map((value) => value ?? 0);
     if (!lists.has("median")) return null;
@@ -224,7 +222,7 @@ export async function loadAttributeChart(
   }
   const [axis, each] = await Promise.all([
     axisPromise,
-    loadAttributeEach(handle, scope, query, LINE_THRESHOLD),
+    loadAttributeEach(context, query, LINE_THRESHOLD),
   ]);
   if (each.length === 0) return null;
   return {

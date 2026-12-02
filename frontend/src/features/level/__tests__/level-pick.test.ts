@@ -99,11 +99,13 @@ describe("cross-tree filter in SQL", () => {
       filter: { kind: "location", location: "BE0 0" },
     };
     const handle = new RecordHandle("project", "store", "rec", new Map());
-    expect(levelBusesSql(handle, scope, true)).toContain("b.location = 'BE0 0'");
-    expect(
-      levelBusesSql(handle, { ...scope, filter: { kind: "bus", bus: "B", location: null } }, false),
-    ).toBe("SELECT 'B' AS bus");
-    expect(levelBusesSql(handle, { ...scope, filter: null }, true)).not.toContain("b.location =");
+    const busesSql = (at: LevelQueryScope, acOnly: boolean) =>
+      levelBusesSql({ handle, scope: at }, acOnly);
+    expect(busesSql(scope, true)).toContain("b.location = 'BE0 0'");
+    expect(busesSql({ ...scope, filter: { kind: "bus", bus: "B", location: null } }, false)).toBe(
+      "SELECT 'B' AS bus",
+    );
+    expect(busesSql({ ...scope, filter: null }, true)).not.toContain("b.location =");
   });
 });
 

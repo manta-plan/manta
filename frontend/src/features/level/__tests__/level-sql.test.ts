@@ -86,7 +86,7 @@ describe("level SQL", () => {
 
   it("qualifies every relation with the handle's prefix", () => {
     const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
-    const sql = levelCtes(handle, scope);
+    const sql = levelCtes({ handle, scope });
     expect(sql).toContain(`${handle.prefix}.properties.entity`);
     expect(sql).toContain(`${handle.prefix}.attribute_summary`);
     expect(sql).toContain(`${handle.prefix}."pypsa-eur".branches`);

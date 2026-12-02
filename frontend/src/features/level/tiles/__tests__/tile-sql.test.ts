@@ -5,9 +5,11 @@
 import { describe, expect, it } from "vitest";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../../level";
+import type { QueryContext, LevelQueryScope } from "../../level-sql";
 import { inputParts, inputsSql, resultParts, resultsSql } from "../tile-sql";
 
 const handle = new RecordHandle("project", "store", "base", new Map());
+const query = (scope: LevelQueryScope): QueryContext => ({ handle, scope });
 
 const generators: Level = { kind: "component", ctype: "Generator" };
 const window = { start: "2030-01-01T00:00:00Z", end: "2030-01-08T00:00:00Z", label: "Week" };
@@ -62,7 +64,7 @@ describe("tile SQL", () => {
   const scope = { level: generators, period: "2030", timeWindow: window };
 
   it("is one query that starts from the level's CTEs", () => {
-    const sql = inputsSql(handle, scope, inputParts(generators, false));
+    const sql = inputsSql(query(scope), inputParts(generators, false));
     expect(sql.startsWith("WITH entities AS")).toBe(true);
     expect(sql).toContain("members AS");
     expect(sql).toContain("span AS");
@@ -70,7 +72,7 @@ describe("tile SQL", () => {
   });
 
   it("weights the window and the period's hours by the snapshot weighting", () => {
-    const sql = inputsSql(handle, scope, inputParts(generators, false));
+    const sql = inputsSql(query(scope), inputParts(generators, false));
     expect(sql).toContain("snapshot_weighting_generators");
     expect(sql).toContain("span_hours");
     expect(sql).toContain("period_hours");
@@ -78,34 +80,32 @@ describe("tile SQL", () => {
   });
 
   it("limits the capacity factor profile to the time window", () => {
-    const sql = inputsSql(handle, scope, inputParts(generators, false));
+    const sql = inputsSql(query(scope), inputParts(generators, false));
     expect(sql).toContain("snapshot.timestep >= '2030-01-01T00:00:00Z'::TIMESTAMP");
     expect(sql).toContain("pu_mean");
   });
 
   it("leaves out parts a level does not show", () => {
     const sql = inputsSql(
-      handle,
-      { ...scope, level: ALL_ENTITIES },
+      query({ ...scope, level: ALL_ENTITIES }),
       inputParts(ALL_ENTITIES, false),
     );
     expect(sql).toContain("load_points");
     expect(sql).not.toContain("pu_mean");
     expect(sql).not.toContain("location_zones");
     expect(
-      inputsSql(handle, { ...scope, level: ALL_LOCATIONS }, inputParts(ALL_LOCATIONS, false)),
+      inputsSql(query({ ...scope, level: ALL_LOCATIONS }), inputParts(ALL_LOCATIONS, false)),
     ).toContain("location_zones");
   });
 
   it("quotes values and honours selected locations", () => {
     const sql = inputsSql(
-      handle,
-      {
+      query({
         level: { kind: "carrier", ctype: "Generator", carrier: "it's" },
         period: "2030",
         timeWindow: null,
         locations: ["BE0 1"],
-      },
+      }),
       inputParts(generators, false),
     );
     expect(sql).toContain("carrier IS NOT DISTINCT FROM 'it''s'");
@@ -113,14 +113,13 @@ describe("tile SQL", () => {
   });
 
   it("builds the result query from the flow at each member's bus", () => {
-    const sql = resultsSql(handle, scope, resultParts(generators)!);
+    const sql = resultsSql(query(scope), resultParts(generators)!);
     expect(sql).toContain("a.connection.entity");
     expect(sql).toContain("marginal_price");
     expect(sql).not.toContain("attributes.e a");
     expect(
       resultsSql(
-        handle,
-        { ...scope, level: { kind: "component", ctype: "Store" } },
+        query({ ...scope, level: { kind: "component", ctype: "Store" } }),
         resultParts({ kind: "component", ctype: "Store" })!,
       ),
     ).toContain("attributes.e");
@@ -129,11 +128,11 @@ describe("tile SQL", () => {
   it("qualifies every relation with the handle's prefix", () => {
     const parts = inputParts(ALL_LOCATIONS, false);
     const inputs = { ...scope, level: ALL_LOCATIONS };
-    const sql = inputsSql(handle, inputs, parts);
+    const sql = inputsSql(query(inputs), parts);
     expect(sql).toContain(`${handle.prefix}.attribute_summary`);
     expect(sql).toContain(`${handle.prefix}."pypsa-eur".location_zones`);
     expect(sql).toContain(`${handle.prefix}.attributes.snapshot_weighting_generators`);
-    expect(resultsSql(handle, scope, resultParts(generators)!)).toContain(
+    expect(resultsSql(query(scope), resultParts(generators)!)).toContain(
       `${handle.prefix}.attributes.p`,
     );
   });

@@ -45,6 +45,12 @@ export interface LevelQueryScope {
   filter?: CrossFilter | null;
 }
 
+/** The context of a level read: what to read (scope) and the revision to read it in (handle). */
+export interface QueryContext {
+  handle: RecordHandle;
+  scope: LevelQueryScope;
+}
+
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
 
 /** The period as a number for build_year arithmetic; a period that isn't one (a label) makes every entity active. */
@@ -157,7 +163,7 @@ export function spanSql(
 }
 
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
-export function levelCtes(handle: RecordHandle, scope: LevelQueryScope): string {
+export function levelCtes({ handle, scope }: QueryContext): string {
   return [
     `entities AS (${entitiesSql(handle, scope.period)})`,
     `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null)})`,

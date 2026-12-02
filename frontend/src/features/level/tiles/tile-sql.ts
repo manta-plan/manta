@@ -2,9 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Level } from "../level";
-import { levelConditions, levelCtes, spanCondition, type LevelQueryScope } from "../level-sql";
+import {
+  levelConditions,
+  levelCtes,
+  spanCondition,
+  type QueryContext,
+  type LevelQueryScope,
+} from "../level-sql";
 
 // The tiles' SQL (the handover's 5.1–5.6): one query of the inputs and, on
 // Inspect, one of the run result, each a single row whose nested parts are
@@ -69,7 +74,7 @@ function levelAllSql(scope: LevelQueryScope): string {
 }
 
 /** CTEs shared by both queries: the window's weights and the hours the window and the period stand for. */
-function hoursCtes(handle: RecordHandle, scope: LevelQueryScope): string {
+function hoursCtes({ handle, scope }: QueryContext): string {
   const weighting = handle.name("attributes.snapshot_weighting_generators");
   return `
     weights AS (
@@ -87,15 +92,16 @@ function hoursCtes(handle: RecordHandle, scope: LevelQueryScope): string {
 const json = (expression: string) => `to_json(${expression})::VARCHAR`;
 
 /** The inputs query: counts, capacity by type and carrier, and the parts `parts` asks for. */
-export function inputsSql(handle: RecordHandle, scope: LevelQueryScope, parts: InputParts): string {
-  const summary = handle.name("manta.attribute_summary");
-  const span = (column: string) => spanCondition(column, scope.period, scope.timeWindow);
+export function inputsSql(context: QueryContext, parts: InputParts): string {
+  const summary = context.handle.name("manta.attribute_summary");
+  const span = (column: string) =>
+    spanCondition(column, context.scope.period, context.scope.timeWindow);
   const ctes = [
-    levelCtes(handle, scope),
-    `level_all AS (${levelAllSql(scope)})`,
+    levelCtes(context),
+    `level_all AS (${levelAllSql(context.scope)})`,
     // asset_status is optional in a record: read through JSON so a record without it reads NULL.
-    `status AS (SELECT entity, json_extract_string(to_json(p), '$.asset_status') AS status FROM ${handle.name("properties.entity")} p)`,
-    hoursCtes(handle, scope),
+    `status AS (SELECT entity, json_extract_string(to_json(p), '$.asset_status') AS status FROM ${context.handle.name("properties.entity")} p)`,
+    hoursCtes(context),
   ];
   const columns = [
     `(SELECT ${json("h")} FROM hours h) AS hours`,
@@ -119,7 +125,7 @@ export function inputsSql(handle: RecordHandle, scope: LevelQueryScope, parts: I
                max(coalesce(m.capacity_opt, m.capacity)) AS largest_actual_capacity
         FROM members m
         LEFT JOIN status s USING (entity)
-        LEFT JOIN ${handle.name("properties.carrier")} c ON c.carrier = m.carrier
+        LEFT JOIN ${context.handle.name("properties.carrier")} c ON c.carrier = m.carrier
         GROUP BY m.ctype, m.carrier
       ) g) AS groups`,
   ];
@@ -174,12 +180,12 @@ export function inputsSql(handle: RecordHandle, scope: LevelQueryScope, parts: I
       }`)} FROM members m
         LEFT JOIN sized z USING (entity)
         LEFT JOIN status st USING (entity)
-        LEFT JOIN ${handle.name("properties.carrier")} c ON c.carrier = m.carrier
+        LEFT JOIN ${context.handle.name("properties.carrier")} c ON c.carrier = m.carrier
         LIMIT 1) AS entity`);
   }
 
   if (parts.load) {
-    const pSet = handle.name("attributes.p_set");
+    const pSet = context.handle.name("attributes.p_set");
     ctes.push(`
       loads AS (SELECT entity FROM members WHERE ctype = 'Load'),
       load_points AS (
@@ -205,7 +211,7 @@ export function inputsSql(handle: RecordHandle, scope: LevelQueryScope, parts: I
   }
 
   if (parts.capacityFactor) {
-    const pMaxPu = handle.name("attributes.p_max_pu");
+    const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
       gens AS (SELECT entity, capacity FROM members WHERE ctype = 'Generator'),
       pu_mean AS (
@@ -249,13 +255,15 @@ export function inputsSql(handle: RecordHandle, scope: LevelQueryScope, parts: I
   }
 
   if (parts.locations) {
-    const real = `SELECT bus, carrier, location FROM ${handle.name("manta.bus_location")} WHERE NOT virtual`;
-    columns.push(`(SELECT count(*) FROM ${handle.name("manta.locations")}) AS location_count`);
+    const real = `SELECT bus, carrier, location FROM ${context.handle.name("manta.bus_location")} WHERE NOT virtual`;
+    columns.push(
+      `(SELECT count(*) FROM ${context.handle.name("manta.locations")}) AS location_count`,
+    );
     columns.push(`(SELECT ${json("coalesce(list({carrier: carrier, buses: buses} ORDER BY buses DESC, carrier), [])")} FROM (
         SELECT carrier, count(*) AS buses FROM (${real}) GROUP BY carrier)) AS buses`);
     // The zone level that groups the locations into the fewest regions, more than one.
     columns.push(`(SELECT ${json("{level: level, zones: zones}")} FROM (
-        SELECT level, count(DISTINCT zone) AS zones FROM ${handle.name("manta.location_zones")}
+        SELECT level, count(DISTINCT zone) AS zones FROM ${context.handle.name("manta.location_zones")}
         WHERE level IS NOT NULL GROUP BY level HAVING count(DISTINCT zone) > 1
         ORDER BY zones, level LIMIT 1)) AS regions`);
   }
@@ -289,20 +297,17 @@ export function resultParts(level: Level): ResultParts | null {
  * over the window's weighted hours (out, in and both ways), and the parts
  * `parts` asks for.
  */
-export function resultsSql(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-  parts: ResultParts,
-): string {
-  const span = (column: string) => spanCondition(column, scope.period, scope.timeWindow);
-  const p = handle.name("attributes.p");
+export function resultsSql(context: QueryContext, parts: ResultParts): string {
+  const span = (column: string) =>
+    spanCondition(column, context.scope.period, context.scope.timeWindow);
+  const p = context.handle.name("attributes.p");
   const ctes = [
-    levelCtes(handle, scope),
-    hoursCtes(handle, scope),
+    levelCtes(context),
+    hoursCtes(context),
     `flows AS (
       SELECT m.ctype, a.value AS v, w.w
       FROM ${p} a
-      JOIN ${handle.name("properties.connection")} c ON c.connection = a.connection
+      JOIN ${context.handle.name("properties.connection")} c ON c.connection = a.connection
       JOIN members m ON m.entity = c.connection.entity AND m.bus = c.bus
       JOIN weights w ON w.snapshot = a.snapshot
       WHERE m.ctype <> 'Load' AND ${span("a.snapshot")}
@@ -316,7 +321,7 @@ export function resultsSql(
   ];
 
   if (parts.generators) {
-    const pMaxPu = handle.name("attributes.p_max_pu");
+    const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
       g AS (SELECT entity, bus, coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator'),
       gp AS (
@@ -336,7 +341,7 @@ export function resultsSql(
         LEFT JOIN gp ON gp.entity = g.entity AND gp.snapshot = w.snapshot
         LEFT JOIN pms ON pms.entity = g.entity AND pms.snapshot = w.snapshot
         LEFT JOIN pmc ON pmc.entity = g.entity
-        LEFT JOIN ${handle.name("attributes.marginal_price")} pr ON pr.bus = g.bus AND pr.snapshot = w.snapshot
+        LEFT JOIN ${context.handle.name("attributes.marginal_price")} pr ON pr.bus = g.bus AND pr.snapshot = w.snapshot
       )`);
     columns.push(
       `(SELECT ${json(`{
@@ -351,7 +356,7 @@ export function resultsSql(
 
   if (parts.stores) {
     columns.push(`(SELECT ${json("{energy: sum(a.value * w.w)}")}
-        FROM ${handle.name("attributes.e")} a
+        FROM ${context.handle.name("attributes.e")} a
         JOIN members m ON m.entity = a.entity AND m.ctype = 'Store'
         JOIN weights w ON w.snapshot = a.snapshot
         WHERE ${span("a.snapshot")}) AS stores`);

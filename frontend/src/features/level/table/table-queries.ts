@@ -4,7 +4,7 @@
 
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { levelCtes, spanCondition, type LevelQueryScope } from "../level-sql";
+import { levelCtes, spanCondition, type QueryContext } from "../level-sql";
 
 // The table's reads, one per kind of level (SQL tab, "Entity table" 4.2 to
 // 4.4). Filtering, sorting and statistics run in the browser over the rows:
@@ -92,17 +92,12 @@ export const geometryCte = (handle: RecordHandle, withGeometry: boolean) =>
     : `geo AS (SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS kind WHERE false)`;
 
 /** A load's peak p_set over the window; a constant p_set counts for every snapshot. */
-export function peaksCte(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-  from: "members" | "entities",
-  hasView: HasView,
-) {
+export function peaksCte(context: QueryContext, from: "members" | "entities", hasView: HasView) {
   if (!hasView("p_set"))
     return `peaks AS (SELECT NULL::VARCHAR AS entity, NULL::DOUBLE AS peak WHERE false)`;
   return `peaks AS (
-    SELECT a.entity, max(a.value) AS peak FROM ${handle.name("attributes.p_set")} a JOIN ${from} m ON m.entity = a.entity
-    WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot IS NULL OR (${spanCondition("a.snapshot", scope.period, scope.timeWindow)}))
+    SELECT a.entity, max(a.value) AS peak FROM ${context.handle.name("attributes.p_set")} a JOIN ${from} m ON m.entity = a.entity
+    WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot IS NULL OR (${spanCondition("a.snapshot", context.scope.period, context.scope.timeWindow)}))
     GROUP BY 1)`;
 }
 
@@ -132,23 +127,19 @@ export async function withGeometry<T>(
   }
 }
 
-export function loadMixedRows(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-  hasView: HasView,
-): Promise<MixedRow[]> {
-  const summary = handle.name("manta.attribute_summary");
+export function loadMixedRows(context: QueryContext, hasView: HasView): Promise<MixedRow[]> {
+  const summary = context.handle.name("manta.attribute_summary");
   return withGeometry<MixedRow>(
-    handle,
+    context.handle,
     (geometry) => `
-    WITH ${levelCtes(handle, scope)},
-    ${props(handle)},
-    ${geometryCte(handle, geometry)},
+    WITH ${levelCtes(context)},
+    ${props(context.handle)},
+    ${geometryCte(context.handle, geometry)},
     summary AS (
       SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows
       FROM ${summary} s JOIN members m ON m.entity = s.label
       WHERE s.dim = 'entity' AND s.attribute IN ('p_max_pu', 'p_set', 'p')),
-    ${peaksCte(handle, scope, "members", hasView)}
+    ${peaksCte(context, "members", hasView)}
     SELECT m.entity, m.ctype, m.carrier, m.bus, m.bus1, m.location, m.location1, m.cap_attribute,
            m.capacity::DOUBLE AS capacity, m.capacity_opt::DOUBLE AS capacity_opt,
            g.status, geo.kind AS geometry,
@@ -165,13 +156,13 @@ export function loadMixedRows(
   );
 }
 
-export function loadMemberRows(handle: RecordHandle, scope: LevelQueryScope): Promise<MemberRow[]> {
+export function loadMemberRows(context: QueryContext): Promise<MemberRow[]> {
   return withGeometry<MemberRow>(
-    handle,
+    context.handle,
     (geometry) => `
-    WITH ${levelCtes(handle, scope)},
-    ${props(handle)},
-    ${geometryCte(handle, geometry)}
+    WITH ${levelCtes(context)},
+    ${props(context.handle)},
+    ${geometryCte(context.handle, geometry)}
     SELECT m.entity, m.ctype, m.carrier, m.bus, m.bus1, m.location, m.location1, m.cap_attribute,
            m.capacity_opt::DOUBLE AS capacity_opt, g.status, geo.kind AS geometry
     FROM members m
@@ -181,14 +172,11 @@ export function loadMemberRows(handle: RecordHandle, scope: LevelQueryScope): Pr
   );
 }
 
-export function loadMemberValues(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-): Promise<MemberValue[]> {
-  return handle.serverQuery<MemberValue>(`
-    WITH ${levelCtes(handle, scope)}
+export function loadMemberValues(context: QueryContext): Promise<MemberValue[]> {
+  return context.handle.serverQuery<MemberValue>(`
+    WITH ${levelCtes(context)}
     SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows::INTEGER AS series_rows
-    FROM ${handle.name("manta.attribute_summary")} s JOIN members m ON m.entity = s.label
+    FROM ${context.handle.name("manta.attribute_summary")} s JOIN members m ON m.entity = s.label
     WHERE s.dim = 'entity'`);
 }
 
@@ -204,42 +192,37 @@ export const OUTPUT: Record<string, string> = {
 
 /** Each member's output in the period (MWh), weighted by snapshot_weighting_generators. Inspect only. */
 export async function loadMemberEnergy(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
+  context: QueryContext,
   ctype: string,
 ): Promise<Map<string, number>> {
   const output = OUTPUT[ctype];
   if (!output) return new Map();
-  const rows = await handle.serverQuery<{ entity: string; energy: number }>(`
-    WITH ${levelCtes(handle, scope)}
+  const rows = await context.handle.serverQuery<{ entity: string; energy: number }>(`
+    WITH ${levelCtes(context)}
     SELECT p.connection.entity AS entity, sum(${output} * w.value)::DOUBLE AS energy
-    FROM ${handle.name("attributes.p")} p
+    FROM ${context.handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
-    JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
-    WHERE p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, null)}
+    JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
+    WHERE p.connection.port = 0 AND ${spanCondition("p.snapshot", context.scope.period, null)}
     GROUP BY 1`);
   return new Map(rows.map((row) => [row.entity, Number(row.energy)]));
 }
 
-export function loadLocationRows(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-  hasView: HasView,
-): Promise<LocationRow[]> {
-  const summary = handle.name("manta.attribute_summary");
-  const selected = scope.locations?.length
-    ? `WHERE l.location IN (${scope.locations.map(sqlString).join(", ")})`
+export function loadLocationRows(context: QueryContext, hasView: HasView): Promise<LocationRow[]> {
+  const summary = context.handle.name("manta.attribute_summary");
+  const selected = context.scope.locations?.length
+    ? `WHERE l.location IN (${context.scope.locations.map(sqlString).join(", ")})`
     : "";
   return withGeometry<LocationRow>(
-    handle,
+    context.handle,
     (geometry) => `
-    WITH ${levelCtes(handle, scope)},
-    ${geometryCte(handle, geometry)},
-    ${peaksCte(handle, scope, "entities", hasView)},
+    WITH ${levelCtes(context)},
+    ${geometryCte(context.handle, geometry)},
+    ${peaksCte(context, "entities", hasView)},
     demand AS (SELECT label AS entity FROM ${summary} WHERE dim = 'entity' AND attribute = 'p_set' AND bus IS NULL AND series_rows > 0),
     at_location AS (
       SELECT location, list({'bus': bus, 'carrier': carrier} ORDER BY bus) AS buses
-      FROM ${handle.name("manta.bus_location")} WHERE NOT virtual GROUP BY 1),
+      FROM ${context.handle.name("manta.bus_location")} WHERE NOT virtual GROUP BY 1),
     price AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'marginal_price' AND series_rows > 0)
     SELECT l.location, b.buses,
            count(DISTINCT e.entity)::INTEGER AS entities,
@@ -250,7 +233,7 @@ export function loadLocationRows(
            (count(DISTINCT e.entity) FILTER (WHERE e.ctype = 'Line'))::INTEGER AS lines,
            min(e.entity) FILTER (WHERE e.ctype = 'Load' AND d.entity IS NOT NULL) AS demand_load,
            any_value(pb.bus) AS price_bus
-    FROM ${handle.name("manta.locations")} l
+    FROM ${context.handle.name("manta.locations")} l
     LEFT JOIN at_location b USING (location)
     LEFT JOIN entities e ON e.in_period AND list_contains(e.locations, l.location)
     LEFT JOIN geo ON geo.entity = e.entity
@@ -264,16 +247,12 @@ export function loadLocationRows(
 }
 
 /** Hours the window's snapshots stand for (snapshot_weighting_generators; else one per snapshot): the "· n h" on series chips. */
-export async function loadSpanHours(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
-  hasView: HasView,
-): Promise<number> {
+export async function loadSpanHours(context: QueryContext, hasView: HasView): Promise<number> {
   const weighted = hasView("snapshot_weighting_generators");
-  const rows = await handle.serverQuery<{ hours: number }>(`
-    WITH ${levelCtes(handle, scope)}
+  const rows = await context.handle.serverQuery<{ hours: number }>(`
+    WITH ${levelCtes(context)}
     SELECT ${weighted ? "coalesce(sum(w.value), count(*))" : "count(*)"}::DOUBLE AS hours
-    FROM span s ${weighted ? `LEFT JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot` : ""}`);
+    FROM span s ${weighted ? `LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot` : ""}`);
   return Number(rows[0]?.hours ?? 0);
 }
 

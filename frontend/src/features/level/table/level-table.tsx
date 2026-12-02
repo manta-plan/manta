@@ -100,7 +100,7 @@ export function LevelTable() {
   const hoursData = useShownData(
     "level-table-hours",
     scope ? [scope.period, ...windowKey(scope.timeWindow)] : null,
-    (handle) => loadSpanHours(handle, scope!, hasView),
+    (handle) => loadSpanHours({ handle, scope: scope! }, hasView),
   );
   const hours = hoursData.status === "ready" ? hoursData.data : 0;
 
@@ -179,7 +179,7 @@ function MixedTable({
   hasView: HasView;
 }) {
   const data = useShownData("level-table-mixed", [scopeKey(scope)], (handle) =>
-    loadMixedRows(handle, scope, hasView),
+    loadMixedRows({ handle, scope }, hasView),
   );
   const rows = data.status === "ready" ? data.data : EMPTY_MIXED;
   const columns = useMemo(() => mixedColumns(ctx, rows), [ctx, rows]);
@@ -197,13 +197,13 @@ function MembersTable({
 }) {
   const key = scopeKey(scope);
   const members = useShownData("level-table-members", [key], (handle) =>
-    loadMemberRows(handle, scope),
+    loadMemberRows({ handle, scope }),
   );
   const values = useShownData("level-table-values", [key], (handle) =>
-    loadMemberValues(handle, scope),
+    loadMemberValues({ handle, scope }),
   );
   const energy = useShownData("level-table-energy", ctx.inspect ? [key, ctype] : null, (handle) =>
-    loadMemberEnergy(handle, scope, ctype),
+    loadMemberEnergy({ handle, scope }, ctype),
   );
   const energyMap = energy.status === "ready" ? energy.data : null;
   const memberRows = members.status === "ready" ? members.data : null;
@@ -270,7 +270,7 @@ function LocationsTable({
   hasView: HasView;
 }) {
   const data = useShownData("level-table-locations", [scopeKey(scope)], (handle) =>
-    loadLocationRows(handle, scope, hasView),
+    loadLocationRows({ handle, scope }, hasView),
   );
   const rows = data.status === "ready" ? data.data : EMPTY_LOCATIONS;
   const columns = useMemo(() => locationColumns(ctx), [ctx]);

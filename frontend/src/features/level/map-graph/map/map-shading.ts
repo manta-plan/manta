@@ -4,7 +4,7 @@
 
 import { useShownData } from "../../../project/lib/record-data";
 import type { RecordHandle } from "../../../project/lib/record-server/handle";
-import { levelCtes, scopeKey, type LevelQueryScope } from "../../level-sql";
+import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../../level-sql";
 import { baseScope } from "../map-graph-data";
 import type { LineColouring, RegionShading } from "./map-layer-store";
 
@@ -163,13 +163,12 @@ export function lineSql(
 }
 
 async function loadValues(
-  handle: RecordHandle,
-  scope: LevelQueryScope,
+  context: QueryContext,
   query: { sql: string; unit: string; percent: boolean },
   keyColumn: string,
 ): Promise<LayerValues> {
-  const rows = await handle.serverQuery<Record<string, unknown>>(
-    `WITH ${levelCtes(handle, scope)} SELECT * FROM (${query.sql}) q`,
+  const rows = await context.handle.serverQuery<Record<string, unknown>>(
+    `WITH ${levelCtes(context)} SELECT * FROM (${query.sql}) q`,
   );
   const values = new Map<string, number>();
   for (const row of rows) {
@@ -189,7 +188,8 @@ export function useRegionShading(
   return useShownData(
     "side-shading",
     base && shading ? [scopeKey(base), shading, withResults] : null,
-    (handle) => loadValues(handle, base!, regionSql(handle, shading!, withResults), "location"),
+    (handle) =>
+      loadValues({ handle, scope: base! }, regionSql(handle, shading!, withResults), "location"),
   );
 }
 
@@ -203,6 +203,7 @@ export function useLineColouring(
   return useShownData(
     "side-line-colour",
     base && colouring ? [scopeKey(base), colouring, withResults] : null,
-    (handle) => loadValues(handle, base!, lineSql(handle, colouring!, withResults), "key"),
+    (handle) =>
+      loadValues({ handle, scope: base! }, lineSql(handle, colouring!, withResults), "key"),
   );
 }
