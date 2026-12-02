@@ -45,6 +45,43 @@ def test_a_step_whose_if_is_false_is_removed(capacity_expansion):
     assert paths(plan(capacity_expansion, {})) == [("expand",)]
 
 
+@pytest.mark.parametrize(
+    ("inputs", "expected"),
+    [
+        (
+            {"snapshot": "weekly"},
+            {"partition": {"method": "resample", "resolution": "3h", "property": "seg_weekly"}},
+        ),
+        ({}, {}),
+    ],
+)
+def test_an_if_and_a_with_take_an_operand_and_text_around_an_expression(
+    build_playbook, spec_catalogue, inputs, expected
+):
+    pb = build_playbook(
+        {
+            "name": "x",
+            "initial_data": {"dims": ["snapshot"]},
+            "inputs": {"snapshot": {"type": "string"}},
+            "steps": [
+                {
+                    "id": "partition",
+                    "block": "timeseries_partitioning",
+                    "if": "${{ inputs.snapshot || null }}",
+                    "with": {
+                        "method": "resample",
+                        "resolution": "${{ inputs.snapshot && '3h' || '1h' }}",
+                        "property": "seg_${{ inputs.snapshot }}",
+                    },
+                }
+            ],
+        },
+        spec_catalogue,
+    )
+    planned = {path: step.settings for path, step in blocks(plan(pb, inputs)).items()}
+    assert planned == expected
+
+
 def test_a_nested_playbook_becomes_a_group_of_its_steps_with_inherited_inputs(
     expand_and_dispatch,
 ):
