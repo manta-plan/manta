@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import httpx2
+import psycopg
 import pytest
 from dotenv import dotenv_values
 from sqlalchemy import create_engine
@@ -41,14 +42,15 @@ def embed_calls() -> list[int]:
 
 @pytest.fixture
 def service(
-    app_server: str, postgres_service: dict[str, str], embed_calls: list[int]
+    vector_db_migrated: None, vector_postgres_service: dict[str, str], embed_calls: list[int]
 ) -> Iterator[DocIngestService]:
-    """A service on the test database, which the app has migrated on startup,
-    with a fake embeddings API. Leaves `doc_chunks` empty."""
+    """A service on the migrated test vector database, with a fake embeddings API.
+    Leaves `doc_chunks` empty."""
     env = dotenv_values(BACKEND_ENV_FILE)
     engine = create_engine(
-        f"postgresql+psycopg://{env['POSTGRES_USER']}:{env['POSTGRES_PASSWORD']}"
-        f"@{postgres_service['host']}:{postgres_service['port']}/{env['POSTGRES_DB']}"
+        f"postgresql+psycopg://{env['VECTOR_POSTGRES_USER']}:{env['VECTOR_POSTGRES_PASSWORD']}"
+        f"@{vector_postgres_service['host']}:{vector_postgres_service['port']}"
+        f"/{env['VECTOR_POSTGRES_DB']}"
     )
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -146,6 +148,39 @@ def test_ingest_embeds_again_when_forced_or_when_the_model_changes(
     assert other_model.embedded_docs == 2
     assert other_model.total_chunks == 3
     assert {chunk.embedding_model for chunk in service.db.query(DocChunk)} == {"other-model"}
+
+
+def test_status_lists_what_ingest_would_change(service: DocIngestService, docs_dir: Path) -> None:
+    # Given
+    service.ingest(docs_dir, ["user-guide"])
+    (docs_dir / "user-guide" / "login.md").write_text("# Login\n\nChanged.\n", encoding="utf-8")
+    (docs_dir / "user-guide" / "runs.md").unlink()
+    (docs_dir / "user-guide" / "solver.md").write_text("# Solver\n\nNew.\n", encoding="utf-8")
+
+    # When
+    status = service.status(docs_dir, ["user-guide"])
+
+    # Then
+    assert (status.new, status.changed, status.removed, status.unchanged) == (
+        ["user-guide/solver.md"],
+        ["user-guide/login.md"],
+        ["user-guide/runs.md"],
+        [],
+    )
+
+
+def test_the_app_database_holds_no_doc_chunks(
+    app_server: str, db_connection: psycopg.Connection
+) -> None:
+    # When
+    table = db_connection.execute("SELECT to_regclass('doc_chunks')").fetchone()[0]
+    extension = db_connection.execute(
+        "SELECT 1 FROM pg_extension WHERE extname = 'vector'"
+    ).fetchone()
+
+    # Then
+    assert table is None, "doc_chunks lives in the vector database only"
+    assert extension is None, "the app database runs on plain Postgres, without pgvector"
 
 
 def test_search_ranks_the_matching_chunk_first(service: DocIngestService, docs_dir: Path) -> None:

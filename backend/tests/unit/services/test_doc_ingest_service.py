@@ -2,7 +2,9 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import hashlib
 import json
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import httpx2
@@ -180,3 +182,51 @@ def test_embed_rejects_a_vector_of_the_wrong_size() -> None:
 def test_embed_turns_an_api_failure_into_an_embedding_error(handler) -> None:
     with pytest.raises(EmbeddingError, match="bge-m3"):
         _service(handler).embed(["a"])
+
+
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def test_status_sorts_pages_by_how_they_compare_with_the_stored_chunks(tmp_path: Path) -> None:
+    # Given
+    guide = tmp_path / "user-guide"
+    guide.mkdir()
+    for name in ("new.md", "edited.md", "same.md", "other-model.md"):
+        (guide / name).write_text(f"# {name}\n\nText.\n", encoding="utf-8")
+    db = MagicMock()
+    db.query.return_value.distinct.return_value = [
+        ("user-guide/edited.md", _sha256("# edited.md\n\nOld text.\n"), "bge-m3"),
+        ("user-guide/same.md", _sha256("# same.md\n\nText.\n"), "bge-m3"),
+        ("user-guide/other-model.md", _sha256("# other-model.md\n\nText.\n"), "old-model"),
+        ("user-guide/deleted.md", _sha256("gone"), "bge-m3"),
+    ]
+    service = DocIngestService(db, MagicMock(), BASE_URL, "bge-m3")
+
+    # When
+    status = service.status(tmp_path, ["user-guide"])
+
+    # Then
+    assert status.new == ["user-guide/new.md"]
+    assert status.changed == ["user-guide/edited.md", "user-guide/other-model.md"], (
+        "a new embedding model counts as a change"
+    )
+    assert status.removed == ["user-guide/deleted.md"]
+    assert status.unchanged == ["user-guide/same.md"]
+    assert not service.client.post.called, "status embeds nothing"
+
+
+def test_status_lists_a_page_of_overlapping_sections_once(tmp_path: Path) -> None:
+    # Given
+    (tmp_path / "user-guide").mkdir()
+    (tmp_path / "user-guide" / "runs.md").write_text("# Runs\n", encoding="utf-8")
+    db = MagicMock()
+    db.query.return_value.distinct.return_value = []
+
+    # When
+    status = DocIngestService(db, MagicMock(), BASE_URL, "bge-m3").status(
+        tmp_path, ["user-guide", "user-guide"]
+    )
+
+    # Then
+    assert status.new == ["user-guide/runs.md"]

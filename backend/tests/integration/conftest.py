@@ -92,6 +92,31 @@ def postgres_service(docker_services: DockerCompose) -> dict[str, str | None]:
 
 
 @pytest.fixture(scope="session")
+def vector_postgres_service(docker_services: DockerCompose) -> dict[str, str | None]:
+    host, port = docker_services.get_service_host_and_port("vector-postgres", 5432)
+    return {"host": host, "port": str(port)}
+
+
+@pytest.fixture(scope="session")
+def vector_db_migrated(vector_postgres_service: dict[str, str]) -> None:
+    """Migrates the test vector database in a subprocess, as `manta-ingest-docs` does
+    before it ingests. The app does not migrate it at startup."""
+    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+        [
+            sys.executable,
+            "-c",
+            "from manta.migrations.runner import run_vector_migrations; run_vector_migrations()",
+        ],
+        env={
+            **os.environ,
+            "VECTOR_POSTGRES_HOST": vector_postgres_service["host"],
+            "VECTOR_POSTGRES_PORT": vector_postgres_service["port"],
+        },
+        check=True,
+    )
+
+
+@pytest.fixture(scope="session")
 def seaweedfs_service(docker_services: DockerCompose) -> dict[str, str | None]:
     host, port = docker_services.get_service_host_and_port("seaweedfs", 8333)
     return {"host": host, "port": str(port)}
@@ -324,6 +349,7 @@ def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float
 @pytest.fixture(scope="session")
 def app_env(
     postgres_service: dict[str, str],
+    vector_postgres_service: dict[str, str],
     seaweedfs_service: dict[str, str],
     prefect_service: dict[str, str],
     keycloak_service: dict[str, str],
@@ -333,6 +359,8 @@ def app_env(
         **os.environ,
         "POSTGRES_HOST": postgres_service["host"],
         "POSTGRES_PORT": postgres_service["port"],
+        "VECTOR_POSTGRES_HOST": vector_postgres_service["host"],
+        "VECTOR_POSTGRES_PORT": vector_postgres_service["port"],
         "S3_HOST": seaweedfs_service["host"],
         "S3_PORT": seaweedfs_service["port"],
         "PREFECT_API_URL": f"http://{prefect_service['host']}:{prefect_service['port']}/api",
@@ -475,6 +503,20 @@ def chat_app_server(
         "CHAT_MODEL": "fake-model",
         "CHAT_MAX_CONCURRENT": "1",
         "CHAT_DAILY_MESSAGE_LIMIT": "12",
+    }
+    with _run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture
+def app_server_without_vector_db(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """An app subprocess whose vector database is down: nothing listens on its port.
+    Started after `app_server`, so migrations and example data are already in place."""
+    env = {
+        **app_env,
+        "EXAMPLE_DATA_SEED": "false",
+        "VECTOR_POSTGRES_HOST": "127.0.0.1",
+        "VECTOR_POSTGRES_PORT": str(_free_port()),
     }
     with _run_app(env) as base_url:
         yield base_url
