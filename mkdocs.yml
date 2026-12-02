@@ -160,3 +160,4 @@ nav:
       - Test deployment: contributing/test-deployment.md
       - Architecture decisions:
           - contributing/decisions/index.md
+          - contributing/decisions/NNNN-inject-instance-settings-from-github.md
