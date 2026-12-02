@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import * as duckdb from "@duckdb/duckdb-wasm";
-import { decodeTokenClaims, getValidAccessToken } from "../../../auth/session";
+import { getValidAccess } from "../../../auth/session";
 import { openSession } from "./api";
 
 // The one place that knows how the browser reaches a project's datarecord
@@ -104,15 +104,11 @@ async function attach(
   project: string,
   quackToken: string,
 ) {
-  const accessToken = await getValidAccessToken();
-  if (!accessToken) throw new Error("You are signed out.");
-  const exp = decodeTokenClaims(accessToken)?.exp;
-  if (exp === undefined) throw new Error("The access token has no expiry (exp claim).");
-  const tokenExpiresAt = exp * 1000;
+  const access = await getValidAccess();
+  if (!access) throw new Error("You are signed out.");
+  const { accessToken, expiresAt: tokenExpiresAt } = access;
   if (tokenDue(tokenExpiresAt))
-    throw new Error(
-      "The access token expires within 30 s of being issued: is this computer's clock right?",
-    );
+    throw new Error("The access token was issued to expire within 30 s, too soon to attach.");
   const { host, port, secure } = hostPort();
   const uri = `quack:${host}:${port}`;
   await connection.query(

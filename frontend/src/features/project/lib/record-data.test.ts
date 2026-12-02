@@ -2,10 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { unstable_serialize } from "swr";
-import { recordKey } from "./record-data";
+import { isDropped, readShown, recordKey } from "./record-data";
 import { RecordScope } from "./record-server/scope";
+import { useProjectStore } from "../store/project-store";
+import type { LoadedRecord } from "../store/types";
+import { deferred } from "./record-server/__tests__/fake-session";
 
 const scopeIn = (project: string) => new RecordScope(project, "pypsa-eur", "base", new Map());
 
@@ -30,5 +33,32 @@ describe("recordKey", () => {
     ["no args", scopeIn("alpha"), null],
   ])("skips the read with %s", (_, scope, args) => {
     expect(recordKey("buses", scope, args)).toBeNull();
+  });
+});
+
+describe("readShown", () => {
+  const show = (scope: RecordScope) =>
+    useProjectStore.setState({ record: { scope } as LoadedRecord, switchingScenario: null });
+
+  afterEach(() => useProjectStore.setState({ record: null, switchingScenario: null }));
+
+  it.each([
+    ["keeps a read when the scenario shown again has a new scope object", "base", true],
+    ["drops a read when another scenario is shown", "other", false],
+  ])("%s", async (_, shownPrefix, kept) => {
+    const first = new RecordScope("alpha", "pypsa-eur", "base", new Map());
+    show(first);
+    const rows = deferred<string>();
+    const read = readShown("buses", first, [], () => rows.promise).read();
+    show(first.withPrefix(shownPrefix));
+    rows.resolve("rows");
+
+    const outcome = await read.then(
+      (value) => value,
+      (error: unknown) => (isDropped(error) ? "dropped" : error),
+    );
+    expect(outcome, "a read is judged by the revision it read, not the scope object").toBe(
+      kept ? "rows" : "dropped",
+    );
   });
 });

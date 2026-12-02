@@ -10,7 +10,7 @@ vi.mock("../api", () => ({ openSession }));
 vi.mock("@duckdb/duckdb-wasm", async () => (await import("./fake-session")).duckdb);
 vi.mock("../../../../auth/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../auth/session")>()),
-  getValidAccessToken: async () => (await import("./fake-session")).accessToken(),
+  getValidAccess: async () => (await import("./fake-session")).access(),
 }));
 
 import { query } from "../client";

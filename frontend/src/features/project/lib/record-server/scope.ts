@@ -58,6 +58,11 @@ export class RecordScope {
     return this.diffs.get(scenario);
   }
 
+  /** Whether `other` reads the same revision of the same project: what recordKey keys a read by. */
+  sameRevision(other: RecordScope): boolean {
+    return this.project === other.project && this.prefix === other.prefix;
+  }
+
   withPrefix(prefix: string): RecordScope {
     return new RecordScope(this.project, this.store, prefix, this.diffs, this.signal);
   }

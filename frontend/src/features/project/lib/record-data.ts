@@ -134,10 +134,14 @@ class ScopeMoved extends Error {
   }
 }
 
-/** Whether `scope` is the shown record's, with no switch to another scenario under way. */
+/**
+ * Whether `scope` reads the shown revision, with no switch to another
+ * scenario under way. Compared by value as the cache key is: SWR hands a
+ * read that is still running to a later scope object of the same revision.
+ */
 function isShown(scope: RecordScope): boolean {
   const { record, switchingScenario } = useProjectStore.getState();
-  return !switchingScenario && record?.scope === scope;
+  return !switchingScenario && record !== null && record.scope.sameRevision(scope);
 }
 
 /** `load`, run in `scope`, or ScopeMoved if the scope isn't (or stops being) shown. */

@@ -75,10 +75,10 @@ export function stubBrowser() {
   });
 }
 
-/** An access token whose claims decodeTokenClaims reads, expiring `seconds` from now. */
-export function accessToken(seconds = 300): string {
-  const exp = Math.floor(Date.now() / 1000) + seconds;
-  return `header.${btoa(JSON.stringify({ sub: "user", iss: "test", exp }))}.signature`;
+/** What getValidAccess returns: a fresh access token, expiring `seconds` from now. */
+export function access(seconds = 300): { accessToken: string; expiresAt: number } {
+  const expiresAt = Date.now() + seconds * 1000;
+  return { accessToken: `access-${expiresAt}`, expiresAt };
 }
 
 export function deferred<T>() {

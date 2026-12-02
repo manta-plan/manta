@@ -26,8 +26,8 @@ vi.mock(
 );
 vi.mock("../../../auth/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../auth/session")>()),
-  getValidAccessToken: async () =>
-    (await import("../../lib/record-server/__tests__/fake-session")).accessToken(),
+  getValidAccess: async () =>
+    (await import("../../lib/record-server/__tests__/fake-session")).access(),
 }));
 
 import { registrationPrefix } from "../../lib/record-server/record-info";
