@@ -5,12 +5,8 @@
 import { createContext, useContext, useMemo } from "react";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
-import {
-  resultSource,
-  type InspectResult,
-  type QueryRequest,
-  type ResultCatalogue,
-} from "./result-source";
+import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import { loadColumnValues, queryTableInfo, resultHandle } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { useRecordData } from "../../project/lib/record-data";

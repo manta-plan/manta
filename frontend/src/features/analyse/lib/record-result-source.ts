@@ -13,7 +13,8 @@ import {
   type ResultQuery,
   type ValueKind,
 } from "./result-queries";
-import type { InspectResult, QueryRequest, ResultSource, ResultTableInfo } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
+import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-source";
 
 // Answers the Analyse page from the record: a widget's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is

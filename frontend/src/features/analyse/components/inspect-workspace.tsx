@@ -15,7 +15,7 @@ import {
   LuStickyNote,
 } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
-import type { InspectResult } from "../lib/result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import {
   BUILT_IN_INSPECTIONS,
   builtInInspection,

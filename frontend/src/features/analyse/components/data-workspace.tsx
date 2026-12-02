@@ -29,7 +29,7 @@ import {
   type BuiltInQuery,
   type OutputColumn,
 } from "../lib/result-queries";
-import type { InspectResult } from "../lib/result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,

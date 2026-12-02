@@ -10,7 +10,7 @@ import type { RecordInfo } from "./record-server/types";
  * record ("Base case, myopic"), not a Manta run.
  */
 export interface InspectResult {
-  /** The revision's name in the record, e.g. `patch/myopic`; what `?scenario=` holds on Inspect. */
+  /** The revision's name in the record, e.g. `patch/myopic`; what `?result=` holds. */
   id: string;
   label: string;
   /** The scenario it was solved from. */

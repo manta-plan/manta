@@ -6,6 +6,7 @@ import type { Aggregate, CustomQuery, QueryResult } from "./custom-query";
 import type { ValueKind } from "./result-queries";
 import type { InspectFilters } from "./inspect-filters";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
+import type { InspectResult } from "../../project/lib/record-results";
 import { recordResultSource } from "./record-result-source";
 
 // Where the Analyse page gets result data: the contract between the widgets
@@ -29,21 +30,6 @@ export interface ResultTableInfo {
   builtIn: boolean;
   /** How a new widget of this query aggregates `value`: amounts add up, prices and rates average. */
   defaultAggregate: Aggregate;
-}
-
-/**
- * One result the page can inspect: a solved revision of the project's record
- * ("Base case, myopic"), not a Manta run.
- */
-export interface InspectResult {
-  /** The revision's name in the record, e.g. `patch/myopic`; what `?result=` holds. */
-  id: string;
-  label: string;
-  /** The scenario it was solved from. */
-  scenario: string | null;
-  scenarioLabel: string;
-  /** The id of the revision, holding its values. */
-  revision: string;
 }
 
 /** What there is to analyse: the record's results and periods, and the queries widgets read. */
