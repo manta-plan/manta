@@ -37,9 +37,15 @@ from prefect.client.schemas.filters import (
 )
 from prefect.client.schemas.objects import FlowRun
 from prefect.deployments import run_deployment
+from prefect.events import emit_event
 from prefect.states import Cancelling
 
-from runner.config import block_timeout_seconds, exec_image, playbook_timeout_seconds
+from runner.config import (
+    block_timeout_seconds,
+    exec_image,
+    playbook_heartbeat_seconds,
+    playbook_timeout_seconds,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +65,10 @@ or that raised a `TimeoutError`. Nothing else tells a timeout from another failu
 BLOCK_POLL_SECONDS = 5
 """How often `PrefectBlockRunner` asks whether a step has finished. The same interval
 `run_deployment` polls at when it does the waiting itself."""
+
+AWAITED_EVENT = "manta.playbook-step.awaited"
+"""What a playbook run sends for the step it is waiting for, at the heartbeat interval.
+`deploy.py` registers the automation that cancels a step which stops getting it."""
 
 
 def deployment_name(flow_name: str) -> str:
@@ -210,6 +220,41 @@ class PrefectBlockRunner:
         return _block_output(flow_run.id, step_name)
 
 
+def emit_flow_run_event(event: str, flow_run: FlowRun, flow_name: str) -> None:
+    """Send an event about a flow run of the flow `flow_name`, shaped like the ones
+    Prefect sends for it: the flow run is the event's resource and its flow is related.
+    That is what lets one automation take both kinds as events of the same flow run."""
+    emit_event(
+        event=event,
+        resource={
+            "prefect.resource.id": f"prefect.flow-run.{flow_run.id}",
+            "prefect.resource.name": flow_run.name,
+        },
+        related=[
+            {
+                "prefect.resource.id": f"prefect.flow.{flow_run.flow_id}",
+                "prefect.resource.role": "flow",
+                "prefect.resource.name": flow_name,
+            }
+        ],
+    )
+
+
+class _AwaitedStep:
+    """Tells Prefect that a playbook run is still waiting for a step, at the heartbeat
+    interval and for as long as it is asked to."""
+
+    def __init__(self) -> None:
+        self._due = time.monotonic()
+
+    def report_if_due(self, flow_run: FlowRun) -> None:
+        now = time.monotonic()
+        if now < self._due:
+            return
+        emit_flow_run_event(AWAITED_EVENT, flow_run, BLOCK_FLOW_NAME)
+        self._due = now + playbook_heartbeat_seconds()
+
+
 def _wait_for_block_run(flow_run: FlowRun) -> FlowRun:
     """Wait until a step's flow run is final, and cancel it if the wait is cut short.
 
@@ -218,9 +263,11 @@ def _wait_for_block_run(flow_run: FlowRun) -> FlowRun:
     is shutting down. The step would then run on with nothing waiting for its
     result, so it is cancelled, which stops its container.
     """
+    awaited = _AwaitedStep()
     try:
         with get_client(sync_client=True) as client:
             while flow_run.state is not None and not flow_run.state.is_final():
+                awaited.report_if_due(flow_run)
                 time.sleep(BLOCK_POLL_SECONDS)
                 flow_run = client.read_flow_run(flow_run.id)
     except BaseException:

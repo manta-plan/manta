@@ -23,6 +23,19 @@ class InvalidTimeoutsError(Exception):
     """Raised when the playbook timeout leaves no room for a block to reach its own."""
 
 
+class InvalidHeartbeatError(Exception):
+    """Raised when the heartbeat settings could end a playbook run that is still alive."""
+
+
+MIN_HEARTBEAT_SECONDS = 30
+"""The shortest heartbeat interval Prefect accepts: its
+`PREFECT_FLOWS_HEARTBEAT_FREQUENCY` setting refuses anything below it."""
+
+MIN_HEARTBEATS_PER_TIMEOUT = 3
+"""How many heartbeat intervals the heartbeat timeout has to span at least, so that
+one late heartbeat does not end a run."""
+
+
 def exec_images() -> dict[str, str]:
     """Each block environment's execution image, from `MANTA_ENV_IMAGES`.
 
@@ -136,6 +149,40 @@ def check_timeouts() -> None:
         raise InvalidTimeoutsError(
             f"MANTA_PLAYBOOK_TIMEOUT_SECONDS ({playbook}) must be larger than "
             f"MANTA_BLOCK_TIMEOUT_SECONDS ({block}): it covers all of a playbook's steps"
+        )
+
+
+def playbook_heartbeat_seconds() -> int:
+    """How often a playbook run reports that its process is alive, and which step it
+    is waiting for, from `MANTA_PLAYBOOK_HEARTBEAT_SECONDS`."""
+    load_dotenv()
+    return int(os.environ.get("MANTA_PLAYBOOK_HEARTBEAT_SECONDS", "30"))
+
+
+def playbook_heartbeat_timeout_seconds() -> int:
+    """How long a playbook run may stay silent before Prefect ends it as crashed and
+    cancels its step, from `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS`.
+
+    Unrelated to the playbook and block timeouts, which end a run that is alive.
+    """
+    load_dotenv()
+    return int(os.environ.get("MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS", "300"))
+
+
+def check_heartbeat() -> None:
+    """Refuse heartbeat settings under which a run that is alive could be ended: an
+    interval Prefect does not accept, or a timeout that spans too few intervals."""
+    interval, timeout = playbook_heartbeat_seconds(), playbook_heartbeat_timeout_seconds()
+    if interval < MIN_HEARTBEAT_SECONDS:
+        raise InvalidHeartbeatError(
+            f"MANTA_PLAYBOOK_HEARTBEAT_SECONDS ({interval}) must be at least "
+            f"{MIN_HEARTBEAT_SECONDS}: Prefect sends no heartbeat more often than that"
+        )
+    if timeout < MIN_HEARTBEATS_PER_TIMEOUT * interval:
+        raise InvalidHeartbeatError(
+            f"MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS ({timeout}) must be at least "
+            f"{MIN_HEARTBEATS_PER_TIMEOUT} times MANTA_PLAYBOOK_HEARTBEAT_SECONDS ({interval}): "
+            "a single late heartbeat must not end a run that is alive"
         )
 
 
