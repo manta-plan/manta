@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { listRevisions, listStores } from "./api";
-import type { StoreReference, StoreRevisions } from "./api";
+import { listRevisions } from "./api";
+import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
 import { registerDiff, registerView } from "./registrations";
 import type { Manifest, RecordInfo, Revision } from "./types";
 
@@ -71,13 +71,12 @@ export function lineageOf({ revisions }: StoreRevisions): Record<string, string 
 
 export async function loadRecordInfo(
   project: string,
-  store: string,
+  summary: StoreSummary,
   signal: AbortSignal,
 ): Promise<RecordInfo> {
-  const [stores, found] = await Promise.all([listStores(project), listRevisions(project, store)]);
+  const store = summary.name;
+  const found = await listRevisions(project, store);
   signal.throwIfAborted();
-  const summary = stores.find((item) => item.name === store);
-  if (!summary) throw new Error(`The project has no store "${store}".`);
   const lineage = lineageOf(found);
   const defaultScenario = rootOf(found.references, lineage).name;
   const revisions = revisionsOf(found.references, lineage, defaultScenario);

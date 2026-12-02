@@ -87,14 +87,15 @@ async function fetchRecord(
   // A store the project no longer has (a name from before stores were copied into projects) is
   // replaced like an unnamed one: see pickStore.
   const name = pickStore(stores, store);
-  if (!name) throw new Error("The project has no data store.");
-  const opened = await loadRecordInfo(project, name, signal);
+  const summary = stores.find((item) => item.name === name);
+  if (!summary) throw new Error("The project has no data store.");
+  const opened = await loadRecordInfo(project, summary, signal);
   signal.throwIfAborted();
   const diffs = await registerScenarioDiffs(project, opened);
   signal.throwIfAborted();
   const recordHandle = new RecordHandle(
     project,
-    name,
+    summary.name,
     revisionId(opened, opened.defaultScenario),
     diffs,
     signal,
