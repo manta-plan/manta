@@ -63,6 +63,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
             {theme === "dark" ? <LuMoon size={15} /> : <LuSun size={15} />}
           </button>
           <FeedbackButton />
+          <span aria-hidden="true" className="bg-surface-600 mx-1 h-5 w-px" />
           <Dialog.Root modal={false}>
             <Dialog.Trigger
               aria-label="Ask Rai"
