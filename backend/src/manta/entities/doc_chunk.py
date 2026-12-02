@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import Computed, Index, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import TSVECTOR

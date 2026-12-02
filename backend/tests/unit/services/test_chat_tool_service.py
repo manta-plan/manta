@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -531,13 +535,13 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     )
 
     # Then
-    assert overview["default_config"]["globals"] == {"expansion_mode": "overnight"}
+    assert overview["default_config"]["inputs"] == {"expansion_mode": "overnight"}
     assert [s["step"] for s in overview["steps"]] == [
         "expansion_overnight",
         "expansion_myopic",
         "expansion_perfect",
     ]
-    assert overview["steps"][1]["runs_when"] == "globals.expansion_mode is 'myopic'"
+    assert overview["steps"][1]["runs_when"] == "inputs.expansion_mode is 'myopic'"
     assert step["block"] == "myopic_capacity_expansion"
     assert step["settings_schema"]["type"] == "object"
 

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
 # Opt-in model server for the AI chat (local development only). Kept out of
 # compose-dev-services.yaml on purpose: the backend's integration test stack
 # includes that file wholesale, and no test should pull or start a model server.

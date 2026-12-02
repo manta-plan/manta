@@ -1,10 +1,14 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LuBoxes, LuCircleDot, LuMapPin, LuSearch, LuX } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
 import { entityLabel } from "../../project/lib/record-format";
 import { useShownData } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
-import { levelPageId, type Level } from "../level";
+import { isLevelOfPageId, levelPageId, type Level } from "../level";
 import { SEARCH_ENTITIES, SEARCH_LOCATIONS, searchEntities, treeCounts } from "./tree-queries";
 import { SkeletonRows } from "../../../components/widget-states";
 
@@ -15,10 +19,12 @@ export function RecordSearchBox({
   term,
   onChange,
   placeholder = "Find an entity, carrier or location",
+  autoFocus,
 }: {
   term: string;
   onChange: (term: string) => void;
   placeholder?: string;
+  autoFocus?: boolean;
 }) {
   return (
     <div className="border-surface-700 shrink-0 border-b px-2 py-1.5">
@@ -31,6 +37,7 @@ export function RecordSearchBox({
           onKeyDown={(event) => event.key === "Escape" && onChange("")}
           placeholder={placeholder}
           aria-label={placeholder}
+          autoFocus={autoFocus}
           className="text-surface-50 placeholder:text-surface-500 min-w-0 flex-1 bg-transparent text-[12px] outline-none [&::-webkit-search-cancel-button]:hidden"
         />
         {term && (
@@ -87,7 +94,7 @@ function ResultRow({
   const openRecordPage = useOpenRecordPage();
   const openPageId = useOpenRecordPageId();
   const pageId = levelPageId(level);
-  const isOpen = pageId === openPageId;
+  const isOpen = isLevelOfPageId(level, openPageId);
   return (
     <button
       type="button"

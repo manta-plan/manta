@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { Defs, JsonSchemaProperty } from "./playbookTypes";
 
 export type SchemaKind =

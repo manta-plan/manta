@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """The blocks and playbooks that ship with Manta (PyPSA-based, for now).
 
@@ -25,7 +25,7 @@ from importlib import resources
 
 from playbook.blocks import Catalogue, register_lazy
 
-register_lazy("cluster_time", "playbook_library.time_cluster:ClusterTime")
+register_lazy("time_partition", "playbook_library.time_partition:TimePartition")
 register_lazy(
     "overnight_capacity_expansion",
     "playbook_library.overnight_capacity_expansion:OvernightCapacityExpansion",

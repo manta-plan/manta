@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // ── GET /v1/playbooks ───────────────────────────────────────────────────────
 
 export type PlaybookStepSummary = {

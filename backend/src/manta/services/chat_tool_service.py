@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """The read-only tools the chat model may call, and the one way to call them.
 
 A tool name and its arguments come from the model, so they are untrusted: only a
@@ -21,9 +25,9 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationError
 
 from manta.config.chat_config import chat_rag_min_score, chat_rag_top_k
 from manta.config.s3_config import s3_bucket_name
-from manta.entities import User
 from manta.services.doc_ingest_service import DocIngestService
 from manta.services.playbook_service import PlaybookService
+from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.run_service import RunService
@@ -121,7 +125,7 @@ class _SearchDocsArguments(BaseModel):
 @dataclass(frozen=True)
 class _ToolCall:
     arguments: BaseModel
-    user: User
+    user: AuthenticatedUserResult
     run_uuid: UUID | None
     """The run the user is looking at, already checked to be theirs."""
 
@@ -332,7 +336,7 @@ class ChatToolService:
         self,
         name: str,
         arguments_json: str,
-        user: User,
+        user: AuthenticatedUserResult,
         run_uuid: UUID | None,
         max_chars: int,
         citation_offset: int = 0,

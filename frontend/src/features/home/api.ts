@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { deleteRequest, getJson, patchJson, postJson } from "../../api/manta";
 import type { CreateProjectResponse } from "../runs/types";
 

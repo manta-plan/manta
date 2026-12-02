@@ -1,10 +1,12 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState } from "react";
-import { LuDatabase, LuFolderPlus, LuX } from "react-icons/lu";
+import { LuFolderPlus, LuX } from "react-icons/lu";
 import { useLocation } from "wouter";
 import { createProject } from "../api";
 import { useAppStore } from "../store";
-import { useRecordCatalogue } from "../lib/use-record-catalogue";
-import { FormSelect } from "../../../components/form-select";
 
 export function NewProjectDrawer() {
   const [location] = useLocation();
@@ -15,32 +17,26 @@ export function NewProjectDrawer() {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isCreating, setIsCreating] = useState(false);
-  const { catalogue, error } = useRecordCatalogue();
-  const records = catalogue?.records ?? [];
-  const [chosen, setChosen] = useState<string | null>("s3://manta/manual-test/input.nc");
-  // The server's default until one is picked.
-  const recordId = chosen ?? catalogue?.default ?? null;
 
   useEffect(() => {
     if (!isOpen) return;
     setName("");
     setDescription("");
-    // setChosen(null);
   }, [isOpen]);
 
   useEffect(() => {
     if (location !== "/") closeNewProjectDrawer();
   }, [location, closeNewProjectDrawer]);
 
-  // A project shows one record from the record server's catalogue.
-  const canCreate = Boolean(name.trim() && recordId) && !isCreating;
+  // The backend copies the example stores into the new project; it shows its first.
+  const canCreate = Boolean(name.trim()) && !isCreating;
   const handleCreate = async () => {
-    if (!canCreate || !recordId) return;
+    if (!canCreate) return;
     setIsCreating(true);
     try {
       // The backend owns the project; its uuid becomes the project's id here.
       const created = await createProject(name.trim(), description);
-      const project = addProject(created.name, recordId, {
+      const project = addProject(created.name, undefined, {
         uuid: created.uuid,
         description: created.description,
       });
@@ -103,28 +99,6 @@ export function NewProjectDrawer() {
             className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus:border-accent-500 resize-none rounded border px-2 py-1.5 text-[13px] outline-none"
           />
         </label>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-surface-400 text-[11px] font-medium">Data Record</span>
-          <FormSelect
-            ariaLabel="Data record"
-            icon={LuDatabase}
-            value={recordId}
-            onValueChange={setChosen}
-            options={records.map((record) => ({ value: record.id, label: record.label }))}
-            disabled={records.length === 0}
-            placeholder={
-              error
-                ? "Can't reach the record server"
-                : catalogue
-                  ? "No records available"
-                  : "Loading records…"
-            }
-          />
-          <span className="text-surface-500 text-[11px]">
-            {records.find((record) => record.id === recordId)?.description ||
-              "What the project shows: its network, scenarios and values."}
-          </span>
-        </div>
       </div>
 
       <div className="border-surface-600 flex shrink-0 justify-end gap-2 border-t p-4">

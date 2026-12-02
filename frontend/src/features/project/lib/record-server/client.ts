@@ -1,23 +1,26 @@
-import * as duckdb from "@duckdb/duckdb-wasm";
-import { isSecure, recordServerConfig } from "../../../home/lib/record-server";
-import type { RecordServerConfig } from "../../../home/lib/record-server";
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
 
-// The one place that knows how the browser reaches the record server:
-// DuckDB-Wasm in a worker, the Quack extension, and an ATTACH of the server's
-// record as `r`. Everything else asks for rows through query()/serverQuery().
+import * as duckdb from "@duckdb/duckdb-wasm";
+import { getValidAccessToken } from "../../../auth/session";
+import { openSession } from "./api";
+import { viewName } from "./view-names";
+
+// The one place that knows how the browser reaches a project's datarecord
+// session: DuckDB-Wasm in a worker, the Quack extension, and an ATTACH of the
+// session as `r`. Everything else asks for rows through query()/serverQuery().
+//
+// Every Quack request goes to this page's own origin, where Caddy asks the
+// backend whether the user may use the project's session (frontend/Caddyfile).
+// A Quack secret adds the two headers it checks: the user's bearer token and
+// the project. DuckDB reads a secret when it ATTACHes, so a new token, and a
+// session that restarted, need a DETACH and a new ATTACH.
 //
 // DuckDB 2.0 has no stable DuckDB-Wasm release yet, so this runs the
-// 1.33.1-dev110.0 build (exactly DuckDB v2.0.0) with the extensions the server
-// relabels and serves from /ext (server/README.md). They're unsigned, hence
-// allowUnsignedExtensions. When DuckDB-Wasm and Quack publish their v2.0.0
-// builds, only this file changes.
-
-// The server address and token come from features/home/lib/record-server.ts,
-// which the project catalogue reads too.
-
-export function serverUrl(path: string, config = recordServerConfig()): string {
-  return `${isSecure() ? "https" : "http"}://${config.server}${path}`;
-}
+// 1.33.1-dev121.0 build, which reports DuckDB v2.0.1 and loads the signed
+// Quack extension from DuckDB's own repository, no relabelled copies. When a
+// stable DuckDB-Wasm 2.x is published, only this file and package.json change.
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -39,23 +42,82 @@ export function onConnectionStatus(listener: (status: ConnectionStatus) => void)
   return () => statusListeners.delete(listener);
 }
 
-// The server drops a link it hasn't heard from within its heartbeat timeout.
-// Quack's own heartbeats need a background thread, which single-threaded
-// DuckDB-Wasm can't start, so here every query renews the lease instead: the
-// link checks below while the tab is visible. The long timeout lets a hidden
-// tab, whose checks pause, keep its link; the server's default is 60 s.
-const HEARTBEAT_TIMEOUT_S = 3_600;
+// The project whose session is read. Changing it attaches the next project's.
+let project: string | null = null;
+let attachedProject: string | null = null;
 
-async function attach(connection: duckdb.AsyncDuckDBConnection, config: RecordServerConfig) {
-  const [host, port] = config.server.split(":");
-  const secure = isSecure();
-  await connection.query(
-    `ATTACH 'quack:${host}:${port ?? (secure ? 443 : 80)}' AS r ` +
-      `(TOKEN '${config.token.replaceAll("'", "''")}', DISABLE_SSL ${!secure}, HEARTBEAT_TIMEOUT ${HEARTBEAT_TIMEOUT_S})`,
-  );
+export function recordProject(): string {
+  if (!project) throw new Error("No project is open.");
+  return project;
 }
 
-async function connect(config: RecordServerConfig): Promise<duckdb.AsyncDuckDBConnection> {
+export function setRecordProject(next: string | null): void {
+  project = next;
+}
+
+// Told after the session was started again, with the registrations the
+// backend could not replay: the ones to register again.
+const restartListeners = new Set<(skipped: string[]) => void>();
+
+export function onSessionRestarted(listener: (skipped: string[]) => void): () => void {
+  restartListeners.add(listener);
+  return () => restartListeners.delete(listener);
+}
+
+// The server drops a link it hasn't heard from within its heartbeat timeout.
+// Quack's own heartbeats need a background thread, which single-threaded
+// DuckDB-Wasm can't start. A session that was stopped for being idle answers
+// the next query with 409, which query() recovers from, so the timeout is long.
+const HEARTBEAT_TIMEOUT_S = 3_600;
+// Keycloak's access token lives five minutes: the secret is replaced well
+// before.
+const TOKEN_MAX_AGE_MS = 3 * 60_000;
+
+function sqlText(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+function hostPort(): { host: string; port: string; secure: boolean } {
+  const secure = window.location.protocol === "https:";
+  const [host, port] = window.location.host.split(":");
+  return { host, port: port ?? (secure ? "443" : "80"), secure };
+}
+
+let attachedAt = 0;
+
+async function attach(connection: duckdb.AsyncDuckDBConnection, quackToken: string) {
+  const accessToken = await getValidAccessToken();
+  if (!accessToken) throw new Error("You are signed out.");
+  const { host, port, secure } = hostPort();
+  const uri = `quack:${host}:${port}`;
+  await connection.query(
+    `CREATE OR REPLACE SECRET manta (TYPE quack, SCOPE ${sqlText(uri)}, TOKEN ${sqlText(quackToken)}, ` +
+      `EXTRA_HTTP_HEADERS MAP {'Authorization': ${sqlText(`Bearer ${accessToken}`)}, ` +
+      `'X-Manta-Project': ${sqlText(recordProject())}})`,
+  );
+  await connection.query("DETACH DATABASE IF EXISTS r");
+  await connection.query(
+    `ATTACH ${sqlText(uri)} AS r (DISABLE_SSL ${!secure}, HEARTBEAT_TIMEOUT ${HEARTBEAT_TIMEOUT_S})`,
+  );
+  attachedProject = recordProject();
+  attachedAt = Date.now();
+}
+
+let quackToken: string | null = null;
+
+// Opens the project's session (starting it if it isn't running), then attaches
+// it. The backend replays the registrations it had; the app registers again
+// only those it could not.
+async function openAndAttach(connection: duckdb.AsyncDuckDBConnection) {
+  const opened = await openSession(recordProject());
+  quackToken = opened.quack.token;
+  await attach(connection, opened.quack.token);
+  if (opened.generation > 1 || opened.skipped_registrations.length > 0) {
+    for (const listener of restartListeners) listener(opened.skipped_registrations);
+  }
+}
+
+async function connect(): Promise<duckdb.AsyncDuckDBConnection> {
   const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
   // A cross-origin worker script can't be started directly; a blob can import it.
   const bootstrap = URL.createObjectURL(
@@ -66,101 +128,63 @@ async function connect(config: RecordServerConfig): Promise<duckdb.AsyncDuckDBCo
 
   const db = new duckdb.AsyncDuckDB(new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING), worker);
   await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-  await db.open({ allowUnsignedExtensions: true });
+  await db.open({});
   const connection = await db.connect();
-
-  await connection.query(`SET custom_extension_repository = '${serverUrl("/ext", config)}'`);
   await connection.query("LOAD quack");
-  await attach(connection, config);
   return connection;
 }
 
 let connecting: Promise<duckdb.AsyncDuckDBConnection> | null = null;
+let attaching: Promise<void> | null = null;
 
-// One connection per page load, shared by every caller. A failed attempt is
-// forgotten so the next call can retry.
-export function connectRecord(): Promise<duckdb.AsyncDuckDBConnection> {
-  if (!connecting) {
+// One DuckDB per page load, shared by every caller; it is attached to the open
+// project's session. A failed attempt is forgotten so the next call can retry.
+export async function connectRecord(): Promise<duckdb.AsyncDuckDBConnection> {
+  connecting ??= connect().catch((error: unknown) => {
+    connecting = null;
+    throw error;
+  });
+  const connection = await connecting;
+  if (attachedProject !== recordProject()) {
+    await attachAgain(connection, true);
+  } else if (Date.now() - attachedAt > TOKEN_MAX_AGE_MS && pending === 0) {
+    await attachAgain(connection, false);
+  }
+  return connection;
+}
+
+// One attach at a time: callers that arrive meanwhile wait for it. With
+// `reopen`, the session is opened (and so started again if it is gone) first.
+function attachAgain(connection: duckdb.AsyncDuckDBConnection, reopen: boolean): Promise<void> {
+  if (!attaching) {
     setStatus("connecting");
-    connecting = connect(recordServerConfig()).then(
-      (connection) => {
-        setStatus("connected");
-        startChecks();
-        return connection;
-      },
-      (error: unknown) => {
-        connecting = null;
+    attaching = (
+      reopen || quackToken === null ? openAndAttach(connection) : attach(connection, quackToken)
+    )
+      .then(() => setStatus("connected"))
+      .catch((error: unknown) => {
         setStatus("disconnected");
         throw error;
-      },
-    );
+      })
+      .finally(() => {
+        attaching = null;
+      });
   }
-  return connecting;
+  return attaching;
 }
 
-// Restores the link to the server: the browser's DuckDB keeps running and
-// only `r` is attached again. Before a first successful connect, it connects.
+// Restores the link to the session: the browser's DuckDB keeps running and only
+// `r` is attached again.
 export async function reconnectRecord(): Promise<void> {
-  const current = connecting;
-  if (!current) {
-    await connectRecord();
-    return;
-  }
-  setStatus("connecting");
-  try {
-    const connection = await current;
-    await connection.query("DETACH DATABASE IF EXISTS r");
-    await attach(connection, recordServerConfig());
-    setStatus("connected");
-  } catch (error) {
-    setStatus("disconnected");
-    throw error;
-  }
+  await attachAgain(await connectRecord(), true);
 }
 
-// Checks the link every few seconds with a query the server answers, so a
-// broken link shows before someone clicks into it. Quack has no ping that SQL
-// can reach: quack_connection_id() answers locally, without the server. Paused while the tab is
-// hidden, so an idle tab doesn't keep a Cloud Run instance awake.
-const CHECK_INTERVAL_MS = 15_000;
-// Generous enough for a Cloud Run cold start after idling.
-const CHECK_TIMEOUT_MS = 15_000;
+// What WebAssembly DuckDB reports when the session is not there (409 from the
+// backend, 502 from Caddy), when its connection is gone (the session restarted),
+// or when the bearer token expired.
+const SESSION_GONE = /Conflict|Bad Gateway|HTTP 502|Invalid connection id|Unauthorized/i;
+
 let pending = 0;
-let checking = false;
-let checksStarted = false;
-
-async function checkLink() {
-  if (checking || pending > 0 || status === "connecting" || !connecting) return;
-  checking = true;
-  try {
-    const connection = await connecting;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("timed out")), CHECK_TIMEOUT_MS);
-    });
-    try {
-      await Promise.race([connection.query("FROM quack_query_by_name('r', 'SELECT 1')"), timeout]);
-    } finally {
-      clearTimeout(timer);
-    }
-    if (connectionStatus() !== "connecting") setStatus("connected");
-  } catch {
-    if (connectionStatus() !== "connecting") setStatus("disconnected");
-  } finally {
-    checking = false;
-  }
-}
-
-function startChecks() {
-  if (checksStarted) return;
-  checksStarted = true;
-  setInterval(() => {
-    if (document.visibilityState === "visible") void checkLink();
-  }, CHECK_INTERVAL_MS);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") void checkLink();
-  });
-}
 
 // Arrow values as plain JSON-ish values: BIGINT counts become numbers, lists
 // and structs become arrays and objects.
@@ -179,50 +203,48 @@ function toPlain(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, toPlain(item)]));
 }
 
-// Runs in the browser's DuckDB; `r.<schema>.<view>` reads the server's record.
-// A failed query may be a SQL error rather than a broken link, so it doesn't
-// set the status itself; it checks the link right away instead.
+// Runs in the browser's DuckDB; `r.<schema>.<view>` reads the session's views. A
+// query the session could not answer because it is gone, or because the token
+// expired, is repeated once on a session opened again.
 export async function query<T>(sql: string): Promise<T[]> {
   const connection = await connectRecord();
   pending += 1;
   let table;
   try {
-    table = await connection.query(sql);
+    try {
+      table = await connection.query(sql);
+    } catch (error) {
+      if (!SESSION_GONE.test(error instanceof Error ? error.message : String(error))) throw error;
+      // Not counted as pending while it attaches again, as that waits for the others.
+      pending -= 1;
+      try {
+        await attachAgain(connection, true);
+      } finally {
+        pending += 1;
+      }
+      table = await connection.query(sql);
+    }
   } catch (error) {
-    pending -= 1;
-    void checkLink();
+    if (SESSION_GONE.test(error instanceof Error ? error.message : String(error)))
+      setStatus("disconnected");
     throw error;
+  } finally {
+    pending -= 1;
   }
-  pending -= 1;
+  setStatus("connected");
   return table.toArray().map((row) => toPlain(row.toJSON()) as T);
 }
 
-// Runs entirely on the server, next to the data: for joins and aggregations
+// Runs entirely in the session, next to the data: for joins and aggregations
 // over the attribute views, where only the result should travel.
 export function serverQuery<T>(sql: string): Promise<T[]> {
   if (sql.includes("$$")) throw new Error("serverQuery: the SQL may not contain $$");
   return query<T>(`FROM quack_query_by_name('r', $$${sql}$$)`);
 }
 
-export async function fetchApi<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
-  const config = recordServerConfig();
-  const response = await fetch(serverUrl(path, config), {
-    method,
-    headers: { Authorization: `Bearer ${config.token}` },
-  });
-  if (!response.ok) {
-    if (response.status === 401) throw new Error("The record server refused the token.");
-    const detail = await response
-      .json()
-      .then((body: { detail?: string }) => body.detail)
-      .catch(() => undefined);
-    throw new Error(detail ?? `${method} ${path}: HTTP ${response.status}`);
-  }
-  return (await response.json()) as T;
-}
-
-// The catalog of the record and scenario the app reads
-// (`<record>__<scenario>`); null before a record has loaded.
+// The SQL prefix of the registration the app reads, `manta."<name>"`; null
+// before a record has loaded. Callers treat it as an opaque key of the shown
+// revision.
 let catalog: string | null = null;
 
 export function recordCatalog(): string | null {
@@ -233,9 +255,9 @@ export function setRecordCatalog(next: string | null): void {
   catalog = next;
 }
 
-// A record view, `schema.view`, in the active catalog, as serverQuery reads it.
+// A record view, `schema.view`, in the shown revision, as serverQuery reads it.
 export function serverName(name: string): string {
-  return catalog ? `${catalog}.${name}` : name;
+  return catalog ? viewName(name, catalog) : name;
 }
 
 // A SQL string literal.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Turns the documentation pages into searchable chunks, and searches them.
 
 Each Markdown page is split into chunks by heading, every chunk is embedded by an

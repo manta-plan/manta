@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const queries: string[] = [];
@@ -42,7 +46,7 @@ describe("chart SQL", () => {
   it("reads the axis from the period's snapshots in the shown catalog", async () => {
     setRecordCatalog("rec");
     await loadAxis(scope);
-    expect(queries[0]).toContain("rec.dims.snapshot");
+    expect(queries[0]).toContain("rec.dimensions.snapshot");
     expect(queries[0]).toContain("rec.attributes.snapshot_weighting_generators");
     expect(queries[0]).toContain("snapshot.period::VARCHAR = '2030'");
   });
@@ -51,11 +55,11 @@ describe("chart SQL", () => {
     // The catalog is set only now, after the module loaded: a name built at import would be bare.
     setRecordCatalog("rec");
     await loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[0]).toContain("rec.manta.attribute_summary");
+    expect(queries[0]).toContain("rec.attribute_summary");
     expect(queries[0]).toContain('rec.attributes."p_max_pu"');
     setRecordCatalog("other");
     await loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[1]).toContain("other.manta.attribute_summary");
+    expect(queries[1]).toContain("other.attribute_summary");
     expect(queries[1]).not.toContain("rec.");
   });
 
@@ -104,7 +108,7 @@ describe("chart SQL", () => {
 
   it("makes a connection attribute's join pick the entity's own end", async () => {
     await loadPicked(scope, [{ attribute: "p", dim: "connection", subject: "G 1", bus: null }]);
-    expect(queries[0]).toContain("role IN ('attached', 'input')");
+    expect(queries[0]).toContain("c.connection.port = 0");
     expect(queries[0]).toContain("'G 1'");
   });
 

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setRecordCatalog } from "../../../project/lib/record-server/client";
 
@@ -20,7 +24,7 @@ afterEach(() => {
 describe("table queries SQL", () => {
   it("reads geometry from the shown catalog, or an empty relation without the view", () => {
     setRecordCatalog("rec__base");
-    expect(geometryCte(true)).toContain("rec__base.manta.entity_geometry");
+    expect(geometryCte(true)).toContain('rec__base."pypsa-eur".entity_geometry');
     expect(geometryCte(true)).toContain("kind IN ('point', 'route')");
     const without = geometryCte(false);
     expect(without).not.toContain("entity_geometry");

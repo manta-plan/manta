@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
@@ -9,7 +13,7 @@ import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { describeStepErrors, getActiveSteps, getStepErrors } from "../run-draft";
-import { normalizeRunStatus } from "../status";
+import { getRunStatusHint, normalizeRunStatus } from "../status";
 import { useRunsStore } from "../store/runs-store";
 import type { RunDraft } from "../types";
 import { useSelectedRun } from "../use-selected-run";
@@ -48,6 +52,7 @@ function toNodeStatus(status: string): RunFlowNodeStatus {
     case "COMPLETED":
       return "done";
     case "FAILED":
+    case "TIMED_OUT":
     case "CRASHED":
       return "failed";
     case "RUNNING":
@@ -202,6 +207,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           expanded?.logs?.run_status || selected.detail?.status || selected.run.status,
         )
       : null;
+  const statusHint = runStatus === null ? null : getRunStatusHint(runStatus);
   const nodeStatus: RunFlowNodeStatus = runStatus === null ? "planned" : toNodeStatus(runStatus);
 
   const stepErrors =
@@ -265,6 +271,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               <dt className={cardLabelClassName}>Status</dt>
               <dd className="mt-1">
                 {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
+                {statusHint === null ? null : (
+                  <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{statusHint}</p>
+                )}
               </dd>
             </div>
             <div>

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { ApiError } from "../../api/manta";
 import { streamChatReply } from "./api";
 import { interruptedNote } from "./storage";

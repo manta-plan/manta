@@ -1,34 +1,31 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Manta
 
 <!-- --8<-- [start:docs-preamble] -->
-Manta is an open-source energy modeling tool, designed to make cutting-edge
-energy models accessible to all.
+[![Backend tests](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml?query=branch%3Amain) [![Playbook tests](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml?query=branch%3Amain) [![Runner tests](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml?query=branch%3Amain) [![Documentation](https://readthedocs.org/projects/manta-plan/badge/?version=latest)](https://manta-plan.readthedocs.io/en/latest/) [![Licence](https://img.shields.io/github/license/manta-plan/manta)](https://github.com/manta-plan/manta/blob/main/LICENSE) [![REUSE status](https://api.reuse.software/badge/github.com/manta-plan/manta)](https://api.reuse.software/info/github.com/manta-plan/manta) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196)](https://www.conventionalcommits.org/en/v1.0.0/)
+
+Manta is an open-source energy modeling tool, designed to make cutting-edge energy models accessible to all.
 
 For more details on the vision and roadmap, see our website: https://manta-plan.org/
 <!-- --8<-- [end:docs-preamble] -->
 
 > [!NOTE]
-> This repository and the instructions below are for **developers**. If you
-> want to use Manta or join as a beta tester, please wait for the MVP, which
-> will be available at a public URL in the near future.
+> This repository and the instructions below are for **developers**.
+> If you want to use Manta or join as a beta tester, please wait for the MVP, which will be available at a public URL in the near future.
 
 <!-- --8<-- [start:docs-install] -->
 ## Running Manta locally
 
-The quickest way to try Manta is to run the whole stack on your own machine:
-the supporting services in Docker, and the backend and frontend from source.
+The quickest way to try Manta is to run the whole stack (frontend, backend and all supporting services) in Docker.
+If you want to work on the backend or frontend, see [Development setup](#development-setup) below instead.
 
 ### Prerequisites
 
-- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
-  (Docker Desktop includes it; on Linux, add the
-  [Compose plugin](https://docs.docker.com/compose/install/linux/))
-- [uv](https://docs.astral.sh/uv/getting-started/installation/) (it installs
-  the right Python for you)
-- [Node.js](https://nodejs.org/en/download) and pnpm (run
-  `corepack enable pnpm` to get the version pinned in
-  [`frontend/package.json`](https://github.com/manta-plan/manta/blob/main/frontend/package.json), or see the
-  [pnpm docs](https://pnpm.io/installation))
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose (Docker Desktop includes it; on Linux, add the [Compose plugin](https://docs.docker.com/compose/install/linux/))
 
 ### 1. Clone the repository
 
@@ -37,138 +34,223 @@ git clone https://github.com/manta-plan/manta.git
 cd manta
 ```
 
-### 2. Start the services
+### 2. Start Manta
 
 From the repo root:
 
 ```bash
-docker compose -f docker/compose-dev-services.yaml --env-file backend/.env \
-  --profile temporary-quack-setup up
+docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env up --build
 ```
 
-This starts Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, the
-playbook workers, and the record server the frontend's data catalogue reads,
-and builds the images playbook steps run in. The first run
-takes a while. Leave it running and wait until the logs settle. All
-configuration comes from [`backend/.env`](https://github.com/manta-plan/manta/blob/main/backend/.env), which already has
-working local defaults. Nothing needs to be filled in.
+This builds the backend and frontend images and starts them along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, and the playbook workers.
+The backend starts a datarecord session container for each user and project when the project's page needs its data: the network, scenarios and values the Build, Inspect and Analyse tabs read.
 
-### 3. Start the backend
+All configuration comes from [`backend/.env`](backend/.env), which already has working local defaults.
+Nothing needs to be filled in.
+
+The first run takes a while: besides building the images, the backend downloads the example data on its first boot and puts it in SeaweedFS.
+Wait until the `frontend` container has started.
+A new project gets a copy of the example data records once the download has finished.
+
+### 3. Open Manta
+
+Go to `localhost` (port 80) and log in as `manta-admin`, password `manta-admin`.
+Everything goes through this one address: the frontend's Caddy serves the app and forwards `/v1` to the backend and checks `/quack` with the backend before it forwards it to the user's datarecord session, so there is nothing else to configure.
+To use another host port, set `FRONTEND_PORT` in [`backend/.env`](backend/.env).
+
+The services also have their own UIs, which help when you want to see what is happening under the hood:
+
+| Service       | URL             | Notes                          |
+| ------------- | --------------- | ------------------------------ |
+| Backend API   | localhost:8000  | the API the app calls under `/v1` |
+| Prefect       | localhost:4200  | playbook runs and their steps  |
+| SeaweedFS     | localhost:23646 | buckets and stored files       |
+| Keycloak      | localhost:8080  | admin console, `admin`/`admin` |
+
+### Stopping
+
+To stop the containers, press `Ctrl+C` in their terminal, or run from the repo root:
+
+```bash
+docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
+  down
+```
+
+This does not delete your local data (database, stored files, Keycloak state), so the next `up` picks up where you left off.
+
+To wipe everything and start from scratch next time, add `-v` to also delete the data volumes:
+
+```bash
+docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
+  down -v
+```
+
+See [docker/README.md](docker/README.md) for details on each service.
+
+### Development setup
+
+When working on Manta, run the backend and frontend from source so changes reload on save, and keep only the supporting services in Docker.
+
+> [!NOTE]
+> The backend container from the setup above uses the same port (8000) as the backend dev server.
+> Stop it first (see [Stopping](#stopping)).
+> The frontend container is on port 80, so the Vite dev server (5173) can run beside it.
+
+#### Prerequisites
+
+In addition to Docker:
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) (it installs the right Python for you)
+- [Node.js](https://nodejs.org/en/download) and pnpm (run `corepack enable pnpm` to get the version pinned in [`frontend/package.json`](frontend/package.json), or see the [pnpm docs](https://pnpm.io/installation))
+
+#### 1. Start the services
+
+From the repo root:
+
+```bash
+docker compose -f docker/compose-dev-services.yaml --env-file backend/.env up
+```
+
+This starts everything except the backend and frontend.
+Leave it running and wait until the logs settle.
+Stop it the same way as above, using `compose-dev-services.yaml` in place of `compose-dev-fullstack.yaml`.
+
+#### 2. Start the backend
 
 In a second terminal:
 
 ```bash
 cd backend
 uv sync
-uv run manta
+uv run uvicorn manta.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-On startup the backend applies database migrations, creates the storage
-bucket, and checks that Prefect is reachable, then serves the API on
-`localhost:8000`. The first start also downloads the example data, which takes
-a few minutes, and creates the `manta-admin` user with an example project (see
-[Example data](https://github.com/manta-plan/manta/blob/main/backend/README.md#example-data)).
-The record server finds the example data within a minute of the download.
+On startup the backend applies database migrations, creates the storage bucket and checks that Prefect is reachable, then serves the API on `localhost:8000`.
+`--reload` restarts it whenever you save a file under `backend/`.
 
-### 4. Start the frontend
+#### 3. Start the frontend
 
-In a third terminal, move into the `frontend` folder and create a file named
-`.env.local` there that points the app at the record server:
+In a third terminal:
 
 ```bash
 cd frontend
-printf 'VITE_RECORD_SERVER=localhost:8010\nVITE_RECORD_TOKEN=devtoken\n' > .env.local
-```
-
-Then install the dependencies and start the dev server:
-
-```bash
 pnpm install
 pnpm dev
 ```
 
-The dev server proxies `/v1` requests to the backend on `localhost:8000`.
+The dev server proxies `/v1` requests to the backend on `localhost:8000`, and `/quack` to the Caddy of the compose stack's frontend on `localhost:80`, which checks the request with the backend and forwards it to the user's datarecord session.
+So the `frontend` service of `compose-dev-fullstack.yaml` has to run too; set `QUACK_PROXY_URL` if it is published on another port.
+Open `localhost:5173` and log in as above.
 
-### 5. Open Manta
+If you only work on the frontend, you can skip step 2 and start the services with `compose-dev-backend.yaml` instead (same flags), which runs the backend in Docker too.
+For more on each part, see [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md).
 
-Go to `localhost:5173` and log in as `manta-admin`,
-password `manta-admin`. The "Example project" contains the example data.
+## Testing a pull request
 
-The services also have their own UIs, which help when you want to see what is
-happening under the hood:
+Use this walk-through to check a change end to end in the browser, whether it is your own or someone else's.
+It takes about fifteen minutes once the stack is up.
 
-| Service   | URL                                       | Notes                          |
-| --------- | ----------------------------------------- | ------------------------------ |
-| Prefect   | localhost:4200  | playbook runs and their steps  |
-| SeaweedFS | localhost:23646 | buckets and stored files       |
-| Keycloak  | localhost:8080  | admin console, `admin`/`admin` |
+### 1. Start the PR's stack
 
+Check out the PR's branch (`gh pr checkout <number>`), then follow [Running Manta locally](#running-manta-locally) with `up --build`, so the images are built from that branch.
 
-### Stopping
+The volumes keep the database, Keycloak and the example data between runs.
+When the PR touches the database, the realm or the example data, start from clean volumes (`down -v`, see [Stopping](#stopping)) so you test what a new user gets.
 
-To stop Docker containers, press
-`Ctrl+C` in their terminal, or run from the repo root:
+### 2. Know what the app talks to
 
-```bash
-docker compose -f docker/compose-dev-services.yaml --env-file backend/.env \
-  --profile temporary-quack-setup down
-```
+The frontend talks to the main backend (`/v1`) for everything: login, the Projects page, the Run tab (playbooks and runs), a project's data stores and its datarecord session.
+The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user's datarecord session.
 
-This will not delete your local data (database, stored files, Keycloak state) so the next
-`up` command picks up where you left off.
+That has consequences for what you see:
 
-To wipe everything and start from scratch next time, add `-v` to also delete
-the data volumes. The backend then downloads the example data again at its
-next start.
+- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
+- A run executes on a copy of the data record you pick, in the backend's own storage.
+  Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
+- A run does not take a scenario yet: the scenario you pick is only a label.
+- Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
+- The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
+  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
-```bash
-docker compose -f docker/compose-dev-services.yaml --env-file backend/.env \
-  --profile temporary-quack-setup down -v
-```
+### 3. Walk through the app
 
-### Run the backend and frontend in Docker instead
+1. **Log in** at `localhost` as `manta-admin` with password `manta-admin`, or choose **Continue as guest**.
+2. **Open the existing project**, "Example project", from the Projects page.
+3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
+   Everything here only reads.
+4. **Draft a scenario.** In the Scenarios panel, create a scenario and add a change to it.
+   It appears as a draft and stays one.
+5. **Create a run** on the Run tab, with **New run**:
+   - Scenario: any
+   - Playbook: `cluster-expand-dispatch`
+   - Data record: `ac-dc-meshed` (the form starts on the BEL record, so change it)
+   - Expansion mode: `overnight`
 
-To run the whole stack in containers, with no uv, Node.js, or pnpm on your
-machine, replace steps 2 to 4 with this command from the repo root:
+   Then click **Create Run**.
+   This opens a draft run with its three steps (blocks).
+
+   Click the `cluster` step and set **Segments** to `10`.
+   Its default, 730, is more than the 10 time steps `ac-dc-meshed` has, so the run would fail at that step with `Cannot provide more clusters than samples`.
+   Leave **Name** as `seg_730`, because the other steps refer to it.
+   Leave the other steps at their defaults.
+   Click a step to change its configuration in the right sidebar.
+6. **Start the run** (**Start run**) and watch the steps go through to completed.
+   The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
+   The Prefect UI at `localhost:4200` shows each step's flow run and logs.
+7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
+8. **Open Analyse** and explore its reports and widgets.
+9. **Open the feedback dialog** and check it opens, takes a message and closes.
+
+### What works today
+
+| What | Works | Not yet |
+| --- | --- | --- |
+| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
+| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
+| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
+| Scenarios | Drafting and editing in the browser | Saving them, and running on them |
+| Login | Username and password, and guest | |
+
+If you check another playbook, record or mode, add what you found to this table in your PR.
+
+### If something breaks
+
+Say which PR or commit you tested, the step, and what you expected against what you saw, with a screenshot.
+For the stack's side of it:
 
 ```bash
 docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
-  --profile temporary-quack-setup up --build
+  logs --tail 100 backend
 ```
 
-It builds the backend and frontend images, and serves the web app on
-`localhost:5173` once the backend is healthy, which takes a few minutes on the
-first start. To stop it, run the same command with `down` in place of
-`up --build`. To run the backend or frontend from source again, stop its
-container first, because they share ports.
-
-See [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md) for details on each service.
-<!-- --8<-- [end:docs-install] -->
+The same works for `frontend` (Caddy) and the workers; a datarecord session container is named `datarecord-session-<uuid>`.
+To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/contributing/manual-run.md).
 
 ## Repository Structure
 
-This is a monorepo containing the backend, frontend, and local deployment
-tooling:
+This is a monorepo containing the backend, frontend, and local deployment tooling:
 
 ```
 manta/
 ├── backend/           # Python/FastAPI backend — see backend/README.md
 ├── frontend/          # React/Vite frontend — see frontend/README.md
+├── runner/            # the Prefect runtime that executes playbooks — see runner/README.md
 ├── playbook/          # blocks and playbooks: the modelling framework
 ├── playbook-library/  # the blocks and playbooks Manta ships, built on PyPSA
-└── docker/            # local dev services (Postgres, SeaweedFS) — see docker/README.md
+├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak) — see docker/README.md
+├── docs/              # the documentation site, built with MkDocs
+├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
+└── tools/docs/        # helpers that generate parts of the docs site
 ```
 
-`playbook/` and `playbook-library/` are standalone Python packages that know nothing
-about the Manta app: the first defines what a block and a playbook are, the second is
-the modelling content built on them. They live here for now, but are written to move
-to their own repositories.
+`playbook/` and `playbook-library/` are standalone Python packages that know nothing about the Manta app: the first defines what a block and a playbook are, the second is the modelling content built on them.
+They live here for now, but are written to move to their own repositories.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and architecture, and
-the package-level READMEs for setup instructions:
+See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and architecture, and the package-level READMEs for setup instructions:
 
 - [backend/README.md](backend/README.md) for the FastAPI backend.
 - [frontend/README.md](frontend/README.md) for the React frontend.
+- [runner/README.md](runner/README.md) for the Prefect runtime that executes playbooks.
 - [playbook/README.md](playbook/README.md) for writing blocks and playbooks.
 - [playbook-library/README.md](playbook-library/README.md) for the blocks and playbooks Manta ships.
 - [docker/README.md](docker/README.md) for local services and Docker notes.
@@ -177,86 +259,85 @@ the package-level READMEs for setup instructions:
 ## Internal test deployment
 
 > [!IMPORTANT]
-> This section is for the Manta core team. It documents an ad-hoc prototype
-> instance on our own GCP project and is not a supported way to deploy Manta.
+> This section is for the Manta core team.
+> It documents an ad-hoc prototype instance on our own GCP project and is not a supported way to deploy Manta.
 > To try Manta yourself, see [Running Manta locally](https://github.com/manta-plan/manta/blob/main/README.md#running-manta-locally).
 
-Currently a test instance is deployed for internal purposes, in `europe-north2`
-(Stockholm). Its container name is `manta-adhoc-2` (no points for creativity).
+Currently a test instance is deployed for internal purposes on a GCP VM, at `https://<vm_name>.manta-plan.org`.
+It runs the same stack as [Running Manta locally](#running-manta-locally): `compose-dev-fullstack.yaml`, so the frontend's Caddy serves the app on ports 80 and 443.
 
-### Setup
+### Deploying
 
-On a base Debian image, we begin by refreshing the system and installing docker. See [the official docs](https://docs.docker.com/engine/install/debian/).
+Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](.github/workflows/deploy.yml)).
+The inputs are:
 
-```bash
-sudo apt update # update repositories
-sudo apt install ca-certificates curl
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
+| Input         | Meaning                                                       |
+| ------------- | ------------------------------------------------------------- |
+| `vm_name`     | VM name, also the subdomain (`<vm_name>.manta-plan.org`)      |
+| `gcp_project` | GCP project that hosts the VM                                 |
+| `ref`         | branch, tag or SHA to deploy (default `main`)                 |
+| `reset_data`  | delete the instance's data (database, files, users) first     |
+| `dry_run`     | only check the configuration, authentication and permissions  |
 
-sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
-Types: deb
-URIs: https://download.docker.com/linux/debian
-Suites: $(. /etc/os-release && echo "$VERSION_CODENAME")
-Components: stable
-Architectures: $(dpkg --print-architecture)
-Signed-By: /etc/apt/keyrings/docker.asc
-EOF
+The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
+It skips any image that already exists for the commit.
+It then creates the VM and its firewall rules if they don't exist, points a Cloud DNS record at it, and runs [`scripts/deploy/vm-deploy.sh`](scripts/deploy/vm-deploy.sh) on the VM.
+The VM builds nothing: it checks out `ref` for the compose files, pulls the images and starts the stack ([`docker/compose-deploy.yaml`](docker/compose-deploy.yaml) points the services at them and adds restart policies).
+The frontend's Caddy gets and renews a Let's Encrypt certificate for the hostname by itself, so nothing else needs to be installed or configured by hand.
+The certificate lives in the `caddy-data` volume and survives redeployments, including `reset_data`.
+For how HTTPS is configured, see [docker/README.md](docker/README.md#https-on-a-domain).
 
-sudo apt update
-sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
+The VM pulls the images without logging in, so the six packages must be public.
+GitHub creates them private on the first publish: in the organisation's **Packages**, open each `manta-*` package, then **Package settings > Change visibility > Public**.
+This is needed once.
 
-You need to additionally, explicitly pull down manta afterwards.
+On the VM only the frontend's Caddy publishes ports, 80 and 443: the compose
+override drops every other service's published port. By default they are
+published on every interface. To bind them to one address (for example
+`127.0.0.1`, or a private address behind a load balancer), set the repository
+variable `BIND_IP`, or the same variable on the VM's environment to override it
+for that VM. The next deployment applies it, with no change to the scripts.
 
-```bash
-git clone https://github.com/manta-plan/manta
-```
+### Instance settings
 
-Now we can spin up the dependencies:
+Some settings differ per instance and must stay out of the repository, such as the address and secret of the feedback script.
+A deployment injects them into the backend from GitHub:
 
-```bash
-cd manta
-docker compose -f docker/compose-dev-services.yaml --env-file backend/.env up -d
-```
+1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET` and `GUEST_LOGIN_ENABLED` are listed already.
+2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
+   A setting on the repository applies to every VM.
+   The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
+   When a secret and a variable have the same name, the secret wins.
+3. Deploy.
+   The workflow writes the settings that are set to `/etc/manta/instance.env` on the VM, readable by root only, and the backend reads that file after `backend/.env`.
+   Compose reads it too, so a setting that a compose file substitutes as `${NAME:-default}`, such as `GUEST_LOGIN_ENABLED`, takes its value from it.
 
-Now that the dependencies are running, it's time to spin up a runtime instance.
+A setting that is set nowhere is left out, and the backend uses its default.
+Removing a setting in GitHub removes it from the VM at the next deployment.
+A value must not contain a single quote or a line break.
+A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
 
-Install python, nodejs, pnpm, and uv, to allow for building and running the application.
+### Deploying the `app` branch
 
-```bash
-sudo apt install nodejs npm
-curl -LsSf https://astral.sh/uv/install.sh | sh
-source $HOME/.local/bin/env
-uv python install
-curl -fsSL https://get.pnpm.io/install.sh | sh -
-source ~/.bashrc # reload to get access to pnpm
-```
-
-Spin up the backend
-
-```bash
-cd backend
-uv sync
-uv run uvicorn manta.main:app --host 0.0.0.0 --port 8000
-```
-
-Build and serve the frontend, which proxies `/v1` requests to the backend on
-port 8000
+[`deploy-app.yml`](.github/workflows/deploy-app.yml) calls the same workflow on every push to the `app` branch and deploys it to `app.manta-plan.org`.
+Guest login is off on that instance, so only existing users can sign in: set the variable `GUEST_LOGIN_ENABLED` to `false` on the `app` environment (see Instance settings).
+Without it, guests can sign in.
+To release, fast-forward `app` to the commit you want to ship:
 
 ```bash
-cd ../frontend
-pnpm install && pnpm build
-pnpm preview --host 0.0.0.0
+git push origin main:app
 ```
 
-Both run in an attached mode, you can use `ctrl-z` to pause them and then `bg` to
-background the task, or use `nohup` / `disown` to detach them from your ssh process and let them live on. 
+It stays off until you set one repository variable (**Settings > Secrets and variables > Actions > Variables**): `AUTO_DEPLOY_GCP_PROJECT`, the GCP project that hosts the VM.
+Delete it to turn the automatic deploy off again.
+A push runs the workflow file of the pushed branch, so create `app` from a `main` that already has `deploy-app.yml`.
+Deployments to one VM queue rather than overlap.
+
+Pushing to `app` releases to the live instance, so restrict who can push to it in the branch settings.
 
 ### Summary
 
-This is a very quick and dirty guide to spinning up an instance of manta. There
-are many many issues with this right now, but a proper deployment with terraform
-etc. is on the way.
+This is still a prototype: one VM, no backups and development credentials.
+A proper deployment with Terraform and the like is on the way.
 <!-- --8<-- [end:docs-test-deployment] -->

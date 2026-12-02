@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 /** One server-sent event: its name (`message` when the server gives none) and its data. */
 export type SseEvent = {
   event: string;

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { LuCircleAlert, LuSend, LuSquare, LuWorkflow, LuX } from "react-icons/lu";
 import { useSessionUser } from "../../auth/session";

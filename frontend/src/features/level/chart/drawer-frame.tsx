@@ -1,10 +1,14 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import type { ReactNode } from "react";
 import { LuChartLine, LuMousePointerClick } from "react-icons/lu";
 import { useShownData } from "../../project/lib/record-data";
 import { useLevelPage } from "../level-page-context";
-import { scopeKey } from "../level-sql";
+import { NO_PERIOD, scopeKey } from "../level-sql";
 import { useLevelStore, type ChartDrawerMode } from "../level-store";
 import { loadAxis } from "./chart-sql";
 
@@ -87,7 +91,9 @@ function PeriodNote() {
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const axis = useShownData(
     "level-chart-axis",
-    scope ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [] })] : null,
+    scope
+      ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [], filter: null })]
+      : null,
     () => loadAxis(scope!),
   );
   if (!scope) return null;
@@ -100,7 +106,8 @@ function PeriodNote() {
         : `, ${axis.data.times.length.toLocaleString()} snapshots`;
   return (
     <span className="text-surface-400 text-[11px]">
-      Period {scope.period} · {timeWindow?.label ?? "Full span"}
+      {scope.period === NO_PERIOD ? "" : `Period ${scope.period} · `}
+      {timeWindow?.label ?? "Full span"}
       {resolution}
     </span>
   );

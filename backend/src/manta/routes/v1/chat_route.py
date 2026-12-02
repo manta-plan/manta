@@ -1,12 +1,16 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 from collections.abc import Iterator
 
 from fastapi import APIRouter, Depends, Security
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from manta.entities import User
 from manta.routes.v1.requests.chat_request import SendChatMessagesRequest
 from manta.services.auth_service import authenticated_user
 from manta.services.chat_service import ChatService, ChatTurn
+from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import GetChatStatusResult
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -14,7 +18,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 @router.get("/status", response_model=GetChatStatusResult)
 def get_chat_status(
-    user: User = Security(authenticated_user),
+    user: AuthenticatedUserResult = Security(authenticated_user),
     service: ChatService = Depends(),
 ) -> GetChatStatusResult:
     return service.get_status(user=user)
@@ -22,7 +26,7 @@ def get_chat_status(
 
 def chat_turn(
     request: SendChatMessagesRequest,
-    user: User = Security(authenticated_user),
+    user: AuthenticatedUserResult = Security(authenticated_user),
     service: ChatService = Depends(),
 ) -> Iterator[ChatTurn]:
     # A dependency, not part of the route below, for two reasons. The route is a

@@ -1,11 +1,15 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
 from keycloak.openid_connection import KeycloakOpenID
-from playbook_library.playbooks import library_playbooks
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.exceptions import ObjectNotFound
@@ -13,8 +17,14 @@ from runner.flows import PLAYBOOK_DEPLOYMENT
 
 _LIBRARY_PLAYBOOK = "expand"
 """Runs expansion_overnight under the library's own default config
-(globals.expansion_mode: overnight) — one real block, a real PyPSA/HiGHS
+(inputs.expansion_mode: overnight) — one real block, a real PyPSA/HiGHS
 solve, dispatched through the actual docker work pool."""
+_DEFAULT_CONFIG = {
+    "inputs": {"expansion_mode": "overnight"},
+    "expansion_overnight": {},
+    "expansion_myopic": {},
+    "expansion_perfect": {},
+}
 _STEP_NAMES = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
 and perfect branches, which its default config skips."""
@@ -37,21 +47,13 @@ _LOGS_AVAILABLE_TIMEOUT = 15.0
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
-    token = kc_oidc_client.token("manta-admin", "manta-admin")
-    headers = {"Authorization": f"Bearer {token['access_token']}"}
-    claims = kc_oidc_client.decode_token(token["access_token"], validate=False)
-    # authenticate() requires an already-registered user; register is idempotent,
-    # so it's safe to call on every request rather than tracking first-use.
+    # Logging in through the app, not Keycloak directly, also creates the manta user.
     response = httpx2.post(
-        f"{app_server}/v1/auth/register",
-        json={
-            "username": "manta-admin",
-            "idp_subject": claims["sub"],
-            "idp_source": claims["iss"],
-        },
+        f"{app_server}/v1/auth/login",
+        json={"username": "manta-admin", "password": "manta-admin"},
     )
-    assert response.status_code == 201
-    return headers
+    assert response.status_code == 200
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def _create_project(app_server: str, headers: dict[str, str]) -> str:
@@ -200,7 +202,7 @@ def test_create_and_run_a_playbook(
 
     # And its steps are reported straight away, before any has finished: every
     # step of the playbook in order, with the myopic and perfect branches skipped
-    # under the default config (globals.expansion_mode: overnight)
+    # under the default config (inputs.expansion_mode: overnight)
     early_steps = _get_steps(app_server, run_uuid, headers)
     assert [step["name"] for step in early_steps] == _STEP_NAMES
     assert [step["status"] for step in early_steps[1:]] == ["SKIPPED", "SKIPPED"]
@@ -243,7 +245,7 @@ def test_create_and_run_a_playbook(
     # the library's own default_config, since none was supplied — and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
     assert run_body["playbook"] == _LIBRARY_PLAYBOOK
-    assert run_body["config"] == library_playbooks()[_LIBRARY_PLAYBOOK].default_config
+    assert run_body["config"] == _DEFAULT_CONFIG
     assert run_body["data_record"] == data_record
 
     # And the Run row is persisted with the right linkage
@@ -358,8 +360,7 @@ def test_create_run_refuses_a_config_with_issues_with_a_422(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     flow_runs_before = _count_playbook_flow_runs(prefect_service)
-    default_config = library_playbooks()[_LIBRARY_PLAYBOOK].default_config
-    myopic_config = {**default_config, "globals": {"expansion_mode": "myopic"}}
+    myopic_config = {**_DEFAULT_CONFIG, "inputs": {"expansion_mode": "myopic"}}
 
     # When a run is requested with it
     response = httpx2.post(
@@ -388,6 +389,69 @@ def test_create_run_refuses_a_config_with_issues_with_a_422(
     assert runs_response.json()["total"] == 0
 
 
+def test_create_run_beyond_the_users_active_run_limit_returns_429(
+    app_server: str,
+    prefect_service: dict[str, str],
+    new_user_headers: dict[str, str],
+    second_user_headers: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+    max_concurrent_runs_per_user: int,
+) -> None:
+    # Given a user with two projects and no runs yet
+    limit = max_concurrent_runs_per_user
+    projects = [_create_project(app_server, new_user_headers) for _ in range(2)]
+    _wait_for_deployment_registered(prefect_service)
+    payloads = [
+        {
+            "project_uuid": project_uuid,
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "config": None},
+            **example_store(project_uuid),
+        }
+        for project_uuid in projects
+    ]
+
+    def start_run(index: int) -> httpx2.Response:
+        return httpx2.post(
+            f"{app_server}/v1/runs",
+            json=payloads[index % len(payloads)],
+            headers=new_user_headers,
+            timeout=60.0,
+        )
+
+    # When they start one run more than the limit, all at once and spread over both projects
+    with ThreadPoolExecutor(max_workers=limit + 1) as pool:
+        responses = list(pool.map(start_run, range(limit + 1)))
+
+    # Then each is accepted or refused, and no more are accepted than the limit
+    at_limit = (
+        f"Active run limit reached ({limit}). Wait for one of your runs to finish, then try again."
+    )
+    in_flight = "Another run of yours is still being started. Try again in a moment."
+    accepted = [response for response in responses if response.status_code == 201]
+    refused = [response for response in responses if response.status_code == 429]
+    assert len(accepted) + len(refused) == limit + 1, [response.text for response in responses]
+    assert 1 <= len(accepted) <= limit, (
+        "a request made while another of the user's is being started is refused, "
+        "so between one and the limit are accepted"
+    )
+    assert {response.json()["detail"] for response in refused} <= {at_limit, in_flight}
+
+    # And once they have as many active runs as the limit, one more is refused for that
+    for index in range(limit - len(accepted)):
+        assert start_run(index).status_code == 201
+    over_the_limit = start_run(0)
+    assert over_the_limit.status_code == 429
+    assert over_the_limit.json()["detail"] == at_limit
+
+    # And another user can still start a run
+    other_project_uuid = _create_project(app_server, second_user_headers)
+    _create_run(app_server, other_project_uuid, example_store, second_user_headers)
+
+    # And once one of their runs has finished, the user can start another
+    _wait_for_terminal_status(app_server, accepted[0].json()["uuid"], new_user_headers)
+    _create_run(app_server, projects[0], example_store, new_user_headers)
+
+
 def test_get_run_returns_the_config_it_was_started_with(
     app_server: str,
     prefect_service: dict[str, str],
@@ -398,8 +462,7 @@ def test_get_run_returns_the_config_it_was_started_with(
     headers = _auth_headers(app_server, kc_oidc_client)
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    default_config = library_playbooks()[_LIBRARY_PLAYBOOK].default_config
-    changed_config = {**default_config, "expansion_overnight": {"period": 2050}}
+    changed_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
     run_uuid = _create_run(app_server, project_uuid, example_store, headers, config=changed_config)[
         "uuid"
     ]

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """Command line for the chat's docs index: `manta-ingest-docs`.
 
 uv run manta-ingest-docs ingest            # embed new and changed pages

@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 # The environments this library's blocks run in. Environment *names* are the contract:
 # a block's `ENV = "pypsa"` names an environment here, and whatever runs that block
@@ -33,13 +33,19 @@ playbook-library = { path = ".", editable = true }
 # The solver stack, from conda-forge.
 pypsa = ">=1.4,<2"
 highspy = { version = ">=1.13.2.dev0,<1.13.3", channel = "conda-forge/label/dev" }
+scikit-learn = ">=1.5"
+scipy = ">=1.13"
+pyarrow = ">=25"
 
 [feature.pypsa.pypi-dependencies]
-datarecord = { git = "https://github.com/energy-models/datarecord", rev = "8889d623865e3cab80d7a18681e48a6c2536741d", extras = ["remote", "pypsa"] }
-mathspec = { git = "https://github.com/energy-models/mathspec", rev = "8982c556114992d149a83b3c6f3604c72e569829" }
+datarecord = { version = "==0.1.0a2", extras = ["remote", "pypsa"] }
 
 [feature.dev.dependencies]
 pytest = ">=8"
+
+[feature.tsam.dependencies]
+# Only to check that the segmentation in `time_partition` is still that of tsam.
+tsam = ">=4.1,<5"
 
 [feature.dev.pypi-dependencies]
 ruff = ">=0.16.0"
@@ -65,4 +71,4 @@ pypsa = ["pypsa"]
 # `dev` tests the packaging and the catalogue without PyPSA; `full` is the only
 # environment that can run the blocks themselves.
 dev = ["dev"]
-full = ["dev", "pypsa"]
+full = ["dev", "pypsa", "tsam"]

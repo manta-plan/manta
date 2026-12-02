@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { LuDatabase, LuFolder } from "react-icons/lu";
 import type { ComponentType } from "react";
 import type { IconType } from "react-icons";
@@ -19,7 +23,7 @@ export const HOME_ROUTES: HomeRouteDefinition[] = [
   {
     id: "data",
     path: "/data",
-    label: "Data Catalog",
+    label: "Data Catalogue",
     icon: LuDatabase,
     Component: DataCatalogSection,
   },

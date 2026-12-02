@@ -1,8 +1,14 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { Checkbox } from "@base-ui/react/checkbox";
 import type { SubmitEvent } from "react";
 import { useState } from "react";
-import { FiAlertCircle, FiRefreshCw } from "react-icons/fi";
+import useSWR from "swr";
+import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
 import { ApiError } from "../api/manta";
-import { login } from "../features/auth/api";
+import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
 import { MantaLogo } from "../features/auth/components/manta-logo";
@@ -13,14 +19,25 @@ const authBackgroundColor = "#42645e";
 
 export function LoginPage() {
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
-  const [isSigningIn, setIsSigningIn] = useState(false);
+  // Which sign-in is in flight, so only its button shows a spinner while both
+  // are disabled.
+  const [pendingSignIn, setPendingSignIn] = useState<"password" | "guest" | null>(null);
+  const isSigningIn = pendingSignIn !== null;
   const [signInError, setSignInError] = useState<string | null>(null);
+  // Guest login is off on instances that only known users may sign in to. The
+  // button stays hidden until the backend says it is on, and stays hidden if
+  // that can't be read (the backend refuses guest logins there anyway).
+  const { data: authConfig } = useSWR("/v1/auth/config", getAuthConfig, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
+  const isGuestLoginEnabled = authConfig?.guest_login_enabled === true;
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
 
-    setIsSigningIn(true);
+    setPendingSignIn("password");
     setSignInError(null);
 
     try {
@@ -33,7 +50,20 @@ export function LoginPage() {
       });
     } catch (error) {
       setSignInError(getSignInErrorMessage(error));
-      setIsSigningIn(false);
+      setPendingSignIn(null);
+    }
+  }
+
+  async function handleGuestSignIn() {
+    setPendingSignIn("guest");
+    setSignInError(null);
+
+    try {
+      // Like a password login, the session update moves the router on.
+      await loginAsGuest();
+    } catch (error) {
+      setSignInError(getGuestSignInErrorMessage(error));
+      setPendingSignIn(null);
     }
   }
 
@@ -54,8 +84,10 @@ export function LoginPage() {
       />
       <div className="absolute inset-0 bg-slate-900/25" aria-hidden="true" />
 
-      {/* A fixed light card: the wordmark's dark text needs a guaranteed light backdrop. */}
-      <section className="auth-card-enter relative w-full max-w-sm rounded-lg bg-white/95 p-6 shadow-2xl backdrop-blur-sm">
+      {/* A fixed light card: the wordmark's dark text needs a guaranteed light backdrop.
+          No backdrop-blur: with it, Chrome left the guest button's old label on
+          screen behind "Signing in..." when the button was disabled. */}
+      <section className="auth-card-enter relative w-full max-w-sm rounded-lg bg-white/95 p-6 shadow-2xl">
         <div className="auth-logo-enter mb-6 flex justify-center">
           <MantaLogo markHeight={28} />
         </div>
@@ -80,8 +112,18 @@ export function LoginPage() {
             placeholder="••••••••"
           />
 
-          <label className="flex items-center gap-2 text-[12px] text-slate-500">
-            <input className="accent-secondary size-3.5 rounded" name="remember" type="checkbox" />
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-[12px] text-slate-500">
+            {/* value="on" because Base UI's hidden input otherwise submits an empty string. */}
+            <Checkbox.Root
+              name="remember"
+              value="on"
+              defaultChecked
+              className="data-[checked]:border-primary focus-visible:ring-primary flex size-4 shrink-0 items-center justify-center rounded border border-slate-300 bg-white transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-1"
+            >
+              <Checkbox.Indicator className="text-primary flex">
+                <FiCheck className="size-3" strokeWidth={3} aria-hidden="true" />
+              </Checkbox.Indicator>
+            </Checkbox.Root>
             Remember me
           </label>
 
@@ -101,14 +143,39 @@ export function LoginPage() {
             disabled={isSigningIn}
             className="mt-2"
             icon={
-              isSigningIn ? (
+              pendingSignIn === "password" ? (
                 <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
               ) : undefined
             }
           >
-            {isSigningIn ? "Signing in..." : "Log In"}
+            {pendingSignIn === "password" ? "Signing in..." : "Log In"}
           </AuthButton>
         </form>
+
+        {isGuestLoginEnabled ? (
+          <div className="auth-guest-enter">
+            <div className="my-4 flex items-center gap-3 text-[11px] tracking-wide text-slate-400 uppercase">
+              <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+              or
+              <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+            </div>
+
+            <AuthButton
+              variant="secondary"
+              disabled={isSigningIn}
+              onClick={handleGuestSignIn}
+              icon={
+                pendingSignIn === "guest" ? (
+                  <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <FiUser className="size-4" aria-hidden="true" />
+                )
+              }
+            >
+              {pendingSignIn === "guest" ? "Signing in..." : "Continue as guest"}
+            </AuthButton>
+          </div>
+        ) : null}
       </section>
     </main>
   );
@@ -120,4 +187,12 @@ function getSignInErrorMessage(error: unknown) {
   }
 
   return "Unable to sign in right now. Please try again.";
+}
+
+function getGuestSignInErrorMessage(error: unknown) {
+  if (error instanceof ApiError && error.status === 429) {
+    return "Too many guest sign-ins. Please wait a moment and try again.";
+  }
+
+  return "Unable to continue as guest right now. Please try again.";
 }

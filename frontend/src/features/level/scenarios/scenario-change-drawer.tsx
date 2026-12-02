@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState } from "react";
 import { Drawer } from "@base-ui/react/drawer";
 import { LuGitCompareArrows, LuX } from "react-icons/lu";
@@ -70,7 +74,8 @@ function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attrib
   const spec = record.info.manifest.attributes[attribute];
   const isSeries = data.some((row) => row.seriesRows > 0);
   const isBus = data[0]?.dim === "bus";
-  const show = (value: string | null) => formatValue(value, { dtype: spec?.dtype, unit: null });
+  const show = (value: string | null) =>
+    formatValue(value, { name: attribute, dtype: spec?.dtype, unit: null });
   const cell = "border-b border-surface-700/60 px-3 py-1 whitespace-nowrap";
   const head = "border-b border-surface-600 px-3 py-1.5 font-medium whitespace-nowrap";
 

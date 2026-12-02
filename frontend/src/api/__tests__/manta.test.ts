@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearSession, getValidAccessToken, refreshAccessToken } from "../../features/auth/session";
 import { ApiError, getJson, postStream } from "../manta";

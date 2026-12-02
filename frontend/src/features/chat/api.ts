@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import useSWR from "swr";
 import { getJson, postStream } from "../../api/manta";
 import { isObject } from "../../utils/jsonObject";

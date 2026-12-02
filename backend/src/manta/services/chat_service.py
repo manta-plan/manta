@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 """The AI chat: answers streamed from a chat model, with nothing stored.
 
 The chat is stateless. The browser sends the earlier turns along with each new
@@ -44,8 +48,8 @@ from manta.config.chat_config import (
     get_chat_slots,
 )
 from manta.config.database_config import get_db_session
-from manta.entities import User
 from manta.services.chat_tool_service import ChatToolService
+from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.chat_result import (
     ChatDoneResult,
     ChatErrorResult,
@@ -198,7 +202,7 @@ class _ModelRound:
 class ChatTurn:
     """One answer in the making: what start_turn() prepared for stream_reply()."""
 
-    user: User
+    user: AuthenticatedUserResult
     run_uuid: UUID | None
     """The run the user is looking at, once checked to be theirs."""
 
@@ -262,7 +266,7 @@ class ChatService:
         self.timeout_seconds = timeout_seconds
         self.daily_message_limit = daily_message_limit
 
-    def get_status(self, user: User) -> GetChatStatusResult:
+    def get_status(self, user: AuthenticatedUserResult) -> GetChatStatusResult:
         """Answers when chat is disabled too, so a client can tell why it is."""
         return GetChatStatusResult(
             enabled=self.enabled,
@@ -274,7 +278,7 @@ class ChatService:
         )
 
     def start_turn(
-        self, messages: list[tuple[str, str]], run_uuid: UUID | None, user: User
+        self, messages: list[tuple[str, str]], run_uuid: UUID | None, user: AuthenticatedUserResult
     ) -> ChatTurn:
         """Checks everything that can refuse a message and takes one of the answer
         slots. Whoever calls this must call end_turn() afterwards, which gives the

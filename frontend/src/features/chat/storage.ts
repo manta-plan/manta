@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { isObject } from "../../utils/jsonObject";
 import type { ChatMessage, ChatMessageStatus, ChatToolStep } from "./conversation";
 import type { ChatCitation, ChatRun } from "./types";
