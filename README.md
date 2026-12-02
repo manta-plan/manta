@@ -170,7 +170,7 @@ That has consequences for what you see:
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
-  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` in `backend/.env`, the backend answers `503` and nothing is sent.
+  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
 ### 3. Walk through the app
 
@@ -297,6 +297,25 @@ published on every interface. To bind them to one address (for example
 `127.0.0.1`, or a private address behind a load balancer), set the repository
 variable `BIND_IP`, or the same variable on the VM's environment to override it
 for that VM. The next deployment applies it, with no change to the scripts.
+
+### Instance settings
+
+Some settings differ per instance and must stay out of the repository, such as the address and secret of the feedback script.
+A deployment injects them into the backend from GitHub:
+
+1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
+   `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` are listed already.
+2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
+   A setting on the repository applies to every VM.
+   The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
+   When a secret and a variable have the same name, the secret wins.
+3. Deploy.
+   The workflow writes the settings that are set to `/etc/manta/instance.env` on the VM, readable by root only, and the backend reads that file after `backend/.env`.
+
+A setting that is set nowhere is left out, and the backend uses its default.
+Removing a setting in GitHub removes it from the VM at the next deployment.
+A value must not contain a single quote or a line break.
+A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
 
 ### Deploying the `app` branch
 

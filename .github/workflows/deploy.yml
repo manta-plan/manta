@@ -223,6 +223,19 @@ jobs:
           VM_IP: ${{ steps.vm.outputs.ip }}
         run: bash scripts/deploy/gcp-register-dns.sh
 
+      # Before the deployment, so the new containers start with the settings.
+      # The file is replaced on every deployment, so a setting removed in GitHub
+      # is removed from the VM too. The values go over stdin, never in a command
+      # line, where `ps` on the VM would show them.
+      - name: Send the instance settings to the VM
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+          ALL_VARS: ${{ toJSON(vars) }}
+        run: |
+          settings=$(bash scripts/deploy/render-instance-env.sh)
+          printf '%s\n' "$settings" | bash scripts/deploy/gcp-ssh.sh \
+            'sudo install -d -m 700 /etc/manta && sudo sh -c "umask 077 && cat > /etc/manta/instance.env"'
+
       - name: Deploy to the VM
         env:
           RESET_DATA: ${{ inputs.reset_data }}
