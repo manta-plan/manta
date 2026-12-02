@@ -4,7 +4,6 @@
 
 import logging
 import threading
-import warnings
 
 import pandas as pd
 import pypsa
@@ -174,7 +173,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
     @staticmethod
     def drop_split_global_constraints(n: pypsa.Network) -> None:
-        """Remove the global constraints of `n` with a limit other than 0, with a warning.
+        """Remove the global constraints of `n` with a limit other than 0, and log a warning.
 
         A rolling horizon holds each global constraint within each window in full, so a
         limit over the whole horizon would apply to every window. A limit of 0 holds the
@@ -185,11 +184,10 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         if split.empty:
             return
         n.remove("GlobalConstraint", split)
-        warnings.warn(
-            f"Rolling horizon dispatch leaves out the global constraints {split.tolist()}: "
-            "their limit holds over the whole horizon, which a rolling horizon would apply "
-            "to each window in full.",
-            stacklevel=2,
+        logging.getLogger(__name__).warning(
+            "Rolling horizon dispatch leaves out the global constraints %s: their limit holds "
+            "over the whole horizon, which a rolling horizon would apply to each window in full.",
+            split.tolist(),
         )
 
     def with_load_shedding(self, base: Revision) -> Revision:
