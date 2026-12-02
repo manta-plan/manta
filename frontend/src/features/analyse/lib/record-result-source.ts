@@ -5,7 +5,7 @@
 import { useProjectStore } from "../../project/store/project-store";
 import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
 import { CARRIER_GROUPS } from "./inspect-filters";
-import { openRecord } from "../../project/lib/record-server/queries";
+import { registerView } from "../../project/lib/record-server/registrations";
 import { serverQuery, sqlString } from "../../project/lib/record-server/client";
 import {
   BUILT_IN_QUERIES,
@@ -44,23 +44,12 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Opening results
 
-const opening = new Map<string, Promise<unknown>>();
-
-/** A run result's catalog is attached on the server the first time it's read. */
-function ensureOpen(result: InspectResult): Promise<unknown> {
+/** A run result is registered in the session the first time it's read; the registration is shared. */
+async function ensureOpen(result: InspectResult): Promise<void> {
   const info = useProjectStore.getState().record?.info;
-  if (!info || info.revisions.find((revision) => revision.name === result.id)?.open)
-    return Promise.resolve();
-  const key = `${info.id}\n${result.id}`;
-  let promise = opening.get(key);
-  if (!promise) {
-    promise = openRecord(info.id, result.id).catch((error: unknown) => {
-      opening.delete(key);
-      throw error;
-    });
-    opening.set(key, promise);
-  }
-  return promise;
+  const revision = info?.revisions.find((item) => item.name === result.id);
+  if (!info || !revision) return;
+  await registerView(info.id, revision.id);
 }
 
 // ------------------------------------------------------------ Running SQL

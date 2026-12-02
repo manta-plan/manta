@@ -23,8 +23,8 @@ from datarecord_session.session import (
     NotFoundError,
     Registration,
     RegistrationName,
+    RegistrationRequest,
     Session,
-    ViewRegistration,
 )
 
 
@@ -36,21 +36,22 @@ class Registered(BaseModel):
 class RegistrationDetail(Registered):
     kind: str
     store: str
-    revision: UUID
-    packs: list[Pack]
+    revision: UUID | None = None
+    packs: list[Pack] = []
+    after: UUID | None = None
+    before: UUID | None = None
     manifest: dict[str, Any]
     views: dict[str, list[str]]
 
     @classmethod
     def of(cls, name: str, registration: Registration) -> RegistrationDetail:
-        request = registration.request
+        fields = registration.request.model_dump(mode="python")
+        if "packs" in fields:
+            fields["packs"] = sorted(fields["packs"])
         return cls(
             name=name,
             prefix=registration.prefix,
-            kind=request.kind,
-            store=request.store,
-            revision=request.revision,
-            packs=sorted(request.packs),
+            **fields,
             manifest=registration.manifest,
             views=registration.views,
         )
@@ -88,9 +89,8 @@ def create_app(settings: Settings) -> FastAPI:
         return await session.call(session.names)
 
     @app.put("/registrations/{name}")
-    async def register(name: RegistrationName, request: ViewRegistration) -> Registered:
-        registration = await session.call(session.register, name, request)
-        return Registered(name=name, prefix=registration.prefix)
+    async def register(name: RegistrationName, request: RegistrationRequest) -> RegistrationDetail:
+        return RegistrationDetail.of(name, await session.call(session.register, name, request))
 
     @app.get("/registrations/{name}")
     async def get(name: RegistrationName) -> RegistrationDetail:

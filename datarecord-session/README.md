@@ -35,9 +35,9 @@ Every call needs the header `Authorization: Bearer <API secret>`, and gets `401`
 | Call | Body | Answer |
 | --- | --- | --- |
 | `GET /health` | | `{"status": "ok"}` |
-| `PUT /registrations/{name}` | `{"kind": "view", "store": "<store>", "revision": "<uuid>", "packs": ["pypsa-eur"]}` | `{"name": "<name>", "prefix": "manta.\"<name>\""}` |
+| `PUT /registrations/{name}` | `{"kind": "view", "store": "<store>", "revision": "<uuid>", "packs": ["pypsa-eur"]}` or `{"kind": "diff", "store": "<store>", "after": "<uuid>", "before": "<uuid>"}` | The same as `GET /registrations/{name}` |
 | `GET /registrations` | | The registered names, as a list. |
-| `GET /registrations/{name}` | | The request, the prefix, the revision's manifest, and the view names by kind. |
+| `GET /registrations/{name}` | | The name, the prefix, the request's fields, the revision's manifest (empty for a diff), and the view names by kind. |
 | `DELETE /registrations/{name}` | | `204` |
 
 A registration name matches `[a-z0-9][a-z0-9_-]{0,62}`, so it has at most 63 characters, and is none of `main`, `information_schema`, `pg_catalog`, `manta`, `memory`, `system` and `temp`.
@@ -50,8 +50,16 @@ A registration of a revision contains these views:
 | View | Content |
 | --- | --- |
 | `<prefix>.dimensions.<d>`, `<prefix>.properties.<subject>`, `<prefix>.attributes.<A>`, `<prefix>.owner_map` | The views datarecord registers. |
+| `<prefix>.attribute_summary` | `(attribute, dim, label, bus, constant, series_rows)`: per attribute and subject, its constant value and how many rows vary by snapshot. A table, built when the revision is registered. |
+| `<prefix>.ctype_attributes` | `(ctype, attribute, entities)`: the attributes with a stored value for some entity of each ctype. |
 | `<prefix>.static_float`, `static_int`, `static_bool`, `static_str` | Every constant value of an attribute over `entity` or `connection`, as `(entity, bus, attribute, value)`; `bus` is the bus a connection's port attaches to. |
 | `<prefix>."pypsa-eur".<view>` | The map and topology views of PyPSA-Eur, when `packs` lists `pypsa-eur`. |
+
+A registration of the kind `diff` holds the table `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio)`: one row per attribute and subject whose value differs between the revisions `before` and `after`.
+A subject is an entity, a bus, a carrier or another dimension, and an attribute over `connection` is reported per entity and the bus the port attaches to.
+A value that varies by snapshot has no `before` and `after`, only `series_rows`, how many rows differ, and `ratio`, their median `after / before`.
+Only the attributes that the layers between the two revisions wrote are compared.
+A diff has no other views.
 
 ## Tests
 

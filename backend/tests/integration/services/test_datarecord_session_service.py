@@ -25,6 +25,7 @@ from manta.entities import (
     Project,
     User,
 )
+from manta.routes.v1.requests.datarecord_session_request import PutDatarecordSessionViewRequest
 from manta.services.datarecord_session_service import DatarecordSessionService, idle_cutoff
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.user_service import UserService
@@ -95,8 +96,12 @@ def _suspended_with_registrations(
 ) -> None:
     with _service(db_engine, launcher) as service:
         for store in sorted(launcher.stores):
-            service.put_registration(project.uuid, user, store, "view", store, uuid4(), [])
+            service.put_registration(project.uuid, user, store, _view(store))
         service.suspend(project.uuid, user)
+
+
+def _view(store: str) -> PutDatarecordSessionViewRequest:
+    return PutDatarecordSessionViewRequest(kind="view", store=store, revision=uuid4())
 
 
 def _registration_names(
@@ -164,7 +169,7 @@ def test_delete_stops_a_session_that_does_not_answer(
     project, owner = project_and_owner
     with _service(db_engine, launcher) as service:
         for store in ("gone", "kept"):
-            service.put_registration(project.uuid, owner, store, "view", store, uuid4(), [])
+            service.put_registration(project.uuid, owner, store, _view(store))
     launcher.healthy = False
 
     # When one registration is deleted, and the session opens once the instance answers again
@@ -247,7 +252,7 @@ def test_open_after_a_forced_stop_restarts_the_session_with_its_registrations(
     project, owner = project_and_owner
     store = next(iter(launcher.stores))
     with _service(db_engine, launcher) as service:
-        service.put_registration(project.uuid, owner, "base", "view", store, uuid4(), [])
+        service.put_registration(project.uuid, owner, "base", _view(store))
     _last_used(db_engine, project, owner, datarecord_session_max_idle() + timedelta(minutes=2))
     _sweep(db_engine, launcher)
 

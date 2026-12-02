@@ -361,7 +361,22 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PutDatarecordSessionRegistrationRequest"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PutDatarecordSessionViewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PutDatarecordSessionDiffRequest"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "view": "#/components/schemas/PutDatarecordSessionViewRequest",
+                    "diff": "#/components/schemas/PutDatarecordSessionDiffRequest"
+                  }
+                },
+                "title": "Request"
               }
             }
           }
@@ -594,6 +609,52 @@
             }
           }
         }
+      }
+    },
+    "/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Submit Feedback",
+        "operationId": "submit_feedback_v1_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitFeedbackResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/v1/health": {
@@ -1776,9 +1837,40 @@
             "title": "Store"
           },
           "revision": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Revision"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
           },
           "packs": {
             "items": {
@@ -1786,6 +1878,21 @@
             },
             "type": "array",
             "title": "Packs"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Manifest"
+          },
+          "views": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Views"
           }
         },
         "type": "object",
@@ -1795,7 +1902,11 @@
           "kind",
           "store",
           "revision",
-          "packs"
+          "after",
+          "before",
+          "packs",
+          "manifest",
+          "views"
         ],
         "title": "DatarecordSessionRegistrationResult"
       },
@@ -1828,6 +1939,77 @@
           "description"
         ],
         "title": "DatarecordStoreResult"
+      },
+      "FeedbackCategory": {
+        "type": "string",
+        "enum": [
+          "bug_report",
+          "feature_request",
+          "pain_point",
+          "question"
+        ],
+        "title": "FeedbackCategory"
+      },
+      "FeedbackRequest": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/FeedbackCategory"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "screenshot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8388608
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot"
+          },
+          "user_agent": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "User Agent"
+          },
+          "window_size": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Window Size"
+          },
+          "app_version": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "App Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "message",
+          "user_agent",
+          "window_size",
+          "app_version"
+        ],
+        "title": "FeedbackRequest"
       },
       "GetPlaybookResult": {
         "properties": {
@@ -2473,7 +2655,38 @@
         ],
         "title": "ProjectResult"
       },
-      "PutDatarecordSessionRegistrationRequest": {
+      "PutDatarecordSessionDiffRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "diff",
+            "title": "Kind"
+          },
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "after": {
+            "type": "string",
+            "format": "uuid",
+            "title": "After"
+          },
+          "before": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "store",
+          "after",
+          "before"
+        ],
+        "title": "PutDatarecordSessionDiffRequest"
+      },
+      "PutDatarecordSessionViewRequest": {
         "properties": {
           "kind": {
             "type": "string",
@@ -2504,7 +2717,7 @@
           "store",
           "revision"
         ],
-        "title": "PutDatarecordSessionRegistrationRequest"
+        "title": "PutDatarecordSessionViewRequest"
       },
       "QuackConnectionResult": {
         "properties": {
@@ -2615,6 +2828,27 @@
           "output"
         ],
         "title": "RunStepResult"
+      },
+      "SubmitFeedbackResult": {
+        "properties": {
+          "screenshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "screenshot_id"
+        ],
+        "title": "SubmitFeedbackResult"
       },
       "UpdateProjectRequest": {
         "properties": {

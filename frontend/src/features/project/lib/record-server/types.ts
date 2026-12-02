@@ -34,8 +34,8 @@ export interface Manifest {
   meta: Record<string, unknown>;
 }
 
-// A store's named revision: a scenario (inputs, or edits to them) or a run
-// result (a solve of its parent).
+// A store's named revision: a scenario (the base case, or edits to one) or a
+// run result (a solve of its parent).
 export interface Revision {
   name: string;
   id: string;
@@ -43,9 +43,9 @@ export interface Revision {
   kind: "scenario" | "result";
   label: string;
   description: string;
-  // The server catalog it's read from (`<record>__<revision>`), scenarios
-  // and run results alike; `open` once attached. A run result is attached
-  // when first shown (openRecord with its name).
+  // The SQL prefix of its registration (`manta."<name>"`), scenarios and run
+  // results alike; `open` once registered. A run result is registered when
+  // first shown.
   catalog: string | null;
   open: boolean;
   // A run result's result attributes: those it adds to its scenario's.
@@ -88,7 +88,9 @@ export interface RecordInfo {
   // The scenario shown when none is chosen: the base case.
   defaultScenario: string;
   revisions: Revision[];
-  // Schema → view names, in the default scenario's catalog.
+  // Each revision's parent revision (its uuid), for finding where two diverged.
+  lineage: Record<string, string | null>;
+  // Schema → view names of a registered revision.
   views: Record<string, string[]>;
   manifest: Manifest;
 }

@@ -293,59 +293,9 @@ services:
             -s 'config."id.token.claim"=false' -s 'config."access.token.claim"=true'
             -s 'config."introspection.token.claim"=true' || true
 
-  # TEMPORARY: serves a datarecord over the Quack protocol so the
-  # Build / Inspect / Analyse tabs can be ported to the frontend before datarecord is
-  # integrated into the backend (issue #223). Reads every store under
-  # ./quack-server/data/records (git-ignored; see quack-server/README.md).
-  # Remove once the backend serves Quack itself.
-  #
-  # Opt-in: a plain `up` (and the integration test stack) skips it. Start it
-  # with `--profile temporary-quack-setup`, or by naming the service.
-  quack-server:
-    profiles: [temporary-quack-setup]
-    build:
-      context: ./quack-server
-    environment:
-      QUACK_TOKEN: ${QUACK_TOKEN}
-      # Records are read from the dev object store (SeaweedFS), where the
-      # backend puts the example stores at startup (EXAMPLE_DATA_SEED, under
-      # `example-data/`). Override QUACK_RECORDS_ROOT with /srv/data/records
-      # to serve the local folder mounted below instead.
-      RECORDS_ROOT: ${QUACK_RECORDS_ROOT:-s3://${S3_BUCKET}/example-data}
-      # What a project opens when it names no record. Not the first store: that
-      # is the big BEL-full-res, which would be copied before anything else.
-      DEFAULT_RECORD: ${QUACK_DEFAULT_RECORD:-BEL-pre-aggregated-incl-patches-incl-results}
-      # A record is copied from the object store to local disk when it opens;
-      # the volume keeps those copies across restarts.
-      RECORDS_CACHE: /srv/cache
-      AWS_ENDPOINT_URL: ${MANTA_JOB_S3_ENDPOINT}
-      AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
-    ports:
-      - "127.0.0.1:${QUACK_SERVER_PORT}:8080"
-    volumes:
-      - ./quack-server/data/records:/srv/data/records:ro
-      - quack-cache:/srv/cache
-    depends_on:
-      seaweedfs:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
 volumes:
   postgres-data:
   seaweedfs-data:
-  quack-cache:
 
 networks:
   # A fixed subnet, so the frontend's Caddy can have a fixed address (see
