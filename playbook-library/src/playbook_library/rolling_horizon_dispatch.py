@@ -9,7 +9,7 @@ import pandas as pd
 import pypsa
 from datarecord import Revision
 from playbook.blocks.core import BlockDims, MantaBlock, SolveError
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
     LoadSheddingConfig,
@@ -47,6 +47,8 @@ class FailedWindows(logging.Handler):
 
 
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
+    model_config = ConfigDict(title="Rolling Horizon Dispatch")
+
     optimize_config: PyPSAOptimizeRollingHorizonConfig = Field(
         default_factory=PyPSAOptimizeRollingHorizonConfig
     )

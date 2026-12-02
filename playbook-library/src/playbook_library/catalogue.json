@@ -51,7 +51,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "PyPSAOptimizeSchema": {
@@ -135,7 +135,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeSchema",
+            "title": "Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -178,7 +178,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -200,7 +200,7 @@
             "title": "Time Aggregation"
           }
         },
-        "title": "MyopicCapacityExpansionConfig",
+        "title": "Myopic Foresight Capacity Expansion",
         "type": "object"
       },
       "dims": {
@@ -268,7 +268,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "PyPSAOptimizeSchema": {
@@ -352,7 +352,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeSchema",
+            "title": "Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -395,7 +395,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -429,7 +429,7 @@
             "title": "Time Aggregation"
           }
         },
-        "title": "OvernightCapacityExpansionConfig",
+        "title": "Overnight Capacity Expansion",
         "type": "object"
       },
       "dims": {
@@ -496,7 +496,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "PyPSAOptimizeSchema": {
@@ -580,7 +580,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeSchema",
+            "title": "Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -623,7 +623,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -645,7 +645,7 @@
             "title": "Time Aggregation"
           }
         },
-        "title": "PerfectCapacityExpansionConfig",
+        "title": "Perfect Foresight Capacity Expansion",
         "type": "object"
       },
       "dims": {
@@ -713,7 +713,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "LoadSheddingConfig": {
@@ -735,7 +735,7 @@
                 "type": "number"
               }
             },
-            "title": "LoadSheddingConfig",
+            "title": "Load Shedding",
             "type": "object"
           },
           "PyPSAOptimizeRollingHorizonConfig": {
@@ -829,7 +829,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeRollingHorizonConfig",
+            "title": "Rolling Horizon Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -872,7 +872,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -921,7 +921,7 @@
             "title": "Time Aggregation"
           }
         },
-        "title": "RollingHorizonDispatchConfig",
+        "title": "Rolling Horizon Dispatch",
         "type": "object"
       },
       "dims": {
@@ -975,7 +975,7 @@
         "required": [
           "name"
         ],
-        "title": "TimePartitionConfig",
+        "title": "Time Partitioning",
         "type": "object"
       },
       "dims": {
@@ -1000,5 +1000,5 @@
       "name": "pypsa"
     }
   },
-  "generated_in_env": "full"
+  "generated_in_env": "pypsa"
 }

@@ -5,11 +5,14 @@
 from typing import Literal
 
 from playbook.blocks.core import ConfigSchema
+from pydantic import ConfigDict
 
 
 class LinopyModelSchema(ConfigSchema):
     # TODO: dynamically generate this schema from the linopy Model init signature, so
     # that we don't have to maintain it manually.
+    model_config = ConfigDict(title="Solver Interface")
+
     solver_dir: str | None = None
     """Path where temporary files like the lp file or solution file should be stored.
     The default None results in taking the default temporary directory."""
@@ -38,6 +41,8 @@ class LinopyModelSchema(ConfigSchema):
 class HighsOptions(ConfigSchema):
     # TODO: dynamically generate this schema from the given Highs version, so that we
     # don't have to maintain it manually.
+    model_config = ConfigDict(title="HiGHS Solver Options")
+
     solver: Literal["simplex", "ipm", "hipo"] = "hipo"
     parallel: Literal["on", "off"] = "on"
     primal_feasibility_tolerance: float = 1.0e-05

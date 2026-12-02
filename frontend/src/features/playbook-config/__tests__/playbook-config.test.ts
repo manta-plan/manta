@@ -102,7 +102,9 @@ describe("buildConfig", () => {
     const config = {
       ...playbook.default_config,
       cluster: { n_hours: 2, bogus: 1 },
-      expansion_overnight: { optimize_config: { solver_name: "highs", assign_all_duals: true } },
+      expansion_overnight: {
+        optimize_config: { solver_name: "highs", assign_all_duals: true },
+      },
       dispatch: { capacity_source: "x" },
     };
     const built = buildConfig(playbook, config);
@@ -113,7 +115,10 @@ describe("buildConfig", () => {
   });
 
   it("keeps an explicit null", () => {
-    const built = buildConfig(playbook, { ...playbook.default_config, cluster: { n_hours: null } });
+    const built = buildConfig(playbook, {
+      ...playbook.default_config,
+      cluster: { n_hours: null },
+    });
     expect(built.cluster).toEqual({ n_hours: null });
   });
 });
@@ -142,30 +147,30 @@ describe("group labels", () => {
     }
   });
 
-  it("names groups after the def, not the property", () => {
+  it("names groups after the def's title, not the property", () => {
     for (const name of ["expansion_overnight", "expansion_myopic"]) {
-      expect(label(name, "optimize_config")).toBe("PyPSAOptimizeSchema Config");
+      expect(label(name, "optimize_config")).toBe("Optimisation");
     }
     // dispatch declares its own def for the same property: nothing is shared by name.
-    expect(label("dispatch", "optimize_config")).toBe("PyPSAOptimizeRollingHorizonConfig Config");
+    expect(label("dispatch", "optimize_config")).toBe("Rolling Horizon Optimisation");
 
     for (const name of ["expansion_overnight", "expansion_myopic", "dispatch"]) {
-      expect(label(name, "optimize_config", ["model_kwargs"])).toBe("LinopyModelSchema Config");
+      expect(label(name, "optimize_config", ["model_kwargs"])).toBe("Solver Interface");
     }
   });
 
-  it("reads the def through a nullable anyOf and drops a leading underscore", () => {
+  it("reads the def through a nullable anyOf", () => {
     expect(label("expansion_myopic", "optimize_config", ["transmission_losses"])).toBe(
-      "PyPSAOptimizeTransmissionLossesSchema Config",
+      "Transmission Losses",
     );
   });
 
-  it("follows whatever defs a block declares", () => {
+  it("falls back to the def name, without a leading underscore, when the def has no title", () => {
     const defs = {
-      FooSchema: { type: "object" as const, properties: { a: { type: "string" as const } } },
+      _FooSchema: { type: "object" as const, properties: { a: { type: "string" as const } } },
     };
-    const resolved = resolveSchema("foo", { $ref: "#/$defs/FooSchema" }, defs);
-    expect(groupLabel(resolved)).toBe("FooSchema Config");
+    const resolved = resolveSchema("foo", { $ref: "#/$defs/_FooSchema" }, defs);
+    expect(groupLabel(resolved)).toBe("FooSchema");
   });
 
   it("keeps the property's own label for an inline object", () => {
@@ -186,10 +191,10 @@ describe("collectGroups", () => {
 
   it("makes every def its own flat group in dispatch", () => {
     expect(groupsOf("dispatch").map((g) => [g.path.join("/"), groupLabel(g.resolved)])).toEqual([
-      ["capacity_source", "RevisionRef Config"],
-      ["optimize_config", "PyPSAOptimizeRollingHorizonConfig Config"],
-      ["optimize_config/model_kwargs", "LinopyModelSchema Config"],
-      ["optimize_config/transmission_losses", "PyPSAOptimizeTransmissionLossesSchema Config"],
+      ["capacity_source", "RevisionRef"],
+      ["optimize_config", "Rolling Horizon Optimisation"],
+      ["optimize_config/model_kwargs", "Solver Interface"],
+      ["optimize_config/transmission_losses", "Transmission Losses"],
     ]);
   });
 
