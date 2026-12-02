@@ -290,6 +290,25 @@ body {
 
 /* Project workspace */
 
+@media screen {
+  #report-print-root {
+    position: fixed;
+    top: 0;
+    right: 100%;
+    pointer-events: none;
+  }
+}
+
+@media print {
+  body:has(> #report-print-root) > :not(#report-print-root) {
+    display: none !important;
+  }
+
+  #report-print-root {
+    print-color-adjust: exact;
+  }
+}
+
 /* Seamless horizontal loop for MapLoadingOverlay's wave bands — each band
  * renders its wave tile twice back to back, and shifting left by exactly
  * one tile width (50% of the doubled-up wrapper) loops without a seam. */
