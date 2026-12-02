@@ -65,19 +65,19 @@ def chat_enabled() -> bool:
 
 
 def chat_base_url() -> str:
-    """An OpenAI-compatible API base, by default the local Ollama of
-    docker/compose-dev-chat.yaml. A hosted provider is a change of this value."""
+    """An OpenAI-compatible API base, by default Anthropic's, which serves Claude.
+    Another provider is a change of this value."""
     load_dotenv()
-    return os.environ.get("CHAT_BASE_URL", "http://localhost:11434/v1").rstrip("/")
+    return os.environ.get("CHAT_BASE_URL", "https://api.anthropic.com/v1").rstrip("/")
 
 
 def chat_model() -> str:
     load_dotenv()
-    return os.environ.get("CHAT_MODEL", "manta-chat")
+    return os.environ.get("CHAT_MODEL", "claude-haiku-5-5")
 
 
 def chat_api_key() -> str | None:
-    """Unset for Ollama, which takes no key."""
+    """Injected by `op run` from 1Password; never written to a file."""
     load_dotenv()
     return os.environ.get("CHAT_API_KEY") or None
 
@@ -102,7 +102,8 @@ def chat_max_message_chars() -> int:
 def chat_max_history_chars() -> int:
     """The most characters all messages of one request may have together. The client
     leaves out its oldest turns to fit; a request over the limit is refused. Sized
-    for the 8192-token context of the local model."""
+    for the 8192-token context of the local model the chat first ran on; Claude
+    Haiku's context is far larger."""
     load_dotenv()
     return int(os.environ.get("CHAT_MAX_HISTORY_CHARS", "6000"))
 
@@ -150,5 +151,5 @@ def get_chat_http_client() -> httpx2.Client:
 @lru_cache
 def get_chat_slots() -> threading.BoundedSemaphore:
     """Bounds the answers generated at once in this process. Each one holds a worker
-    thread, and a local model serves them one after the other anyway."""
+    thread."""
     return threading.BoundedSemaphore(chat_max_concurrent())
