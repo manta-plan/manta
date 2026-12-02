@@ -21,6 +21,7 @@ set -euo pipefail
 # where the Compute Engine API is still off.
 HOSTING_PERMISSIONS=(
   compute.zones.get
+  compute.machineTypes.get
   compute.instances.create
   compute.instances.get
   compute.instances.start
