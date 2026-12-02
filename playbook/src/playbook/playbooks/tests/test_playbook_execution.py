@@ -51,6 +51,57 @@ def test_a_step_that_does_not_run_passes_the_revision_straight_on(build_playbook
     assert pb.run(initial_revision, {}) == initial_revision
 
 
+LOW = "[scenario=low]"
+IN_PERIODS = {"initial_data": {"dims": ["period"]}}
+
+
+def selecting(step_id: str, member: object = None) -> dict:
+    select = {} if member is None else {"select": {"period": member}}
+    return {"id": step_id, "block": "fake_passthrough", "with": {"label": step_id}, **select}
+
+
+@pytest.mark.parametrize(
+    ("chain", "labels"),
+    [
+        pytest.param(
+            [selecting("a", "${{ inputs.period }}"), selecting("b")],
+            [f"a{LOW}[period=2050]", f"b{LOW}"],
+            id="then-none",
+        ),
+        pytest.param(
+            [selecting("a", "${{ inputs.period }}"), selecting("b", 2030)],
+            [f"a{LOW}[period=2050]", f"b{LOW}[period=2030]"],
+            id="then-another-member",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": "n",
+                    "select": {"period": "${{ inputs.period }}"},
+                    "playbook": {
+                        **IN_PERIODS,
+                        "name": "n",
+                        "steps": [selecting("c"), selecting("d", 2050)],
+                    },
+                },
+                selecting("b", 2030),
+            ],
+            [f"c{LOW}[period=2050]", f"d{LOW}[period=2050]", f"b{LOW}[period=2030]"],
+            id="nested-then-another-member",
+        ),
+    ],
+)
+def test_a_select_narrows_the_revision_for_its_own_step_only(
+    build_playbook, initial_revision, chain, labels
+):
+    start = initial_revision.select("scenario", "low")
+    inputs = {"period": {"type": "number", "default": 2050}}
+    doc = {**IN_PERIODS, "name": "p", "inputs": inputs, "steps": chain}
+    result = build_playbook(doc).run(start, {})
+    assert steps(result) == labels
+    assert result.selection == {"scenario": "low"}
+
+
 def test_the_same_playbook_can_be_run_more_than_once(build_playbook, initial_revision):
     pb = build_playbook({"name": "p", "steps": labelled("a")})
     first, second = (pb.run(initial_revision, {}) for _ in range(2))

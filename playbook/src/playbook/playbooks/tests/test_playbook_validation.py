@@ -87,6 +87,7 @@ def test_a_problem_with_the_playbook_itself_is_found_without_inputs(
         (block("a", **{"if": "${{ inputs.nope }}"}), "no input 'nope'"),
         (block("a", **{"with": {"label": "${{ inputs.mode.x }}"}}), "does not have"),
         (block("a", **{"with": {"label": "${{ inputs }}"}}), "as a whole"),
+        (block("a", select={"period": "${{ inputs.nope }}"}), "no input 'nope'"),
     ],
 )
 def test_an_expression_reading_something_that_does_not_exist_is_reported(
@@ -161,6 +162,7 @@ def test_settings_come_from_the_inputs_before_they_are_checked(build_playbook):
     assert [i.setting_path for i in pb.find_issues({"size": 1.5})] == [("required_field",)]
 
 
+NUMBER = {"type": "number", "default": 2050}
 UNEVALUABLE_IF = block("a", **{"if": "${{ inputs.hours > 1 }}"})
 
 
@@ -244,6 +246,35 @@ def test_a_dimension_the_data_lacks_when_a_step_runs_is_reported(build_playbook,
     [issue] = build_playbook(doc).find_issues({})
     assert (issue.kind, issue.step_path) == ("dims", ("needs",))
     assert message in issue.message
+
+
+def inside_2050(member: object) -> dict:
+    inner = with_period(steps(block("d", select={"period": member})))
+    return with_period(steps({"id": "n", "select": {"period": 2050}, "playbook": inner}))
+
+
+@pytest.mark.parametrize(
+    ("doc", "issues"),
+    [
+        pytest.param(
+            with_period(steps(block("a", select={"period": "${{ inputs.p }}"}), p=NUMBER)),
+            [],
+            id="member",
+        ),
+        pytest.param(steps(block("a", select={"period": 2050})), [("dims", ("a",))], id="no-dim"),
+        pytest.param(
+            with_period(steps(block("a", select={"period": "${{ inputs.p > 1 }}"}), p=NUMBER)),
+            [("inputs", ("a",))],
+            id="not-a-member",
+        ),
+        pytest.param(inside_2050(2030), [("dims", ("n", "d"))], id="another-member-than-around-it"),
+        pytest.param(inside_2050("2050"), [], id="same-member-as-text"),
+    ],
+)
+def test_a_selected_member_is_checked_against_the_dimensions_and_the_steps_around_it(
+    build_playbook, doc, issues
+):
+    assert found(build_playbook(doc), {}) == issues
 
 
 def test_a_dimension_the_data_starts_with_is_there(build_playbook):

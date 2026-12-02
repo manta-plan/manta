@@ -32,6 +32,8 @@ class _StepBase(Strict):
 
     id: str
     if_: str | None = Field(None, alias="if")
+    select: dict[str, str | int] = Field(default_factory=dict)
+    """The member of each named dimension that the step, and every step inside it, runs on."""
 
 
 class BlockStep(_StepBase):

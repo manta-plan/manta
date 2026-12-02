@@ -491,11 +491,60 @@ The [`expand` example](#playbook) has an `if` on each step, so a run with `{"exp
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
 For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
 
+### `select`
+
+`select` is a mapping of dimension name to one member of that dimension.
+It narrows the revision that the step receives to that member, for the step and, on a `playbook` step, for every step of the nested playbook.
+This allows you to run a block on one investment period or one scenario of the data.
+
+```yaml title="dispatch_one_period.yaml"
+name: dispatch_one_period
+
+initial_data:
+  dims: [snapshot, period]
+
+inputs:
+  period: {type: number, default: 2050}
+
+steps:
+  - id: dispatch
+    block: rolling_horizon_dispatch
+    select:
+      period: ${{ inputs.period }}
+```
+
+A run with no inputs runs `dispatch` on the member `2050` of `period`.
+
+A member is text, a whole number, an [expression](#expressions), or [text with expressions in it](#text-with-expressions).
+`playbook` passes the member to the block as text, so `2050` reaches the block as `'2050'`.
+Write `select` as an indented mapping, as above, when a member is an expression.
+YAML cannot read `{period: ${{ inputs.period }}}` on one line, because the braces of the expression end the mapping.
+
+`select` does not cut the data.
+The block receives the whole revision, and reads the member of each dimension as its `selection`.
+Currently no shipped block reads its `selection`.
+The block writes its result over the whole revision.
+The next step receives that result with the selection that the step with `select` received, not with the member of `select`.
+
+`find_playbook_issues` checks `select` as follows:
+
+- A dimension in `select` must be in the data at that step, as a dimension that a block requires is. Otherwise it is a `dims` issue.
+- A member whose expression has a value other than text or a whole number, such as `20.5`, is an `inputs` issue.
+- A step inside a nested playbook cannot select another member of a dimension that the `playbook` step around it selects. That is a `dims` issue.
+
+With `period` at `2030` on a `playbook` step that nests `dispatch_one_period`, `find_playbook_issues` reports:
+
+```text
+[dims] step 'n/dispatch': selects '2050' of 'period', but a step around it selects '2030'
+```
+
+The issue gives the nested step, its member, and the member of the step around it.
+
 ## Expressions
 
 An expression is a string of the form `${{ ... }}` that computes a value from the inputs.
 It refers to a value by a dotted name that starts at `inputs`, such as `${{ inputs.horizon }}`.
-`if` and any value in `with` can be an expression.
+`if`, any value in `with`, and any member in `select` can be an expression.
 
 | Part | Written as |
 | --- | --- |
@@ -525,7 +574,7 @@ With `segments` at `null`, `time_aggregation` is `null`.
 
 ### Text with expressions
 
-A value in `with` can contain text and one or more expressions.
+A value in `with` or a member in `select` can contain text and one or more expressions.
 Its value is text, with the value of each expression written in its place:
 
 ```yaml
@@ -706,8 +755,8 @@ The `kind` of an issue is one of these checks:
 | --- | --- |
 | `structure` | Two steps share an `id`, an inherited input has the name of another input, or a playbook contains itself. |
 | `reference` | An expression refers to an input that does not exist, or a nested playbook is given an input it does not declare. |
-| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, or an expression cannot be evaluated with the input values. |
-| `dims` | A step needs a dimension that neither `initial_data` lists nor an earlier step adds, or that an earlier step removed. |
+| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, an expression cannot be evaluated with the input values, or a `select` expression gives neither text nor a whole number. |
+| `dims` | A step needs or selects a dimension that neither `initial_data` lists nor an earlier step adds, or that an earlier step removed, or a nested step selects another member than the step around it. |
 | `config` | The settings of a step do not fit what its block accepts, or `apply_settings` cannot apply a setting that a run gives. |
 | `environment` | Two blocks describe the same environment differently. |
 

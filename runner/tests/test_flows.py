@@ -56,7 +56,7 @@ class _RuntimeFake(MantaBlock[_FakeConfig]):
     DIMS = BlockDims()
 
     def run(self, base: Revision) -> Revision:
-        return commit_step(base, f"{self.config.label}|")
+        return commit_step(base, f"{self.config.label}|{self.selection or ''}")
 
 
 def _spec(name: str = "runtime_fake", env: str = "default") -> BlockSpec:
@@ -162,20 +162,26 @@ def _completed(output: dict | None):
 
 
 @pytest.mark.parametrize(
-    ("config", "label"), [({"label": "tidy"}, "tidy|"), ({}, "|")], ids=["set", "default"]
+    ("config", "selection", "label"),
+    [
+        ({"label": "tidy"}, {}, "tidy|"),
+        ({}, {}, "|"),
+        ({}, {"period": "2050"}, "|{'period': '2050'}"),
+    ],
+    ids=["set", "default", "selected"],
 )
 def test_the_block_flow_runs_the_named_block_with_its_config(
-    root: dict, config: dict, label: str
+    root: dict, config: dict, selection: dict, label: str
 ) -> None:
     # When: the flow's own body, as it runs inside the block's container
     result = flows.run_block.fn(
         block="runtime_fake",
         step_name="cluster",
         config=config,
-        revision=root,
+        revision={**root, "selection": selection},
     )
 
-    # Then: the revision and the settings both arrived, and the
+    # Then: the revision, its selection and the settings all arrived, and the
     # result comes back as plain data, a new revision in the input's own store.
     output = RevisionRef.from_dict(result)
     assert output.store == root["store"]

@@ -17,14 +17,18 @@ lives outside this package and can be swapped without touching a single block.
 """
 
 from abc import ABC, abstractmethod
+from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.dataclasses import dataclass
 
 if TYPE_CHECKING:
     from datarecord import Revision
+
+Selection = dict[str, str]
+"""The member of each named dimension that a revision is narrowed to."""
 
 
 class BlockDefinitionError(Exception):
@@ -59,14 +63,31 @@ class RevisionRef:
     processes and machines, which a loaded model could not survive. `store` names a
     datarecord store, either a local directory or an `s3://` address, and `id` names
     one revision in that store: the fields a datarecord `Revision` serialises to.
+    `selection` narrows the revision to one member of each named dimension, as the
+    `select` of a step names it.
     """
 
     store: str
     id: UUID
+    selection: Selection = Field(default_factory=dict)
+
+    def select(self, dim: str, member: str) -> "RevisionRef":
+        """This pointer narrowed to `member` of `dim`.
+
+        Raises:
+            ValueError: If `dim` is already narrowed to another member.
+        """
+        held = self.selection.get(dim, member)
+        if held != member:
+            raise ValueError(
+                f"dimension {dim!r} is narrowed to {held!r}, so it cannot be narrowed to {member!r}"
+            )
+        return replace(self, selection={**self.selection, dim: member})
 
     def to_dict(self) -> dict:
         """Turn this pointer into plain data, for sending to another process."""
-        return {"store": self.store, "id": str(self.id)}
+        selection = {"selection": dict(self.selection)} if self.selection else {}
+        return {"store": self.store, "id": str(self.id), **selection}
 
     @classmethod
     def from_dict(cls, data: dict) -> "RevisionRef":
@@ -157,11 +178,17 @@ class MantaBlock[CONFIG_T: ConfigSchema](ABC):
                 "`CONFIG` to a `ConfigSchema` subclass."
             )
 
-    def __init__(self, config: CONFIG_T | dict) -> None:
+    def __init__(self, config: CONFIG_T | dict, selection: Selection | None = None) -> None:
         self.config: CONFIG_T = cast(
             CONFIG_T,
             config if isinstance(config, self.CONFIG) else self.CONFIG.model_validate(config),
         )
+        self.selection: Selection = selection or {}
+        """The member of each dimension that `run`'s revision is narrowed to.
+
+        `run` receives the whole revision. A block that works on one member of a
+        dimension reads that member here.
+        """
 
     @abstractmethod
     def run(self, base: "Revision") -> "Revision":
