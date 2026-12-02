@@ -143,7 +143,7 @@ export function ProjectPage() {
   return (
     <ProjectLayout>
       {(activeTab === "build" || activeTab === "inspect") && (
-        <RecordPages key={activeTab} pageId={detailId ?? null} />
+        <RecordPages key={projectId} pageId={detailId ?? null} />
       )}
 
       {activeTab === "run" && <RunsView />}
