@@ -11,3 +11,6 @@
 # To inject a new setting, add its name here, then set it in GitHub.
 FEEDBACK_SCRIPT_URL
 FEEDBACK_SCRIPT_SECRET
+# false hides "Continue as guest" and makes the backend refuse guest logins, so
+# only existing users can sign in. Unset, guests can sign in.
+GUEST_LOGIN_ENABLED

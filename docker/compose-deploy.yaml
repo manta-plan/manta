@@ -23,6 +23,9 @@
 #   after backend/.env, so they win. The Deploy workflow writes that file from
 #   GitHub secrets and variables (scripts/deploy/render-instance-env.sh), and
 #   it lives outside the checkout so that a deployment does not overwrite it.
+#   vm-deploy.sh also hands the file to Compose, so a ${NAME:-default} in the
+#   compose files, such as GUEST_LOGIN_ENABLED, resolves from it. A value that
+#   a compose file sets without such a substitution is out of its reach.
 #
 # A new service needs a line here, with `ports: !reset []` when it publishes a
 # port, and a matching entry in publish-images.yml if it has its own image.
