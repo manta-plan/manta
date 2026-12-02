@@ -75,15 +75,7 @@ def put_datarecord_session_registration(
     service: DatarecordSessionService = Depends(),
     current_user: AuthenticatedUserResult = Security(authenticated_user),
 ) -> DatarecordSessionRegistrationResult:
-    return service.put_registration(
-        project_uuid,
-        user=current_user,
-        name=name,
-        kind=request.kind,
-        store=request.store,
-        revision=request.revision,
-        packs=request.packs,
-    )
+    return service.put_registration(project_uuid, user=current_user, name=name, request=request)
 
 
 @router.delete("/registrations/{name}", status_code=status.HTTP_204_NO_CONTENT)

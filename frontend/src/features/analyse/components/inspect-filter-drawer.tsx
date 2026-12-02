@@ -288,11 +288,14 @@ export function InspectFilterDrawer({
           Applies to every widget in this view, and is saved with it. Widgets that can't use a
           filter say so.
         </p>
-        <PeriodSection
-          value={filters.period}
-          periods={periods}
-          onChange={(period) => onChange({ ...filters, period })}
-        />
+        {/* A record without investment periods has none to pick. */}
+        {periods.length > 0 && (
+          <PeriodSection
+            value={filters.period}
+            periods={periods}
+            onChange={(period) => onChange({ ...filters, period })}
+          />
+        )}
         <BusSection
           value={filters.buses}
           allBuses={allBuses}

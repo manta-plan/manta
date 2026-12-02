@@ -55,11 +55,11 @@ describe("chart SQL", () => {
     // The catalog is set only now, after the module loaded: a name built at import would be bare.
     setRecordCatalog("rec");
     await loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[0]).toContain("rec.manta.attribute_summary");
+    expect(queries[0]).toContain("rec.attribute_summary");
     expect(queries[0]).toContain('rec.attributes."p_max_pu"');
     setRecordCatalog("other");
     await loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[1]).toContain("other.manta.attribute_summary");
+    expect(queries[1]).toContain("other.attribute_summary");
     expect(queries[1]).not.toContain("rec.");
   });
 

@@ -126,6 +126,23 @@ A diff of an edited sentence then shows that sentence alone, rather than the res
 A sentence too long to read on one line may break after a comma or colon, so each line holds one clause.
 This applies to Markdown files in the repository, not to PR or issue bodies, where GitHub renders each line break.
 
+### Model-agnostic code and docs
+
+Manta aims to work with any energy modelling framework.
+The blocks that ship with it today use [PyPSA](https://pypsa.org), because building on one framework first gets us to a working MVP sooner.
+Therefore:
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1290a77a096f06a4877432b78ccc4d6ea6b154c3051892c01a32fae67961150d -->
+
+- Name specific modelling frameworks in the blocks and playbooks that use them, in their tests and examples, and when documenting those blocks and playbooks.
+- In shared code and general documentation, use generic terms such as "modelling framework".
+  For instance, say "a model" or "a network", not `pypsa.Network`.
+- Configuration keys, environment names, and service names are exempt when you set them or quote them as literal deployment identifiers.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ### Dependency updates
 
 We update dependencies by hand, with no automatic version bumps, because a new version can contain a breaking change that needs manual testing.
@@ -244,8 +261,7 @@ uv run ruff format --check src tests
 uv run pytest
 ```
 
-The SQL guard in `src/datarecord_session/guard.py` started as a copy of `docker/quack-server/app/quack.py`.
-Until the quack-server is removed, make every change to the rules of one in the other as well.
+The SQL guard is `src/datarecord_session/guard.py`.
 <!-- --8<-- [end:docs-datarecord-session] -->
 
 ## Frontend

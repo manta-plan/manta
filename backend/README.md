@@ -180,6 +180,17 @@ If Keycloak is already running from before this change, run `docker compose up` 
 Deployed servers get them on their next deploy, because `scripts/deploy/vm-deploy.sh` stops and restarts the whole stack.
 
 Users who are already signed in keep their old session limits until they sign in again.
+
+## Feedback
+
+`POST /v1/feedback` takes feedback from signed-in users and forwards it to an Apps Script web app that appends it to a Google Sheet (source and setup: `tools/feedback-apps-script`).
+The backend adds the username and gives an optional screenshot (a base64 PNG) a random UUID, which the script saves the file under and records in the row.
+
+The backend can only add feedback, never read or delete it, so it survives a compromised or wiped app.
+A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from GitHub, as described in the README under "Internal test deployment".
+For local work, set them in `backend/.env` and do not commit them.
+Without a URL the endpoint returns `503`.
+
 <!-- --8<-- [end:docs-dev] -->
 
 ## Manually testing a run
