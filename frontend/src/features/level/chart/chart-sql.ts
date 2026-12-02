@@ -8,7 +8,7 @@ import {
   sqlName,
   sqlString,
 } from "../../project/lib/record-server/client";
-import { levelCtes, spanCondition, type LevelQueryScope } from "../level-sql";
+import { levelCtes, spanCondition, timestepSql, type LevelQueryScope } from "../level-sql";
 import { OUTPUT } from "../table/table-queries";
 
 // The chart drawer's reads. Every time series comes back as one list per
@@ -36,7 +36,7 @@ const toNumbers = (values: unknown): (number | null)[] =>
 export async function loadAxis(scope: LevelQueryScope): Promise<Axis> {
   const rows = await serverQuery<{ t: number; w: number }>(`
     WITH span AS (SELECT snapshot FROM ${N("dimensions.snapshot")} WHERE ${spanCondition("snapshot", scope.period, scope.timeWindow)})
-    SELECT epoch_ms(t.snapshot.timestep)::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
+    SELECT epoch_ms(${timestepSql("t.snapshot", scope.period)})::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
     FROM span t LEFT JOIN ${N("attributes.snapshot_weighting_generators")} w ON w.snapshot = t.snapshot
     ORDER BY t.snapshot`);
   return { times: rows.map((row) => Number(row.t)), weights: rows.map((row) => Number(row.w)) };

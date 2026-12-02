@@ -16,7 +16,8 @@ import { viewName } from "../../project/lib/record-server/view-names";
 // - `period`: the investment period, as text; the period filter follows it.
 // - `bus`: a location (site), as the map and the bus filter name them.
 // - `carrier`: the carrier filter follows it.
-// - `snapshot`: the record's snapshot (STRUCT(period, timestep)); a time axis.
+// - `snapshot`: the record's snapshot (STRUCT(period, timestep), or a plain
+//   timestamp when the record has no investment periods); a time axis.
 // - `w`: the hours a snapshot stands for, to weight averages over time.
 
 /**
@@ -73,8 +74,34 @@ export interface BuiltInQuery extends ResultQuery {
 
 // ------------------------------------------------------------ Shared SQL
 
+// A record's snapshot is a STRUCT(period, timestep), or a plain timestamp when it
+// has no investment periods. SQL reads its parts through these markers, which
+// compileQuerySql expands for the record's shape (a record without periods has
+// the empty period "" and every entity is active):
+//   @period_text(x)    the period as text
+//   @period_num(x)     the period as a number (NULL without periods)
+//   @period_prefix(x)  the period and a separator, to put before a time label
+//   @timestep(x)       the timestep
+const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
+
+/** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
+export function resolveSnapshotParts(sql: string, hasPeriods: boolean): string {
+  return sql.replace(SNAPSHOT_MARKER, (_match, part: string, snapshot: string) => {
+    switch (part) {
+      case "period_text":
+        return hasPeriods ? `CAST(${snapshot}.period AS VARCHAR)` : "''";
+      case "period_num":
+        return hasPeriods ? `${snapshot}.period` : "NULL::DOUBLE";
+      case "period_prefix":
+        return hasPeriods ? `CAST(${snapshot}.period AS VARCHAR) || ' · '` : "''";
+      default:
+        return hasPeriods ? `${snapshot}.timestep` : snapshot;
+    }
+  });
+}
+
 /** Each snapshot, its period (as text) and the hours it stands for. */
-const SNAPSHOTS = `SELECT s.snapshot, CAST(s.snapshot.period AS VARCHAR) AS period, coalesce(w.value, 1) AS w
+const SNAPSHOTS = `SELECT s.snapshot, @period_text(s.snapshot) AS period, coalesce(w.value, 1) AS w
     FROM dimensions.snapshot s
     LEFT JOIN attributes.snapshot_weighting_generators w ON w.snapshot = s.snapshot`;
 
@@ -97,15 +124,16 @@ const LOCATIONS = `SELECT pc.connection.entity AS entity, any_value(bl.location)
     WHERE pc.connection.port = 0 AND NOT bl.virtual
     GROUP BY 1`;
 
-/** The periods each entity is active in: build_year ≤ period < build_year + lifetime, and `active`. */
-const ACTIVE = `SELECT e.entity, CAST(y.period AS VARCHAR) AS period
+/** The periods each entity is active in: build_year ≤ period < build_year + lifetime, and `active`. Without periods, in the one empty period whenever `active`. */
+const ACTIVE = `SELECT e.entity, coalesce(CAST(y.period AS VARCHAR), '') AS period
     FROM properties.entity e
-    CROSS JOIN (SELECT DISTINCT snapshot.period AS period FROM dimensions.snapshot) y
+    CROSS JOIN (SELECT DISTINCT @period_num(snapshot) AS period FROM dimensions.snapshot) y
     LEFT JOIN attributes.build_year b ON b.entity = e.entity
     LEFT JOIN attributes.lifetime l ON l.entity = e.entity
     LEFT JOIN attributes.active a ON a.entity = e.entity
-    WHERE coalesce(b.value, 0) <= y.period
-      AND y.period < coalesce(b.value, 0) + coalesce(l.value, 'inf'::DOUBLE)
+    WHERE (y.period IS NULL
+        OR (coalesce(b.value, 0) <= y.period
+            AND y.period < coalesce(b.value, 0) + coalesce(l.value, 'inf'::DOUBLE)))
       AND coalesce(a.value, true)`;
 
 /** Optimised capacity: p_nom_opt, s_nom_opt for lines, e_nom_opt for stores. */
@@ -503,15 +531,16 @@ export function compileQuerySql(
   sql: string,
   catalog: string,
   queries: ResultQuery[] = BUILT_IN_QUERIES,
+  hasPeriods = true,
 ): string {
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, queries);
-  if (used.length === 0) return qualify(body, catalog);
+  if (used.length === 0) return resolveSnapshotParts(qualify(body, catalog), hasPeriods);
   // Inlined, not materialised, so a widget's filters reach into each table.
   const ctes = used.map(
     (query) => `${query.name} AS NOT MATERIALIZED (\n${query.sql.trim().replace(/;\s*$/, "")}\n)`,
   );
-  return qualify(`WITH ${ctes.join(",\n")}\n${body}`, catalog);
+  return resolveSnapshotParts(qualify(`WITH ${ctes.join(",\n")}\n${body}`, catalog), hasPeriods);
 }
 
 // ------------------------------------------------------------ The output contract
@@ -547,9 +576,9 @@ export function checkOutput(output: OutputColumn[], kind: ValueKind): OutputChec
   if (byName.has("w") && !numeric(byName.get("w")))
     problems.push(`\`w\` is ${byName.get("w")}; it must be a number of hours.`);
   const snapshot = byName.get("snapshot");
-  if (snapshot && !/^STRUCT\(.*period.*timestep/i.test(snapshot.replaceAll('"', "")))
+  if (snapshot && !/^(STRUCT\(.*period.*timestep|TIMESTAMP)/i.test(snapshot.replaceAll('"', "")))
     problems.push(
-      "`snapshot` must be the record's snapshot (dimensions.snapshot), a STRUCT(period, timestep).",
+      "`snapshot` must be the record's snapshot (dimensions.snapshot), a STRUCT(period, timestep) or a TIMESTAMP.",
     );
   if (kind === "static" && snapshot)
     problems.push(

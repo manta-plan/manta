@@ -8,6 +8,7 @@ import { entityLabel, formatValue } from "../../project/lib/record-format";
 import { changeKey, defaultFor } from "../../project/lib/record-server/queries";
 import type { Manifest, ScenarioChangeValue } from "../../project/lib/record-server/types";
 import type { Level } from "../level";
+import { inPeriod } from "../level-sql";
 import type { PickedSeries } from "../level-store";
 import { CarrierCell, CopyId, Dot, GeoButton, LinkButton, SeriesChip, StatusCell } from "./cells";
 import { formatCell } from "./format";
@@ -479,8 +480,8 @@ export function memberColumns(
     if (kind.output)
       columns.push({
         key: "energy",
-        header: `${kind.output} ${ctx.period} [TWh]`,
-        description: `Energy in ${ctx.period}, weighted by snapshot_weighting_generators, from the run result`,
+        header: `${kind.output}${inPeriod(ctx.period)} [TWh]`,
+        description: `Energy${inPeriod(ctx.period)}, weighted by snapshot_weighting_generators, from the run result`,
         kind: "number",
         value: (entry) => (entry.energy === null ? null : entry.energy / 1e6),
         render: (entry) => formatCell(entry.energy === null ? null : entry.energy / 1e6, 3),
