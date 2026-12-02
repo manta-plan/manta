@@ -309,7 +309,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET` and `GUEST_LOGIN_ENABLED` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -322,6 +322,27 @@ A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
 A value must not contain a single quote or a line break.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
+
+### Replacing the default admin login
+
+Every instance starts with the user `manta-admin`, password `manta-admin`.
+On an instance that others can reach, such as `pentest`, replace that login with a random one, set as secrets on the VM's environment:
+
+```bash
+username="admin-$(openssl rand -hex 4)"
+password="$(openssl rand -base64 24)"
+echo "$username $password"
+gh secret set MANTA_ADMIN_USERNAME --env pentest --body "$username"
+printf %s "$password" | gh secret set MANTA_ADMIN_PASSWORD --env pentest
+```
+
+The commands print the login once, so store it in a password manager: GitHub does not show a secret again.
+The environment must exist, which it does after the first deployment to the VM, or after you create it under **Settings > Environments**.
+
+Then deploy with `reset_data` ticked.
+Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
+Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
+To rotate the login, set both secrets again and deploy with `reset_data` again.
 
 ### Deploying the `app` branch
 
