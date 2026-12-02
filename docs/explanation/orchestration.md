@@ -142,6 +142,24 @@ A run started beyond the limit is still accepted, and stays `SCHEDULED` until an
 The web app shows such a run as **Queued**.
 The blocks pool has no limit of its own, because a block runs only as a step of a playbook run.
 
+### How many runs one user has at once
+
+A queue that accepts every run lets one user fill it and hold back everyone else.
+So the backend limits the active runs of one user, to the number in the `MANTA_MAX_CONCURRENT_RUNS_PER_USER` variable.
+A run is active until its flow run reaches a final state, so a run that is still `SCHEDULED` counts.
+The backend counts over all of the user's projects, and asks Prefect for the states, because it stores none itself.
+While a user is at the limit, `POST /v1/runs` refuses their run with HTTP 429, and the web app shows the reason.
+
+Prefect has no limit per user, because it does not know which user a flow run belongs to.
+That is why this limit lives in the backend, unlike the limit on the pool.
+The backend takes a lock in its database for that user, from the count until the new run is stored.
+While one request holds the lock, the backend refuses any other request from the same user with HTTP 429.
+Two requests from one user at the same moment therefore cannot both take the last free place.
+A second request that waited for the lock instead would keep its database connection while it waited.
+A burst of requests from one user could then take every connection, and hold back everyone else.
+The lock is a Postgres advisory lock on the user's id, not a lock on a row.
+So nothing else that reads or changes the user waits for it.
+
 ### How long a run may take
 
 Each flow has a timeout, read from a variable in the process that executes the flow:
@@ -169,13 +187,42 @@ A block that does not is stopped by the playbook timeout instead.
 
 Either way the playbook run reaches a final state, which frees its slot in the playbooks pool.
 
+### What ends a run whose process is gone
+
+The timeouts above are enforced by the process that executes the flow, so they cannot end a playbook run whose process is gone.
+A playbook worker that is killed leaves such runs behind.
+Prefect keeps each one in the state it was in, so it counts against its user's limit and the container of its step runs on.
+
+So a playbook run sends two reports at an interval, and `python -m runner.deploy` registers one Prefect automation for each.
+An automation acts once its report has been missing for the heartbeat timeout:
+
+| Report                        | Sent as                                             | Automation                        | When the report stops                                             |
+| ----------------------------- | --------------------------------------------------- | --------------------------------- | ----------------------------------------------------------------- |
+| The process is alive          | Prefect's own heartbeat event                       | `crash-silent-playbook-runs`      | Prefect sets the playbook run to `CRASHED`, which frees its slot. |
+| The run is waiting for a step | A `manta.playbook-step.awaited` event for that step | `cancel-unawaited-playbook-steps` | Prefect sets the step to `CANCELLING`, which stops its container. |
+
+`MANTA_PLAYBOOK_HEARTBEAT_SECONDS` sets the interval, and `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` the timeout.
+`python -m runner.deploy` refuses an interval below 30 seconds, the shortest Prefect accepts, and a timeout below three intervals.
+One late report therefore ends nothing.
+
+Prefect watches a playbook run from the moment a worker claims it, so a queued run is never ended.
+It watches a step from the moment the step is dispatched, so a step still queued when the reports stop never starts.
+
+A deploy replaces both automations, and Prefect then no longer knows which flow runs they were watching.
+So `python -m runner.deploy` also sends a `manta.flow-run.watched` event for every claimed playbook run and every unfinished step.
+A run whose process was gone before the deploy is still ended that way.
+
 ### What the backend does
 
 The backend does three things with Prefect, and each is small:
 
-- It submits a run. `run_deployment` starts `run-playbook` with `timeout=0` and returns the flow run's id. The flow run gets the playbook document, the input values, the starting record, and the catalogue.
-- It observes a run. It reads the flow run's state, the states of its child flow runs for the status of each step, and the flow run's log.
-- It keeps the link. It inserts one row that ties the Manta run to the Prefect flow run id.
+- It submits a run.
+  `run_deployment` starts `run-playbook` with `timeout=0` and returns the flow run's id.
+  The flow run gets the playbook document, the input values, the starting record, and the catalogue.
+- It observes a run.
+  It reads the flow run's state, the states of its child flow runs for the status of each step, and the flow run's log.
+- It keeps the link.
+  It inserts one row that ties the Manta run to the Prefect flow run id.
 
 The backend never runs flow code and never starts a worker.
 So a playbook run continues while the backend restarts, and the backend reads the right state on the next request.
@@ -224,4 +271,5 @@ The local stack publishes the Prefect UI on `localhost:4200`, for development on
 A change to what a run does belongs in `playbook` or a block library.
 A change to where or how a step runs belongs in a work pool, a worker or an image.
 `runner` and the stack set those up.
-Retries, timeouts and limits on concurrent runs are Prefect settings, so a change to them belongs in Prefect's configuration, not in the backend.
+Retries, timeouts, the limit on concurrent playbook runs and what ends a run whose process is gone are Prefect settings, so a change to them belongs in Prefect's configuration, not in the backend.
+The limit on one user's active runs is the exception: it depends on who owns a run, which only the backend knows.

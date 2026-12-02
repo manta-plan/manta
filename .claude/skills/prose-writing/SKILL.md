@@ -51,6 +51,10 @@ Where two differ, the earlier one wins.
 When unsure how to write a sentence, find the construct in the Google guide and follow it.
 Do not invent a house rule in its place.
 
+The rules in this skill are guidelines, not laws.
+Break one when following it would make the text read worse, such as a sentence that sounds reordered or a rewrite that loses the plain meaning.
+A sentence a colleague would say out loud beats a sentence that passes every check.
+
 ## What this project adds
 
 A handful of facts the guides cannot know.
@@ -69,7 +73,7 @@ A handful of facts the guides cannot know.
   Two sentences that depend on each other may share a sentence through "because", "so", "which" or "when".
   A paragraph in which every sentence does so reads as one voice, and a paragraph of eight-word sentences reads as a list.
   Aim for a page average between 14 and 18 words, with some sentences under 10 and some near 25.
-  Treat 25 as the point past which a sentence is read twice, so 25 is in and 26 is out.
+  Treat 25 as the point past which a sentence is often read twice, so look again at a longer one, and split it if that reads better.
   Link text counts as words.
   Judge the sentence by the reader first, as GOV.UK asks, and use the numbers as a check afterwards.
   Where one idea per sentence and the six-sentence paragraph pull against each other, keep the joined sentence.
@@ -78,7 +82,17 @@ A handful of facts the guides cannot know.
   The word table in project.md applies it to the project's own words.
 - **Spelling is British** on pages and in docstrings, and one spelling applies per page.
   Code, keys, identifiers and quoted messages keep their own spelling, so the prose has "normalises" and a method may stay `normalize`.
-  No semicolons: write two sentences, a colon or a list.
+  A semicolon may join two short clauses that make one point; otherwise write two sentences, a colon or a list.
+- **Point to another page with "see", the reader's goal first, in a few words.**
+  "To learn more about Manta's target users, see […]." "For more detail on these stages, see […]."
+  Not "For the users Manta is designed for and the constraints they place on its design, see […]", which makes the reader hold a long phrase before the verb.
+- **Prefer a plain noun to a "what", "why" or "how" clause.**
+  "For more detail on these stages", not "For what you do in each stage".
+  Avoid clauses that end in "in it" or "on it", and "in which" where "where" works.
+  Keep a clause where no plain noun says the same thing: "how they influence the design".
+- **Introduce a table or figure with one sentence of what it shows.**
+  "The table below shows the current functionality of each stage", not "Each row names a stage, …".
+- **Describe a process from the reader's work**, not from the app's screens.
 - **Gloss every acronym and domain term at first use** on a page.
   The explanation, in six words or fewer, runs in the sentence, and the term follows it in parentheses, as the Google guide spells out an acronym before it: "a table indexed by timestamp (a time series)", not "a time series (a table indexed by timestamp)".
   Link the term to the page that defines it, so a term is defined once and linked elsewhere.
@@ -115,6 +129,7 @@ The Google guide's page on error messages applies, and these rules are added:
 
 Before a page, a PR body or an issue is done, read it once against this list.
 Each item points at the guide that owns it.
+A "yes" to a question is a prompt to look again, not an order to rewrite: keep the sentence when the fix reads worse.
 Items 1 to 11 are read on every prose line, item 12 on every sentence, and item 13 on every table.
 
 1. Could a reader who has only the Google guide find a rule this text breaks?
@@ -147,6 +162,7 @@ Items 1 to 11 are read on every prose line, item 12 on every sentence, and item 
 10. Does any sentence describe the text instead of the subject?
     "Two cases look alike and are treated differently", "this section covers" and "the point of this is" announce a sentence instead of being one.
     Delete the frame and keep the sentence it announced.
+    A sentence that says what a table or figure shows, such as "The table below shows …", is not a frame.
     An opening sentence states what the reader can do after the page, or states the claim the page supports.
     It is never an aphorism such as "a function is what it returns, not how it computes it", and never a question.
     A rule set off in a blockquote is the same aphorism with a frame around it.
@@ -162,6 +178,9 @@ Items 1 to 11 are read on every prose line, item 12 on every sentence, and item 
     A trailing qualifier, a link back to a known term or an aside after the point is the fault.
     A gloss parenthesis, "(a time series)", is the term's name and not a fault.
     Item 6 is a case of this rule: the situation opens the sentence because the reader holds it.
+    Fix a trailing qualifier, but keep subject, verb, object order.
+    Do not move an object or a long condition to the front only to put the point at the end: a reviewer described that order as "a different version of Yoda".
+    Read the sentence aloud, and if it sounds reordered, put it back.
 13. Do the table cells pass items 2, 7, 11 and 12, and the word table in project.md?
     A cell that states a result is a full sentence with its actor: "`load` raises `ValueError` if a column has no header", not "is refused when read".
     A cell that names a thing is a fragment, and every cell in a column takes the same form.

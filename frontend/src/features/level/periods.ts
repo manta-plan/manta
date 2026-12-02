@@ -4,13 +4,15 @@
 
 import { useEffect, useMemo } from "react";
 import { useShownData } from "../project/lib/record-data";
-import { serverName, serverQuery } from "../project/lib/record-server/client";
+import { serverName, serverQuery, sqlString } from "../project/lib/record-server/client";
 import type { Level } from "./level";
-import type { LevelQueryScope } from "./level-sql";
+import { NO_PERIOD, type LevelQueryScope } from "./level-sql";
 import { useCrossFilter, useLevelStore } from "./level-store";
 
 // The record's investment periods (dimensions.snapshot's periods), each with its
-// span of timesteps, and the one shown: global, first by default.
+// span of timesteps, and the one shown: global, first by default. A record
+// whose snapshot is a plain datetime has no periods: it gets one span of all
+// its snapshots, with the period NO_PERIOD, and the page shows no period control.
 
 export interface PeriodSpan {
   period: string;
@@ -21,7 +23,17 @@ export interface PeriodSpan {
   snapshots: number;
 }
 
-function loadPeriods(): Promise<PeriodSpan[]> {
+async function loadPeriods(): Promise<PeriodSpan[]> {
+  const [shape] = await serverQuery<{ type: string }>(
+    `SELECT typeof(snapshot)::VARCHAR AS type FROM ${serverName("dimensions.snapshot")} LIMIT 1`,
+  );
+  if (shape && !shape.type.startsWith("STRUCT"))
+    return serverQuery<PeriodSpan>(`
+      SELECT ${sqlString(NO_PERIOD)} AS period,
+             strftime(min(snapshot), '%Y-%m-%dT%H:%M:00Z') AS start,
+             strftime(max(snapshot), '%Y-%m-%dT%H:%M:00Z') AS "end",
+             count(*)::INTEGER AS snapshots
+      FROM ${serverName("dimensions.snapshot")}`);
   return serverQuery<PeriodSpan>(`
     SELECT snapshot.period::VARCHAR AS period,
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
@@ -31,7 +43,7 @@ function loadPeriods(): Promise<PeriodSpan[]> {
     GROUP BY ALL ORDER BY min(snapshot.period)`);
 }
 
-/** The periods, and the one shown (kept valid: the first when the shown one isn't the record's). */
+/** The periods (none shown to the user for NO_PERIOD), and the one shown (kept valid: the first when the shown one isn't the record's). */
 export function usePeriods(): {
   periods: PeriodSpan[];
   period: string | null;

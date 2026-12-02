@@ -98,7 +98,7 @@ export function RecordScenariosPanel({
         title={recordError ?? undefined}
       >
         <span>
-          Can't reach the record server.{" "}
+          Can't reach the datarecord session.{" "}
           <button
             type="button"
             onClick={reconnect}

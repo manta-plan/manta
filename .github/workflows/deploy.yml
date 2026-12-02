@@ -17,6 +17,10 @@ name: Deploy
 #
 # Two refs are involved. The workflow and scripts/deploy/ come from the branch
 # picked under "Use workflow from"; the `ref` input is what gets deployed.
+#
+# Settings that differ per instance, such as whether guests can sign in, come
+# from GitHub secrets and variables of the VM's environment: see
+# scripts/deploy/instance-env.list. A VM with none keeps the backend's defaults.
 
 on:
   workflow_dispatch:
@@ -29,6 +33,10 @@ on:
         description: GCP project that hosts the VM
         required: true
         type: string
+      machine_type:
+        description: GCP machine type of a new VM (empty uses the variable GCP_MACHINE_TYPE)
+        type: string
+        default: ""
       ref:
         description: Branch, tag or SHA to deploy
         required: true
@@ -52,6 +60,10 @@ on:
         description: GCP project that hosts the VM
         required: true
         type: string
+      machine_type:
+        description: GCP machine type of a new VM (empty uses the variable GCP_MACHINE_TYPE)
+        type: string
+        default: ""
       ref:
         description: Branch, tag or SHA to deploy
         required: true
@@ -89,7 +101,9 @@ env:
   SITE_HOST: ${{ inputs.vm_name }}.manta-plan.org
   GCP_PROJECT: ${{ inputs.gcp_project }}
   GCP_ZONE: ${{ vars.GCP_ZONE }}
-  GCP_MACHINE_TYPE: ${{ vars.GCP_MACHINE_TYPE }}
+  GCP_MACHINE_TYPE: ${{ inputs.machine_type || vars.GCP_MACHINE_TYPE }}
+  # Where GCP_MACHINE_TYPE came from, for the messages that reject it.
+  MACHINE_TYPE_SOURCE: ${{ inputs.machine_type && 'the machine_type input' || 'the repository variable GCP_MACHINE_TYPE' }}
   # The project of the manta-plan.org Cloud DNS zone. Defaults to the VM's own
   # project; set the variable when the VM lives elsewhere.
   GCP_DNS_PROJECT: ${{ vars.GCP_DNS_PROJECT || inputs.gcp_project }}
@@ -112,12 +126,19 @@ jobs:
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
         run: |
           failed=0
-          for name in GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT GCP_ZONE GCP_MACHINE_TYPE; do
+          for name in GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT GCP_ZONE; do
             if [ -z "${!name}" ]; then
               echo "::error::Repository variable $name is not set (Settings > Secrets and variables > Actions > Variables)."
               failed=1
             fi
           done
+          if [ -z "$GCP_MACHINE_TYPE" ]; then
+            echo "::error::No machine type is set. Fill in the machine_type input, or set the repository variable GCP_MACHINE_TYPE (Settings > Secrets and variables > Actions > Variables)."
+            failed=1
+          elif ! [[ "$GCP_MACHINE_TYPE" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)+$ ]]; then
+            echo "::error::'$GCP_MACHINE_TYPE', from $MACHINE_TYPE_SOURCE, is not a machine type name. Use lowercase letters, digits, and hyphens with no spaces, such as e2-standard-4."
+            failed=1
+          fi
           # Must be a VM name and a DNS label at once, and short enough for the
           # resource names derived from it.
           if ! [[ "$VM_NAME" =~ ^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$ ]]; then
@@ -150,6 +171,21 @@ jobs:
 
       - name: Check permissions
         run: bash scripts/deploy/gcp-preflight.sh
+
+      # Before the images are built: a machine type the zone does not offer
+      # would otherwise only fail when the VM is created.
+      - name: Check that the machine type exists
+        run: |
+          if out=$(gcloud --project "$GCP_PROJECT" --quiet compute machine-types describe "$GCP_MACHINE_TYPE" --zone "$GCP_ZONE" --format='value(name)' 2>&1); then
+            echo "Machine type $GCP_MACHINE_TYPE exists in $GCP_ZONE"
+          elif grep -q 'has not been used in project .* or it is disabled' <<<"$out"; then
+            # Not fatal: only the deploy job enables the API, in a new project.
+            echo "::warning::Could not check machine type '$GCP_MACHINE_TYPE': the Compute Engine API is off in $GCP_PROJECT until the first deployment enables it."
+          else
+            echo "$out"
+            echo "::error::Could not find machine type '$GCP_MACHINE_TYPE', from $MACHINE_TYPE_SOURCE, in zone $GCP_ZONE (gcloud's message is above). To list the machine types of the zone, run: gcloud compute machine-types list --zones $GCP_ZONE"
+            exit 1
+          fi
 
       # Before anything is created: a vm_name another project already uses
       # would otherwise only fail after its VM and IP exist.
@@ -196,6 +232,10 @@ jobs:
 
       - name: Prepare the project and the VM
         id: vm
+        env:
+          # Empty unless this run asked for a machine type: only then does an
+          # existing VM of another type get a warning.
+          MACHINE_TYPE_INPUT: ${{ inputs.machine_type }}
         run: bash scripts/deploy/gcp-ensure-vm.sh
 
       - name: Wait for SSH
@@ -218,18 +258,47 @@ jobs:
           VM_IP: ${{ steps.vm.outputs.ip }}
         run: bash scripts/deploy/gcp-register-dns.sh
 
+      # Before the deployment, so the new containers start with the settings.
+      # The file is replaced on every deployment, so a setting removed in GitHub
+      # is removed from the VM too. The values go over stdin, never in a command
+      # line, where `ps` on the VM would show them.
+      - name: Send the instance settings to the VM
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+          ALL_VARS: ${{ toJSON(vars) }}
+        run: |
+          settings=$(bash scripts/deploy/render-instance-env.sh)
+          printf '%s\n' "$settings" | bash scripts/deploy/gcp-ssh.sh \
+            'sudo install -d -m 700 /etc/manta && sudo sh -c "umask 077 && cat > /etc/manta/instance.env"'
+
       - name: Deploy to the VM
         env:
           RESET_DATA: ${{ inputs.reset_data }}
+          # Optional: the host address the frontend publishes 80 and 443 on
+          # (default: every interface). Set it as a repository variable, or as
+          # a variable of this VM's environment to override the repository's.
+          BIND_IP: ${{ vars.BIND_IP }}
         run: |
           prefix="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
           args="--repo $GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git --sha $SHA --site-host $SITE_HOST --image-prefix $prefix"
+          # Checked here, before it goes into a command the VM's shell parses.
+          if [ -n "$BIND_IP" ]; then
+            if ! [[ "$BIND_IP" =~ ^(([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])\.){3}([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$ ]]; then
+              echo "::error::BIND_IP must be an IPv4 address, got: $BIND_IP"
+              exit 1
+            fi
+            args="$args --bind-ip $BIND_IP"
+          fi
           if [ "$RESET_DATA" = "true" ]; then
             args="$args --reset-data"
           fi
           bash scripts/deploy/gcp-ssh.sh "sudo bash -s -- $args" < scripts/deploy/vm-deploy.sh
 
       - name: Check the public URL
+        # A loopback BIND_IP keeps the site off the public address on purpose,
+        # so there is nothing to reach from here. The VM script has already
+        # checked the health endpoint locally.
+        if: ${{ !startsWith(vars.BIND_IP, '127.') }}
         run: |
           url="https://$SITE_HOST/v1/health"
           for attempt in $(seq 1 60); do

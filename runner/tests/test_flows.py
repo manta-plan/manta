@@ -96,6 +96,9 @@ flow run id. An exception stands for the wait being cut short at that point."""
 _STATE_CHANGES: list = []
 """Each state the runner asked Prefect to move a flow run to, with the flow run's id."""
 
+_EVENTS: list[dict] = []
+"""Each event the runner sent to Prefect."""
+
 
 class _FakePrefectClient:
     """Serves the flow runs and output artifacts of the steps the tests made up."""
@@ -127,9 +130,14 @@ def _prefect_client(monkeypatch: pytest.MonkeyPatch) -> None:
     _PUBLISHED_OUTPUTS.clear()
     _POLLS.clear()
     _STATE_CHANGES.clear()
+    _EVENTS.clear()
     monkeypatch.setattr(flows, "get_client", lambda sync_client: _FakePrefectClient())
+    monkeypatch.setattr(flows, "emit_event", lambda **event: _EVENTS.append(event))
     # A step that is not final yet is asked for again without the real pause.
     monkeypatch.setattr(flows, "BLOCK_POLL_SECONDS", 0)
+
+
+_BLOCK_FLOW_ID = uuid4()
 
 
 def _flow_run(state_type: str, name: str | None = None, flow_run_id=None):
@@ -140,7 +148,9 @@ def _flow_run(state_type: str, name: str | None = None, flow_run_id=None):
         is_final=lambda: state_type in {"COMPLETED", "FAILED", "CRASHED", "CANCELLED"},
         is_completed=lambda: state_type == "COMPLETED",
     )
-    return SimpleNamespace(id=flow_run_id or uuid4(), state=state)
+    return SimpleNamespace(
+        id=flow_run_id or uuid4(), state=state, name="acrid-auk", flow_id=_BLOCK_FLOW_ID
+    )
 
 
 def _completed(output: dict | None):
@@ -282,6 +292,88 @@ def test_a_step_is_dispatched_without_waiting_and_then_waited_for(
     assert result == RevisionRef(store=STORE, id=OUTPUT_ID)
     assert _POLLS[scheduled.id] == []
     assert _STATE_CHANGES == []
+
+
+def _run_a_step_that_takes(monkeypatch: pytest.MonkeyPatch, looks: int, seconds_per_look: int):
+    """Dispatch a step that is still running at each of `looks` looks and finished at
+    the next, with the clock moving on by `seconds_per_look` at each. Returns the step."""
+    running = _flow_run("RUNNING")
+    _PUBLISHED_OUTPUTS[running.id] = {"store": STORE, "id": OUTPUT_ID}
+    _POLLS[running.id] = [
+        *(_flow_run("RUNNING", flow_run_id=running.id) for _ in range(looks)),
+        _flow_run("COMPLETED", flow_run_id=running.id),
+    ]
+    clock = iter(range(0, 10_000, seconds_per_look))
+    fake_time = SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None)
+    monkeypatch.setattr(flows, "time", fake_time)
+    monkeypatch.setattr(flows, "run_deployment", MagicMock(return_value=running))
+    PrefectBlockRunner().run_block(
+        _spec(),
+        step_path=("cluster",),
+        config={},
+        revision=RevisionRef(store=STORE, id=REVISION_ID),
+    )
+    return running
+
+
+def test_a_playbook_run_reports_the_step_it_waits_for_as_soon_as_it_has_dispatched_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # When
+    step = _run_a_step_that_takes(monkeypatch, looks=0, seconds_per_look=5)
+
+    # Then: shaped like Prefect's own events of that flow run, so one automation takes both
+    assert [
+        {
+            "event": "manta.playbook-step.awaited",
+            "resource": {
+                "prefect.resource.id": f"prefect.flow-run.{step.id}",
+                "prefect.resource.name": "acrid-auk",
+            },
+            "related": [
+                {
+                    "prefect.resource.id": f"prefect.flow.{_BLOCK_FLOW_ID}",
+                    "prefect.resource.role": "flow",
+                    "prefect.resource.name": "run-block",
+                }
+            ],
+        }
+    ] == _EVENTS
+
+
+def test_a_playbook_run_reports_the_step_it_waits_for_at_the_heartbeat_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_PLAYBOOK_HEARTBEAT_SECONDS", "30")
+
+    # When the step takes a hundred seconds, looked at every ten
+    _run_a_step_that_takes(monkeypatch, looks=10, seconds_per_look=10)
+
+    # Then: once at the start and then every thirty seconds, not at every look
+    assert len(_EVENTS) == 4, "once at the start, then once every thirty seconds"
+
+
+def test_a_step_that_has_ended_is_not_reported_as_awaited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a step that was already final when the dispatch returned
+    monkeypatch.setattr(
+        flows,
+        "run_deployment",
+        MagicMock(return_value=_completed({"store": STORE, "id": OUTPUT_ID})),
+    )
+
+    # When
+    PrefectBlockRunner().run_block(
+        _spec(),
+        step_path=("cluster",),
+        config={},
+        revision=RevisionRef(store=STORE, id=REVISION_ID),
+    )
+
+    # Then
+    assert _EVENTS == [], "a report for an ended step would have Prefect wait for it again"
 
 
 def test_a_step_that_timed_out_fails_the_playbook_as_a_timeout(

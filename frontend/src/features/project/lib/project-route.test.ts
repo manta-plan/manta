@@ -10,9 +10,21 @@ import {
   projectRecordPageHref,
   projectRunHref,
   projectTabHref,
+  projectTabSwitchHref,
 } from "./project-route";
 
 describe("project routes", () => {
+  it("keeps the current record page when switching between Build and Inspect", () => {
+    expect(projectTabSwitchHref("p1", "build", "inspect", "component:Generator")).toBe(
+      "/project/p1/inspect/component:Generator",
+    );
+    expect(projectTabSwitchHref("p1", "inspect", "build", "entity:BE0%2Fwind")).toBe(
+      "/project/p1/build/entity:BE0%2Fwind",
+    );
+    expect(projectTabSwitchHref("p1", "build", "inspect")).toBe("/project/p1/inspect");
+    expect(projectTabSwitchHref("p1", "run", "inspect", "run-id")).toBe("/project/p1/inspect");
+  });
+
   it("reads the tab from the address", () => {
     expect(getActiveProjectTab("/project/p1")).toBe("build");
     expect(getActiveProjectTab("/project/p1/build")).toBe("build");

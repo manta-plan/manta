@@ -21,7 +21,7 @@ import { useProjectStore } from "../project/store/project-store";
 import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
-import { levelCtes, scopeKey } from "./level-sql";
+import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
 import {
   SPLIT_HEIGHT_DEFAULT,
   SPLIT_HEIGHT_MAX,
@@ -141,30 +141,34 @@ function PeriodsError() {
 function PeriodControl() {
   const { periods, period } = usePeriods();
   const setPeriod = useLevelStore((s) => s.setPeriod);
-  if (periods.length === 0 || period === null) return <div className="h-8" />;
+  // A record without investment periods has the time window alone.
+  if (periods.length === 0 || period === null || period === NO_PERIOD)
+    return <div className="h-8" />;
   // Equal columns, so any number of periods lines up; many scroll in the track.
   return (
-    <Segmented
-      variant="underline"
-      size="md"
-      equal
-      ariaLabel="Investment period"
-      value={period}
-      onChange={setPeriod}
-      options={periods.map((item) => ({
-        value: item.period,
-        label: item.period,
-        title: `Show the entities active in ${item.period}: build_year ≤ ${item.period} < build_year + lifetime`,
-      }))}
-      suffix={
-        <span className="flex items-center gap-1.5">
-          <LuLayers size={13} aria-hidden />
-          <span className="text-[10px] leading-none font-medium tracking-wide uppercase max-sm:hidden">
-            Investment period
-          </span>
+    <div className="flex max-w-full min-w-0 items-center gap-2">
+      {/* The group is named by its aria-label; this caption only shows it. */}
+      <span aria-hidden className="text-surface-500 flex shrink-0 items-center gap-1.5">
+        <LuLayers size={13} />
+        <span className="text-[10px] leading-none font-medium tracking-wide uppercase max-sm:hidden">
+          Investment period
         </span>
-      }
-    />
+      </span>
+      <Segmented
+        variant="underline"
+        size="md"
+        equal
+        ariaLabel="Investment period"
+        value={period}
+        onChange={setPeriod}
+        options={periods.map((item) => ({
+          value: item.period,
+          label: item.period,
+          title: `Show the entities active in ${item.period}: build_year ≤ ${item.period} < build_year + lifetime`,
+        }))}
+        className="min-w-0"
+      />
+    </div>
   );
 }
 
