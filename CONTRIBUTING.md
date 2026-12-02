@@ -5,15 +5,11 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Contributing to Manta
 
-Manta is a monorepo containing a Python backend (`backend/`), a Javascript
-frontend (`frontend/`), the modelling packages `playbook/` and
-`playbook-library/`, and the datarecord session service (`datarecord-session/`). This document is the canonical reference for coding
-standards on the project. It applies to everyone pushing code — core team,
-energy modelers, and outside contributors alike.
+Manta is a monorepo containing a Python backend (`backend/`), a Javascript frontend (`frontend/`), the modelling packages `playbook/` and `playbook-library/`, and the datarecord session service (`datarecord-session/`).
+This document is the canonical reference for coding standards on the project.
+It applies to everyone pushing code — core team, energy modelers, and outside contributors alike.
 
-If a file or module doesn't clearly fit the conventions below, raise it in your
-PR rather than guessing — conventions get updated by discussion, not by silent
-drift.
+If a file or module doesn't clearly fit the conventions below, raise it in your PR rather than guessing — conventions get updated by discussion, not by silent drift.
 
 <!-- --8<-- [start:docs-general] -->
 ## General
@@ -27,24 +23,17 @@ This section is modified from the original.
 -->
 ### AI-assisted contributions
 
-AI tools are welcome to help author code, pull requests, and issues. But the
-conversation around a change — PR and issue descriptions, comments, and review
-discussions — is how maintainers and contributors understand each other, so it
-must stay human and honest. Three rules:
+AI tools are welcome to help author code, pull requests, and issues.
+But the conversation around a change — PR and issue descriptions, comments, and review discussions — is how maintainers and contributors understand each other, so it must stay human and honest.
+Three rules:
 
-1. **AI-generated content must be marked**, preferably with a GitHub note alert
-   at the top of the generated section. Put verbose additional context (logs,
-   generated analysis, and long reproductions) in a collapsed `<details>` block
-   so it doesn't drown the discussion.
+1. **AI-generated content must be marked**, preferably with a GitHub note alert at the top of the generated section.
+   Put verbose additional context (logs, generated analysis, and long reproductions) in a collapsed `<details>` block so it doesn't drown the discussion.
 
    Don't silently mix hand-written and generated prose.
 
-2. **The human writes their own intent.** If a pull request or issue is more
-   than a self-documenting bug report, the author must write — or at least
-   rewrite in their own words — their personal intent and motivation by hand,
-   with everything else placed below it. Don't submit an AI-drafted description
-   as your own; the maintainers want the human's voice, concise and to the
-   point.
+2. **The human writes their own intent.** If a pull request or issue is more than a self-documenting bug report, the author must write — or at least rewrite in their own words — their personal intent and motivation by hand, with everything else placed below it.
+   Don't submit an AI-drafted description as your own; the maintainers want the human's voice, concise and to the point.
 
    ```markdown
    That's why this is important for me (handwritten)
@@ -62,14 +51,11 @@ must stay human and honest. Three rules:
    </details>
    ```
 
-3. **Conversations are not held through an agent.** Posting bare information via
-   an agent — e.g. a log, a test result, or a reproduction — is fine as long as
-   it's marked (see rule 1). But discussion itself — replies, answers to
-   questions, and review back-and-forth — must be written by the human. Don't let
-   an agent argue, agree, or decide on your behalf.
+3. **Conversations are not held through an agent.** Posting bare information via an agent — e.g. a log, a test result, or a reproduction — is fine as long as it's marked (see rule 1).
+   But discussion itself — replies, answers to questions, and review back-and-forth — must be written by the human.
+   Don't let an agent argue, agree, or decide on your behalf.
 
-In the tree nothing is marked: a `Co-Authored-By:` trailer naming the AI tool
-is the record.
+In the tree nothing is marked: a `Co-Authored-By:` trailer naming the AI tool is the record.
 
 ### Architecture decisions
 
@@ -79,54 +65,37 @@ An ADR can contain a plan, reviewed before or with the implementation, and ends 
 
 ### Commits
 
-We squash-merge PRs, so the **PR title** becomes the commit message — that's
-what needs to follow a convention, not individual commits. We use a reduced
-version of [Conventional Commits](https://www.conventionalcommits.org/), since
-the full spec assumes one type per commit, which doesn't hold once a PR's
-commits get squashed together:
+We only accept contributions with signed commits. Follow the [commit signing instructions](https://github.com/manta-plan/manta/issues/288) to set up signing.
+We squash-merge PRs, so the **PR title** becomes the commit message — that's what needs to follow a convention, not individual commits.
+We use a reduced version of [Conventional Commits](https://www.conventionalcommits.org/), since the full spec assumes one type per commit, which doesn't hold once a PR's commits get squashed together:
 
 ```
 <type>[!]: <imperative description>
 ```
 
-- `type` is usually `feat`, `fix`, or `docs` — use `docs` only when the PR is
-  docs-only; a feature PR that happens to touch docs too is still `feat`.
-  The rest of [commitlint's default
-  types](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional)
-  are also allowed but less common here: `build`, `chore`, `ci`, `perf`,
-  `refactor`, `revert`, `style`, `test`.
+- `type` is usually `feat`, `fix`, or `docs` — use `docs` only when the PR is docs-only; a feature PR that happens to touch docs too is still `feat`.
+  The rest of [commitlint's default types](https://github.com/conventional-changelog/commitlint/tree/master/%40commitlint/config-conventional) are also allowed but less common here: `build`, `chore`, `ci`, `perf`, `refactor`, `revert`, `style`, `test`.
 - No scope (e.g. no `(backend)`) — it's not worth the overhead.
-- Append `!` for breaking changes (e.g. `feat!:`), enough on its own to drive
-  a changelog.
-- The description should be imperative and descriptive — read it as
-  completing "If applied, this commit will...".
-- The description starts with a lowercase letter (`feat: add login endpoint`,
-  not `feat: Add login endpoint`), as commitlint requires.
-- Header (the whole `<type>[!]: <description>` line) must be 100 characters
-  or fewer, and the description must not end with a full stop.
-- CI enforces this on the PR title via
-  [commitlint](https://commitlint.js.org/), configured in
-  `commitlint.config.cjs`.
+- Append `!` for breaking changes (e.g. `feat!:`), enough on its own to drive a changelog.
+- The description should be imperative and descriptive — read it as completing "If applied, this commit will...".
+- The description starts with a lowercase letter (`feat: add login endpoint`, not `feat: Add login endpoint`), as commitlint requires.
+- Header (the whole `<type>[!]: <description>` line) must be 100 characters or fewer, and the description must not end with a full stop.
+- CI enforces this on the PR title via [commitlint](https://commitlint.js.org/), configured in `commitlint.config.cjs`.
 - Open a PR against `main` for review before merging.
-- Style/formatting disputes are considered solved problems — defer to the
-  linter/formatter for the language you're working in rather than debating it
-  in review.
+- Style/formatting disputes are considered solved problems — defer to the linter/formatter for the language you're working in rather than debating it in review.
 
 ### Commit sign-off
 
-Every PR must contain a commit with a `Signed-off-by` trailer, which certifies
-that you wrote it or otherwise have the right to submit it under this project's
-licence, as the [Developer Certificate of Origin (DCO)](https://developercertificate.org/)
-states. Add the trailer when you commit with `git commit -s`, or add it to an
-existing commit with `git commit --amend -s`. A
-[GitHub check](https://github.com/dcoapp/app) enforces this on every PR. To
-sign off an open PR, you can add an empty commit with just the trailer.
+Every PR must contain a commit with a `Signed-off-by` trailer, which certifies that you wrote it or otherwise have the right to submit it under this project's licence, as the [Developer Certificate of Origin (DCO)](https://developercertificate.org/) states.
+Add the trailer when you commit with `git commit -s`, or add it to an existing commit with `git commit --amend -s`.
+A [GitHub check](https://github.com/dcoapp/app) enforces this on every PR.
+To sign off an open PR, you can add an empty commit with just the trailer.
 
 ### Licence headers
 
-Manta follows the [REUSE specification](https://reuse.software/spec-3.3/), and
-CI checks it on every PR. Every new file needs an SPDX header with its
-copyright holder and licence. The licence depends on the kind of file:
+Manta follows the [REUSE specification](https://reuse.software/spec-3.3/), and CI checks it on every PR.
+Every new file needs an SPDX header with its copyright holder and licence.
+The licence depends on the kind of file:
 
 | Kind of file | Licence | Examples |
 | --- | --- | --- |
@@ -134,14 +103,11 @@ copyright holder and licence. The licence depends on the kind of file:
 | Documentation and images | CC-BY-4.0 | Pages in `docs/`, `README.md` in the repository root, `frontend/README.md`, logos, and diagrams |
 | Configuration of tools and services, and lock files | CC0-1.0 | CI workflows, Docker Compose files, `.env` files, `mkdocs.yml`, `.gitignore`, formatter and linter settings, and `uv.lock` |
 
-A Markdown file uses CC-BY-4.0 unless a Python wheel includes it. A file that a
-wheel includes uses the licence of that package. For example,
-`backend/README.md` uses Apache-2.0, because `backend/pyproject.toml` sets it
-as the `readme` of the `manta` wheel.
+A Markdown file uses CC-BY-4.0 unless a Python wheel includes it.
+A file that a wheel includes uses the licence of that package.
+For example, `backend/README.md` uses Apache-2.0, because `backend/pyproject.toml` sets it as the `readme` of the `manta` wheel.
 
-Add the header with
-[`reuse annotate`](https://reuse.readthedocs.io/en/stable/man/reuse-annotate.html),
-and set `--license` to the licence of the file's kind:
+Add the header with [`reuse annotate`](https://reuse.readthedocs.io/en/stable/man/reuse-annotate.html), and set `--license` to the licence of the file's kind:
 
 ```sh
 uvx --from 'reuse[charset-normalizer]' reuse annotate --copyright "Manta contributors" --exclude-year --license Apache-2.0 <file>
@@ -150,20 +116,47 @@ uvx --from 'reuse[charset-normalizer]' reuse annotate --copyright "Manta contrib
 [`CONTRIBUTORS.md`](https://github.com/manta-plan/manta/blob/main/CONTRIBUTORS.md) lists the people that "Manta contributors" refers to.
 Add your name to it in your first pull request.
 
-A file that cannot take a comment, such as JSON, an image or a lock file,
-needs an entry in `REUSE.toml` instead. Check the whole repository with
-`uvx --from 'reuse[charset-normalizer]' reuse lint`.
+A file that cannot take a comment, such as JSON, an image or a lock file, needs an entry in `REUSE.toml` instead.
+Check the whole repository with `uvx --from 'reuse[charset-normalizer]' reuse lint`.
+
+### Markdown files
+
+Write one sentence per line, with no line breaks at a fixed width.
+A diff of an edited sentence then shows that sentence alone, rather than the rest of a reflowed paragraph.
+A sentence too long to read on one line may break after a comma or colon, so each line holds one clause.
+This applies to Markdown files in the repository, not to PR or issue bodies, where GitHub renders each line break.
+
+### Model-agnostic code and docs
+
+Manta aims to work with any energy modelling framework.
+The blocks that ship with it today use [PyPSA](https://pypsa.org), because building on one framework first gets us to a working MVP sooner.
+Therefore:
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1290a77a096f06a4877432b78ccc4d6ea6b154c3051892c01a32fae67961150d -->
+
+- Name specific modelling frameworks in the blocks and playbooks that use them, in their tests and examples, and when documenting those blocks and playbooks.
+- In shared code and general documentation, use generic terms such as "modelling framework".
+  For instance, say "a model" or "a network", not `pypsa.Network`.
+- Configuration keys, environment names, and service names are exempt when you set them or quote them as literal deployment identifiers.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+### Dependency updates
+
+We update dependencies by hand, with no automatic version bumps, because a new version can contain a breaking change that needs manual testing.
+[Dependabot alerts](https://github.com/manta-plan/manta/security/dependabot) report known vulnerabilities, and issue [#289](https://github.com/manta-plan/manta/issues/289) tracks the regular manual audit that follows the MVP.
+
+To test an update, read the changelog of every major version it crosses, run the lint, tests, and build of each package whose lockfile changed, and use the affected features on the local stack.
+State what you ran and what you checked by hand in the PR.
 <!-- --8<-- [end:docs-general] -->
 
 ## Backend (Python)
 <!-- --8<-- [start:docs-backend] -->
 
-The backend follows a **Model-Service-Controller (MSC)** pattern — essentially
-MVCS adapted for a JSON API, where the "view" is folded into the controller
-since we return data, not rendered pages. Background on the classic pattern:
-[MVCS introduction](https://pvha.hashnode.dev/mvcs-architecture);
-for how this maps onto FastAPI specifically, see
-[FastAPI's bigger-applications guide](https://fastapi.tiangolo.com/tutorial/bigger-applications/).
+The backend follows a **Model-Service-Controller (MSC)** pattern — essentially MVCS adapted for a JSON API, where the "view" is folded into the controller since we return data, not rendered pages.
+Background on the classic pattern: [MVCS introduction](https://pvha.hashnode.dev/mvcs-architecture); for how this maps onto FastAPI specifically, see [FastAPI's bigger-applications guide](https://fastapi.tiangolo.com/tutorial/bigger-applications/).
 
 | Layer               | Responsibility                                                                 |
 |---------------------|---------------------------------------------------------------------------------|
@@ -196,36 +189,27 @@ backend/
 
 ### Naming
 
-Use explicit suffixes so a filename alone tells you the layer: `user_route.py`,
-`user_service.py`... Same for class names: `GetUserResult`, `UserService`, `AuthMiddleware`...
+Use explicit suffixes so a filename alone tells you the layer: `user_route.py`, `user_service.py`...
+Same for class names: `GetUserResult`, `UserService`, `AuthMiddleware`...
 Entities are named after themselves (e.g. `user.py` / `User`), no suffix needed.
 
 ### Services & dependency injection
 
-Services are always classes, wired up via
-[FastAPI's dependency injection](https://fastapi.tiangolo.com/tutorial/dependencies/)
-rather than instantiated ad hoc — this gives consistent, predictable
-initialization instead of hand-rolled setup.
+Services are always classes, wired up via [FastAPI's dependency injection](https://fastapi.tiangolo.com/tutorial/dependencies/) rather than instantiated ad hoc — this gives consistent, predictable initialization instead of hand-rolled setup.
 
 ### Linting & formatting
 
-Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/),
-configured per package in its own `pyproject.toml` — the same rule set
-everywhere, so which package a file is in never changes how it should look.
+Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/), configured per package in its own `pyproject.toml` — the same rule set everywhere, so which package a file is in never changes how it should look.
 
-- **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every
-  Python package and auto-fixes what it can before each commit — see
-  [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) for one-time setup.
-- **In CI**, the same Ruff checks run read-only on every PR: they fail the
-  build on violations but never push a fixup commit. If pre-commit was
-  skipped or bypassed, fix locally and re-push. The other pre-commit hooks,
-  which check whitespace, YAML, merge conflict markers, and large files, run in
-  CI the same way.
+- **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every Python package and auto-fixes what it can before each commit — see [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) for one-time setup.
+- **In CI**, the same Ruff checks run read-only on every PR: they fail the build on violations but never push a fixup commit.
+  If pre-commit was skipped or bypassed, fix locally and re-push.
+  The other pre-commit hooks, which check whitespace, YAML, merge conflict markers, and large files, run in CI the same way.
 
 ### Testing
 
-We use [pytest](https://docs.pytest.org/). `backend/tests/` is split by test
-type, mirroring `src/manta/` inside each:
+We use [pytest](https://docs.pytest.org/).
+`backend/tests/` is split by test type, mirroring `src/manta/` inside each:
 
 ```
 backend/tests/
@@ -235,55 +219,40 @@ backend/tests/
 
 Structure test bodies as **Given/When/Then**, using plain comments.
 
-**TODO**: expand this with more guidance (fixtures, mocking conventions, what
-belongs in unit vs. integration) as we accumulate more tests to draw examples
-from.
+**TODO**: expand this with more guidance (fixtures, mocking conventions, what belongs in unit vs. integration) as we accumulate more tests to draw examples from.
 <!-- --8<-- [end:docs-backend] -->
 
 ## Playbooks (`playbook/`, `playbook-library/`)
 <!-- --8<-- [start:docs-playbooks] -->
 
-These two are **not** backend code and deliberately do not follow the MSC pattern
-above: they are standalone libraries that must keep working outside Manta entirely.
+These two are **not** backend code and deliberately do not follow the MSC pattern above: they are standalone libraries that must keep working outside Manta entirely.
 
 - `playbook/` defines what a block and a playbook are, and runs playbooks.
-- `playbook-library/` is the modelling content — the blocks and playbooks Manta
-  ships.
+- `playbook-library/` is the modelling content — the blocks and playbooks Manta ships.
 
 Two boundaries matter more than anything else here, and both are enforced by tests:
 
-- **Neither package may import an orchestration tool** (Prefect, Docker, a scheduler)
-  or anything from `manta`. Running a block is a plain method call; what schedules
-  that call plugs in from outside through the `BlockRunner` protocol. This is what
-  lets a modeller write and test a block without any of Manta's infrastructure.
-- **`playbook.blocks` may not import `playbook.playbooks`.** A block library depends
-  on the block layer alone.
+- **Neither package may import an orchestration tool** (Prefect, Docker, a scheduler) or anything from `manta`.
+  Running a block is a plain method call; what schedules that call plugs in from outside through the `BlockRunner` protocol.
+  This is what lets a modeller write and test a block without any of Manta's infrastructure.
+- **`playbook.blocks` may not import `playbook.playbooks`.** A block library depends on the block layer alone.
 
-They keep the same Ruff rules as the backend, but are managed by their own tools:
-`playbook/` uses uv, and `playbook-library/` uses pixi, because the solver stack
-installs far more reliably from conda-forge and a block library needs several
-environments side by side. Each package's README explains how to run its tests, and
-a change to either is expected to keep both suites green.
+They keep the same Ruff rules as the backend, but are managed by their own tools: `playbook/` uses uv, and `playbook-library/` uses pixi, because the solver stack installs far more reliably from conda-forge and a block library needs several environments side by side.
+Each package's README explains how to run its tests, and a change to either is expected to keep both suites green.
 <!-- --8<-- [end:docs-playbooks] -->
 
 ## Datarecord session (`datarecord-session/`)
 <!-- --8<-- [start:docs-datarecord-session] -->
 
-`datarecord-session/` is the service that runs in one container per user and
-project. It opens one DuckDB connection with a datarecord workspace, serves
-read-only SQL on it over Quack (DuckDB's remote query protocol), and takes
-registrations from the backend through an internal HTTP API. The
-[datarecord-session README](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md)
-describes its settings and its API.
+`datarecord-session/` is the service that runs in one container per user and project.
+It opens one DuckDB connection with a datarecord workspace, serves read-only SQL on it over Quack (DuckDB's remote query protocol), and takes registrations from the backend through an internal HTTP API.
+The [datarecord-session README](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md) describes its settings and its API.
 
-It is not a Model-Service-Controller app, so the backend's layout and naming
-rules do not apply: `main.py` defines the internal API on one `Session` object.
-It keeps the same Ruff rules as the backend and uses uv. Every source and test
-file has the SPDX MIT header that the playbook packages use. The tests live in
-`datarecord-session/tests/`, start the session in its own process, and query it
-with a native Quack client. Run these commands from the `datarecord-session`
-folder, and install the DuckDB extensions `quack` and `httpfs` once before the
-first test run:
+It is not a Model-Service-Controller app, so the backend's layout and naming rules do not apply: `main.py` defines the internal API on one `Session` object.
+It keeps the same Ruff rules as the backend and uses uv.
+Every source and test file has the SPDX MIT header that the playbook packages use.
+The tests live in `datarecord-session/tests/`, start the session in its own process, and query it with a native Quack client.
+Run these commands from the `datarecord-session` folder, and install the DuckDB extensions `quack` and `httpfs` once before the first test run:
 
 ```bash
 uv sync
@@ -293,9 +262,7 @@ uv run ruff format --check src tests
 uv run pytest
 ```
 
-The SQL guard in `src/datarecord_session/guard.py` started as a copy of
-`docker/quack-server/app/quack.py`. Until the quack-server is removed, make
-every change to the rules of one in the other as well.
+The SQL guard is `src/datarecord_session/guard.py`.
 <!-- --8<-- [end:docs-datarecord-session] -->
 
 ## Frontend

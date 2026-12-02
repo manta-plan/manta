@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { levelPageId, type Level } from "../level";
+import { isLevelOfPageId, type Level } from "../level";
 import {
   busNodeId,
   carrierNodeId,
@@ -101,7 +101,7 @@ export function shownRowOf(
 ): string | null {
   const row = rows.find(
     ({ data }) =>
-      data.kind !== "more" && data.level !== undefined && levelPageId(data.level) === pageId,
+      data.kind !== "more" && data.level !== undefined && isLevelOfPageId(data.level, pageId),
   );
   return row?.id ?? null;
 }

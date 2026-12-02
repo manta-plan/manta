@@ -124,6 +124,7 @@ class Empty:
 class Revisions:
     root: str
     base: str
+    scenario: str
 
 
 def _base(root: Revision, snapshots: Snapshots) -> Revision:
@@ -158,6 +159,22 @@ def _base(root: Revision, snapshots: Snapshots) -> Revision:
         return root.store.commit(w)
 
 
+def _scenario(base: Revision, snapshots: Snapshots) -> Revision:
+    """Base with a changed constant, a changed series, an added constant and a changed
+    connection value, and a restated one."""
+    with WorkingRecord(base.record) as w:
+        w.set("p_nom", 150.0, entity="wind")
+        w.set("p_nom", 50.0, entity="line")
+        w.set("p_max_pu", 0.5, entity="wind", **_first(snapshots))
+        w.set("p_nom_extendable", True, entity="line")
+        w.set("efficiency", 0.9, entity="line", port=1)
+        return base.store.commit(w)
+
+
+def _first(snapshots: Snapshots) -> dict[str, Any]:
+    return {k: v[0] if isinstance(v, list) else v for k, v in snapshots.at.items()}
+
+
 @pytest.fixture(scope="session")
 def project(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Revisions]]:
     folder = tmp_path_factory.mktemp("project")
@@ -166,7 +183,10 @@ def project(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, R
     for name, snapshots in SNAPSHOTS.items():
         empty = Empty(_schema(snapshots), ws.con)
         root = ws.store(str(folder / name)).commit(empty, parent=None)
-        stores[name] = Revisions(root=str(root.id), base=str(_base(root, snapshots).id))
+        base = _base(root, snapshots)
+        stores[name] = Revisions(
+            root=str(root.id), base=str(base.id), scenario=str(_scenario(base, snapshots).id)
+        )
     ws.close()
     return folder, stores
 

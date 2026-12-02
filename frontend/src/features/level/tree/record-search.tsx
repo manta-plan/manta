@@ -8,7 +8,7 @@ import { useProjectStore } from "../../project/store/project-store";
 import { entityLabel } from "../../project/lib/record-format";
 import { useShownData } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
-import { levelPageId, type Level } from "../level";
+import { isLevelOfPageId, levelPageId, type Level } from "../level";
 import { SEARCH_ENTITIES, SEARCH_LOCATIONS, searchEntities, treeCounts } from "./tree-queries";
 import { SkeletonRows } from "../../../components/widget-states";
 
@@ -94,7 +94,7 @@ function ResultRow({
   const openRecordPage = useOpenRecordPage();
   const openPageId = useOpenRecordPageId();
   const pageId = levelPageId(level);
-  const isOpen = pageId === openPageId;
+  const isOpen = isLevelOfPageId(level, openPageId);
   return (
     <button
       type="button"

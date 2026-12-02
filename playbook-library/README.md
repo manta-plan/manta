@@ -8,9 +8,8 @@ SPDX-License-Identifier: Apache-2.0
 
 The blocks **and** playbooks that Manta ships, built on [PyPSA](https://pypsa.org).
 
-The framework next door ([`playbook`](../playbook)) defines what a block and a
-playbook *are*, and runs them. This is the content: the ready-made pieces of
-energy-model work a user can actually pick and run.
+The framework next door ([`playbook`](../playbook)) defines what a block and a playbook *are*, and runs them.
+This is the content: the ready-made pieces of energy-model work a user can actually pick and run.
 
 The blocks — single units of work on a model:
 
@@ -22,17 +21,15 @@ The blocks — single units of work on a model:
 | `perfect_capacity_expansion` | Decide what to build in every investment period at once, with perfect foresight |
 | `rolling_horizon_dispatch` | Decide how to run a system, a stretch of time at a time |
 
-The playbooks chain those blocks into something you can run. Each one declares its
-inputs with defaults, so a user can run it without setting any input:
+The playbooks chain those blocks into something you can run.
+Each one declares its inputs with defaults, so a user can run it without setting any input:
 
 | Playbook | What it does |
 | --- | --- |
 | `cluster-expand-dispatch` | Shorten the time series, decide what to build, then decide how to run it |
 | `expand` | Decide what to build: overnight, myopic or with perfect foresight |
 
-> This directory is developed inside the `manta` monorepo for now, but is written as a
-> standalone package: it is also the reference for anyone writing their own library of
-> blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
+> This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
 
 ## Layout
 
@@ -58,19 +55,16 @@ pixi run -e dev test     # packaging, registration, and the catalogue, without P
 pixi run -e full test    # everything, including the blocks and the end-to-end run
 ```
 
-To see a whole playbook run, run the `expand` playbook on the Belgian test model from the
-public `manta-public-test-data` bucket:
+To see a whole playbook run, run the `expand` playbook on the Belgian test model from the public `manta-public-test-data` bucket:
 
 ```bash
 pixi run -e full python -m playbook_library.examples [directory]
 ```
 
-Each block writes its result as a new revision into the store it reads, and the bucket
-is read-only. So the script first copies the datarecord store into
-`<directory>/BEL-pre-aggregated/`, or into a new temporary directory if you give none.
-The `expand` playbook then solves an overnight capacity expansion with its default
-settings, and the script prints the final revision. The run takes about a minute on a
-laptop.
+Each block writes its result as a new revision into the store it reads, and the bucket is read-only.
+So the script first copies the datarecord store into `<directory>/BEL-pre-aggregated/`, or into a new temporary directory if you give none.
+The `expand` playbook then solves an overnight capacity expansion with its default settings, and the script prints the final revision.
+The run takes about a minute on a laptop.
 
 To run a single block instead, without a playbook around it:
 
@@ -84,8 +78,8 @@ pixi run -e pypsa python -m playbook.blocks.run_one time_partition \
 ## Environments
 <!-- --8<-- [start:docs-environments] -->
 
-Each block declares the environment it needs (`ENV = "pypsa"`), and that name is what
-picks the environment it later runs in. The environments themselves are pixi's:
+Each block declares the environment it needs (`ENV = "pypsa"`), and that name is what picks the environment it later runs in.
+The environments themselves are pixi's:
 
 | Environment | What it is for |
 | --- | --- |
@@ -94,68 +88,53 @@ picks the environment it later runs in. The environments themselves are pixi's:
 | `dev` | `default` plus pytest and ruff |
 | `full` | everything; the only environment that can run the blocks |
 
-That `dev` has no PyPSA and its tests still pass is the check that a block's
-dependencies stay its own.
+That `dev` has no PyPSA and its tests still pass is the check that a block's dependencies stay its own.
 <!-- --8<-- [end:docs-environments] -->
 
 ## Adding a block
 
-1. Write it in its own module, as a `MantaBlock` subclass — see
-   [the framework's README](../playbook/README.md#writing-a-block) for what a block
-   declares, and `time_partition.py` for the shortest real example.
-2. Register it in `__init__.py` with `register_lazy("your_block",
-   "playbook_library.your_module:YourBlock")`. Registering the location rather than
-   importing the class is what keeps this package importable without PyPSA.
-3. Read and write data through `pypsa_helpers`: `to_network(base)` in,
-   `write_network(n, base)` out, as a new revision in the store of the `base` revision
-   the block's `run` was given. Blocks never open files themselves, which is
-   what lets the same block run against a local file or object storage unchanged.
-   A helper only one block needs is a method on that block's class; `pypsa_helpers`
-   holds only what blocks share.
+1. Write it in its own module, as a `MantaBlock` subclass — see [the framework's README](../playbook/README.md#writing-a-block) for what a block declares, and `time_partition.py` for the shortest real example.
+2. Register it in `__init__.py` with `register_lazy("your_block", "playbook_library.your_module:YourBlock")`.
+   Registering the location rather than importing the class is what keeps this package importable without PyPSA.
+3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.
+   Blocks never open files themselves, which is what lets the same block run against a local file or object storage unchanged.
+   A helper only one block needs is a method on that block's class; `pypsa_helpers` holds only what blocks share.
 4. Regenerate the catalogue (below) and add tests (below).
 
-Keep PyPSA imports inside the block modules. `__init__.py`, `playbooks/` and the
-catalogue must all keep working in an environment that has never heard of PyPSA.
+Keep PyPSA imports inside the block modules.
+`__init__.py`, `playbooks/` and the catalogue must all keep working in an environment that has never heard of PyPSA.
 
 ## Adding a playbook
 
-1. Write it as a YAML document in `playbooks/`. For the format, see
-   [the playbook syntax](../docs/reference/playbook/syntax.md), and for a real
-   playbook, see `expand.yaml`.
-2. Write in the step's `with` only the settings that a run must not change. A run can
-   give every other setting of the block.
-3. Declare an input for a value that decides which steps run, or that several steps
-   share. `cluster_expand_dispatch.yaml` declares `solver_name`, and the `with` of
-   each optimisation step reads it, so one input sets the solver of every step. Give
-   every input a default, so that a user can run the playbook without setting any.
-4. Write the default of every other setting in `playbooks/configs/`, in a file with
-   the same name as the playbook file, by step id. `configs/cluster_expand_dispatch.yaml`
-   sets the time aggregation of `cluster`, the `time_aggregation` each expansion step
-   solves by, and the dispatch windows of `dispatch`. A run starts from
-   these settings and can change each of them.
-5. Run the tests. The tests in `tests/test_playbooks.py` check every playbook in
-   `playbooks/` with its default inputs and default settings, so a default that cannot
-   run fails there. Add a case for anything else the playbook has to get right.
-   Anything that offers playbooks to a user cannot import the blocks they name. So
-   most of those tests run without PyPSA, and check against the catalogue.
+1. Write it as a YAML document in `playbooks/`.
+   For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md), and for a real playbook, see `expand.yaml`.
+2. Write in the step's `with` only the settings that a run must not change.
+   A run can give every other setting of the block.
+3. Declare an input for a value that decides which steps run, or that several steps share.
+   `cluster_expand_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
+   Give every input a default, so that a user can run the playbook without setting any.
+4. Write the default of every other setting in `playbooks/configs/`, in a file with the same name as the playbook file, by step id.
+   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `time_aggregation` each expansion step solves by, and the dispatch windows of `dispatch`.
+   A run starts from these settings and can change each of them.
+5. Run the tests.
+   The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs and default settings, so a default that cannot run fails there.
+   Add a case for anything else the playbook has to get right.
+   Anything that offers playbooks to a user cannot import the blocks they name.
+   So most of those tests run without PyPSA, and check against the catalogue.
 
-Playbooks are found by the name written inside the document, not by filename, so two
-playbooks claiming one name is an error. Their default settings are found by filename,
-so a renamed playbook file needs its file in `configs/` renamed too.
+Playbooks are found by the name written inside the document, not by filename, so two playbooks claiming one name is an error.
+Their default settings are found by filename, so a renamed playbook file needs its file in `configs/` renamed too.
 
 ## The catalogue
 
-`catalogue.json` describes every block — settings as JSON schema, dimensions,
-environments — so that processes which cannot import PyPSA can still list these blocks
-and check a playbook and its settings against them. It is committed; regenerate it after adding or
-changing a block:
+`catalogue.json` describes every block — settings as JSON schema, dimensions, environments — so that processes which cannot import PyPSA can still list these blocks and check a playbook and its settings against them.
+It is committed; regenerate it after adding or changing a block:
 
 ```bash
 pixi run -e pypsa catalogue
 ```
 
-A stale catalogue fails the `full` test suite, so this is not something you can forget
-silently.
+A stale catalogue fails the `full` test suite, so this is not something you can forget silently.
 
 <!-- TODO: regenerate and verify catalogue.json in CI, rather than relying on the
 committed file being refreshed by hand. -->
@@ -178,15 +157,11 @@ What the suite covers, and where to add to it:
 | `tests/test_playbooks.py` | the shipped playbooks parse and have no issues with their default inputs, checked against the catalogue and, with PyPSA, against the blocks |
 | `tests/test_pypsa_end_to_end.py` | the whole playbook, one network in and one out |
 
-Tests that need PyPSA start with `pytest.importorskip("pypsa")` and carry
-`pytestmark = pytest.mark.pypsa`, so they skip rather than fail in `dev`. A new block
-needs at least a case in `test_library.py` showing it produces a usable network as a
-new revision in the store it read from — keep the networks tiny, so the suite stays quick.
+Tests that need PyPSA start with `pytest.importorskip("pypsa")` and carry `pytestmark = pytest.mark.pypsa`, so they skip rather than fail in `dev`.
+A new block needs at least a case in `test_library.py` showing it produces a usable network as a new revision in the store it read from — keep the networks tiny, so the suite stays quick.
 <!-- --8<-- [end:docs-testing] -->
 
 ## Current limitations
 
-- Blocks read and write revisions of a datarecord store, and turning them into PyPSA
-  networks and back is confined to `pypsa_helpers.py`.
-- The settings models in `pypsa_configs.py` mirror PyPSA's `optimize` options by hand,
-  and have to be updated when those change.
+- Blocks read and write revisions of a datarecord store, and turning them into PyPSA networks and back is confined to `pypsa_helpers.py`.
+- The settings models in `pypsa_configs.py` mirror PyPSA's `optimize` options by hand, and have to be updated when those change.

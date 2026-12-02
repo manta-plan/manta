@@ -112,7 +112,11 @@ export function AttributesTable({
             hours={hours}
           />
         ) : (
-          formatValue(attribute.value, { dtype: attribute.spec.dtype, unit: null })
+          formatValue(attribute.value, {
+            name: attribute.name,
+            dtype: attribute.spec.dtype,
+            unit: null,
+          })
         );
       const row: AttributeRow = {
         key: `${attribute.name}\n${attribute.bus ?? ""}`,

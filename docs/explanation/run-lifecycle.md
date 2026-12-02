@@ -48,22 +48,26 @@ The web app does not use these endpoints yet: it starts the `expand` playbook wi
 
 ## When a run starts
 
-`POST /v1/runs` does five things, in this order:
+`POST /v1/runs` does six things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
-2. It finds the playbook by name in `playbook-library`, and takes the playbook's default config when the request has none. A config has the input values under `inputs`, and the settings of each step under its id.
-3. It merges the settings into each step's `with` with `apply_settings`, and checks the playbook against the input values. It refuses the run with HTTP 422 and every issue if any are found.
-4. It starts a `run-playbook` flow run, without waiting for it. The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-5. It inserts a `runs` row that links the project and the playbook name to the flow run id.
+2. It finds the playbook by name in `playbook-library`, and takes the playbook's default config when the request has none.
+   A config has the input values under `inputs`, and the settings of each step under its id.
+3. It merges the settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
+   It refuses the run with HTTP 422 and every issue if any are found.
+4. It counts the user's active runs, and refuses the run with HTTP 429 if they already have as many as one user may have at once.
+5. It starts a `run-playbook` flow run, without waiting for it.
+   The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
+6. It inserts a `runs` row that links the project and the playbook name to the flow run id.
 
 The request names the starting record itself, as a store URL and a revision uuid.
 The backend does not yet look up a project's model for itself.
 
 The playbook travels as its document, not as a name.
-So the run uses the playbook as it was at step 4, even if the library changes a second later.
+So the run uses the playbook as it was at step 5, even if the library changes a second later.
 The backend also reads that document back from the flow run to report the run's steps.
 
-After step 5 the backend has no part in the run.
+After step 6 the backend has no part in the run.
 Everything after it happens between Prefect, the two workers and the block containers, and carries on if the backend restarts.
 
 ## Where a playbook is checked
@@ -165,7 +169,7 @@ Each failure stops at a known point, and each has someone who notices it:
 | A block raises an exception                   | Its `run-block` flow run fails, `PrefectBlockRunner` raises an error naming the step and its flow run, and the playbook run fails | The user, from the run's state and log |
 | A block exceeds the block timeout             | Its `run-block` flow run ends as timed out and its container is removed, and the playbook run ends as timed out, naming the step | The user, from the run's state and log |
 | A playbook exceeds the playbook timeout       | The `run-playbook` flow run ends as timed out, and the step it was waiting for is cancelled, which stops and removes its container | The user, from the run's state      |
-| The playbook worker stops during a run        | The `run-playbook` flow run is expected to crash. A step it already started is cancelled if the flow run still gets to ask for it, and otherwise runs on without a parent until the block timeout. Nobody has tested this yet | The user, from the run's state      |
+| The playbook worker stops during a run        | Prefect ends the `run-playbook` flow run as `CRASHED` and cancels the step it was waiting for, once both have been [silent for the heartbeat timeout](orchestration.md#what-ends-a-run-whose-process-is-gone) | The user, from the run's state      |
 | The backend restarts during a run             | Nothing: the run carries on, and the next request reads its state from Prefect                    | Nobody                              |
 | A block cannot reach the object store         | The block fails to read or write its record, and its step fails                                  | The user, from the run's state      |
 

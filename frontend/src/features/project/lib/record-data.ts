@@ -8,7 +8,7 @@ import { recordCatalog } from "./record-server/client";
 import { isRunResult } from "./record-scenarios";
 import { useProjectStore } from "../store/project-store";
 
-// Reads from the record server, cached through SWR, for every tab: one cache
+// Reads from the datarecord session, cached through SWR, for every tab: one cache
 // (`<SWRConfig value={recordSWRConfig}>` at the app's root) of the most
 // recently used entries.
 // - A result never changes once solved, so what's read from its catalog is
