@@ -28,6 +28,8 @@ from playbook_library.pypsa_helpers import (
 )
 from playbook_library.pypsa_time_aggregation import STATES
 
+LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
+
 
 class FailedWindows(logging.Handler):
     """A log handler that raises `SolveError` at the first window PyPSA could not solve.
@@ -171,16 +173,19 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             remove_unbuilt_cohorts(n)
         self.refuse_undecided_capacities(n)
 
-    @staticmethod
-    def drop_split_global_constraints(n: pypsa.Network) -> None:
-        """Remove the global constraints of `n` with a limit other than 0, and log a warning.
+    def drop_split_global_constraints(self, n: pypsa.Network) -> None:
+        """Remove the limits over time of `n` other than 0 where `n` takes more than one window.
 
         A rolling horizon holds each global constraint within each window in full, so a
-        limit over the whole horizon would apply to every window. A limit of 0 holds the
-        same either way, so those constraints stay.
+        limit over the whole horizon, such as on emissions, would apply to every window. A
+        limit of 0 holds the same either way, and so does a limit on capacity, so those stay.
         """
+        config = self.config.optimize_config
+        if len(n.snapshots) <= config.horizon - config.overlap:
+            return
         static = n.c.global_constraints.static
-        split = static.index[static["constant"] != 0]
+        over_time = static["type"].isin(LIMITS_OVER_TIME) & (static["constant"] != 0)
+        split = static.index[over_time].unique("name")
         if split.empty:
             return
         n.remove("GlobalConstraint", split)
@@ -228,6 +233,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         it are missing values. Raises `SolveError` at the first window that does not solve,
         which PyPSA itself only logs.
         """
+        self.drop_split_global_constraints(n)
         logger = logging.getLogger("pypsa.optimization.abstract")
         failed = FailedWindows()
         level = logger.level
@@ -251,7 +257,6 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             self.fix_capacities(n_new, base, decided, periods)
         if not self.config.optimize_config.multi_investment_periods:
             unscope_global_constraints(n_new)
-        self.drop_split_global_constraints(n_new)
         if self.config.time_aggregation is not None:
             self.refuse_restarting_storage(n_new)
         if self.config.load_shedding is not None:
