@@ -14,3 +14,9 @@ FEEDBACK_SCRIPT_SECRET
 # false hides "Continue as guest" and makes the backend refuse guest logins, so
 # only existing users can sign in. Unset, guests can sign in.
 GUEST_LOGIN_ENABLED
+# The login of the admin user, in place of manta-admin with password
+# manta-admin. Set them as secrets. Keycloak reads them only when it creates
+# the realm, so deploy with reset_data after setting or changing them. Unset,
+# the default login works.
+MANTA_ADMIN_USERNAME
+MANTA_ADMIN_PASSWORD

@@ -207,6 +207,11 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       KC_DB_URL_PORT: 5432
       KC_HOSTNAME: localhost
+      # The login of the user manta-realm.json creates. The realm file is only
+      # imported into a fresh database, so on an instance that has data a new
+      # value needs a deployment with reset_data.
+      MANTA_ADMIN_USERNAME: ${MANTA_ADMIN_USERNAME:-manta-admin}
+      MANTA_ADMIN_PASSWORD: ${MANTA_ADMIN_PASSWORD:-manta-admin}
     ports:
       - "${KEYCLOAK_PORT}:8080"
     volumes:
