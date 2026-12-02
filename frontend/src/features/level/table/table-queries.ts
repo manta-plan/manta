@@ -108,7 +108,7 @@ function warnNoGeometry() {
   if (warnedNoGeometry) return;
   warnedNoGeometry = true;
   console.warn(
-    "manta.entity_geometry is missing on this record server: the table has no Geolocated information.",
+    "manta.entity_geometry is missing in this record: the table has no Geolocated information.",
   );
 }
 

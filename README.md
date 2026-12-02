@@ -39,24 +39,23 @@ cd manta
 From the repo root:
 
 ```bash
-docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
-  --profile temporary-quack-setup up --build
+docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env up --build
 ```
 
-This builds the backend and frontend images and starts them along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, the playbook workers and the temporary record server (`quack-server`), which serves the example data records: the list you pick from when creating a project, and the data the Build, Inspect and Analyse tabs read.
-The `--profile temporary-quack-setup` flag is what starts the record server; without it the frontend has no records to show.
+This builds the backend and frontend images and starts them along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, and the playbook workers.
+The backend starts a datarecord session container for each user and project when the project's page needs its data: the network, scenarios and values the Build, Inspect and Analyse tabs read.
 
 All configuration comes from [`backend/.env`](backend/.env), which already has working local defaults.
 Nothing needs to be filled in.
 
 The first run takes a while: besides building the images, the backend downloads the example data on its first boot and puts it in SeaweedFS.
 Wait until the `frontend` container has started.
-The record server picks the example data up within a minute after that.
+A new project gets a copy of the example data records once the download has finished.
 
 ### 3. Open Manta
 
 Go to `localhost` (port 80) and log in as `manta-admin`, password `manta-admin`.
-Everything goes through this one address: the frontend's Caddy serves the app and forwards `/v1` to the backend and `/api` and `/quack` to the record server, so there is nothing else to configure.
+Everything goes through this one address: the frontend's Caddy serves the app and forwards `/v1` to the backend and checks `/quack` with the backend before it forwards it to the user's datarecord session, so there is nothing else to configure.
 To use another host port, set `FRONTEND_PORT` in [`backend/.env`](backend/.env).
 
 The services also have their own UIs, which help when you want to see what is happening under the hood:
@@ -67,7 +66,6 @@ The services also have their own UIs, which help when you want to see what is ha
 | Prefect       | localhost:4200  | playbook runs and their steps  |
 | SeaweedFS     | localhost:23646 | buckets and stored files       |
 | Keycloak      | localhost:8080  | admin console, `admin`/`admin` |
-| Record server | localhost:8010  | catalogue API, token `devtoken`; reachable from this machine only, and through the app at `localhost/api` |
 
 ### Stopping
 
@@ -75,7 +73,7 @@ To stop the containers, press `Ctrl+C` in their terminal, or run from the repo r
 
 ```bash
 docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
-  --profile temporary-quack-setup down
+  down
 ```
 
 This does not delete your local data (database, stored files, Keycloak state), so the next `up` picks up where you left off.
@@ -84,7 +82,7 @@ To wipe everything and start from scratch next time, add `-v` to also delete the
 
 ```bash
 docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
-  --profile temporary-quack-setup down -v
+  down -v
 ```
 
 See [docker/README.md](docker/README.md) for details on each service.
@@ -110,11 +108,10 @@ In addition to Docker:
 From the repo root:
 
 ```bash
-docker compose -f docker/compose-dev-services.yaml --env-file backend/.env \
-  --profile temporary-quack-setup up
+docker compose -f docker/compose-dev-services.yaml --env-file backend/.env up
 ```
 
-This starts everything except the backend and frontend, including the record server.
+This starts everything except the backend and frontend.
 Leave it running and wait until the logs settle.
 Stop it the same way as above, using `compose-dev-services.yaml` in place of `compose-dev-fullstack.yaml`.
 
@@ -141,8 +138,8 @@ pnpm install
 pnpm dev
 ```
 
-The dev server proxies `/v1` requests to the backend on `localhost:8000`, and `/api` and `/quack` to the record server on `localhost:8010`.
-It reads the record server's port and token (`QUACK_SERVER_PORT` and `QUACK_TOKEN`) from [`backend/.env`](backend/.env), so no environment variables are needed.
+The dev server proxies `/v1` requests to the backend on `localhost:8000`, and `/quack` to the Caddy of the compose stack's frontend on `localhost:80`, which checks the request with the backend and forwards it to the user's datarecord session.
+So the `frontend` service of `compose-dev-fullstack.yaml` has to run too; set `QUACK_PROXY_URL` if it is published on another port.
 Open `localhost:5173` and log in as above.
 
 If you only work on the frontend, you can skip step 2 and start the services with `compose-dev-backend.yaml` instead (same flags), which runs the backend in Docker too.
@@ -162,28 +159,18 @@ When the PR touches the database, the realm or the example data, start from clea
 
 ### 2. Know what the app talks to
 
-For now the frontend has two dependencies that don't know about each other:
+The frontend talks to the main backend (`/v1`) for everything: login, the Projects page, the Run tab (playbooks and runs), a project's data stores and its datarecord session.
+The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user's datarecord session.
 
-| The app talks to                           | For                                                         |
-| ------------------------------------------ | ----------------------------------------------------------- |
-| Main backend (`/v1`)                       | Login, the Projects page, the Run tab (playbooks and runs)  |
-| Temporary record server (`/api`, `/quack`) | The Data Catalogue, and the Build, Inspect and Analyse tabs |
-
-> [!NOTE]
-> The record server is temporary.
-> It is to be replaced by a real record session server in the backend, and the frontend will be adjusted to match.
-> Much of this section, the split above and the list of what doesn't connect, will then change, and another PR will update it.
-
-The two are linked only by the data record's name.
 That has consequences for what you see:
 
-- The record server always opens the same record for a project's tabs, `BEL-pre-aggregated-incl-patches-incl-results`, whatever project you opened.
+- A project shows its first data store, which the backend copied into the project when it was created.
 - A run executes on a copy of the data record you pick, in the backend's own storage.
-  **The record server never sees its result**, so Inspect and Analyse show the BEL record, not your run.
+  Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
-- The feedback dialog talks to neither.
-  It posts to an external endpoint set by `VITE_FEEDBACK_ENDPOINT`, which the stack doesn't set, so locally the dialog opens and closes but sends nothing.
+- The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
+  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` in `backend/.env`, the backend answers `503` and nothing is sent.
 
 ### 3. Walk through the app
 
@@ -233,10 +220,10 @@ For the stack's side of it:
 
 ```bash
 docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
-  --profile temporary-quack-setup logs --tail 100 backend
+  logs --tail 100 backend
 ```
 
-The same works for `frontend` (Caddy), `quack-server` and the workers.
+The same works for `frontend` (Caddy) and the workers; a datarecord session container is named `datarecord-session-<uuid>`.
 To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/contributing/manual-run.md).
 
 ## Repository Structure
@@ -250,7 +237,7 @@ manta/
 ├── runner/            # the Prefect runtime that executes playbooks — see runner/README.md
 ├── playbook/          # blocks and playbooks: the modelling framework
 ├── playbook-library/  # the blocks and playbooks Manta ships, built on PyPSA
-├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak, record server) — see docker/README.md
+├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak) — see docker/README.md
 ├── docs/              # the documentation site, built with MkDocs
 ├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
 └── tools/docs/        # helpers that generate parts of the docs site
@@ -277,7 +264,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and architecture, an
 > To try Manta yourself, see [Running Manta locally](https://github.com/manta-plan/manta/blob/main/README.md#running-manta-locally).
 
 Currently a test instance is deployed for internal purposes on a GCP VM, at `https://<vm_name>.manta-plan.org`.
-It runs the same stack as [Running Manta locally](#running-manta-locally): `compose-dev-fullstack.yaml` with the `temporary-quack-setup` profile, so the frontend's Caddy serves the app on ports 80 and 443.
+It runs the same stack as [Running Manta locally](#running-manta-locally): `compose-dev-fullstack.yaml`, so the frontend's Caddy serves the app on ports 80 and 443.
 
 ### Deploying
 
@@ -314,6 +301,7 @@ for that VM. The next deployment applies it, with no change to the scripts.
 ### Deploying the `app` branch
 
 [`deploy-app.yml`](.github/workflows/deploy-app.yml) calls the same workflow on every push to the `app` branch and deploys it to `app.manta-plan.org`.
+Guest login is off on that instance, so only existing users can sign in. Every other VM keeps it.
 To release, fast-forward `app` to the commit you want to ship:
 
 ```bash

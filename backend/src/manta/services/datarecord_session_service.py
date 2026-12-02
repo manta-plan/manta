@@ -29,6 +29,10 @@ from manta.entities import (
     DatarecordSessionStatus,
     Project,
 )
+from manta.routes.v1.requests.datarecord_session_request import (
+    PutDatarecordSessionDiffRequest,
+    PutDatarecordSessionRegistrationRequest,
+)
 from manta.services.datarecord_session_launcher import (
     DATARECORD_SESSION_API_PORT,
     DATARECORD_SESSION_QUACK_PORT,
@@ -130,10 +134,7 @@ class DatarecordSessionService:
         project_uuid: UUID,
         user: AuthenticatedUserResult,
         name: str,
-        kind: str,
-        store: str,
-        revision: UUID,
-        packs: list[str],
+        request: PutDatarecordSessionRegistrationRequest,
     ) -> DatarecordSessionRegistrationResult:
         session, _ = self.ensure_datarecord_session(project_uuid, user)
         registration = self._find_registration(session, name)
@@ -142,13 +143,19 @@ class DatarecordSessionService:
                 datarecord_session_id=session.id, name=name
             )
             self.db.add(registration)
-        registration.kind = kind
-        registration.store = store
-        registration.revision_uuid = revision
-        registration.packs = packs
+        registration.kind = request.kind
+        registration.store = request.store
+        if isinstance(request, PutDatarecordSessionDiffRequest):
+            registration.revision_uuid = request.after
+            registration.before_revision_uuid = request.before
+            registration.packs = []
+        else:
+            registration.revision_uuid = request.revision
+            registration.before_revision_uuid = None
+            registration.packs = request.packs
         self.db.flush()
-        result = DatarecordSessionRegistrationResult.from_registration(
-            registration, self._apply(session, registration).json()["prefix"]
+        result = DatarecordSessionRegistrationResult.from_session(
+            registration, self._apply(session, registration).json()
         )
         self.db.commit()
         return result
@@ -159,9 +166,7 @@ class DatarecordSessionService:
         session, _ = self.ensure_datarecord_session(project_uuid, user)
         registration = self._get_registration(session, name)
         response = self._request(session, "GET", f"/registrations/{name}")
-        result = DatarecordSessionRegistrationResult.from_registration(
-            registration, response.json()["prefix"]
-        )
+        result = DatarecordSessionRegistrationResult.from_session(registration, response.json())
         self.db.commit()
         return result
 
@@ -336,12 +341,20 @@ class DatarecordSessionService:
     def _apply(
         self, session: DatarecordSession, registration: DatarecordSessionRegistration
     ) -> httpx2.Response:
-        body = {
-            "kind": registration.kind,
-            "store": registration.store,
-            "revision": str(registration.revision_uuid),
-            "packs": registration.packs,
-        }
+        if registration.kind == "diff":
+            body = {
+                "kind": "diff",
+                "store": registration.store,
+                "after": str(registration.revision_uuid),
+                "before": str(registration.before_revision_uuid),
+            }
+        else:
+            body = {
+                "kind": registration.kind,
+                "store": registration.store,
+                "revision": str(registration.revision_uuid),
+                "packs": registration.packs,
+            }
         return self._request(session, "PUT", f"/registrations/{registration.name}", json=body)
 
     def _request(

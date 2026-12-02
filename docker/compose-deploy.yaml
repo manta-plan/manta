@@ -46,11 +46,6 @@ services:
     restart: unless-stopped
     ports: !reset []
 
-  quack-server:
-    image: ${MANTA_IMAGE_PREFIX:?}/manta-quack-server:${IMAGE_TAG:?}
-    restart: unless-stopped
-    ports: !reset []
-
   backend:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
     restart: unless-stopped

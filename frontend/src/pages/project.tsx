@@ -49,9 +49,10 @@ export function ProjectPage() {
   // The project's record (see the record slice); kept when the next project uses
   // the same one.
   const recordId = project?.recordId ?? null;
+  const projectUuid = project?.id ?? null;
   useEffect(() => {
-    loadRecord(recordId);
-  }, [loadRecord, recordId]);
+    if (projectUuid) loadRecord(projectUuid, recordId);
+  }, [loadRecord, projectUuid, recordId]);
 
   // Navigating drops the query string: keep `?scenario=` on every URL.
   const record = useProjectStore((state) => state.record);
