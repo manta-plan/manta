@@ -271,13 +271,18 @@ It runs the same stack as [Running Manta locally](#running-manta-locally): `comp
 Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](.github/workflows/deploy.yml)).
 The inputs are:
 
-| Input         | Meaning                                                       |
-| ------------- | ------------------------------------------------------------- |
-| `vm_name`     | VM name, also the subdomain (`<vm_name>.manta-plan.org`)      |
-| `gcp_project` | GCP project that hosts the VM                                 |
-| `ref`         | branch, tag or SHA to deploy (default `main`)                 |
-| `reset_data`  | delete the instance's data (database, files, users) first     |
-| `dry_run`     | only check the configuration, authentication and permissions  |
+| Input          | Meaning                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- |
+| `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
+| `gcp_project`  | GCP project that hosts the VM                                                       |
+| `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
+| `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
+| `reset_data`   | delete the instance's data (database, files, users) first                           |
+| `dry_run`      | only check the configuration, authentication and permissions                        |
+
+`machine_type` applies only when the workflow creates the VM.
+If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
+To resize an existing VM, stop it and edit its machine type in GCP.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
