@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 497                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------- |
-| Status     | Proposed                                                                              |
+| Status     | Implemented in [#498](https://github.com/manta-plan/manta/pull/498), 2 December 2026   |
 | Decided in | _To be filled in by the author: the issue, meeting or PR where this was decided._      |
 
 > [!NOTE]
@@ -18,7 +18,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 A deployed backend needs settings that differ per instance or must stay out of the repository.
 The first two are `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET`, which point the feedback dialog at a Google Apps Script web app.
-A third is `GUEST_LOGIN_ENABLED`, which the workflow today sets to `false` only when the VM is called `app`.
+A third is `GUEST_LOGIN_ENABLED`, which the workflow set to `false` only when the VM was called `app`.
 More will follow, such as an address for a mail service or a key for a model provider.
 
 Three facts of the current deployment rule out the obvious routes.
@@ -29,7 +29,7 @@ Three facts of the current deployment rule out the obvious routes.
 - The only place that holds deployment credentials is GitHub, where the Deploy workflow (`deploy.yml`) runs.
   A manual deployment, which runs the same scripts by hand with `gcloud` and SSH, has no GitHub at all.
 
-Today a deployed instance has no way to receive these values, so the feedback endpoint answers `503` there.
+Before this decision a deployed instance had no way to receive these values, so the feedback endpoint answered `503` there.
 
 ## Decision
 
@@ -43,7 +43,7 @@ Other options were considered:
   The next deployment overwrites it.
 - **Pass each setting as an argument to `vm-deploy.sh`.**
   The value is visible in the VM's process list, and every new setting needs a flag, a line in the workflow and a line in the script.
-- **Name each setting in `compose-deploy.yaml`, as `GUEST_LOGIN_ENABLED` is.**
+- **Name each setting in the workflow, the script and `compose-deploy.yaml`, as `GUEST_LOGIN_ENABLED` was.**
   This suits a setting with a default that the workflow computes, but it adds a line to three files for each secret.
 - **GCP Secret Manager.**
   It needs an identity on every VM, which the deployment avoids on purpose, and an IAM binding per VM.
