@@ -164,7 +164,7 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its first data store, which the backend copied into the project when it was created.
+- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
 - A run executes on a copy of the data record you pick, in the backend's own storage.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
