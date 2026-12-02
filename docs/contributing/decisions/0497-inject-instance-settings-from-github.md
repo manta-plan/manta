@@ -18,6 +18,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 A deployed backend needs settings that differ per instance or must stay out of the repository.
 The first two are `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET`, which point the feedback dialog at a Google Apps Script web app.
+A third is `GUEST_LOGIN_ENABLED`, which the workflow today sets to `false` only when the VM is called `app`.
 More will follow, such as an address for a mail service or a key for a model provider.
 
 Three facts of the current deployment rule out the obvious routes.
@@ -73,7 +74,7 @@ A name that is set nowhere is left out, and the backend uses its default.
 The workflow reads the name from the secrets first and the variables second, so a secret wins over a variable of the same name.
 Each VM already has a GitHub environment named after it, and GitHub lets an environment's secret or variable override the repository's.
 A setting on the repository therefore applies to every VM, and the same setting on one VM's environment overrides it for that VM.
-That lets `app` use the production feedback sheet while a pentest VM uses a test sheet or none.
+That lets `app` use the production feedback sheet while a pentest VM uses a test sheet or none, and lets `app` turn guest logins off with `GUEST_LOGIN_ENABLED=false` on its environment, instead of the workflow testing the VM's name.
 
 **How it reaches the VM.**
 `render-instance-env.sh` prints the settings as a Compose env file, each as `NAME='value'`.
@@ -84,6 +85,8 @@ The values never appear in a command line.
 **How the backend reads it.**
 `docker/compose-deploy.yaml` adds the file to the backend's `env_file` after `backend/.env`, with `required: false`, and Compose lets a later file win.
 Compose accepts a missing file, so a local run and a manual deployment still start.
+`vm-deploy.sh` also hands the file to Compose as a second `--env-file`, so a `${NAME:-default}` that a compose file substitutes, such as `GUEST_LOGIN_ENABLED` in `compose-dev-backend.yaml`, resolves from it.
+A value that a compose file sets without such a substitution stays out of reach, and needs one before it can be injected.
 Settings for another service need an `env_file` line on that service.
 
 **Limits on a value.**
