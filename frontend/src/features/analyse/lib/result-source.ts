@@ -41,8 +41,8 @@ export interface InspectResult {
   /** The scenario it was solved from. */
   scenario: string | null;
   scenarioLabel: string;
-  /** The server catalog holding its values, for the real source's queries. */
-  catalog: string;
+  /** The SQL prefix of its registration, for the real source's queries. */
+  prefix: string;
 }
 
 /** What there is to analyse: the record's results and periods, and the queries widgets read. */

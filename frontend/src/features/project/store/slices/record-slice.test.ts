@@ -1,0 +1,145 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RegistrationRequest, StoreRevisions } from "../../lib/record-server/api";
+import {
+  deferred,
+  openedSession,
+  session,
+  settle,
+  stubBrowser,
+  until,
+} from "../../lib/record-server/__tests__/fake-session";
+
+const api = vi.hoisted(() => ({
+  listStores: vi.fn(),
+  listRevisions: vi.fn(),
+  putRegistration: vi.fn(),
+  openSession: vi.fn(),
+}));
+vi.mock("../../lib/record-server/api", () => api);
+vi.mock(
+  "@duckdb/duckdb-wasm",
+  async () => (await import("../../lib/record-server/__tests__/fake-session")).duckdb,
+);
+vi.mock("../../../auth/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../auth/session")>()),
+  getValidAccessToken: async () =>
+    (await import("../../lib/record-server/__tests__/fake-session")).accessToken(),
+}));
+
+import { registrationPrefix } from "../../lib/record-server/record-info";
+import { viewRegistrationName } from "../../lib/record-server/registrations";
+import type { ProjectState, ProjectStoreSet } from "../types";
+import { createRecordSlice } from "./record-slice";
+
+stubBrowser();
+
+// A store with a root scenario and two scenarios made from it, its revision
+// ids distinct per project so every registration is the project's own.
+const revisionsOf = (project: string): StoreRevisions => {
+  const id = (name: string) => `${project}-${name}`;
+  const scenario = (name: string, base: string | null) => ({
+    name,
+    kind: "scenario",
+    revision: id(name),
+    base,
+    label: name,
+    description: null,
+  });
+  return {
+    store: "s",
+    revisions: ["root", "x", "y"].map((name) => ({
+      id: id(name),
+      parent: name === "root" ? null : id("root"),
+      status: "committed" as const,
+      kind: null,
+    })),
+    references: [scenario("x", "root"), scenario("root", null), scenario("y", "root")],
+  };
+};
+
+const registration = (name: string, request: RegistrationRequest) => ({
+  name,
+  prefix: `manta."${name}"`,
+  kind: request.kind,
+  views: {},
+  manifest: { schema: {} },
+});
+
+function createStore(): () => ProjectState {
+  let state = {} as ProjectState;
+  const set: ProjectStoreSet = (partial) => {
+    state = { ...state, ...(typeof partial === "function" ? partial(state) : partial) };
+  };
+  state = createRecordSlice(set, () => state) as unknown as ProjectState;
+  return () => state;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  session.queries.length = 0;
+  api.listStores.mockResolvedValue([{ name: "s", label: "S", description: null }]);
+  api.listRevisions.mockImplementation(async (project: string) => revisionsOf(project));
+  api.putRegistration.mockImplementation(
+    async (_project: string, name: string, request: RegistrationRequest) =>
+      registration(name, request),
+  );
+  api.openSession.mockImplementation(async (project: string) => openedSession(project, 1));
+});
+
+describe("the record slice", () => {
+  it("shows the last scenario asked for when an earlier one's registration answers late", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    const held = deferred<void>();
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (name === viewRegistrationName("p1-x")) await held.promise;
+        return registration(name, request);
+      },
+    );
+
+    get().showScenario("x");
+    get().showScenario("y");
+    await until(() => get().record?.scenario === "y", "y is shown");
+    held.resolve();
+    await settle();
+
+    expect(get().record!.scenario).toBe("y");
+    expect(get().record!.scope.prefix).toBe(registrationPrefix("p1-y"));
+    expect(get().switchingScenario).toBeNull();
+    expect(
+      session.queries.filter(({ sql }) => sql.includes(registrationPrefix("p1-x"))),
+      "x's parts are never read",
+    ).toEqual([]);
+  });
+
+  it("keeps the record asked for last when an earlier load answers late", async () => {
+    const error = vi.spyOn(console, "error");
+    const get = createStore();
+    const held = deferred<void>();
+    api.listRevisions.mockImplementation(async (project: string) => {
+      if (project === "pa") await held.promise;
+      return revisionsOf(project);
+    });
+
+    get().loadRecord("pa", "s");
+    get().loadRecord("pb", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    held.resolve();
+    await settle();
+
+    expect(get().record!.scope.project).toBe("pb");
+    expect(get().recordRequest).toBe("pb\ns");
+    expect(
+      api.putRegistration.mock.calls.filter(([project]) => project === "pa"),
+      "nothing is registered for the load that was overtaken",
+    ).toEqual([]);
+    expect(session.queries.filter(({ attached }) => attached === "pa")).toEqual([]);
+    expect(error, "an overtaken load is dropped, not reported").not.toHaveBeenCalled();
+  });
+});

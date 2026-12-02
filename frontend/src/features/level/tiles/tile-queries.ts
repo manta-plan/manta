@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useShownData, type ShownData } from "../../project/lib/record-data";
-import { serverQuery } from "../../project/lib/record-server/client";
+import type { RecordScope } from "../../project/lib/record-server/scope";
 import { scopeKey, type LevelQueryScope } from "../level-sql";
 import {
   inputParts,
@@ -167,8 +167,12 @@ type InputsRow = Record<
   location_count?: number | null;
 };
 
-async function loadInputs(scope: LevelQueryScope, parts: InputParts): Promise<TileInputs> {
-  const [row] = await serverQuery<InputsRow>(inputsSql(scope, parts));
+async function loadInputs(
+  rs: RecordScope,
+  scope: LevelQueryScope,
+  parts: InputParts,
+): Promise<TileInputs> {
+  const [row] = await rs.serverQuery<InputsRow>(inputsSql(rs, scope, parts));
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     counts: parse<Counts>(row.counts) ?? {
@@ -196,10 +200,14 @@ async function loadInputs(scope: LevelQueryScope, parts: InputParts): Promise<Ti
   };
 }
 
-async function loadResults(scope: LevelQueryScope, parts: ResultParts): Promise<TileResults> {
-  const [row] = await serverQuery<
+async function loadResults(
+  rs: RecordScope,
+  scope: LevelQueryScope,
+  parts: ResultParts,
+): Promise<TileResults> {
+  const [row] = await rs.serverQuery<
     Record<"hours" | "flows" | "generators" | "stores", string | null>
-  >(resultsSql(scope, parts));
+  >(resultsSql(rs, scope, parts));
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     flows: parse<Flow[]>(row.flows) ?? [],
@@ -216,7 +224,7 @@ export function useTileInputs(
   return useShownData(
     "level-tiles-inputs",
     scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    () => loadInputs(scope!, parts!),
+    (rs) => loadInputs(rs, scope!, parts!),
   );
 }
 
@@ -229,7 +237,7 @@ export function useTileResults(
   const data = useShownData(
     "level-tiles-results",
     scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    () => loadResults(scope!, parts!),
+    (rs) => loadResults(rs, scope!, parts!),
   );
   return parts ? data : null;
 }

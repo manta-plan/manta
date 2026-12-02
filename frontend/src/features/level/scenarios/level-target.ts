@@ -37,8 +37,8 @@ export function levelFilterTarget(
 /** The target for a level; null while an entity's place is read (or when it isn't in the shown scenario). */
 export function useLevelChangeTarget(level: Level | null): DraftChangeTarget | null {
   const entity = level?.kind === "entity" ? level.entity : null;
-  const place = useShownData("change-entity-place", entity === null ? null : [entity], () =>
-    loadEntityPlace(entity!),
+  const place = useShownData("change-entity-place", entity === null ? null : [entity], (rs) =>
+    loadEntityPlace(rs, entity!),
   );
   if (!level) return null;
   if (entity === null) return levelFilterTarget(level);

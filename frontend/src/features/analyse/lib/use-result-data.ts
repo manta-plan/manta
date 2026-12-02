@@ -19,8 +19,8 @@ import { useProjectStore } from "../../project/store/project-store";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
-// changes, so whatever is read from its catalog is cached for good, keyed by
-// that catalog: a duplicate widget, a built-in and its copy, going back to a
+// changes, so whatever is read from its registration is cached for good, keyed
+// by its prefix: a duplicate widget, a built-in and its copy, going back to a
 // page or flipping back to an earlier filter ask the server nothing.
 
 function errorMessage(error: unknown) {
@@ -28,8 +28,8 @@ function errorMessage(error: unknown) {
 }
 
 /**
- * Something read from one result's catalog, cached for good. `key` names it
- * (the catalog first); null skips. With `keepPrevious`, the last key's data
+ * Something read from one result's registration, cached for good. `key` names
+ * it (the prefix first); null skips. With `keepPrevious`, the last key's data
  * stays while the next loads.
  */
 export function useResultRead<T>(
@@ -68,7 +68,7 @@ export function useLoadResultCatalogue(): CatalogueState {
   const results = useMemo(() => (recordInfo ? recordResults(recordInfo) : null), [recordInfo]);
   // Every result has the same periods; the first one's are read.
   const first = results?.[0] ?? null;
-  const periodsRead = useResultRead("periods", first ? [first.catalog] : null, () =>
+  const periodsRead = useResultRead("periods", first ? [first.prefix] : null, () =>
     resultSource.loadPeriods(first!),
   );
   // A record without results has nothing to read periods from, and nothing to show.
@@ -148,7 +148,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
   const request: QueryRequest | null = query && result ? { query, result, filters } : null;
   const key = request
     ? [
-        request.result.catalog,
+        request.result.prefix,
         JSON.stringify(request.query),
         JSON.stringify(followedFilters(request)),
       ]
@@ -184,7 +184,7 @@ export function useColumnValues(
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
   const { data } = useResultRead(
     "values",
-    result && column ? [result.catalog, queryName, column] : null,
+    result && column ? [result.prefix, queryName, column] : null,
     () => loadColumnValues(result!, queryName, column!),
   );
   return data ?? null;

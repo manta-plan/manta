@@ -6,8 +6,6 @@ import {
   connectionStatus,
   onConnectionStatus,
   reconnectRecord,
-  setRecordCatalog,
-  setRecordProject,
 } from "../../lib/record-server/client";
 import {
   getCarriers,
@@ -21,7 +19,8 @@ import { pickStore } from "../../lib/default-store";
 import { listStores } from "../../lib/record-server/api";
 import { loadRecordInfo, registerScenarioDiffs } from "../../lib/record-server/record-info";
 import { registerView } from "../../lib/record-server/registrations";
-import { initialScenario, scenarioCatalog, writeScenarioToUrl } from "../../lib/record-scenarios";
+import { RecordScope } from "../../lib/record-server/scope";
+import { initialScenario, scenarioPrefix, writeScenarioToUrl } from "../../lib/record-scenarios";
 import type { RecordInfo } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
 
@@ -29,10 +28,14 @@ type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges">;
 
 // The record's info with `name` registered in the session: a revision other than
 // the default scenario is registered when first shown.
-async function withRevisionOpen(info: RecordInfo, name: string | null): Promise<RecordInfo> {
+async function withRevisionOpen(
+  project: string,
+  info: RecordInfo,
+  name: string | null,
+): Promise<RecordInfo> {
   const revision = info.revisions.find((item) => item.name === name);
   if (!revision || revision.open) return info;
-  await registerView(info.id, revision.id);
+  await registerView(project, info.id, revision.id);
   return {
     ...info,
     revisions: info.revisions.map((item) => (item === revision ? { ...item, open: true } : item)),
@@ -46,18 +49,23 @@ function changedScenarios(info: RecordInfo): string[] {
     .map((revision) => revision.name);
 }
 
-// What differs per scenario: read from its registration, which every later
-// query reads too.
-async function fetchScenario(info: RecordInfo, scenario: string | null): Promise<ScenarioParts> {
-  setRecordCatalog(scenarioCatalog(info, scenario));
+// What differs per scenario: read from its registration, through the scope
+// every later read of it goes through too.
+async function fetchScenario(
+  record: RecordScope,
+  info: RecordInfo,
+  scenario: string | null,
+): Promise<ScenarioParts> {
+  const scope = record.withPrefix(scenarioPrefix(info, scenario));
   const [carriers, entityCounts, locations, zones, changes] = await Promise.all([
-    getCarriers(),
-    getEntityCounts(),
-    getLocations(),
-    getLocationZones(),
-    scenario ? getScenarioChangeValues(scenario) : Promise.resolve(new Map()),
+    getCarriers(scope),
+    getEntityCounts(scope),
+    getLocations(scope),
+    getLocationZones(scope),
+    scenario ? getScenarioChangeValues(scope, scenario) : Promise.resolve(new Map()),
   ]);
   return {
+    scope,
     carriers: Object.fromEntries(carriers.map((carrier) => [carrier.carrier, carrier])),
     entityCounts,
     locations,
@@ -69,34 +77,54 @@ async function fetchScenario(info: RecordInfo, scenario: string | null): Promise
 
 // A project's store, on the scenario the URL names, else its base case. A
 // project that names no store opens the one with results, else its first.
-async function fetchRecord(project: string, store: string | null): Promise<LoadedRecord> {
-  setRecordProject(project);
+// Stops at the first step after `signal` aborts: a newer load took over.
+async function fetchRecord(
+  project: string,
+  store: string | null,
+  signal: AbortSignal,
+): Promise<LoadedRecord> {
   const stores = await listStores(project);
+  signal.throwIfAborted();
   // A store the project no longer has (a name from before stores were copied into projects) is
   // replaced like an unnamed one: see pickStore.
   const name = pickStore(stores, store);
   if (!name) throw new Error("The project has no data store.");
-  const opened = await loadRecordInfo(project, name);
-  await registerScenarioDiffs(opened);
+  const opened = await loadRecordInfo(project, name, signal);
+  signal.throwIfAborted();
+  const diffs = await registerScenarioDiffs(project, opened);
+  signal.throwIfAborted();
   const scenario = initialScenario(opened);
-  const info = await withRevisionOpen(opened, scenario);
-  const parts = await fetchScenario(info, scenario);
-  return { info, scenarioChanges: await getScenarioChanges(changedScenarios(info)), ...parts };
+  const info = await withRevisionOpen(project, opened, scenario);
+  signal.throwIfAborted();
+  const record = new RecordScope(
+    project,
+    name,
+    scenarioPrefix(info, info.defaultScenario),
+    diffs,
+    signal,
+  );
+  const parts = await fetchScenario(record, info, scenario);
+  signal.throwIfAborted();
+  const scenarioChanges = await getScenarioChanges(parts.scope, changedScenarios(info));
+  signal.throwIfAborted();
+  return { info, scenarioChanges, ...parts };
 }
 
 export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
   onConnectionStatus((status) => set({ connectionStatus: status }));
+  // The load and the scenario switch under way: a new one aborts the last.
+  let loading: AbortController | null = null;
+  let switching: AbortController | null = null;
   return {
     connectionStatus: connectionStatus(),
     // Restores the link and keeps what's loaded; loads the record only if it
     // never loaded.
     reconnect: () => {
-      reconnectRecord()
+      const [project, store] = (get().recordRequest ?? "\n").split("\n");
+      if (!project) throw new Error("No project is open to reconnect to.");
+      reconnectRecord(project)
         .then(() => {
-          if (get().recordStatus === "error") {
-            const [project, store] = (get().recordRequest ?? "\n").split("\n");
-            if (project) get().loadRecord(project, store || null);
-          }
+          if (get().recordStatus === "error") get().loadRecord(project, store || null);
         })
         .catch((error: unknown) =>
           console.error("Failed to reconnect to the datarecord session", error),
@@ -113,6 +141,10 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       const id = `${project}\n${store ?? ""}`;
       const { recordStatus, recordRequest } = get();
       if (id === recordRequest && (recordStatus === "loading" || recordStatus === "ready")) return;
+      loading?.abort();
+      switching?.abort();
+      const controller = new AbortController();
+      loading = controller;
       // Nothing of the previous record carries over.
       set({
         recordRequest: id,
@@ -122,15 +154,15 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         switchingScenario: null,
         scenarioChange: null,
       });
-      fetchRecord(project, store)
+      fetchRecord(project, store, controller.signal)
         .then((record) => {
-          if (get().recordRequest !== id) return;
+          controller.signal.throwIfAborted();
           writeScenarioToUrl(record.info, record.scenario);
           set({ record, recordStatus: "ready" });
         })
         .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
           console.error("Failed to load the record", error);
-          if (get().recordRequest !== id) return;
           set({
             recordStatus: "error",
             recordError: error instanceof Error ? error.message : String(error),
@@ -142,21 +174,22 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     showScenario: (name: string) => {
       const { record, switchingScenario } = get();
       if (!record || name === (switchingScenario ?? record.scenario)) return;
+      switching?.abort();
+      const controller = new AbortController();
+      switching = controller;
+      const { signal } = controller;
       set({ switchingScenario: name });
-      withRevisionOpen(record.info, name)
-        .then(async (info) => ({ info, parts: await fetchScenario(info, name) }))
-        .then(({ info, parts }) => {
-          const current = get().record;
-          if (get().switchingScenario !== name || !current) return;
+      withRevisionOpen(record.scope.project, record.info, name)
+        .then(async (info) => {
+          signal.throwIfAborted();
+          const parts = await fetchScenario(record.scope, info, name);
+          signal.throwIfAborted();
           writeScenarioToUrl(info, name);
-          set({ record: { ...current, info, ...parts }, switchingScenario: null });
+          set({ record: { ...record, info, ...parts }, switchingScenario: null });
         })
         .catch((error: unknown) => {
+          if (signal.aborted) return;
           console.error(`Failed to load the scenario ${name}`, error);
-          if (get().switchingScenario !== name) return;
-          // Back to the scenario still shown.
-          const current = get().record;
-          if (current) setRecordCatalog(scenarioCatalog(current.info, current.scenario));
           set({ switchingScenario: null });
         });
     },

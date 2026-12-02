@@ -46,7 +46,7 @@ export interface Revision {
   // The SQL prefix of its registration (`manta."<name>"`), scenarios and run
   // results alike; `open` once registered. A run result is registered when
   // first shown.
-  catalog: string | null;
+  prefix: string | null;
   open: boolean;
   // A run result's result attributes: those it adds to its scenario's.
   results: string[];

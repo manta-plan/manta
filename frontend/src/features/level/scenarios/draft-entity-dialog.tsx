@@ -137,9 +137,9 @@ export function DraftEntityDialog() {
   const connections = useInputData(
     "ctype-connections",
     scenarioKey && ctype ? `${scenarioKey}\n${ctype}\n${shownCarrier ?? ""}` : null,
-    () => loadCtypeConnections(ctype, shownCarrier),
+    () => loadCtypeConnections(record!.scope, ctype, shownCarrier),
   );
-  const busList = useInputData("buses", scenarioKey, loadBuses);
+  const busList = useInputData("buses", scenarioKey, () => loadBuses(record!.scope));
   const roles = connections.status === "ready" ? connections.data : [];
   // Every bus's location, virtual ones too (an EU-wide CO₂ store's, say).
   const locations = useMemo(
@@ -199,7 +199,7 @@ export function DraftEntityDialog() {
   const stored = useInputData(
     "ctype-attributes",
     scenarioKey && ctype ? `${scenarioKey}\n${ctype}` : null,
-    () => loadCtypeAttributes(ctype),
+    () => loadCtypeAttributes(record!.scope, ctype),
   );
   const attributes = useMemo(() => {
     const manifest = record?.info.manifest.attributes ?? {};
@@ -226,7 +226,7 @@ export function DraftEntityDialog() {
   const existing = useInputData(
     "entity-exists",
     scenarioKey && checkedName ? `${scenarioKey}\n${checkedName}` : null,
-    () => entityExists(checkedName),
+    () => entityExists(record!.scope, checkedName),
   );
   const targetDraft = drafts.find((draft) => draft.id === draftId);
   const nameIsDraftsAlready = Boolean(

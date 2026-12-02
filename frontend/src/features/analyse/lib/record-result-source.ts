@@ -6,7 +6,8 @@ import { useProjectStore } from "../../project/store/project-store";
 import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
 import { CARRIER_GROUPS } from "./inspect-filters";
 import { registerView } from "../../project/lib/record-server/registrations";
-import { serverQuery, sqlString } from "../../project/lib/record-server/client";
+import { sqlString } from "../../project/lib/record-server/client";
+import type { RecordScope } from "../../project/lib/record-server/scope";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
@@ -44,12 +45,18 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Opening results
 
-/** A run result is registered in the session the first time it's read; the registration is shared. */
-async function ensureOpen(result: InspectResult): Promise<void> {
-  const info = useProjectStore.getState().record?.info;
-  const revision = info?.revisions.find((item) => item.name === result.id);
-  if (!info || !revision) return;
-  await registerView(info.id, revision.id);
+/**
+ * The loaded record's scope on a result, its run result registered in the
+ * session (the first time it's read; the registration is shared).
+ */
+async function openScope(result: InspectResult): Promise<RecordScope> {
+  const record = useProjectStore.getState().record;
+  if (!record) throw new Error(`No record is loaded to read the result ${result.id} from.`);
+  const revision = record.info.revisions.find((item) => item.name === result.id);
+  if (!revision) throw new Error(`The record has no result ${result.id}.`);
+  const { scope } = record;
+  await registerView(scope.project, scope.store, revision.id);
+  return scope.withPrefix(result.prefix);
 }
 
 // ------------------------------------------------------------ Running SQL
@@ -57,31 +64,29 @@ async function ensureOpen(result: InspectResult): Promise<void> {
 const periodShapes = new Map<string, Promise<boolean>>();
 
 /** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
-function snapshotHasPeriods(result: InspectResult): Promise<boolean> {
-  let shape = periodShapes.get(result.catalog);
+function snapshotHasPeriods(scope: RecordScope): Promise<boolean> {
+  const key = `${scope.project}\n${scope.prefix}`;
+  let shape = periodShapes.get(key);
   if (!shape) {
-    // A run result's catalog has to be attached before it can be read.
-    shape = ensureOpen(result)
-      .then(() =>
-        serverQuery<{ type: string }>(
-          compileQuerySql(
-            "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-            result.catalog,
-          ),
+    shape = scope
+      .serverQuery<{ type: string }>(
+        compileQuerySql(
+          "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
+          scope.prefix,
         ),
       )
       .then(([row]) => row === undefined || row.type.startsWith("STRUCT"));
-    periodShapes.set(result.catalog, shape);
-    shape.catch(() => periodShapes.delete(result.catalog));
+    periodShapes.set(key, shape);
+    shape.catch(() => periodShapes.delete(key));
   }
   return shape;
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
 export async function runResultSql<T>(result: InspectResult, sql: string): Promise<T[]> {
-  await ensureOpen(result);
-  const hasPeriods = await snapshotHasPeriods(result);
-  return serverQuery<T>(compileQuerySql(sql, result.catalog, BUILT_IN_QUERIES, hasPeriods));
+  const scope = await openScope(result);
+  const hasPeriods = await snapshotHasPeriods(scope);
+  return scope.serverQuery<T>(compileQuerySql(sql, scope.prefix, BUILT_IN_QUERIES, hasPeriods));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -104,7 +109,7 @@ export async function loadAttributeTypes(result: InspectResult): Promise<Map<str
 /** The record's investment periods, from one result (cached by the caller, through SWR). */
 async function loadPeriods(result: InspectResult): Promise<string[]> {
   // A record without investment periods has none to list.
-  if (!(await snapshotHasPeriods(result))) return [];
+  if (!(await snapshotHasPeriods(await openScope(result)))) return [];
   const rows = await runResultSql<{ period: string }>(
     result,
     "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",

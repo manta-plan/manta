@@ -28,23 +28,35 @@ describe("forkPoint", () => {
 });
 
 describe("rootRevision", () => {
-  it("is the reference named base, whatever the order", () => {
-    const references = [
-      reference("wind", "scenario", "2", "base"),
-      reference("base", "scenario", "1", null),
-    ];
+  const lineage = { "1": null, "2": "1", "3": "2" };
 
-    expect(rootRevision(references)).toBe("1");
-  });
-
-  it("is the first scenario when none is named base, and never a result", () => {
+  it("is the scenario without a base, even with a child scenario listed first", () => {
     const references = [
-      reference("base/myopic", "result", "3", "root"),
+      reference("wind", "scenario", "2", "root"),
       reference("root", "scenario", "1", null),
     ];
 
-    expect(rootRevision(references)).toBe("1");
-    expect(rootRevision([references[0]])).toBeUndefined();
+    expect(rootRevision(references, lineage)).toBe("1");
+  });
+
+  it("finds the base through the lineage in stores written before references had one", () => {
+    const references = [
+      reference("wind", "scenario", "3", null),
+      reference("wind/myopic", "result", "3", null),
+      reference("root", "scenario", "2", null),
+    ];
+
+    expect(rootRevision(references, lineage), "the child's nearest named ancestor is root").toBe(
+      "2",
+    );
+  });
+
+  it("throws unless exactly one scenario has no base", () => {
+    const unrelated = { a: null, b: null };
+    const two = [reference("x", "scenario", "a", null), reference("y", "scenario", "b", null)];
+
+    expect(() => rootRevision(two, unrelated)).toThrow(/exactly one.*has 2: x, y/);
+    expect(() => rootRevision([reference("r", "result", "a", null)], unrelated)).toThrow(/has 0/);
   });
 });
 

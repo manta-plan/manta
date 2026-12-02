@@ -61,8 +61,8 @@ function TableSkeleton({ columns = 4 }: { columns?: number }) {
 // changed instead, with their median ratio.
 function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attribute: string }) {
   const record = useProjectStore((s) => s.record);
-  const state = useShownData<ScenarioChange[]>("scenario-change", [scenario, attribute], () =>
-    getScenarioChange(scenario, attribute),
+  const state = useShownData<ScenarioChange[]>("scenario-change", [scenario, attribute], (rs) =>
+    getScenarioChange(rs, scenario, attribute),
   );
 
   if (state.status === "error") return <Message>{state.error}</Message>;

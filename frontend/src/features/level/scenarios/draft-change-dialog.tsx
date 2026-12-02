@@ -158,7 +158,7 @@ export function DraftChangeDialog() {
     seed && isFilter && filter && period !== null
       ? [filter.ctype, filter.carrier, filter.location, period]
       : null,
-    () => loadMatches(filter!, period!),
+    (rs) => loadMatches(rs, filter!, period!),
   );
   const matchData = matches.status === "ready" ? matches.data : null;
 
@@ -172,14 +172,14 @@ export function DraftChangeDialog() {
     record && seed && !isFilter && target
       ? `${recordId}\n${record.scenario ?? ""}\n${target.ctype}`
       : null,
-    () => loadCtypeAttributes(target!.ctype),
+    () => loadCtypeAttributes(record!.scope, target!.ctype),
   );
   const detail = useInputData(
     "entity-detail",
     record && seed && !isFilter && seedEntity
       ? `${recordId}\n${record.scenario ?? ""}\n${seedEntity.entity}`
       : null,
-    () => getEntity(seedEntity!.entity, record!.info.manifest),
+    () => getEntity(record!.scope, seedEntity!.entity, record!.info.manifest),
   );
 
   const attributes = useMemo(() => {

@@ -10,24 +10,6 @@ import type { Manifest, RecordInfo, Revision } from "./types";
 // A project's store as the app sees it: the store's references as scenarios
 // and run results, and the manifest and views of its default scenario.
 
-const BASE_NAME = "base";
-
-// The reference of the root scenario: the one whose own base is none, by
-// convention named `base`.
-function defaultScenarioOf(references: StoreReference[]): string {
-  const scenarios = references.filter((reference) => reference.kind === "scenario");
-  const root = scenarios.find((reference) => reference.name === BASE_NAME) ?? scenarios[0];
-  if (!root) throw new Error("The store has no scenario.");
-  return root.name;
-}
-
-// The revision of the root scenario, the one a run starts from; undefined when
-// there is none.
-export function rootRevision(references: StoreReference[]): string | undefined {
-  const scenarios = references.filter((reference) => reference.kind === "scenario");
-  return (scenarios.find((reference) => reference.name === BASE_NAME) ?? scenarios[0])?.revision;
-}
-
 export function registrationPrefix(revision: string): string {
   return `manta."${viewRegistrationName(revision)}"`;
 }
@@ -48,11 +30,36 @@ export function baseOf(
   return null;
 }
 
+// The root scenario: the one scenario without a base, the default one and
+// the one a run starts from.
+function rootOf(
+  references: StoreReference[],
+  lineage: Record<string, string | null>,
+): StoreReference {
+  const roots = references.filter(
+    (reference) => reference.kind === "scenario" && baseOf(reference, references, lineage) === null,
+  );
+  if (roots.length !== 1)
+    throw new Error(
+      `The store needs exactly one scenario without a base, its root, but has ${roots.length}` +
+        (roots.length ? `: ${roots.map((root) => root.name).join(", ")}.` : "."),
+    );
+  return roots[0];
+}
+
+// The revision of the root scenario, the one a run starts from.
+export function rootRevision(
+  references: StoreReference[],
+  lineage: Record<string, string | null>,
+): string {
+  return rootOf(references, lineage).revision;
+}
+
 function revisionsOf(
   references: StoreReference[],
   lineage: Record<string, string | null>,
+  root: string,
 ): Revision[] {
-  const root = defaultScenarioOf(references);
   const rank = (reference: StoreReference) =>
     reference.name === root ? 0 : reference.kind === "scenario" ? 1 : 2;
   return references
@@ -65,27 +72,32 @@ function revisionsOf(
       kind: reference.kind as Revision["kind"],
       label: reference.label,
       description: reference.description ?? "",
-      catalog: registrationPrefix(reference.revision),
+      prefix: registrationPrefix(reference.revision),
       open: false,
       results: [],
     }));
 }
 
-function lineageOf({ revisions }: StoreRevisions): Record<string, string | null> {
+export function lineageOf({ revisions }: StoreRevisions): Record<string, string | null> {
   return Object.fromEntries(revisions.map((revision) => [revision.id, revision.parent]));
 }
 
-export async function loadRecordInfo(project: string, store: string): Promise<RecordInfo> {
+export async function loadRecordInfo(
+  project: string,
+  store: string,
+  signal: AbortSignal,
+): Promise<RecordInfo> {
   const [stores, found] = await Promise.all([listStores(project), listRevisions(project, store)]);
+  signal.throwIfAborted();
   const summary = stores.find((item) => item.name === store);
   if (!summary) throw new Error(`The project has no store "${store}".`);
-  const defaultScenario = defaultScenarioOf(found.references);
   const lineage = lineageOf(found);
-  const revisions = revisionsOf(found.references, lineage);
+  const defaultScenario = rootOf(found.references, lineage).name;
+  const revisions = revisionsOf(found.references, lineage, defaultScenario);
   const root = revisions.find((revision) => revision.name === defaultScenario)!;
   // The default scenario is registered to learn the schema, the views and the
   // manifest the app reads.
-  const registration = await registerView(store, root.id);
+  const registration = await registerView(project, store, root.id);
   return {
     id: store,
     label: summary.label,
@@ -117,31 +129,23 @@ export function forkPoint(
   return null;
 }
 
-// What each scenario changed: a diff registration of the scenario against its
-// fork point with the scenario it was made from, by scenario name.
-const diffPrefixes = new Map<string, string>();
-
-export function findDiffPrefix(scenario: string): string | undefined {
-  return diffPrefixes.get(scenario);
-}
-
-export function diffPrefix(scenario: string): string {
-  const prefix = findDiffPrefix(scenario);
-  if (!prefix) throw new Error(`The changes of ${scenario} are not registered.`);
-  return prefix;
-}
-
-export async function registerScenarioDiffs(info: RecordInfo): Promise<void> {
-  diffPrefixes.clear();
+// What each scenario changed, by scenario name: the prefix of a diff
+// registration of the scenario against its fork point with the scenario it
+// was made from.
+export async function registerScenarioDiffs(
+  project: string,
+  info: RecordInfo,
+): Promise<ReadonlyMap<string, string>> {
   const byName = new Map(info.revisions.map((revision) => [revision.name, revision]));
-  await Promise.all(
-    info.revisions.map(async (revision) => {
+  const diffs = await Promise.all(
+    info.revisions.map(async (revision): Promise<[string, string][]> => {
       const parent = revision.kind === "scenario" && revision.parent && byName.get(revision.parent);
-      if (!parent) return;
+      if (!parent) return [];
       const before = forkPoint(info.lineage, revision.id, parent.id);
-      if (!before) return;
-      const registration = await registerDiff(info.id, revision.id, before);
-      diffPrefixes.set(revision.name, registration.prefix);
+      if (!before) return [];
+      const registration = await registerDiff(project, info.id, revision.id, before);
+      return [[revision.name, registration.prefix]];
     }),
   );
+  return new Map(diffs.flat());
 }

@@ -10,7 +10,7 @@ import { humanize } from "../../../utils/jsonSchema";
 import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
 import { useProjectStores } from "../../project/lib/use-project-stores";
-import { rootRevision } from "../../project/lib/record-server/record-info";
+import { lineageOf, rootRevision } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
 import { deriveGlobalFields, getIn, setAtPath } from "../../playbook-config/conditions";
 import { projectRunHref } from "../../project/lib/project-route";
@@ -128,22 +128,17 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
     setSubmitError(null);
     setIsResolvingRecord(true);
-    let revisionUuid: string | undefined;
+    let revisionUuid: string;
 
     try {
-      // The run starts from the store's root scenario: the revision that no other reference
-      // is based on.
-      revisionUuid = rootRevision((await listRevisions(projectId, dataRecordName)).references);
+      // The run starts from the store's root scenario: the one scenario without a base.
+      const found = await listRevisions(projectId, dataRecordName);
+      revisionUuid = rootRevision(found.references, lineageOf(found));
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;
     } finally {
       setIsResolvingRecord(false);
-    }
-
-    if (revisionUuid === undefined) {
-      setSubmitError(`The data record "${dataRecordName}" has no root scenario.`);
-      return;
     }
 
     const dataRecord = { name: dataRecordName, revision_uuid: revisionUuid };

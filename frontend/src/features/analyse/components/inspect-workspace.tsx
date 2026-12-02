@@ -163,7 +163,7 @@ type PageContent = Required<InspectionContent>;
 const DEFAULT_CONTENT: Omit<PageContent, "items"> = { filters: EMPTY_FILTERS };
 
 // The record shows the picked result itself: the tree, the item panel (with
-// its Results section) and the view read it. Its catalog holds its
+// its Results section) and the view read it. Its registration holds its
 // scenario's inputs too. The record shows one revision for the whole
 // project, so the Build and Inspect tabs follow (Build its scenario). A
 // result's first open takes a while on the server; the tree's "Showing" line

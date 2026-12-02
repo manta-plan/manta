@@ -2,12 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { serverName, serverQuery, sqlString } from "../../project/lib/record-server/client";
+import { sqlString } from "../../project/lib/record-server/client";
+import type { RecordScope } from "../../project/lib/record-server/scope";
 import { entitiesSql } from "../level-sql";
 
 // The record tree's reads (the SQL tab's "Record tree"): every count and list
 // is of entities active in the investment period, from the shared
-// `entities` fragment, in the shown catalog.
+// `entities` fragment, in the scope's revision.
 
 /** A node lists at most this many entities, then "n more in the table". */
 export const LEAF_CAP = 80;
@@ -15,7 +16,8 @@ export const LEAF_CAP = 80;
 export const SEARCH_ENTITIES = 40;
 export const SEARCH_LOCATIONS = 20;
 
-const withEntities = (period: string) => `WITH entities AS (${entitiesSql(period)})`;
+const withEntities = (rs: RecordScope, period: string) =>
+  `WITH entities AS (${entitiesSql(rs, period)})`;
 
 export function contains(column: string, term: string): string {
   const words = term.trim().split(/\s+/).filter(Boolean);
@@ -36,8 +38,8 @@ export interface TreeCount {
 }
 
 /** Active entities per component type and carrier. */
-export function treeCounts(period: string): Promise<TreeCount[]> {
-  return serverQuery<TreeCount>(`${withEntities(period)}
+export function treeCounts(rs: RecordScope, period: string): Promise<TreeCount[]> {
+  return rs.serverQuery<TreeCount>(`${withEntities(rs, period)}
     SELECT ctype, carrier, count(*)::INTEGER AS entities
     FROM entities WHERE in_period
     GROUP BY ALL ORDER BY ctype, carrier NULLS FIRST`);
@@ -49,10 +51,10 @@ export interface TreeLocation {
 }
 
 /** Every real location, with its active entities (a two-ended entity counts at both ends). */
-export function treeLocations(period: string): Promise<TreeLocation[]> {
-  return serverQuery<TreeLocation>(`${withEntities(period)}
+export function treeLocations(rs: RecordScope, period: string): Promise<TreeLocation[]> {
+  return rs.serverQuery<TreeLocation>(`${withEntities(rs, period)}
     SELECT l.location, count(DISTINCT e.entity)::INTEGER AS entities
-    FROM ${serverName("manta.locations")} l
+    FROM ${rs.name("manta.locations")} l
     LEFT JOIN entities e ON e.in_period AND list_contains(e.locations, l.location)
     GROUP BY ALL ORDER BY l.location`);
 }
@@ -64,10 +66,10 @@ export interface TreeBus {
 }
 
 /** The buses at one location (as data: the AC bus, the H2 bus, …), with their active entities. */
-export function treeBuses(period: string, location: string): Promise<TreeBus[]> {
-  return serverQuery<TreeBus>(`${withEntities(period)}
+export function treeBuses(rs: RecordScope, period: string, location: string): Promise<TreeBus[]> {
+  return rs.serverQuery<TreeBus>(`${withEntities(rs, period)}
     SELECT b.bus, b.carrier, count(DISTINCT e.entity)::INTEGER AS entities
-    FROM ${serverName("manta.bus_location")} b
+    FROM ${rs.name("manta.bus_location")} b
     LEFT JOIN entities e ON e.in_period AND list_contains(e.buses, b.bus)
     WHERE b.location = ${sqlString(location)}
     GROUP BY ALL ORDER BY b.bus`);
@@ -88,7 +90,11 @@ export type LeafFilter =
   | { kind: "bus"; bus: string };
 
 /** The first LEAF_CAP active entities of a node, with the node's total. */
-export function treeLeaves(period: string, filter: LeafFilter): Promise<TreeLeaf[]> {
+export function treeLeaves(
+  rs: RecordScope,
+  period: string,
+  filter: LeafFilter,
+): Promise<TreeLeaf[]> {
   const condition =
     filter.kind === "bus"
       ? `list_contains(buses, ${sqlString(filter.bus)})`
@@ -98,7 +104,7 @@ export function treeLeaves(period: string, filter: LeafFilter): Promise<TreeLeaf
           : filter.carrier === null
             ? " AND carrier IS NULL"
             : ` AND carrier = ${sqlString(filter.carrier)}`);
-  return serverQuery<TreeLeaf>(`${withEntities(period)}
+  return rs.serverQuery<TreeLeaf>(`${withEntities(rs, period)}
     SELECT entity, ctype, carrier, location, (count(*) OVER ())::INTEGER AS total
     FROM entities WHERE in_period AND ${condition}
     ORDER BY entity LIMIT ${LEAF_CAP}`);
@@ -112,8 +118,12 @@ export interface EntityHit {
 }
 
 /** Active entities whose id holds every word of the term: one more than SEARCH_ENTITIES, to tell there are more. */
-export function searchEntities(period: string, term: string): Promise<EntityHit[]> {
-  return serverQuery<EntityHit>(`${withEntities(period)}
+export function searchEntities(
+  rs: RecordScope,
+  period: string,
+  term: string,
+): Promise<EntityHit[]> {
+  return rs.serverQuery<EntityHit>(`${withEntities(rs, period)}
     SELECT entity, ctype, carrier, location
     FROM entities WHERE in_period AND ${contains("entity", term)}
     ORDER BY entity LIMIT ${SEARCH_ENTITIES + 1}`);

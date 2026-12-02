@@ -12,7 +12,6 @@ import {
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
 import { useShownData } from "../project/lib/record-data";
-import { serverQuery } from "../project/lib/record-server/client";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
 import { Segmented } from "../../components/segmented";
@@ -175,8 +174,8 @@ function PeriodControl() {
 /** The entity's type and carrier, for its breadcrumb and title. */
 function useEntityPlace(level: Level) {
   const entity = level.kind === "entity" ? level.entity : null;
-  const data = useShownData("level-entity-place", entity === null ? null : [entity], () =>
-    getEntityListItem(entity!),
+  const data = useShownData("level-entity-place", entity === null ? null : [entity], (rs) =>
+    getEntityListItem(rs, entity!),
   );
   return data.status === "ready" ? data.data : null;
 }
@@ -342,9 +341,9 @@ function CountPill() {
   const data = useShownData(
     "level-count",
     scope && !isAllLocations ? [scopeKey(scope)] : null,
-    async () => {
-      const rows = await serverQuery<{ n: number }>(
-        `WITH ${levelCtes(scope!)} SELECT count(*)::INTEGER AS n FROM members`,
+    async (rs) => {
+      const rows = await rs.serverQuery<{ n: number }>(
+        `WITH ${levelCtes(rs, scope!)} SELECT count(*)::INTEGER AS n FROM members`,
       );
       return rows[0]?.n ?? 0;
     },

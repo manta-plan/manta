@@ -147,7 +147,7 @@ export function RecordScenariosPanel({
           const ownDrafts = withDrafts
             ? drafts.filter((draft) => draft.parent === scenario.name)
             : [];
-          const canShow = Boolean(scenario.catalog);
+          const canShow = Boolean(scenario.prefix);
           // One of its run results is shown, but not listed here: say which.
           const hiddenRunResult =
             isRunResult(shown) &&

@@ -37,16 +37,17 @@ export function PickedView({
   const setPicked = useLevelStore((s) => s.setPickedSeries);
   const [asTable, setAsTable] = useState(false);
   const infos = useMemo(() => pickInfos(picked, record?.info.manifest), [picked, record]);
-  // Results aren't in a scenario's catalog: in Build only inputs are read.
+  // Results aren't in a scenario's registration: in Build only inputs are read.
   const readable = useMemo(() => infos.filter((info) => inspect || !info.result), [infos, inspect]);
 
   const data = useShownData(
     "level-chart-picked",
     scope ? [scopeKey(scope), JSON.stringify(readable.map((info) => info.query))] : null,
-    async () => {
+    async (rs) => {
       const [axis, values] = await Promise.all([
-        loadAxis(scope!),
+        loadAxis(rs, scope!),
         loadPicked(
+          rs,
           scope!,
           readable.map((info) => info.query),
         ),

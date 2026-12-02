@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { EntityAttribute, Revision } from "./record-server/types";
-import { serverName, serverQuery, sqlString } from "./record-server/client";
+import { sqlString } from "./record-server/client";
+import type { RecordScope } from "./record-server/scope";
 
 // Draft scenarios: made on the Build tab, kept in the browser per project
 // until the backend can write them into the record as layers. A draft starts
@@ -245,9 +246,9 @@ export function saveProjectDrafts(projectId: string | null, drafts: DraftScenari
 // ------------------------------------------------------------------ Server reads
 
 /** Attributes some entity of the ctype stores in the shown scenario: the ones worth offering to change. */
-export async function loadCtypeAttributes(ctype: string): Promise<string[]> {
-  const rows = await serverQuery<{ attribute: string }>(
-    `SELECT attribute FROM ${serverName("manta.ctype_attributes")} WHERE ctype = ${sqlString(ctype)} ORDER BY attribute`,
+export async function loadCtypeAttributes(rs: RecordScope, ctype: string): Promise<string[]> {
+  const rows = await rs.serverQuery<{ attribute: string }>(
+    `SELECT attribute FROM ${rs.name("manta.ctype_attributes")} WHERE ctype = ${sqlString(ctype)} ORDER BY attribute`,
   );
   return rows.map((row) => row.attribute);
 }
@@ -266,23 +267,24 @@ export function isChangeable(
 }
 
 /** Whether an entity of this name is in the shown scenario already. */
-export async function entityExists(entity: string): Promise<boolean> {
-  const rows = await serverQuery<{ n: number }>(
-    `SELECT count(*)::INT AS n FROM ${serverName("properties.entity")} WHERE entity = ${sqlString(entity)}`,
+export async function entityExists(rs: RecordScope, entity: string): Promise<boolean> {
+  const rows = await rs.serverQuery<{ n: number }>(
+    `SELECT count(*)::INT AS n FROM ${rs.name("properties.entity")} WHERE entity = ${sqlString(entity)}`,
   );
   return (rows[0]?.n ?? 0) > 0;
 }
 
 /** How entities of a ctype (and carrier) connect: each role, with the bus carriers they connect to there, most used first. */
 export async function loadCtypeConnections(
+  rs: RecordScope,
   ctype: string,
   carrier: string | null,
 ): Promise<{ role: string; busCarriers: string[] }[]> {
-  const rows = await serverQuery<{ output: boolean; busCarrier: string | null; n: number }>(`
+  const rows = await rs.serverQuery<{ output: boolean; busCarrier: string | null; n: number }>(`
     SELECT c.connection.port > 0 AS output, b.carrier AS "busCarrier", count(*)::INT AS n
-    FROM ${serverName("properties.connection")} c
-    JOIN ${serverName("properties.entity")} e ON e.entity = c.connection.entity
-    JOIN ${serverName("manta.bus_location")} b ON b.bus = c.bus
+    FROM ${rs.name("properties.connection")} c
+    JOIN ${rs.name("properties.entity")} e ON e.entity = c.connection.entity
+    JOIN ${rs.name("manta.bus_location")} b ON b.bus = c.bus
     WHERE e.ctype = ${sqlString(ctype)}${carrier ? ` AND e.carrier = ${sqlString(carrier)}` : ""}
     GROUP BY ALL ORDER BY output, n DESC`);
   const portZero = rows.some((row) => row.output) ? "input" : "attached";
@@ -297,11 +299,11 @@ export async function loadCtypeConnections(
 }
 
 /** Every bus, with where it is and what it carries. */
-export async function loadBuses(): Promise<
-  { bus: string; location: string; carrier: string | null }[]
-> {
-  return serverQuery(
-    `SELECT bus, location, carrier FROM ${serverName("manta.bus_location")} ORDER BY location, bus`,
+export async function loadBuses(
+  rs: RecordScope,
+): Promise<{ bus: string; location: string; carrier: string | null }[]> {
+  return rs.serverQuery(
+    `SELECT bus, location, carrier FROM ${rs.name("manta.bus_location")} ORDER BY location, bus`,
   );
 }
 

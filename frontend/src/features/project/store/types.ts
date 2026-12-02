@@ -7,6 +7,7 @@ import type { PageSetup, Report, ReportBlock, ReportPage } from "../../analyse/d
 import type { ReportTheme } from "../../analyse/data/report-themes";
 import type { EditOptions, ReportHistories } from "../../analyse/lib/report-history";
 import type { ConnectionStatus } from "../lib/record-server/client";
+import type { RecordScope } from "../lib/record-server/scope";
 import type {
   Carrier,
   EntityCount,
@@ -46,6 +47,8 @@ export type BasemapId = "vector-dark" | "vector-light" | "satellite";
 // an item's attributes are fetched on demand instead.
 export interface LoadedRecord {
   info: RecordInfo;
+  // What every read of the shown scenario goes through: its project, store and registration.
+  scope: RecordScope;
   carriers: Record<string, Carrier>;
   entityCounts: EntityCount[];
   locations: Location[];
@@ -54,7 +57,7 @@ export interface LoadedRecord {
   scenarioChanges: ScenarioChangeSummary[];
   // The scenario shown (a revision name; null for a plain record), and the
   // values it changes against its parent, by changeKey. Everything above but
-  // info and scenarioChanges is this scenario's.
+  // info and scenarioChanges is this scenario's, scope included.
   scenario: string | null;
   changes: Map<string, ScenarioChangeValue>;
 }

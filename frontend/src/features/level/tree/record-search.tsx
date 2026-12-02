@@ -142,13 +142,13 @@ export function RecordSearchResults({ term, period }: { term: string; period: st
     return () => clearTimeout(timer);
   }, [term]);
   // The tree's own read (same key): cached by the time a search is typed.
-  const countsState = useShownData("tree-counts", [period], () => treeCounts(period));
+  const countsState = useShownData("tree-counts", [period], (rs) => treeCounts(rs, period));
   const counts = useMemo(
     () => (countsState.status === "ready" ? countsState.data : []),
     [countsState],
   );
-  const state = useShownData("tree-search", settled ? [period, settled] : null, () =>
-    searchEntities(period, settled),
+  const state = useShownData("tree-search", settled ? [period, settled] : null, (rs) =>
+    searchEntities(rs, period, settled),
   );
 
   // Types and groups from the tree's counts, locations from the record: no server trip.

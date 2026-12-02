@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { RecordScope } from "../../project/lib/record-server/scope";
 import type { Level } from "../level";
 import type { LevelQueryScope } from "../level-sql";
 import {
@@ -34,6 +35,7 @@ export interface CarrierLook {
 }
 
 export interface StatisticContext {
+  rs: RecordScope;
   scope: LevelQueryScope;
   /** A run result is shown: results are there, and "Actual" reads optimised capacity. */
   inspect: boolean;
@@ -218,14 +220,14 @@ async function loadVsRenewables(
   context: StatisticContext,
   withResidual: "none" | "starting" | "actual",
 ): Promise<ChartSpec | null> {
-  const { scope } = context;
+  const { rs, scope } = context;
   const actual = withResidual === "actual" || (withResidual === "none" && context.inspect);
   const [axis, load, vre] = await Promise.all([
-    loadAxis(scope),
-    loadTotalLoad(scope),
+    loadAxis(rs, scope),
+    loadTotalLoad(rs, scope),
     actual
-      ? loadPower(scope, ["Generator"], { byCarrier: false, vreOnly: true })
-      : loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: false }),
+      ? loadPower(rs, scope, ["Generator"], { byCarrier: false, vreOnly: true })
+      : loadAvailable(rs, scope, { optimised: false, vreOnly: true, byCarrier: false }),
   ]);
   const loadValues = load ?? axis.times.map(() => 0);
   const vreValues = vre.get("all") ?? axis.times.map(() => 0);
@@ -253,8 +255,12 @@ async function availableGeneration(
   byCarrier: boolean,
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
-    loadAxis(context.scope),
-    loadAvailable(context.scope, { optimised: context.inspect, vreOnly: false, byCarrier }),
+    loadAxis(context.rs, context.scope),
+    loadAvailable(context.rs, context.scope, {
+      optimised: context.inspect,
+      vreOnly: false,
+      byCarrier,
+    }),
   ]);
   return byCarrierSpec(axis, "GW", lists, context, GW, byCarrier);
 }
@@ -266,19 +272,25 @@ async function dispatch(
   stacked: boolean,
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
-    loadAxis(context.scope),
-    loadPower(context.scope, ctypes, { byCarrier }),
+    loadAxis(context.rs, context.scope),
+    loadPower(context.rs, context.scope, ctypes, { byCarrier }),
   ]);
   return byCarrierSpec(axis, "GW", lists, context, GW, stacked);
 }
 
 async function loadDuration(context: StatisticContext): Promise<ChartSpec | null> {
-  const [axis, load] = await Promise.all([loadAxis(context.scope), loadTotalLoad(context.scope)]);
+  const [axis, load] = await Promise.all([
+    loadAxis(context.rs, context.scope),
+    loadTotalLoad(context.rs, context.scope),
+  ]);
   return durationSpec(axis, "GW", "Load", load && scale(load, GW), NEUTRAL);
 }
 
 async function totalLoad(context: StatisticContext): Promise<ChartSpec | null> {
-  const [axis, load] = await Promise.all([loadAxis(context.scope), loadTotalLoad(context.scope)]);
+  const [axis, load] = await Promise.all([
+    loadAxis(context.rs, context.scope),
+    loadTotalLoad(context.rs, context.scope),
+  ]);
   return load
     ? timeSpec(axis, "GW", [{ name: "Load", color: NEUTRAL, values: scale(load, GW) }])
     : null;
@@ -289,7 +301,10 @@ async function meanPrice(
   duration: boolean,
   name: string,
 ): Promise<ChartSpec | null> {
-  const [axis, price] = await Promise.all([loadAxis(context.scope), loadMeanPrice(context.scope)]);
+  const [axis, price] = await Promise.all([
+    loadAxis(context.rs, context.scope),
+    loadMeanPrice(context.rs, context.scope),
+  ]);
   if (duration) return durationSpec(axis, context.priceUnit, name, price);
   return price ? timeSpec(axis, context.priceUnit, [{ name, color: ACCENT, values: price }]) : null;
 }
@@ -300,18 +315,18 @@ async function stateOfCharge(
   carrierLike: string | null,
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
-    loadAxis(context.scope),
-    loadStateOfCharge(context.scope, ctype, carrierLike),
+    loadAxis(context.rs, context.scope),
+    loadStateOfCharge(context.rs, context.scope, ctype, carrierLike),
   ]);
   return byCarrierSpec(axis, "GWh", lists, context, GW, true);
 }
 
 async function curtailment(context: StatisticContext): Promise<ChartSpec | null> {
-  const { scope } = context;
+  const { rs, scope } = context;
   const [axis, available, dispatched] = await Promise.all([
-    loadAxis(scope),
-    loadAvailable(scope, { optimised: true, vreOnly: true, byCarrier: false }),
-    loadPower(scope, ["Generator"], { byCarrier: false, vreOnly: true }),
+    loadAxis(rs, scope),
+    loadAvailable(rs, scope, { optimised: true, vreOnly: true, byCarrier: false }),
+    loadPower(rs, scope, ["Generator"], { byCarrier: false, vreOnly: true }),
   ]);
   const a = available.get("all");
   if (!a) return null;
@@ -329,8 +344,9 @@ async function curtailment(context: StatisticContext): Promise<ChartSpec | null>
 
 async function availabilityDuration(context: StatisticContext): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
-    loadAxis(context.scope),
+    loadAxis(context.rs, context.scope),
     loadAttributeAggregate(
+      context.rs,
       context.scope,
       { ctype: "Generator", attribute: "p_max_pu", dim: "entity", optimised: context.inspect },
       "weighted",
@@ -345,7 +361,11 @@ async function capacityBars(
   by: "carrier" | "location",
   unit: string,
 ): Promise<ChartSpec | null> {
-  const rows = await loadCapacity(context.scope, { ctypes, by, optimised: context.inspect });
+  const rows = await loadCapacity(context.rs, context.scope, {
+    ctypes,
+    by,
+    optimised: context.inspect,
+  });
   return categoryBars(rows, unit, context, by === "carrier" ? "carrier" : "none");
 }
 
@@ -354,7 +374,7 @@ async function optimisedMix(
   what: "capacity" | "output",
   by: "ctype" | "bus" | "bus-ctype",
 ): Promise<ChartSpec | null> {
-  const rows = await loadOptimisedMix(context.scope, what, by);
+  const rows = await loadOptimisedMix(context.rs, context.scope, what, by);
   const unitLabel = (ctype: string) =>
     what === "capacity" && ctype === "Store"
       ? "Store (GWh)"
@@ -371,7 +391,7 @@ async function optimisedMix(
 }
 
 async function lineBars(context: StatisticContext): Promise<ChartSpec | null> {
-  const lines = (await loadLines(context.scope, { optimised: context.inspect }))
+  const lines = (await loadLines(context.rs, context.scope, { optimised: context.inspect }))
     .filter((line) => line.capacity !== null)
     .sort((a, b) => (b.capacity ?? 0) - (a.capacity ?? 0))
     .slice(0, 12);
@@ -388,7 +408,7 @@ async function lineRanks(
   context: StatisticContext,
   what: "length" | "loading",
 ): Promise<ChartSpec | null> {
-  const lines = await loadLines(context.scope, { optimised: what === "loading" });
+  const lines = await loadLines(context.rs, context.scope, { optimised: what === "loading" });
   const values = lines
     .map((line) =>
       what === "length" ? line.length : line.loading === null ? null : line.loading * 100,
@@ -532,7 +552,12 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
               "Peak load by location",
               "The 12 locations with the highest summed p_set in the window, MW",
               async (context) =>
-                categoryBars(await loadPeakByLocation(context.scope), "MW", context, "none"),
+                categoryBars(
+                  await loadPeakByLocation(context.rs, context.scope),
+                  "MW",
+                  context,
+                  "none",
+                ),
             ),
           ];
         case "Store":
@@ -596,9 +621,9 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
           `Summed p_set and available generation (${inspect ? "p_nom_opt" : "p_nom"} × p_max_pu), GW`,
           async (context) => {
             const [axis, load, available] = await Promise.all([
-              loadAxis(context.scope),
-              loadTotalLoad(context.scope),
-              loadAvailable(context.scope, {
+              loadAxis(context.rs, context.scope),
+              loadTotalLoad(context.rs, context.scope),
+              loadAvailable(context.rs, context.scope, {
                 optimised: context.inspect,
                 vreOnly: false,
                 byCarrier: false,

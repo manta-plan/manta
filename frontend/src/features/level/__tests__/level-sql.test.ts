@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
-import { setRecordCatalog } from "../../project/lib/record-server/client";
+import { describe, expect, it } from "vitest";
+import { RecordScope } from "../../project/lib/record-server/scope";
 import {
   NO_PERIOD,
   entitiesSql,
@@ -17,15 +17,15 @@ import {
 } from "../level-sql";
 import { ALL_ENTITIES } from "../level";
 
-afterEach(() => setRecordCatalog(null));
+const rs = new RecordScope("project", "store", "rec__base", new Map());
 
 describe("level SQL", () => {
   it("scopes an entity to the investment period by build year and lifetime", () => {
-    expect(entitiesSql("2040")).toContain("coalesce(s.build_year, 0) <= 2040 AND 2040 <");
+    expect(entitiesSql(rs, "2040")).toContain("coalesce(s.build_year, 0) <= 2040 AND 2040 <");
   });
 
   it("makes every entity active when the period is not a number", () => {
-    expect(entitiesSql("base")).toContain("coalesce(NULL::DOUBLE IS NULL");
+    expect(entitiesSql(rs, "base")).toContain("coalesce(NULL::DOUBLE IS NULL");
   });
 
   it("filters members by level and selected locations, with values quoted", () => {
@@ -64,7 +64,7 @@ describe("level SQL", () => {
   });
 
   it("counts every entity as active when the record has no periods", () => {
-    expect(entitiesSql(NO_PERIOD)).toContain("coalesce(NULL::DOUBLE IS NULL OR");
+    expect(entitiesSql(rs, NO_PERIOD)).toContain("coalesce(NULL::DOUBLE IS NULL OR");
     expect(inPeriod(NO_PERIOD)).toBe("");
     expect(inPeriod("2030")).toBe(" in 2030");
   });
@@ -84,15 +84,13 @@ describe("level SQL", () => {
     expect(scopeKey(scope)).not.toBe(scopeKey({ ...scope, timeWindow: plain }));
   });
 
-  it("qualifies every relation with the shown catalog, read when the SQL is built", () => {
+  it("qualifies every relation with the scope's prefix", () => {
     const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
-    expect(levelCtes(scope)).not.toContain("rec__base.");
-    setRecordCatalog("rec__base");
-    const sql = levelCtes(scope);
+    const sql = levelCtes(rs, scope);
     expect(sql).toContain("rec__base.properties.entity");
     expect(sql).toContain("rec__base.attribute_summary");
     expect(sql).toContain('rec__base."pypsa-eur".branches');
-    expect(spanSql("2030", null)).toContain("rec__base.dimensions.snapshot");
+    expect(spanSql(rs, "2030", null)).toContain("rec__base.dimensions.snapshot");
   });
 
   it("keys a scope by level, period, window and locations", () => {
