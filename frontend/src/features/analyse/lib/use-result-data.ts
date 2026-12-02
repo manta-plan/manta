@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useContext, useMemo } from "react";
-import useSWRImmutable from "swr/immutable";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import {
@@ -12,8 +11,9 @@ import {
   type QueryRequest,
   type ResultCatalogue,
 } from "./result-source";
-import { loadColumnValues, queryTableInfo } from "./record-result-source";
+import { loadColumnValues, queryTableInfo, resultScope } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
+import { useScopeData } from "../../project/lib/record-data";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
 
@@ -28,21 +28,23 @@ function errorMessage(error: unknown) {
 }
 
 /**
- * Something read from one result's registration, cached for good. `key` names
- * it (the prefix first); null skips. With `keepPrevious`, the last key's data
- * stays while the next loads.
+ * Something read from one result's registration, cached for good under the
+ * result's scope. `args` says which; null for either skips. With
+ * `keepPrevious`, the last key's data stays while the next loads.
  */
 export function useResultRead<T>(
   name: string,
-  key: readonly unknown[] | null,
+  result: InspectResult | null,
+  args: readonly unknown[] | null,
   load: () => Promise<T>,
   keepPrevious = false,
 ) {
-  return useSWRImmutable(
-    key === null ? null : ["result", `analyse-${name}`, ...key],
-    () => load(),
-    { shouldRetryOnError: false, keepPreviousData: keepPrevious },
-  );
+  const recordScope = useProjectStore((s) => s.record?.scope ?? null);
+  const scope = recordScope && result ? resultScope(recordScope, result) : null;
+  return useScopeData(`analyse-${name}`, scope, args, () => load(), {
+    revalidateIfStale: false,
+    keepPreviousData: keepPrevious,
+  });
 }
 
 // ------------------------------------------------------------ Catalogue
@@ -68,9 +70,7 @@ export function useLoadResultCatalogue(): CatalogueState {
   const results = useMemo(() => (recordInfo ? recordResults(recordInfo) : null), [recordInfo]);
   // Every result has the same periods; the first one's are read.
   const first = results?.[0] ?? null;
-  const periodsRead = useResultRead("periods", first ? [first.prefix] : null, () =>
-    resultSource.loadPeriods(first!),
-  );
+  const periodsRead = useResultRead("periods", first, [], () => resultSource.loadPeriods(first!));
   // A record without results has nothing to read periods from, and nothing to show.
   const periods = first ? periodsRead.data : NO_PERIODS;
   const catalogue = useMemo(
@@ -146,16 +146,13 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const request: QueryRequest | null = query && result ? { query, result, filters } : null;
-  const key = request
-    ? [
-        request.result.prefix,
-        JSON.stringify(request.query),
-        JSON.stringify(followedFilters(request)),
-      ]
+  const args = request
+    ? [JSON.stringify(request.query), JSON.stringify(followedFilters(request))]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
-    key,
+    result,
+    args,
     () => resultSource.runQuery(request!),
     true,
   );
@@ -182,10 +179,8 @@ export function useColumnValues(
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead(
-    "values",
-    result && column ? [result.prefix, queryName, column] : null,
-    () => loadColumnValues(result!, queryName, column!),
+  const { data } = useResultRead("values", result, column ? [queryName, column] : null, () =>
+    loadColumnValues(result!, queryName, column!),
   );
   return data ?? null;
 }

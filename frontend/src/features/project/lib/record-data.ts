@@ -2,8 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import useSWR, { unstable_serialize, type Cache, type State } from "swr";
-import useSWRImmutable from "swr/immutable";
+import useSWR, {
+  unstable_serialize,
+  type Cache,
+  type State,
+  type SWRConfiguration,
+  type SWRResponse,
+} from "swr";
 import type { RecordScope } from "./record-server/scope";
 import { isRunResult } from "./record-scenarios";
 import { useProjectStore } from "../store/project-store";
@@ -15,14 +20,12 @@ import { useProjectStore } from "../store/project-store";
 //   is cached for good: going back to a page or an item asks the server nothing.
 // - Inputs come from a scenario, which may be edited one day: the cached
 //   copy shows at once and is quietly refreshed when asked for again.
-// Every key names its project and prefix (or record and scenario), so nothing
-// is shared by mistake.
+// Every read goes through a RecordScope and is keyed by its project and
+// prefix (useScopeData, recordKey), so nothing is shared by mistake.
 //
-// The Inspect tab names prefixes itself (useResultData, useInputData). The
-// Build tab's queries read the shown scenario through the record's scope:
-// useShownData and readShown hand it to the read, key by its project and
-// prefix, and drop a read whose scope stopped being shown (a scenario switch
-// starting, another record loading), rather than file it under the wrong one.
+// The Build tab's queries read the shown scenario: useShownData and readShown
+// drop a read whose scope stopped being shown (a scenario switch starting,
+// another record loading), rather than file it under the wrong one.
 
 export type Loaded<T> =
   | { status: "loading" }
@@ -83,46 +86,43 @@ const cache = new RecentCache(CACHE_SIZE, SERIES_SIZE);
 /** For `<SWRConfig value={recordSWRConfig}>` around the app. */
 export const recordSWRConfig = { provider: () => cache };
 
-function loaded<T>(data: T | undefined, error: unknown): Loaded<T> {
+/** An SWR read as Loaded. */
+export function toLoaded<T>({ data, error }: { data?: T; error?: unknown }): Loaded<T> {
   if (data !== undefined) return { status: "ready", data };
   if (error !== undefined)
     return { status: "error", error: error instanceof Error ? error.message : String(error) };
   return { status: "loading" };
 }
 
-/**
- * Something read from a result's registration: cached for good. `name` says
- * what it is and `key` which (its prefix first); null skips.
- */
-export function useResultData<T>(
+/** The cache key of `name` read for `args` in `scope`; null skips. */
+export function recordKey(
   name: string,
-  key: string | null,
-  load: () => Promise<T>,
-): Loaded<T> {
-  const { data, error } = useSWRImmutable(
-    key === null ? null : ["result", name, key],
-    () => load(),
-    { shouldRetryOnError: false },
-  );
-  return loaded(data, error);
+  scope: RecordScope | null,
+  args: readonly unknown[] | null,
+): unknown[] | null {
+  return scope === null || args === null
+    ? null
+    : ["record", name, scope.project, scope.prefix, ...args];
 }
 
 /**
- * Something read from the shown scenario's inputs: the cached copy at once,
- * refreshed in the background when a page asks again. `key` names the record
- * and scenario; null skips.
+ * Something read in `scope`, cached under its project and prefix. `args`
+ * says which; null for either skips. Not refreshed on focus or reconnect,
+ * and not retried on error, unless `options` says otherwise.
  */
-export function useInputData<T>(
+export function useScopeData<T>(
   name: string,
-  key: string | null,
-  load: () => Promise<T>,
-): Loaded<T> {
-  const { data, error } = useSWR(key === null ? null : ["input", name, key], () => load(), {
+  scope: RecordScope | null,
+  args: readonly unknown[] | null,
+  load: (scope: RecordScope) => Promise<T>,
+  options?: SWRConfiguration,
+): SWRResponse<T> {
+  return useSWR(recordKey(name, scope, args), () => load(scope!), {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,
+    ...options,
   });
-  return loaded(data, error);
 }
 
 // The Build tab: reads of the shown revision.
@@ -183,20 +183,12 @@ export function useShownData<T>(
 ): ShownData<T> {
   const { scope, isResult } = useShownScope();
   const which = args === null ? null : unstable_serialize([name, ...args]);
-  const key =
-    which === null || scope === null
-      ? null
-      : ["shown", name, scope.project, scope.prefix, ...args!];
-  const { data, error, isValidating, isLoading } = useSWR(
-    key,
-    async () => ({ which, value: await inScope(scope!, load) }),
-    {
-      keepPreviousData: true,
-      revalidateIfStale: !isResult,
-      revalidateOnFocus: false,
-      revalidateOnReconnect: false,
-      shouldRetryOnError: false,
-    },
+  const { data, error, isValidating, isLoading } = useScopeData(
+    `shown-${name}`,
+    scope,
+    args,
+    async (shown) => ({ which, value: await inScope(shown, load) }),
+    { keepPreviousData: true, revalidateIfStale: !isResult },
   );
   if (which === null) return { status: "loading", refreshing: false };
   // Kept from an earlier key: only the same `args` in another scenario.
@@ -213,7 +205,7 @@ export function useShownData<T>(
   return {
     status: "ready",
     data: kept.value,
-    refreshing: key === null || isLoading || isValidating,
+    refreshing: scope === null || isLoading || isValidating,
   };
 }
 
@@ -228,7 +220,7 @@ export function readShown<T>(
   args: readonly unknown[],
   load: (scope: RecordScope) => Promise<T>,
 ): { cached: T | undefined; read: () => Promise<T> } {
-  const key = unstable_serialize(["shown-read", name, scope.project, scope.prefix, ...args]);
+  const key = unstable_serialize(recordKey(`read-${name}`, scope, args));
   const cached = cache.get(key)?.data as T | undefined;
   return {
     cached,

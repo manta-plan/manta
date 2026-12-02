@@ -45,6 +45,11 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Opening results
 
+/** The record's scope on a result: its project, the result's prefix. */
+export function resultScope(scope: RecordScope, result: InspectResult): RecordScope {
+  return scope.withPrefix(result.prefix);
+}
+
 /**
  * The loaded record's scope on a result, its run result registered in the
  * session (the first time it's read; the registration is shared).
@@ -56,7 +61,7 @@ async function openScope(result: InspectResult): Promise<RecordScope> {
   if (!revision) throw new Error(`The record has no result ${result.id}.`);
   const { scope } = record;
   await registerView(scope.project, scope.store, revision.id);
-  return scope.withPrefix(result.prefix);
+  return resultScope(scope, result);
 }
 
 // ------------------------------------------------------------ Running SQL

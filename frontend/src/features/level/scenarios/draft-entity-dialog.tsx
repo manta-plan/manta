@@ -14,7 +14,7 @@ import {
   loadCtypeAttributes,
   loadCtypeConnections,
 } from "../../project/lib/draft-scenarios";
-import { useInputData } from "../../project/lib/record-data";
+import { toLoaded, useScopeData } from "../../project/lib/record-data";
 import { isYearAttribute } from "../../project/lib/record-format";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
@@ -76,7 +76,7 @@ export function DraftEntityDialog() {
   const [rows, setRows] = useState<ValueRow[]>([]);
 
   const recordId = record?.info.id ?? "";
-  const scenarioKey = record ? `${recordId}\n${record.scenario ?? ""}` : null;
+  const scope = record?.scope ?? null;
   const scenarioField = useMemo(
     () =>
       draftScenarioOptions(drafts, {
@@ -134,12 +134,12 @@ export function DraftEntityDialog() {
   const shownCarrier = carrier === NO_CARRIER ? null : carrier;
 
   // How this ctype's entities connect, and every bus to pick from.
-  const connections = useInputData(
-    "ctype-connections",
-    scenarioKey && ctype ? `${scenarioKey}\n${ctype}\n${shownCarrier ?? ""}` : null,
-    () => loadCtypeConnections(record!.scope, ctype, shownCarrier),
+  const connections = toLoaded(
+    useScopeData("ctype-connections", scope, ctype ? [ctype, shownCarrier] : null, (rs) =>
+      loadCtypeConnections(rs, ctype, shownCarrier),
+    ),
   );
-  const busList = useInputData("buses", scenarioKey, () => loadBuses(record!.scope));
+  const busList = toLoaded(useScopeData("buses", scope, [], loadBuses));
   const roles = connections.status === "ready" ? connections.data : [];
   // Every bus's location, virtual ones too (an EU-wide CO₂ store's, say).
   const locations = useMemo(
@@ -196,10 +196,10 @@ export function DraftEntityDialog() {
     () => new Set(record?.info.revisions.flatMap((revision) => revision.results) ?? []),
     [record],
   );
-  const stored = useInputData(
-    "ctype-attributes",
-    scenarioKey && ctype ? `${scenarioKey}\n${ctype}` : null,
-    () => loadCtypeAttributes(record!.scope, ctype),
+  const stored = toLoaded(
+    useScopeData("ctype-attributes", scope, ctype ? [ctype] : null, (rs) =>
+      loadCtypeAttributes(rs, ctype),
+    ),
   );
   const attributes = useMemo(() => {
     const manifest = record?.info.manifest.attributes ?? {};
@@ -223,10 +223,10 @@ export function DraftEntityDialog() {
   // The name: given, not the record's already (in the shown scenario), not another new entity's in the draft.
   const trimmed = name.trim();
   const checkedName = useDebounced(trimmed, 300);
-  const existing = useInputData(
-    "entity-exists",
-    scenarioKey && checkedName ? `${scenarioKey}\n${checkedName}` : null,
-    () => entityExists(record!.scope, checkedName),
+  const existing = toLoaded(
+    useScopeData("entity-exists", scope, checkedName ? [checkedName] : null, (rs) =>
+      entityExists(rs, checkedName),
+    ),
   );
   const targetDraft = drafts.find((draft) => draft.id === draftId);
   const nameIsDraftsAlready = Boolean(

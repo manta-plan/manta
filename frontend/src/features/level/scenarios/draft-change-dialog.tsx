@@ -15,7 +15,7 @@ import {
   type DraftChangeOp,
   type DraftChangeTarget,
 } from "../../project/lib/draft-scenarios";
-import { useInputData, useShownData } from "../../project/lib/record-data";
+import { toLoaded, useScopeData, useShownData } from "../../project/lib/record-data";
 import { getEntity } from "../../project/lib/record-server/queries";
 import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
@@ -167,19 +167,22 @@ export function DraftChangeDialog() {
     () => new Set(record?.info.revisions.flatMap((revision) => revision.results) ?? []),
     [record],
   );
-  const ctypeStored = useInputData(
-    "ctype-attributes",
-    record && seed && !isFilter && target
-      ? `${recordId}\n${record.scenario ?? ""}\n${target.ctype}`
-      : null,
-    () => loadCtypeAttributes(record!.scope, target!.ctype),
+  const scope = record?.scope ?? null;
+  const ctypeStored = toLoaded(
+    useScopeData(
+      "ctype-attributes",
+      scope,
+      seed && !isFilter && target ? [target.ctype] : null,
+      (rs) => loadCtypeAttributes(rs, target!.ctype),
+    ),
   );
-  const detail = useInputData(
-    "entity-detail",
-    record && seed && !isFilter && seedEntity
-      ? `${recordId}\n${record.scenario ?? ""}\n${seedEntity.entity}`
-      : null,
-    () => getEntity(record!.scope, seedEntity!.entity, record!.info.manifest),
+  const detail = toLoaded(
+    useScopeData(
+      "entity-detail",
+      scope,
+      seed && !isFilter && seedEntity ? [seedEntity.entity] : null,
+      (rs) => getEntity(rs, seedEntity!.entity, record!.info.manifest),
+    ),
   );
 
   const attributes = useMemo(() => {

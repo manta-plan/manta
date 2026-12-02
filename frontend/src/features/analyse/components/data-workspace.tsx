@@ -195,7 +195,7 @@ type Load<T> =
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
 function useShownRead<T>(read: (result: InspectResult) => Promise<T>, key: string): Load<T> {
   const result = useShownResult();
-  const { data, error } = useResultRead("data-page", [result.prefix, key], async () => {
+  const { data, error } = useResultRead("data-page", result, [key], async () => {
     const started = performance.now();
     const value = await read(result);
     return { value, seconds: (performance.now() - started) / 1000 };
@@ -539,9 +539,7 @@ function RawPage({
     return { rows: Number(row.rows), series: Number(row.series) } satisfies RawCounts;
   }, `raw-counts:${attribute}`);
   // The same read as the table registry's grouping, so it's usually cached already.
-  const typesRead = useResultRead("attribute-types", [result.prefix], () =>
-    loadAttributeTypes(result),
-  );
+  const typesRead = useResultRead("attribute-types", result, [], () => loadAttributeTypes(result));
   const ctypes = typesRead.data?.get(attribute) ?? [];
   const isResult =
     info?.revisions.find((item) => item.name === result.id)?.results.includes(attribute) ?? false;
