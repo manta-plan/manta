@@ -470,7 +470,7 @@ On a `block` step, `with` is a mapping of the settings of the block.
 On a `playbook` step, `with` is a mapping of the [inputs of the nested playbook](#playbook).
 On both kinds of step, `parse_doc` refuses a single expression in place of the mapping.
 
-Each value in `with` is written out in place, or is an [expression](#expressions), at any depth of the mapping.
+Each value in `with` is written out in place, is an [expression](#expressions), or is [text with expressions in it](#text-with-expressions), at any depth of the mapping.
 In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping, and the one for `horizon` is inside `optimize_config`.
 A run can give every other setting of the block, and can replace a value that is written out in place.
 A value that `with` sets through an expression follows an input, so a run sets that input instead.
@@ -486,8 +486,8 @@ A JSON schema cannot state a rule that a block states in code.
 
 ### `if`
 
-`if` is an [expression](#expressions).
-When it is false, the step does not run, and the next step receives the revision that the skipped step would have received.
+`if` is one whole [expression](#expressions), with no text around it.
+When its value is false, `0`, `''` or `null`, the step does not run, and the next step receives the revision that the skipped step would have received.
 The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
@@ -495,7 +495,7 @@ For why, see [Conditions look only at inputs](../../explanation/blocks-and-playb
 
 ## Expressions
 
-An expression is a whole string of the form `${{ ... }}`.
+An expression is a string of the form `${{ ... }}` that computes a value from the inputs.
 It refers to a value by a dotted name that starts at `inputs`, such as `${{ inputs.horizon }}`.
 `if` and any value in `with` can be an expression.
 
@@ -504,8 +504,41 @@ It refers to a value by a dotted name that starts at `inputs`, such as `${{ inpu
 | A comparison | `==`, `!=`, `<`, `<=`, `>`, and `>=`. |
 | A combination | `&&`, `||`, and `!`, with brackets. |
 | A literal | `'text'`, a number, `true`, `false`, and `null`. A `'` inside text is written `''`. |
+| A function | `format('text {0}', value, ...)`. |
 
-The value of an expression has the type of its result, so `${{ inputs.horizon }}` is a number.
+The value of a whole expression has the type of its result, so `${{ inputs.horizon }}` is a number.
+
+`a && b` and `a || b` return one of their operands, as in GitHub Actions, not `true` or `false`.
+`a && b` returns `a` if `a` is false, `0`, `''` or `null`, and `b` otherwise.
+`a || b` returns `a` if `a` is none of these, and `b` otherwise.
+`!a` returns `true` or `false`.
+
+`format` returns its text with each `{n}` replaced by the value after the text at position `n`, counting from `0`.
+`{{` and `}}` in the text stand for one brace.
+Together with `&&` and `||`, `format` chooses a setting from an input:
+
+```yaml
+with:
+  time_aggregation: ${{ inputs.segments && format('seg_{0}', inputs.segments) || null }}
+```
+
+With `segments` at `730`, `time_aggregation` is `'seg_730'`.
+With `segments` at `null`, `time_aggregation` is `null`.
+
+### Text with expressions
+
+A value in `with` can contain text and one or more expressions.
+Its value is text, with the value of each expression written in its place:
+
+```yaml
+with:
+  name: seg_${{ inputs.segments }}
+  label: ${{ inputs.solver }}_${{ inputs.segments }}h
+```
+
+With `segments` at `730` and `solver` at `highs`, `name` is `'seg_730'` and `label` is `'highs_730h'`.
+An expression inside text writes `null` as empty text, and `true` and `false` as `true` and `false`.
+An expression whose value is a mapping or a list cannot be written into text, and is an `inputs` issue.
 An expression that cannot be evaluated with the input values, such as one that orders a number against text, is an `inputs` issue.
 `find_playbook_issues` returns the issue, and `execute_playbook` raises `PlaybookHasIssuesError` with it.
 For step `cluster` with `if: ${{ inputs.n_hours > 'a' }}`, and `n_hours` at `3`, the issue is:
@@ -516,16 +549,16 @@ For step `cluster` with `if: ${{ inputs.n_hours > 'a' }}`, and `n_hours` at `3`,
 
 The issue gives the step whose expression `playbook` could not evaluate, and the values it compared.
 
-For text that contains `${{` but is not one whole expression, `parse_doc` raises `PlaybookLoadError`:
+For an `if` with text around its expression, `parse_doc` raises `PlaybookLoadError`:
 
 ```text
 invalid playbook: 1 validation error for PlaybookDoc
-steps.0.block.with
-  Value error, 'h_${{ inputs.n_hours }}' mixes an expression with other text. Write one whole `${{ ... }}` expression, or a value that contains none. [type=value_error, input_value={'n_hours': 'h_${{ inputs.n_hours }}'}, input_type=dict]
+steps.0.block.if
+  Value error, 'h_${{ inputs.n_hours }}' mixes an expression with other text. Write a condition as one whole `${{ ... }}` expression. [type=value_error, input_value='h_${{ inputs.n_hours }}', input_type=str]
     For further information visit https://errors.pydantic.dev/2.13/v/value_error
 ```
 
-The location `steps.0.block.with` is the `with` of the first step.
+The location `steps.0.block.if` is the `if` of the first step.
 
 An expression that refers to an input the playbook does not have is a `reference` issue:
 

@@ -202,10 +202,15 @@ It also refuses `null` for an input with a default, a value of the wrong type, a
 An expression is a string of the form `${{ ... }}` that computes a value from the inputs.
 Inside it, `inputs.<name>` is the value of an input, as in `${{ inputs.expansion_mode }}`.
 The operators are `==`, `!=`, `<`, `<=`, `>`, and `>=` for comparison, and `&&`, `||`, and `!` for logic, with brackets for grouping.
+As in GitHub Actions, `&&` and `||` return one of their operands.
+`a && b` returns `a` if `a` is false, `0`, `''` or `null`, and `b` otherwise.
+`a || b` returns `a` if `a` is none of these, and `b` otherwise.
 Literals are `'text'`, numbers, `true`, `false`, and `null`.
+`format('seg_{0}', inputs.segments)` returns the text with each `{n}` replaced by the value after the text at position `n`.
 
-The value of an expression keeps its type, so `${{ inputs.n_hours }}` is a number, not a string.
-When it reads a document, `playbook` refuses a string that contains `${{` but is not one whole expression.
+The value of a whole expression keeps its type, so `${{ inputs.n_hours }}` is a number, not a string.
+A value in `with` can also contain text and expressions, such as `seg_${{ inputs.segments }}`; its value is text.
+An `if` is one whole expression, and `playbook` refuses an `if` with text around its expression.
 
 ### Settings with `with`
 
