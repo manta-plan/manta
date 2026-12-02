@@ -57,6 +57,7 @@ def test_get_lists_the_views(api: httpx.Client, registered: str, revisions: Revi
     views = detail["views"]
     assert views["attributes"] == [
         "busmap_1",
+        "constant",
         "efficiency",
         "p_max_pu",
         "p_nom",
