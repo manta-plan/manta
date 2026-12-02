@@ -20,7 +20,8 @@ class OvernightCapacityExpansionConfig(PyPSAOptimizeBlockConfig):
     period: int | None = None
     """The investment period to build for, in a model with investment periods.
 
-    None takes the last one. A model without investment periods is solved whole."""
+    None takes the last one in the selection, and a period outside it is refused. A model
+    without investment periods is solved whole."""
 
 
 class OvernightCapacityExpansion(MantaBlock[OvernightCapacityExpansionConfig]):
@@ -40,15 +41,15 @@ class OvernightCapacityExpansion(MantaBlock[OvernightCapacityExpansionConfig]):
         )
 
     def run(self, base: Revision) -> Revision:
-        periods = investment_periods(base)
+        periods = investment_periods(base, self.selection)
         if periods:
             period = periods[-1] if self.config.period is None else self.config.period
             if period not in periods:
                 raise ValueError(f"The model has no investment period {period}: {periods}.")
-            n = to_network(base, select={"period": [period]})
+            n = to_network(base, self.selection, [period])
             remove_unbuilt_cohorts(n)
         else:
-            n = to_network(base)
+            n = to_network(base, self.selection)
         return solve_and_write(n, base, self.optimize, self.config.time_aggregation, n.has_periods)[
             1
         ]

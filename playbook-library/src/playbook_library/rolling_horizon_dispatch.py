@@ -57,7 +57,8 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     """The investment periods to dispatch, in a model with investment periods.
 
     An investment period is one of the years in which the model builds capacity. None
-    dispatches every one, and an empty list is refused.
+    dispatches every one in the selection. A period outside it is refused, and so is an
+    empty list.
     """
 
     load_shedding: LoadSheddingConfig | None = None
@@ -145,7 +146,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         Raises `ValueError` if `periods` is set and the model has no investment periods,
         or lacks one of those set.
         """
-        periods = investment_periods(base)
+        periods = investment_periods(base, self.selection)
         if self.config.periods is None:
             return periods
         if not periods:
@@ -251,7 +252,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
     def run(self, base: Revision) -> Revision:
         periods = self.selected_periods(base)
-        n_new = to_network(base, select={"period": periods}) if periods else to_network(base)
+        n_new = to_network(base, self.selection, periods)
         decided = self.decided_capacities(base)
         if not decided.empty:
             self.fix_capacities(n_new, base, decided, periods)

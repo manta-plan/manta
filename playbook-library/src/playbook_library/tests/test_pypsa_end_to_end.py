@@ -77,6 +77,25 @@ def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_play
     assert n.generators.p_nom_extendable["gen"]
 
 
+def test_a_playbook_expands_and_dispatches_the_period_it_is_given(
+    multi_period, workspace, tuned_playbook
+):
+    settings = {
+        "cluster": {"name": "agg_2h", "n_hours": 2, "segments": None},
+        "expansion": {"time_aggregation": "agg_2h"},
+        "dispatch": {"optimize_config": {"horizon": 4}},
+    }
+    playbook = tuned_playbook("cluster-expand-dispatch-period", settings)
+    ref = playbook.run(RevisionRef.from_revision(multi_period), {"period": "2040"})
+    result = open_revision(workspace, ref)
+
+    n = to_network(result)
+    dispatched = n.generators_t.p.sum(axis=1).groupby(level="period").sum()
+    assert len(result.ancestry()) == 4
+    assert list(dispatched.index[dispatched > 0]) == [2040]
+    assert n.generators.p_nom_opt["gen-2040"] == pytest.approx(50.0, rel=1e-3)
+
+
 BUILT_CARRIERS = [
     "Generator CCGT",
     "Generator biomass",
@@ -184,8 +203,8 @@ def test_expansion_of_a_real_network_matches_the_pypsa_eur_reference(
     expected = [PYPSA_EUR_OBJECTIVE[mode, period] for period in periods]
     assert objectives == pytest.approx(expected, rel=1e-5)
     for revision_id, period in zip(revisions, periods, strict=True):
-        select = None if period is None else {"period": [period]}
-        n = to_network(result.store.revision(revision_id), select=select)
+        periods = None if period is None else [period]
+        n = to_network(result.store.revision(revision_id), periods=periods)
         built = dict(zip(BUILT_CARRIERS, PYPSA_EUR_BUILT[mode, period], strict=True))
         assert _built(n) == pytest.approx(built, rel=1e-3, abs=1.0)
 

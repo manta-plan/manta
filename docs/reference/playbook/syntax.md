@@ -522,7 +522,8 @@ YAML cannot read `{period: ${{ inputs.period }}}` on one line, because the brace
 
 `select` does not cut the data.
 The block receives the whole revision, and reads the member of each dimension as its `selection`.
-Currently no shipped block reads its `selection`.
+The shipped capacity expansion blocks and `rolling_horizon_dispatch` read a member of `period` in their `selection`, and solve that investment period alone.
+`overnight_capacity_expansion` refuses a `period` setting that names another period, and `rolling_horizon_dispatch` refuses such a `periods` setting.
 The block writes its result over the whole revision.
 The next step receives that result with the selection that the step with `select` received, not with the member of `select`.
 
@@ -773,7 +774,7 @@ If `initial_data` lists a dimension that the starting data does not populate, th
 
 ## Shipped playbooks
 
-`playbook-library` ships two playbooks.
+`playbook-library` ships three playbooks.
 `playbook_library.playbooks.library_playbooks()` returns them as `LibraryPlaybook` objects, keyed by the `name` in each document.
 A `LibraryPlaybook` has the document in `doc`, and the default settings of a run in `default_settings`, by step id.
 The default settings of a playbook are in `configs/` beside it, in a file with the same name as the playbook file.
@@ -783,6 +784,7 @@ For a playbook without such a file, `default_settings` is empty.
 | --- | --- | --- | --- |
 | `expand` | [`expand.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/expand.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Optimises capacities with one capacity expansion block, chosen by `expansion_mode`. It has no time aggregation step, so it is for small models only. |
 | `cluster-expand-dispatch` | [`cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml) | `expansion_mode`: `overnight` or `myopic`, with `overnight` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, then optimises capacities. With `overnight`, a rolling horizon dispatch follows. |
+| `cluster-expand-dispatch-period` | [`cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch_period.yaml) | `period`: text, with `"2050"` as the default. | Aggregates the time series, then optimises capacities with `overnight_capacity_expansion` and runs a rolling horizon dispatch, both on the investment period that `period` names. Its data must have the `period` dimension. |
 
 The `with` of each optimisation step in `cluster-expand-dispatch` sets `optimize_config.solver_name` to the `solver_name` input.
 Its default settings, in [`configs/cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch.yaml), are:
@@ -811,6 +813,10 @@ The rolling horizon dispatch then runs in windows of 168 hours that overlap by 2
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
 `rolling_horizon_dispatch` fixes each capacity that has such a value in the revision it receives.
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
+
+`cluster-expand-dispatch-period` selects its `period` input on the steps `expansion` and `dispatch`, as [`select`](#select) describes.
+Its default settings, in [`configs/cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch_period.yaml), are those of `cluster-expand-dispatch`, with `expansion` in place of the two expansion steps.
+`time_partition` reads no selection, so `cluster` aggregates the time series of every investment period.
 
 !!! info "See also"
 

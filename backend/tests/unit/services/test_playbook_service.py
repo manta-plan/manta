@@ -274,6 +274,20 @@ def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
     assert written["steps"] == [step]
 
 
+@pytest.mark.parametrize("name", list(library_playbooks()))
+def test_every_library_playbook_loads_validates_and_runs_with_its_default_config(name) -> None:
+    # Given
+    service = _library_service()
+    config = service.get_playbook(name).default_config
+
+    # When
+    playbook = service.run_playbook(name, config)
+
+    # Then
+    assert service.validate_playbook_config(name, config=None).valid
+    assert config_of_run(playbook, config["inputs"]).keys() == config.keys()
+
+
 def test_get_playbook_with_unknown_name_raises_404() -> None:
     # Given
     service = _library_service()

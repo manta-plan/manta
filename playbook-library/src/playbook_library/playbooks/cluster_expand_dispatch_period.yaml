@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../../../playbook/src/playbook/playbooks/playbook.schema.json
+
+name: cluster-expand-dispatch-period
+
+initial_data:
+  dims: [snapshot, period]
+
+inputs:
+  period:
+    type: string
+    default: "2050"
+    description: The investment period to decide what to build for, then to dispatch.
+
+steps:
+  - id: cluster
+    block: time_partition
+
+  - id: expansion
+    block: overnight_capacity_expansion
+    select:
+      period: ${{ inputs.period }}
+
+  - id: dispatch
+    block: rolling_horizon_dispatch
+    select:
+      period: ${{ inputs.period }}
