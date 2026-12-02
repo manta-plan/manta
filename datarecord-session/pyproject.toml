@@ -45,5 +45,5 @@ select = ["E", "F", "I", "UP", "B", "SIM", "S", "N"]
 ignore = ["B008"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/datarecord_session/{guard,packs,static}.py" = ["S608"]
+"src/datarecord_session/{changes,guard,packs,static}.py" = ["S608"]
 "tests/**" = ["S101", "S105", "S106", "S608"]

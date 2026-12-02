@@ -169,6 +169,7 @@ Three settings bound how many runs go at once, from the first to reach for:
 
 Manta sets the first on the playbooks pool, from the `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` variable, and runs one worker of each kind.
 A run started beyond that limit waits in Prefect until a slot frees up.
+The backend keeps one user from filling that queue: it refuses a run from a user who already has `MANTA_MAX_CONCURRENT_RUNS_PER_USER` active runs.
 The blocks pool has no limit of its own.
 A long playbook holds a slot on the playbook worker for its whole length.
 So the limits of the playbook pool follow the number of playbooks expected at once, not the number of steps.
@@ -200,7 +201,7 @@ What differs from the tested path is confined to the pool type, the manifests an
 ## Security of the execution tier
 
 The execution tier is where block code runs, and its security depends on how the parts are placed.
-These rules matter most once Manta handles confidential data, which the [scope](scope.md#data-and-security) sets for a later release.
+These rules matter most once Manta handles confidential data, which the [scope](../user-guide/scope.md#data-and-security) sets for a later release.
 
 The Prefect server is internal, because it has no sign-in for end users and its UI shows every run.
 A block container gets the Prefect API address, the object store address and credentials, and the block libraries to import.

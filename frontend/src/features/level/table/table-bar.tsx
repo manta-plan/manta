@@ -21,11 +21,13 @@ const chip =
 
 export function TableBar({
   title,
+  rowCountLabel,
   picker,
   filterCount = 0,
   children,
 }: {
   title: string;
+  rowCountLabel?: string;
   picker?: ReactNode;
   filterCount?: number;
   /** More controls before the picker (the entity's "Filter attributes"). */ children?: ReactNode;
@@ -40,6 +42,15 @@ export function TableBar({
   return (
     <div className="border-surface-700 flex h-10 shrink-0 items-center gap-2 border-b px-3">
       <h2 className="text-surface-100 shrink-0 text-[12px] font-medium">{title}</h2>
+      {rowCountLabel && (
+        <span
+          role="status"
+          title={rowCountLabel}
+          className="text-surface-200 truncate text-[12px] tabular-nums"
+        >
+          | {rowCountLabel}
+        </span>
+      )}
       <CrossFilterChip />
       {locations.length > 0 && (
         <button

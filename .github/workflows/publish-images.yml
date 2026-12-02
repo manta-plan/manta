@@ -7,8 +7,8 @@ name: Publish images
 # Builds the five images a deployment runs and pushes them to GitHub Container
 # Registry, tagged with the full commit SHA:
 #
-#   ghcr.io/<owner>/manta-backend, manta-frontend, manta-quack-server,
-#   manta-runner and manta-block-pypsa
+#   ghcr.io/<owner>/manta-backend, manta-frontend, manta-runner,
+#   manta-block-pypsa and manta-datarecord-session
 #
 # Called by deploy.yml, so a VM only ever pulls images and never builds. An
 # image that already exists for the commit is skipped, which makes a repeat
@@ -49,12 +49,6 @@ jobs:
           - name: frontend
             context: frontend
             file: frontend/Dockerfile
-            # The record server's shared dev token is built into the bundle;
-            # it is QUACK_TOKEN in backend/.env, set once there.
-            token-arg: true
-          - name: quack-server
-            context: docker/quack-server
-            file: docker/quack-server/Dockerfile
           - name: runner
             context: .
             file: docker/runner-image.Dockerfile
@@ -63,6 +57,9 @@ jobs:
             file: docker/block-image.Dockerfile
             target: block-prefect-runtime
             build-args: ENV_NAME=pypsa
+          - name: datarecord-session
+            context: datarecord-session
+            file: datarecord-session/Dockerfile
     env:
       SHA: ${{ inputs.sha }}
     steps:
@@ -87,11 +84,6 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Read the record server token
-        id: token
-        if: ${{ matrix.token-arg && steps.exists.outputs.exists != 'true' }}
-        run: echo "build-args=VITE_RECORD_TOKEN=$(sed -n 's/^QUACK_TOKEN=//p' backend/.env)" >> "$GITHUB_OUTPUT"
-
       - uses: docker/setup-buildx-action@v3
         if: ${{ steps.exists.outputs.exists != 'true' }}
 
@@ -101,7 +93,7 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           target: ${{ matrix.target }}
-          build-args: ${{ matrix.build-args || steps.token.outputs.build-args }}
+          build-args: ${{ matrix.build-args }}
           build-contexts: ${{ matrix.build-contexts }}
           tags: ${{ env.IMAGE }}:${{ env.SHA }}
           push: true

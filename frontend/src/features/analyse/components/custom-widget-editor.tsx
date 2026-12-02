@@ -620,7 +620,7 @@ function SqlEditor({
       </details>
       <div className="text-surface-500 text-[11px] leading-4">
         One aggregate of value from a computed table, grouped by up to two columns. It runs on the
-        record server against the result shown.
+        datarecord session against the result shown.
       </div>
     </div>
   );

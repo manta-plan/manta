@@ -6,27 +6,21 @@ SPDX-License-Identifier: Apache-2.0
 
 # playbook
 
-A **block** is one unit of work in an energy model workflow. A **playbook** chains blocks
-together into something you can run.
+A **block** is one unit of work in an energy model workflow.
+A **playbook** chains blocks together into something you can run.
 
-Blocks are written in Python, and playbooks in YAML. Each block declares the
-environment it needs, so one playbook can span environments that could never be
-installed side by side. Each step runs in the environment of its block, and its result
-passes to the next step.
+Blocks are written in Python, and playbooks in YAML.
+Each block declares the environment it needs, so one playbook can span environments that could never be installed side by side.
+Each step runs in the environment of its block, and its result passes to the next step.
 
-This package is the *framework*: what a block is, what a playbook is, and how to run
-one. It ships no blocks and no playbooks of its own — the ones Manta ships live next
-door in [`playbook-library`](../playbook-library), which imports this package exactly
-the way your own library would.
+This package is the *framework*: what a block is, what a playbook is, and how to run one.
+It ships no blocks and no playbooks of its own — the ones Manta ships live next door in [`playbook-library`](../playbook-library), which imports this package exactly the way your own library would.
 
 ## What is deliberately not here
 
-**Nothing about orchestration.** Running a block is a plain method call. Everything
-about *where* and *how* those calls happen in production — containers, schedulers,
-Prefect — lives in Manta's backend, behind the `BlockRunner` seam described below.
-Nothing in this package imports Prefect, Docker, or Manta, and nothing ever should:
-that is what lets a modeller write and test a block without knowing anything about
-Manta's infrastructure, and what lets this package move to its own repository later.
+**Nothing about orchestration.** Running a block is a plain method call.
+Everything about *where* and *how* those calls happen in production — containers, schedulers, Prefect — lives in Manta's backend, behind the `BlockRunner` seam described below.
+Nothing in this package imports Prefect, Docker, or Manta, and nothing ever should: that is what lets a modeller write and test a block without knowing anything about Manta's infrastructure, and what lets this package move to its own repository later.
 
 ## Layout
 
@@ -52,8 +46,8 @@ src/playbook/
     execution.py   Running a playbook, in-process or through a pluggable BlockRunner
 ```
 
-`blocks` never imports `playbooks`. A block library only depends on the half it
-needs.
+`blocks` never imports `playbooks`.
+A block library only depends on the half it needs.
 
 ## Getting started
 <!-- --8<-- [start:docs-setup] -->
@@ -63,14 +57,11 @@ uv sync
 uv run pytest
 ```
 
-The tests need nothing installed beyond this package and its `run` extra. That they
-pass without PyPSA — or any other modelling framework — is the proof that a block's
-own dependencies stay its own.
+The tests need nothing installed beyond this package and its `run` extra.
+That they pass without PyPSA — or any other modelling framework — is the proof that a block's own dependencies stay its own.
 
-Running a block opens datarecord stores, so a process that runs blocks installs
-`playbook[run]`. One that only passes revisions along, such as an orchestrator or a
-web backend, installs plain `playbook`: everything outside `playbook.blocks.run`
-imports without datarecord.
+Running a block opens datarecord stores, so a process that runs blocks installs `playbook[run]`.
+One that only passes revisions along, such as an orchestrator or a web backend, installs plain `playbook`: everything outside `playbook.blocks.run` imports without datarecord.
 <!-- --8<-- [end:docs-setup] -->
 
 ## Writing a block
@@ -104,26 +95,20 @@ What a block declares:
 | `CONFIG` | its settings, as a pydantic model |
 | `DIMS` | the dimensions it needs, adds, and removes |
 
-`run` receives the datarecord `Revision` to work on, commits its result as a new
-revision through `base.store`, and returns that revision. Every revision a block run
-touches shares one `Workspace`, opened by whatever runs the block (`LocalBlockRunner`,
-`run_one`) before the block runs and closed after it, so a block never opens a store of
-its own.
+`run` receives the datarecord `Revision` to work on, commits its result as a new revision through `base.store`, and returns that revision.
+Every revision a block run touches shares one `Workspace`, opened by whatever runs the block (`LocalBlockRunner`, `run_one`) before the block runs and closed after it, so a block never opens a store of its own.
 
-Between processes a revision travels as a `RevisionRef`: a `store` (a local directory
-or an `s3://` URL) and the `id` of one revision in it.
+Between processes a revision travels as a `RevisionRef`: a `store` (a local directory or an `s3://` URL) and the `id` of one revision in it.
 
 When Python defines a block class, `MantaBlock` checks that it sets `ENV` and `CONFIG`.
 
-A block refuses a setting it does not have, so a misspelt name is an error rather than
-a silent fall back to the default. The block's JSON schema says the same
-(`additionalProperties: false`), so a process that cannot import the block refuses the
-setting too.
+A block refuses a setting it does not have, so a misspelt name is an error rather than a silent fall back to the default.
+The block's JSON schema says the same (`additionalProperties: false`), so a process that cannot import the block refuses the setting too.
 
 ### Making a block findable
 
-A playbook names a block by name, in processes that often cannot import it. So a
-block library announces its blocks without importing them:
+A playbook names a block by name, in processes that often cannot import it.
+So a block library announces its blocks without importing them:
 
 ```python
 # playbook_library/__init__.py
@@ -132,23 +117,17 @@ from playbook.blocks import register_lazy
 register_lazy("shrink", "playbook_library.shrink:Shrink")
 ```
 
-The name becomes known everywhere; the import happens only where the block actually
-runs. A process learns which libraries to load from the `MANTA_BLOCK_SOURCES`
-environment variable (comma-separated module names), or is told explicitly via
-`load_block_sources([...])`.
+The name becomes known everywhere; the import happens only where the block actually runs.
+A process learns which libraries to load from the `MANTA_BLOCK_SOURCES` environment variable (comma-separated module names), or is told explicitly via `load_block_sources([...])`.
 
-Blocks that live in the same environment as the code using them can skip the
-indirection and use the `@register("name")` decorator on the class instead.
+Blocks that live in the same environment as the code using them can skip the indirection and use the `@register("name")` decorator on the class instead.
 
 ## Writing a playbook
 
-A playbook is a YAML document with a `name`, a list of `steps`, and optionally
-`initial_data` and `inputs`. `initial_data` lists the dimensions the data has before
-the first step, and `inputs` declares the values a user can set for a run. Rather than
-design a new YAML syntax, we loosely follow the
-[workflow syntax of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
-This playbook has one step for each of three ways to optimise capacities, and the
-`expansion_mode` input sets which one runs:
+A playbook is a YAML document with a `name`, a list of `steps`, and optionally `initial_data` and `inputs`.
+`initial_data` lists the dimensions the data has before the first step, and `inputs` declares the values a user can set for a run.
+Rather than design a new YAML syntax, we loosely follow the [workflow syntax of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
+This playbook has one step for each of three ways to optimise capacities, and the `expansion_mode` input sets which one runs:
 
 ```yaml
 name: expand
@@ -176,61 +155,55 @@ steps:
     if: ${{ inputs.expansion_mode == 'perfect' }}
 ```
 
-With `{"expansion_mode": "myopic"}` as inputs, only `expansion_myopic` runs. Its block
-needs a `period` dimension, which `initial_data` does not list, so the
-[check](#checking-a-playbook) reports a `dims` issue before any step runs.
+With `{"expansion_mode": "myopic"}` as inputs, only `expansion_myopic` runs.
+Its block needs a `period` dimension, which `initial_data` does not list, so the [check](#checking-a-playbook) reports a `dims` issue before any step runs.
 
-To read a playbook from a file, call `Playbook.from_yaml(path)`. To fetch playbooks
-from somewhere other than files, pass a loader of your own to
-`load_playbook(path, loader)`. A document with a key the format does not have is
-refused when it is read. For completion in your editor, point the YAML language server
-at `playbooks/playbook.schema.json`, as each shipped playbook does in a comment below
-its licence header. For every key, with an example in YAML and in Python, see
-[the playbook syntax](../docs/reference/playbook/syntax.md).
+To read a playbook from a file, call `Playbook.from_yaml(path)`.
+To fetch playbooks from somewhere other than files, pass a loader of your own to `load_playbook(path, loader)`.
+A document with a key the format does not have is refused when it is read.
+For completion in your editor, point the YAML language server at `playbooks/playbook.schema.json`, as each shipped playbook does in a comment below its licence header.
+For every key, with an example in YAML and in Python, see [the playbook syntax](../docs/reference/playbook/syntax.md).
 
 ### Steps
 
-Steps run in list order. Each step has an `id`, unique within its playbook, and
-exactly one of these keys:
+Steps run in list order.
+Each step has an `id`, unique within its playbook, and exactly one of these keys:
 
 | Key | Value |
 | --- | --- |
 | `block` | The registered name of one block. |
 | `playbook` | The locator of another playbook, or that playbook written out in place. |
 
-Each step runs on the revision returned by the last step above it that ran. The first
-step to run gets the revision the run starts from. The format has no key to pass any
-other step's revision to a step.
+Each step runs on the revision returned by the last step above it that ran.
+The first step to run gets the revision the run starts from.
+The format has no key to pass any other step's revision to a step.
 
 ### Inputs
 
-An input is a value a user sets for one run. Each input has a `type`, and optionally a
-`description`, `required`, and a `default`. The `type` is `string`, `number`,
-`boolean`, or `choice`, and a `choice` input also lists its `options`. `required` is
-`false` unless the input sets it to `true`, and a required input has no `default` other than `null`.
+An input is a value a user sets for one run.
+Each input has a `type`, and optionally a `description`, `required`, and a `default`.
+The `type` is `string`, `number`, `boolean`, or `choice`, and a `choice` input also lists its `options`.
+`required` is `false` unless the input sets it to `true`, and a required input has no `default` other than `null`.
 
-Before any step runs, `playbook` checks the input values a run is given and fills in
-each missing one from its default. An optional input without a default is `null` when
-the run leaves it out. `playbook` refuses an unknown name and a required input without
-a value. It also refuses `null` for an input with a default, a value of the wrong type,
-and a choice outside `options`.
+Before any step runs, `playbook` checks the input values a run is given and fills in each missing one from its default.
+An optional input without a default is `null` when the run leaves it out.
+`playbook` refuses an unknown name and a required input without a value.
+It also refuses `null` for an input with a default, a value of the wrong type, and a choice outside `options`.
 
 ### Expressions
 
-An expression is a string of the form `${{ ... }}` that computes a value from the
-inputs. Inside it, `inputs.<name>` is the value of an input, as in
-`${{ inputs.expansion_mode }}`. The operators are `==`, `!=`, `<`, `<=`, `>`, and `>=`
-for comparison, and `&&`, `||`, and `!` for logic, with brackets for grouping.
+An expression is a string of the form `${{ ... }}` that computes a value from the inputs.
+Inside it, `inputs.<name>` is the value of an input, as in `${{ inputs.expansion_mode }}`.
+The operators are `==`, `!=`, `<`, `<=`, `>`, and `>=` for comparison, and `&&`, `||`, and `!` for logic, with brackets for grouping.
 Literals are `'text'`, numbers, `true`, `false`, and `null`.
 
-The value of an expression keeps its type, so `${{ inputs.n_hours }}` is a number, not
-a string. When it reads a document, `playbook` refuses a string that contains `${{` but
-is not one whole expression.
+The value of an expression keeps its type, so `${{ inputs.n_hours }}` is a number, not a string.
+When it reads a document, `playbook` refuses a string that contains `${{` but is not one whole expression.
 
 ### Settings with `with`
 
-`with` sets a block's settings. Each value, at any depth, is either written in place
-or an expression:
+`with` sets a block's settings.
+Each value, at any depth, is either written in place or an expression:
 
 ```yaml
   - id: dispatch
@@ -243,37 +216,34 @@ or an expression:
 
 Here `horizon` takes the value of the `horizon` input, and `overlap` is always 24.
 
-A setting in `with` is fixed by the author of the playbook. A run gives every other
-setting of a block by step id, and `apply_settings(playbook, settings)` merges these
-into the `with` of a copy of the playbook. It refuses a setting that `with` already
-sets. For the step above, the settings `{"dispatch": {"optimize_config": {"overlap": 48}}}`
-are refused with:
+A setting in `with` is fixed by the author of the playbook.
+A run gives every other setting of a block by step id, and `apply_settings(playbook, settings)` merges these into the `with` of a copy of the playbook.
+It refuses a setting that `with` already sets.
+For the step above, the settings `{"dispatch": {"optimize_config": {"overlap": 48}}}` are refused with:
 
 ```text
 [config] step 'dispatch', setting 'optimize_config.overlap': the playbook sets this to 24, so a run cannot set it. Leave it out of the settings
 ```
 
-A run can still give `optimize_config.solver_name`, which `with` does not set. To let
-one value reach several steps, declare an input and read it in `with`.
+A run can still give `optimize_config.solver_name`, which `with` does not set.
+To let one value reach several steps, declare an input and read it in `with`.
 
-Each step has its own `id`, so `overnight_capacity_expansion` can appear as both
-`expansion_2030` and `expansion_2040`, each with its own settings.
+Each step has its own `id`, so `overnight_capacity_expansion` can appear as both `expansion_2030` and `expansion_2040`, each with its own settings.
 
 ### Conditions with `if`
 
-`if` is an expression. When it is false, `playbook` skips the step, and the next step
-runs on the revision the skipped step would have run on.
+`if` is an expression.
+When it is false, `playbook` skips the step, and the next step runs on the revision the skipped step would have run on.
 
-Currently `if` can only refer to inputs. So `playbook` knows which steps run before any
-step runs, and can [check](#checking-a-playbook) a playbook up front. The function
-`plan` alone decides which steps run, so a check of a playbook and its run always
-agree on them.
+Currently `if` can only refer to inputs.
+So `playbook` knows which steps run before any step runs, and can [check](#checking-a-playbook) a playbook up front.
+The function `plan` alone decides which steps run, so a check of a playbook and its run always agree on them.
 
 ### Playbooks inside playbooks
 
-In a `playbook` step, the steps of another playbook run as one group. `with` sets the
-inputs of the nested playbook. With `inputs: inherit`, every input of the nested
-playbook that `with` does not set becomes an input of the outer playbook:
+In a `playbook` step, the steps of another playbook run as one group.
+`with` sets the inputs of the nested playbook.
+With `inputs: inherit`, every input of the nested playbook that `with` does not set becomes an input of the outer playbook:
 
 ```yaml
 name: expand_and_dispatch
@@ -291,17 +261,14 @@ steps:
     if: ${{ inputs.expansion_mode == 'overnight' }}
 ```
 
-So `expand_and_dispatch` takes the `expansion_mode` input of `expand.yaml`, and the
-`if` of `dispatch` can refer to it. If the outer playbook already has an input of the
-same name as an inherited one, the check reports a `structure` issue.
-`load_playbook` raises `PlaybookLoadError` for a playbook document that nests itself,
-directly or through another playbook.
+So `expand_and_dispatch` takes the `expansion_mode` input of `expand.yaml`, and the `if` of `dispatch` can refer to it.
+If the outer playbook already has an input of the same name as an inherited one, the check reports a `structure` issue.
+`load_playbook` raises `PlaybookLoadError` for a playbook document that nests itself, directly or through another playbook.
 
 ## Checking a playbook
 
 Before you run a playbook, check it against the inputs it will run with.
-`find_playbook_issues` reports every problem at once, each with the step, input, or
-setting it is about:
+`find_playbook_issues` reports every problem at once, each with the step, input, or setting it is about:
 
 ```python
 from playbook.playbooks import find_playbook_issues
@@ -310,8 +277,7 @@ for issue in find_playbook_issues(playbook, inputs):
     print(issue)
 ```
 
-For the shipped `expand` playbook with `{"expansion_mode": "greenfield"}`, the loop
-prints:
+For the shipped `expand` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
 
 ```text
 [inputs] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']
@@ -319,8 +285,7 @@ prints:
 
 `greenfield` is not one of the options, so no step is checked.
 
-For a playbook whose `cluster` step sets `n_hour: 3` for `cluster_time`, a misspelling
-of `n_hours`, the loop prints:
+For a playbook whose `cluster` step sets `n_hour: 3` for `cluster_time`, a misspelling of `n_hours`, the loop prints:
 
 ```text
 [config] step 'cluster', setting 'n_hour': there is no setting called 'n_hour'
@@ -329,8 +294,8 @@ of `n_hours`, the loop prints:
 The issue gives the path to the misspelt key within the step's `with`.
 
 `find_playbook_issues` returns a `list[PlaybookIssue]`, empty when nothing is wrong.
-`raise_for_playbook_issues` raises `PlaybookHasIssuesError` instead, carrying the same
-list. `Playbook.find_issues` and `Playbook.raise_for_issues` do the same as methods.
+`raise_for_playbook_issues` raises `PlaybookHasIssuesError` instead, carrying the same list.
+`Playbook.find_issues` and `Playbook.raise_for_issues` do the same as methods.
 
 | Field | Value | Example |
 | --- | --- | --- |
@@ -351,20 +316,17 @@ The checks, by `kind`:
 | `config` | A step's settings do not fit what its block accepts, or `apply_settings` cannot apply a setting that a run gives. |
 | `environment` | Two blocks describe the same environment differently. |
 
-Without inputs, `find_playbook_issues(playbook)` runs only the `structure` and
-`reference` checks, which do not depend on the inputs. With inputs, it plans the run
-and checks only the steps that will run, so it does not check the settings of a
-skipped step.
+Without inputs, `find_playbook_issues(playbook)` runs only the `structure` and `reference` checks, which do not depend on the inputs.
+With inputs, it plans the run and checks only the steps that will run, so it does not check the settings of a skipped step.
 
-The `dims` check starts from the dimensions that `initial_data` lists. A `playbook`
-step needs the dimensions that the `initial_data` of its nested playbook lists.
+The `dims` check starts from the dimensions that `initial_data` lists.
+A `playbook` step needs the dimensions that the `initial_data` of its nested playbook lists.
 
-Where a block can be imported, its own settings model checks its settings. Where it
-cannot, its JSON schema from a [catalogue](#describing-every-block-at-once) does. The
-schema catches wrong types, missing settings and unknown ones. It cannot carry a rule a
-block writes in code, such as `time_partition` needing exactly one of `n_hours` and
-`segments`. Where the block cannot be imported, that rule is only enforced when the
-block runs.
+Where a block can be imported, its own settings model checks its settings.
+Where it cannot, its JSON schema from a [catalogue](#describing-every-block-at-once) does.
+The schema catches wrong types, missing settings and unknown ones.
+It cannot carry a rule a block writes in code, such as `time_partition` needing exactly one of `n_hours` and `segments`.
+Where the block cannot be imported, that rule is only enforced when the block runs.
 
 ## Running a playbook
 
@@ -372,13 +334,14 @@ block runs.
 result = playbook.run(revision, inputs)
 ```
 
-`run` [checks](#checking-a-playbook) the playbook against `inputs` first. If anything
-is wrong, it raises `PlaybookHasIssuesError` before any step runs. Otherwise each step
-runs in turn on the revision the step above it returned. A finished run is therefore a
-chain of revisions in the store of the input revision. `revision` and `result` are `RevisionRef`s.
+`run` [checks](#checking-a-playbook) the playbook against `inputs` first.
+If anything is wrong, it raises `PlaybookHasIssuesError` before any step runs.
+Otherwise each step runs in turn on the revision the step above it returned.
+A finished run is therefore a chain of revisions in the store of the input revision.
+`revision` and `result` are `RevisionRef`s.
 
-By default every block runs in the current process, which is what tests and local use
-want. To run blocks anywhere else, pass a `BlockRunner`:
+By default every block runs in the current process, which is what tests and local use want.
+To run blocks anywhere else, pass a `BlockRunner`:
 
 ```python
 class BlockRunner(Protocol):
@@ -392,9 +355,8 @@ class BlockRunner(Protocol):
     ) -> RevisionRef: ...
 ```
 
-`execute_playbook` checks and plans the playbook, then walks the plan and passes each
-block to the runner in turn, with its settings evaluated. `step_path` is the step's
-ids from the outermost playbook inwards, such as `("plan", "expansion_myopic")`.
+`execute_playbook` checks and plans the playbook, then walks the plan and passes each block to the runner in turn, with its settings evaluated.
+`step_path` is the step's ids from the outermost playbook inwards, such as `("plan", "expansion_myopic")`.
 Manta's runtime implements this protocol to run every block in its own container.
 This package never learns how.
 
@@ -406,15 +368,11 @@ python -m playbook.blocks.run_one <block> --source <your library> \
     [--config '<json>']
 ```
 
-Plain arguments in, ordinary log output, and one final `MANTA_BLOCK_RESULT` line on
-stdout saying where the output revision landed; the exit code says whether the block
-succeeded. This is the whole contract between a block and whatever drives it, and the
-quickest way to try a block you are writing.
+Plain arguments in, ordinary log output, and one final `MANTA_BLOCK_RESULT` line on stdout saying where the output revision landed; the exit code says whether the block succeeded.
+This is the whole contract between a block and whatever drives it, and the quickest way to try a block you are writing.
 
-`--source` names the library holding the block, since this package ships none itself;
-`MANTA_BLOCK_SOURCES` says the same thing for a process that takes no arguments. Run
-it inside the environment the block needs — for the blocks Manta ships, that is
-`pixi run -e pypsa` in [`playbook-library`](../playbook-library).
+`--source` names the library holding the block, since this package ships none itself; `MANTA_BLOCK_SOURCES` says the same thing for a process that takes no arguments.
+Run it inside the environment the block needs — for the blocks Manta ships, that is `pixi run -e pypsa` in [`playbook-library`](../playbook-library).
 
 ## Describing every block at once
 
@@ -424,21 +382,19 @@ No single environment can import every block, so each one describes what it can:
 python -m playbook.blocks <your library> > catalogue.json
 ```
 
-Run this once per environment. `merge_catalogues` then combines the results into the
-catalogue, the description of every block in the system: names, settings as JSON
-schema, and dimensions. With the catalogue, a process can offer a playbook's settings
-and [check](#checking-a-playbook) a playbook against them without importing a single
-block.
+Run this once per environment.
+`merge_catalogues` then combines the results into the catalogue, the description of every block in the system: names, settings as JSON schema, and dimensions.
+With the catalogue, a process can offer a playbook's settings and [check](#checking-a-playbook) a playbook against them without importing a single block.
 
-`playbooks/playbook.schema.json` is the JSON schema of a playbook document, for
-editors. After you change the document format, regenerate it:
+`playbooks/playbook.schema.json` is the JSON schema of a playbook document, for editors.
+After you change the document format, regenerate it:
 
 ```bash
 uv run python -m playbook.playbooks.schema
 ```
 
-The command overwrites the file and prints nothing. A test checks that the committed
-file matches the format.
+The command overwrites the file and prints nothing.
+A test checks that the committed file matches the format.
 
 ## Testing your contribution
 <!-- --8<-- [start:docs-testing] -->
@@ -449,23 +405,14 @@ uv run ruff check src         # lint
 uv run ruff format --check src
 ```
 
-Tests live beside the code they cover, in `tests/` inside each layer, plus
-`playbook/tests/` for the boundaries the package as a whole has to keep: that nothing
-here imports an orchestration tool, that `blocks` never imports `playbooks`, and that
-passing revisions along never imports datarecord. Breaking any of them is a one-line
-accident that nothing else would notice, which is why they are tested rather than only
-written down.
+Tests live beside the code they cover, in `tests/` inside each layer, plus `playbook/tests/` for the boundaries the package as a whole has to keep: that nothing here imports an orchestration tool, that `blocks` never imports `playbooks`, and that passing revisions along never imports datarecord.
+Breaking any of them is a one-line accident that nothing else would notice, which is why they are tested rather than only written down.
 
-The fake blocks the tests share are in `blocks/tests/fakes.py` — each fake just
-commits an empty revision labelled with its name, so `steps(result)` reads the lineage
-of a finished run as a record of which blocks ran and in what order. Add fakes there
-rather than registering new ones in a test module: a block name can only be claimed
-once per process.
+The fake blocks the tests share are in `blocks/tests/fakes.py` — each fake just commits an empty revision labelled with its name, so `steps(result)` reads the lineage of a finished run as a record of which blocks ran and in what order.
+Add fakes there rather than registering new ones in a test module: a block name can only be claimed once per process.
 
-A pull request is expected to keep this suite green and to add tests for what it
-changes. If you are adding a real block rather than a framework feature, it belongs in
-[`playbook-library`](https://github.com/manta-plan/manta/tree/main/playbook-library), which has its own suite and its own
-instructions.
+A pull request is expected to keep this suite green and to add tests for what it changes.
+If you are adding a real block rather than a framework feature, it belongs in [`playbook-library`](https://github.com/manta-plan/manta/tree/main/playbook-library), which has its own suite and its own instructions.
 <!-- --8<-- [end:docs-testing] -->
 
 ## Current limitations
@@ -473,6 +420,5 @@ instructions.
 - Resource requirements (cpu, memory, walltime) are not modelled yet.
 - `if` can only refer to inputs, not to the contents of the data.
 - The settings of a step cannot refer to the revision of another step.
-- `initial_data.dims` has to be declared on a playbook, because a `RevisionRef` does not
-  describe the data it points at. If `initial_data.dims` lists a dimension that the
-  starting data does not populate, a block finds the problem only when it runs.
+- `initial_data.dims` has to be declared on a playbook, because a `RevisionRef` does not describe the data it points at.
+  If `initial_data.dims` lists a dimension that the starting data does not populate, a block finds the problem only when it runs.

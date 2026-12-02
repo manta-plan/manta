@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { create } from "zustand";
+import { VIRIDIS } from "../../../../utils/palette";
 
 // What the map draws, from its "Map layers" popover. Kept across levels for
 // the session.
@@ -104,6 +105,16 @@ export const useMapLayerStore = create<MapLayerState>((set) => ({
   setSelecting: (isSelecting) => set({ isSelecting }),
 }));
 
-/** The ramp's colour at t (0 to 1): blue to orange. */
-export const rampColor = (t: number) => `hsl(${210 - 190 * Math.max(0, Math.min(1, t))}, 70%, 55%)`;
-export const RAMP_GRADIENT = `linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map(rampColor).join(", ")})`;
+const channels = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+const toHex = (channel: number) => Math.round(channel).toString(16).padStart(2, "0");
+
+/** The ramp's colour at t (0 to 1, clamped; NaN is 0): viridis, dark purple to yellow. */
+export function rampColor(t: number): string {
+  const along = (Number.isNaN(t) ? 0 : Math.max(0, Math.min(1, t))) * (VIRIDIS.length - 1);
+  const low = Math.floor(along);
+  if (low === VIRIDIS.length - 1) return VIRIDIS[low];
+  const from = channels(VIRIDIS[low]);
+  const to = channels(VIRIDIS[low + 1]);
+  return `#${from.map((channel, i) => toHex(channel + (to[i] - channel) * (along - low))).join("")}`;
+}
+export const RAMP_GRADIENT = `linear-gradient(to right, ${VIRIDIS.join(", ")})`;
