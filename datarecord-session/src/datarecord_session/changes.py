@@ -7,10 +7,10 @@
 `<prefix>.changes(attribute, dim, label, bus, before, after, series_rows, ratio)` has one row
 per attribute and subject whose value differs. A subject is the first of `SUBJECTS` among the
 attribute's dimensions: an entity, a global constraint, a bus, a carrier, and so on. An attribute
-over `connection` is reported per entity and the bus the port attaches to. A value that varies by snapshot has no
-`before` and `after`, only `series_rows`, how many rows differ, and `ratio`, their median
-after/before. Only the attributes the layers between the two revisions wrote are compared, and a
-row a layer restates unchanged is no change.
+over `connection` is reported per entity and the bus the port attaches to. A value that varies by
+snapshot has no `before` and `after`, only `series_rows`, how many rows differ, and `ratio`, their
+median after/before. Only the attributes the layers between the two revisions wrote are compared,
+and a row a layer restates unchanged is no change.
 """
 
 from __future__ import annotations

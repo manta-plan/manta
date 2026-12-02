@@ -248,7 +248,10 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
             "time_aggregation": "seg_10",
             "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
         },
-        "dispatch": {"optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24}},
+        "dispatch": {
+            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
+            "load_shedding": {},
+        },
     }
 
 
