@@ -27,9 +27,13 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      - id: depth
+        run: echo "commits=$((COMMITS + 1))" >> "$GITHUB_OUTPUT"
+        env:
+          COMMITS: ${{ github.event.pull_request.commits }}
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: ${{ github.event.pull_request.commits + 1 }}
+          fetch-depth: ${{ steps.depth.outputs.commits }}
       - uses: astral-sh/setup-uv@v5
       - run: uvx pre-commit@4.7.0 run betterleaks-history --hook-stage manual
