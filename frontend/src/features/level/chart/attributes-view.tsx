@@ -47,7 +47,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const optionsData = useShownData(
     "level-chart-attributes",
     scope ? [scopeKey(scope), withBuses] : null,
-    (rs) => loadAttributeOptions(rs, scope!, withBuses),
+    (handle) => loadAttributeOptions(handle, scope!, withBuses),
   );
   const options = useMemo(
     () =>
@@ -78,7 +78,7 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const chart = useShownData(
     "level-chart-attribute",
     ready ? [scopeKey(scope), option.id, aggregation, inspect] : null,
-    (rs) => loadAttributeChart(rs, scope!, option!, aggregation!, inspect),
+    (handle) => loadAttributeChart(handle, scope!, option!, aggregation!, inspect),
   );
   const spec = chart.status === "ready" ? chart.data : null;
 

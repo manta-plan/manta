@@ -14,7 +14,7 @@ import {
   loadCtypeAttributes,
   loadCtypeConnections,
 } from "../../project/lib/draft-scenarios";
-import { toLoaded, useScopeData } from "../../project/lib/record-data";
+import { toLoaded, useRecordData } from "../../project/lib/record-data";
 import { isYearAttribute } from "../../project/lib/record-format";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
@@ -76,7 +76,7 @@ export function DraftEntityDialog() {
   const [rows, setRows] = useState<ValueRow[]>([]);
 
   const recordId = record?.info.id ?? "";
-  const scope = record?.scope ?? null;
+  const handle = record?.handle ?? null;
   const scenarioField = useMemo(
     () =>
       draftScenarioOptions(drafts, {
@@ -135,11 +135,11 @@ export function DraftEntityDialog() {
 
   // How this ctype's entities connect, and every bus to pick from.
   const connections = toLoaded(
-    useScopeData("ctype-connections", scope, ctype ? [ctype, shownCarrier] : null, (rs) =>
-      loadCtypeConnections(rs, ctype, shownCarrier),
+    useRecordData("ctype-connections", handle, ctype ? [ctype, shownCarrier] : null, (handle) =>
+      loadCtypeConnections(handle, ctype, shownCarrier),
     ),
   );
-  const busList = toLoaded(useScopeData("buses", scope, [], loadBuses));
+  const busList = toLoaded(useRecordData("buses", handle, [], loadBuses));
   const roles = connections.status === "ready" ? connections.data : [];
   // Every bus's location, virtual ones too (an EU-wide CO₂ store's, say).
   const locations = useMemo(
@@ -197,8 +197,8 @@ export function DraftEntityDialog() {
     [record],
   );
   const stored = toLoaded(
-    useScopeData("ctype-attributes", scope, ctype ? [ctype] : null, (rs) =>
-      loadCtypeAttributes(rs, ctype),
+    useRecordData("ctype-attributes", handle, ctype ? [ctype] : null, (handle) =>
+      loadCtypeAttributes(handle, ctype),
     ),
   );
   const attributes = useMemo(() => {
@@ -224,8 +224,8 @@ export function DraftEntityDialog() {
   const trimmed = name.trim();
   const checkedName = useDebounced(trimmed, 300);
   const existing = toLoaded(
-    useScopeData("entity-exists", scope, checkedName ? [checkedName] : null, (rs) =>
-      entityExists(rs, checkedName),
+    useRecordData("entity-exists", handle, checkedName ? [checkedName] : null, (handle) =>
+      entityExists(handle, checkedName),
     ),
   );
   const targetDraft = drafts.find((draft) => draft.id === draftId);

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { levelCtes, spanCondition, timestepSql, type LevelQueryScope } from "../level-sql";
 import { OUTPUT } from "../table/table-queries";
 
@@ -27,11 +27,11 @@ const toNumbers = (values: unknown): (number | null)[] =>
     value === null || value === undefined ? null : Number(value),
   );
 
-export async function loadAxis(rs: RecordScope, scope: LevelQueryScope): Promise<Axis> {
-  const rows = await rs.serverQuery<{ t: number; w: number }>(`
-    WITH span AS (SELECT snapshot FROM ${rs.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", scope.period, scope.timeWindow)})
+export async function loadAxis(handle: RecordHandle, scope: LevelQueryScope): Promise<Axis> {
+  const rows = await handle.serverQuery<{ t: number; w: number }>(`
+    WITH span AS (SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", scope.period, scope.timeWindow)})
     SELECT epoch_ms(${timestepSql("t.snapshot", scope.period)})::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
-    FROM span t LEFT JOIN ${rs.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = t.snapshot
+    FROM span t LEFT JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = t.snapshot
     ORDER BY t.snapshot`);
   return { times: rows.map((row) => Number(row.t)), weights: rows.map((row) => Number(row.w)) };
 }
@@ -42,14 +42,14 @@ export async function loadAxis(rs: RecordScope, scope: LevelQueryScope): Promise
  * window, in snapshot order: missing snapshots are null (or 0 with `zero`).
  */
 async function loadLists(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   ctes: string[],
   source: string,
   zero = false,
 ): Promise<Map<string, (number | null)[]>> {
-  const rows = await rs.serverQuery<{ key: string | null; vals: unknown }>(`
-    WITH ${[levelCtes(rs, scope), ...ctes, `src AS (${source})`, "keys AS (SELECT DISTINCT key FROM src)"].join(",\n")}
+  const rows = await handle.serverQuery<{ key: string | null; vals: unknown }>(`
+    WITH ${[levelCtes(handle, scope), ...ctes, `src AS (${source})`, "keys AS (SELECT DISTINCT key FROM src)"].join(",\n")}
     SELECT k.key, list(${zero ? "coalesce(s.v, 0)" : "s.v"} ORDER BY t.snapshot) AS vals
     FROM span t CROSS JOIN keys k
     LEFT JOIN src s ON s.key IS NOT DISTINCT FROM k.key AND s.snapshot = t.snapshot
@@ -57,8 +57,12 @@ async function loadLists(
   return new Map(rows.map((row) => [row.key ?? "", toNumbers(row.vals)]));
 }
 
-async function loadRows<T>(rs: RecordScope, scope: LevelQueryScope, body: string): Promise<T[]> {
-  return rs.serverQuery<T>(`WITH ${levelCtes(rs, scope)}${body}`);
+async function loadRows<T>(
+  handle: RecordHandle,
+  scope: LevelQueryScope,
+  body: string,
+): Promise<T[]> {
+  return handle.serverQuery<T>(`WITH ${levelCtes(handle, scope)}${body}`);
 }
 
 // ------------------------------------------------------------ Attribute values
@@ -77,10 +81,10 @@ export function attributeDim(dims: readonly string[] | undefined): AttributeDim 
  * a branch's input (p0); anything else (efficiency) at a branch's outputs
  * (ports 1, 2, …), or port 0 of a one-port entity.
  */
-function connectionEnd(rs: RecordScope, attribute: string): string {
+function connectionEnd(handle: RecordHandle, attribute: string): string {
   return attribute === "p"
     ? "c.connection.port = 0"
-    : `(c.connection.port > 0 OR c.connection.entity NOT IN (SELECT connection.entity FROM ${rs.name("properties.connection")} WHERE connection.port > 0))`;
+    : `(c.connection.port > 0 OR c.connection.entity NOT IN (SELECT connection.entity FROM ${handle.name("properties.connection")} WHERE connection.port > 0))`;
 }
 
 /**
@@ -90,20 +94,20 @@ function connectionEnd(rs: RecordScope, attribute: string): string {
  * every snapshot.
  */
 function attributeValuesSql(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   attribute: string,
   dim: AttributeDim,
   subjects: string,
 ): string {
-  const view = rs.name(`attributes.${sqlName(attribute)}`);
+  const view = handle.name(`attributes.${sqlName(attribute)}`);
   const span = spanCondition("a.snapshot", scope.period, scope.timeWindow);
   let from: string;
   if (dim === "entity") from = `${view} a JOIN (${subjects}) x ON x.subject = a.entity`;
   else if (dim === "bus") from = `${view} a JOIN (${subjects}) x ON x.subject = a.bus`;
   else
-    from = `${view} a JOIN ${rs.name("properties.connection")} c ON c.connection = a.connection
-      JOIN (${subjects}) x ON x.subject = c.connection.entity AND (x.bus = c.bus OR (x.bus IS NULL AND ${connectionEnd(rs, attribute)}))`;
+    from = `${view} a JOIN ${handle.name("properties.connection")} c ON c.connection = a.connection
+      JOIN (${subjects}) x ON x.subject = c.connection.entity AND (x.bus = c.bus OR (x.bus IS NULL AND ${connectionEnd(handle, attribute)}))`;
   return `
     SELECT x.key, a.snapshot, a.value FROM ${from} WHERE ${span}
     UNION ALL
@@ -118,7 +122,11 @@ function placeOf(scope: LevelQueryScope) {
 }
 
 /** The level's buses: every real one, those at the location (or the selected ones), or the bus itself. */
-export function levelBusesSql(rs: RecordScope, scope: LevelQueryScope, acOnly: boolean): string {
+export function levelBusesSql(
+  handle: RecordHandle,
+  scope: LevelQueryScope,
+  acOnly: boolean,
+): string {
   const conditions = ["NOT b.virtual"];
   if (acOnly) conditions.push("b.carrier = 'AC'");
   const place = placeOf(scope);
@@ -126,7 +134,7 @@ export function levelBusesSql(rs: RecordScope, scope: LevelQueryScope, acOnly: b
   if (place?.kind === "bus") return `SELECT ${sqlString(place.bus)} AS bus`;
   if (scope.locations && scope.locations.length > 0)
     conditions.push(`b.location IN (${scope.locations.map(sqlString).join(", ")})`);
-  return `SELECT b.bus FROM ${rs.name("manta.bus_location")} b WHERE ${conditions.join(" AND ")}`;
+  return `SELECT b.bus FROM ${handle.name("manta.bus_location")} b WHERE ${conditions.join(" AND ")}`;
 }
 
 // ------------------------------------------------------------ Attributes mode
@@ -140,14 +148,14 @@ export interface AttributeOptionRow {
 
 /** The series attributes of the level's members (and of its buses at a location level), and the types present. */
 export async function loadAttributeOptions(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   withBuses: boolean,
 ): Promise<{ options: AttributeOptionRow[]; ctypes: string[] }> {
-  const summary = rs.name("manta.attribute_summary");
+  const summary = handle.name("manta.attribute_summary");
   const [entityRows, busRows, ctypes] = await Promise.all([
     loadRows<AttributeOptionRow>(
-      rs,
+      handle,
       scope,
       `
       SELECT m.ctype, s.attribute, count(DISTINCT m.entity)::INTEGER AS n
@@ -158,17 +166,17 @@ export async function loadAttributeOptions(
     ),
     withBuses
       ? loadRows<AttributeOptionRow>(
-          rs,
+          handle,
           scope,
           `
           SELECT 'Bus' AS ctype, s.attribute, count(DISTINCT s.label)::INTEGER AS n
-          FROM ${summary} s WHERE s.dim = 'bus' AND s.label IN (${levelBusesSql(rs, scope, false)})
+          FROM ${summary} s WHERE s.dim = 'bus' AND s.label IN (${levelBusesSql(handle, scope, false)})
           GROUP BY ALL
           HAVING bool_or(s.series_rows > 0)
           ORDER BY 2`,
         )
       : Promise.resolve([]),
-    loadRows<{ ctype: string }>(rs, scope, ` SELECT DISTINCT ctype FROM members ORDER BY 1`),
+    loadRows<{ ctype: string }>(handle, scope, ` SELECT DISTINCT ctype FROM members ORDER BY 1`),
   ]);
   return {
     options: [...entityRows, ...busRows].map((row) => ({ ...row, n: Number(row.n) })),
@@ -185,16 +193,16 @@ export interface AttributeQuery {
 }
 
 /** The subjects of an attribute at the level, each with a weight: capacity, or for loads and buses null (ranked by size instead). */
-function subjectsSql(rs: RecordScope, scope: LevelQueryScope, query: AttributeQuery): string {
+function subjectsSql(handle: RecordHandle, scope: LevelQueryScope, query: AttributeQuery): string {
   if (query.ctype === "Bus")
-    return `SELECT bus AS key, bus AS subject, NULL::VARCHAR AS bus, NULL::DOUBLE AS weight FROM (${levelBusesSql(rs, scope, false)})`;
+    return `SELECT bus AS key, bus AS subject, NULL::VARCHAR AS bus, NULL::DOUBLE AS weight FROM (${levelBusesSql(handle, scope, false)})`;
   const weight = query.optimised ? "coalesce(capacity_opt, capacity)" : "capacity";
   return `SELECT entity AS key, entity AS subject, NULL::VARCHAR AS bus, ${weight} AS weight FROM members WHERE ctype = ${sqlString(query.ctype)}`;
 }
 
 /** Sum, plain mean or capacity-weighted mean of the attribute over the level, per snapshot. */
 export function loadAttributeAggregate(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   query: AttributeQuery,
   how: "sum" | "mean" | "weighted",
@@ -206,11 +214,11 @@ export function loadAttributeAggregate(
         ? "avg(v.value)"
         : "coalesce(sum(v.value * w.weight) / nullif(sum(w.weight), 0), avg(v.value))";
   return loadLists(
-    rs,
+    handle,
     scope,
     [
-      `subj AS (${subjectsSql(rs, scope, query)})`,
-      `vals AS (${attributeValuesSql(rs, scope, query.attribute, query.dim, "SELECT * FROM subj")})`,
+      `subj AS (${subjectsSql(handle, scope, query)})`,
+      `vals AS (${attributeValuesSql(handle, scope, query.attribute, query.dim, "SELECT * FROM subj")})`,
     ],
     `SELECT 'value' AS key, v.snapshot, ${value} AS v FROM vals v JOIN subj w ON w.key = v.key GROUP BY v.snapshot`,
   );
@@ -218,23 +226,23 @@ export function loadAttributeAggregate(
 
 /** The largest `limit` subjects' series, largest first: by capacity, else by their largest absolute value in the window. */
 export async function loadAttributeEach(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   query: AttributeQuery,
   limit: number,
 ): Promise<{ key: string; values: (number | null)[] }[]> {
   const ctes = [
-    `subj AS (${subjectsSql(rs, scope, query)})`,
-    `vals AS (${attributeValuesSql(rs, scope, query.attribute, query.dim, "SELECT * FROM subj")})`,
+    `subj AS (${subjectsSql(handle, scope, query)})`,
+    `vals AS (${attributeValuesSql(handle, scope, query.attribute, query.dim, "SELECT * FROM subj")})`,
   ];
-  const ranked = await rs.serverQuery<{ key: string }>(`
-    WITH ${[levelCtes(rs, scope), ...ctes].join(",\n")}
+  const ranked = await handle.serverQuery<{ key: string }>(`
+    WITH ${[levelCtes(handle, scope), ...ctes].join(",\n")}
     SELECT v.key FROM vals v JOIN subj w ON w.key = v.key GROUP BY v.key
     ORDER BY coalesce(any_value(w.weight), max(abs(v.value))) DESC NULLS LAST, v.key LIMIT ${limit}`);
   if (ranked.length === 0) return [];
   const keys = ranked.map((row) => row.key);
   const lists = await loadLists(
-    rs,
+    handle,
     scope,
     ctes,
     `SELECT key, snapshot, max(value) AS v FROM vals WHERE key IN (${keys.map(sqlString).join(", ")}) GROUP BY ALL`,
@@ -244,7 +252,7 @@ export async function loadAttributeEach(
 
 /** Min, P25, median, P75 and max of the attribute over the level at each snapshot. */
 export async function loadAttributeDistribution(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   query: AttributeQuery,
 ): Promise<Map<string, (number | null)[]>> {
@@ -256,11 +264,11 @@ export async function loadAttributeDistribution(
     ["max", 1],
   ];
   return loadLists(
-    rs,
+    handle,
     scope,
     [
-      `subj AS (${subjectsSql(rs, scope, query)})`,
-      `vals AS (${attributeValuesSql(rs, scope, query.attribute, query.dim, "SELECT * FROM subj")})`,
+      `subj AS (${subjectsSql(handle, scope, query)})`,
+      `vals AS (${attributeValuesSql(handle, scope, query.attribute, query.dim, "SELECT * FROM subj")})`,
       `q AS (SELECT snapshot, quantile_cont(value, [${quantiles.map(([, q]) => q).join(", ")}]) AS q FROM vals GROUP BY snapshot)`,
     ],
     quantiles
@@ -285,7 +293,7 @@ export interface PickQuery {
 
 /** Each picked series over the window, in pick order. */
 export async function loadPicked(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   picks: PickQuery[],
 ): Promise<(number | null)[][]> {
@@ -300,11 +308,11 @@ export async function loadPicked(
   });
   const sources = [...groups.values()].map(
     (group) =>
-      `SELECT key, snapshot, max(value) AS v FROM (${attributeValuesSql(rs, scope, group.attribute, group.dim, `SELECT * FROM (VALUES ${group.rows.join(", ")}) p(key, subject, bus)`)}) GROUP BY ALL`,
+      `SELECT key, snapshot, max(value) AS v FROM (${attributeValuesSql(handle, scope, group.attribute, group.dim, `SELECT * FROM (VALUES ${group.rows.join(", ")}) p(key, subject, bus)`)}) GROUP BY ALL`,
   );
   if (sources.length === 0) return [];
-  const lists = await loadLists(rs, scope, [], sources.join(" UNION ALL "));
-  const empty = (await loadAxis(rs, scope)).times.map(() => null);
+  const lists = await loadLists(handle, scope, [], sources.join(" UNION ALL "));
+  const empty = (await loadAxis(handle, scope)).times.map(() => null);
   return picks.map((_, index) => lists.get(String(index)) ?? empty);
 }
 
@@ -312,14 +320,14 @@ export async function loadPicked(
 
 /** p_set summed over the level's loads (MW per snapshot). */
 export async function loadTotalLoad(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
 ): Promise<(number | null)[] | null> {
   const lists = await loadLists(
-    rs,
+    handle,
     scope,
     [
-      `vals AS (${attributeValuesSql(rs, scope, "p_set", "entity", "SELECT entity AS key, entity AS subject FROM members WHERE ctype = 'Load'")})`,
+      `vals AS (${attributeValuesSql(handle, scope, "p_set", "entity", "SELECT entity AS key, entity AS subject FROM members WHERE ctype = 'Load'")})`,
     ],
     `SELECT 'load' AS key, snapshot, sum(value) AS v FROM vals GROUP BY snapshot`,
   );
@@ -327,25 +335,25 @@ export async function loadTotalLoad(
 }
 
 /** Generators with a p_max_pu series: wind and solar (and run of river), whose output the weather sets. */
-const vre = (rs: RecordScope) =>
-  `entity IN (SELECT label FROM ${rs.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND series_rows > 0)`;
+const vre = (handle: RecordHandle) =>
+  `entity IN (SELECT label FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND series_rows > 0)`;
 
 /**
  * Available generation (MW per snapshot): capacity × p_max_pu (1 where none
  * is stored), per carrier or in all. Optimised capacity in Inspect.
  */
 export function loadAvailable(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   options: { optimised: boolean; vreOnly: boolean; byCarrier: boolean },
 ): Promise<Map<string, (number | null)[]>> {
   const cap = options.optimised ? "coalesce(capacity_opt, capacity)" : "capacity";
   return loadLists(
-    rs,
+    handle,
     scope,
     [
-      `g AS (SELECT entity, carrier, ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(rs)}` : ""})`,
-      `pu AS (${attributeValuesSql(rs, scope, "p_max_pu", "entity", "SELECT entity AS key, entity AS subject FROM g")})`,
+      `g AS (SELECT entity, carrier, ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(handle)}` : ""})`,
+      `pu AS (${attributeValuesSql(handle, scope, "p_max_pu", "entity", "SELECT entity AS key, entity AS subject FROM g")})`,
     ],
     `SELECT ${options.byCarrier ? "g.carrier" : "'all'"} AS key, t.snapshot, sum(g.cap * coalesce(pu.value, 1)) AS v
      FROM span t CROSS JOIN g LEFT JOIN pu ON pu.key = g.entity AND pu.snapshot = t.snapshot
@@ -355,29 +363,34 @@ export function loadAvailable(
 }
 
 /** Rows of (entity, carrier, ctype, bus, snapshot, p) for the level's members of `ctypes` in the window (a run result's p). */
-function powerSql(rs: RecordScope, scope: LevelQueryScope, ctypes: string[], extra = ""): string {
+function powerSql(
+  handle: RecordHandle,
+  scope: LevelQueryScope,
+  ctypes: string[],
+  extra = "",
+): string {
   // The table's rule for what counts as output (a storage unit's discharge, a line's flow in absolute value...), so both agree.
   const value = `CASE ${ctypes
     .map((ctype) => `WHEN m.ctype = ${sqlString(ctype)} THEN ${OUTPUT[ctype] ?? "p.value"}`)
     .join(" ")} END`;
   return `
     SELECT m.entity, m.carrier, m.ctype, m.bus, p.snapshot, ${value} AS p
-    FROM ${rs.name("attributes.p")} p
+    FROM ${handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
     WHERE m.ctype IN (${ctypes.map(sqlString).join(", ")}) AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${extra}`;
 }
 
 /** Power per snapshot (MW), per carrier or in all: a run result's p of the level's `ctypes`. */
 export function loadPower(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   ctypes: string[],
   options: { byCarrier: boolean; vreOnly?: boolean },
 ): Promise<Map<string, (number | null)[]>> {
   return loadLists(
-    rs,
+    handle,
     scope,
-    [`pw AS (${powerSql(rs, scope, ctypes, options.vreOnly ? ` AND m.${vre(rs)}` : "")})`],
+    [`pw AS (${powerSql(handle, scope, ctypes, options.vreOnly ? ` AND m.${vre(handle)}` : "")})`],
     `SELECT ${options.byCarrier ? "carrier" : "'all'"} AS key, snapshot, sum(p) AS v FROM pw GROUP BY ALL`,
     true,
   );
@@ -385,7 +398,7 @@ export function loadPower(
 
 /** Stored energy per snapshot (MWh), per carrier: Store e, StorageUnit state_of_charge. */
 export function loadStateOfCharge(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   ctype: "Store" | "StorageUnit",
   carrierLike: string | null,
@@ -393,11 +406,11 @@ export function loadStateOfCharge(
   const attribute = ctype === "Store" ? "e" : "state_of_charge";
   const filter = carrierLike === null ? "" : ` AND carrier ILIKE ${sqlString(carrierLike)}`;
   return loadLists(
-    rs,
+    handle,
     scope,
     [
       `s AS (SELECT entity, carrier FROM members WHERE ctype = ${sqlString(ctype)}${filter})`,
-      `vals AS (${attributeValuesSql(rs, scope, attribute, "entity", "SELECT entity AS key, entity AS subject FROM s")})`,
+      `vals AS (${attributeValuesSql(handle, scope, attribute, "entity", "SELECT entity AS key, entity AS subject FROM s")})`,
     ],
     `SELECT s.carrier AS key, v.snapshot, sum(v.value) AS v FROM vals v JOIN s ON s.entity = v.key GROUP BY ALL`,
     true,
@@ -406,14 +419,14 @@ export function loadStateOfCharge(
 
 /** The mean marginal price over the level's buses (AC ones, unless the level is one bus) per snapshot. */
 export async function loadMeanPrice(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
 ): Promise<(number | null)[] | null> {
   const lists = await loadLists(
-    rs,
+    handle,
     scope,
     [
-      `vals AS (${attributeValuesSql(rs, scope, "marginal_price", "bus", `SELECT bus AS key, bus AS subject FROM (${levelBusesSql(rs, scope, placeOf(scope)?.kind !== "bus")})`)})`,
+      `vals AS (${attributeValuesSql(handle, scope, "marginal_price", "bus", `SELECT bus AS key, bus AS subject FROM (${levelBusesSql(handle, scope, placeOf(scope)?.kind !== "bus")})`)})`,
     ],
     `SELECT 'price' AS key, snapshot, avg(value) AS v FROM vals GROUP BY snapshot`,
   );
@@ -430,14 +443,14 @@ export interface CategoryValue {
 
 /** Capacity (MW, MWh for stores) per carrier or per location (largest 12) of the level's members of `ctypes` (all when null). */
 export async function loadCapacity(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   options: { ctypes: string[] | null; by: "carrier" | "location"; optimised: boolean },
 ): Promise<CategoryValue[]> {
   const cap = options.optimised ? "coalesce(capacity_opt, capacity)" : "capacity";
   const ctypes = options.ctypes ? `AND ctype IN (${options.ctypes.map(sqlString).join(", ")})` : "";
   const rows = await loadRows<CategoryValue>(
-    rs,
+    handle,
     scope,
     `
     SELECT ${options.by} AS category, ${options.by === "carrier" ? "carrier" : "NULL::VARCHAR"} AS carrier, sum(${cap})::DOUBLE AS value
@@ -451,15 +464,15 @@ export async function loadCapacity(
 
 /** The 12 locations with the highest summed load (MW) in the window. */
 export async function loadPeakByLocation(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
 ): Promise<CategoryValue[]> {
   const rows = await loadRows<CategoryValue>(
-    rs,
+    handle,
     scope,
     `,
     l AS (SELECT entity, coalesce(location, '(no location)') AS location FROM members WHERE ctype = 'Load'),
-    vals AS (${attributeValuesSql(rs, scope, "p_set", "entity", "SELECT entity AS key, entity AS subject FROM l")}),
+    vals AS (${attributeValuesSql(handle, scope, "p_set", "entity", "SELECT entity AS key, entity AS subject FROM l")}),
     per AS (SELECT l.location, v.snapshot, sum(v.value) AS load FROM vals v JOIN l ON l.entity = v.key GROUP BY ALL)
     SELECT location AS category, NULL::VARCHAR AS carrier, max(load)::DOUBLE AS value FROM per GROUP BY location
     ORDER BY value DESC LIMIT 12`,
@@ -477,22 +490,22 @@ export interface LineRow {
 
 /** The level's lines: capacity, length and, in a run result, mean loading over the window. */
 export async function loadLines(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   options: { optimised: boolean },
 ): Promise<LineRow[]> {
   const cap = options.optimised ? "coalesce(e.capacity_opt, e.capacity)" : "e.capacity";
   const loading = options.optimised
-    ? `(SELECT avg(abs(p.value)) FROM ${rs.name("attributes.p")} p
+    ? `(SELECT avg(abs(p.value)) FROM ${handle.name("attributes.p")} p
         WHERE p.connection.entity = e.entity AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}) / nullif(${cap}, 0)`
     : "NULL::DOUBLE";
   const rows = await loadRows<LineRow>(
-    rs,
+    handle,
     scope,
     `
     SELECT e.entity, ${cap}::DOUBLE AS capacity, TRY_CAST(len.constant AS DOUBLE) AS length, ${loading} AS loading
     FROM members e
-    LEFT JOIN ${rs.name("manta.attribute_summary")} len ON len.dim = 'entity' AND len.label = e.entity AND len.attribute = 'length' AND len.bus IS NULL
+    LEFT JOIN ${handle.name("manta.attribute_summary")} len ON len.dim = 'entity' AND len.label = e.entity AND len.attribute = 'length' AND len.bus IS NULL
     WHERE e.ctype = 'Line'`,
   );
   const number = (value: unknown) => (value === null || value === undefined ? null : Number(value));
@@ -512,14 +525,14 @@ export async function loadLines(
  * counts at bus0, with what it delivers at its output.
  */
 export async function loadOptimisedMix(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   what: "capacity" | "output",
   by: "ctype" | "bus" | "bus-ctype",
 ): Promise<CategoryValue[]> {
   const category =
     by === "ctype" ? "m.ctype" : by === "bus" ? "m.bus" : "m.bus || ' · ' || m.ctype";
-  const busFilter = by === "ctype" ? "" : ` AND m.bus IN (${levelBusesSql(rs, scope, false)})`;
+  const busFilter = by === "ctype" ? "" : ` AND m.bus IN (${levelBusesSql(handle, scope, false)})`;
   const body =
     what === "capacity"
       ? `
@@ -529,12 +542,12 @@ export async function loadOptimisedMix(
         GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > 0`
       : `
         SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
-        FROM ${rs.name("attributes.p")} p
+        FROM ${handle.name("attributes.p")} p
         JOIN members m ON m.entity = p.connection.entity
-        LEFT JOIN ${rs.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
+        LEFT JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
         WHERE ((m.ctype IN ('Generator', 'StorageUnit') AND p.connection.port = 0) OR (m.ctype = 'Link' AND p.connection.port > 0))
           AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${busFilter}
         GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > 0`;
-  const rows = await loadRows<CategoryValue>(rs, scope, body);
+  const rows = await loadRows<CategoryValue>(handle, scope, body);
   return rows.map((row) => ({ ...row, value: Number(row.value) }));
 }

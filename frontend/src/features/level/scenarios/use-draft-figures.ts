@@ -16,7 +16,7 @@ import { loadDraftFigures, valueKey, type DraftFigures } from "./change-sql";
 
 // What the Scenarios panel shows beside a draft's changes: how many entities
 // a filter change matches, and a single-entity change's value before and
-// after. Read in the shown scope, so only while the draft's parent is the
+// after. Read in the shown handle, so only while the draft's parent is the
 // scenario shown (else null).
 
 export function useDraftFigures(draft: DraftScenario): DraftFigures | null {
@@ -27,8 +27,8 @@ export function useDraftFigures(draft: DraftScenario): DraftFigures | null {
     draft.parent === scenario && period !== null && changes.length > 0
       ? [draft.id, JSON.stringify(changes), period]
       : null;
-  const figures = useShownData("draft-figures", args, (rs) =>
-    loadDraftFigures(rs, changes, period!),
+  const figures = useShownData("draft-figures", args, (handle) =>
+    loadDraftFigures(handle, changes, period!),
   );
   return figures.status === "ready" ? figures.data : null;
 }

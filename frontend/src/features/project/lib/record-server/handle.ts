@@ -15,7 +15,7 @@ import { viewName } from "./view-names";
  * `signal` aborts (another record was loaded), its reads fail before they
  * attach the session again.
  */
-export class RecordScope {
+export class RecordHandle {
   readonly project: string;
   readonly store: string;
   readonly revision: string;
@@ -71,11 +71,11 @@ export class RecordScope {
   }
 
   /** Whether `other` reads the same revision of the same project: what recordKey keys a read by. */
-  sameRevision(other: RecordScope): boolean {
+  sameRevision(other: RecordHandle): boolean {
     return this.project === other.project && this.revision === other.revision;
   }
 
-  withRevision(revision: string): RecordScope {
-    return new RecordScope(this.project, this.store, revision, this.diffs, this.signal);
+  withRevision(revision: string): RecordHandle {
+    return new RecordHandle(this.project, this.store, revision, this.diffs, this.signal);
   }
 }

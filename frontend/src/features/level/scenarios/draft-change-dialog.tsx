@@ -15,7 +15,7 @@ import {
   type DraftChangeOp,
   type DraftChangeTarget,
 } from "../../project/lib/draft-scenarios";
-import { toLoaded, useScopeData, useShownData } from "../../project/lib/record-data";
+import { toLoaded, useRecordData, useShownData } from "../../project/lib/record-data";
 import { getEntity } from "../../project/lib/record-server/queries";
 import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
@@ -158,7 +158,7 @@ export function DraftChangeDialog() {
     seed && isFilter && filter && period !== null
       ? [filter.ctype, filter.carrier, filter.location, period]
       : null,
-    (rs) => loadMatches(rs, filter!, period!),
+    (handle) => loadMatches(handle, filter!, period!),
   );
   const matchData = matches.status === "ready" ? matches.data : null;
 
@@ -167,21 +167,21 @@ export function DraftChangeDialog() {
     () => new Set(record?.info.revisions.flatMap((revision) => revision.results) ?? []),
     [record],
   );
-  const scope = record?.scope ?? null;
+  const handle = record?.handle ?? null;
   const ctypeStored = toLoaded(
-    useScopeData(
+    useRecordData(
       "ctype-attributes",
-      scope,
+      handle,
       seed && !isFilter && target ? [target.ctype] : null,
-      (rs) => loadCtypeAttributes(rs, target!.ctype),
+      (handle) => loadCtypeAttributes(handle, target!.ctype),
     ),
   );
   const detail = toLoaded(
-    useScopeData(
+    useRecordData(
       "entity-detail",
-      scope,
+      handle,
       seed && !isFilter && seedEntity ? [seedEntity.entity] : null,
-      (rs) => getEntity(rs, seedEntity!.entity, record!.info.manifest),
+      (handle) => getEntity(handle, seedEntity!.entity, record!.info.manifest),
     ),
   );
 

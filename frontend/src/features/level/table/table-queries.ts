@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { sqlString } from "../../project/lib/record-server/client";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { levelCtes, spanCondition, type LevelQueryScope } from "../level-sql";
 
 // The table's reads, one per kind of level (SQL tab, "Entity table" 4.2 to
@@ -82,18 +82,18 @@ export interface LocationRow {
 /** Whether the shown revision (or the result) has an attribute view. */
 export type HasView = (attribute: string) => boolean;
 
-const props = (rs: RecordScope) => `props AS (
+const props = (handle: RecordHandle) => `props AS (
   SELECT p.entity, json_extract_string(to_json(p), '$.asset_status') AS status
-  FROM ${rs.name("properties.entity")} p)`;
+  FROM ${handle.name("properties.entity")} p)`;
 
-export const geometryCte = (rs: RecordScope, withGeometry: boolean) =>
+export const geometryCte = (handle: RecordHandle, withGeometry: boolean) =>
   withGeometry
-    ? `geo AS (SELECT entity, any_value(kind) AS kind FROM ${rs.name("manta.entity_geometry")} WHERE kind IN ('point', 'route') GROUP BY entity)`
+    ? `geo AS (SELECT entity, any_value(kind) AS kind FROM ${handle.name("manta.entity_geometry")} WHERE kind IN ('point', 'route') GROUP BY entity)`
     : `geo AS (SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS kind WHERE false)`;
 
 /** A load's peak p_set over the window; a constant p_set counts for every snapshot. */
 export function peaksCte(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   from: "members" | "entities",
   hasView: HasView,
@@ -101,7 +101,7 @@ export function peaksCte(
   if (!hasView("p_set"))
     return `peaks AS (SELECT NULL::VARCHAR AS entity, NULL::DOUBLE AS peak WHERE false)`;
   return `peaks AS (
-    SELECT a.entity, max(a.value) AS peak FROM ${rs.name("attributes.p_set")} a JOIN ${from} m ON m.entity = a.entity
+    SELECT a.entity, max(a.value) AS peak FROM ${handle.name("attributes.p_set")} a JOIN ${from} m ON m.entity = a.entity
     WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot IS NULL OR (${spanCondition("a.snapshot", scope.period, scope.timeWindow)}))
     GROUP BY 1)`;
 }
@@ -119,36 +119,36 @@ function warnNoGeometry() {
 }
 
 export async function withGeometry<T>(
-  rs: RecordScope,
+  handle: RecordHandle,
   build: (withGeometry: boolean) => string,
 ): Promise<T[]> {
   try {
-    return await rs.serverQuery<T>(build(true));
+    return await handle.serverQuery<T>(build(true));
   } catch (error) {
     if (!/entity_geometry/i.test(String(error instanceof Error ? error.message : error)))
       throw error;
     warnNoGeometry();
-    return rs.serverQuery<T>(build(false));
+    return handle.serverQuery<T>(build(false));
   }
 }
 
 export function loadMixedRows(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   hasView: HasView,
 ): Promise<MixedRow[]> {
-  const summary = rs.name("manta.attribute_summary");
+  const summary = handle.name("manta.attribute_summary");
   return withGeometry<MixedRow>(
-    rs,
+    handle,
     (geometry) => `
-    WITH ${levelCtes(rs, scope)},
-    ${props(rs)},
-    ${geometryCte(rs, geometry)},
+    WITH ${levelCtes(handle, scope)},
+    ${props(handle)},
+    ${geometryCte(handle, geometry)},
     summary AS (
       SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows
       FROM ${summary} s JOIN members m ON m.entity = s.label
       WHERE s.dim = 'entity' AND s.attribute IN ('p_max_pu', 'p_set', 'p')),
-    ${peaksCte(rs, scope, "members", hasView)}
+    ${peaksCte(handle, scope, "members", hasView)}
     SELECT m.entity, m.ctype, m.carrier, m.bus, m.bus1, m.location, m.location1, m.cap_attribute,
            m.capacity::DOUBLE AS capacity, m.capacity_opt::DOUBLE AS capacity_opt,
            g.status, geo.kind AS geometry,
@@ -165,13 +165,13 @@ export function loadMixedRows(
   );
 }
 
-export function loadMemberRows(rs: RecordScope, scope: LevelQueryScope): Promise<MemberRow[]> {
+export function loadMemberRows(handle: RecordHandle, scope: LevelQueryScope): Promise<MemberRow[]> {
   return withGeometry<MemberRow>(
-    rs,
+    handle,
     (geometry) => `
-    WITH ${levelCtes(rs, scope)},
-    ${props(rs)},
-    ${geometryCte(rs, geometry)}
+    WITH ${levelCtes(handle, scope)},
+    ${props(handle)},
+    ${geometryCte(handle, geometry)}
     SELECT m.entity, m.ctype, m.carrier, m.bus, m.bus1, m.location, m.location1, m.cap_attribute,
            m.capacity_opt::DOUBLE AS capacity_opt, g.status, geo.kind AS geometry
     FROM members m
@@ -181,11 +181,14 @@ export function loadMemberRows(rs: RecordScope, scope: LevelQueryScope): Promise
   );
 }
 
-export function loadMemberValues(rs: RecordScope, scope: LevelQueryScope): Promise<MemberValue[]> {
-  return rs.serverQuery<MemberValue>(`
-    WITH ${levelCtes(rs, scope)}
+export function loadMemberValues(
+  handle: RecordHandle,
+  scope: LevelQueryScope,
+): Promise<MemberValue[]> {
+  return handle.serverQuery<MemberValue>(`
+    WITH ${levelCtes(handle, scope)}
     SELECT s.label AS entity, s.attribute, s.bus, s.constant, s.series_rows::INTEGER AS series_rows
-    FROM ${rs.name("manta.attribute_summary")} s JOIN members m ON m.entity = s.label
+    FROM ${handle.name("manta.attribute_summary")} s JOIN members m ON m.entity = s.label
     WHERE s.dim = 'entity'`);
 }
 
@@ -201,42 +204,42 @@ export const OUTPUT: Record<string, string> = {
 
 /** Each member's output in the period (MWh), weighted by snapshot_weighting_generators. Inspect only. */
 export async function loadMemberEnergy(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   ctype: string,
 ): Promise<Map<string, number>> {
   const output = OUTPUT[ctype];
   if (!output) return new Map();
-  const rows = await rs.serverQuery<{ entity: string; energy: number }>(`
-    WITH ${levelCtes(rs, scope)}
+  const rows = await handle.serverQuery<{ entity: string; energy: number }>(`
+    WITH ${levelCtes(handle, scope)}
     SELECT p.connection.entity AS entity, sum(${output} * w.value)::DOUBLE AS energy
-    FROM ${rs.name("attributes.p")} p
+    FROM ${handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
-    JOIN ${rs.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
+    JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
     WHERE p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, null)}
     GROUP BY 1`);
   return new Map(rows.map((row) => [row.entity, Number(row.energy)]));
 }
 
 export function loadLocationRows(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   hasView: HasView,
 ): Promise<LocationRow[]> {
-  const summary = rs.name("manta.attribute_summary");
+  const summary = handle.name("manta.attribute_summary");
   const selected = scope.locations?.length
     ? `WHERE l.location IN (${scope.locations.map(sqlString).join(", ")})`
     : "";
   return withGeometry<LocationRow>(
-    rs,
+    handle,
     (geometry) => `
-    WITH ${levelCtes(rs, scope)},
-    ${geometryCte(rs, geometry)},
-    ${peaksCte(rs, scope, "entities", hasView)},
+    WITH ${levelCtes(handle, scope)},
+    ${geometryCte(handle, geometry)},
+    ${peaksCte(handle, scope, "entities", hasView)},
     demand AS (SELECT label AS entity FROM ${summary} WHERE dim = 'entity' AND attribute = 'p_set' AND bus IS NULL AND series_rows > 0),
     at_location AS (
       SELECT location, list({'bus': bus, 'carrier': carrier} ORDER BY bus) AS buses
-      FROM ${rs.name("manta.bus_location")} WHERE NOT virtual GROUP BY 1),
+      FROM ${handle.name("manta.bus_location")} WHERE NOT virtual GROUP BY 1),
     price AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'marginal_price' AND series_rows > 0)
     SELECT l.location, b.buses,
            count(DISTINCT e.entity)::INTEGER AS entities,
@@ -247,7 +250,7 @@ export function loadLocationRows(
            (count(DISTINCT e.entity) FILTER (WHERE e.ctype = 'Line'))::INTEGER AS lines,
            min(e.entity) FILTER (WHERE e.ctype = 'Load' AND d.entity IS NOT NULL) AS demand_load,
            any_value(pb.bus) AS price_bus
-    FROM ${rs.name("manta.locations")} l
+    FROM ${handle.name("manta.locations")} l
     LEFT JOIN at_location b USING (location)
     LEFT JOIN entities e ON e.in_period AND list_contains(e.locations, l.location)
     LEFT JOIN geo ON geo.entity = e.entity
@@ -262,28 +265,28 @@ export function loadLocationRows(
 
 /** Hours the window's snapshots stand for (snapshot_weighting_generators; else one per snapshot): the "· n h" on series chips. */
 export async function loadSpanHours(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   hasView: HasView,
 ): Promise<number> {
   const weighted = hasView("snapshot_weighting_generators");
-  const rows = await rs.serverQuery<{ hours: number }>(`
-    WITH ${levelCtes(rs, scope)}
+  const rows = await handle.serverQuery<{ hours: number }>(`
+    WITH ${levelCtes(handle, scope)}
     SELECT ${weighted ? "coalesce(sum(w.value), count(*))" : "count(*)"}::DOUBLE AS hours
-    FROM span s ${weighted ? `LEFT JOIN ${rs.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot` : ""}`);
+    FROM span s ${weighted ? `LEFT JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot` : ""}`);
   return Number(rows[0]?.hours ?? 0);
 }
 
 /** One entity's geometry as stored (WKT), its asset status and technology group, where the record has them. */
 export async function loadEntityDims(
-  rs: RecordScope,
+  handle: RecordHandle,
   entity: string,
 ): Promise<{
   status: string | null;
   technology_group: string | null;
   geometry: string | null;
 } | null> {
-  const rows = await rs.serverQuery<{
+  const rows = await handle.serverQuery<{
     status: string | null;
     technology_group: string | null;
     geometry: string | null;
@@ -291,6 +294,6 @@ export async function loadEntityDims(
     SELECT json_extract_string(to_json(p), '$.asset_status') AS status,
            json_extract_string(to_json(p), '$.technology_group') AS technology_group,
            nullif(trim(json_extract_string(to_json(p), '$.geometry')), '') AS geometry
-    FROM ${rs.name("properties.entity")} p WHERE p.entity = ${sqlString(entity)}`);
+    FROM ${handle.name("properties.entity")} p WHERE p.entity = ${sqlString(entity)}`);
   return rows[0] ?? null;
 }

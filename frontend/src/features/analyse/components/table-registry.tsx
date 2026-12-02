@@ -12,7 +12,7 @@ import { resolveResultSelection, useResultSelection } from "../lib/inspect-resul
 import { loadAttributeTypes } from "../lib/record-result-source";
 import { recordResults } from "../../project/lib/record-results";
 import { BUILT_IN_QUERIES } from "../lib/result-queries";
-import { useResultRead, useResultScope } from "../lib/use-result-data";
+import { useResultRead, useResultHandle } from "../lib/use-result-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { RecordSearchBox } from "../../level/tree/record-search";
 
@@ -101,7 +101,7 @@ function useRawGroups(withInputs: boolean): {
   // Which component types have each attribute, through the record cache (SWR); without it, everything groups under Other.
   const typesRead = useResultRead(
     "attribute-types",
-    useResultScope(result),
+    useResultHandle(result),
     [],
     loadAttributeTypes,
   );

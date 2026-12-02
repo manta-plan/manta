@@ -18,7 +18,7 @@ import {
 import { pickStore } from "../../lib/default-store";
 import { listStores } from "../../lib/record-server/api";
 import { loadRecordInfo, registerScenarioDiffs } from "../../lib/record-server/record-info";
-import { RecordScope } from "../../lib/record-server/scope";
+import { RecordHandle } from "../../lib/record-server/handle";
 import { initialScenario, revisionId, writeScenarioToUrl } from "../../lib/record-scenarios";
 import type { RecordInfo } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
@@ -28,13 +28,13 @@ type ScenarioParts = Omit<LoadedRecord, "info" | "scenarioChanges">;
 // The record's info with `name` registered in the session: a revision other than
 // the default scenario is registered when first shown.
 async function withRevisionOpen(
-  record: RecordScope,
+  recordHandle: RecordHandle,
   info: RecordInfo,
   name: string | null,
 ): Promise<RecordInfo> {
   const revision = info.revisions.find((item) => item.name === name);
   if (!revision || revision.open) return info;
-  await record.withRevision(revision.id).register();
+  await recordHandle.withRevision(revision.id).register();
   return {
     ...info,
     revisions: info.revisions.map((item) => (item === revision ? { ...item, open: true } : item)),
@@ -48,23 +48,23 @@ function changedScenarios(info: RecordInfo): string[] {
     .map((revision) => revision.name);
 }
 
-// What differs per scenario: read from its registration, through the scope
+// What differs per scenario: read from its registration, through the handle
 // every later read of it goes through too.
 async function fetchScenario(
-  record: RecordScope,
+  recordHandle: RecordHandle,
   info: RecordInfo,
   scenario: string | null,
 ): Promise<ScenarioParts> {
-  const scope = record.withRevision(revisionId(info, scenario));
+  const handle = recordHandle.withRevision(revisionId(info, scenario));
   const [carriers, entityCounts, locations, zones, changes] = await Promise.all([
-    getCarriers(scope),
-    getEntityCounts(scope),
-    getLocations(scope),
-    getLocationZones(scope),
-    scenario ? getScenarioChangeValues(scope, scenario) : Promise.resolve(new Map()),
+    getCarriers(handle),
+    getEntityCounts(handle),
+    getLocations(handle),
+    getLocationZones(handle),
+    scenario ? getScenarioChangeValues(handle, scenario) : Promise.resolve(new Map()),
   ]);
   return {
-    scope,
+    handle,
     carriers: Object.fromEntries(carriers.map((carrier) => [carrier.carrier, carrier])),
     entityCounts,
     locations,
@@ -92,7 +92,7 @@ async function fetchRecord(
   signal.throwIfAborted();
   const diffs = await registerScenarioDiffs(project, opened);
   signal.throwIfAborted();
-  const record = new RecordScope(
+  const recordHandle = new RecordHandle(
     project,
     name,
     revisionId(opened, opened.defaultScenario),
@@ -100,11 +100,11 @@ async function fetchRecord(
     signal,
   );
   const scenario = initialScenario(opened);
-  const info = await withRevisionOpen(record, opened, scenario);
+  const info = await withRevisionOpen(recordHandle, opened, scenario);
   signal.throwIfAborted();
-  const parts = await fetchScenario(record, info, scenario);
+  const parts = await fetchScenario(recordHandle, info, scenario);
   signal.throwIfAborted();
-  const scenarioChanges = await getScenarioChanges(parts.scope, changedScenarios(info));
+  const scenarioChanges = await getScenarioChanges(parts.handle, changedScenarios(info));
   signal.throwIfAborted();
   return { info, scenarioChanges, ...parts };
 }
@@ -178,10 +178,10 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       switching = controller;
       const { signal } = controller;
       set({ switchingScenario: name });
-      withRevisionOpen(record.scope, record.info, name)
+      withRevisionOpen(record.handle, record.info, name)
         .then(async (info) => {
           signal.throwIfAborted();
-          const parts = await fetchScenario(record.scope, info, name);
+          const parts = await fetchScenario(record.handle, info, name);
           signal.throwIfAborted();
           writeScenarioToUrl(info, name);
           set({ record: { ...record, info, ...parts }, switchingScenario: null });

@@ -11,10 +11,10 @@ import {
   type QueryRequest,
   type ResultCatalogue,
 } from "./result-source";
-import { loadColumnValues, queryTableInfo, resultScope } from "./record-result-source";
+import { loadColumnValues, queryTableInfo, resultHandle } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
-import { useScopeData } from "../../project/lib/record-data";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import { useRecordData } from "../../project/lib/record-data";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
 
@@ -28,28 +28,28 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The loaded record's scope on a result; null without either. */
-export function useResultScope(result: InspectResult | null): RecordScope | null {
-  const recordScope = useProjectStore((s) => s.record?.scope ?? null);
+/** The loaded record's handle on a result; null without either. */
+export function useResultHandle(result: InspectResult | null): RecordHandle | null {
+  const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   return useMemo(
-    () => (recordScope && result ? resultScope(recordScope, result) : null),
-    [recordScope, result],
+    () => (recordHandle && result ? resultHandle(recordHandle, result) : null),
+    [recordHandle, result],
   );
 }
 
 /**
  * Something read from one result's registration, cached for good under the
- * result's scope (see useResultScope). `args` says which; null for either
+ * result's handle (see useResultHandle). `args` says which; null for either
  * skips. With `keepPrevious`, the last key's data stays while the next loads.
  */
 export function useResultRead<T>(
   name: string,
-  scope: RecordScope | null,
+  handle: RecordHandle | null,
   args: readonly unknown[] | null,
-  load: (scope: RecordScope) => Promise<T>,
+  load: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
 ) {
-  return useScopeData(`analyse-${name}`, scope, args, load, {
+  return useRecordData(`analyse-${name}`, handle, args, load, {
     revalidateIfStale: false,
     keepPreviousData: keepPrevious,
   });
@@ -78,7 +78,12 @@ export function useLoadResultCatalogue(): CatalogueState {
   const results = useMemo(() => (recordInfo ? recordResults(recordInfo) : null), [recordInfo]);
   // Every result has the same periods; the first one's are read.
   const first = results?.[0] ?? null;
-  const periodsRead = useResultRead("periods", useResultScope(first), [], resultSource.loadPeriods);
+  const periodsRead = useResultRead(
+    "periods",
+    useResultHandle(first),
+    [],
+    resultSource.loadPeriods,
+  );
   // A record without results has nothing to read periods from, and nothing to show.
   const periods = first ? periodsRead.data : NO_PERIODS;
   const catalogue = useMemo(
@@ -159,9 +164,9 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
-    useResultScope(result),
+    useResultHandle(result),
     args,
-    (scope) => resultSource.runQuery(scope, request!),
+    (handle) => resultSource.runQuery(handle, request!),
     true,
   );
   return useMemo((): QueryState => {
@@ -189,9 +194,9 @@ export function useColumnValues(
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
   const { data } = useResultRead(
     "values",
-    useResultScope(result),
+    useResultHandle(result),
     column ? [queryName, column] : null,
-    (scope) => loadColumnValues(scope, queryName, column!),
+    (handle) => loadColumnValues(handle, queryName, column!),
   );
   return data ?? null;
 }

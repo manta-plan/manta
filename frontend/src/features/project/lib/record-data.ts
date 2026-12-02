@@ -9,7 +9,7 @@ import useSWR, {
   type SWRConfiguration,
   type SWRResponse,
 } from "swr";
-import type { RecordScope } from "./record-server/scope";
+import type { RecordHandle } from "./record-server/handle";
 import { isRunResult } from "./record-scenarios";
 import { useProjectStore } from "../store/project-store";
 
@@ -20,11 +20,11 @@ import { useProjectStore } from "../store/project-store";
 //   is cached for good: going back to a page or an item asks the server nothing.
 // - Inputs come from a scenario, which may be edited one day: the cached
 //   copy shows at once and is quietly refreshed when asked for again.
-// Every read goes through a RecordScope and is keyed by its project and
-// revision (useScopeData, recordKey), so nothing is shared by mistake.
+// Every read goes through a RecordHandle and is keyed by its project and
+// revision (useRecordData, recordKey), so nothing is shared by mistake.
 //
 // The Build tab's queries read the shown scenario: useShownData and readShown
-// drop a read whose scope stopped being shown (a scenario switch starting,
+// drop a read whose handle stopped being shown (a scenario switch starting,
 // another record loading), rather than file it under the wrong one.
 
 export type Loaded<T> =
@@ -94,30 +94,30 @@ export function toLoaded<T>({ data, error }: { data?: T; error?: unknown }): Loa
   return { status: "loading" };
 }
 
-/** The cache key of `name` read for `args` in `scope`; null skips. */
+/** The cache key of `name` read for `args` in `handle`; null skips. */
 export function recordKey(
   name: string,
-  scope: RecordScope | null,
+  handle: RecordHandle | null,
   args: readonly unknown[] | null,
 ): unknown[] | null {
-  return scope === null || args === null
+  return handle === null || args === null
     ? null
-    : ["record", name, scope.project, scope.revision, ...args];
+    : ["record", name, handle.project, handle.revision, ...args];
 }
 
 /**
- * Something read in `scope`, cached under its project and revision. `args`
+ * Something read in `handle`, cached under its project and revision. `args`
  * says which; null for either skips. Not refreshed on focus or reconnect,
  * and not retried on error, unless `options` says otherwise.
  */
-export function useScopeData<T>(
+export function useRecordData<T>(
   name: string,
-  scope: RecordScope | null,
+  handle: RecordHandle | null,
   args: readonly unknown[] | null,
-  load: (scope: RecordScope) => Promise<T>,
+  load: (handle: RecordHandle) => Promise<T>,
   options?: SWRConfiguration,
 ): SWRResponse<T> {
-  return useSWR(recordKey(name, scope, args), () => load(scope!), {
+  return useSWR(recordKey(name, handle, args), () => load(handle!), {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,
@@ -127,46 +127,48 @@ export function useScopeData<T>(
 
 // The Build tab: reads of the shown revision.
 
-/** The scope a read ran in stopped being shown: not an error, the read is dropped. */
-class ScopeMoved extends Error {
+/** The handle a read ran in stopped being shown: not an error, the read is dropped. */
+class ShownMoved extends Error {
   constructor() {
     super("The shown scenario changed");
   }
 }
 
 /**
- * Whether `scope` reads the shown revision, with no switch to another
+ * Whether `handle` reads the shown revision, with no switch to another
  * scenario under way. Compared by value as the cache key is: SWR hands a
- * read that is still running to a later scope object of the same revision.
+ * read that is still running to a later handle object of the same revision.
  */
-function isShown(scope: RecordScope): boolean {
+function isShown(handle: RecordHandle): boolean {
   const { record, switchingScenario } = useProjectStore.getState();
-  return !switchingScenario && record !== null && record.scope.sameRevision(scope);
+  return !switchingScenario && record !== null && record.handle.sameRevision(handle);
 }
 
-/** `load`, run in `scope`, or ScopeMoved if the scope isn't (or stops being) shown. */
-async function inScope<T>(
-  scope: RecordScope,
-  load: (scope: RecordScope) => Promise<T>,
+/** `load`, run in `handle`, or ShownMoved if the handle isn't (or stops being) shown. */
+async function inShown<T>(
+  handle: RecordHandle,
+  load: (handle: RecordHandle) => Promise<T>,
 ): Promise<T> {
-  if (!isShown(scope)) throw new ScopeMoved();
-  const value = await load(scope).catch((error: unknown) => {
-    throw isShown(scope) ? error : new ScopeMoved();
+  if (!isShown(handle)) throw new ShownMoved();
+  const value = await load(handle).catch((error: unknown) => {
+    throw isShown(handle) ? error : new ShownMoved();
   });
-  if (!isShown(scope)) throw new ScopeMoved();
+  if (!isShown(handle)) throw new ShownMoved();
   return value;
 }
 
 /**
- * The shown revision's scope, and whether it's a result (cached for good).
- * No scope while a switch is under way.
+ * The shown revision's handle, and whether it's a result (cached for good).
+ * No handle while a switch is under way.
  */
-export function useShownScope(): { scope: RecordScope | null; isResult: boolean } {
-  const scope = useProjectStore((s) => (s.switchingScenario || !s.record ? null : s.record.scope));
+export function useShownHandle(): { handle: RecordHandle | null; isResult: boolean } {
+  const handle = useProjectStore((s) =>
+    s.switchingScenario || !s.record ? null : s.record.handle,
+  );
   const isResult = useProjectStore((s) =>
     isRunResult(s.record?.info.revisions.find((r) => r.name === s.record?.scenario)),
   );
-  return { scope, isResult };
+  return { handle, isResult };
 }
 
 export type ShownData<T> = Loaded<T> & {
@@ -183,22 +185,22 @@ export type ShownData<T> = Loaded<T> & {
 export function useShownData<T>(
   name: string,
   args: readonly unknown[] | null,
-  load: (scope: RecordScope) => Promise<T>,
+  load: (handle: RecordHandle) => Promise<T>,
 ): ShownData<T> {
-  const { scope, isResult } = useShownScope();
+  const { handle, isResult } = useShownHandle();
   const which = args === null ? null : unstable_serialize([name, ...args]);
-  const { data, error, isValidating, isLoading } = useScopeData(
+  const { data, error, isValidating, isLoading } = useRecordData(
     `shown-${name}`,
-    scope,
+    handle,
     args,
-    async (shown) => ({ which, value: await inScope(shown, load) }),
+    async (shown) => ({ which, value: await inShown(shown, load) }),
     { keepPreviousData: true, revalidateIfStale: !isResult },
   );
   if (which === null) return { status: "loading", refreshing: false };
   // Kept from an earlier key: only the same `args` in another scenario.
   const kept = data !== undefined && data.which === which ? data : undefined;
   // A switch, or a read dropped by one, isn't the reader's error.
-  if (kept === undefined && error !== undefined && !(error instanceof ScopeMoved)) {
+  if (kept === undefined && error !== undefined && !(error instanceof ShownMoved)) {
     return {
       status: "error",
       error: error instanceof Error ? error.message : String(error),
@@ -209,27 +211,27 @@ export function useShownData<T>(
   return {
     status: "ready",
     data: kept.value,
-    refreshing: scope === null || isLoading || isValidating,
+    refreshing: handle === null || isLoading || isValidating,
   };
 }
 
 /**
  * For code that loads imperatively (the tree's folders): what's cached for
- * `args` in `scope`, if anything, and a read that caches what it finds.
- * The read rejects with `isDropped` true when the scope stopped being shown.
+ * `args` in `handle`, if anything, and a read that caches what it finds.
+ * The read rejects with `isDropped` true when the handle stopped being shown.
  */
 export function readShown<T>(
   name: string,
-  scope: RecordScope,
+  handle: RecordHandle,
   args: readonly unknown[],
-  load: (scope: RecordScope) => Promise<T>,
+  load: (handle: RecordHandle) => Promise<T>,
 ): { cached: T | undefined; read: () => Promise<T> } {
-  const key = unstable_serialize(recordKey(`read-${name}`, scope, args));
+  const key = unstable_serialize(recordKey(`read-${name}`, handle, args));
   const cached = cache.get(key)?.data as T | undefined;
   return {
     cached,
     read: () =>
-      inScope(scope, load).then((value) => {
+      inShown(handle, load).then((value) => {
         cache.set(key, { data: value });
         return value;
       }),
@@ -237,5 +239,5 @@ export function readShown<T>(
 }
 
 export function isDropped(error: unknown): boolean {
-  return error instanceof ScopeMoved;
+  return error instanceof ShownMoved;
 }

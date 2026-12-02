@@ -109,7 +109,7 @@ describe("the record slice", () => {
     await settle();
 
     expect(get().record!.scenario).toBe("y");
-    expect(get().record!.scope.revision).toBe("p1-y");
+    expect(get().record!.handle.revision).toBe("p1-y");
     expect(get().switchingScenario).toBeNull();
     expect(
       session.queries.filter(({ sql }) => sql.includes(registrationPrefix("p1-x"))),
@@ -132,7 +132,7 @@ describe("the record slice", () => {
     held.resolve();
     await settle();
 
-    expect(get().record!.scope.project).toBe("pb");
+    expect(get().record!.handle.project).toBe("pb");
     expect(get().recordRequest).toBe("pb\ns");
     expect(
       api.putRegistration.mock.calls.filter(([project]) => project === "pa"),

@@ -5,7 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { useShownData } from "../project/lib/record-data";
 import { sqlString } from "../project/lib/record-server/client";
-import type { RecordScope } from "../project/lib/record-server/scope";
+import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
 import { NO_PERIOD, type LevelQueryScope } from "./level-sql";
 import { useCrossFilter, useLevelStore } from "./level-store";
@@ -24,23 +24,23 @@ export interface PeriodSpan {
   snapshots: number;
 }
 
-async function loadPeriods(rs: RecordScope): Promise<PeriodSpan[]> {
-  const [shape] = await rs.serverQuery<{ type: string }>(
-    `SELECT typeof(snapshot)::VARCHAR AS type FROM ${rs.name("dimensions.snapshot")} LIMIT 1`,
+async function loadPeriods(handle: RecordHandle): Promise<PeriodSpan[]> {
+  const [shape] = await handle.serverQuery<{ type: string }>(
+    `SELECT typeof(snapshot)::VARCHAR AS type FROM ${handle.name("dimensions.snapshot")} LIMIT 1`,
   );
   if (shape && !shape.type.startsWith("STRUCT"))
-    return rs.serverQuery<PeriodSpan>(`
+    return handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,
              strftime(min(snapshot), '%Y-%m-%dT%H:%M:00Z') AS start,
              strftime(max(snapshot), '%Y-%m-%dT%H:%M:00Z') AS "end",
              count(*)::INTEGER AS snapshots
-      FROM ${rs.name("dimensions.snapshot")}`);
-  return rs.serverQuery<PeriodSpan>(`
+      FROM ${handle.name("dimensions.snapshot")}`);
+  return handle.serverQuery<PeriodSpan>(`
     SELECT snapshot.period::VARCHAR AS period,
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
            strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
            count(*)::INTEGER AS snapshots
-    FROM ${rs.name("dimensions.snapshot")}
+    FROM ${handle.name("dimensions.snapshot")}
     GROUP BY ALL ORDER BY min(snapshot.period)`);
 }
 

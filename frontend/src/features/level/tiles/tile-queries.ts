@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useShownData, type ShownData } from "../../project/lib/record-data";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { scopeKey, type LevelQueryScope } from "../level-sql";
 import {
   inputParts,
@@ -168,11 +168,11 @@ type InputsRow = Record<
 };
 
 async function loadInputs(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   parts: InputParts,
 ): Promise<TileInputs> {
-  const [row] = await rs.serverQuery<InputsRow>(inputsSql(rs, scope, parts));
+  const [row] = await handle.serverQuery<InputsRow>(inputsSql(handle, scope, parts));
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     counts: parse<Counts>(row.counts) ?? {
@@ -201,13 +201,13 @@ async function loadInputs(
 }
 
 async function loadResults(
-  rs: RecordScope,
+  handle: RecordHandle,
   scope: LevelQueryScope,
   parts: ResultParts,
 ): Promise<TileResults> {
-  const [row] = await rs.serverQuery<
+  const [row] = await handle.serverQuery<
     Record<"hours" | "flows" | "generators" | "stores", string | null>
-  >(resultsSql(rs, scope, parts));
+  >(resultsSql(handle, scope, parts));
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     flows: parse<Flow[]>(row.flows) ?? [],
@@ -224,7 +224,7 @@ export function useTileInputs(
   return useShownData(
     "level-tiles-inputs",
     scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    (rs) => loadInputs(rs, scope!, parts!),
+    (handle) => loadInputs(handle, scope!, parts!),
   );
 }
 
@@ -237,7 +237,7 @@ export function useTileResults(
   const data = useShownData(
     "level-tiles-results",
     scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    (rs) => loadResults(rs, scope!, parts!),
+    (handle) => loadResults(handle, scope!, parts!),
   );
   return parts ? data : null;
 }

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useShownData } from "../../../project/lib/record-data";
-import type { RecordScope } from "../../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../../project/lib/record-server/handle";
 import type { LevelQueryScope } from "../../level-sql";
 import { levelCtes, scopeKey } from "../../level-sql";
 import { baseScope, type BusRow } from "../map-graph-data";
@@ -17,11 +17,11 @@ export interface InnerLink {
   carrier: string | null;
 }
 
-function loadInnerLinks(rs: RecordScope, scope: LevelQueryScope): Promise<InnerLink[]> {
-  return rs.serverQuery<InnerLink>(`
-    WITH ${levelCtes(rs, scope)}
+function loadInnerLinks(handle: RecordHandle, scope: LevelQueryScope): Promise<InnerLink[]> {
+  return handle.serverQuery<InnerLink>(`
+    WITH ${levelCtes(handle, scope)}
     SELECT b.bus0, b.bus1, any_value(b.carrier ORDER BY b.carrier) AS carrier
-    FROM ${rs.name("manta.branches")} b
+    FROM ${handle.name("manta.branches")} b
     JOIN entities e ON e.entity = b.entity AND e.in_period
     WHERE b.scope = 'within'
     GROUP BY ALL`);
@@ -30,8 +30,8 @@ function loadInnerLinks(rs: RecordScope, scope: LevelQueryScope): Promise<InnerL
 /** One row per pair of buses a link joins inside a location, with a carrier. */
 export function useInnerLinks(scope: LevelQueryScope | null) {
   const base = scope && baseScope(scope);
-  return useShownData("graph-inner-links", base ? [base.period] : null, (rs) =>
-    loadInnerLinks(rs, base!),
+  return useShownData("graph-inner-links", base ? [base.period] : null, (handle) =>
+    loadInnerLinks(handle, base!),
   );
 }
 
@@ -45,9 +45,9 @@ export interface SchematicEntity {
   location1: string | null;
 }
 
-function loadSchematic(rs: RecordScope, scope: LevelQueryScope): Promise<SchematicEntity[]> {
-  return rs.serverQuery<SchematicEntity>(`
-    WITH ${levelCtes(rs, scope)}
+function loadSchematic(handle: RecordHandle, scope: LevelQueryScope): Promise<SchematicEntity[]> {
+  return handle.serverQuery<SchematicEntity>(`
+    WITH ${levelCtes(handle, scope)}
     SELECT entity, ctype, carrier, bus, bus1, location, location1 FROM members ORDER BY ctype, carrier, entity`);
 }
 
@@ -62,8 +62,8 @@ export function useSchematic(scope: LevelQueryScope | null, location: string | n
           locations: [],
         }
       : null;
-  return useShownData("graph-schematic", own ? [scopeKey(own)] : null, (rs) =>
-    loadSchematic(rs, own!),
+  return useShownData("graph-schematic", own ? [scopeKey(own)] : null, (handle) =>
+    loadSchematic(handle, own!),
   );
 }
 

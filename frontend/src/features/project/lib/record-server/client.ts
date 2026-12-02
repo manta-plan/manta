@@ -8,8 +8,8 @@ import { openSession } from "./api";
 
 // The one place that knows how the browser reaches a project's datarecord
 // session: DuckDB-Wasm in a worker, the Quack extension, and an ATTACH of the
-// session as `r`. Everything else asks for rows through a RecordScope
-// (scope.ts), which names the project for query()/serverQuery().
+// session as `r`. Everything else asks for rows through a RecordHandle
+// (handle.ts), which names the project for query()/serverQuery().
 //
 // Every Quack request goes to this page's own origin, where Caddy asks the
 // backend whether the user may use the project's session (frontend/Caddyfile).

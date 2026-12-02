@@ -43,11 +43,11 @@ export function PickedView({
   const data = useShownData(
     "level-chart-picked",
     scope ? [scopeKey(scope), JSON.stringify(readable.map((info) => info.query))] : null,
-    async (rs) => {
+    async (handle) => {
       const [axis, values] = await Promise.all([
-        loadAxis(rs, scope!),
+        loadAxis(handle, scope!),
         loadPicked(
-          rs,
+          handle,
           scope!,
           readable.map((info) => info.query),
         ),

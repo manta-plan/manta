@@ -11,7 +11,7 @@ import {
   toChangeSet,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
-import { RecordScope } from "../../project/lib/record-server/scope";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Revision } from "../../project/lib/record-server/types";
 import { loadDraftFigures, loadMatches } from "../scenarios/change-sql";
 import { filterWords, opWords, plural } from "../scenarios/change-wording";
@@ -170,24 +170,24 @@ describe("change wording", () => {
 });
 
 describe("change SQL", () => {
-  it("builds queries in the scope's revision, quoted and scoped to the period", async () => {
+  it("builds queries in the handle's revision, quoted and scoped to the period", async () => {
     const sqls: string[] = [];
-    const rs = new RecordScope("project", "store", "base", new Map());
-    vi.spyOn(rs, "serverQuery").mockImplementation(async (sql: string) => {
+    const handle = new RecordHandle("project", "store", "base", new Map());
+    vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) => {
       sqls.push(sql);
       return [];
     });
     await loadMatches(
-      rs,
+      handle,
       { kind: "filter", ctype: "Generator", carrier: "it's", location: "A" },
       "2030",
     );
-    await loadDraftFigures(rs, draft.changes, "2030");
+    await loadDraftFigures(handle, draft.changes, "2030");
     const [matches, counts, stored] = sqls;
     expect(matches).toContain("e.in_period AND e.ctype = 'Generator'");
     expect(matches).toContain("e.carrier = 'it''s'");
     expect(matches).toContain("list_contains(e.locations, 'A')");
-    expect(matches).toContain(rs.prefix);
+    expect(matches).toContain(handle.prefix);
     expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");

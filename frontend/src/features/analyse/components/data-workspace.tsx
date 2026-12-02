@@ -35,9 +35,9 @@ import {
   useLoadResultCatalogue,
   useResultCatalogue,
   useResultRead,
-  useResultScope,
+  useResultHandle,
 } from "../lib/use-result-data";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
 
 // A table registry page on Analyse: a computed table (what it computes, its SQL,
@@ -195,9 +195,9 @@ type Load<T> =
   | { status: "done"; data: T; seconds: number };
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
-function useShownRead<T>(read: (scope: RecordScope) => Promise<T>, key: string): Load<T> {
-  const scope = useResultScope(useShownResult());
-  const { data, error } = useResultRead("data-page", scope, [key], async (shown) => {
+function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
+  const handle = useResultHandle(useShownResult());
+  const { data, error } = useResultRead("data-page", handle, [key], async (shown) => {
     const started = performance.now();
     const value = await read(shown);
     return { value, seconds: (performance.now() - started) / 1000 };
@@ -215,11 +215,11 @@ interface TableData {
 
 const readTable =
   (sql: string) =>
-  async (scope: RecordScope): Promise<TableData> => {
+  async (handle: RecordHandle): Promise<TableData> => {
     const [output, rows] = await Promise.all([
-      describeResultSql(scope, sql),
+      describeResultSql(handle, sql),
       runResultSql<Record<string, unknown>>(
-        scope,
+        handle,
         `SELECT * FROM (\n${sql}\n) LIMIT ${PREVIEW_ROWS}`,
       ),
     ]);
@@ -543,7 +543,7 @@ function RawPage({
   // The same read as the table registry's grouping, so it's usually cached already.
   const typesRead = useResultRead(
     "attribute-types",
-    useResultScope(result),
+    useResultHandle(result),
     [],
     loadAttributeTypes,
   );

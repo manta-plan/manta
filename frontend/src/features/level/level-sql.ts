@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { sqlString } from "../project/lib/record-server/client";
-import type { RecordScope } from "../project/lib/record-server/scope";
+import type { RecordHandle } from "../project/lib/record-server/handle";
 import { levelFilter, type Level } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
@@ -19,7 +19,7 @@ import type { TimeWindow } from "./level-store";
 //                cross-tree filter and the selected locations, if any
 //   span         the period's snapshots inside the time window
 //
-// Every relation is in the revision a RecordScope names (rs.name). Values are written in
+// Every relation is in the revision a RecordHandle names (handle.name). Values are written in
 // with sqlString / numbers, never interpolated raw.
 
 /**
@@ -55,7 +55,7 @@ function periodNumber(period: string): string {
 }
 
 /** The `entities` CTE body. */
-export function entitiesSql(rs: RecordScope, period: string): string {
+export function entitiesSql(handle: RecordHandle, period: string): string {
   const y = periodNumber(period);
   return `
     SELECT e.entity, e.ctype, e.carrier,
@@ -72,14 +72,14 @@ export function entitiesSql(rs: RecordScope, period: string): string {
            coalesce(s.lifetime, 'inf'::DOUBLE) AS lifetime,
            coalesce(${y} IS NULL OR (coalesce(s.build_year, 0) <= ${y} AND ${y} < coalesce(s.build_year, 0) + coalesce(s.lifetime, 'inf'::DOUBLE)), true)
              AND coalesce(s.active, true) AS in_period
-    FROM ${rs.name("properties.entity")} e
-    LEFT JOIN ${rs.name("manta.attached")} a USING (entity)
+    FROM ${handle.name("properties.entity")} e
+    LEFT JOIN ${handle.name("manta.attached")} a USING (entity)
     LEFT JOIN (
         SELECT entity, any_value(bus0) AS bus0, any_value(location0) AS location0,
                min(bus1) AS bus1, min(location1) AS location1,
                list(DISTINCT bus1 ORDER BY bus1) AS outputs,
                list(DISTINCT location1 ORDER BY location1) AS output_locations
-        FROM ${rs.name("manta.branches")} GROUP BY entity
+        FROM ${handle.name("manta.branches")} GROUP BY entity
     ) b USING (entity)
     LEFT JOIN (
         SELECT label AS entity,
@@ -88,7 +88,7 @@ export function entitiesSql(rs: RecordScope, period: string): string {
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute = 'build_year') AS build_year,
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute = 'lifetime') AS lifetime,
                bool_and(TRY_CAST(constant AS BOOLEAN)) FILTER (WHERE attribute = 'active') AS active
-        FROM ${rs.name("manta.attribute_summary")}
+        FROM ${handle.name("manta.attribute_summary")}
         WHERE dim = 'entity' AND bus IS NULL
           AND attribute IN ('p_nom', 's_nom', 'e_nom', 'p_nom_opt', 's_nom_opt', 'e_nom_opt', 'build_year', 'lifetime', 'active')
         GROUP BY label
@@ -148,16 +148,20 @@ export function spanCondition(
 }
 
 /** The `span` CTE body: the period's snapshots in the window. */
-export function spanSql(rs: RecordScope, period: string, timeWindow: TimeWindow | null): string {
-  return `SELECT snapshot FROM ${rs.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
+export function spanSql(
+  handle: RecordHandle,
+  period: string,
+  timeWindow: TimeWindow | null,
+): string {
+  return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
 }
 
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
-export function levelCtes(rs: RecordScope, scope: LevelQueryScope): string {
+export function levelCtes(handle: RecordHandle, scope: LevelQueryScope): string {
   return [
-    `entities AS (${entitiesSql(rs, scope.period)})`,
+    `entities AS (${entitiesSql(handle, scope.period)})`,
     `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null)})`,
-    `span AS (${spanSql(rs, scope.period, scope.timeWindow)})`,
+    `span AS (${spanSql(handle, scope.period, scope.timeWindow)})`,
   ].join(",\n");
 }
 

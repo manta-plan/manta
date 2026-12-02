@@ -174,8 +174,8 @@ function PeriodControl() {
 /** The entity's type and carrier, for its breadcrumb and title. */
 function useEntityPlace(level: Level) {
   const entity = level.kind === "entity" ? level.entity : null;
-  const data = useShownData("level-entity-place", entity === null ? null : [entity], (rs) =>
-    getEntityListItem(rs, entity!),
+  const data = useShownData("level-entity-place", entity === null ? null : [entity], (handle) =>
+    getEntityListItem(handle, entity!),
   );
   return data.status === "ready" ? data.data : null;
 }
@@ -341,9 +341,9 @@ function CountPill() {
   const data = useShownData(
     "level-count",
     scope && !isAllLocations ? [scopeKey(scope)] : null,
-    async (rs) => {
-      const rows = await rs.serverQuery<{ n: number }>(
-        `WITH ${levelCtes(rs, scope!)} SELECT count(*)::INTEGER AS n FROM members`,
+    async (handle) => {
+      const rows = await handle.serverQuery<{ n: number }>(
+        `WITH ${levelCtes(handle, scope!)} SELECT count(*)::INTEGER AS n FROM members`,
       );
       return rows[0]?.n ?? 0;
     },

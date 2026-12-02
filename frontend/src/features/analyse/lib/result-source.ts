@@ -5,7 +5,7 @@
 import type { Aggregate, CustomQuery, QueryResult } from "./custom-query";
 import type { ValueKind } from "./result-queries";
 import type { InspectFilters } from "./inspect-filters";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResultSource } from "./record-result-source";
 
 // Where the Analyse page gets result data: the contract between the widgets
@@ -60,10 +60,10 @@ export interface QueryRequest {
 }
 
 export interface ResultSource {
-  /** The record's investment periods, from the scope of one of its results (every result shares them). */
-  loadPeriods(scope: RecordScope): Promise<string[]>;
-  /** The request's answer in a result's scope; rejects with an Error whose message the widget shows. */
-  runQuery(scope: RecordScope, request: QueryRequest): Promise<QueryResult>;
+  /** The record's investment periods, from the handle of one of its results (every result shares them). */
+  loadPeriods(handle: RecordHandle): Promise<string[]>;
+  /** The request's answer in a result's handle; rejects with an Error whose message the widget shows. */
+  runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult>;
 }
 
 export const resultSource: ResultSource = recordResultSource;

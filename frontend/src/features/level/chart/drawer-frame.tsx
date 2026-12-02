@@ -94,7 +94,7 @@ function PeriodNote() {
     scope
       ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [], filter: null })]
       : null,
-    (rs) => loadAxis(rs, scope!),
+    (handle) => loadAxis(handle, scope!),
   );
   if (!scope) return null;
   const hourly = axis.status === "ready" && axis.data.weights.every((weight) => weight === 1);

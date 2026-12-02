@@ -5,7 +5,7 @@
 import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
 import { CARRIER_GROUPS } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
-import type { RecordScope } from "../../project/lib/record-server/scope";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
@@ -43,15 +43,15 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Opening results
 
-/** The record's scope on a result: its project, the result's revision. */
-export function resultScope(scope: RecordScope, result: InspectResult): RecordScope {
-  return scope.withRevision(result.revision);
+/** The record's handle on a result: its project, the result's revision. */
+export function resultHandle(handle: RecordHandle, result: InspectResult): RecordHandle {
+  return handle.withRevision(result.revision);
 }
 
-/** A result's scope with its revision registered in the session (the first time it's read; the registration is shared). */
-async function openScope(scope: RecordScope): Promise<RecordScope> {
-  await scope.register();
-  return scope;
+/** A result's handle with its revision registered in the session (the first time it's read; the registration is shared). */
+async function openHandle(handle: RecordHandle): Promise<RecordHandle> {
+  await handle.register();
+  return handle;
 }
 
 // ------------------------------------------------------------ Running SQL
@@ -59,15 +59,15 @@ async function openScope(scope: RecordScope): Promise<RecordScope> {
 const periodShapes = new Map<string, Promise<boolean>>();
 
 /** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
-function snapshotHasPeriods(scope: RecordScope): Promise<boolean> {
-  const key = `${scope.project}\n${scope.revision}`;
+function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
+  const key = `${handle.project}\n${handle.revision}`;
   let shape = periodShapes.get(key);
   if (!shape) {
-    shape = scope
+    shape = handle
       .serverQuery<{ type: string }>(
         compileQuerySql(
           "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-          scope.prefix,
+          handle.prefix,
         ),
       )
       .then(([row]) => row === undefined || row.type.startsWith("STRUCT"));
@@ -78,35 +78,35 @@ function snapshotHasPeriods(scope: RecordScope): Promise<boolean> {
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
-export async function runResultSql<T>(scope: RecordScope, sql: string): Promise<T[]> {
-  const opened = await openScope(scope);
+export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
+  const opened = await openHandle(handle);
   const hasPeriods = await snapshotHasPeriods(opened);
   return opened.serverQuery<T>(compileQuerySql(sql, opened.prefix, BUILT_IN_QUERIES, hasPeriods));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
-export function describeResultSql(scope: RecordScope, sql: string): Promise<OutputColumn[]> {
+export function describeResultSql(handle: RecordHandle, sql: string): Promise<OutputColumn[]> {
   return runResultSql<OutputColumn>(
-    scope,
+    handle,
     `SELECT column_name AS name, column_type AS type FROM (DESCRIBE (\n${sql.trim().replace(/;\s*$/, "")}\n))`,
   );
 }
 
 /** Which component types each attribute belongs to, for grouping the raw tables. */
-export async function loadAttributeTypes(scope: RecordScope): Promise<Map<string, string[]>> {
+export async function loadAttributeTypes(handle: RecordHandle): Promise<Map<string, string[]>> {
   const rows = await runResultSql<{ attribute: string; ctypes: string[] }>(
-    scope,
+    handle,
     "SELECT attribute, list(DISTINCT ctype ORDER BY ctype) AS ctypes FROM manta.ctype_attributes GROUP BY attribute",
   );
   return new Map(rows.map((row) => [row.attribute, Array.from(row.ctypes ?? [])]));
 }
 
 /** The record's investment periods, from one result (cached by the caller, through SWR). */
-async function loadPeriods(scope: RecordScope): Promise<string[]> {
+async function loadPeriods(handle: RecordHandle): Promise<string[]> {
   // A record without investment periods has none to list.
-  if (!(await snapshotHasPeriods(await openScope(scope)))) return [];
+  if (!(await snapshotHasPeriods(await openHandle(handle)))) return [];
   const rows = await runResultSql<{ period: string }>(
-    scope,
+    handle,
     "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",
   );
   return rows.map((row) => row.period);
@@ -114,13 +114,13 @@ async function loadPeriods(scope: RecordScope): Promise<string[]> {
 
 /** A column's labels in one query, for the builder's value pickers (at most 500). */
 export async function loadColumnValues(
-  scope: RecordScope,
+  handle: RecordHandle,
   queryName: string,
   column: string,
 ): Promise<string[]> {
   const name = `"${column.replaceAll('"', '""')}"`;
   const rows = await runResultSql<{ v: string }>(
-    scope,
+    handle,
     `SELECT DISTINCT CAST(${name} AS VARCHAR) AS v FROM ${queryName} WHERE ${name} IS NOT NULL ORDER BY 1 LIMIT 500`,
   );
   return rows.map((row) => row.v);
@@ -256,7 +256,7 @@ function roundValue(value: number) {
   return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
 }
 
-async function runQuery(scope: RecordScope, request: QueryRequest): Promise<QueryResult> {
+async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
@@ -265,7 +265,7 @@ async function runQuery(scope: RecordScope, request: QueryRequest): Promise<Quer
     s?: string;
     value: number | null;
     o: number | null;
-  }>(scope, widgetSql(source, request));
+  }>(handle, widgetSql(source, request));
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 
