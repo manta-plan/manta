@@ -137,3 +137,37 @@ def test_a_value_given_to_a_nested_playbook_is_checked_against_its_input(
         plan(pb, {})
     [issue] = raised.value.issues
     assert (issue.kind, issue.step_path, issue.input_path) == ("inputs", ("plan",), ("solver",))
+
+
+@pytest.mark.parametrize("period", [2040, "2040"])
+def test_a_coordinate_selects_its_member_and_a_dict_entry_feeds_a_setting(
+    build_playbook, spec_catalogue, period
+):
+    pb = build_playbook(
+        {
+            "name": "x",
+            "initial_data": {"dims": ["snapshot", "period"]},
+            "inputs": {
+                "period": {"type": "coordinate", "dim": "period", "default": "2050"},
+                "aggregate": {
+                    "type": "dict",
+                    "properties": {"bus": {"type": "string", "default": "busmap_country"}},
+                },
+            },
+            "steps": [
+                {
+                    "id": "expand",
+                    "block": "capacity_expansion",
+                    "select": {"period": "${{ inputs.period }}"},
+                    "with": {"aggregation": {"bus": "${{ inputs.aggregate.bus }}"}},
+                }
+            ],
+        },
+        spec_catalogue,
+    )
+    assert pb.find_issues({"period": period}) == []
+    expand = blocks(plan(pb, {"period": period}))["expand"]
+    assert (expand.select, expand.settings) == (
+        {"period": "2040"},
+        {"aggregation": {"bus": "busmap_country"}},
+    )

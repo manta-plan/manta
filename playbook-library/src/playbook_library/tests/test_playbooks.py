@@ -160,7 +160,10 @@ def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_tec
 
 
 @pytest.mark.parametrize("mode", EXPANSION_MODES)
-@pytest.mark.parametrize(("inputs", "period"), [({}, 2050), ({"dispatch_period": 2040}, 2040)])
+@pytest.mark.parametrize(
+    ("inputs", "period"),
+    [({}, 2050), ({"dispatch_period": 2040}, 2040), ({"dispatch_period": "2040"}, 2040)],
+)
 def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expansion_mode(
     as_the_backend_sees_it, mode, inputs, period
 ):

@@ -175,6 +175,24 @@ Each declaration has a `type`, and optionally a `description`, `required`, and a
 | `number` | An integer or a float that is not NaN. `true` and `false` are not numbers. | |
 | `boolean` | `true` or `false`. | |
 | `choice` | One of `options`. | `options`, a list of one or more texts or numbers. A `default` other than `null` must be one of them. |
+| `coordinate` | One member of the dimension `dim`, such as `2050` of `period`. Text or a whole number, passed on as text. | `dim`, the name of the dimension. |
+| `list` | A list of values. | |
+| `dict` | One value for each entry under `properties`. | `properties`, a mapping from the name of each entry to its declaration, of any type but `dict`. A `dict` has no `required` or `default` of its own. |
+
+A `dict` input groups inputs that belong together.
+Each entry has its own default, so a run can set one entry and keep the others:
+
+```yaml
+inputs:
+  aggregate:
+    type: dict
+    properties:
+      bus: {type: string, default: busmap_5}
+      entity: {type: string}
+```
+
+With the inputs `{"aggregate": {"entity": "carrier"}}`, `${{ inputs.aggregate.bus }}` resolves to `busmap_5` and `${{ inputs.aggregate.entity }}` to `carrier`.
+A `dict` input is required if one of its entries is, and it cannot be `null`.
 
 `required` is `true` or `false`, and is `false` when the declaration leaves it out.
 Together with `default`, it sets the value of an input that a run leaves out or gives as `null`:
@@ -517,7 +535,7 @@ initial_data:
   dims: [snapshot, period]
 
 inputs:
-  period: {type: number, default: 2050}
+  period: {type: coordinate, dim: period, default: 2050}
 
 steps:
   - id: dispatch
@@ -811,8 +829,8 @@ For a playbook without such a file, `default_settings` is empty.
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a number, with `2050` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
-| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a number, with `2050` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, optimises capacities with the block that `expansion_mode` picks, then runs a rolling horizon dispatch of the investment period `dispatch_period`. |
+| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
+| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, optimises capacities with the block that `expansion_mode` picks, then runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
 Both playbooks set their aggregation in `with`.
 `time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`.

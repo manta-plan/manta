@@ -101,3 +101,71 @@ def test_a_missing_null_or_mistyped_value_is_reported(given, input_path):
 def test_a_required_input_left_out_is_reported():
     with pytest.raises(PlaybookHasIssuesError, match="'count': is required"):
         resolve_inputs(SPECS, {})
+
+
+STRUCTURED = PlaybookDoc.model_validate(
+    {
+        "name": "structured",
+        "inputs": {
+            "period": {"type": "coordinate", "dim": "period", "default": 2050},
+            "years": {"type": "list", "default": [2030]},
+            "aggregate": {
+                "type": "dict",
+                "properties": {
+                    "bus": {"type": "string", "default": "busmap"},
+                    "entity": {"type": "string"},
+                },
+            },
+        },
+        "steps": [{"id": "a", "block": "b"}],
+    }
+).inputs
+
+
+@pytest.mark.parametrize(
+    ("given", "changed"),
+    [
+        ({}, {}),
+        ({"period": "2040"}, {"period": "2040"}),
+        ({"period": 2040}, {"period": "2040"}),
+        ({"years": []}, {"years": []}),
+        (
+            {"aggregate": {"entity": "carrier"}},
+            {"aggregate": {"bus": "busmap", "entity": "carrier"}},
+        ),
+    ],
+)
+def test_a_coordinate_is_text_and_a_dict_keeps_the_defaults_of_the_entries_it_leaves_out(
+    given, changed
+):
+    defaults = {"period": "2050", "years": [2030], "aggregate": {"bus": "busmap", "entity": None}}
+    assert resolve_inputs(STRUCTURED, given) == {**defaults, **changed}
+
+
+@pytest.mark.parametrize(
+    ("given", "input_path", "message"),
+    [
+        ({"period": 20.5}, ("period",), "20.5 is not a coordinate"),
+        ({"period": True}, ("period",), "True is not a coordinate"),
+        ({"years": "2030"}, ("years",), "'2030' is not a list"),
+        ({"aggregate": "busmap"}, ("aggregate",), "'busmap' is not a dict"),
+        (
+            {"aggregate": None},
+            ("aggregate",),
+            "cannot be null. Give it a value, or leave it out to use the default "
+            "{'bus': 'busmap', 'entity': None}",
+        ),
+        ({"aggregate": {"bus": 1}}, ("aggregate", "bus"), "1 is not a string"),
+        (
+            {"aggregate": {"bus": None}},
+            ("aggregate", "bus"),
+            "cannot be null. Give it a value, or leave it out to use the default 'busmap'",
+        ),
+        ({"aggregate": {"region": "x"}}, ("aggregate", "region"), "is not an input"),
+    ],
+)
+def test_a_structured_value_that_does_not_fit_is_reported_with_its_path(given, input_path, message):
+    with pytest.raises(PlaybookHasIssuesError) as raised:
+        resolve_inputs(STRUCTURED, given)
+    [issue] = raised.value.issues
+    assert (issue.input_path, issue.message) == (input_path, message)

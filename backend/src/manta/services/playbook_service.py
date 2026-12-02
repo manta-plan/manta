@@ -24,6 +24,7 @@ from playbook.playbooks import (
     playbook_from_doc,
     walk_planned,
 )
+from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, ListInput
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
 # MVP corner-cut, not the intended shape — see the TODO on these two
@@ -66,6 +67,33 @@ def _blocks_of(playbook: Playbook) -> dict[str, PlaybookBlockResult]:
             case PlaybookStep():
                 blocks.update(_blocks_of(step.playbook))
     return blocks
+
+
+def _lacks_default(spec: InputSpec) -> bool:
+    """Whether a run from the web app has no value for `spec`.
+
+    The web app cannot enter a list, a dict or a coordinate, so a run takes the default.
+    """
+    if isinstance(spec, DictInput):
+        return any(sub.required or _lacks_default(sub) for sub in spec.properties.values())
+    return isinstance(spec, CoordinateInput | ListInput) and spec.default is None
+
+
+def _check_input(playbook_name: str, name: str, spec: InputSpec) -> None:
+    if not _lacks_default(spec):
+        return
+    fix = (
+        "Give each entry under `properties` a `default`"
+        if isinstance(spec, DictInput)
+        else "Give the input a `default`"
+    )
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            f"Playbook {playbook_name!r}, input {name!r}: the web app cannot enter a value "
+            f"for a {spec.type} input. {fix}."
+        ),
+    )
 
 
 def _block_step_paths(playbook: Playbook, outer: tuple[str, ...] = ()) -> list[str]:
@@ -253,4 +281,6 @@ class PlaybookService:
         playbook = self.playbooks.get(playbook_name)
         if playbook is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
+        for name, spec in playbook.doc.inputs.items():
+            _check_input(playbook_name, name, spec)
         return playbook
