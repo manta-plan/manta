@@ -187,7 +187,8 @@ Users who are already signed in keep their old session limits until they sign in
 The backend adds the username and gives an optional screenshot (a base64 PNG) a random UUID, which the script saves the file under and records in the row.
 
 The backend can only add feedback, never read or delete it, so it survives a compromised or wiped app.
-Set `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` in the deploy's `backend/.env`.
+A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from GitHub, as described in the README under "Internal test deployment".
+For local work, set them in `backend/.env` and do not commit them.
 Without a URL the endpoint returns `503`.
 
 <!-- --8<-- [end:docs-dev] -->

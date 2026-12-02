@@ -18,8 +18,9 @@ name: Deploy
 # Two refs are involved. The workflow and scripts/deploy/ come from the branch
 # picked under "Use workflow from"; the `ref` input is what gets deployed.
 #
-# Guest logins ("Continue as guest") are on everywhere except the `app` VM
-# (app.manta-plan.org), where only existing users can sign in.
+# Settings that differ per instance, such as whether guests can sign in, come
+# from GitHub secrets and variables of the VM's environment: see
+# scripts/deploy/instance-env.list. A VM with none keeps the backend's defaults.
 
 on:
   workflow_dispatch:
@@ -96,8 +97,6 @@ env:
   # The project of the manta-plan.org Cloud DNS zone. Defaults to the VM's own
   # project; set the variable when the VM lives elsewhere.
   GCP_DNS_PROJECT: ${{ vars.GCP_DNS_PROJECT || inputs.gcp_project }}
-  # No guest logins on app.manta-plan.org; every other VM keeps them.
-  GUEST_LOGIN_ENABLED: ${{ inputs.vm_name == 'app' && 'false' || 'true' }}
 
 jobs:
   # Everything that can be checked without changing anything. With `dry_run`
@@ -223,6 +222,19 @@ jobs:
           VM_IP: ${{ steps.vm.outputs.ip }}
         run: bash scripts/deploy/gcp-register-dns.sh
 
+      # Before the deployment, so the new containers start with the settings.
+      # The file is replaced on every deployment, so a setting removed in GitHub
+      # is removed from the VM too. The values go over stdin, never in a command
+      # line, where `ps` on the VM would show them.
+      - name: Send the instance settings to the VM
+        env:
+          ALL_SECRETS: ${{ toJSON(secrets) }}
+          ALL_VARS: ${{ toJSON(vars) }}
+        run: |
+          settings=$(bash scripts/deploy/render-instance-env.sh)
+          printf '%s\n' "$settings" | bash scripts/deploy/gcp-ssh.sh \
+            'sudo install -d -m 700 /etc/manta && sudo sh -c "umask 077 && cat > /etc/manta/instance.env"'
+
       - name: Deploy to the VM
         env:
           RESET_DATA: ${{ inputs.reset_data }}
@@ -240,9 +252,6 @@ jobs:
               exit 1
             fi
             args="$args --bind-ip $BIND_IP"
-          fi
-          if [ "$GUEST_LOGIN_ENABLED" = "false" ]; then
-            args="$args --no-guest-login"
           fi
           if [ "$RESET_DATA" = "true" ]; then
             args="$args --reset-data"
