@@ -328,7 +328,7 @@ username="admin-$(openssl rand -hex 4)"
 password="$(openssl rand -base64 24)"
 echo "$username $password"
 gh secret set MANTA_ADMIN_USERNAME --env pentest --body "$username"
-gh secret set MANTA_ADMIN_PASSWORD --env pentest --body "$password"
+printf %s "$password" | gh secret set MANTA_ADMIN_PASSWORD --env pentest
 ```
 
 The commands print the login once, so store it in a password manager: GitHub does not show a secret again.
