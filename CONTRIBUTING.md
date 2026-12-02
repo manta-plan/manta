@@ -223,7 +223,7 @@ everywhere, so which package a file is in never changes how it should look.
   CI the same way.
 - **Secrets** are caught by a [Betterleaks](https://github.com/betterleaks/betterleaks) hook, which scans staged changes before each commit.
   In CI it scans every commit in the PR.
-  To scan your clone's whole history, run `pre-commit run betterleaks-history --hook-stage manual`.
+  To scan the history of your current branch, run `pre-commit run betterleaks-history --hook-stage manual`.
 
 ### Testing
 
