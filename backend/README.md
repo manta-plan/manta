@@ -47,6 +47,11 @@ uv run alembic downgrade -1   # roll back one revision
 uv run alembic current        # show the currently applied revision
 ```
 
+The chat's docs index (`doc_chunks`, an entity on `VectorBase`) lives in a separate pgvector database, with its own revisions in `src/manta/migrations_vector/`.
+Startup migrates only the app database, so the app starts while the vector database is down.
+`manta-ingest-docs` migrates the vector database before it reads or writes the docs index.
+Run the commands above against the vector database with `--name vector`, for example `uv run alembic --name vector revision --autogenerate -m "describe the change"`.
+
 ## File storage
 
 Files are stored in S3-compatible object storage — [SeaweedFS](https://github.com/seaweedfs/seaweedfs) locally (see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#services)), via [`S3FileStorageService`](https://github.com/manta-plan/manta/blob/main/backend/src/manta/services/s3_file_storage_service.py) (boto3 under the hood).

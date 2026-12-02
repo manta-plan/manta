@@ -5,7 +5,7 @@
 """create doc_chunks table
 
 Revision ID: c4e8f2a91b37
-Revises: c41f7e0a9d52
+Revises:
 Create Date: 2026-11-25 11:00:00.000000
 
 """
@@ -19,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "c4e8f2a91b37"
-down_revision: str | Sequence[str] | None = "c41f7e0a9d52"
+down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from manta.entities.base import Base
+from manta.entities.base import Base, VectorBase
 from manta.entities.datarecord_session import (
     DatarecordSession,
     DatarecordSessionRegistration,
@@ -22,4 +22,5 @@ __all__ = [
     "Project",
     "Run",
     "User",
+    "VectorBase",
 ]

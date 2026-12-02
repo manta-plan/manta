@@ -29,10 +29,14 @@ from manta.config.chat_config import (
     chat_embed_model,
     get_chat_http_client,
 )
-from manta.config.database_config import get_db_session
+from manta.config.vector_database_config import get_vector_db_session
 from manta.entities import DocChunk
 from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
-from manta.services.results.doc_ingest_result import DocSearchHit, IngestDocsResult
+from manta.services.results.doc_ingest_result import (
+    DocSearchHit,
+    DocsStatusResult,
+    IngestDocsResult,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +68,23 @@ class Chunk:
 
     content: str
     """The heading path followed by the text, so the chunk reads on its own."""
+
+
+@dataclass(frozen=True)
+class _Page:
+    doc_path: str
+    markdown: str
+    content_hash: str
+
+
+@dataclass(frozen=True)
+class _IngestPlan:
+    """The docs pages compared with the stored chunks, before anything is embedded."""
+
+    new: list[_Page]
+    changed: list[_Page]
+    unchanged: list[_Page]
+    removed: list[str]
 
 
 class EmbeddingError(Exception):
@@ -192,7 +213,7 @@ _SEARCH_SQL = text(
 class DocIngestService:
     def __init__(
         self,
-        db: Session = Depends(get_db_session),
+        db: Session = Depends(get_vector_db_session),
         client: httpx2.Client = Depends(get_chat_http_client),
         base_url: str = Depends(chat_embed_base_url),
         model: str = Depends(chat_embed_model),
@@ -237,32 +258,18 @@ class DocIngestService:
         A page whose text and embedding model are unchanged is skipped, unless
         `force` is set, which a change to the chunking needs. Each page is replaced
         in its own transaction, so a search never sees half a page."""
-        pages = {
-            path.relative_to(docs_dir).as_posix(): path
-            for section in sections
-            for path in sorted((docs_dir / section).rglob("*.md"))
-        }
-        stored = {
-            doc_path: (content_hash, model)
-            for doc_path, content_hash, model in self.db.query(
-                DocChunk.doc_path, DocChunk.content_hash, DocChunk.embedding_model
-            ).distinct()
-        }
+        plan = self._plan(docs_dir, sections)
 
-        embedded_docs = unchanged_docs = removed_docs = embedded_chunks = 0
-        for doc_path in stored.keys() - pages.keys():
+        embedded_docs = removed_docs = embedded_chunks = 0
+        for doc_path in plan.removed:
             self.db.query(DocChunk).filter(DocChunk.doc_path == doc_path).delete()
             self.db.commit()
             removed_docs += 1
 
-        for doc_path, path in pages.items():
-            markdown = path.read_text(encoding="utf-8")
-            content_hash = hashlib.sha256(markdown.encode()).hexdigest()
-            if not force and stored.get(doc_path) == (content_hash, self.model):
-                unchanged_docs += 1
-                continue
-
-            chunks = chunk_markdown(markdown)
+        stored = {page.doc_path for page in plan.changed + plan.unchanged}
+        for page in plan.new + plan.changed + (plan.unchanged if force else []):
+            doc_path = page.doc_path
+            chunks = chunk_markdown(page.markdown)
             # Embedded before the delete, so a failing API leaves the old chunks in place.
             vectors = self.embed([chunk.content for chunk in chunks]) if chunks else []
             self.db.query(DocChunk).filter(DocChunk.doc_path == doc_path).delete()
@@ -275,7 +282,7 @@ class DocIngestService:
                         url=f"{doc_path}#{chunk.anchor}" if chunk.anchor else doc_path,
                         kind=doc_path.split("/", 1)[0],
                         content=chunk.content,
-                        content_hash=content_hash,
+                        content_hash=page.content_hash,
                         embedding_model=self.model,
                         embedding=vector,
                     )
@@ -290,11 +297,49 @@ class DocIngestService:
 
         return IngestDocsResult(
             embedded_docs=embedded_docs,
-            unchanged_docs=unchanged_docs,
+            unchanged_docs=0 if force else len(plan.unchanged),
             removed_docs=removed_docs,
             embedded_chunks=embedded_chunks,
             total_chunks=self.db.query(func.count(DocChunk.id)).scalar() or 0,
         )
+
+    def status(self, docs_dir: Path, sections: list[str]) -> DocsStatusResult:
+        """What `ingest` would embed or delete now, without embedding anything."""
+        plan = self._plan(docs_dir, sections)
+        return DocsStatusResult(
+            new=[page.doc_path for page in plan.new],
+            changed=[page.doc_path for page in plan.changed],
+            removed=plan.removed,
+            unchanged=[page.doc_path for page in plan.unchanged],
+        )
+
+    def _plan(self, docs_dir: Path, sections: list[str]) -> _IngestPlan:
+        """Sorts the Markdown pages of `sections` by how they compare with the stored
+        chunks: a page is unchanged only when its text hash and embedding model match."""
+        stored = {
+            doc_path: (content_hash, model)
+            for doc_path, content_hash, model in self.db.query(
+                DocChunk.doc_path, DocChunk.content_hash, DocChunk.embedding_model
+            ).distinct()
+        }
+        plan = _IngestPlan(new=[], changed=[], unchanged=[], removed=[])
+        seen: set[str] = set()
+        for section in sections:
+            for path in sorted((docs_dir / section).rglob("*.md")):
+                doc_path = path.relative_to(docs_dir).as_posix()
+                if doc_path in seen:
+                    continue
+                seen.add(doc_path)
+                markdown = path.read_text(encoding="utf-8")
+                page = _Page(doc_path, markdown, hashlib.sha256(markdown.encode()).hexdigest())
+                if page.doc_path not in stored:
+                    plan.new.append(page)
+                elif stored[page.doc_path] == (page.content_hash, self.model):
+                    plan.unchanged.append(page)
+                else:
+                    plan.changed.append(page)
+        plan.removed.extend(sorted(stored.keys() - seen))
+        return plan
 
     def search(self, question: str, top_k: int) -> list[DocSearchHit]:
         """The `top_k` chunks that best match the question, by embedding distance

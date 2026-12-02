@@ -7,14 +7,14 @@ from sqlalchemy import Computed, Index, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
-from manta.entities.base import Base
+from manta.entities.base import VectorBase
 
 EMBEDDING_DIMENSIONS = 1024
 """The vector size of bge-m3. A model with another size needs a migration, not
 only a re-embed, because the column type carries the size."""
 
 
-class DocChunk(Base):
+class DocChunk(VectorBase):
     """One section of a public documentation page, with its embedding.
 
     Holds documentation only, never user data."""

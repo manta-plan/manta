@@ -18,6 +18,19 @@ class IngestDocsResult(BaseModel):
     """Chunks in the table after the run."""
 
 
+class DocsStatusResult(BaseModel):
+    """What `ingest` would do now, by page path below the docs folder."""
+
+    new: list[str]
+    changed: list[str]
+    """Pages whose text or embedding model differs from the stored chunks."""
+
+    removed: list[str]
+    """Pages with stored chunks whose file is gone."""
+
+    unchanged: list[str]
+
+
 class DocSearchHit(BaseModel):
     doc_path: str
     heading_path: str
