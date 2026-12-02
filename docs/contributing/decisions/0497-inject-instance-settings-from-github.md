@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# ADR NNNN: Inject per-instance settings into a deployment from GitHub
+# ADR 497: Inject per-instance settings into a deployment from GitHub
 
-| ADR        | NNNN                                                                                  |
+| ADR        | 497                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------- |
 | Status     | Proposed                                                                              |
 | Decided in | _To be filled in by the author: the issue, meeting or PR where this was decided._      |
