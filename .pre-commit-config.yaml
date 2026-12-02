@@ -26,3 +26,13 @@ repos:
     rev: v6.2.0
     hooks:
       - id: reuse-lint-file
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: v1.10.1
+    hooks:
+      - id: betterleaks
+      - id: betterleaks
+        alias: betterleaks-history
+        stages: [manual]
+        always_run: true
+        # Excluding a shallow clone's boundary commits, which would diff as whole trees, limits CI to the PR's commits.
+        entry: bash -c 'betterleaks git --redact --verbose --log-opts="HEAD --not $(cat "$(git rev-parse --git-path shallow)" 2>/dev/null)"'
