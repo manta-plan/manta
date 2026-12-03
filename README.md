@@ -164,7 +164,7 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its first data store, which the backend copied into the project when it was created.
+- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
 - A run executes on a copy of the data record you pick, in the backend's own storage.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
@@ -271,13 +271,18 @@ It runs the same stack as [Running Manta locally](#running-manta-locally): `comp
 Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](.github/workflows/deploy.yml)).
 The inputs are:
 
-| Input         | Meaning                                                       |
-| ------------- | ------------------------------------------------------------- |
-| `vm_name`     | VM name, also the subdomain (`<vm_name>.manta-plan.org`)      |
-| `gcp_project` | GCP project that hosts the VM                                 |
-| `ref`         | branch, tag or SHA to deploy (default `main`)                 |
-| `reset_data`  | delete the instance's data (database, files, users) first     |
-| `dry_run`     | only check the configuration, authentication and permissions  |
+| Input          | Meaning                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- |
+| `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
+| `gcp_project`  | GCP project that hosts the VM                                                       |
+| `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
+| `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
+| `reset_data`   | delete the instance's data (database, files, users) first                           |
+| `dry_run`      | only check the configuration, authentication and permissions                        |
+
+`machine_type` applies only when the workflow creates the VM.
+If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
+To resize an existing VM, stop it and edit its machine type in GCP.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
@@ -304,7 +309,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET` and `GUEST_LOGIN_ENABLED` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -317,6 +322,27 @@ A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
 A value must not contain a single quote or a line break.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
+
+### Replacing the default admin login
+
+Every instance starts with the user `manta-admin`, password `manta-admin`.
+On an instance that others can reach, such as `pentest`, replace that login with a random one, set as secrets on the VM's environment:
+
+```bash
+username="admin-$(openssl rand -hex 4)"
+password="$(openssl rand -base64 24)"
+echo "$username $password"
+gh secret set MANTA_ADMIN_USERNAME --env pentest --body "$username"
+printf %s "$password" | gh secret set MANTA_ADMIN_PASSWORD --env pentest
+```
+
+The commands print the login once, so store it in a password manager: GitHub does not show a secret again.
+The environment must exist, which it does after the first deployment to the VM, or after you create it under **Settings > Environments**.
+
+Then deploy with `reset_data` ticked.
+Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
+Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
+To rotate the login, set both secrets again and deploy with `reset_data` again.
 
 ### Deploying the `app` branch
 

@@ -52,14 +52,14 @@
   "users": [
     {
       "id": "0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41",
-      "username": "manta-admin",
+      "username": "${MANTA_ADMIN_USERNAME}",
       "enabled": true,
       "emailVerified": true,
-      "email": "manta-admin@example.com",
+      "email": "${MANTA_ADMIN_USERNAME}@example.com",
       "credentials": [
         {
           "type": "password",
-          "value": "manta-admin",
+          "value": "${MANTA_ADMIN_PASSWORD}",
           "temporary": false
         }
       ],
