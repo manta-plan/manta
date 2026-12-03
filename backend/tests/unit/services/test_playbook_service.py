@@ -110,10 +110,16 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
 
 
 @pytest.mark.parametrize(
-    "condition",
-    ["${{ inputs.mode != 'a' }}", "${{ !inputs.on }}", "${{ inputs.on && inputs.mode == 'a' }}"],
+    ("condition", "skipped_steps"),
+    [
+        ("${{ inputs.mode != 'a' }}", [["cluster"]]),
+        ("${{ !inputs.on }}", [["cluster"]]),
+        ("${{ inputs.on && inputs.mode == 'a' }}", []),
+    ],
 )
-def test_a_condition_that_is_not_one_comparison_is_returned_as_written(condition) -> None:
+def test_a_condition_that_is_not_one_comparison_is_returned_as_written(
+    condition, skipped_steps
+) -> None:
     # Given a playbook whose step condition is not one input compared with `==`
     service = _service_of(
         {
@@ -133,9 +139,10 @@ def test_a_condition_that_is_not_one_comparison_is_returned_as_written(condition
         "conditional", inputs={}, settings={"cluster": {"name": "seg_10", "segments": 10}}
     )
 
-    # Then
+    # Then the document has the condition as written, and the check evaluates it
     assert result.doc.steps[0].if_ == condition
-    assert validation == ValidatePlaybookConfigResult(valid=True, issues=[])
+    assert validation.valid is True
+    assert validation.skipped_steps == skipped_steps
 
 
 def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
@@ -156,7 +163,12 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
 
     # Then
     assert [step.id for step in result.doc.steps] == ["inputs"]
-    assert validation == ValidatePlaybookConfigResult(valid=True, issues=[])
+    assert validation == ValidatePlaybookConfigResult(
+        valid=True,
+        issues=[],
+        skipped_steps=[],
+        resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
+    )
 
 
 def test_get_playbook_lists_a_block_used_by_two_steps_once() -> None:
@@ -507,8 +519,96 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
     # When
     result = service.validate_playbook_config(_LIBRARY_PLAYBOOK, inputs={}, settings={})
 
+    # Then the default of `expansion_mode` leaves out the two other branches
+    assert result == ValidatePlaybookConfigResult(
+        valid=True,
+        issues=[],
+        skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
+        resolved_settings={"expansion_overnight": {}},
+    )
+
+
+def test_validate_playbook_config_resolves_the_settings_each_block_step_receives() -> None:
+    # Given a run that sets one setting of a step, next to the default settings of the
+    # playbook and a `with` that sets the solver from an input
+    service = _library_service()
+    settings = {"dispatch": {"optimize_config": {"horizon": 48}}}
+
+    # When
+    result = service.validate_playbook_config(
+        "cluster-expand-dispatch", inputs={}, settings=settings
+    )
+
     # Then
-    assert result == ValidatePlaybookConfigResult(valid=True, issues=[])
+    assert result.skipped_steps == [["expansion_myopic"]]
+    zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
+    assert result.resolved_settings == {
+        "cluster": {"name": "seg_730", "segments": 730},
+        "expansion_overnight": {
+            "optimize_config": {"solver_name": "highs"},
+            "aggregation": {"snapshot": "seg_730", **zones_and_groups},
+        },
+        "dispatch": {
+            "optimize_config": {"solver_name": "highs", "horizon": 48, "overlap": 24},
+            "aggregation": zones_and_groups,
+            "load_shedding": {},
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("inputs", "skipped_steps", "resolved_paths"),
+    [
+        ({}, [["plan", "expansion_perfect"]], ["cluster", "plan/expansion_overnight"]),
+        ({"plan": False}, [["plan"]], ["cluster"]),
+    ],
+    ids=["step-of-a-nested-playbook", "nested-playbook"],
+)
+def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
+    inputs, skipped_steps, resolved_paths
+) -> None:
+    # Given a playbook whose nested playbook has a condition, and a condition on each
+    # of its own steps
+    child = {
+        "name": "child",
+        "initial_data": {"dims": ["snapshot"]},
+        "inputs": {"mode": {"type": "string", "default": "overnight"}},
+        "steps": [
+            {
+                "id": "expansion_overnight",
+                "block": "overnight_capacity_expansion",
+                "if": "${{ inputs.mode == 'overnight' }}",
+            },
+            {
+                "id": "expansion_perfect",
+                "block": "perfect_capacity_expansion",
+                "if": "${{ inputs.mode == 'perfect' }}",
+            },
+        ],
+    }
+    service = _service_of(
+        {
+            "name": "outer",
+            "initial_data": {"dims": ["snapshot"]},
+            "inputs": {"plan": {"type": "boolean", "default": True}},
+            "steps": [
+                {
+                    "id": "cluster",
+                    "block": "time_partition",
+                    "with": {"name": "seg_10", "segments": 10},
+                },
+                {"id": "plan", "playbook": child, "if": "${{ inputs.plan }}"},
+            ],
+        }
+    )
+
+    # When
+    result = service.validate_playbook_config("outer", inputs=inputs, settings={})
+
+    # Then
+    assert result.valid is True
+    assert result.skipped_steps == skipped_steps
+    assert list(result.resolved_settings) == resolved_paths
 
 
 @pytest.mark.parametrize(
@@ -533,6 +633,8 @@ def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
     # Then the issues are the same ones a run with these inputs is refused with
     assert result.valid is False
     assert result.issues == service.find_config_issues(_LIBRARY_PLAYBOOK, inputs, {})
+    assert result.skipped_steps is None, "inputs with issues have no plan"
+    assert result.resolved_settings is None, "inputs with issues have no plan"
     found = [
         (issue.kind, issue.step_path, issue.input_path, issue.setting_path)
         for issue in result.issues

@@ -9,6 +9,8 @@ from playbook.blocks import Catalogue
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
+    PlannedBlock,
+    PlannedGroup,
     Playbook,
     PlaybookHasIssuesError,
     PlaybookIssue,
@@ -18,7 +20,9 @@ from playbook.playbooks import (
     apply_settings,
     effective_inputs,
     find_playbook_issues,
+    plan,
     playbook_from_doc,
+    walk_planned,
 )
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
@@ -109,6 +113,35 @@ def _settings_by_step_id(playbook: Playbook, settings: Mapping[str, object]) -> 
     return by_step_id
 
 
+def _skipped_step_paths(playbook: Playbook, planned: PlannedGroup) -> list[list[str]]:
+    """Return the path of each step of `playbook` that is not in `planned`, in playbook order.
+
+    `plan` leaves out a step whose `if` is false. A nested playbook step that runs is
+    searched for the steps that it leaves out in turn. One that is left out is listed
+    alone, without the steps inside it.
+    """
+    running = {step.path[-1]: step for step in planned.steps}
+    skipped = []
+    for step in playbook.steps:
+        if step.id not in running:
+            skipped.append([*planned.path, step.id])
+        elif isinstance(step, PlaybookStep):
+            skipped.extend(_skipped_step_paths(step.playbook, running[step.id]))
+    return skipped
+
+
+def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
+    """Return the settings of each block step in `planned`, by the path of the step.
+
+    A path is as `_block_step_paths` writes it.
+    """
+    return {
+        "/".join(step.path): step.settings
+        for step in walk_planned(planned)
+        if isinstance(step, PlannedBlock)
+    }
+
+
 class PlaybookService:
     def __init__(
         self,
@@ -197,9 +230,24 @@ class PlaybookService:
         The same check a run is refused by (see RunService.create_run), answered as
         data rather than an error, so an editor can show problems next to the form as
         the user edits.
+
+        Without issues, the answer also has the plan of the run: the steps that the
+        inputs leave out, and the settings that each remaining block step receives. An
+        editor reads these instead of evaluating the `if` and `with` of a step itself.
         """
         issues = self.find_config_issues(playbook_name, inputs, settings)
-        return ValidatePlaybookConfigResult(valid=not issues, issues=issues)
+        if issues:
+            return ValidatePlaybookConfigResult(
+                valid=False, issues=issues, skipped_steps=None, resolved_settings=None
+            )
+        playbook = self.run_playbook(playbook_name, settings)
+        planned = plan(playbook, inputs)
+        return ValidatePlaybookConfigResult(
+            valid=True,
+            issues=[],
+            skipped_steps=_skipped_step_paths(playbook, planned),
+            resolved_settings=_resolved_settings(planned),
+        )
 
     def _get_library_playbook(self, playbook_name: str) -> LibraryPlaybook:
         playbook = self.playbooks.get(playbook_name)

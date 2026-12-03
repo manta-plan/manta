@@ -101,3 +101,15 @@ class ValidatePlaybookConfigResult(BaseModel):
 
     issues: list[PlaybookIssueResult]
     """Every reason it would be refused; empty when `valid`."""
+
+    skipped_steps: list[list[str]] | None
+    """The steps that a run with these inputs leaves out, because their `if` is false.
+    Each is a path of step ids from the outermost playbook inwards, like
+    PlaybookIssueResult.step_path. The steps inside a skipped nested playbook are not
+    listed separately. None when not `valid`."""
+
+    resolved_settings: dict[str, dict] | None
+    """The settings each block step of a run receives, by step path (see
+    PlaybookRequest.settings): the default settings, the `with` of the step, and the
+    settings of the run merged, with every expression evaluated. A skipped step has no
+    entry. None when not `valid`."""

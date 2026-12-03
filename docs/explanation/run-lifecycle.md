@@ -43,6 +43,8 @@ The backend serves everything from the catalogue, without importing a block.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types and issues are the expected answer.
 Each issue names its step path and, where one is at fault, its settings path.
 So an editor can mark the right step and the right field.
+When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
+Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
 The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../user-guide/run.md) states.
 

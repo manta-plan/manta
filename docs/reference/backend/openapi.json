@@ -3264,12 +3264,46 @@
             },
             "type": "array",
             "title": "Issues"
+          },
+          "skipped_steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Steps"
+          },
+          "resolved_settings": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Settings"
           }
         },
         "type": "object",
         "required": [
           "valid",
-          "issues"
+          "issues",
+          "skipped_steps",
+          "resolved_settings"
         ],
         "title": "ValidatePlaybookConfigResult"
       },
