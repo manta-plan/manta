@@ -100,12 +100,7 @@ uv run ruff format .    # format
 ### Pre-commit hooks
 
 A [pre-commit](https://pre-commit.com/) hook runs Ruff automatically before each commit and auto-fixes what it can.
-One-time setup, from anywhere in the repo:
-
-```bash
-uv tool install pre-commit   # install the tool once, machine-wide
-pre-commit install           # wire it up to this repo's git hooks
-```
+For the one-time setup, see [Pre-commit hooks](https://github.com/manta-plan/manta/blob/main/CONTRIBUTING.md#pre-commit-hooks) in `CONTRIBUTING.md`.
 
 ## Testing
 
