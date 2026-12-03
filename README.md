@@ -206,7 +206,7 @@ That has consequences for what you see:
 | What | Works | Not yet |
 | --- | --- | --- |
 | Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
+| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
 | Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
