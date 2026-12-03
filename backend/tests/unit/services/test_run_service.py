@@ -24,7 +24,7 @@ from manta.services.errors import AuthorizationError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import DataRecordResult
-from manta.services.run_service import RunService
+from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
 
@@ -1251,6 +1251,152 @@ def test_get_run_logs_returns_logs_and_status_for_a_known_run(
     assert result.uuid == run.uuid
     assert result.logs == ["line 1", "line 2"]
     assert result.run_status == "RUNNING"
+
+    # And they are the first page of the playbook's own flow run's log
+    read = fake_client.read_logs.call_args.kwargs
+    assert read["log_filter"].flow_run_id.any_ == [run.prefect_flow_run_id]
+    assert read["limit"] == RUN_LOG_PAGE_SIZE
+    assert read["offset"] == 0
+    fake_client.read_flow_runs.assert_not_called()
+
+
+def _patch_step_logs(monkeypatch: pytest.MonkeyPatch, block_runs: list) -> MagicMock:
+    """A fake Prefect client for a running run of the library playbook under its default
+    config, with `block_runs` dispatched and a two-line log on whichever flow run is read."""
+    fake_client = _patch_flow_runs(
+        monkeypatch, _fake_playbook_flow_run("RUNNING", _dispatched(_DEFAULT_CONFIG)), block_runs
+    )
+    fake_client.read_logs = MagicMock(
+        return_value=[SimpleNamespace(message="line 1"), SimpleNamespace(message="line 2")]
+    )
+    return fake_client
+
+
+def test_get_run_logs_of_a_step_returns_the_log_of_its_block_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run whose overnight expansion is running
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    block_run = _fake_block_run(
+        "expansion_overnight",
+        "overnight_capacity_expansion",
+        "RUNNING",
+        datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+    )
+    fake_client = _patch_step_logs(monkeypatch, [block_run])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run_logs(
+        run_uuid=run.uuid, user=_existing_user(), step="expansion_overnight"
+    )
+
+    # Then
+    assert result.uuid == run.uuid
+    assert result.logs == ["line 1", "line 2"]
+    assert result.run_status == "RUNNING", "the status is the run's, not the step's"
+    log_filter = fake_client.read_logs.call_args.kwargs["log_filter"]
+    assert log_filter.flow_run_id.any_ == [block_run.id]
+
+
+def test_get_run_logs_of_a_step_run_twice_returns_the_log_of_its_latest_block_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a step with two block runs, e.g. after the playbook run was retried
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    latest = _fake_block_run(
+        "expansion_overnight",
+        "overnight_capacity_expansion",
+        "RUNNING",
+        datetime(2026, 10, 2, 13, 0, tzinfo=UTC),
+    )
+    earlier = _fake_block_run(
+        "expansion_overnight",
+        "overnight_capacity_expansion",
+        "FAILED",
+        datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+    )
+    fake_client = _patch_step_logs(monkeypatch, [latest, earlier])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step="expansion_overnight")
+
+    # Then
+    log_filter = fake_client.read_logs.call_args.kwargs["log_filter"]
+    assert log_filter.flow_run_id.any_ == [latest.id]
+
+
+@pytest.mark.parametrize("step", [None, "expansion_overnight"], ids=["playbook", "step"])
+def test_get_run_logs_reads_the_lines_after_the_offset(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, step: str | None
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    block_run = _fake_block_run(
+        "expansion_overnight",
+        "overnight_capacity_expansion",
+        "RUNNING",
+        datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+    )
+    fake_client = _patch_step_logs(monkeypatch, [block_run])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step=step, offset=200)
+
+    # Then
+    read = fake_client.read_logs.call_args.kwargs
+    assert read["offset"] == 200
+    assert read["limit"] == RUN_LOG_PAGE_SIZE
+
+
+@pytest.mark.parametrize(
+    "step",
+    ["expansion_overnight", "expansion_myopic"],
+    ids=["not_started", "skipped"],
+)
+def test_get_run_logs_of_a_step_with_no_block_run_returns_no_lines(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, step: str
+) -> None:
+    # Given a run with nothing dispatched yet
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    fake_client = _patch_step_logs(monkeypatch, [])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step=step)
+
+    # Then
+    assert result.logs == []
+    assert result.run_status == "RUNNING"
+    fake_client.read_logs.assert_not_called()
+
+
+def test_get_run_logs_of_a_step_the_playbook_does_not_have_raises_404(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    fake_client = _patch_step_logs(monkeypatch, [])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step="no_such_step")
+    assert exc_info.value.status_code == 404
+    assert "no_such_step" in exc_info.value.detail
+    fake_client.read_logs.assert_not_called()
 
 
 def test_get_run_logs_with_unknown_run_raises_404(mock_db_class) -> None:

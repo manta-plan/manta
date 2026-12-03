@@ -143,11 +143,15 @@ def _wait_for_logs(
     run_uuid: str,
     headers: dict[str, str],
     timeout: float = _LOGS_AVAILABLE_TIMEOUT,
+    step: str | None = None,
 ) -> dict:
     deadline = time.monotonic() + timeout
     last_body = None
+    params = {} if step is None else {"step": step}
     while time.monotonic() < deadline:
-        response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}/logs", headers=headers)
+        response = httpx2.get(
+            f"{app_server}/v1/runs/{run_uuid}/logs", params=params, headers=headers
+        )
         assert response.status_code == 200
         last_body = response.json()
         if last_body["logs"]:
@@ -213,13 +217,36 @@ def test_create_and_run_a_playbook(
     status = _wait_for_terminal_status(app_server, run_uuid, headers)
     assert status == "COMPLETED"
 
-    # And the playbook flow run's own logs are reachable (its child steps'
-    # solver output lives on their own flow runs, not this one — there is no
-    # endpoint for those yet).
+    # And the playbook flow run's own logs are reachable
     logs_body = _wait_for_logs(app_server, run_uuid, headers)
     assert logs_body["uuid"] == run_uuid
     assert logs_body["run_status"] == "COMPLETED"
     assert logs_body["logs"]
+
+    # And so are those of the step that ran, which live on its own flow run
+    step_logs_body = _wait_for_logs(app_server, run_uuid, headers, step=_STEP_NAMES[0])
+    assert step_logs_body["uuid"] == run_uuid
+    assert step_logs_body["run_status"] == "COMPLETED"
+    assert step_logs_body["logs"] != logs_body["logs"], "a step's log is its own block run's"
+
+    # And an offset leaves out the lines a caller already has
+    rest = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/logs",
+        params={"step": _STEP_NAMES[0], "offset": 1},
+        headers=headers,
+    ).json()["logs"]
+    assert rest == step_logs_body["logs"][1:], "offset counts lines from the start of the log"
+
+    # And a step that never ran has no lines, while a step the playbook lacks is a 404
+    skipped = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": _STEP_NAMES[1]}, headers=headers
+    )
+    assert skipped.status_code == 200
+    assert skipped.json()["logs"] == []
+    unknown = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": "no_such_step"}, headers=headers
+    )
+    assert unknown.status_code == 404
 
     # And each step reports its own block run's outcome, not just the playbook's
     steps = _get_steps(app_server, run_uuid, headers)

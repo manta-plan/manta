@@ -97,4 +97,9 @@ class GetRunStepsResult(BaseModel):
 class GetRunLogsResult(BaseModel):
     uuid: UUID
     logs: list[str]
+    """One page of log lines, oldest first, starting after the `offset` the request
+    asked for. An empty page means the caller has every line there is so far."""
+
     run_status: str
+    """The status of the whole run, also when the lines are those of one step. The log
+    can still grow until this is a final status."""
