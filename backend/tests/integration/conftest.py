@@ -59,11 +59,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.xdist_group("integration"))
 
 
-def _print_logs(label: str, stdout: str, stderr: str) -> None:
-    print(f"\n----- {label} logs -----")
-    print(stdout)
-    if stderr:
-        print(f"----- {label} stderr -----\n{stderr}")
+def _print_logs(config: pytest.Config, label: str, stdout: str, stderr: str) -> None:
+    """Prints past pytest's capture, so the logs show even when every test passed. To
+    stderr, since an xdist worker's stdout never reaches the terminal."""
+    with config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
+        print(f"\n----- {label} logs -----\n{stdout}", file=sys.stderr)
+        if stderr:
+            print(f"----- {label} stderr -----\n{stderr}", file=sys.stderr)
 
 
 @pytest.fixture(scope="session")
@@ -73,7 +75,7 @@ def max_concurrent_runs_per_user() -> int:
 
 
 @pytest.fixture(scope="session")
-def docker_services() -> Iterator[DockerCompose]:
+def docker_services(pytestconfig: pytest.Config) -> Iterator[DockerCompose]:
     """Boots the same stack dev uses, via compose-test-services.yaml (which
     includes compose-dev-services.yaml wholesale) isolated under its own
     Compose project name and ephemeral host ports (see docker/.env.test).
@@ -88,7 +90,7 @@ def docker_services() -> Iterator[DockerCompose]:
     ) as compose:
         yield compose
         # Fetched before `stop()` removes the containers — covers the whole session.
-        _print_logs("docker services", *compose.get_logs())
+        _print_logs(pytestconfig, "docker services", *compose.get_logs())
 
 
 @pytest.fixture(scope="session")
