@@ -11,6 +11,8 @@ on:
       - "playbook/**"
       - "playbook-library/**"
       - "runner/**"
+      - "docker/**"
+      - ".dockerignore"
       - ".github/workflows/backend-test.yml"
       - "!**/README.md"
   push:
