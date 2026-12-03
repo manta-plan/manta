@@ -6,6 +6,11 @@ name: Playbook lint
 
 on:
   pull_request:
+    paths:
+      - "playbook/**"
+      - "playbook-library/**"
+      - ".github/workflows/playbook-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read
