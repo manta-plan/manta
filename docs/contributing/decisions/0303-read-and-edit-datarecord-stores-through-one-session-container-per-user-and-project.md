@@ -168,7 +168,7 @@ A stop of the session during the commit then fails the commit as a transport err
 When a commit reaches the session, a session that does not answer within 60 seconds gives 504, and any other failure gives 502.
 A 422 with a `code` from the session, which refuses an operation or the commit, passes to the frontend unchanged.
 Every failure after the session has committed ends in `committed, unreferenced: <revision>`, because the revision exists and no reference points to it.
-[Datarecord session errors](https://github.com/manta-plan/manta/blob/main/docs/reference/backend/datarecord-session-errors.md) lists each error the frontend meets.
+[Datarecord session errors](../../reference/backend/datarecord-session-errors.md) lists each error the frontend meets.
 
 ### Failed claims
 
