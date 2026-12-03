@@ -1,3 +1,9 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { lastAnalyseLocation } from "./last-analyse-location";
+
 export type ProjectTab = "build" | "run" | "inspect" | "analyse";
 
 // The active tab is derived from the URL rather than stored as separate
@@ -15,6 +21,21 @@ export function getActiveProjectTab(location: string): ProjectTab {
 
 export function projectTabHref(projectId: string, tab: ProjectTab): string {
   return `/project/${projectId}/${tab}`;
+}
+
+export function projectTabSwitchHref(
+  projectId: string,
+  from: ProjectTab,
+  to: ProjectTab,
+  pageId?: string,
+): string {
+  if ((from === "build" && to === "inspect") || (from === "inspect" && to === "build")) {
+    return projectRecordPageHref(projectId, to, pageId);
+  }
+  if (to === "analyse" && from !== "analyse") {
+    return lastAnalyseLocation(projectId) ?? projectTabHref(projectId, to);
+  }
+  return projectTabHref(projectId, to);
 }
 
 /** A level page (or comparison) of the record on Build or Inspect; no page id opens All entities. */

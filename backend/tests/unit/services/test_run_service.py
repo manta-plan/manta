@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -9,12 +13,16 @@ from botocore.exceptions import ClientError
 from fastapi import HTTPException
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
-from runner.flows import OUTPUT_ARTIFACT_KEY, catalogue_parameter
+from prefect.client.schemas.objects import TERMINAL_STATES
+from prefect.states import Failed
+from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
+from sqlalchemy.dialects import postgresql
 
-from manta.entities import Project, Run, User
+from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.errors import AuthorizationError
 from manta.services.playbook_service import PlaybookService
+from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import DataRecordResult
 from manta.services.run_service import RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
@@ -45,32 +53,45 @@ def _patch_get_client(monkeypatch: pytest.MonkeyPatch, client) -> None:
     )
 
 
-def _fake_flow_run(state_type: str, config: dict | None = None):
-    # `_flow_run_status` reads `flow_run.state.type.value`, and `_flow_run_config`
-    # reads the config back from the parameters Prefect stored on the flow run.
-    return SimpleNamespace(
-        state=SimpleNamespace(type=SimpleNamespace(value=state_type)),
-        parameters={
-            "config": config if config is not None else {},
-            "revision": {"store": _STORE_URL, "id": str(_REVISION_UUID)},
-        },
+def _timed_out(flow_run):
+    """The fake flow run, in the state Prefect ends one in that exceeded its timeout:
+    `FAILED`, like any other failure, with only the state's name saying why."""
+    flow_run.state = Failed(
+        name=TIMED_OUT_STATE_NAME, message="Flow run exceeded timeout of 3600 second(s)"
     )
+    return flow_run
 
 
 def _library_playbook_service() -> PlaybookService:
     return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
 
 
-def _existing_user(user_id: int = 1, username: str = "alice") -> User:
-    user = User(
-        username=username,
-        idp_subject=f"abc-{user_id}",
-        idp_source="https://idp.example/realms/manta",
-    )
-    user.id = user_id
-    user.uuid = uuid4()
-    user.created_at = datetime.now(UTC)
-    return user
+_DEFAULT_CONFIG = _library_playbook_service().default_config(_LIBRARY_PLAYBOOK)
+_MYOPIC_CONFIG = {**_DEFAULT_CONFIG, "inputs": {"expansion_mode": "myopic"}}
+
+
+def _dispatched(config: dict) -> dict:
+    """The playbook and inputs a run of the library playbook with `config` is dispatched
+    with (see RunService.create_run)."""
+    playbook = _library_playbook_service().run_playbook(_LIBRARY_PLAYBOOK, config)
+    return {
+        "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
+        "inputs": config["inputs"],
+    }
+
+
+def _fake_flow_run(state_type: str, config: dict = _DEFAULT_CONFIG):
+    # `_flow_run_status` reads `flow_run.state.type.value`, and `_flow_run_config`
+    # reads the config back from the parameters Prefect stored on the flow run.
+    return _fake_playbook_flow_run(state_type, _dispatched(config))
+
+
+def _config_read_back(parameters: dict) -> dict:
+    return run_service_module._flow_run_config(SimpleNamespace(parameters=parameters))
+
+
+def _existing_user(user_id: int = 1, username: str = "alice") -> AuthenticatedUserResult:
+    return AuthenticatedUserResult(id=user_id, uuid=uuid4(), username=username)
 
 
 def _existing_project(owner_id: int = 1) -> Project:
@@ -146,11 +167,11 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     # library's own default_config (none was supplied), the record as plain
     # data, and the catalogue encoded
     # as a JSON string (never a dict — see runner.flows.catalogue_parameter).
-    library_playbook = library_playbooks()[_LIBRARY_PLAYBOOK]
     assert dispatch.call_args.args[0] == run_service_module.PLAYBOOK_DEPLOYMENT
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"] == library_playbook.doc.model_dump(mode="json")
-    assert parameters["config"] == library_playbook.default_config
+    assert parameters["playbook"]["name"] == _LIBRARY_PLAYBOOK
+    assert parameters["inputs"] == {"expansion_mode": "overnight"}
+    assert _config_read_back(parameters) == _DEFAULT_CONFIG
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
     assert "blocks" in json.loads(parameters["catalogue"])
@@ -165,8 +186,7 @@ def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
-    default_config = library_playbooks()[_LIBRARY_PLAYBOOK].default_config
-    custom_config = {**default_config, "expansion_overnight": {"period": 2050}}
+    custom_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
 
     # When
     service.create_run(
@@ -179,7 +199,60 @@ def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
     )
 
     # Then
-    assert dispatch.call_args.kwargs["parameters"]["config"] == custom_config
+    parameters = dispatch.call_args.kwargs["parameters"]
+    assert parameters["inputs"] == {"expansion_mode": "overnight"}
+    assert _config_read_back(parameters) == custom_config
+
+
+def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a config that clusters by segments, and gives no input values
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project})
+    dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
+    service = _dispatching_service(db, mock_s3_client)
+    default_config = service.playbook_service.default_config("cluster-expand-dispatch")
+    config = {
+        **default_config,
+        "inputs": {},
+        "cluster": {"name": "seg_10", "segments": 10},
+        "expansion_overnight": {"time_aggregation": "seg_10"},
+        "expansion_myopic": {"time_aggregation": "seg_10"},
+    }
+
+    # When
+    service.create_run(
+        project_uuid=project.uuid,
+        playbook="cluster-expand-dispatch",
+        config=config,
+        store_url=_store_url(project),
+        revision_uuid=_REVISION_UUID,
+        user=_existing_user(),
+    )
+
+    # Then the step gets exactly the given settings...
+    parameters = dispatch.call_args.kwargs["parameters"]
+    assert parameters["playbook"]["steps"][0]["with"] == {"name": "seg_10", "segments": 10}
+    # ...and the config read back has the input defaults, every expression of a step
+    # that runs evaluated, and the `with` of the step that does not run as written
+    assert _config_read_back(parameters) == {
+        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
+        "cluster": {"name": "seg_10", "segments": 10},
+        "expansion_overnight": {
+            "time_aggregation": "seg_10",
+            "optimize_config": {"solver_name": "highs"},
+        },
+        "expansion_myopic": {
+            "time_aggregation": "seg_10",
+            "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
+        },
+        "dispatch": {
+            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
+            "load_shedding": {},
+        },
+    }
 
 
 def test_create_run_logs_orphaned_flow_run_when_commit_fails(
@@ -244,7 +317,9 @@ def test_create_run_with_unknown_playbook_raises_404(
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock()
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
-    service = RunService(db=db, user_service=UserService(db))
+    service = RunService(
+        db=db, playbook_service=_library_playbook_service(), user_service=UserService(db)
+    )
 
     # When/Then
     with pytest.raises(HTTPException) as exc_info:
@@ -275,15 +350,13 @@ def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a
     service = RunService(
         db=db, playbook_service=_library_playbook_service(), user_service=UserService(db)
     )
-    default_config = library_playbooks()[_LIBRARY_PLAYBOOK].default_config
-    myopic_config = {**default_config, "globals": {"expansion_mode": "myopic"}}
 
     # When
     with pytest.raises(HTTPException) as exc_info:
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=myopic_config,
+            config=_MYOPIC_CONFIG,
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -366,6 +439,187 @@ def test_create_run_with_unknown_revision_raises_404(
     dispatch.assert_not_called()
 
 
+def _create_run_with_active_runs(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, limit: int, active: int
+):
+    """Creates a run for a user who already has `active` runs that are not finished, and
+    one that is, with the per-user limit at `limit`. Returns what the service returned or
+    raised, with the database, the user's earlier runs, the Prefect client and the
+    dispatch."""
+    monkeypatch.setenv("MANTA_MAX_CONCURRENT_RUNS_PER_USER", str(limit))
+    project = _existing_project()
+    runs = [_existing_run(project) for _ in range(active + 1)]
+    db = mock_db_class(query_results={Project: project, Run: runs})
+    client = MagicMock()
+    client.count_flow_runs.return_value = active
+    _patch_get_client(monkeypatch, client)
+    dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
+
+    try:
+        outcome = _dispatching_service(db, mock_s3_client).create_run(
+            project_uuid=project.uuid,
+            playbook=_LIBRARY_PLAYBOOK,
+            config=None,
+            store_url=_store_url(project),
+            revision_uuid=_REVISION_UUID,
+            user=_existing_user(),
+        )
+    except HTTPException as refused:
+        outcome = refused
+    return SimpleNamespace(outcome=outcome, db=db, runs=runs, client=client, dispatch=dispatch)
+
+
+def test_create_run_refuses_a_run_while_the_user_is_at_the_active_run_limit(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given / When
+    created = _create_run_with_active_runs(
+        monkeypatch, mock_db_class, mock_s3_client, limit=2, active=2
+    )
+
+    # Then it is refused with a message the user can act on...
+    assert isinstance(created.outcome, HTTPException)
+    assert created.outcome.status_code == 429
+    assert created.outcome.detail == (
+        "Active run limit reached (2). Wait for one of your runs to finish, then try again."
+    )
+    # ...and no run was dispatched or persisted.
+    created.dispatch.assert_not_called()
+    created.db.add.assert_not_called()
+    created.db.commit.assert_not_called()
+
+
+def test_create_run_accepts_a_run_while_the_user_is_below_the_active_run_limit(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given / When
+    created = _create_run_with_active_runs(
+        monkeypatch, mock_db_class, mock_s3_client, limit=2, active=1
+    )
+
+    # Then
+    assert created.outcome.uuid == created.db.uuid
+    created.dispatch.assert_called_once()
+    created.db.commit.assert_called_once()
+
+
+def test_create_run_counts_the_users_runs_that_prefect_has_in_no_final_state(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given / When
+    created = _create_run_with_active_runs(
+        monkeypatch, mock_db_class, mock_s3_client, limit=2, active=1
+    )
+
+    # Then Prefect is asked about every run of the user, finished or not, and leaves
+    # out those in a final state itself
+    flow_run_filter = created.client.count_flow_runs.call_args.kwargs["flow_run_filter"]
+    assert flow_run_filter.id.any_ == [run.prefect_flow_run_id for run in created.runs]
+    assert set(flow_run_filter.state.type.not_any_) == TERMINAL_STATES
+
+
+def test_create_run_takes_the_users_run_request_lock_before_counting_their_runs(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a database that notes which models had been queried when the lock was taken
+    monkeypatch.setenv("MANTA_MAX_CONCURRENT_RUNS_PER_USER", "2")
+    project = _existing_project()
+    user = _existing_user(user_id=7)
+    project.owner_id = user.id
+    db = mock_db_class(query_results={Project: project})
+    queried_before_lock = []
+
+    def take_lock(_statement) -> SimpleNamespace:
+        queried_before_lock.extend(db.queried_models)
+        return SimpleNamespace(scalar_one=lambda: True)
+
+    db.execute.side_effect = take_lock
+    monkeypatch.setattr(
+        run_service_module, "run_deployment", MagicMock(return_value=SimpleNamespace(id=uuid4()))
+    )
+
+    # When
+    _dispatching_service(db, mock_s3_client).create_run(
+        project_uuid=project.uuid,
+        playbook=_LIBRARY_PLAYBOOK,
+        config=None,
+        store_url=_store_url(project),
+        revision_uuid=_REVISION_UUID,
+        user=user,
+    )
+
+    # Then an advisory lock on the user's id is tried for without waiting, and only then
+    # are their runs read
+    [lock] = [call.args[0] for call in db.execute.call_args_list]
+    sql = str(lock.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert sql == "SELECT pg_try_advisory_xact_lock(1, 7) AS pg_try_advisory_xact_lock_1"
+    assert queried_before_lock == [Project], "the lock is taken before the runs are read"
+    assert db.queried_models == [Project, Run]
+
+
+def test_create_run_refuses_a_run_while_another_request_of_the_user_holds_the_lock(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a database in which another request of the user holds their advisory lock
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project, Run: [_existing_run(project)]})
+    db.execute.return_value.scalar_one.return_value = False
+    client = MagicMock()
+    _patch_get_client(monkeypatch, client)
+    dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
+
+    # When
+    with pytest.raises(HTTPException) as refused:
+        _dispatching_service(db, mock_s3_client).create_run(
+            project_uuid=project.uuid,
+            playbook=_LIBRARY_PLAYBOOK,
+            config=None,
+            store_url=_store_url(project),
+            revision_uuid=_REVISION_UUID,
+            user=_existing_user(),
+        )
+
+    # Then it is refused at once with a message the user can act on...
+    assert refused.value.status_code == 429
+    assert refused.value.detail == (
+        "Another run of yours is still being started. Try again in a moment."
+    )
+    # ...without the user's runs being counted, and no run was dispatched or persisted.
+    assert db.queried_models == [Project], "the runs are not read without the lock"
+    client.count_flow_runs.assert_not_called()
+    dispatch.assert_not_called()
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_create_run_does_not_ask_prefect_about_a_user_without_runs(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given
+    project = _existing_project()
+    client = MagicMock()
+    _patch_get_client(monkeypatch, client)
+    monkeypatch.setattr(
+        run_service_module, "run_deployment", MagicMock(return_value=SimpleNamespace(id=uuid4()))
+    )
+    service = _dispatching_service(mock_db_class(query_results={Project: project}), mock_s3_client)
+
+    # When
+    service.create_run(
+        project_uuid=project.uuid,
+        playbook=_LIBRARY_PLAYBOOK,
+        config=None,
+        store_url=_store_url(project),
+        revision_uuid=_REVISION_UUID,
+        user=_existing_user(),
+    )
+
+    # Then
+    client.count_flow_runs.assert_not_called()
+
+
 def test_get_run_returns_dto_for_a_known_run(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -374,10 +628,7 @@ def test_get_run_returns_dto_for_a_known_run(
     user = _existing_user()
     run = _existing_run(project)
     db = mock_db_class(query_results={Run: run, Project: project})
-    started_with_config = {
-        "globals": {"expansion_mode": "overnight"},
-        "expansion_overnight": {"period": 2050},
-    }
+    started_with_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
     fake_client = MagicMock(
         read_flow_run=MagicMock(return_value=_fake_flow_run("COMPLETED", started_with_config))
     )
@@ -419,6 +670,28 @@ def test_get_run_returns_dto_with_non_completed_status(
     assert result.status == "CRASHED"
 
 
+def test_get_run_tells_a_timed_out_run_from_one_that_failed_otherwise(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given two runs Prefect holds as FAILED, only one of them for exceeding its timeout
+    project = _existing_project()
+    user = _existing_user()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    timed_out = _timed_out(_fake_flow_run("FAILED"))
+    failed = _fake_flow_run("FAILED")
+    failed.state = Failed(message="Flow run encountered an exception: SolveError")
+    fake_client = MagicMock(read_flow_run=MagicMock(side_effect=[timed_out, failed]))
+    _patch_get_client(monkeypatch, fake_client)
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    statuses = [service.get_run(run_uuid=run.uuid, user=user).status for _ in range(2)]
+
+    # Then
+    assert statuses == ["TIMED_OUT", "FAILED"]
+
+
 def test_get_run_with_unknown_run_raises_404(mock_db_class) -> None:
     # Given
     db = mock_db_class(query_results={Run: None})
@@ -446,8 +719,8 @@ def test_list_runs_returns_project_runs_with_prefect_statuses(
         "_read_flow_runs",
         MagicMock(
             return_value={
-                first_run.prefect_flow_run_id: _fake_flow_run("COMPLETED", {"cluster": {}}),
-                second_run.prefect_flow_run_id: _fake_flow_run("RUNNING", {"dispatch": {}}),
+                first_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
+                second_run.prefect_flow_run_id: _fake_flow_run("RUNNING", _MYOPIC_CONFIG),
             }
         ),
     )
@@ -472,7 +745,7 @@ def test_list_runs_returns_project_runs_with_prefect_statuses(
     assert [run.project_uuid for run in result.items] == [project.uuid, project.uuid]
     assert [run.playbook for run in result.items] == [_LIBRARY_PLAYBOOK, _LIBRARY_PLAYBOOK]
     assert [run.status for run in result.items] == ["COMPLETED", "RUNNING"]
-    assert [run.config for run in result.items] == [{"cluster": {}}, {"dispatch": {}}]
+    assert [run.config for run in result.items] == [_DEFAULT_CONFIG, _MYOPIC_CONFIG]
     assert [run.created_at for run in result.items] == [first_run.created_at, second_run.created_at]
 
 
@@ -514,6 +787,44 @@ def test_list_runs_filters_project_runs_by_status(
     assert result.summary.statuses == {"COMPLETED": 1, "RUNNING": 1}
     assert [run.uuid for run in result.items] == [running_run.uuid]
     assert [run.status for run in result.items] == ["RUNNING"]
+
+
+def test_list_runs_counts_and_filters_timed_out_runs_apart_from_failed_ones(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    failed_run = _existing_run(project)
+    timed_out_run = _existing_run(project)
+    timed_out_run.id = 2
+    timed_out_run.uuid = uuid4()
+    timed_out_run.prefect_flow_run_id = uuid4()
+    db = mock_db_class(query_results={Project: project, Run: [failed_run, timed_out_run]})
+    monkeypatch.setattr(
+        run_service_module,
+        "_read_flow_runs",
+        MagicMock(
+            return_value={
+                failed_run.prefect_flow_run_id: _fake_flow_run("FAILED"),
+                timed_out_run.prefect_flow_run_id: _timed_out(_fake_flow_run("FAILED")),
+            }
+        ),
+    )
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.list_runs(
+        project_uuid=project.uuid,
+        limit=10,
+        offset=0,
+        status_filters=["timed_out"],
+        user=_existing_user(),
+    )
+
+    # Then
+    assert result.summary.statuses == {"FAILED": 1, "TIMED_OUT": 1}
+    assert [run.uuid for run in result.items] == [timed_out_run.uuid]
+    assert [run.status for run in result.items] == ["TIMED_OUT"]
 
 
 def test_get_run_summary_returns_project_status_counts(
@@ -597,16 +908,13 @@ def test_list_runs_with_unknown_project_raises_404(mock_db_class) -> None:
     assert exc_info.value.status_code == 404
 
 
-def _fake_playbook_flow_run(state_type: str, config: dict, playbook_doc: dict | None = None):
+def _fake_playbook_flow_run(state_type: str, dispatched: dict):
     """The playbook's own flow run, carrying the parameters it was dispatched with."""
-    if playbook_doc is None:
-        playbook_doc = library_playbooks()[_LIBRARY_PLAYBOOK].doc.model_dump(mode="json")
     return SimpleNamespace(
         id=uuid4(),
         state=SimpleNamespace(type=SimpleNamespace(value=state_type)),
         parameters={
-            "playbook": playbook_doc,
-            "config": config,
+            **dispatched,
             "revision": {"store": _STORE_URL, "id": str(_REVISION_UUID)},
             "catalogue": catalogue_parameter(library_catalogue()),
         },
@@ -655,7 +963,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     started = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
     fake_client = _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("RUNNING", library_playbooks()[_LIBRARY_PLAYBOOK].default_config),
+        _fake_playbook_flow_run("RUNNING", _dispatched(_DEFAULT_CONFIG)),
         [
             _fake_block_run(
                 "expansion_overnight", "overnight_capacity_expansion", "RUNNING", started
@@ -672,7 +980,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     assert result.run_status == "RUNNING"
     assert [(step.name, step.block, step.status) for step in result.steps] == [
         ("expansion_overnight", "overnight_capacity_expansion", "RUNNING"),
-        # Their `when` is false for this run's config, so they never run.
+        # Their `if` is false for this run's inputs, so they never run.
         ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
         ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
     ]
@@ -695,7 +1003,7 @@ def test_get_run_steps_decides_skipped_steps_from_the_runs_own_config(
     db = mock_db_class(query_results={Run: run, Project: project})
     _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("PENDING", {"globals": {"expansion_mode": "myopic"}}),
+        _fake_playbook_flow_run("PENDING", _dispatched(_MYOPIC_CONFIG)),
         [],
     )
     service = RunService(db=db, user_service=UserService(db))
@@ -722,7 +1030,7 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     second = datetime(2026, 10, 2, 13, 0, tzinfo=UTC)
     _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("RUNNING", library_playbooks()[_LIBRARY_PLAYBOOK].default_config),
+        _fake_playbook_flow_run("RUNNING", _dispatched(_DEFAULT_CONFIG)),
         # Deliberately newest first, so list order can't be what decides it.
         [
             _fake_block_run(
@@ -757,7 +1065,7 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
     output_uuid = uuid4()
     fake_client = _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("COMPLETED", library_playbooks()[_LIBRARY_PLAYBOOK].default_config),
+        _fake_playbook_flow_run("COMPLETED", _dispatched(_DEFAULT_CONFIG)),
         [block_run],
         [_fake_output_artifact(block_run, {"store": _store_url(project), "id": str(output_uuid)})],
     )
@@ -787,7 +1095,7 @@ def test_get_run_steps_reads_no_artifacts_before_any_block_has_run(
     db = mock_db_class(query_results={Run: run, Project: project})
     fake_client = _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("PENDING", library_playbooks()[_LIBRARY_PLAYBOOK].default_config),
+        _fake_playbook_flow_run("PENDING", _dispatched(_DEFAULT_CONFIG)),
         [],
     )
     service = RunService(db=db, user_service=UserService(db))
@@ -810,7 +1118,7 @@ def test_get_run_steps_reports_why_a_step_failed(
     message = "Flow run encountered an exception: SolveError: solver status infeasible"
     _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("FAILED", library_playbooks()[_LIBRARY_PLAYBOOK].default_config),
+        _fake_playbook_flow_run("FAILED", _dispatched(_DEFAULT_CONFIG)),
         [
             _fake_block_run(
                 "expansion_overnight",
@@ -830,6 +1138,38 @@ def test_get_run_steps_reports_why_a_step_failed(
     assert [step.message for step in result.steps] == [message, None, None]
 
 
+def test_get_run_steps_reports_a_step_that_timed_out(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run whose overnight expansion exceeded the block timeout
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _patch_flow_runs(
+        monkeypatch,
+        _timed_out(_fake_playbook_flow_run("FAILED", _dispatched(_DEFAULT_CONFIG))),
+        [
+            _timed_out(
+                _fake_block_run(
+                    "expansion_overnight",
+                    "overnight_capacity_expansion",
+                    "FAILED",
+                    datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+                )
+            ),
+        ],
+    )
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
+
+    # Then the step says so itself, with Prefect's own account of it
+    [timed_out_step] = [step for step in result.steps if step.name == "expansion_overnight"]
+    assert timed_out_step.status == "TIMED_OUT"
+    assert timed_out_step.message == "Flow run exceeded timeout of 3600 second(s)"
+
+
 def test_get_run_steps_reports_a_nested_playbook_step_as_unknown(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -840,17 +1180,18 @@ def test_get_run_steps_reports_a_nested_playbook_step_as_unknown(
     playbook_doc = {
         "name": "outer",
         "steps": [
-            {"name": "cluster", "block": "cluster_time"},
+            {"id": "cluster", "block": "time_partition"},
             {
-                "name": "inner",
+                "id": "inner",
                 "playbook": {
                     "name": "inner",
-                    "steps": [{"name": "dispatch", "block": "rolling_horizon_dispatch"}],
+                    "steps": [{"id": "dispatch", "block": "rolling_horizon_dispatch"}],
                 },
             },
         ],
     }
-    _patch_flow_runs(monkeypatch, _fake_playbook_flow_run("RUNNING", {}, playbook_doc), [])
+    dispatched = {"playbook": playbook_doc, "inputs": {}}
+    _patch_flow_runs(monkeypatch, _fake_playbook_flow_run("RUNNING", dispatched), [])
     service = RunService(db=db, user_service=UserService(db))
 
     # When
@@ -859,7 +1200,7 @@ def test_get_run_steps_reports_a_nested_playbook_step_as_unknown(
     # Then the nested step is listed without a block, and without a status it
     # can't actually know
     assert [(step.name, step.block, step.status) for step in result.steps] == [
-        ("cluster", "cluster_time", "NOT_STARTED"),
+        ("cluster", "time_partition", "NOT_STARTED"),
         ("inner", None, "UNKNOWN"),
     ]
 

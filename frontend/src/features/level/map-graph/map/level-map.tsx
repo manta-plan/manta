@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 /* eslint-disable react-hooks/exhaustive-deps -- several memos and effects key on a derived value (joined coordinates, the fit key, the highlight) because the object they read is rebuilt each render; each says which. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Map, {
@@ -41,6 +45,7 @@ import { levelPageId } from "../../level";
 import { useLevelPage } from "../../level-page-context";
 import { useLevelStore } from "../../level-store";
 import {
+  lineEndsOf,
   useAreaName,
   useBranches,
   useBuses,
@@ -56,7 +61,7 @@ import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
 import { needsResults, rampColor, regionShadingLabel, useMapLayerStore } from "./map-layer-store";
 import { useLineColouring, useRegionShading, type LayerValues } from "./map-shading";
-import { BASEMAP_STYLE, COLORS, diamondIcon, drawDiamond } from "./map-style";
+import { BASEMAP_STYLE, COLORS, branchWidth, diamondIcon, drawDiamond } from "./map-style";
 import { useBoxSelect } from "./use-box-select";
 
 // Map & graph's map: bus regions (onshore solid, offshore dashed and
@@ -71,6 +76,8 @@ const LAYER = {
   regionLine: "level-regions-line",
   regionLineOffshore: "level-regions-line-offshore",
   branches: "level-branches",
+  branchHit: "level-branches-hit",
+  branchHover: "level-branches-hover",
   routeHalo: "level-route-halo",
   routeStroke: "level-route-stroke",
   siteLinks: "level-site-links",
@@ -138,6 +145,7 @@ export function LevelMap() {
   const containerRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
+  const [hoveredLine, setHoveredLine] = useState<string | null>(null);
   // The loading overlay fades out once the basemap and the buses are in, then goes.
   const [showOverlay, setShowOverlay] = useState(true);
   // 'level' frames the level's features (where it has a place), 'all' the whole record.
@@ -213,16 +221,10 @@ export function LevelMap() {
   );
   const isLit = (entity: string) =>
     Boolean(highlight && (highlight.all || highlight.lines.has(entity)));
-  const ends = useMemo(() => {
-    const found = new Set<string>();
-    if (!highlight || highlight.all) return found;
-    for (const branch of lines) {
-      if (!highlight.lines.has(branch.entity)) continue;
-      for (const location of [branch.location0, branch.location1])
-        if (!highlight.locations.has(location)) found.add(location);
-    }
-    return found;
-  }, [highlight, lines]);
+  const ends = useMemo(
+    () => (highlight ? lineEndsOf(highlight, lines) : new Set<string>()),
+    [highlight, lines],
+  );
 
   // ---------------------------------------------------------- Features
 
@@ -276,13 +278,17 @@ export function LevelMap() {
         const on = isLit(branch.entity);
         const value = colouring?.values.get(branch.entity);
         const capacity = branch.capacity_opt ?? branch.capacity ?? 0;
+        const t =
+          colouring && branch.ctype === "Line"
+            ? value === undefined
+              ? 0
+              : lineScale.at(value)
+            : null;
+        const width = branchWidth(on, capacity, t);
         let color = on ? COLORS.line : COLORS.muted;
-        let width = on ? Math.min(6, 1 + capacity / 2000) : 0.8;
         let opacity = on ? 0.95 : 0.45;
-        if (colouring && branch.ctype === "Line") {
-          const t = value === undefined ? 0 : lineScale.at(value);
+        if (t !== null) {
           color = value === undefined ? COLORS.muted : rampColor(t);
-          width = 1.2 + t * 4;
           opacity = 0.95;
         }
         return [
@@ -518,7 +524,7 @@ export function LevelMap() {
       if (event.originalEvent.ctrlKey || event.originalEvent.metaKey)
         toggleSelectedLocation(location);
       else openLevel({ kind: "location", location });
-    } else if (layerId === LAYER.branches || layerId === LAYER.sites) {
+    } else if (layerId === LAYER.branchHit || layerId === LAYER.sites) {
       openLevel({ kind: "entity", entity: String(properties.entity) });
     }
   };
@@ -581,18 +587,25 @@ export function LevelMap() {
     });
   }
 
-  const memberCount = level.kind === "entity" ? 1 : (highlight?.members ?? 0);
-  const located = sites?.length ?? 0;
-  const litLines = highlight ? lines.filter((branch) => isLit(branch.entity)).length : 0;
-
   const interactive = measureMode
     ? []
     : [
         LAYER.regionFill,
-        ...(showLines ? [LAYER.branches] : []),
+        ...(showLines ? [LAYER.branchHit] : []),
         ...(layers.showTopology ? [LAYER.points] : []),
         LAYER.sites,
       ];
+  const hovered = showLines && !measureMode && !layers.isSelecting ? hoveredLine : null;
+
+  const onMouseMove = (event: MapLayerMouseEvent) => {
+    setCursorPosition({ lng: event.lngLat.lng, lat: event.lngLat.lat });
+    const feature = event.features?.[0];
+    setIsHovering(feature !== undefined);
+    const entity: unknown =
+      feature?.layer.id === LAYER.branchHit ? feature.properties?.entity : undefined;
+    const next = typeof entity === "string" ? entity : null;
+    if (next !== hoveredLine) setHoveredLine(next);
+  };
 
   return (
     <div ref={containerRef} className="relative h-full w-full">
@@ -602,13 +615,11 @@ export function LevelMap() {
         onMove={(event) => setViewState(event.viewState)}
         onMoveStart={onMoveStart}
         onLoad={() => setIsLoaded(true)}
-        onMouseMove={(event) => {
-          setCursorPosition({ lng: event.lngLat.lng, lat: event.lngLat.lat });
-          setIsHovering((event.features?.length ?? 0) > 0);
-        }}
+        onMouseMove={onMouseMove}
         onMouseLeave={() => {
           setCursorPosition(null);
           setIsHovering(false);
+          setHoveredLine(null);
         }}
         onClick={onClick}
         boxZoom={false}
@@ -665,6 +676,32 @@ export function LevelMap() {
               "line-width": ["get", "width"],
               "line-opacity": ["get", "opacity"],
             }}
+          />
+          <Layer
+            id={LAYER.branchHover}
+            type="line"
+            filter={["==", ["get", "entity"], hovered ?? ""]}
+            layout={{
+              "line-cap": "round",
+              "line-join": "round",
+              visibility: hovered ? "visible" : "none",
+            }}
+            paint={{
+              "line-color": COLORS.halo,
+              "line-width": ["+", ["get", "width"], 2],
+              "line-opacity": 0.9,
+            }}
+          />
+          {/* Transparent but still hit by queries: MapLibre tests a line against its width, not its opacity. */}
+          <Layer
+            id={LAYER.branchHit}
+            type="line"
+            layout={{
+              "line-cap": "round",
+              "line-join": "round",
+              visibility: showLines ? "visible" : "none",
+            }}
+            paint={{ "line-width": 14, "line-opacity": 0 }}
           />
         </Source>
 
@@ -872,29 +909,6 @@ export function LevelMap() {
           triggerIcon={measureMode ? undefined : LuRuler}
         />
       </Toolbar.Root>
-
-      {/* Bottom left: what the level highlights. */}
-      {highlight && buses && (
-        <div className="bg-surface-900/80 text-surface-300 pointer-events-none absolute bottom-2 left-9 z-10 flex max-w-[55%] flex-col gap-0.5 rounded px-1.5 py-1 text-[10px] leading-tight">
-          <span>
-            <b className="text-surface-100">{highlight.buses.size.toLocaleString()}</b> of{" "}
-            {buses.length.toLocaleString()} buses
-            {ends.size > 0 && `, ${ends.size.toLocaleString()} line ends`}
-          </span>
-          <span>
-            <b className="text-surface-100">{litLines.toLocaleString()}</b> of{" "}
-            {lines.length.toLocaleString()} lines
-          </span>
-          {sites !== null && (
-            <span>
-              <b className="text-surface-100">{located.toLocaleString()}</b> of{" "}
-              {memberCount.toLocaleString()} entities have their own location
-              {located > 0 &&
-                (layers.showSiting ? "; dashed lines join them to their bus" : "; siting hidden")}
-            </span>
-          )}
-        </div>
-      )}
 
       {busesData.status === "error" && (
         <div className="border-danger-500/50 bg-surface-800/95 text-surface-100 absolute inset-x-0 top-12 z-10 mx-auto w-fit rounded border px-3 py-1.5 text-[12px] shadow-lg">

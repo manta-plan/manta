@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 [workspace]
 name = "manta-docs"
@@ -34,13 +34,16 @@ cmd = "python tools/docs/gen_rest_api.py"
 [feature.docs.tasks.docs-howto-index]
 cmd = "python tools/docs/gen_howto_index.py"
 
+[feature.docs.tasks.docs-playbook-schema]
+cmd = "python tools/docs/gen_playbook_schema.py"
+
 [feature.docs.tasks.docs-serve]
 cmd = "python -m zensical serve"
-depends-on = ["docs-rest-api", "docs-howto-index"]
+depends-on = ["docs-rest-api", "docs-howto-index", "docs-playbook-schema"]
 
 [feature.docs.tasks.docs-build]
 cmd = "python -m zensical build --strict"
-depends-on = ["docs-rest-api", "docs-howto-index"]
+depends-on = ["docs-rest-api", "docs-howto-index", "docs-playbook-schema"]
 
 [environments]
 default = ["docs"]

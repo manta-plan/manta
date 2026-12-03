@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { create } from "zustand";
 import { removeProjectInspections } from "../analyse/lib/project-inspections";
 import { removeProjectReports } from "../analyse/lib/project-reports";
@@ -11,7 +15,7 @@ export type Project = {
   id: string;
   name: string;
   description?: string;
-  // The record on the record server the project shows.
+  // The store of the project's data the project shows; the first one when unset.
   recordId?: string;
   lastModified: string;
   // Set on creation and cleared once the welcome dialog is dismissed. Absent on

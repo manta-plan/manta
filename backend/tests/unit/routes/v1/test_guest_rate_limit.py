@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from starlette.requests import Request

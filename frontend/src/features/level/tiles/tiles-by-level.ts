@@ -1,4 +1,9 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { Level } from "../level";
+import { inPeriod } from "../level-sql";
 import { capacityUnit, formatMega, formatNumber, formatPercent, plural } from "./format";
 import type { Group, TileInputs, TileResults } from "./tile-queries";
 import type { TileSpec } from "./tile";
@@ -116,7 +121,7 @@ function opener(
 // ——— Tiles shared by several levels ———
 
 function activeEntities(ctx: TileContext): TileSpec {
-  return fromInputs(ctx, "active", `Entities active in ${ctx.period}`, ({ counts }) => {
+  return fromInputs(ctx, "active", `Entities active${inPeriod(ctx.period)}`, ({ counts }) => {
     const parts =
       counts.with_status > 0
         ? [
@@ -547,7 +552,7 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
   const entity = ctx.inputs.status === "ready" ? ctx.inputs.data.entity : null;
   if (ctx.inputs.status === "ready" && entity === null)
     return [
-      { key: "missing", label: "Entity", value: DASH, detail: `Not active in ${ctx.period}` },
+      { key: "missing", label: "Entity", value: DASH, detail: `Not active${inPeriod(ctx.period)}` },
     ];
   const ctype = entity?.ctype ?? null;
   const unit = capacityUnit(entity?.cap_attribute ?? null);
@@ -604,7 +609,7 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
   }
   if (ctx.results && ctype !== null && ctype !== "Load" && entity?.cap_attribute) {
     tiles.push(
-      fromResults(ctx, "optimised", `Optimised in ${ctx.period}`, ({ entity: e }) => ({
+      fromResults(ctx, "optimised", `Optimised${inPeriod(ctx.period)}`, ({ entity: e }) => ({
         value: e?.capacity_opt == null ? DASH : formatMega(e.capacity_opt, unit),
         detail: `${e?.cap_attribute}_opt`,
       })),
@@ -614,7 +619,7 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
       fromResults(
         ctx,
         "energy",
-        `${generator ? "Generation" : "Throughput"} in ${ctx.period}`,
+        `${generator ? "Generation" : "Throughput"}${inPeriod(ctx.period)}`,
         ({ entity: e }, results) => {
           const flow = flowOf(results, ctype);
           const energy =

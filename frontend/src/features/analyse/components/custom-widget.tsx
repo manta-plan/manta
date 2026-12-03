@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import Map, {
@@ -48,6 +52,7 @@ import { EChart } from "../../project/components/echart";
 import { WidgetCard } from "./widget-card";
 import { WidgetIconButton } from "./widget-icon-button";
 import { WidgetMessage, WidgetNoMap } from "../../../components/widget-states";
+import { VIRIDIS } from "../../../utils/palette";
 
 // A widget the user builds from a query of a result table. It draws bars,
 // lines, areas, a table, a single number or a bus map, and with a
@@ -57,18 +62,6 @@ const CARTO_BASEMAP_STYLE = {
   dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
   light: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
 };
-const VIRIDIS = [
-  "#440154",
-  "#482878",
-  "#3e4989",
-  "#31688e",
-  "#26828e",
-  "#1f9e89",
-  "#35b779",
-  "#6ece58",
-  "#b5de2b",
-  "#fde725",
-];
 const SERIES_PALETTE = [
   "#5699ff",
   "#f2a541",

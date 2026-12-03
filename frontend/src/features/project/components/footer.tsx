@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { LuWifi, LuWifiOff, LuLoaderCircle, LuCloud, LuCircleUser } from "react-icons/lu";
 import { useSessionUser } from "../../auth/session";
 import { useAppStore } from "../../home/store";
@@ -21,7 +25,7 @@ function ConnectionButton() {
     <button
       type="button"
       onClick={reconnect}
-      title="Reconnect to the record server"
+      title="Reconnect to the datarecord session"
       className={`flex cursor-pointer items-center gap-1 hover:underline ${connected ? "text-ok-500" : "text-danger-500"}`}
     >
       {connected ? <LuWifi size={11} /> : <LuWifiOff size={11} />}

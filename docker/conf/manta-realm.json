@@ -2,6 +2,9 @@
   "realm": "manta",
   "enabled": true,
   "displayName": "Manta",
+  "accessTokenLifespan": 3600,
+  "ssoSessionIdleTimeout": 604800,
+  "ssoSessionMaxLifespan": 604800,
   "roles": {
     "realm": [
       {
@@ -29,20 +32,34 @@
         "backchannel.logout.session.required": "true",
         "backchannel.logout.revoke.offline.tokens": "false"
       },
+      "protocolMappers": [
+        {
+          "name": "manta-client-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "manta-client",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
       "fullScopeAllowed": true
     }
   ],
   "users": [
     {
       "id": "0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41",
-      "username": "manta-admin",
+      "username": "${MANTA_ADMIN_USERNAME}",
       "enabled": true,
       "emailVerified": true,
-      "email": "manta-admin@example.com",
+      "email": "${MANTA_ADMIN_USERNAME}@example.com",
       "credentials": [
         {
           "type": "password",
-          "value": "manta-admin",
+          "value": "${MANTA_ADMIN_PASSWORD}",
           "temporary": false
         }
       ],

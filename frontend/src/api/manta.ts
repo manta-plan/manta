@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { clearSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
 
 export function getJson<ResponseBody>(url: string) {
@@ -7,6 +11,16 @@ export function getJson<ResponseBody>(url: string) {
 export function postJson<ResponseBody>(url: string, body: unknown) {
   return requestJson<ResponseBody>(url, {
     method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+export function putJson<ResponseBody>(url: string, body: unknown) {
+  return requestJson<ResponseBody>(url, {
+    method: "PUT",
     headers: {
       "Content-Type": "application/json",
     },

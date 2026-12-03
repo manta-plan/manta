@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { FilterDimension } from "./inspect-filters";
 import type { ResultTableInfo } from "./result-source";
 

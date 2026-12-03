@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
+
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 # Prepares the hosting project and makes sure the VM exists and is running.
 # Every step skips what is already there, so this is safe to re-run.
 #
 #   1. Enables the Compute Engine API.
 #   2. Creates the firewall rules for the network tag `manta`.
 #   3. Creates the VM with a static external IP, unless it already exists.
+#      An existing VM keeps its machine type.
 #
 # Writes `created` (true/false) and `ip` to $GITHUB_OUTPUT.
 set -euo pipefail
 
 : "${GCP_PROJECT:?}" "${GCP_ZONE:?}" "${GCP_MACHINE_TYPE:?}" "${VM_NAME:?}"
 
+# The machine type this deployment asked for by name, empty when it uses the
+# default. GCP_MACHINE_TYPE is always set, and only used to create the VM.
+MACHINE_TYPE_INPUT=${MACHINE_TYPE_INPUT:-}
 NETWORK=${GCP_NETWORK:-default}
 IMAGE_FAMILY=${GCP_IMAGE_FAMILY:-debian-13}
-# The default 10 GB cannot hold the images the stack builds (the PyPSA block
+# The default 10 GB cannot hold the images the stack runs (the PyPSA block
 # image alone is several GB), and model runs write their outputs to this disk
 # too, so leave plenty of headroom.
 BOOT_DISK_SIZE=${GCP_BOOT_DISK_SIZE:-200GB}
@@ -63,18 +72,18 @@ ensure_firewall_rule manta-allow-web \
   --allow tcp:80,tcp:443 --source-ranges 0.0.0.0/0 \
   --description "HTTP and HTTPS to the frontend (Caddy) of Manta instances"
 
-if g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" >/dev/null 2>&1; then
+if described=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --format='value(status,machineType)' 2>/dev/null); then
   created=false
-  status=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --format='value(status)')
-  echo "==> VM $VM_NAME already exists ($status)"
-  if [ "$status" = "TERMINATED" ] || [ "$status" = "SUSPENDED" ]; then
-    echo "==> Starting $VM_NAME"
-    if [ "$status" = "SUSPENDED" ]; then
-      g compute instances resume "$VM_NAME" --zone "$GCP_ZONE"
-    else
-      g compute instances start "$VM_NAME" --zone "$GCP_ZONE"
-    fi
+  read -r status machine_type <<<"$described"
+  machine_type=${machine_type##*/}
+  echo "==> VM $VM_NAME already exists ($status, $machine_type)"
+  if [ -n "$MACHINE_TYPE_INPUT" ] && [ "$MACHINE_TYPE_INPUT" != "$machine_type" ]; then
+    echo "::warning::VM $VM_NAME already exists as $machine_type, so machine_type $MACHINE_TYPE_INPUT was not applied. To change it, stop the VM and edit its machine type in GCP."
   fi
+  case "$status" in
+    TERMINATED) g compute instances start "$VM_NAME" --zone "$GCP_ZONE" ;;
+    SUSPENDED) g compute instances resume "$VM_NAME" --zone "$GCP_ZONE" ;;
+  esac
 else
   created=true
   if ! g compute addresses describe "$ADDRESS" --region "$REGION" >/dev/null 2>&1; then

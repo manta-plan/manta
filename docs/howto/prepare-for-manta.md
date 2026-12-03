@@ -145,8 +145,8 @@ You may need to change some of your steps before they fit:
 - If your workflow builds the model from raw data, keep those steps out of the blocks.
   A playbook currently starts from a fully built model, with no new, raw data processing steps expected.
   This includes data downloads.
-- If your workflow decides from the data whether a step should run, add that decision as a setting in the block's configuration.
-  Manta works out which blocks run [from the block configuration alone](../explanation/blocks-and-playbooks.md#conditions-look-only-at-settings), before the run starts.
+- If your workflow decides from the data whether a step should run, add that decision as an input of the playbook.
+  Manta works out which blocks run [from the playbook inputs alone](../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs), before the run starts.
 - If your workflow repeats a step until a result converges, keep the loop inside one block.
   A playbook runs each of its steps at most once, in order; specific blocks can be referenced in more than one step.
 
@@ -155,13 +155,13 @@ You may need to change some of your steps before they fit:
     We plan to integrate block loops (to convergence or between blocks that pass data between them), as well as block parallelisation.
     This will all be configurable at the playbook level.
 
-The shortest block included in Manta shows what one step looks like as a block:
+The time partition block included in Manta shows what one step looks like as a block:
 
-```python title="playbook-library/src/playbook_library/time_cluster.py"
---8<-- "playbook-library/src/playbook_library/time_cluster.py"
+```python title="playbook-library/src/playbook_library/time_partition.py"
+--8<-- "playbook-library/src/playbook_library/time_partition.py:docs-block"
 ```
 
-`ClusterTime` builds a PyPSA network from the revision it gets, aggregates the network's time series, and writes the result as a new revision.
+`TimePartition` groups the snapshots of the revision it gets into clusters, and writes them as a named time aggregation in a new revision.
 Its three class attributes set its environment, its configuration, and the dimension it requires.
 
 To check a block, [run it on its own](https://github.com/manta-plan/manta/blob/main/playbook/README.md#running-one-block) from a data record that represents the output of a prior block (or the input to the playbook, if the first block) and pass the required configuration.
@@ -178,7 +178,7 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
   If your workflow has one configuration file for all its steps, split it by block.
 - Give each setting a type and a default, and state the values it accepts.
 - If a rule joins two settings, write it as a check in the model.
-  `ClusterTimeConfig` in the block above refuses a configuration unless exactly one of `segments` and `n_hours` is set.
+  `TimePartitionConfig` in the block above refuses a configuration unless exactly one of `segments` and `n_hours` is set.
 - If a step reads a value from an environment variable, make it a setting.
 
 ## State the dimensions each block requires
@@ -186,7 +186,7 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
 Each block declares the dimensions it requires, the dimensions it adds, and the dimensions it removes.
 Manta follows these declarations along a playbook.
 It refuses the playbook before the run if a block requires a dimension that the model lacks at that point in the playbook.
-`ClusterTime` requires `snapshot`, and the myopic capacity expansion block requires `snapshot` and `period`.
+`TimePartition` requires `snapshot`, and the myopic capacity expansion block requires `snapshot` and `period`.
 
 To prepare, write down for each block which dimensions of your schema it requires, adds, and removes.
 For example, a block that only works on a model with investment periods requires the dimension that contains those periods.

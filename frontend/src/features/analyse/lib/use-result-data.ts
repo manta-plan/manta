@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { createContext, useContext, useMemo } from "react";
 import useSWRImmutable from "swr/immutable";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
@@ -82,7 +86,7 @@ export function useLoadResultCatalogue(): CatalogueState {
   if (recordStatus === "error")
     return {
       status: "error",
-      error: recordError ?? "Can't reach the record server.",
+      error: recordError ?? "Can't reach the datarecord session.",
       retry: reconnect,
     };
   if (catalogue) return { status: "ready", catalogue };

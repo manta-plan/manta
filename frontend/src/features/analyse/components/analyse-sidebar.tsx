@@ -1,20 +1,21 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { GiMagnifyingGlass } from "react-icons/gi";
-import { LuChartBar, LuDatabase, LuPlus, LuSearch } from "react-icons/lu";
+import { LuChartBar, LuPlus, LuSearch } from "react-icons/lu";
 import { SidebarPanel } from "../../project/components/sidebar-panel";
 import { useProjectStore } from "../../project/store/project-store";
-import { DataPanel } from "./data-panel";
 import { InspectionsPanel } from "./inspections-panel";
 import { ReportsPanel } from "./reports-panel";
 
-// Data, Views and Reports at 1:2:1, so Views stays the main list.
-const DEFAULT_TOP_SHARE = 75;
+// Views and Reports at 2:1, so Views stays the main list.
+const DEFAULT_TOP_SHARE = 67;
 const MINIMUM_REPORTS_HEIGHT = 160;
-const MINIMUM_DATA_VIEWS_HEIGHT = 96;
+const MINIMUM_TOP_HEIGHT = 96;
 const SEPARATOR_HEIGHT = 4;
-// Data and Views each keep their minimum, with the separator between them.
-const MINIMUM_TOP_HEIGHT = 2 * MINIMUM_DATA_VIEWS_HEIGHT + SEPARATOR_HEIGHT;
 
 const tooltipPopupClassName =
   "border-surface-600 bg-surface-950 text-surface-100 rounded border px-2 py-1 text-[11px] shadow-lg";
@@ -101,12 +102,11 @@ function useDivider(
   };
 }
 
-// The Analyse tab: Data (what there is to chart), Views (pages of widgets
-// that chart it) and Reports (paper pages of widgets).
+// The Analyse tab: Views (pages of widgets) and Reports (paper pages of
+// widgets). The tables they chart are in the table registry, opened from the
+// custom widget's SQL editor.
 export function AnalyseSidebar() {
   const sidebarRef = useRef<HTMLElement>(null);
-  const topRef = useRef<HTMLDivElement>(null);
-  const [isFindingData, setFindingData] = useState(false);
   const [isFindingView, setFindingView] = useState(false);
   const openNewReportDrawer = useProjectStore((s) => s.openNewReportDrawer);
   const openNewInspectionDrawer = useProjectStore((s) => s.openNewInspectionDrawer);
@@ -116,8 +116,6 @@ export function AnalyseSidebar() {
     MINIMUM_REPORTS_HEIGHT + SEPARATOR_HEIGHT,
     DEFAULT_TOP_SHARE / 100,
   );
-  // Data starts at a third of the top part (1 of Data:Views 1:2).
-  const data = useDivider(topRef, MINIMUM_DATA_VIEWS_HEIGHT, MINIMUM_DATA_VIEWS_HEIGHT, 1 / 3);
 
   return (
     <aside
@@ -130,72 +128,33 @@ export function AnalyseSidebar() {
           height: `clamp(${MINIMUM_TOP_HEIGHT}px, ${primary.height === null ? `${DEFAULT_TOP_SHARE}%` : `${primary.height}px`}, calc(100% - ${MINIMUM_REPORTS_HEIGHT + SEPARATOR_HEIGHT}px))`,
         }}
       >
-        <div ref={topRef} className="flex h-full flex-col">
-          <div
-            data-tour="data-panel"
-            className={`min-h-24 overflow-hidden ${data.height === null ? "flex-[1]" : "shrink-0"}`}
-            style={
-              data.height === null
-                ? undefined
-                : { height: `clamp(6rem, ${data.height}px, calc(100% - 6rem))` }
-            }
-          >
-            <SidebarPanel
-              icon={LuDatabase}
-              label="Data"
-              action={
+        <div data-tour="views-panel" className="h-full overflow-hidden">
+          <SidebarPanel
+            icon={GiMagnifyingGlass}
+            label="Views"
+            action={
+              <div className="flex items-center gap-2">
                 <HeaderButton
-                  label={isFindingData ? "Hide search" : "Find a table"}
-                  isPressed={isFindingData}
-                  onClick={() => setFindingData((open) => !open)}
+                  label={isFindingView ? "Hide search" : "Find a view"}
+                  isPressed={isFindingView}
+                  onClick={() => setFindingView((open) => !open)}
                 >
                   <LuSearch size={13} />
                 </HeaderButton>
-              }
-            >
-              <DataPanel showSearch={isFindingData} />
-            </SidebarPanel>
-          </div>
-          <div
-            role="separator"
-            aria-label="Resize the Data and Views panels"
-            aria-orientation="horizontal"
-            tabIndex={0}
-            {...data.handlers}
-            onKeyDown={data.onKeyDown}
-            className={separatorClassName}
-          />
-          <div
-            data-tour="views-panel"
-            className={`min-h-24 overflow-hidden ${data.height === null ? "flex-[2]" : "flex-1"}`}
+                <HeaderButton
+                  label="New view"
+                  tourId="new-inspection-action"
+                  onClick={openNewInspectionDrawer}
+                >
+                  <LuPlus size={13} />
+                </HeaderButton>
+              </div>
+            }
+            onHeaderPointerDown={primary.handlers.onPointerDown}
+            onHeaderPointerMove={primary.handlers.onPointerMove}
           >
-            <SidebarPanel
-              icon={GiMagnifyingGlass}
-              label="Views"
-              action={
-                <div className="flex items-center gap-2">
-                  <HeaderButton
-                    label={isFindingView ? "Hide search" : "Find a view"}
-                    isPressed={isFindingView}
-                    onClick={() => setFindingView((open) => !open)}
-                  >
-                    <LuSearch size={13} />
-                  </HeaderButton>
-                  <HeaderButton
-                    label="New view"
-                    tourId="new-inspection-action"
-                    onClick={openNewInspectionDrawer}
-                  >
-                    <LuPlus size={13} />
-                  </HeaderButton>
-                </div>
-              }
-              onHeaderPointerDown={data.handlers.onPointerDown}
-              onHeaderPointerMove={data.handlers.onPointerMove}
-            >
-              <InspectionsPanel showSearch={isFindingView} />
-            </SidebarPanel>
-          </div>
+            <InspectionsPanel showSearch={isFindingView} />
+          </SidebarPanel>
         </div>
       </div>
       <div

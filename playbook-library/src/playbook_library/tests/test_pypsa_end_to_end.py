@@ -1,63 +1,46 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """A whole playbook of real blocks, run against a real but tiny network.
 
 This is the end-to-end check: a network revision goes in, each block writes a new
 revision into the same store, and the last revision holds the finished result. The
-playbooks are the ones this library ships, and the network and example playbook are the
-ones `examples.py` runs, so what a contributor runs by hand is what is tested here.
+playbooks are the ones this library ships.
 """
-
-import json
-import shutil
-from pathlib import Path
-from uuid import UUID
 
 import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
 
-from datarecord import Revision, Workspace
+from datarecord import Revision
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.run import open_revision
-from playbook.playbooks import Playbook
-from playbook.playbooks.yaml_io import playbook_from_doc
 
-from playbook_library.examples import EXAMPLE_PLAYBOOK, build_example_network
+from playbook_library.examples import EXAMPLE_PLAYBOOK
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
-from playbook_library.playbooks import library_playbooks
-from playbook_library.public_data import download_public_store
 from playbook_library.pypsa_helpers import BUILT_COMPONENTS, nominal_attr, to_network
 
 pytestmark = pytest.mark.pypsa
 
 
-def build_playbook(name: str = EXAMPLE_PLAYBOOK) -> Playbook:
-    return playbook_from_doc(library_playbooks()[name].doc)
-
-
 @pytest.fixture
-def network(store_revision) -> Revision:
-    return store_revision(build_example_network(), "start")
+def network(store_revision, new_single_period_network) -> Revision:
+    return store_revision(new_single_period_network(), "start")
 
 
-CLUSTER_EXPAND_DISPATCH_CONFIG = {
-    "globals": {"expansion_mode": "overnight"},
-    "cluster": {"n_hours": 3},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
+TINY_NETWORK_SETTINGS = {
+    "cluster": {"name": "agg_3h", "n_hours": 3, "segments": None},
+    "expansion_overnight": {"time_aggregation": "agg_3h"},
+    "expansion_myopic": {"time_aggregation": "agg_3h"},
     "dispatch": {"optimize_config": {"horizon": 4}},
 }
 
 
-def test_the_example_playbook_runs_from_one_network_to_another(network, workspace):
-    ref = build_playbook().run(
-        RevisionRef.from_revision(network), library_playbooks()[EXAMPLE_PLAYBOOK].default_config
-    )
+def test_the_example_playbook_runs_from_one_network_to_another(network, workspace, tuned_playbook):
+    ref = tuned_playbook(EXAMPLE_PLAYBOOK).run(RevisionRef.from_revision(network), {})
     result = open_revision(workspace, ref)
 
     assert result.store is network.store
@@ -67,9 +50,11 @@ def test_the_example_playbook_runs_from_one_network_to_another(network, workspac
     assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
 
 
-def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(network, workspace):
-    ref = build_playbook("cluster-expand-dispatch").run(
-        RevisionRef.from_revision(network), CLUSTER_EXPAND_DISPATCH_CONFIG
+def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
+    network, workspace, tuned_playbook
+):
+    ref = tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
+        RevisionRef.from_revision(network), {}
     )
     result = open_revision(workspace, ref)
 
@@ -79,32 +64,17 @@ def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(network, 
     assert lineage[0] == network.id
 
     n = to_network(result)
-    assert len(n.snapshots) == 8  # clustered down from 24
-    # Capacity was chosen by the expansion block and dispatch could not change it.
-    assert not n.generators.p_nom_extendable["gen"]
-    assert n.generators.p_nom["gen"] == pytest.approx(50.0, rel=1e-3)
+    assert len(n.snapshots) == 24
+    assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
 
 
-def test_the_network_the_playbook_started_from_is_left_alone(network):
-    build_playbook("cluster-expand-dispatch").run(
-        RevisionRef.from_revision(network), CLUSTER_EXPAND_DISPATCH_CONFIG
+def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_playbook):
+    tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
+        RevisionRef.from_revision(network), {}
     )
     n = to_network(network)
     assert len(n.snapshots) == 24
     assert n.generators.p_nom_extendable["gen"]
-
-
-@pytest.fixture(scope="session")
-def bel_store(tmp_path_factory) -> Path:
-    return download_public_store("BEL-pre-aggregated", tmp_path_factory.mktemp("bel-download"))
-
-
-@pytest.fixture
-def bel(tmp_path, bel_store, workspace: Workspace) -> Revision:
-    store_dir = tmp_path / "BEL"
-    shutil.copytree(bel_store, store_dir)
-    revisions = json.loads((store_dir / "revisions.json").read_text())
-    return workspace.store(str(store_dir)).revision(UUID(revisions["inputs"]))
 
 
 BUILT_CARRIERS = [

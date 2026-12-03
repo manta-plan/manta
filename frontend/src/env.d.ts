@@ -1,11 +1,8 @@
-/// <reference types="vite/client" />
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
 
-interface ImportMetaEnv {
-  /** Google Apps Script web-app URL that appends feedback rows to a sheet. */
-  readonly VITE_FEEDBACK_ENDPOINT?: string;
-  /** The record server's shared dev token; it ships in the bundle. */
-  readonly VITE_RECORD_TOKEN?: string;
-}
+/// <reference types="vite/client" />
 
 /** Short git commit of the build, injected by vite.config.ts. */
 declare const __APP_VERSION__: string;

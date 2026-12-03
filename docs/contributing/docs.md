@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Documentation
 
-This page shows how to build the documentation site, refresh the REST API reference, add a how-to guide, and find the rules a page follows.
+This page shows how to build the documentation site, refresh the generated reference pages, add a how-to guide, and find the rules a page follows.
 You need [pixi](https://pixi.prefix.dev/) for the site and [uv](https://docs.astral.sh/uv/) for the API schema.
 
 ## Build and serve the site
@@ -68,6 +68,13 @@ Use the names under `tags_allowed` in `mkdocs.yml`, because the build fails on a
 `description` is the text shown for the guide in the table, in the column "Use it to".
 `pixi run docs-build` and `pixi run docs-serve` update the table before they build the site, with `tools/docs/gen_howto_index.py`.
 Add the page to the `nav` in `mkdocs.yml`, then commit the changed table with the guide.
+
+## Refresh the playbook schema reference
+
+The [playbook schema](../reference/playbook/schema.md) page is generated from `playbook/src/playbook/playbooks/playbook.schema.json`, the JSON schema of a playbook document.
+`pixi run docs-build` and `pixi run docs-serve` regenerate the page first, with `tools/docs/gen_playbook_schema.py`.
+To regenerate it alone, run `pixi run docs-playbook-schema`.
+Git ignores the page, so edit the generator rather than the page.
 
 ## Writing rules
 

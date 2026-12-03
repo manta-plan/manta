@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useRegions } from "../../level/map-graph/map-graph-data";
 import { regionFeatures } from "./record-geo";
 

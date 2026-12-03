@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState } from "react";
 import { LuEllipsis, LuFolder, LuFolderPlus, LuPencil, LuTrash2 } from "react-icons/lu";
 import { Menu } from "@base-ui/react/menu";
@@ -8,6 +12,10 @@ import { useAppStore } from "../store";
 import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
+
+// The beta gives every tester one project, with the example data copied in: creating and
+// removing projects is off until a project can choose its data.
+const PROJECTS_LOCKED_REASON = "Disabled during the beta: every tester gets one project.";
 
 export function ProjectsSection() {
   const projects = useAppStore((s) => s.projects);
@@ -68,7 +76,9 @@ export function ProjectsSection() {
         action={
           <button
             onClick={openNewProjectDrawer}
-            className="bg-accent-600 hover:bg-accent-500 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white"
+            disabled
+            title={PROJECTS_LOCKED_REASON}
+            className="bg-surface-700 text-surface-500 flex h-8 cursor-not-allowed items-center gap-1.5 rounded px-3 text-[12px] font-medium"
           >
             <LuFolderPlus size={14} />
             New Project
@@ -83,11 +93,13 @@ export function ProjectsSection() {
           </div>
           <h2 className="text-surface-100 mt-3 text-[14px] font-medium">No projects yet</h2>
           <p className="text-surface-400 mt-1 max-w-sm text-[12px] leading-5">
-            Create a project to explore the record on the record server.
+            Create a project to explore its data.
           </p>
           <button
             onClick={openNewProjectDrawer}
-            className="bg-accent-600 hover:bg-accent-500 mt-4 flex h-8 items-center gap-1.5 rounded px-3 text-[12px] font-medium text-white"
+            disabled
+            title={PROJECTS_LOCKED_REASON}
+            className="bg-surface-700 text-surface-500 mt-4 flex h-8 cursor-not-allowed items-center gap-1.5 rounded px-3 text-[12px] font-medium"
           >
             <LuFolderPlus size={14} />
             New Project
@@ -141,7 +153,9 @@ export function ProjectsSection() {
                       </Menu.Item>
                       <Menu.Item
                         onClick={() => setProjectToRemove({ id: project.id, name: project.name })}
-                        className="text-danger-500 data-[highlighted]:bg-danger-500 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
+                        disabled
+                        title={PROJECTS_LOCKED_REASON}
+                        className="text-surface-500 flex cursor-not-allowed items-center gap-2 px-3 py-1.5 outline-none"
                       >
                         <LuTrash2 size={14} />
                         <span>Remove</span>

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 // Snipping-tool capture: render the page with snapdom, then crop the region
 // the user dragged. snapdom only sees this page's DOM, not other windows.
 

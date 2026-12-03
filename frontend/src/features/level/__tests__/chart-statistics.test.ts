@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { describe, expect, it } from "vitest";
 import type { Level } from "../level";
 import { statisticsFor } from "../chart/statistics";
@@ -13,9 +17,8 @@ const labels = (level: Level, inspect: boolean) =>
   statisticsFor(level, inspect).map((s) => s.label);
 
 describe("statistics per level", () => {
-  it("has none on a single entity or a global constraint", () => {
+  it("has none on a single entity", () => {
     expect(statisticsFor({ kind: "entity", entity: "g" }, true)).toEqual([]);
-    expect(statisticsFor({ kind: "component", ctype: "GlobalConstraint" }, true)).toEqual([]);
   });
 
   it("says Starting in Build and Actual on a run result for capacity charts", () => {

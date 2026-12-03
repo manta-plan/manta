@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import os
 import socket
 import subprocess
@@ -13,14 +17,25 @@ import httpx2
 import psycopg
 import pytest
 from botocore.config import Config
+from datarecord_session_fake import FakeDatarecordSessionLauncher
 from dotenv import dotenv_values
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from keycloak import KeycloakAdmin, KeycloakOpenIDConnection
 from keycloak.openid_connection import KeycloakOpenID
 from mypy_boto3_s3.client import S3Client
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from testcontainers.compose import DockerCompose
 
+from manta.config.database_config import get_db_session
+from manta.config.datarecord_session_config import (
+    get_datarecord_session_http,
+    get_datarecord_session_launcher,
+)
+from manta.config.keycloak_config import get_keycloak_openid, get_signing_keys
+from manta.config.keycloak_signing_keys import SigningKeyCache
+from manta.routes.v1 import router as v1_router
 from manta.services.example_data_service import ExampleDataService
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -28,6 +43,10 @@ DOCKER_DIR = REPO_ROOT / "docker"
 BACKEND_ENV_FILE = REPO_ROOT / "backend" / ".env"
 DOCKER_ENV_TEST_FILE = REPO_ROOT / "docker" / ".env.test"
 EXAMPLE_STORE = "ac-dc-meshed"
+MAX_CONCURRENT_RUNS_PER_USER = 4
+"""The app under test's MANTA_MAX_CONCURRENT_RUNS_PER_USER. Set here rather than left
+to backend/.env, whose value suits a deployment: most tests start their runs as the
+same user and several do not wait for them to finish."""
 
 
 def _print_logs(label: str, stdout: str, stderr: str) -> None:
@@ -35,6 +54,12 @@ def _print_logs(label: str, stdout: str, stderr: str) -> None:
     print(stdout)
     if stderr:
         print(f"----- {label} stderr -----\n{stderr}")
+
+
+@pytest.fixture(scope="session")
+def max_concurrent_runs_per_user() -> int:
+    """How many active runs the app under test allows one user."""
+    return MAX_CONCURRENT_RUNS_PER_USER
 
 
 @pytest.fixture(scope="session")
@@ -156,20 +181,27 @@ def s3_client(seaweedfs_service: dict[str, str]) -> S3Client:
 
 
 @pytest.fixture(scope="session")
-def example_store(
-    s3_client: S3Client, postgres_service: dict[str, str], app_server: str
-) -> Iterator[Callable[[str], dict[str, dict[str, str]]]]:
-    """Returns a function that copies the example datarecord store the app downloaded on
-    startup under a project's own prefix (once per project), the same way new users'
-    example projects are filled, and returns the run payload fields for its `inputs`
-    revision — a real starting record for tests that run a playbook to completion."""
+def db_engine(postgres_service: dict[str, str], app_server: str) -> Iterator[Engine]:
+    """An engine on the app's database, migrated by the app at startup."""
     env = dotenv_values(BACKEND_ENV_FILE)
     engine = create_engine(
         f"postgresql+psycopg://{env['POSTGRES_USER']}:{env['POSTGRES_PASSWORD']}"
         f"@{postgres_service['host']}:{postgres_service['port']}/{env['POSTGRES_DB']}"
     )
-    with Session(engine) as db:
-        service = ExampleDataService(db, s3_client, env["S3_BUCKET"])
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def example_store(
+    s3_client: S3Client, db_engine: Engine
+) -> Iterator[Callable[[str], dict[str, dict[str, str]]]]:
+    """Returns a function that copies the example datarecord store the app downloaded on
+    startup under a project's own prefix (once per project), the same way new users'
+    example projects are filled, and returns the run payload fields for its `base`
+    revision — a real starting record for tests that run a playbook to completion."""
+    with Session(db_engine) as db:
+        service = ExampleDataService(db, s3_client, dotenv_values(BACKEND_ENV_FILE)["S3_BUCKET"])
 
         @cache
         def copy(project_uuid: str) -> dict[str, dict[str, str]]:
@@ -178,7 +210,6 @@ def example_store(
             return {"data_record": record.model_dump(mode="json")}
 
         yield copy
-    engine.dispose()
 
 
 @pytest.fixture(scope="session")
@@ -187,7 +218,7 @@ def example_store_exists(s3_client: S3Client) -> Callable[[str], bool]:
     bucket = dotenv_values(BACKEND_ENV_FILE)["S3_BUCKET"]
 
     def exists(project_uuid: str) -> bool:
-        key = f"{project_uuid}/{EXAMPLE_STORE}/revisions.json"
+        key = f"{project_uuid}/{EXAMPLE_STORE}/store.json"
         return s3_client.list_objects_v2(Bucket=bucket, Prefix=key).get("KeyCount") == 1
 
     return exists
@@ -215,17 +246,11 @@ def kc_admin_client(keycloak_service: dict[str, str]) -> KeycloakAdmin:
     return KeycloakAdmin(connection=kc_adm_connection)
 
 
-@pytest.fixture(scope="session")
-def second_user(
-    app_server: str, kc_oidc_client: KeycloakOpenID, kc_admin_client: KeycloakAdmin
-) -> tuple[str, str]:
-    """A second, distinct registered identity's username and password — for asserting
-    that one user can't act on another user's resources (e.g. project ownership
-    checks). Session-scoped: created once via the Keycloak admin API and reused by
-    every test that needs a non-owner, rather than provisioning a fresh Keycloak user
-    per test."""
-    username = f"mallory-{uuid4()}"
-    password = "mallory-password"  # noqa: S105 — test-only, ephemeral Keycloak instance
+def _create_user(app_server: str, kc_admin_client: KeycloakAdmin, name: str) -> tuple[str, str]:
+    """Creates a user via the Keycloak admin API and logs them in once, so their manta
+    user exists. Returns their username and password."""
+    username = f"{name}-{uuid4()}"
+    password = f"{name}-password"
     kc_admin_client.create_user(
         {
             "username": username,
@@ -236,14 +261,31 @@ def second_user(
         }
     )
 
-    token = kc_oidc_client.token(username, password)
-    claims = kc_oidc_client.decode_token(token["access_token"], validate=False)
     response = httpx2.post(
-        f"{app_server}/v1/auth/register",
-        json={"username": username, "idp_subject": claims["sub"], "idp_source": claims["iss"]},
+        f"{app_server}/v1/auth/login", json={"username": username, "password": password}
     )
-    assert response.status_code == 201
+    assert response.status_code == 200
     return username, password
+
+
+@pytest.fixture(scope="session")
+def second_user(app_server: str, kc_admin_client: KeycloakAdmin) -> tuple[str, str]:
+    """A second, distinct identity's username and password — for asserting
+    that one user can't act on another user's resources (e.g. project ownership
+    checks). Session-scoped: created once via the Keycloak admin API, logged in once
+    so its manta user exists, and reused by every test that needs a non-owner, rather
+    than provisioning a fresh Keycloak user per test."""
+    return _create_user(app_server, kc_admin_client, "mallory")
+
+
+@pytest.fixture
+def new_user_headers(
+    app_server: str, kc_admin_client: KeycloakAdmin, kc_oidc_client: KeycloakOpenID
+) -> dict[str, str]:
+    """The auth headers of a user created for this test alone — for a test that depends
+    on everything the user has ever done, such as how many runs they have active."""
+    token = kc_oidc_client.token(*_create_user(app_server, kc_admin_client, "trent"))
+    return {"Authorization": f"Bearer {token['access_token']}"}
 
 
 @pytest.fixture
@@ -297,6 +339,8 @@ def app_server(
         "KEYCLOAK_PORT": keycloak_service["port"],
         # Only the small store every test needs, instead of all of them.
         "EXAMPLE_DATA_STORES": EXAMPLE_STORE,
+        "MANTA_MAX_CONCURRENT_RUNS_PER_USER": str(MAX_CONCURRENT_RUNS_PER_USER),
+        "DATARECORD_SESSION_SWEEP": "false",
     }
 
     process = subprocess.Popen(  # noqa: S603 — fixed args, no untrusted input
@@ -318,3 +362,46 @@ def app_server(
     finally:
         process.terminate()
         process.wait(timeout=10)
+
+
+@pytest.fixture
+def admin_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
+    """manta-admin's auth headers, with its manta user created by logging in through the app."""
+    response = httpx2.post(
+        f"{app_server}/v1/auth/login", json={"username": "manta-admin", "password": "manta-admin"}
+    )
+    assert response.status_code == 200
+    token = kc_oidc_client.token("manta-admin", "manta-admin")
+    return {"Authorization": f"Bearer {token['access_token']}"}
+
+
+@pytest.fixture
+def datarecord_session_launcher() -> FakeDatarecordSessionLauncher:
+    return FakeDatarecordSessionLauncher(stores={EXAMPLE_STORE})
+
+
+@pytest.fixture
+def datarecord_session_api(
+    db_engine: Engine,
+    kc_oidc_client: KeycloakOpenID,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+) -> Iterator[TestClient]:
+    """The app's routes in process, on the test stack, with sessions from
+    datarecord_session_launcher instead of Docker."""
+
+    def db_session() -> Iterator[Session]:
+        with Session(db_engine) as db:
+            yield db
+
+    signing_keys = SigningKeyCache(fetch_jwks=kc_oidc_client.certs, ttl_seconds=600)
+    app = FastAPI()
+    app.include_router(v1_router)
+    app.dependency_overrides = {
+        get_db_session: db_session,
+        get_keycloak_openid: lambda: kc_oidc_client,
+        get_signing_keys: lambda: signing_keys,
+        get_datarecord_session_launcher: lambda: datarecord_session_launcher,
+        get_datarecord_session_http: lambda: datarecord_session_launcher.http,
+    }
+    with TestClient(app) as client:
+        yield client

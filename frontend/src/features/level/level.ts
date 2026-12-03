@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { componentOfPageId, componentPageId } from "./component-page";
 import { entityOfPageId, entityPageId } from "./entity-page";
 
@@ -89,6 +93,16 @@ export function isGroupLevel(level: Level): boolean {
 
 export function sameLevel(a: Level, b: Level): boolean {
   return levelPageId(a) === levelPageId(b);
+}
+
+/**
+ * Whether the page id (from the address) names the level. The router hands
+ * the id over URI-decoded ("location:BE0 1", not "location:BE0%201"), so
+ * the two are compared as levels, not as text.
+ */
+export function isLevelOfPageId(level: Level, pageId: string | null): boolean {
+  const open = levelOfPageId(pageId);
+  return open !== null && sameLevel(level, open);
 }
 
 /**

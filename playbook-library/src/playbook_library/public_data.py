@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: Apache-2.0
 
 """Downloads of the datarecord stores in the public `manta-public-test-data` bucket."""
 
@@ -15,7 +15,7 @@ except ImportError as err:
     ) from err
 
 PUBLIC_BUCKET = "manta-public-test-data"
-PUBLIC_DATA_VERSION = "2026-11-11"
+PUBLIC_DATA_VERSION = "2026-12-01"
 
 
 def download_public_store(name: str, store_dir: Path) -> Path:

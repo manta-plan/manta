@@ -1,6 +1,6 @@
-# SPDX-FileCopyrightText: 2026 Manta contributors
+# SPDX-FileCopyrightText: Manta contributors
 #
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: CC0-1.0
 
 site_name: Manta
 site_description: An open-source energy modelling tool, designed to make cutting-edge energy models accessible to all.
@@ -128,6 +128,9 @@ nav:
   - Home: index.md
   - User guide:
       - user-guide/index.md
+      - Manta's purpose: user-guide/purpose.md
+      - How a project works in Manta: user-guide/how-a-project-works.md
+      - Users and scope: user-guide/scope.md
       - Concepts: user-guide/concepts.md
       - Playbooks and blocks: user-guide/playbooks.md
   - How-to guides:
@@ -142,9 +145,8 @@ nav:
       - Blocks and playbooks: installation/blocks-and-playbooks.md
       - Backend: installation/backend.md
       - Frontend: installation/frontend.md
-  - Explanation:
+  - Architecture and design:
       - explanation/index.md
-      - Users and scope: explanation/scope.md
       - Architecture: explanation/architecture.md
       - Orchestration with Prefect: explanation/orchestration.md
       - Blocks, playbooks and the catalogue: explanation/blocks-and-playbooks.md
@@ -154,6 +156,8 @@ nav:
       - Open questions: explanation/open-questions.md
   - Reference:
       - reference/index.md
+      - Playbook syntax: reference/playbook/syntax.md
+      - Playbook schema: reference/playbook/schema.md
       - playbook: reference/playbook/api.md
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md
@@ -162,6 +166,10 @@ nav:
       - Backend: contributing/backend.md
       - Frontend: contributing/frontend.md
       - playbook and playbook-library: contributing/playbook.md
+      - datarecord-session: contributing/datarecord-session.md
       - runner: contributing/runner.md
       - Documentation: contributing/docs.md
       - Test deployment: contributing/test-deployment.md
+      - Architecture decisions:
+          - contributing/decisions/index.md
+          - contributing/decisions/0497-inject-instance-settings-from-github.md

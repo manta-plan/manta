@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useState, type ReactNode } from "react";
 import {
   LuChevronDown,
@@ -94,7 +98,7 @@ export function RecordScenariosPanel({
         title={recordError ?? undefined}
       >
         <span>
-          Can't reach the record server.{" "}
+          Can't reach the datarecord session.{" "}
           <button
             type="button"
             onClick={reconnect}

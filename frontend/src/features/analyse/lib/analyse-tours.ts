@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useProjectStore } from "../../project/store/project-store";
 import { startAfterRender } from "../../project/lib/workspace-tours";
 
@@ -85,7 +89,7 @@ function waitFor(selector: string, timeoutMs = 15000): Promise<void> {
   });
 }
 
-// Data → views → reports, as the home page describes them. The result and
+// Views → reports, as the home page describes them. The result and
 // filter steps need a view open, so the tour opens System Overview for them
 // and comes back home at the end.
 export function startAnalyseWorkspaceTour() {
@@ -102,16 +106,6 @@ export function startAnalyseWorkspaceTour() {
     void waitFor('[data-tour="analyse-home"]').then(next);
   };
   startAfterRender([
-    {
-      element: '[data-tour="data-panel"]',
-      popover: {
-        title: "Data",
-        description:
-          "What there is to chart. Computed tables are ours, built from each solved result: open one for its SQL, assumptions and a preview. Raw tables are the result as the record stores it, to browse.",
-        side: "right",
-        align: "start",
-      },
-    },
     {
       element: '[data-tour="views-panel"]',
       popover: {

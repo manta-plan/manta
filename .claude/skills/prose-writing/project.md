@@ -65,6 +65,13 @@ Contractions such as "doesn't" are allowed, and so is "e.g." before an example.
   "Your framework's source code", not "that code".
   State what each named function does: "`to_network` converts a data record to a PyPSA model", not "the blocks do both with two functions".
 
+## Line breaks
+
+In a Markdown file in the repository, write one sentence per line, with no line breaks at a fixed width, as [CONTRIBUTING.md](../../../CONTRIBUTING.md) states under Markdown files.
+A sentence too long to read on one line may break after a comma or colon, so each line holds one clause.
+Markup that needs its own line keeps it: a definition list has the term on one line and its `:` definition on the next.
+A PR or issue body is exempt, because GitHub renders each line break.
+
 ## Words to avoid
 
 None listed yet.

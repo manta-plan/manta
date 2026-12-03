@@ -1,7 +1,13 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
 name: Playbook test
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { afterEach, describe, expect, it } from "vitest";
 import { setRecordCatalog } from "../../../project/lib/record-server/client";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../../level";
@@ -122,8 +126,8 @@ describe("tile SQL", () => {
     expect(inputsSql(inputs, parts)).not.toContain("rec__base.");
     setRecordCatalog("rec__base");
     const sql = inputsSql(inputs, parts);
-    expect(sql).toContain("rec__base.manta.attribute_summary");
-    expect(sql).toContain("rec__base.manta.location_zones");
+    expect(sql).toContain("rec__base.attribute_summary");
+    expect(sql).toContain('rec__base."pypsa-eur".location_zones');
     expect(sql).toContain("rec__base.attributes.snapshot_weighting_generators");
     expect(resultsSql(scope, resultParts(generators)!)).toContain("rec__base.attributes.p");
   });

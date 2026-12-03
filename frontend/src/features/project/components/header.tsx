@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { Menubar } from "@base-ui/react/menubar";
@@ -13,15 +17,10 @@ import { AboutDialog } from "./about-dialog";
 import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
 import { useAppStore } from "../../home/store";
 import { useProjectStore } from "../store/project-store";
-import {
-  getActiveProjectTab,
-  projectRunHref,
-  projectTabHref,
-  type ProjectTab,
-} from "../lib/project-route";
+import { getActiveProjectTab, projectTabSwitchHref, type ProjectTab } from "../lib/project-route";
 import { InspectResultToolbar } from "../../analyse/components/inspect-result-toolbar";
 import { startAnalyseWorkspaceTour } from "../../analyse/lib/analyse-tours";
-import { lastAnalyseLocation, rememberAnalyseLocation } from "../lib/last-analyse-location";
+import { rememberAnalyseLocation } from "../lib/last-analyse-location";
 import { startBuildWorkspaceTour } from "../lib/workspace-tours";
 import { useWorkspaceView } from "../lib/use-workspace-view";
 import { MantaLogo } from "../../home/components/manta-logo";
@@ -36,7 +35,7 @@ const TABS: { id: ProjectTab; label: string }[] = [
 
 export function Header() {
   const [location, setLocation] = useLocation();
-  const { projectId } = useParams<{ projectId: string }>();
+  const { projectId, detailId } = useParams<{ projectId: string; detailId?: string }>();
   const activeTab = getActiveProjectTab(location);
   const selectedViewId = useProjectStore((s) => s.selectedViewId);
   const isDataPage = /\/analyse\/(computed|raw):/.test(location);
@@ -93,13 +92,7 @@ export function Header() {
   }, [activeTab, location, projectId]);
 
   const goToTab = (tab: ProjectTab) =>
-    setLocation(
-      tab === "run"
-        ? projectRunHref(projectId)
-        : tab === "analyse" && activeTab !== "analyse"
-          ? (lastAnalyseLocation(projectId) ?? projectTabHref(projectId, tab))
-          : projectTabHref(projectId, tab),
-    );
+    setLocation(projectTabSwitchHref(projectId, activeTab, tab, detailId));
 
   // Plain-key shortcuts, listed in KeyboardShortcutsDialog. They stay out of
   // the way of typing, browser chords and any open dialog.

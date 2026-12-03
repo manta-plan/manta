@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useState, type FormEvent } from "react";
 import { FiLoader } from "react-icons/fi";
 import { LuHistory, LuPlus, LuX } from "react-icons/lu";
@@ -5,8 +9,9 @@ import { useLocation, useParams } from "wouter";
 import { humanize } from "../../../utils/jsonSchema";
 import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
-import { getRecordRevisions } from "../../home/lib/record-server";
-import { useRecordCatalogue } from "../../home/lib/use-record-catalogue";
+import { useProjectStores } from "../../project/lib/use-project-stores";
+import { rootRevision } from "../../project/lib/record-server/record-info";
+import { listRevisions } from "../../project/lib/record-server/api";
 import { deriveGlobalFields, getIn, setAtPath } from "../../playbook-config/conditions";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
@@ -70,11 +75,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const [playbook, setPlaybook] = useState<string | null>(
     () => useRunsStore.getState().selectedPlaybook,
   );
-  const { catalogue, error: recordsError } = useRecordCatalogue();
-  const dataRecords = catalogue?.records ?? [];
-  // null until the user picks one: the server's default applies meanwhile.
+  const { stores, error: recordsError } = useProjectStores(projectId);
+  const dataRecords = (stores ?? []).map((item) => ({ id: item.name, label: item.label }));
+  // null until the user picks one: the store the project shows applies meanwhile.
   const [chosenDataRecord, setChosenDataRecord] = useState<string | null>(null);
-  const dataRecordName = chosenDataRecord ?? catalogue?.default ?? dataRecords[0]?.id ?? null;
+  const dataRecordName = chosenDataRecord ?? record?.info.id ?? dataRecords[0]?.id ?? null;
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The global fields the user changed, by dotted path, on top of the playbook's defaults.
@@ -126,8 +131,9 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
     let revisionUuid: string | undefined;
 
     try {
-      // The run starts from the record's `inputs` revision, which the record server names.
-      revisionUuid = (await getRecordRevisions(dataRecordName)).inputs;
+      // The run starts from the store's root scenario: the revision that no other reference
+      // is based on.
+      revisionUuid = rootRevision((await listRevisions(projectId, dataRecordName)).references);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;
@@ -136,7 +142,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
     }
 
     if (revisionUuid === undefined) {
-      setSubmitError(`The data record "${dataRecordName}" has no inputs revision.`);
+      setSubmitError(`The data record "${dataRecordName}" has no root scenario.`);
       return;
     }
 
@@ -219,8 +225,8 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             options={dataRecords.map((item) => ({ label: item.label, value: item.id }))}
             placeholder={
               recordsError
-                ? "Can't reach the record server"
-                : catalogue
+                ? "Can't read the project's data records"
+                : stores
                   ? "No data records available"
                   : "Loading data records..."
             }

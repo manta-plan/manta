@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { BlockContent, PageSetup, ReportBlock, ReportPage } from "./reports";
 import { MIN_WIDGET_ROWS, pageMetrics } from "../lib/report-layout";
 

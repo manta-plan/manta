@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { LuCopy, LuImage, LuTrash2, LuUnlink } from "react-icons/lu";

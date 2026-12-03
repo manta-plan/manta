@@ -1,9 +1,14 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { ReactNode } from "react";
 import { componentKind } from "../component-page";
 import { entityLabel, formatValue } from "../../project/lib/record-format";
 import { changeKey, defaultFor } from "../../project/lib/record-server/queries";
 import type { Manifest, ScenarioChangeValue } from "../../project/lib/record-server/types";
 import type { Level } from "../level";
+import { inPeriod } from "../level-sql";
 import type { PickedSeries } from "../level-store";
 import { CarrierCell, CopyId, Dot, GeoButton, LinkButton, SeriesChip, StatusCell } from "./cells";
 import { formatCell } from "./format";
@@ -61,7 +66,7 @@ function changedTitle(
   const was =
     change.seriesRows > 0
       ? `${change.seriesRows.toLocaleString()} values changed`
-      : formatValue(change.before, ctx.manifest.attributes[attribute]);
+      : formatValue(change.before, { ...ctx.manifest.attributes[attribute], name: attribute });
   return `Changed by this scenario; ${ctx.parentLabel} has ${was}`;
 }
 
@@ -445,7 +450,7 @@ export function memberColumns(
       render: (entry) => {
         const picked = series(entry);
         if (picked) return <SeriesChip series={picked} hours={ctx.hours} />;
-        return formatValue(text(entry), { dtype: spec.dtype, unit: null });
+        return formatValue(text(entry), { name: attribute, dtype: spec.dtype, unit: null });
       },
       cellClass: (entry) =>
         change(entry)
@@ -472,11 +477,11 @@ export function memberColumns(
         render: (entry) => formatCell(entry.capacity_opt),
       });
     }
-    if (kind.output && kind.outputRole)
+    if (kind.output)
       columns.push({
         key: "energy",
-        header: `${kind.output} ${ctx.period} [TWh]`,
-        description: `Energy in ${ctx.period}, weighted by snapshot_weighting_generators, from the run result`,
+        header: `${kind.output}${inPeriod(ctx.period)} [TWh]`,
+        description: `Energy${inPeriod(ctx.period)}, weighted by snapshot_weighting_generators, from the run result`,
         kind: "number",
         value: (entry) => (entry.energy === null ? null : entry.energy / 1e6),
         render: (entry) => formatCell(entry.energy === null ? null : entry.energy / 1e6, 3),

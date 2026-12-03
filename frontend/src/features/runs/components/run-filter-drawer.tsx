@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { LuListFilter, LuX } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
 import { statusOptions } from "../status";

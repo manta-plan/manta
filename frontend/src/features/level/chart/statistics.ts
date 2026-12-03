@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { Level } from "../level";
 import type { LevelQueryScope } from "../level-sql";
 import {
@@ -576,8 +580,6 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
               (context) => lineRanks(context, "loading"),
             ),
           ];
-        case "GlobalConstraint":
-          return [];
         default:
           return capacityStatistics(level, ctype, inspect, [ctype]);
       }

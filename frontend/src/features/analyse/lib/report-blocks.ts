@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import type { BlockContent, Report, ReportBlock } from "../data/reports";
 import { findFreeSpot, pageMetrics, type PageMetrics } from "./report-layout";
 

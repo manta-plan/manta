@@ -1,5 +1,10 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { serverName, sqlString } from "../project/lib/record-server/client";
 import { levelFilter, type Level } from "./level";
+import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
 
 // The shared SQL fragments every level query starts from (see the handover's
@@ -9,27 +14,41 @@ import type { TimeWindow } from "./level-store";
 //                and value, optimised capacity, and whether it's active in
 //                the period (build_year ≤ Y < build_year + lifetime; without
 //                both it always is)
-//   members      the active entities at the level, and at the selected
-//                locations when any are selected
+//   members      the active entities at the level, narrowed by the
+//                cross-tree filter and the selected locations, if any
 //   span         the period's snapshots inside the time window
 //
 // Every relation is in the shown catalog (serverName). Values are written in
 // with sqlString / numbers, never interpolated raw.
 
+/**
+ * The period of a record whose `snapshot` is a plain datetime: it has no investment
+ * periods, so every entity is active and the one "period" spans every snapshot.
+ */
+export const NO_PERIOD = "";
+
+/** In ` in 2030`: the period as a phrase, empty for a record without periods. */
+export function inPeriod(period: string): string {
+  return period === NO_PERIOD ? "" : ` in ${period}`;
+}
+
 export interface LevelQueryScope {
   level: Level;
-  /** The investment period (a snapshot period, as text). */
+  /** The investment period (a snapshot period, as text), or NO_PERIOD when the record has none. */
   period: string;
   /** The time window; null is the period's full span. */
   timeWindow: TimeWindow | null;
   /** Locations selected on the map; empty is all. */
   locations?: readonly string[];
+  /** A level of the other tree that narrows this one (see level-pick); null or absent is none. */
+  filter?: CrossFilter | null;
 }
 
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
 
 /** The period as a number for build_year arithmetic; a period that isn't one (a label) makes every entity active. */
 function periodNumber(period: string): string {
+  if (period === NO_PERIOD) return "NULL::DOUBLE";
   const value = Number(period);
   return Number.isFinite(value) ? String(value) : "NULL::DOUBLE";
 }
@@ -45,8 +64,8 @@ export function entitiesSql(period: string): string {
            list_filter(list_distinct([coalesce(a.bus, b.bus0)] || coalesce(b.outputs, [])), lambda x: x IS NOT NULL) AS buses,
            list_filter(list_distinct([coalesce(a.location, b.location0)] || coalesce(b.output_locations, [])), lambda x: x IS NOT NULL) AS locations,
            CASE e.ctype WHEN 'Store' THEN 'e_nom' WHEN 'Line' THEN 's_nom' WHEN 'Transformer' THEN 's_nom'
-                        WHEN 'Load' THEN NULL WHEN 'GlobalConstraint' THEN NULL ELSE 'p_nom' END AS cap_attribute,
-           CASE WHEN e.ctype NOT IN ('Load', 'GlobalConstraint') THEN coalesce(s.capacity, 0) END AS capacity,
+                        WHEN 'Load' THEN NULL ELSE 'p_nom' END AS cap_attribute,
+           CASE WHEN e.ctype <> 'Load' THEN coalesce(s.capacity, 0) END AS capacity,
            s.capacity_opt,
            coalesce(s.build_year, 0) AS build_year,
            coalesce(s.lifetime, 'inf'::DOUBLE) AS lifetime,
@@ -75,48 +94,68 @@ export function entitiesSql(period: string): string {
     ) s USING (entity)`;
 }
 
-/** The `members` CTE body (needs `entities`). */
-export function membersSql(level: Level, locations: readonly string[] = []): string {
-  const f = levelFilter(level);
-  const conditions = ["in_period"];
-  if (f.ctype !== null) conditions.push(`ctype = ${literal(f.ctype)}`);
-  if (f.carrier !== null) conditions.push(`carrier IS NOT DISTINCT FROM ${literal(f.carrier)}`);
-  if (f.location !== null) conditions.push(`list_contains(locations, ${literal(f.location)})`);
-  if (f.bus !== null) conditions.push(`list_contains(buses, ${literal(f.bus)})`);
-  if (f.entity !== null) conditions.push(`entity = ${literal(f.entity)}`);
+/** Conditions on `entities` rows: the level's, the cross-tree filter's and the selected locations'. */
+export function levelConditions(
+  level: Level,
+  locations: readonly string[] = [],
+  filter: CrossFilter | null = null,
+): string[] {
+  const conditions: string[] = [];
+  for (const f of [levelFilter(level), ...(filter ? [levelFilter(filter)] : [])]) {
+    if (f.ctype !== null) conditions.push(`ctype = ${literal(f.ctype)}`);
+    if (f.carrier !== null) conditions.push(`carrier IS NOT DISTINCT FROM ${literal(f.carrier)}`);
+    if (f.location !== null) conditions.push(`list_contains(locations, ${literal(f.location)})`);
+    if (f.bus !== null) conditions.push(`list_contains(buses, ${literal(f.bus)})`);
+    if (f.entity !== null) conditions.push(`entity = ${literal(f.entity)}`);
+  }
   if (locations.length > 0)
     conditions.push(`list_has_any(locations, [${locations.map(sqlString).join(", ")}])`);
+  return conditions;
+}
+
+/** The `members` CTE body (needs `entities`). */
+export function membersSql(
+  level: Level,
+  locations: readonly string[] = [],
+  filter: CrossFilter | null = null,
+): string {
+  const conditions = ["in_period", ...levelConditions(level, locations, filter)];
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 
-/** A condition on a `snapshot` struct column: in the period and the window. */
+/** The timestep of a `snapshot` column: a field of the struct, or the column itself when the record has no periods. */
+export function timestepSql(column: string, period: string): string {
+  return period === NO_PERIOD ? column : `${column}.timestep`;
+}
+
+/** A condition on a `snapshot` column: in the period (when the record has any) and the window. */
 export function spanCondition(
   column: string,
   period: string,
   timeWindow: TimeWindow | null,
 ): string {
-  const conditions = [`${column}.period::VARCHAR = ${sqlString(period)}`];
+  const timestep = timestepSql(column, period);
+  const conditions =
+    period === NO_PERIOD ? [] : [`${column}.period::VARCHAR = ${sqlString(period)}`];
   if (timeWindow) {
-    conditions.push(`${column}.timestep >= ${sqlString(timeWindow.start)}::TIMESTAMP`);
-    conditions.push(`${column}.timestep < ${sqlString(timeWindow.end)}::TIMESTAMP`);
+    conditions.push(`${timestep} >= ${sqlString(timeWindow.start)}::TIMESTAMP`);
+    conditions.push(`${timestep} < ${sqlString(timeWindow.end)}::TIMESTAMP`);
     if (timeWindow.months)
-      conditions.push(
-        `month(${column}.timestep) IN (${timeWindow.months.map((m) => m + 1).join(", ")})`,
-      );
+      conditions.push(`month(${timestep}) IN (${timeWindow.months.map((m) => m + 1).join(", ")})`);
   }
-  return conditions.join(" AND ");
+  return conditions.length > 0 ? conditions.join(" AND ") : "true";
 }
 
 /** The `span` CTE body: the period's snapshots in the window. */
 export function spanSql(period: string, timeWindow: TimeWindow | null): string {
-  return `SELECT snapshot FROM ${serverName("dims.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
+  return `SELECT snapshot FROM ${serverName("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
 }
 
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
 export function levelCtes(scope: LevelQueryScope): string {
   return [
     `entities AS (${entitiesSql(scope.period)})`,
-    `members AS (${membersSql(scope.level, scope.locations)})`,
+    `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null)})`,
     `span AS (${spanSql(scope.period, scope.timeWindow)})`,
   ].join(",\n");
 }
@@ -137,5 +176,6 @@ export function scopeKey(scope: LevelQueryScope): string {
     scope.period,
     ...windowKey(scope.timeWindow),
     scope.locations ?? [],
+    scope.filter ?? null,
   ]);
 }

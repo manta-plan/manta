@@ -5,6 +5,27 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/v1/auth/config": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Auth Config",
+        "operationId": "auth_config_v1_auth_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthConfigResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/auth/login": {
       "post": {
         "tags": [
@@ -138,34 +159,57 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Guest login is turned off on this instance (`guest_login_enabled` in `GET /v1/auth/config`)"
+          },
+          "429": {
+            "description": "Too many guest logins"
           }
         }
       }
     },
-    "/v1/auth/register": {
+    "/v1/projects/{project_uuid}/datarecord-session": {
       "post": {
         "tags": [
-          "auth"
+          "datarecord-session"
         ],
-        "summary": "Register",
-        "operationId": "register_v1_auth_register_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RegisterRequest"
-              }
+        "summary": "Open Datarecord Session",
+        "operationId": "open_datarecord_session_v1_projects__project_uuid__datarecord_session_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
             }
-          },
-          "required": true
-        },
+          }
+        ],
         "responses": {
-          "201": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RegisterResult"
+                  "$ref": "#/components/schemas/OpenDatarecordSessionResult"
+                }
+              }
+            }
+          },
+          "207": {
+            "description": "The session is open, but the replay skipped the registrations in `skipped_registrations`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenDatarecordSessionResult"
                 }
               }
             }
@@ -181,6 +225,436 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "datarecord-session"
+        ],
+        "summary": "Suspend Datarecord Session",
+        "operationId": "suspend_datarecord_session_v1_projects__project_uuid__datarecord_session_delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_uuid}/datarecord-session/registrations/{name}": {
+      "get": {
+        "tags": [
+          "datarecord-session"
+        ],
+        "summary": "Get Datarecord Session Registration",
+        "operationId": "get_datarecord_session_registration_v1_projects__project_uuid__datarecord_session_registrations__name__get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatarecordSessionRegistrationResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "datarecord-session"
+        ],
+        "summary": "Put Datarecord Session Registration",
+        "operationId": "put_datarecord_session_registration_v1_projects__project_uuid__datarecord_session_registrations__name__put",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PutDatarecordSessionViewRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PutDatarecordSessionDiffRequest"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "view": "#/components/schemas/PutDatarecordSessionViewRequest",
+                    "diff": "#/components/schemas/PutDatarecordSessionDiffRequest"
+                  }
+                },
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatarecordSessionRegistrationResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "datarecord-session"
+        ],
+        "summary": "Delete Datarecord Session Registration",
+        "operationId": "delete_datarecord_session_registration_v1_projects__project_uuid__datarecord_session_registrations__name__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/datarecord-session/quack-auth": {
+      "get": {
+        "tags": [
+          "datarecord-session"
+        ],
+        "summary": "Check Datarecord Session Quack Auth",
+        "operationId": "check_datarecord_session_quack_auth_v1_datarecord_session_quack_auth_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "x-manta-project",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Manta-Project"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response",
+            "headers": {
+              "X-Session-Upstream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project has no active session: open it with POST first"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_uuid}/datarecord-stores": {
+      "get": {
+        "tags": [
+          "datarecord-stores"
+        ],
+        "summary": "List Datarecord Stores",
+        "operationId": "list_datarecord_stores_v1_projects__project_uuid__datarecord_stores_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDatarecordStoresResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-revisions": {
+      "get": {
+        "tags": [
+          "datarecord-stores"
+        ],
+        "summary": "List Datarecord Revisions",
+        "operationId": "list_datarecord_revisions_v1_projects__project_uuid__datarecord_stores__store__datarecord_revisions_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Store"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDatarecordRevisionsResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Submit Feedback",
+        "operationId": "submit_feedback_v1_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitFeedbackResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
       }
     },
     "/v1/health": {
@@ -1044,6 +1518,19 @@
   },
   "components": {
     "schemas": {
+      "AuthConfigResult": {
+        "properties": {
+          "guest_login_enabled": {
+            "type": "boolean",
+            "title": "Guest Login Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "guest_login_enabled"
+        ],
+        "title": "AuthConfigResult"
+      },
       "CreateProjectRequest": {
         "properties": {
           "name": {
@@ -1160,6 +1647,369 @@
           "revision_uuid"
         ],
         "title": "DataRecordResult"
+      },
+      "DatarecordReferenceResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "revision": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision"
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "revision",
+          "base",
+          "label",
+          "description"
+        ],
+        "title": "DatarecordReferenceResult"
+      },
+      "DatarecordRevisionResult": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "claimed",
+              "committed"
+            ],
+            "title": "Status"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "parent",
+          "status",
+          "kind",
+          "created_by",
+          "run",
+          "step",
+          "created_at",
+          "committed_at",
+          "meta"
+        ],
+        "title": "DatarecordRevisionResult"
+      },
+      "DatarecordSessionRegistrationResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prefix": {
+            "type": "string",
+            "title": "Prefix"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "packs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Packs"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Manifest"
+          },
+          "views": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Views"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "prefix",
+          "kind",
+          "store",
+          "revision",
+          "after",
+          "before",
+          "packs",
+          "manifest",
+          "views"
+        ],
+        "title": "DatarecordSessionRegistrationResult"
+      },
+      "DatarecordStoreResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "description"
+        ],
+        "title": "DatarecordStoreResult"
+      },
+      "FeedbackCategory": {
+        "type": "string",
+        "enum": [
+          "bug_report",
+          "feature_request",
+          "pain_point",
+          "question"
+        ],
+        "title": "FeedbackCategory"
+      },
+      "FeedbackRequest": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/FeedbackCategory"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Message"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "screenshot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 8388608
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot"
+          },
+          "user_agent": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "User Agent"
+          },
+          "window_size": {
+            "type": "string",
+            "maxLength": 20,
+            "title": "Window Size"
+          },
+          "app_version": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "App Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "message",
+          "user_agent",
+          "window_size",
+          "app_version"
+        ],
+        "title": "FeedbackRequest"
       },
       "GetPlaybookResult": {
         "properties": {
@@ -1322,6 +2172,51 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "ListDatarecordRevisionsResult": {
+        "properties": {
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/DatarecordRevisionResult"
+            },
+            "type": "array",
+            "title": "Revisions"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/DatarecordReferenceResult"
+            },
+            "type": "array",
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "required": [
+          "store",
+          "revisions",
+          "references"
+        ],
+        "title": "ListDatarecordRevisionsResult"
+      },
+      "ListDatarecordStoresResult": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DatarecordStoreResult"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ListDatarecordStoresResult"
+      },
       "ListPlaybooksResult": {
         "properties": {
           "items": {
@@ -1460,16 +2355,46 @@
         ],
         "title": "LoginResult"
       },
+      "OpenDatarecordSessionResult": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "generation": {
+            "type": "integer",
+            "title": "Generation"
+          },
+          "quack": {
+            "$ref": "#/components/schemas/QuackConnectionResult"
+          },
+          "skipped_registrations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped Registrations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "generation",
+          "quack",
+          "skipped_registrations"
+        ],
+        "title": "OpenDatarecordSessionResult"
+      },
       "PlaybookIssueResult": {
         "properties": {
           "kind": {
             "type": "string",
             "enum": [
               "structure",
-              "wiring",
+              "reference",
+              "inputs",
               "dims",
               "config",
-              "when",
               "environment"
             ],
             "title": "Kind"
@@ -1570,7 +2495,7 @@
           "equals"
         ],
         "title": "PlaybookStepConditionResult",
-        "description": "A step only runs when the config value at `config` (a dotted path, e.g.\n`globals.expansion_mode`) equals `equals`."
+        "description": "A step only runs when the config value at `config` (a dotted path, e.g.\n`inputs.expansion_mode`) equals `equals`."
       },
       "PlaybookStepResult": {
         "properties": {
@@ -1730,6 +2655,88 @@
         ],
         "title": "ProjectResult"
       },
+      "PutDatarecordSessionDiffRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "diff",
+            "title": "Kind"
+          },
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "after": {
+            "type": "string",
+            "format": "uuid",
+            "title": "After"
+          },
+          "before": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "store",
+          "after",
+          "before"
+        ],
+        "title": "PutDatarecordSessionDiffRequest"
+      },
+      "PutDatarecordSessionViewRequest": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "view",
+            "title": "Kind"
+          },
+          "store": {
+            "type": "string",
+            "title": "Store"
+          },
+          "revision": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Revision"
+          },
+          "packs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Packs",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "store",
+          "revision"
+        ],
+        "title": "PutDatarecordSessionViewRequest"
+      },
+      "QuackConnectionResult": {
+        "properties": {
+          "uri": {
+            "type": "string",
+            "title": "Uri"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uri",
+          "token"
+        ],
+        "title": "QuackConnectionResult"
+      },
       "RefreshTokenRequest": {
         "properties": {
           "refresh_token": {
@@ -1742,64 +2749,6 @@
           "refresh_token"
         ],
         "title": "RefreshTokenRequest"
-      },
-      "RegisterRequest": {
-        "properties": {
-          "username": {
-            "type": "string",
-            "title": "Username"
-          },
-          "idp_subject": {
-            "type": "string",
-            "title": "Idp Subject"
-          },
-          "idp_source": {
-            "type": "string",
-            "title": "Idp Source"
-          }
-        },
-        "type": "object",
-        "required": [
-          "username",
-          "idp_subject",
-          "idp_source"
-        ],
-        "title": "RegisterRequest"
-      },
-      "RegisterResult": {
-        "properties": {
-          "uuid": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Uuid"
-          },
-          "username": {
-            "type": "string",
-            "title": "Username"
-          },
-          "idp_subject": {
-            "type": "string",
-            "title": "Idp Subject"
-          },
-          "idp_source": {
-            "type": "string",
-            "title": "Idp Source"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "uuid",
-          "username",
-          "idp_subject",
-          "idp_source",
-          "created_at"
-        ],
-        "title": "RegisterResult"
       },
       "RunStepResult": {
         "properties": {
@@ -1879,6 +2828,27 @@
           "output"
         ],
         "title": "RunStepResult"
+      },
+      "SubmitFeedbackResult": {
+        "properties": {
+          "screenshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "screenshot_id"
+        ],
+        "title": "SubmitFeedbackResult"
       },
       "UpdateProjectRequest": {
         "properties": {

@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Segmented } from "../../../components/segmented";
 import { useRef, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
@@ -41,6 +45,7 @@ import { effectiveAggregate } from "../lib/record-result-source";
 import type { CustomChart, CustomWidgetState } from "../lib/widget-sets";
 import { useHasMapRegions } from "../lib/map-availability";
 import { FormSelect } from "../../../components/form-select";
+import { TableRegistryDialog } from "./table-registry";
 
 // The custom widget's editor: a builder for the common shapes, and a SQL
 // editor for the same query. The builder writes the SQL as it goes; SQL
@@ -240,7 +245,10 @@ function Builder({
     !query.groupBy.includes("carrier") &&
     !pickedCarriers.some((values) => values.length === 1);
   const update = (patch: Partial<CustomQuery>) => onQueryChange({ ...query, ...patch });
-  const columnOptions = table.columns.map((column) => ({ value: column, label: column }));
+  const columnOptions = table.columns.map((column) => ({
+    value: column,
+    label: column,
+  }));
   const placeholders = tablePlaceholders(table);
   const literalConditions = query.where
     .map((condition, index) => ({ condition, index }))
@@ -311,8 +319,8 @@ function Builder({
         <div className="text-surface-500 text-[11px] leading-4">
           {table.description}{" "}
           <span className="text-surface-400">
-            Computed table <code className="font-mono">{table.name}</code>; its SQL is in the Data
-            panel.
+            Computed table <code className="font-mono">{table.name}</code>; its SQL is in the Table
+            registry.
           </span>
         </div>
       </Field>
@@ -420,7 +428,10 @@ function Builder({
                       ),
                     )
                   }
-                  options={literalColumns.map((column) => ({ value: column, label: column }))}
+                  options={literalColumns.map((column) => ({
+                    value: column,
+                    label: column,
+                  }))}
                   ariaLabel="Condition column"
                 />
               </div>
@@ -452,7 +463,10 @@ function Builder({
             onClick={() =>
               setWhere([
                 ...query.where,
-                { column: literalColumns[literalColumns.length - 1], values: [] },
+                {
+                  column: literalColumns[literalColumns.length - 1],
+                  values: [],
+                },
               ])
             }
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 items-center gap-1 self-start rounded px-1.5 text-[12px] outline-none"
@@ -534,6 +548,7 @@ function SqlEditor({
 
   return (
     <div className="flex flex-col gap-2">
+      {!readOnly && <TableRegistryDialog />}
       {readOnly ? (
         // Plain text, so it can be selected and copied (a disabled textarea can't).
         <pre className="border-surface-600 bg-surface-950 text-surface-200 max-h-80 overflow-auto rounded border p-2 font-mono text-[12px] leading-5 whitespace-pre-wrap select-text">
@@ -616,7 +631,7 @@ function SqlEditor({
       </details>
       <div className="text-surface-500 text-[11px] leading-4">
         One aggregate of value from a computed table, grouped by up to two columns. It runs on the
-        record server against the result shown.
+        datarecord session against the result shown.
       </div>
     </div>
   );

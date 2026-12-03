@@ -1,0 +1,125 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""The `static_<dtype>` views of a registration: every constant value, one long view per value type.
+
+`<prefix>.static_<dtype>(entity, bus, attribute, value)` has one branch per
+attribute of that type over `entity` or `connection` that holds rows by the
+owner map. A branch reads the rows without a snapshot, by the snapshot's first
+field where it is a multi-dimension, so the filter reaches the Parquet scan.
+`bus` is set only for attributes over `connection`: the bus the port attaches
+to, from the connection's `bus` property. A caller filters on
+`attribute` first, which drops branches before any read.
+"""
+
+from __future__ import annotations
+
+import duckdb
+from datarecord import Schema
+from datarecord.schema.dtypes import DUCK_TYPES
+
+from datarecord_session.changes import SUBJECTS
+from datarecord_session.packs import field_of, literal, quote
+
+DTYPES = ("float", "int", "bool", "str")
+
+
+def _without_snapshot(schema: Schema) -> str:
+    over = schema.dimensions["snapshot"].over if "snapshot" in schema.dimensions else None
+    return "snapshot IS NULL" if over is None else f"snapshot.{quote(next(iter(over)))} IS NULL"
+
+
+def _branch(prefix: str, schema: Schema, attribute: str) -> str:
+    dims = schema.attributes[attribute].dims
+    source = f"{prefix}.attributes.{quote(attribute)} a"
+    entity, bus = "a.entity", "NULL"
+    if "connection" in dims:
+        entity, bus = f"a.connection.{field_of(schema, 'connection', 'entity')}", "c.bus"
+        source += f" LEFT JOIN {prefix}.properties.connection c ON c.connection = a.connection"
+    where = f" WHERE {_without_snapshot(schema)}" if "snapshot" in dims else ""
+    return (
+        f"SELECT {entity} AS entity, {bus}::VARCHAR AS bus, {literal(attribute)} AS attribute, "
+        f"a.value FROM {source}{where}"
+    )
+
+
+def create_static_views(con: duckdb.DuckDBPyConnection, prefix: str, schema: Schema) -> list[str]:
+    stored = {
+        a for (a,) in con.execute(f"SELECT DISTINCT attribute FROM {prefix}.owner_map").fetchall()
+    }
+    labelled = {a for a, spec in schema.attributes.items() if spec.dims & {"entity", "connection"}}
+    names = []
+    for dtype in DTYPES:
+        attributes = sorted(a for a in stored & labelled if schema.attributes[a].dtype == dtype)
+        empty = (
+            f"SELECT NULL::VARCHAR AS entity, NULL::VARCHAR AS bus, NULL::VARCHAR AS attribute, "
+            f"NULL::{DUCK_TYPES[dtype]} AS value WHERE false"
+        )
+        sql = " UNION ALL ".join(_branch(prefix, schema, a) for a in attributes) or empty
+        con.execute(f"CREATE VIEW {prefix}.static_{dtype} AS {sql}")
+        names.append(f"static_{dtype}")
+    return names
+
+
+def _summary_select(prefix: str, schema: Schema, attribute: str) -> str:
+    dims = schema.attributes[attribute].dims
+    subject = next(dim for dim in SUBJECTS if dim in dims)
+    table = f"{prefix}.attributes.{quote(attribute)} a"
+    if subject == "connection":
+        entity = field_of(schema, "connection", "entity")
+        dim, label, bus = "entity", f"a.connection.{entity}", "c.bus"
+        table += f" JOIN {prefix}.properties.connection c ON c.connection = a.connection"
+    else:
+        dim, label, bus = subject, f"a.{quote(subject)}", "NULL"
+    series = "snapshot" in dims and subject != "snapshot"
+    constant = (
+        "any_value(a.value::VARCHAR) FILTER (WHERE a.snapshot IS NULL)"
+        if series
+        else "any_value(a.value::VARCHAR)"
+    )
+    rows = "count(*) FILTER (WHERE a.snapshot IS NOT NULL)" if series else "0"
+    return (
+        f"SELECT {literal(attribute)} AS attribute, '{dim}' AS dim, {label}::VARCHAR AS label, "
+        f"{bus}::VARCHAR AS bus, {constant} AS constant, {rows} AS series_rows FROM {table} "
+        "GROUP BY ALL"
+    )
+
+
+def create_summary(con: duckdb.DuckDBPyConnection, prefix: str, schema: Schema) -> list[str]:
+    """`<prefix>.attribute_summary(attribute, dim, label, bus, constant, series_rows)` and
+    `<prefix>.ctype_attributes(ctype, attribute, entities)`.
+
+    The summary has one row per attribute with stored rows and per subject (an entity, or a bus,
+    carrier and so on): its constant value, and how many rows vary by snapshot. A row without a
+    snapshot holds for every snapshot, so whether a value is constant or a series is a property
+    of the rows. It is built once, as a table, since a registered revision does not change, and
+    an entity page would otherwise scan every attribute. `bus` is set for an attribute over
+    `connection`: the bus the port attaches to. `ctype_attributes` lists the attributes with a
+    stored value for some entity of each ctype, where an entity without a value reads the default
+    rather than the attribute not applying to it."""
+    stored = {
+        a for (a,) in con.execute(f"SELECT DISTINCT attribute FROM {prefix}.owner_map").fetchall()
+    }
+    selects = [
+        _summary_select(prefix, schema, attribute)
+        for attribute in sorted(stored & set(schema.attributes))
+    ]
+    empty = (
+        "SELECT NULL::VARCHAR AS attribute, NULL::VARCHAR AS dim, NULL::VARCHAR AS label, "
+        "NULL::VARCHAR AS bus, NULL::VARCHAR AS constant, 0::BIGINT AS series_rows WHERE false"
+    )
+    con.execute(
+        f"CREATE TABLE {prefix}.attribute_summary AS {' UNION ALL '.join(selects) or empty}"
+    )
+    con.execute(
+        f"""
+        CREATE VIEW {prefix}.ctype_attributes AS
+        SELECT e.ctype, s.attribute, count(DISTINCT s.label) AS entities
+        FROM {prefix}.attribute_summary s
+        JOIN {prefix}.properties.entity e ON e.entity = s.label
+        WHERE s.dim = 'entity'
+        GROUP BY ALL
+        """
+    )
+    return ["attribute_summary", "ctype_attributes"]

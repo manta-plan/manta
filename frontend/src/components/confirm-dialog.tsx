@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { Dialog } from "@base-ui/react/dialog";
 
 interface ConfirmDialogProps {

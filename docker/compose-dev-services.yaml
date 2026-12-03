@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
 name: manta
 
 services:
@@ -109,6 +113,14 @@ services:
       PREFECT_API_URL: http://prefect-server:4200/api
       MANTA_BLOCKS_POOL: ${MANTA_BLOCKS_POOL}
       MANTA_PLAYBOOKS_POOL: ${MANTA_PLAYBOOKS_POOL}
+      # The concurrency limit of the playbooks pool, applied on every run of
+      # this service.
+      MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS: ${MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS}
+      # Checked against the block timeout below: a playbook timeout that is not
+      # the larger of the two fails this service, and the workers never start.
+      MANTA_PLAYBOOK_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_TIMEOUT_SECONDS}
+      MANTA_PLAYBOOK_HEARTBEAT_SECONDS: ${MANTA_PLAYBOOK_HEARTBEAT_SECONDS}
+      MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS}
       # Everything below ends up in the blocks pool's job template, i.e. in
       # every block container: what to run, which network to join, and how to
       # reach the object store. Compose-internal names throughout.
@@ -117,6 +129,7 @@ services:
       MANTA_JOB_S3_ENDPOINT: ${MANTA_JOB_S3_ENDPOINT}
       MANTA_BLOCK_SOURCES: ${MANTA_BLOCK_SOURCES}
       MANTA_BLOCK_LOGGERS: ${MANTA_BLOCK_LOGGERS}
+      MANTA_BLOCK_TIMEOUT_SECONDS: ${MANTA_BLOCK_TIMEOUT_SECONDS}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
     depends_on:
@@ -165,6 +178,13 @@ services:
       PREFECT_LOGGING_TO_API_BATCH_INTERVAL: ${PREFECT_LOGGING_TO_API_BATCH_INTERVAL:-2}
       # Each step is dispatched to the image its own block environment names.
       MANTA_ENV_IMAGES: ${MANTA_ENV_IMAGES}
+      # The timeout of the run-playbook flow, which this worker executes. (The
+      # block timeout reaches each block container through the pool instead.)
+      MANTA_PLAYBOOK_TIMEOUT_SECONDS: ${MANTA_PLAYBOOK_TIMEOUT_SECONDS}
+      # How often a playbook run reports that it is alive and which step it is
+      # waiting for. Prefect reads the first name, the flow the second.
+      PREFECT_FLOWS_HEARTBEAT_FREQUENCY: ${MANTA_PLAYBOOK_HEARTBEAT_SECONDS}
+      MANTA_PLAYBOOK_HEARTBEAT_SECONDS: ${MANTA_PLAYBOOK_HEARTBEAT_SECONDS}
     depends_on:
       playbooks-provision:
         condition: service_completed_successfully
@@ -187,6 +207,11 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: admin
       KC_DB_URL_PORT: 5432
       KC_HOSTNAME: localhost
+      # The login of the user manta-realm.json creates. The realm file is only
+      # imported into a fresh database, so on an instance that has data a new
+      # value needs a deployment with reset_data.
+      MANTA_ADMIN_USERNAME: ${MANTA_ADMIN_USERNAME:-manta-admin}
+      MANTA_ADMIN_PASSWORD: ${MANTA_ADMIN_PASSWORD:-manta-admin}
     ports:
       - "${KEYCLOAK_PORT}:8080"
     volumes:
@@ -250,60 +275,38 @@ services:
             "-c",
             "/opt/keycloak/bin/kcadm.sh add-roles --uusername ${KEYCLOAK_ADMIN_USERNAME} --rolename admin || true",
           ]
-
-  # TEMPORARY: serves a datarecord over the Quack protocol so the
-  # Build / Inspect / Analyse tabs can be ported to the frontend before datarecord is
-  # integrated into the backend (issue #223). Reads every store under
-  # ./quack-server/data/records (git-ignored; see quack-server/README.md).
-  # Remove once the backend serves Quack itself.
-  #
-  # Opt-in: a plain `up` (and the integration test stack) skips it. Start it
-  # with `--profile temporary-quack-setup`, or by naming the service.
-  quack-server:
-    profiles: [temporary-quack-setup]
-    build:
-      context: ./quack-server
-    environment:
-      QUACK_TOKEN: ${QUACK_TOKEN}
-      # Records are read from the dev object store (SeaweedFS), where the
-      # backend puts the example stores at startup (EXAMPLE_DATA_SEED, under
-      # `example-data/`). Override QUACK_RECORDS_ROOT with /srv/data/records
-      # to serve the local folder mounted below instead.
-      RECORDS_ROOT: ${QUACK_RECORDS_ROOT:-s3://${S3_BUCKET}/example-data}
-      # What a project opens when it names no record. Not the first store: that
-      # is the big BEL-full-res, which would be copied before anything else.
-      DEFAULT_RECORD: ${QUACK_DEFAULT_RECORD:-BEL-pre-aggregated-incl-patches-incl-results}
-      # A record is copied from the object store to local disk when it opens;
-      # the volume keeps those copies across restarts.
-      RECORDS_CACHE: /srv/cache
-      AWS_ENDPOINT_URL: ${MANTA_JOB_S3_ENDPOINT}
-      AWS_REGION: us-east-1
-      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
-      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
-    ports:
-      - "127.0.0.1:${QUACK_SERVER_PORT}:8080"
-    volumes:
-      - ./quack-server/data/records:/srv/data/records:ro
-      - quack-cache:/srv/cache
-    depends_on:
-      seaweedfs:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')",
-        ]
-      interval: 5s
-      timeout: 5s
-      retries: 10
+      # Token lifetimes and the client audience mapper, also set in manta-realm.json.
+      # The realm file is only imported into a fresh database, so this brings an
+      # existing realm up to date too (idempotently).
+      - command:
+          - /opt/keycloak/bin/kcadm.sh
+          - update
+          - realms/${KEYCLOAK_REALM}
+          - -s
+          - accessTokenLifespan=3600
+          - -s
+          - ssoSessionIdleTimeout=604800
+          - -s
+          - ssoSessionMaxLifespan=604800
+      # The backend asks Keycloak whether a token's session is still active, which
+      # Keycloak only answers for tokens that name the client in their audience.
+      # Creating it again fails because the mapper exists, hence `|| true`.
+      - command:
+          - bash
+          - -c
+          - >-
+            CID=$$(/opt/keycloak/bin/kcadm.sh get clients -r ${KEYCLOAK_REALM}
+            -q clientId=${IDP_CLIENT_ID} --fields id --format csv --noquotes) &&
+            /opt/keycloak/bin/kcadm.sh create clients/$$CID/protocol-mappers/models
+            -r ${KEYCLOAK_REALM} -s name=${IDP_CLIENT_ID}-audience
+            -s protocol=openid-connect -s protocolMapper=oidc-audience-mapper
+            -s 'config."included.client.audience"=${IDP_CLIENT_ID}'
+            -s 'config."id.token.claim"=false' -s 'config."access.token.claim"=true'
+            -s 'config."introspection.token.claim"=true' || true
 
 volumes:
   postgres-data:
   seaweedfs-data:
-  quack-cache:
 
 networks:
   # A fixed subnet, so the frontend's Caddy can have a fixed address (see

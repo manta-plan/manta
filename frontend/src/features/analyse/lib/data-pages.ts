@@ -1,9 +1,13 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { BUILT_IN_WIDGET_SPECS } from "./built-in-widget-specs";
 import { BUILT_IN_INSPECTIONS, type InspectionCanvas } from "../data/inspections";
 import type { Report } from "../data/reports";
 import { BUILT_IN_QUERIES, type BuiltInQuery } from "./result-queries";
 
-// The Data panel's pages on Analyse: a computed table (`computed:supply`) or
+// The table registry's pages on Analyse: a computed table (`computed:supply`) or
 // one of the result's raw tables (`raw:p_nom_opt`, an attribute view).
 
 const COMPUTED = "computed:";

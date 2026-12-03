@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { LuPlus, LuX } from "react-icons/lu";
@@ -11,6 +15,7 @@ import {
   loadCtypeConnections,
 } from "../../project/lib/draft-scenarios";
 import { useInputData } from "../../project/lib/record-data";
+import { isYearAttribute } from "../../project/lib/record-format";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
 import { FormSelect } from "../../../components/form-select";
@@ -304,7 +309,7 @@ export function DraftEntityDialog() {
       .filter((row) => row.attribute && Number.isFinite(row.number))
       .map(
         (row) =>
-          `${row.attribute} ${row.number.toLocaleString()}${specOf(row.attribute)?.unit ? ` ${specOf(row.attribute)!.unit}` : ""}`,
+          `${row.attribute} ${row.number.toLocaleString(undefined, { useGrouping: !isYearAttribute(row.attribute) })}${specOf(row.attribute)?.unit ? ` ${specOf(row.attribute)!.unit}` : ""}`,
       );
     return `${where}${given.length ? `, with ${given.join(", ")}` : ""}. Other values take their defaults.`;
   })();

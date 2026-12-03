@@ -11,10 +11,10 @@ This file contains Manta's own docs rules.
 ## Nav sections
 
 - Home (`docs/index.md`) states what Manta is, from the preamble of `README.md`.
-- User guide (`docs/user-guide/`) is for modellers who use the web app: the stages of a study, the concepts, and what playbooks and blocks are.
+- User guide (`docs/user-guide/`) is the section for someone who uses the web app. It contains pages of more than one kind, which include the explanation pages that every user reads, such as Manta's purpose.
 - Installation (`docs/installation/`) has one page per kind of work: the full stack, blocks and playbooks, the backend and the frontend. They pull setup and running from `README.md` and the package READMEs, and the contributing pages keep tests, linting and coding rules.
 - How-to (`docs/howto/`) contains every task guide: the reader has a task, and the page gives the steps. Only setup stays outside it, in Installation. A guide has one or more of three readers. `App users` work in the web app. `Modelling tool developers` maintain a modelling framework, a workflow, or a tool that a workflow uses, and write blocks and playbooks for Manta. `Manta developers` change Manta.
-- Explanation (`docs/explanation/`) holds the explanation pages, such as the architecture.
+- Architecture and design (`docs/explanation/`) contains the explanation pages for a developer who wants to understand the system before changing it, such as the architecture.
 - Reference (`docs/reference/`) holds the Python API of `playbook` and `runner`, and the REST API.
 - Contributing (`docs/contributing/`) is the section for someone who changes Manta, last in the nav. Its pages pull their content from `CONTRIBUTING.md` and the package READMEs.
 
@@ -48,6 +48,11 @@ No figure exists yet. Assign the colours with the first one.
 | `docs/reference/backend/rest-api.md` | `tools/docs/gen_rest_api.py`, from `docs/reference/backend/openapi.json`, before every `pixi run docs-build` and `pixi run docs-serve`. Git ignores the page. | the strict build |
 | The table in `docs/howto/index.md`, between the `howto-guides` markers | `tools/docs/gen_howto_index.py`, from the title and the front matter of each guide, before every `pixi run docs-build` and `pixi run docs-serve`. Git tracks the page, so commit the table when it changes. | the strict build, which refuses a tag outside `tags_allowed` |
 | `docs/reference/backend/openapi.json` | `pixi run docs-openapi`, which runs `tools/docs/export_openapi.py` in the backend's uv environment | `.github/workflows/docs.yml` exports it again and fails if it differs |
+
+## Architecture decision records
+
+An ADR is an explanation page, written by following [the ADR index](../../../docs/contributing/decisions/index.md) and [template](../../../docs/contributing/decisions/_template.md).
+Its reader is a Manta developer who was not part of the discussion: it gives them the context they missed and the reasons, and does not explain Manta's services or the tools it uses.
 
 ## Extra mechanics
 
