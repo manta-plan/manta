@@ -32,7 +32,8 @@ def test_put_is_idempotent(api: httpx.Client, register: Register, revisions: Rev
     second = register("twice", revisions.base)
 
     assert first.status_code == second.status_code == 200
-    assert first.json() == second.json() == {"name": "twice", "prefix": 'manta."twice"'}
+    assert first.json() == second.json()
+    assert (first.json()["name"], first.json()["prefix"]) == ("twice", 'manta."twice"')
     assert api.get("/registrations").json() == ["twice"]
 
 
@@ -56,6 +57,7 @@ def test_get_lists_the_views(api: httpx.Client, registered: str, revisions: Revi
     views = detail["views"]
     assert views["attributes"] == [
         "busmap_1",
+        "constant",
         "efficiency",
         "p_max_pu",
         "p_nom",

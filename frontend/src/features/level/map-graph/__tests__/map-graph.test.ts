@@ -16,6 +16,7 @@ import {
   regionShadingLabel,
 } from "../map/map-layer-store";
 import { lineSql, regionSql } from "../map/map-shading";
+import { branchWidth } from "../map/map-style";
 import {
   baseScope,
   highlightOf,
@@ -197,7 +198,7 @@ describe("layer shading", () => {
 
   it("reads storage volume from max_hours through the attribute summary", () => {
     setRecordCatalog("rec");
-    expect(regionSql("storage-volume", false).sql).toContain("rec.manta.attribute_summary");
+    expect(regionSql("storage-volume", false).sql).toContain("rec.attribute_summary");
   });
 
   it("marks the shadings that need run results", () => {
@@ -207,10 +208,38 @@ describe("layer shading", () => {
     expect(regionShadingLabel("bus-price")).toBe("Bus · Mean price");
   });
 
-  it("runs the colour ramp from blue to orange", () => {
-    expect(rampColor(0)).toBe("hsl(210, 70%, 55%)");
-    expect(rampColor(1)).toBe("hsl(20, 70%, 55%)");
+  it("runs the colour ramp through viridis, from dark purple to yellow", () => {
+    expect(rampColor(0)).toBe("#440154");
+    expect(rampColor(0.25), "the dev/color.png stop for -0.5").toBe("#3b528b");
+    expect(rampColor(0.5), "the dev/color.png stop for 0").toBe("#21908c");
+    expect(rampColor(0.75), "the dev/color.png stop for 0.5").toBe("#5dc863");
+    expect(rampColor(0.125), "halfway between the first two stops").toBe("#402a70");
+    expect(rampColor(1)).toBe("#fde725");
+  });
+
+  it("clamps the colour ramp to its ends", () => {
+    expect(rampColor(-1)).toBe(rampColor(0));
     expect(rampColor(5)).toBe(rampColor(1));
+    expect(rampColor(Number.NaN), "no value reads as the low end").toBe(rampColor(0));
+  });
+});
+
+describe("branchWidth", () => {
+  it("draws an unlit line at 1.5 px whatever its capacity", () => {
+    expect(branchWidth(false, 0, null)).toBe(1.5);
+    expect(branchWidth(false, 50_000, null), "capacity widens only lit lines").toBe(1.5);
+  });
+
+  it("widens a lit line with capacity from 2 px, capped at 7 px", () => {
+    expect(branchWidth(true, 0, null)).toBe(2);
+    expect(branchWidth(true, 4000, null)).toBe(4);
+    expect(branchWidth(true, 50_000, null), "a very large line stays at the cap").toBe(7);
+  });
+
+  it("widens a coloured line with its ramp position, from 2 to 6 px", () => {
+    expect(branchWidth(true, 50_000, 0), "colouring ignores lit and capacity").toBe(2);
+    expect(branchWidth(false, 0, 0.5)).toBe(4);
+    expect(branchWidth(false, 0, 1)).toBe(6);
   });
 });
 

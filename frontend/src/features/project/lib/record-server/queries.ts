@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { fetchApi, recordCatalog, serverName, serverQuery, sqlName, sqlString } from "./client";
+import { recordCatalog, serverName, serverQuery, sqlName, sqlString } from "./client";
+import { diffPrefix, findDiffPrefix } from "./record-info";
 import type {
   AttributeSpec,
   Carrier,
@@ -21,16 +22,8 @@ import type {
   ScenarioChangeValue,
 } from "./types";
 
-// Typed reads of the record, in the active scenario's catalog (serverName).
-// Every read runs on the server (serverQuery): records open on demand, and the
-// browser's attached `r` only lists the catalogs that existed when it
-// attached. It also means only the result travels.
-
-// Opens the record if it isn't yet; with `revision`, that run result too.
-export function openRecord(id: string, revision?: string): Promise<RecordInfo> {
-  const query = revision ? `?revision=${encodeURIComponent(revision)}` : "";
-  return fetchApi<RecordInfo>(`/api/records/${encodeURIComponent(id)}/open${query}`, "POST");
-}
+// Typed reads of the record, in the shown revision's registration (serverName).
+// Every read runs in the session (serverQuery), so only the result travels.
 
 export function getCarriers(): Promise<Carrier[]> {
   return serverQuery<Carrier>(
@@ -163,28 +156,40 @@ function summaryAttributes(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// The changes of the scenarios that have a base, one table per scenario: its
+// diff registration.
+function changesOf(scenarios: string[], columns: string, where = ""): string {
+  return scenarios
+    .map(
+      (scenario) =>
+        `SELECT ${sqlString(scenario)} AS scenario, ${columns} FROM ${diffPrefix(scenario)}.changes c ${where}`,
+    )
+    .join("\nUNION ALL\n");
+}
+
 // Per scenario, the attributes it changes: what the Scenarios panel lists.
-export function getScenarioChanges(): Promise<ScenarioChangeSummary[]> {
+export function getScenarioChanges(scenarios: string[]): Promise<ScenarioChangeSummary[]> {
+  if (scenarios.length === 0) return Promise.resolve([]);
   return serverQuery<ScenarioChangeSummary>(`
     SELECT scenario, attribute, dim, count(DISTINCT (label, bus)) AS subjects,
            sum(series_rows) AS "seriesRows", median(ratio) AS ratio
-    FROM ${serverName("manta.scenario_changes")} GROUP BY ALL ORDER BY scenario, attribute`);
+    FROM (${changesOf(scenarios, "c.attribute, c.dim, c.label, c.bus, c.series_rows, c.ratio")})
+    GROUP BY ALL ORDER BY scenario, attribute`);
 }
 
-// One change in full: each entity or bus, with where it is. Every catalog of
-// a record holds the changes of all its scenarios; the joins read the shown
-// scenario's network.
+// One change in full: each entity or bus, with where it is. The joins read the
+// shown scenario's network.
 export function getScenarioChange(scenario: string, attribute: string): Promise<ScenarioChange[]> {
   return serverQuery<ScenarioChange>(`
     SELECT c.dim, c.label, c.bus, c.before, c.after, c.series_rows AS "seriesRows", c.ratio,
            e.ctype, e.carrier, coalesce(a.location, br.location0, bl.location) AS location
-    FROM ${serverName("manta.scenario_changes")} c
+    FROM ${diffPrefix(scenario)}.changes c
     LEFT JOIN ${serverName("properties.entity")} e ON c.dim = 'entity' AND e.entity = c.label
     LEFT JOIN ${serverName("manta.attached")} a ON c.dim = 'entity' AND a.entity = c.label
     LEFT JOIN (SELECT entity, any_value(location0) AS location0 FROM ${serverName("manta.branches")} GROUP BY entity) br
       ON c.dim = 'entity' AND br.entity = c.label
     LEFT JOIN ${serverName("manta.bus_location")} bl ON c.dim = 'bus' AND bl.bus = c.label
-    WHERE c.scenario = ${sqlString(scenario)} AND c.attribute = ${sqlString(attribute)}
+    WHERE c.attribute = ${sqlString(attribute)}
     ORDER BY c.label, c.bus`);
 }
 
@@ -193,11 +198,14 @@ export function getScenarioChange(scenario: string, attribute: string): Promise<
 export async function getScenarioChangeValues(
   scenario: string,
 ): Promise<Map<string, ScenarioChangeValue>> {
+  // A scenario without a base, and a run result, change nothing.
+  const prefix = findDiffPrefix(scenario);
+  if (!prefix) return new Map();
   const rows = await serverQuery<
     ScenarioChangeValue & { attribute: string; dim: string; label: string; bus: string | null }
   >(`
     SELECT attribute, dim, label, bus, before, after, series_rows AS "seriesRows", ratio
-    FROM ${serverName("manta.scenario_changes")} WHERE scenario = ${sqlString(scenario)}`);
+    FROM ${prefix}.changes`);
   return new Map(
     rows.map(({ attribute, dim, label, bus, ...value }) => [
       changeKey(attribute, dim, label, bus),

@@ -24,18 +24,26 @@ export function busLabel(bus: string, location: string, carrier: string): string
 
 const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 4 });
 
+const YEAR = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 4, useGrouping: false });
+
 export function formatNumber(value: number): string {
   return NUMBER.format(value);
+}
+
+/** Whether the attribute holds a year (build_year), shown as 2020, not 2,020. */
+export function isYearAttribute(name: string | undefined): boolean {
+  return name?.endsWith("_year") ?? false;
 }
 
 export function isWkt(text: string): boolean {
   return /^\s*(MULTI)?(POLYGON|LINESTRING|POINT)\s*\(/i.test(text);
 }
 
-// A stored value (as text) by the manifest's dtype, with its unit.
+// A stored value (as text) by the manifest's dtype, with its unit; `name`
+// is the attribute's, when known.
 export function formatValue(
   text: string | null,
-  spec?: Pick<AttributeSpec, "dtype" | "unit">,
+  spec?: Pick<AttributeSpec, "dtype" | "unit"> & { name?: string },
 ): string {
   if (text === null || text === "") return "—";
   if (isWkt(text)) {
@@ -50,7 +58,8 @@ export function formatValue(
     (dtype === undefined && /^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(text))
   ) {
     const number = Number(text);
-    if (Number.isFinite(number)) shown = formatNumber(number);
+    if (Number.isFinite(number))
+      shown = isYearAttribute(spec?.name) ? YEAR.format(number) : formatNumber(number);
     else if (text === "inf" || text === "Infinity") shown = "∞";
   }
   return spec?.unit && shown !== "—" ? `${shown} ${spec.unit}` : shown;

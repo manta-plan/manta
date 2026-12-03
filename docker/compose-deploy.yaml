@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: CC0-1.0
 
 # Layered on compose-dev-fullstack.yaml by scripts/deploy/vm-deploy.sh, for a
-# deployed instance. It does two things the dev files leave out on purpose:
+# deployed instance. It does three things the dev files leave out on purpose:
 #
 # - Runs prebuilt images from a registry, tagged with a commit SHA, instead of
 #   building them (publish-images.yml pushes them). Needs MANTA_IMAGE_PREFIX
@@ -19,6 +19,13 @@
 #   one-shot services (block-image-builder-pypsa,
 #   datarecord-session-image-builder, playbooks-provision) get no restart
 #   policy.
+# - Reads the instance's own settings from /etc/manta/instance.env on the VM,
+#   after backend/.env, so they win. The Deploy workflow writes that file from
+#   GitHub secrets and variables (scripts/deploy/render-instance-env.sh), and
+#   it lives outside the checkout so that a deployment does not overwrite it.
+#   vm-deploy.sh also hands the file to Compose, so a ${NAME:-default} in the
+#   compose files, such as GUEST_LOGIN_ENABLED, resolves from it. A value that
+#   a compose file sets without such a substitution is out of its reach.
 #
 # A new service needs a line here, with `ports: !reset []` when it publishes a
 # port, and a matching entry in publish-images.yml if it has its own image.
@@ -46,15 +53,13 @@ services:
     restart: unless-stopped
     ports: !reset []
 
-  quack-server:
-    image: ${MANTA_IMAGE_PREFIX:?}/manta-quack-server:${IMAGE_TAG:?}
-    restart: unless-stopped
-    ports: !reset []
-
   backend:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
     restart: unless-stopped
     ports: !reset []
+    env_file:
+      - path: /etc/manta/instance.env
+        required: false
     environment:
       <<: *env-images
       DATARECORD_SESSION_IMAGE: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}

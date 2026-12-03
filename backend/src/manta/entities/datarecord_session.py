@@ -48,4 +48,5 @@ class DatarecordSessionRegistration(Base):
     kind: Mapped[str]
     store: Mapped[str]
     revision_uuid: Mapped[UUID]
+    before_revision_uuid: Mapped[UUID | None]
     packs: Mapped[list[str]] = mapped_column(ARRAY(Text))

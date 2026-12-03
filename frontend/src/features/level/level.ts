@@ -96,6 +96,16 @@ export function sameLevel(a: Level, b: Level): boolean {
 }
 
 /**
+ * Whether the page id (from the address) names the level. The router hands
+ * the id over URI-decoded ("location:BE0 1", not "location:BE0%201"), so
+ * the two are compared as levels, not as text.
+ */
+export function isLevelOfPageId(level: Level, pageId: string | null): boolean {
+  const open = levelOfPageId(pageId);
+  return open !== null && sameLevel(level, open);
+}
+
+/**
  * What the level filters entities by, for the `members` fragment: null is
  * "any". An entity level has the entity only; its ctype etc. come from the
  * row.

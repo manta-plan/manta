@@ -24,7 +24,7 @@ export function useDraftFigures(draft: DraftScenario): DraftFigures | null {
   const { period } = usePeriods();
   const changes = draft.changes.filter((change) => change.kind === "attribute");
   const args =
-    draft.parent === scenario && period && changes.length > 0
+    draft.parent === scenario && period !== null && changes.length > 0
       ? [draft.id, JSON.stringify(changes), period]
       : null;
   const figures = useShownData("draft-figures", args, () => loadDraftFigures(changes, period!));

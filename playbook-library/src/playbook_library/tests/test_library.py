@@ -391,6 +391,34 @@ def test_dispatch_runs_the_period_overnight_expansion_built_for(period, multi_pe
     assert n.generators_t.p.sum(axis=1).to_numpy() == pytest.approx(n.loads_t.p.sum(axis=1))
 
 
+@pytest.mark.parametrize(("horizon", "left_out"), [(2, True), (4, False)])
+def test_dispatch_of_one_period_leaves_out_a_limit_over_time_only_over_several_windows(
+    store_revision, multi_period_network, caplog, horizon, left_out
+):
+    n = multi_period_network
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.generators["carrier"] = "gas"
+    for period in (2030, 2050):
+        n.add(
+            "GlobalConstraint",
+            f"CO2Limit-{period}",
+            carrier_attribute="co2_emissions",
+            sense="<=",
+            constant=1e6,
+            investment_period=period,
+        )
+    expanded = _run(OvernightCapacityExpansion, {"period": 2050}, store_revision(n, "co2"))
+
+    result = _run(
+        RollingHorizonDispatch,
+        {"optimize_config": {"horizon": horizon}, "periods": [2050]},
+        expanded,
+    )
+
+    assert _periods(result) == [2050]
+    assert ("global constraints ['CO2Limit-2050']" in caplog.text) == left_out
+
+
 def test_dispatch_of_one_period_keeps_the_cohorts_myopic_expansion_built(
     store_revision, multi_period_network
 ):
