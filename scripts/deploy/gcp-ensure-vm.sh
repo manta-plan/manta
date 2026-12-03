@@ -29,12 +29,14 @@ IMAGE_FAMILY=${GCP_IMAGE_FAMILY:-debian-13}
 BOOT_DISK_SIZE=${GCP_BOOT_DISK_SIZE:-200GB}
 
 # boot_disk_type <machine type>
-# Prints the boot disk type the machine series accepts. The series listed are
+# Prints the boot disk type the machine type accepts. The series listed are
 # the first and second generation, which take Persistent Disk. Every later
-# series takes only Hyperdisk, so a new series needs no change here.
+# series takes only Hyperdisk, so a new series needs no change here. So does
+# a bare metal type of any series, such as c3-standard-192-metal.
 boot_disk_type() {
-  case "${1%%-*}" in
-    e2 | n1 | f1 | g1 | custom | n2 | n2d | t2d | t2a | c2 | c2d | c3 | c3d | h3 | z3 | m1 | m2 | m3 | a2 | g2)
+  case "$1" in
+    *-metal) echo hyperdisk-balanced ;;
+    e2-* | n1-* | f1-* | g1-* | custom-* | n2-* | n2d-* | t2d-* | t2a-* | c2-* | c2d-* | c3-* | c3d-* | h3-* | z3-* | m1-* | m2-* | m3-* | a2-* | g2-*)
       echo pd-balanced
       ;;
     *) echo hyperdisk-balanced ;;
