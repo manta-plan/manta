@@ -4,7 +4,7 @@
 
 import { Background, BackgroundVariant, ReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import type { PlaybookStep } from "../../../utils/playbookTypes";
+import type { PlaybookStep } from "../../playbook-config/steps";
 import { RunFlowNode, type RunFlowNodeStatus, type RunFlowNodeType } from "./run-flow-node";
 
 // Wide enough that a node (14rem) never touches its neighbour.
@@ -32,21 +32,21 @@ export function RunFlowSnapshot({
   const isPlanned = status === "planned";
 
   const nodes: RunFlowNodeType[] = steps.map((step, index) => ({
-    id: step.name,
+    id: step.id,
     type: "run-step",
     position: { x: index * nodeSpacing, y: 40 },
-    selected: step.name === selectedStepName,
+    selected: step.id === selectedStepName,
     data: {
-      title: step.name,
+      title: step.id,
       category: step.block ?? "Nested playbook",
-      subtitle: step.block_summary ?? "",
+      subtitle: step.summary ?? "",
       status,
     },
   }));
   const edges: Edge[] = steps.slice(1).map((step, index) => ({
-    id: `${steps[index].name}->${step.name}`,
-    source: steps[index].name,
-    target: step.name,
+    id: `${steps[index].id}->${step.id}`,
+    source: steps[index].id,
+    target: step.id,
   }));
 
   return (
@@ -69,7 +69,7 @@ export function RunFlowSnapshot({
         ) : (
           <ReactFlow
             // A new set of blocks is fitted to the view again.
-            key={steps.map((step) => step.name).join("|")}
+            key={steps.map((step) => step.id).join("|")}
             edges={edges}
             fitView
             fitViewOptions={{ padding: 0.25 }}

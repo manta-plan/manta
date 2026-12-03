@@ -2,28 +2,43 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { isStepActive } from "../playbook-config/conditions";
+import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
-import type { PlaybookConfig, PlaybookDetail, PlaybookStep } from "../../utils/playbookTypes";
+import type { PlaybookDetail, RunSettings } from "../../utils/playbookTypes";
+import type { RunStep } from "./types";
 
-/** The steps that will run for this config, in step order. */
-export function getActiveSteps(detail: PlaybookDetail, config: PlaybookConfig): PlaybookStep[] {
-  return detail.steps.filter((step) => isStepActive(step, config));
+/**
+ * The top-level steps that run, in step order: every step but the skipped ones. Which steps a
+ * run skips follows from its inputs, and only the backend works that out.
+ */
+export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[]): PlaybookStep[] {
+  return getPlaybookSteps(detail).filter((step) => !skippedStepIds.includes(step.id));
 }
 
-/** Ajv errors of the active steps, by step name. A step without errors has no entry. */
+/** The top-level steps among the step paths a check says are skipped. */
+export function toSkippedStepIds(skippedSteps: string[][]): string[] {
+  return skippedSteps.filter((path) => path.length === 1).map((path) => path[0]);
+}
+
+/** The steps a started run skipped; none while its steps have not loaded. */
+export function getSkippedRunStepIds(steps: RunStep[] | null): string[] {
+  return (steps ?? []).filter((step) => step.status === "SKIPPED").map((step) => step.name);
+}
+
+/** Ajv errors of the active steps, by step id. A step without errors has no entry. */
 export function getStepErrors(
   detail: PlaybookDetail,
-  config: PlaybookConfig,
+  settings: RunSettings,
+  skippedStepIds: string[],
 ): Map<string, FieldError[]> {
   const byStep = new Map<string, FieldError[]>();
 
-  for (const step of getActiveSteps(detail, config)) {
-    const found = validateStep(step, config[step.name] ?? {});
+  for (const step of getActiveSteps(detail, skippedStepIds)) {
+    const found = validateStep(step, settings[step.id] ?? {});
 
     if (found.length > 0) {
-      byStep.set(step.name, found);
+      byStep.set(step.id, found);
     }
   }
 

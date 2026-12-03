@@ -6,12 +6,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FiLoader } from "react-icons/fi";
 import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
-import { humanize } from "../../../utils/jsonSchema";
 import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
 import { rootRevision } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
-import { deriveGlobalFields, getIn, setAtPath } from "../../playbook-config/conditions";
+import { getInitialSettings } from "../../playbook-config/steps";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { listRecordScenarios } from "../list-record-scenarios";
@@ -78,8 +77,6 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const dataRecordName = record?.info.id ?? null;
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // The global fields the user changed, by dotted path, on top of the playbook's defaults.
-  const [globalEdits, setGlobalEdits] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     void loadPlaybooks();
@@ -94,15 +91,6 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const detail = playbook === null ? undefined : playbookDetails[playbook];
   const detailError = playbook === null ? undefined : playbookDetailErrors[playbook];
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
-  // They decide which blocks are active, so they are chosen here, before the blocks are shown.
-  const globalFields = detail === undefined ? [] : deriveGlobalFields(detail);
-  const config =
-    detail === undefined
-      ? {}
-      : Object.entries(globalEdits).reduce(
-          (current, [path, value]) => setAtPath(current, path, value),
-          structuredClone(detail.default_config),
-        );
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
     playbook === null
@@ -151,7 +139,9 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
       dataRecord,
       scenarioId: scenario?.name ?? null,
       scenarioLabel: scenario?.label ?? null,
-      config,
+      // No input is set, so each takes the default the playbook gives it.
+      inputs: {},
+      settings: getInitialSettings(detail),
     });
 
     onClose();
@@ -197,10 +187,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           ) : (
             <FormSelect
               ariaLabel="Playbook"
-              onValueChange={(value) => {
-                setPlaybook(value);
-                setGlobalEdits({});
-              }}
+              onValueChange={setPlaybook}
               options={playbooks.map((item) => ({ label: item.name, value: item.name }))}
               placeholder="Select a playbook"
               value={playbook}
@@ -212,33 +199,6 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             </p>
           )}
         </div>
-
-        {globalFields.map((field) => {
-          const current = getIn(config, field.path.split("."));
-          const label = humanize(field.path.split(".").pop() ?? "");
-
-          return (
-            <div className="flex flex-col gap-1" key={field.path}>
-              <span className={labelClassName}>{label}</span>
-              <FormSelect
-                ariaLabel={label}
-                onValueChange={(next) =>
-                  setGlobalEdits((edits) => ({
-                    ...edits,
-                    // Keeps the option's own type (a number stays a number).
-                    [field.path]: field.options.find((option) => String(option) === next),
-                  }))
-                }
-                options={field.options.map((option) => ({
-                  label: String(option),
-                  value: String(option),
-                }))}
-                placeholder="—"
-                value={current === undefined ? null : String(current)}
-              />
-            </div>
-          );
-        })}
 
         <div className="border-surface-600 bg-surface-900 rounded border p-2">
           <div className={labelClassName}>Execution</div>

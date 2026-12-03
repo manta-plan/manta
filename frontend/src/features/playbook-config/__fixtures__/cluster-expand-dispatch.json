@@ -1,32 +1,110 @@
 {
   "name": "cluster-expand-dispatch",
-  "default_config": {
-    "globals": {
-      "expansion_mode": "overnight"
+  "inputs": {
+    "expansion_mode": {
+      "description": "How to optimise capacities. Only overnight expansion is dispatched.",
+      "required": false,
+      "type": "choice",
+      "options": ["overnight", "myopic"],
+      "default": "overnight"
     },
+    "solver_name": {
+      "description": "The solver that every optimisation of this playbook uses.",
+      "required": false,
+      "type": "choice",
+      "options": ["highs"],
+      "default": "highs"
+    }
+  },
+  "default_settings": {
     "cluster": {
-      "n_hours": 3
+      "name": "seg_730",
+      "segments": 730
     },
-    "expansion_overnight": {},
-    "expansion_myopic": {},
+    "expansion_overnight": {
+      "time_aggregation": "seg_730"
+    },
+    "expansion_myopic": {
+      "time_aggregation": "seg_730"
+    },
     "dispatch": {
       "optimize_config": {
         "horizon": 168,
         "overlap": 24
-      }
+      },
+      "load_shedding": {}
     }
   },
-  "steps": [
-    {
-      "name": "cluster",
-      "block": "cluster_time",
-      "block_summary": "Shorten a model's time series, so later blocks have less to solve.",
-      "block_config_schema": {
+  "doc": {
+    "name": "cluster-expand-dispatch",
+    "initial_data": {
+      "dims": ["snapshot"]
+    },
+    "inputs": {
+      "expansion_mode": {
+        "description": "How to optimise capacities. Only overnight expansion is dispatched.",
+        "required": false,
+        "type": "choice",
+        "options": ["overnight", "myopic"],
+        "default": "overnight"
+      },
+      "solver_name": {
+        "description": "The solver that every optimisation of this playbook uses.",
+        "required": false,
+        "type": "choice",
+        "options": ["highs"],
+        "default": "highs"
+      }
+    },
+    "steps": [
+      {
+        "id": "cluster",
+        "if": null,
+        "block": "time_partition",
+        "with": {}
+      },
+      {
+        "id": "expansion_overnight",
+        "if": "${{ inputs.expansion_mode == 'overnight' }}",
+        "block": "overnight_capacity_expansion",
+        "with": {
+          "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}"
+          }
+        }
+      },
+      {
+        "id": "expansion_myopic",
+        "if": "${{ inputs.expansion_mode == 'myopic' }}",
+        "block": "myopic_capacity_expansion",
+        "with": {
+          "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}"
+          }
+        }
+      },
+      {
+        "id": "dispatch",
+        "if": "${{ inputs.expansion_mode == 'overnight' }}",
+        "block": "rolling_horizon_dispatch",
+        "with": {
+          "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}"
+          }
+        }
+      }
+    ]
+  },
+  "blocks": {
+    "time_partition": {
+      "summary": "Group a model's snapshots into clusters, so later blocks can solve a smaller model.",
+      "config_schema": {
         "additionalProperties": false,
         "properties": {
           "n_hours": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0,
                 "type": "integer"
               },
               {
@@ -36,9 +114,14 @@
             "default": null,
             "title": "N Hours"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "segments": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0,
                 "type": "integer"
               },
               {
@@ -49,17 +132,14 @@
             "title": "Segments"
           }
         },
-        "title": "ClusterTimeConfig",
+        "required": ["name"],
+        "title": "TimePartitionConfig",
         "type": "object"
-      },
-      "when": null,
-      "inputs": {}
+      }
     },
-    {
-      "name": "expansion_overnight",
-      "block": "overnight_capacity_expansion",
-      "block_summary": "Decide what to build, treating the whole model as one moment in time.",
-      "block_config_schema": {
+    "overnight_capacity_expansion": {
+      "summary": "Decide what to build, treating the whole model as one moment in time.",
+      "config_schema": {
         "$defs": {
           "LinopyModelSchema": {
             "additionalProperties": false,
@@ -133,7 +213,7 @@
                 "title": "Committable Big M"
               },
               "include_objective_constant": {
-                "default": false,
+                "default": true,
                 "title": "Include Objective Constant",
                 "type": "boolean"
               },
@@ -241,22 +321,39 @@
         "properties": {
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Period"
+          },
+          "time_aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Aggregation"
           }
         },
         "title": "OvernightCapacityExpansionConfig",
         "type": "object"
-      },
-      "when": {
-        "config": "globals.expansion_mode",
-        "equals": "overnight"
-      },
-      "inputs": {}
+      }
     },
-    {
-      "name": "expansion_myopic",
-      "block": "myopic_capacity_expansion",
-      "block_summary": "Decide what to build one investment period at a time, in order.",
-      "block_config_schema": {
+    "myopic_capacity_expansion": {
+      "summary": "Decide what to build one investment period at a time, in order.",
+      "config_schema": {
         "$defs": {
           "LinopyModelSchema": {
             "additionalProperties": false,
@@ -330,7 +427,7 @@
                 "title": "Committable Big M"
               },
               "include_objective_constant": {
-                "default": false,
+                "default": true,
                 "title": "Include Objective Constant",
                 "type": "boolean"
               },
@@ -438,40 +535,28 @@
         "properties": {
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema"
+          },
+          "time_aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Aggregation"
           }
         },
         "title": "MyopicCapacityExpansionConfig",
         "type": "object"
-      },
-      "when": {
-        "config": "globals.expansion_mode",
-        "equals": "myopic"
-      },
-      "inputs": {}
+      }
     },
-    {
-      "name": "dispatch",
-      "block": "rolling_horizon_dispatch",
-      "block_summary": "Decide how to run a system, a stretch of time at a time.",
-      "block_config_schema": {
+    "rolling_horizon_dispatch": {
+      "summary": "Decide how to run a system, one window of time at a time.",
+      "config_schema": {
         "$defs": {
-          "RevisionRef": {
-            "description": "Where a block's data lives, as it travels between processes.\n\nOnly ever a pointer - never the data itself - because it is passed between\nprocesses and machines, which a loaded model could not survive. `store` names a\ndatarecord store, either a local directory or an `s3://` address, and `id` names\none revision in that store: the fields a datarecord `Revision` serialises to.",
-            "properties": {
-              "store": {
-                "title": "Store",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "title": "Id",
-                "type": "string"
-              }
-            },
-            "required": ["store", "id"],
-            "title": "RevisionRef",
-            "type": "object"
-          },
           "LinopyModelSchema": {
             "additionalProperties": false,
             "properties": {
@@ -521,6 +606,28 @@
               }
             },
             "title": "Solver Interface",
+            "type": "object"
+          },
+          "LoadSheddingConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "marginal_cost": {
+                "default": 100.0,
+                "title": "Marginal Cost",
+                "type": "number"
+              },
+              "p_nom": {
+                "default": 1000000000.0,
+                "title": "P Nom",
+                "type": "number"
+              },
+              "sign": {
+                "default": 0.001,
+                "title": "Sign",
+                "type": "number"
+              }
+            },
+            "title": "Load Shedding",
             "type": "object"
           },
           "PyPSAOptimizeRollingHorizonConfig": {
@@ -549,7 +656,7 @@
                 "type": "integer"
               },
               "include_objective_constant": {
-                "default": false,
+                "default": true,
                 "title": "Include Objective Constant",
                 "type": "boolean"
               },
@@ -660,33 +767,52 @@
         },
         "additionalProperties": false,
         "properties": {
-          "capacity_source": {
+          "load_shedding": {
             "anyOf": [
               {
-                "$ref": "#/$defs/RevisionRef"
+                "$ref": "#/$defs/LoadSheddingConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "optimize_config": {
+            "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 1,
+                "type": "array"
               },
               {
                 "type": "null"
               }
             ],
             "default": null,
-            "title": "Capacity data source",
-            "x-manta-input": true
+            "title": "Periods"
           },
-          "optimize_config": {
-            "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig"
+          "time_aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Aggregation"
           }
         },
         "title": "RollingHorizonDispatchConfig",
         "type": "object"
-      },
-      "when": {
-        "config": "globals.expansion_mode",
-        "equals": "overnight"
-      },
-      "inputs": {
-        "capacity_source": "${steps.expansion_overnight.output}"
       }
     }
-  ]
+  }
 }

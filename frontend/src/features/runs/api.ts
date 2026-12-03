@@ -3,12 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ApiError, getJson, postJson } from "../../api/manta";
-import type { PlaybookConfig } from "../../utils/playbookTypes";
+import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
 import type {
   CreateRunResponse,
   DataRecordChoice,
   GetRunLogsResponse,
   GetRunResponse,
+  GetRunStepsResponse,
   GetRunSummaryResponse,
   ListRunsResponse,
   RunStatus,
@@ -16,7 +17,8 @@ import type {
 
 type CreateRunOptions = {
   playbook: string;
-  config: PlaybookConfig;
+  inputs: RunInputs;
+  settings: RunSettings;
   dataRecord: DataRecordChoice;
 };
 
@@ -52,7 +54,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
   try {
     return await postJson<CreateRunResponse>("/v1/runs", {
       project_uuid: projectUuid,
-      playbook: { name: options.playbook, config: options.config },
+      playbook: { name: options.playbook, inputs: options.inputs, settings: options.settings },
       data_record: {
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
         revision_uuid: options.dataRecord.revision_uuid,
@@ -106,6 +108,10 @@ export async function getProjectRun(projectUuid: string, runId: string) {
 
 export function getRun(runId: string) {
   return getJson<GetRunResponse>(`/v1/runs/${runId}`);
+}
+
+export function getRunSteps(runId: string) {
+  return getJson<GetRunStepsResponse>(`/v1/runs/${runId}/steps`);
 }
 
 export function getRunLogs(runId: string) {
