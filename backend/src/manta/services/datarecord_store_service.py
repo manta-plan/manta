@@ -9,10 +9,10 @@ from functools import cache
 from uuid import UUID
 
 from datarecord import Store, Workspace
-from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import Depends
 
 from manta.config.datarecord_config import datarecord_root, get_datarecord_workspace
+from manta.services.datarecord_store_file import StoreFile, store_file_key, store_not_found
 from manta.services.errors import BackendError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import (
@@ -24,22 +24,7 @@ from manta.services.results.datarecord_store_result import (
 )
 from manta.services.user_service import UserService
 
-STORE_FILE = "store.json"
-
 STORE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-
-
-class _StoreReference(BaseModel):
-    revision: UUID
-    label: str
-    base: str | None = None
-    description: str | None = None
-
-
-class _StoreFile(BaseModel):
-    label: str
-    description: str | None = None
-    references: dict[str, _StoreReference]
 
 
 class DatarecordStoreService:
@@ -78,11 +63,7 @@ class DatarecordStoreService:
         self.user_service.get_owned_project(project_uuid, user)
         file = self._store_file(project_uuid, store)
         if file is None:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Store {store!r} not found in project {project_uuid}, list its stores "
-                f"at /v1/projects/{project_uuid}/datarecord-stores",
-            )
+            raise store_not_found(project_uuid, store)
         dr_store = self.workspace.store(f"{self.root}/{project_uuid}/{store}")
         claims = dr_store.claims()
         committed = [
@@ -107,22 +88,17 @@ class DatarecordStoreService:
             store=store,
             revisions=revisions,
             references=[
-                DatarecordReferenceResult(
-                    name=name,
-                    kind=kinds[reference.revision],
-                    revision=reference.revision,
-                    base=reference.base,
-                    label=reference.label,
-                    description=reference.description,
+                DatarecordReferenceResult.model_validate(
+                    {**reference.model_dump(), "name": name, "kind": kinds[reference.revision]}
                 )
                 for name, reference in file.references.items()
             ],
         )
 
-    def _store_file(self, project_uuid: UUID, store: str) -> _StoreFile | None:
-        uri = f"{self.root}/{project_uuid}/{store}/{STORE_FILE}"
+    def _store_file(self, project_uuid: UUID, store: str) -> StoreFile | None:
+        uri = f"{self.root}/{store_file_key(project_uuid, store)}"
         text = self.workspace.files(uri).read_text(uri)
-        return None if text is None else _StoreFile.model_validate_json(text)
+        return None if text is None else StoreFile.model_validate_json(text)
 
 
 @cache
