@@ -6,6 +6,10 @@ name: Runner test
 
 on:
   pull_request:
+    paths:
+      - "runner/**"
+      - "playbook/**"
+      - ".github/workflows/runner-test.yml"
   push:
     branches: [main]
 

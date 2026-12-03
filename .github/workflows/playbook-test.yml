@@ -6,6 +6,10 @@ name: Playbook test
 
 on:
   pull_request:
+    paths:
+      - "playbook/**"
+      - "playbook-library/**"
+      - ".github/workflows/playbook-test.yml"
   push:
     branches: [main]
 

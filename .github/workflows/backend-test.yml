@@ -6,6 +6,12 @@ name: Backend test
 
 on:
   pull_request:
+    paths:
+      - "backend/**"
+      - "playbook/**"
+      - "playbook-library/**"
+      - "runner/**"
+      - ".github/workflows/backend-test.yml"
   push:
     branches: [main]
 

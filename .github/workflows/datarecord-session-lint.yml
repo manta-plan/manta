@@ -6,6 +6,9 @@ name: Datarecord session lint
 
 on:
   pull_request:
+    paths:
+      - "datarecord-session/**"
+      - ".github/workflows/datarecord-session-lint.yml"
 
 permissions:
   contents: read

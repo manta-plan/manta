@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+name: Gate
+
+on:
+  pull_request:
+
+permissions:
+  checks: read
+
+jobs:
+  all-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: poseidon/wait-for-status-checks@e7e24423722c5b8e97a6dd5848827d2a412f812d # v0.7.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          delay: 30
+          interval: 30
+          # CodeRabbit reports a neutral conclusion when it skips a review, which the gate would count as a failure.
+          ignore: CodeRabbit

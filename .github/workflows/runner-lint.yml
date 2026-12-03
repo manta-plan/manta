@@ -6,6 +6,9 @@ name: Runner lint
 
 on:
   pull_request:
+    paths:
+      - "runner/**"
+      - ".github/workflows/runner-lint.yml"
 
 permissions:
   contents: read
