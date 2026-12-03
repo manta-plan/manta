@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  runner:
+  runner-lint:
     runs-on: ubuntu-latest
     defaults:
       run:
