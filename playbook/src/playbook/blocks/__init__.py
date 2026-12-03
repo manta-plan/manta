@@ -12,6 +12,7 @@ from playbook.blocks.core import (
     DataRecordError,
     MantaBlock,
     RevisionRef,
+    Selection,
     SolveError,
 )
 from playbook.blocks.environments import EnvironmentConflictError, EnvironmentSpec, current_env
@@ -49,6 +50,7 @@ __all__ = [
     "EnvironmentSpec",
     "MantaBlock",
     "RevisionRef",
+    "Selection",
     "SolveError",
     "available_blocks",
     "catalogue",

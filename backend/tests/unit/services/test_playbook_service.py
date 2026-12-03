@@ -253,6 +253,27 @@ def test_config_of_run_keeps_a_skipped_step_as_written_and_lists_nested_settings
     }
 
 
+def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
+    # Given a step that selects the member of `period` that an input gives
+    select = {"period": "${{ inputs.p }}"}
+    step = {"id": "cluster", "block": "time_partition", "select": select, "with": {"name": "seg"}}
+    raw = {
+        "name": "selecting",
+        "initial_data": {"dims": ["snapshot", "period"]},
+        "inputs": {"p": {"type": "number", "default": 2050}},
+        "steps": [step],
+    }
+    service = _service_of(raw)
+
+    # When
+    playbook = service.run_playbook("selecting", {"inputs": {"p": 2030}})
+
+    # Then
+    assert service.find_config_issues("selecting", {"inputs": {"p": 2030}}) == []
+    written = playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True)
+    assert written["steps"] == [step]
+
+
 def test_get_playbook_with_unknown_name_raises_404() -> None:
     # Given
     service = _library_service()

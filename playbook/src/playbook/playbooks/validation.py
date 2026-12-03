@@ -22,7 +22,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 from pydantic import ValidationError
 
-from playbook.blocks import BlockDims, BlockSpec, ConfigSchema, EnvironmentSpec
+from playbook.blocks import BlockDims, BlockSpec, ConfigSchema, EnvironmentSpec, Selection
 from playbook.playbooks.expressions import Node, Ref, map_expressions, parse, refs
 from playbook.playbooks.inputs import collect_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
@@ -52,6 +52,7 @@ def find_playbook_issues(playbook: Playbook, inputs: dict | None = None) -> list
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     return [
         *issues,
+        *_select_issues(planned, {}),
         *_dims_issues(planned)[1],
         *_config_issues(blocks),
         *_environment_issues(blocks),
@@ -143,6 +144,7 @@ def _reference_issues(
         path = (*prefix, step.id)
         nodes = [] if step.if_ is None else [parse(step.if_)]
         nodes.extend(_expressions(step.with_))
+        nodes.extend(_expressions(step.select))
         for ref in sorted({ref for node in nodes for ref in refs(node)}, key=str):
             problem = _reference_problem(ref, specs)
             if problem is not None:
@@ -165,11 +167,11 @@ def _reference_issues(
 def _dims_issues(group: PlannedGroup) -> tuple[BlockDims, list[PlaybookIssue]]:
     """Return the effect of `group` on the dimensions, and an issue for each step that lacks one.
 
-    The outer playbook treats a nested playbook as one step, which requires the
-    dimensions that its `initial_data` states. The steps of the nested playbook are
-    checked against those dimensions. The nested step removes each dimension that one
-    of its steps removes and no later step adds back, including dimensions that its
-    `initial_data` does not state.
+    A step requires each dimension that its `select` names. The outer playbook treats a
+    nested playbook as one step, which requires the dimensions that its `initial_data`
+    states. The steps of the nested playbook are checked against those dimensions. The
+    nested step removes each dimension that one of its steps removes and no later step
+    adds back, including dimensions that its `initial_data` does not state.
     """
     dims = group.initial_dims
     removed: frozenset[str] = frozenset()
@@ -181,7 +183,7 @@ def _dims_issues(group: PlannedGroup) -> tuple[BlockDims, list[PlaybookIssue]]:
         else:
             effect, inner = _dims_issues(step)
             issues.extend(inner)
-        for dim in sorted(effect.requires - dims):
+        for dim in sorted((effect.requires | step.select.keys()) - dims):
             message = (
                 f"needs the {dim!r} dimension, which the data does not have at this "
                 f"point (it has: {sorted(dims)})"
@@ -195,6 +197,21 @@ def _dims_issues(group: PlannedGroup) -> tuple[BlockDims, list[PlaybookIssue]]:
         removed = (removed | effect.removes) - effect.adds
     initial = group.initial_dims
     return BlockDims(requires=initial, adds=dims - initial, removes=removed), issues
+
+
+def _select_issues(group: PlannedGroup, outer: Selection) -> list[PlaybookIssue]:
+    """Return an issue for each step that selects another member than a step around it."""
+    issues = []
+    for step in group.steps:
+        for dim, member in step.select.items():
+            if outer.get(dim, member) != member:
+                message = (
+                    f"selects {member!r} of {dim!r}, but a step around it selects {outer[dim]!r}"
+                )
+                issues.append(PlaybookIssue(kind="dims", message=message, step_path=step.path))
+        if isinstance(step, PlannedGroup):
+            issues.extend(_select_issues(step, {**outer, **step.select}))
+    return issues
 
 
 def _config_issues(blocks: list[PlannedBlock]) -> list[PlaybookIssue]:

@@ -99,6 +99,8 @@ What a block declares:
 Every revision a block run touches shares one `Workspace`, opened by whatever runs the block (`LocalBlockRunner`, `run_one`) before the block runs and closed after it, so a block never opens a store of its own.
 
 Between processes a revision travels as a `RevisionRef`: a `store` (a local directory or an `s3://` URL) and the `id` of one revision in it.
+A `RevisionRef` can also carry a `selection`, the member of each dimension that a step's [`select`](#selecting-one-member) narrows it to.
+`run` still receives the whole revision, and reads that member from `self.selection`, such as `{"period": "2050"}`.
 
 When Python defines a block class, `MantaBlock` checks that it sets `ENV` and `CONFIG`.
 
@@ -202,7 +204,7 @@ Literals are `'text'`, numbers, `true`, `false`, and `null`.
 `format('seg_{0}', inputs.segments)` returns the text with each `{n}` replaced by the value after the text at position `n`.
 
 The value of a whole expression keeps its type, so `${{ inputs.n_hours }}` is a number, not a string.
-A value in `with` can also contain text and expressions, such as `seg_${{ inputs.segments }}`; its value is text.
+A value in `with` or a member in `select` can also contain text and expressions, such as `seg_${{ inputs.segments }}`; its value is text.
 An `if` is one whole expression, and `playbook` refuses an `if` with text around its expression.
 
 ### Settings with `with`
@@ -243,6 +245,23 @@ When it is false, `playbook` skips the step, and the next step runs on the revis
 Currently `if` can only refer to inputs.
 So `playbook` knows which steps run before any step runs, and can [check](#checking-a-playbook) a playbook up front.
 The function `plan` alone decides which steps run, so a check of a playbook and its run always agree on them.
+
+### Selecting one member
+
+`select` narrows the revision a step receives to one member of each dimension it names:
+
+```yaml
+  - id: dispatch
+    block: rolling_horizon_dispatch
+    select:
+      period: ${{ inputs.period }}
+```
+
+Here `dispatch` runs on the member of `period` that the `period` input gives.
+A member is text or a whole number, written in place or from an expression, and the block reads it as text in `self.selection`.
+On a `playbook` step, `select` holds for every step of the nested playbook.
+The next step receives the result with the selection that the selecting step received.
+A selected dimension must be in the data at that step, as for a dimension a block requires.
 
 ### Playbooks inside playbooks
 
@@ -316,8 +335,8 @@ The checks, by `kind`:
 | --- | --- |
 | `structure` | Two steps share an id, two inherited inputs clash, or a playbook contains itself. |
 | `reference` | An expression refers to an input that does not exist, or `with` sets an input the nested playbook does not declare. |
-| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, or an expression cannot be evaluated with the input values. |
-| `dims` | A step needs a dimension that neither `initial_data` lists nor an earlier step adds, or that an earlier step removed. |
+| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, an expression cannot be evaluated with the input values, or a `select` expression gives neither text nor a whole number. |
+| `dims` | A step needs or selects a dimension that neither `initial_data` lists nor an earlier step adds, or that an earlier step removed, or a nested step selects another member than the step around it. |
 | `config` | A step's settings do not fit what its block accepts, or `apply_settings` cannot apply a setting that a run gives. |
 | `environment` | Two blocks describe the same environment differently. |
 
@@ -425,5 +444,6 @@ If you are adding a real block rather than a framework feature, it belongs in [`
 - Resource requirements (cpu, memory, walltime) are not modelled yet.
 - `if` can only refer to inputs, not to the contents of the data.
 - The settings of a step cannot refer to the revision of another step.
+- `find_playbook_issues` does not check that a selected member is a label of its dimension in the data; a block finds that only when it runs.
 - `initial_data.dims` has to be declared on a playbook, because a `RevisionRef` does not describe the data it points at.
   If `initial_data.dims` lists a dimension that the starting data does not populate, a block finds the problem only when it runs.

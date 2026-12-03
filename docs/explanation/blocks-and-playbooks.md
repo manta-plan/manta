@@ -119,6 +119,7 @@ So anyone who has written a workflow can read a playbook.
 The match is loose, because a playbook chains blocks and a workflow runs commands.
 A playbook step has a `block` or a `playbook` key, where a workflow step has `uses` or `run`.
 A playbook has no `on` and no `jobs`, and an expression can refer only to `inputs`.
+A playbook step can narrow its data to one member of a dimension with `select`, which a workflow step has no counterpart for.
 A playbook is not a workflow, and GitHub Actions cannot run one.
 
 ## Settings and inputs
