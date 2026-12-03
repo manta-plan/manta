@@ -85,7 +85,7 @@ def test_a_playbook_expands_and_dispatches_the_period_it_is_given(
 
     n = to_network(result)
     dispatched = n.generators_t.p.sum(axis=1).groupby(level="period").sum()
-    assert len(result.ancestry()) == 3
+    assert len(result.ancestry()) == 4, "network, expansion, load shedding, dispatch"
     assert list(dispatched.index[dispatched > 0]) == [2040]
     assert n.generators.p_nom_opt["gen-2040"] == pytest.approx(50.0, rel=1e-3)
 

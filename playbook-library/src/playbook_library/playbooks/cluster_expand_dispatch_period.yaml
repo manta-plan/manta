@@ -39,6 +39,6 @@ steps:
     block: rolling_horizon_dispatch
     with:
       time_aggregation: null
-      load_shedding: {}
+      add_load_shedding: true
     select:
       period: ${{ inputs.period }}

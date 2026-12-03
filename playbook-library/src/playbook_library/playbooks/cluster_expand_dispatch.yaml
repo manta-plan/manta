@@ -56,4 +56,4 @@ steps:
       time_aggregation: null
       optimize_config:
         solver_name: ${{ inputs.solver_name }}
-        load_shedding: {}
+      add_load_shedding: true

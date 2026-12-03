@@ -61,12 +61,15 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     empty list.
     """
 
-    load_shedding: LoadSheddingConfig | None = None
-    """Load each bus may shed at a cost, so demand the capacities cannot meet is shed.
+    add_load_shedding: bool = False
+    """Whether each bus may shed load at a cost, so demand the capacities cannot meet is shed.
 
-    None adds no load shedding, which leaves any to the model. Set, the block adds a
-    load-shedding generator at every bus before it dispatches.
+    True adds a load-shedding generator at every bus, set by `load_shedding`, before the
+    block dispatches. False adds none, which leaves any load shedding to the model.
     """
+
+    load_shedding: LoadSheddingConfig = Field(default_factory=LoadSheddingConfig)
+    """The cost and size of the load shedding that `add_load_shedding` adds."""
 
     time_aggregation: str | None = None
     """The time aggregation to solve by: the `name` given to an earlier `time_partition` block.
@@ -175,15 +178,15 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             remove_unbuilt_cohorts(n)
         self.refuse_undecided_capacities(n)
 
-    def drop_split_global_constraints(self, n: pypsa.Network) -> None:
-        """Remove the limits over time of `n` other than 0 where `n` takes more than one window.
+    @staticmethod
+    def drop_split_global_constraints(n: pypsa.Network, window: dict[str, int]) -> None:
+        """Remove the limits over time of `n` other than 0 where `n` takes more than one `window`.
 
         A rolling horizon holds each global constraint within each window in full, so a
         limit over the whole horizon, such as on emissions, would apply to every window. A
         limit of 0 holds the same either way, and so does a limit on capacity, so those stay.
         """
-        config = self.config.optimize_config
-        if len(n.snapshots) <= config.horizon - config.overlap:
+        if len(n.snapshots) <= window["horizon"] - window["overlap"]:
             return
         static = n.c.global_constraints.static
         over_time = static["type"].isin(LIMITS_OVER_TIME) & (static["constant"] != 0)
@@ -274,9 +277,9 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         it are missing values. Raises `SolveError` at the first window that does not solve,
         which PyPSA itself only logs.
         """
-        self.drop_split_global_constraints(n)
-        options = self.config.optimize_config.model_dump(exclude={"horizon_hours", "overlap_hours"})
         window = self.window(n)
+        self.drop_split_global_constraints(n, window)
+        options = self.config.optimize_config.model_dump(exclude={"horizon_hours", "overlap_hours"})
         logger = logging.getLogger("pypsa.optimization.abstract")
         failed = FailedWindows()
         level = logger.level
@@ -302,7 +305,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             unscope_global_constraints(n_new)
         if self.config.time_aggregation is not None:
             self.refuse_restarting_storage(n_new)
-        if self.config.load_shedding is not None:
+        if self.config.add_load_shedding:
             n_new.optimize.add_load_shedding(**self.config.load_shedding.model_dump())
             base = self.with_load_shedding(base)
 

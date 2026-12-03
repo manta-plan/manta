@@ -442,8 +442,8 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
         ({"cluster": None}, [("config", ["cluster"], ["cluster"])], "not None"),
         ({"cluster": [1]}, [("config", ["cluster"], ["cluster"])], "not [1]"),
         (
-            {"dispatch": {"load_shedding": "${{ oops"}},
-            [("config", ["dispatch"], ["dispatch", "load_shedding"])],
+            {"dispatch": {"periods": "${{ oops"}},
+            [("config", ["dispatch"], ["dispatch", "periods"])],
             "contains an expression",
         ),
         ({"inputs": None}, [("inputs", [], ["inputs"])], "not None"),

@@ -880,16 +880,13 @@
         },
         "additionalProperties": false,
         "properties": {
+          "add_load_shedding": {
+            "default": false,
+            "title": "Add Load Shedding",
+            "type": "boolean"
+          },
           "load_shedding": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/LoadSheddingConfig"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "$ref": "#/$defs/LoadSheddingConfig"
           },
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig"
@@ -1002,5 +999,5 @@
       "name": "pypsa"
     }
   },
-  "generated_in_env": "full"
+  "generated_in_env": "pypsa"
 }

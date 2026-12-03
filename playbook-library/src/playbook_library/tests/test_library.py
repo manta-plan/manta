@@ -441,7 +441,7 @@ def test_dispatch_of_one_period_leaves_out_a_limit_over_time_only_over_several_w
 
     result = _run(
         RollingHorizonDispatch,
-        {"optimize_config": {"horizon": horizon}, "periods": [2050]},
+        {"optimize_config": {"horizon_hours": horizon, "overlap_hours": 0}, "periods": [2050]},
         expanded,
     )
 
@@ -493,7 +493,7 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
     with pytest.raises(SolveError, match="could not solve a window"):
         _dispatch(rev, **config)
 
-    result = _dispatch(rev, load_shedding={}, **config)
+    result = _dispatch(rev, add_load_shedding=True, **config)
 
     p = _stored(result, "p").query("entity == 'bus load shedding'")
     assert p["value"].sum() * 1e-3 == pytest.approx(shed)

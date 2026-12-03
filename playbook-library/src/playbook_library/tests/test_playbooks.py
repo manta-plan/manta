@@ -98,7 +98,11 @@ HIGHS = {"solver_name": "highs"}
             {},
             {
                 "expansion_overnight": {"time_aggregation": None, "optimize_config": HIGHS},
-                "dispatch": {"time_aggregation": None, "optimize_config": HIGHS},
+                "dispatch": {
+                    "time_aggregation": None,
+                    "optimize_config": HIGHS,
+                    "add_load_shedding": True,
+                },
             },
         ),
         (
@@ -107,7 +111,11 @@ HIGHS = {"solver_name": "highs"}
             {
                 "cluster": SEGMENTS,
                 "expansion_overnight": {"time_aggregation": "seg_730", "optimize_config": HIGHS},
-                "dispatch": {"time_aggregation": None, "optimize_config": HIGHS},
+                "dispatch": {
+                    "time_aggregation": None,
+                    "optimize_config": HIGHS,
+                    "add_load_shedding": True,
+                },
             },
         ),
         (
@@ -121,7 +129,10 @@ HIGHS = {"solver_name": "highs"}
         (
             "cluster-expand-dispatch-period",
             {},
-            {"expansion": {"time_aggregation": None}, "dispatch": {"time_aggregation": None}},
+            {
+                "expansion": {"time_aggregation": None},
+                "dispatch": {"time_aggregation": None, "add_load_shedding": True},
+            },
         ),
         (
             "cluster-expand-dispatch-period",
@@ -129,7 +140,7 @@ HIGHS = {"solver_name": "highs"}
             {
                 "cluster": SEGMENTS,
                 "expansion": {"time_aggregation": "seg_730"},
-                "dispatch": {"time_aggregation": None},
+                "dispatch": {"time_aggregation": None, "add_load_shedding": True},
             },
         ),
     ],

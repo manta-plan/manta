@@ -236,6 +236,7 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
     assert parameters["playbook"]["steps"][3]["with"] == {
         "time_aggregation": None,
         "optimize_config": {"solver_name": "${{ inputs.solver_name }}", **windows},
+        "add_load_shedding": True,
     }
     # ...and the config read back has the input defaults, every expression of a step
     # that runs evaluated, and the `with` of the step that does not run as written
@@ -255,6 +256,7 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
         "dispatch": {
             "time_aggregation": None,
             "optimize_config": {"solver_name": "highs", **windows},
+            "add_load_shedding": True,
         },
     }
 
