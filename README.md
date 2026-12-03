@@ -206,7 +206,7 @@ That has consequences for what you see:
 | What | Works | Not yet |
 | --- | --- | --- |
 | Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
+| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
 | Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
@@ -283,6 +283,10 @@ The inputs are:
 `machine_type` applies only when the workflow creates the VM.
 If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
 To resize an existing VM, stop it and edit its machine type in GCP.
+The workflow chooses the boot disk type from the machine series.
+The older series that accept Persistent Disk, such as E2 and N2, get `pd-balanced`.
+Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
+So does a bare metal machine type of any series, such as `c3-standard-192-metal`.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.

@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  framework:
+  playbook-test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,7 +24,7 @@ jobs:
       - run: uv sync
       - run: uv run pytest
 
-  library:
+  playbook-library-test:
     runs-on: ubuntu-latest
     defaults:
       run:

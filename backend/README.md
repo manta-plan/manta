@@ -72,17 +72,18 @@ The stores, sizes and `base` revisions:
 
 | Store | Size | `base` revision |
 | --- | --- | --- |
-| `ac-dc-meshed` | 0.1 MB | `1bad4cfd-9f32-4675-aa4b-6cd71660cbc1` |
-| `model-energy` | 0.3 MB | `fc70f1c9-1082-46a9-8774-66bd5fad7297` |
-| `BEL-pre-aggregated` | 0.5 MB | `8ff7a95a-8aed-42a3-9acb-a2e36906685f` |
-| `BEL-pre-aggregated-hourly` | 3.5 MB | `8b7175d6-f540-4aa0-98c0-2df460693ff1` |
-| `BEL-pre-aggregated-incl-patches-incl-results` | 13.3 MB | `9ec88f52-d2d7-4785-9cbb-0c9a1da9b827` |
-| `BEL-full-res` | 36.3 MB | `0921e11f-1998-4983-9992-9a2f923ed392` |
-| `europe-full-resolution` | 1379.4 MB | `dfff61bc-6bed-4d6f-8c45-815ba5dd5ce8` |
+| `ac-dc-meshed` | 0.1 MB | `747e1fe5-2f22-487b-a2df-7ea04436b701` |
+| `model-energy` | 0.3 MB | `de7784bd-9423-4754-acf4-7abfcd7cf091` |
+| `BEL-pre-aggregated` | 0.5 MB | `34329fae-7b73-47ad-9d75-c272402d9bef` |
+| `BEL-pre-aggregated-hourly` | 2.5 MB | `e2644490-52cc-4cb9-8b0a-b61676a3c193` |
+| `BEL-pre-aggregated-incl-patches-incl-results` | 13.3 MB | `ae494e77-68a6-4a05-87bd-ca2229eec703` |
+| `HRV-SVN-full-res` | 16.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
+| `BEL-full-res` | 25.9 MB | `71869ed7-15b8-458f-ba56-2f7ce0249e5e` |
+| `HRV-SVN-full-res-weather-years` | 116.4 MB | `7629601e-e454-4986-b857-fe14493144fa` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`europe-full-resolution` is left out of `EXAMPLE_DATA_STORES` by default for its size.
+`HRV-SVN-full-res-weather-years` is left out of `EXAMPLE_DATA_STORES` by default for its size.
 The integration tests download only `ac-dc-meshed`.
 
 Keycloak only imports the realm into a fresh database.
