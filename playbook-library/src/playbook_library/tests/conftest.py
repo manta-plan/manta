@@ -188,20 +188,15 @@ def model_energy(public_revision) -> "Revision":
 
 @pytest.fixture
 def tuned_playbook() -> Callable[..., Playbook]:
-    """Build a library playbook with its default settings, some of them replaced.
+    """Build a library playbook with some of its settings given.
 
-    The fixture takes the name of the playbook, then the settings to replace, by step id
-    and setting name. Every other setting is as the library ships it. A block that
+    The fixture takes the name of the playbook, then the settings to give, by step id
+    and setting name. Every other setting is the default of its block. A block that
     cannot be imported is known from the committed catalogue.
     """
 
     def tune(name: str, settings: dict[str, dict] | None = None) -> Playbook:
-        shipped = library_playbooks()[name]
-        defaults = shipped.default_settings
-        replaced = {
-            step: {**defaults.get(step, {}), **value} for step, value in (settings or {}).items()
-        }
-        playbook = playbook_from_doc(shipped.doc, catalogue=library_catalogue())
-        return apply_settings(playbook, {**defaults, **replaced})
+        playbook = playbook_from_doc(library_playbooks()[name], catalogue=library_catalogue())
+        return apply_settings(playbook, settings or {})
 
     return tune

@@ -19,7 +19,7 @@ from pathlib import Path
 from uuid import UUID
 
 from playbook.blocks.core import RevisionRef
-from playbook.playbooks import apply_settings, playbook_from_doc
+from playbook.playbooks import playbook_from_doc
 
 from playbook_library.playbooks import library_playbooks
 from playbook_library.public_data import download_public_store
@@ -38,8 +38,7 @@ def main(argv: list[str]) -> int:
     root = Path(argv[0]) if argv else Path(tempfile.mkdtemp(prefix="playbook-example-"))
     ref = inputs_ref(download_public_store(EXAMPLE_STORE, root / EXAMPLE_STORE))
 
-    example = library_playbooks()[EXAMPLE_PLAYBOOK]
-    playbook = apply_settings(playbook_from_doc(example.doc), example.default_settings)
+    playbook = playbook_from_doc(library_playbooks()[EXAMPLE_PLAYBOOK])
     print(f"Running {EXAMPLE_PLAYBOOK!r} on revision {ref.id} of {ref.store}")
     result = playbook.run(ref, {})
     print(f"Done. Final result: revision {result.id} of {result.store}")

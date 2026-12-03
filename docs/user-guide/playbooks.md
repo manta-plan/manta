@@ -31,14 +31,15 @@ flowchart LR
 ```
 
 The diagram follows the model through the playbook from left to right.
-First, the playbook aggregates the model's time series, so that the chosen capacity expansion block can solve a smaller model.
+First, if you set the number of time segments, the playbook aggregates the model's time series, so that the chosen capacity expansion block can solve a smaller model.
+Each investment period needs at least that many snapshots.
 The expansion mode setting then picks one of two blocks that optimise technology capacities.
 With the overnight mode, the playbook treats the whole study period as one moment in time; i.e., an end-state or greenfield model run.
 It then passes the optimised capacities to the rolling horizon dispatch block.
 With the myopic mode, it optimises capacities one investment period at a time.
 The investment decisions from one period inform the starting conditions for the next.
 The playbook ends there, because the dispatch block runs only with the overnight mode.
-The default settings group the time series into even three-hour blocks and use the overnight mode.
+By default, the playbook leaves the time series as they are and uses the overnight mode.
 
 Manta also includes the `expand` playbook, which only runs the capacity expansion step.
 It is used for testing and should only be run on a small model as it has no time aggregation step.

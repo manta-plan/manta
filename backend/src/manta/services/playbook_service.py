@@ -30,7 +30,7 @@ from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, Lis
 # MVP corner-cut, not the intended shape — see the TODO on these two
 # dependencies in backend/pyproject.toml.
 from playbook_library import library_catalogue
-from playbook_library.playbooks import LibraryPlaybook, library_playbooks
+from playbook_library.playbooks import library_playbooks
 
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
@@ -68,12 +68,14 @@ def _when(playbook_name: str, step: StepDoc) -> PlaybookStepConditionResult | No
     match parse(step.if_):
         case Compare("==", Ref("inputs", (name,)), Const(value)):
             return PlaybookStepConditionResult(config=f"inputs.{name}", equals=value)
+        case Compare("!=", Ref("inputs", (_,)), Const(None)):
+            return None
     raise HTTPException(
         status_code=501,
         detail=(
             f"Playbook {playbook_name!r}, step {step.id!r}: the web app cannot show the "
             f"condition {step.if_!r}. Write the condition in the form "
-            "`${{ inputs.<name> == <value> }}`."
+            "`${{ inputs.<name> == <value> }}` or `${{ inputs.<name> != null }}`."
         ),
     )
 
@@ -140,7 +142,7 @@ def _step_settings(step: Step, planned: Planned | None) -> dict:
 class PlaybookService:
     def __init__(
         self,
-        playbooks: dict[str, LibraryPlaybook] = Depends(library_playbooks),
+        playbooks: dict[str, PlaybookDoc] = Depends(library_playbooks),
         catalogue: Catalogue = Depends(library_catalogue),
     ) -> None:
         self.playbooks = playbooks
@@ -152,7 +154,7 @@ class PlaybookService:
                 name=name,
                 steps=[
                     PlaybookStepSummaryResult(name=step.id, block=_block_name(step))
-                    for step in playbook.doc.steps
+                    for step in playbook.steps
                 ],
             )
             for name, playbook in self.playbooks.items()
@@ -171,13 +173,12 @@ class PlaybookService:
         """Return the config of a run that is created without one.
 
         The config has the default of each input that is not required under `inputs`,
-        and the default settings of each step under its id.
+        and no settings under the id of each step.
         """
         doc = self._get_doc(playbook_name)
         inputs = effective_inputs(playbook_from_doc(doc, catalogue=self.catalogue))
         defaults = {name: spec.default for name, spec in inputs.items() if not spec.required}
-        settings = self.playbooks[playbook_name].default_settings
-        return {"inputs": defaults, **{step.id: settings.get(step.id, {}) for step in doc.steps}}
+        return {"inputs": defaults, **{step.id: {} for step in doc.steps}}
 
     def run_playbook(self, playbook_name: str, config: dict) -> Playbook:
         """Return the playbook a run of `playbook_name` with `config` uses.
@@ -244,10 +245,10 @@ class PlaybookService:
         return ValidatePlaybookConfigResult(valid=not issues, issues=issues)
 
     def _get_doc(self, playbook_name: str) -> PlaybookDoc:
-        playbook = self.playbooks.get(playbook_name)
-        if playbook is None:
+        doc = self.playbooks.get(playbook_name)
+        if doc is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
-        for step in playbook.doc.steps:
+        for step in doc.steps:
             if step.id == "inputs":
                 raise HTTPException(
                     status_code=501,
@@ -257,9 +258,9 @@ class PlaybookService:
                     ),
                 )
             _when(playbook_name, step)
-        for name, spec in playbook.doc.inputs.items():
+        for name, spec in doc.inputs.items():
             _check_input(playbook_name, name, spec)
-        return playbook.doc
+        return doc
 
     def _build_step_result(self, playbook_name: str, step: StepDoc) -> PlaybookStepResult:
         # A step running a nested playbook has no block of its own to describe. No

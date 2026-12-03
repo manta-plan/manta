@@ -13,6 +13,7 @@ import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
 
+import pandas as pd
 from datarecord import Revision
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.run import open_revision
@@ -28,15 +29,13 @@ pytestmark = pytest.mark.pypsa
 
 @pytest.fixture
 def network(store_revision, new_single_period_network) -> Revision:
-    return store_revision(new_single_period_network(), "start")
+    """Store the single-period network with demand that steps up halfway through the day."""
+    n = new_single_period_network()
+    n.loads_t.p_set = pd.DataFrame({"load": [40.0] * 12 + [50.0] * 12}, index=n.snapshots)
+    return store_revision(n, "start")
 
 
-TINY_NETWORK_SETTINGS = {
-    "cluster": {"name": "agg_3h", "n_hours": 3, "segments": None},
-    "expansion_overnight": {"time_aggregation": "agg_3h"},
-    "expansion_myopic": {"time_aggregation": "agg_3h"},
-    "dispatch": {"optimize_config": {"horizon": 4}},
-}
+TINY_NETWORK_INPUTS = {"time_segments": 2}
 
 
 def test_the_example_playbook_runs_from_one_network_to_another(network, workspace, tuned_playbook):
@@ -53,8 +52,8 @@ def test_the_example_playbook_runs_from_one_network_to_another(network, workspac
 def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
     network, workspace, tuned_playbook
 ):
-    ref = tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(network), {}
+    ref = tuned_playbook("cluster-expand-dispatch").run(
+        RevisionRef.from_revision(network), TINY_NETWORK_INPUTS
     )
     result = open_revision(workspace, ref)
 
@@ -69,8 +68,8 @@ def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
 
 
 def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_playbook):
-    tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(network), {}
+    tuned_playbook("cluster-expand-dispatch").run(
+        RevisionRef.from_revision(network), TINY_NETWORK_INPUTS
     )
     n = to_network(network)
     assert len(n.snapshots) == 24
@@ -80,18 +79,13 @@ def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_play
 def test_a_playbook_expands_and_dispatches_the_period_it_is_given(
     multi_period, workspace, tuned_playbook
 ):
-    settings = {
-        "cluster": {"name": "agg_2h", "n_hours": 2, "segments": None},
-        "expansion": {"time_aggregation": "agg_2h"},
-        "dispatch": {"optimize_config": {"horizon": 4}},
-    }
-    playbook = tuned_playbook("cluster-expand-dispatch-period", settings)
+    playbook = tuned_playbook("cluster-expand-dispatch-period")
     ref = playbook.run(RevisionRef.from_revision(multi_period), {"period": "2040"})
     result = open_revision(workspace, ref)
 
     n = to_network(result)
     dispatched = n.generators_t.p.sum(axis=1).groupby(level="period").sum()
-    assert len(result.ancestry()) == 4
+    assert len(result.ancestry()) == 4, "network, expansion, load shedding, dispatch"
     assert list(dispatched.index[dispatched > 0]) == [2040]
     assert n.generators.p_nom_opt["gen-2040"] == pytest.approx(50.0, rel=1e-3)
 

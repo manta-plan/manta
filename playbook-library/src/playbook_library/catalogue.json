@@ -758,10 +758,11 @@
                 "default": null,
                 "title": "Committable Big M"
               },
-              "horizon": {
-                "default": 100,
-                "title": "Horizon",
-                "type": "integer"
+              "horizon_hours": {
+                "default": 120,
+                "exclusiveMinimum": 0,
+                "title": "Horizon Hours",
+                "type": "number"
               },
               "include_objective_constant": {
                 "default": true,
@@ -788,10 +789,11 @@
                 "title": "Multi Investment Periods",
                 "type": "boolean"
               },
-              "overlap": {
-                "default": 0,
-                "title": "Overlap",
-                "type": "integer"
+              "overlap_hours": {
+                "default": 96,
+                "minimum": 0,
+                "title": "Overlap Hours",
+                "type": "number"
               },
               "piecewise_options": {
                 "items": {},
@@ -878,16 +880,13 @@
         },
         "additionalProperties": false,
         "properties": {
+          "add_load_shedding": {
+            "default": false,
+            "title": "Add Load Shedding",
+            "type": "boolean"
+          },
           "load_shedding": {
-            "anyOf": [
-              {
-                "$ref": "#/$defs/LoadSheddingConfig"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
+            "$ref": "#/$defs/LoadSheddingConfig"
           },
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig"
@@ -1000,5 +999,5 @@
       "name": "pypsa"
     }
   },
-  "generated_in_env": "full"
+  "generated_in_env": "pypsa"
 }

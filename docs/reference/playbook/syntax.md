@@ -243,8 +243,8 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
         block: rolling_horizon_dispatch
         with:
           optimize_config:
-            horizon: ${{ inputs.horizon }}
-            overlap: 24
+            horizon_hours: ${{ inputs.horizon }}
+            overlap_hours: 24
     ```
 
 === "Python"
@@ -274,7 +274,7 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
             BlockStepDoc(
                 id="dispatch",
                 block="rolling_horizon_dispatch",
-                with_={"optimize_config": {"horizon": "${{ inputs.horizon }}", "overlap": 24}},
+                with_={"optimize_config": {"horizon_hours": "${{ inputs.horizon }}", "overlap_hours": 24}},
             ),
         ],
     )
@@ -488,7 +488,7 @@ On a `playbook` step, `with` is a mapping of the [inputs of the nested playbook]
 On both kinds of step, `parse_doc` refuses a single expression in place of the mapping.
 
 Each value in `with` is written out in place, is an [expression](#expressions), or is [text with expressions in it](#text-with-expressions), at any depth of the mapping.
-In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping, and the one for `horizon` is inside `optimize_config`.
+In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping, and the one for `horizon_hours` is inside `optimize_config`.
 A setting in `with` is fixed by the author of the playbook, as a value or through an expression.
 A run can give every other setting of the block, which [`apply_settings`](#settings-of-a-run) merges into `with`.
 
@@ -664,10 +664,10 @@ print(applied.steps[1].with_)
 ```
 
 ```text
-{'optimize_config': {'horizon': '${{ inputs.horizon }}', 'overlap': 24, 'solver_name': 'highs'}}
+{'optimize_config': {'horizon_hours': '${{ inputs.horizon }}', 'overlap_hours': 24, 'solver_name': 'highs'}}
 ```
 
-`solver_name` sits beside the two settings that `with` fixes, and the expression for `horizon` is left for the run to evaluate.
+`solver_name` sits beside the two settings that `with` fixes, and the expression for `horizon_hours` is left for the run to evaluate.
 
 `apply_settings` raises `PlaybookHasIssuesError`, with one `config` issue for each of these:
 
@@ -676,13 +676,13 @@ print(applied.steps[1].with_)
 - a setting that `with` sets
 - a value that contains `${{`
 
-For the settings `{"dispatch": {"optimize_config": {"overlap": 48}}}`, the issue is:
+For the settings `{"dispatch": {"optimize_config": {"overlap_hours": 48}}}`, the issue is:
 
 ```text
-[config] step 'dispatch', setting 'optimize_config.overlap': the playbook sets this to 24, so a run cannot set it. Leave it out of the settings
+[config] step 'dispatch', setting 'optimize_config.overlap_hours': the playbook sets this to 24, so a run cannot set it. Leave it out of the settings
 ```
 
-The issue gives the path to `overlap` within the `with` of `dispatch`, where the playbook fixes it at `24`.
+The issue gives the path to `overlap_hours` within the `with` of `dispatch`, where the playbook fixes it at `24`.
 
 ## Checking a playbook
 
@@ -694,7 +694,7 @@ from playbook.playbooks import find_playbook_issues, playbook_from_doc
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
-playbook = playbook_from_doc(library_playbooks()["expand"].doc, catalogue=library_catalogue())
+playbook = playbook_from_doc(library_playbooks()["expand"], catalogue=library_catalogue())
 for issue in find_playbook_issues(playbook, {"expansion_mode": "greenfield"}):
     print(issue)
 ```
@@ -766,7 +766,7 @@ A `PlaybookIssue` has these fields:
 | `message` | What is wrong, in words. | `"there is no setting called 'n_hour'"` |
 | `step_path` | The step, as ids from the outermost playbook inwards. It is empty for the playbook as a whole. | `("plan", "expansion_myopic")` |
 | `input_path` | The input at fault, or `None`. | `("expansion_mode",)` |
-| `setting_path` | Where in the settings of the step the problem is, or `None`. It is empty for the settings of a step as a whole. | `("optimize_config", "horizon")` |
+| `setting_path` | Where in the settings of the step the problem is, or `None`. It is empty for the settings of a step as a whole. | `("optimize_config", "horizon_hours")` |
 
 The `kind` of an issue is one of these checks:
 
@@ -793,47 +793,30 @@ If `initial_data` lists a dimension that the starting data does not populate, th
 ## Shipped playbooks
 
 `playbook-library` ships three playbooks.
-`playbook_library.playbooks.library_playbooks()` returns them as `LibraryPlaybook` objects, keyed by the `name` in each document.
-A `LibraryPlaybook` has the document in `doc`, and the default settings of a run in `default_settings`, by step id.
-The default settings of a playbook are in `configs/` beside it, in a file with the same name as the playbook file.
-For a playbook without such a file, `default_settings` is empty.
+`playbook_library.playbooks.library_playbooks()` returns their documents as `PlaybookDoc` objects, keyed by the `name` in each document.
+A shipped playbook has no default settings of its own.
+Each setting that neither its `with` nor a run sets takes the default of its block.
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
 | `expand` | [`expand.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/expand.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Optimises capacities with one capacity expansion block, chosen by `expansion_mode`. It has no time aggregation step, so it is for small models only. |
-| `cluster-expand-dispatch` | [`cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml) | `expansion_mode`: `overnight` or `myopic`, with `overnight` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, then optimises capacities. With `overnight`, a rolling horizon dispatch follows. |
-| `cluster-expand-dispatch-period` | [`cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch_period.yaml) | `period`: a `coordinate` of `period`, with `"2050"` as the default. | Aggregates the time series, then optimises capacities with `overnight_capacity_expansion` and runs a rolling horizon dispatch, both on the investment period that `period` names. Its data must have the `period` dimension. |
+| `cluster-expand-dispatch` | [`cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml) | `expansion_mode`: `overnight` or `myopic`, with `overnight` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: a `number` with no default. | With `time_segments`, aggregates the time series. Then optimises capacities. With `overnight`, a rolling horizon dispatch follows. |
+| `cluster-expand-dispatch-period` | [`cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch_period.yaml) | `period`: a `coordinate` of `period`, with `"2050"` as the default. `time_segments`: a `number` with no default. | With `time_segments`, aggregates the time series. Then optimises capacities with `overnight_capacity_expansion` and runs a rolling horizon dispatch, both on the investment period that `period` names. Its data must have the `period` dimension. |
 
 The `with` of each optimisation step in `cluster-expand-dispatch` sets `optimize_config.solver_name` to the `solver_name` input.
-Its default settings, in [`configs/cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch.yaml), are:
-
-```yaml
-cluster:
-  name: seg_730
-  segments: 730
-
-expansion_overnight:
-  time_aggregation: seg_730
-
-expansion_myopic:
-  time_aggregation: seg_730
-
-dispatch:
-  optimize_config:
-    horizon: 168
-    overlap: 24
-```
-
-With these settings, `time_partition` aggregates the time series into 730 segments and keeps the result as the time aggregation `seg_730`.
+With `time_segments` at `730`, `time_partition` aggregates the time series of each investment period into 730 segments, and keeps the result as the time aggregation `seg_730`.
+Each investment period needs at least as many snapshots as `time_segments`.
 The expansion step that runs then solves by `seg_730`.
-The rolling horizon dispatch then runs in windows of 168 hours that overlap by 24 hours.
+Without `time_segments`, the `cluster` step does not run, and the expansion step solves every snapshot.
+The rolling horizon dispatch always solves every snapshot, in windows of 120 hours that overlap by 96 hours, the defaults of `rolling_horizon_dispatch`.
+A run can set other windows in `optimize_config.horizon_hours` and `optimize_config.overlap_hours` of the step `dispatch`.
 
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
 `rolling_horizon_dispatch` fixes each capacity that has such a value in the revision it receives.
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
 
 `cluster-expand-dispatch-period` selects its `period` input on the steps `expansion` and `dispatch`, as [`select`](#select) describes.
-Its default settings, in [`configs/cluster_expand_dispatch_period.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch_period.yaml), are those of `cluster-expand-dispatch`, with `expansion` in place of the two expansion steps.
+It reads `time_segments` as `cluster-expand-dispatch` does, with `expansion` in place of the two expansion steps.
 `time_partition` reads no selection, so `cluster` aggregates the time series of every investment period.
 
 !!! info "See also"

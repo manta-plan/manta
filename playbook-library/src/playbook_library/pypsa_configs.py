@@ -117,19 +117,27 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # TODO: dynamically generate this schema from the PyPSA
     # optimize.optimize_with_rolling_horizon function signature, so that we don't have
     # to maintain it manually.
-    horizon: int = 100
-    """Number of snapshots to consider in each iteration."""
+    horizon_hours: float = Field(default=120, gt=0)
+    """Hours of each window to solve at once.
 
-    overlap: int = 0
-    """Number of snapshots to overlap between two iterations.
+    It must be a whole number of snapshots of the network solved. Solved by a time
+    aggregation, whose clusters can last different hours, it counts clusters instead,
+    and must be a whole number.
+    """
 
-    Results of overlapping snapshots will be superseded by those provided by the next
-    iteration(s)."""
+    overlap_hours: float = Field(default=96, ge=0)
+    """Hours that each window shares with the next, so each window moves forward by
+    `horizon_hours` less this.
+
+    It must be a whole number of snapshots of the network solved. Solved by a time
+    aggregation, it counts clusters instead, as `horizon_hours` does. Results of the
+    overlapping snapshots are superseded by those of the next window.
+    """
 
     @model_validator(mode="after")
     def overlap_must_be_shorter_than_horizon(self: Self) -> Self:
-        if self.overlap >= self.horizon:
-            raise ValueError("`overlap` must be smaller than `horizon`.")
+        if self.overlap_hours >= self.horizon_hours:
+            raise ValueError("`overlap_hours` must be smaller than `horizon_hours`.")
         return self
 
 

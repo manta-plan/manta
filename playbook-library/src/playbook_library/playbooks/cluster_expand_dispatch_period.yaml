@@ -15,17 +15,30 @@ inputs:
     dim: period
     default: "2050"
     description: The investment period to decide what to build for, then to dispatch.
+  time_segments:
+    type: number
+    description: Group each period into this many stretches of similar conditions, and solve capacity expansion by them. Each period needs at least this many snapshots. Leave it out to skip time aggregation and solve every snapshot.
 
 steps:
   - id: cluster
     block: time_partition
+    if: ${{ inputs.time_segments != null }}
+    with:
+      name: seg_${{ inputs.time_segments }}
+      segments: ${{ inputs.time_segments }}
+      n_hours: null
 
   - id: expansion
     block: overnight_capacity_expansion
+    with:
+      time_aggregation: ${{ inputs.time_segments && format('seg_{0}', inputs.time_segments) || null }}
     select:
       period: ${{ inputs.period }}
 
   - id: dispatch
     block: rolling_horizon_dispatch
+    with:
+      time_aggregation: null
+      add_load_shedding: true
     select:
       period: ${{ inputs.period }}

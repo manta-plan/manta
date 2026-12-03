@@ -92,7 +92,7 @@ class PlaybookIssueResult(BaseModel):
 
     config_path: list[str | int] | None
     """Where in the config the problem is, as keys (and list indexes) from its top,
-    e.g. `["dispatch", "optimize_config", "horizon"]`. None for a problem that is not
+    e.g. `["dispatch", "optimize_config", "horizon_hours"]`. None for a problem that is not
     about one setting, such as a missing dimension."""
 
     input: str | None
