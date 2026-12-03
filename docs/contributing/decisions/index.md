@@ -47,4 +47,5 @@ This includes a decision made for the MVP and revisited after it.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
+| [303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md) | Read and edit datarecord stores through one session container per user and project | Proposed |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
