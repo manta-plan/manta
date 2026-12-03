@@ -16,8 +16,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Bus",
-                "x-uses-property": "bus"
+                "title": "Bus"
               },
               "clip_p_max_pu": {
                 "anyOf": [
@@ -42,8 +41,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Entity",
-                "x-uses-property": "entity"
+                "title": "Entity"
               },
               "snapshot": {
                 "anyOf": [
@@ -55,8 +53,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Snapshot",
-                "x-uses-property": "snapshot"
+                "title": "Snapshot"
               },
               "ungrouped": {
                 "default": "keep",
@@ -292,8 +289,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Bus",
-                "x-uses-property": "bus"
+                "title": "Bus"
               },
               "clip_p_max_pu": {
                 "anyOf": [
@@ -318,8 +314,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Entity",
-                "x-uses-property": "entity"
+                "title": "Entity"
               },
               "snapshot": {
                 "anyOf": [
@@ -331,8 +326,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Snapshot",
-                "x-uses-property": "snapshot"
+                "title": "Snapshot"
               },
               "ungrouped": {
                 "default": "keep",
@@ -579,8 +573,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Bus",
-                "x-uses-property": "bus"
+                "title": "Bus"
               },
               "clip_p_max_pu": {
                 "anyOf": [
@@ -605,8 +598,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Entity",
-                "x-uses-property": "entity"
+                "title": "Entity"
               },
               "snapshot": {
                 "anyOf": [
@@ -618,8 +610,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Snapshot",
-                "x-uses-property": "snapshot"
+                "title": "Snapshot"
               },
               "ungrouped": {
                 "default": "keep",
@@ -855,8 +846,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Bus",
-                "x-uses-property": "bus"
+                "title": "Bus"
               },
               "clip_p_max_pu": {
                 "anyOf": [
@@ -881,8 +871,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Entity",
-                "x-uses-property": "entity"
+                "title": "Entity"
               },
               "snapshot": {
                 "anyOf": [
@@ -894,8 +883,7 @@
                   }
                 ],
                 "default": null,
-                "title": "Snapshot",
-                "x-uses-property": "snapshot"
+                "title": "Snapshot"
               },
               "ungrouped": {
                 "default": "keep",
@@ -1236,5 +1224,5 @@
       "name": "pypsa"
     }
   },
-  "generated_in_env": "full"
+  "generated_in_env": "pypsa"
 }

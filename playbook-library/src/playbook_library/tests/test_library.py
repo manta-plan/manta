@@ -14,6 +14,7 @@ import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
 
+import numpy as np
 import pandas as pd
 from datarecord import Revision
 from playbook.blocks.core import SolveError
@@ -134,26 +135,52 @@ AGGREGATED = [
 ]
 
 
+TWIN = "-bus2"
+"""The suffix of the twin, at a second bus, of each generator of a network."""
+
+
+def _twinned(n: pypsa.Network) -> pypsa.Network:
+    """Add to `n` a second bus, joined to its bus by a line, with a twin of each generator."""
+    n.add("Bus", "bus2")
+    n.add("Line", "line", bus0="bus", bus1="bus2", x=0.1, s_nom=1000.0)
+    twins = n.generators.drop(columns="bus").rename(index=lambda name: name + TWIN)
+    n.add("Generator", twins.index, bus="bus2", **twins)
+    return n
+
+
 @pytest.mark.parametrize(
-    "aggregation",
-    [{"snapshot": "agg_3h"}, {"snapshot": "agg_3h", "bus": "carrier", "entity": "ctype"}],
+    ("aggregation", "twinned"),
+    [
+        ({"snapshot": "agg_3h"}, False),
+        ({"snapshot": "agg_3h", "bus": "carrier", "entity": "ctype"}, True),
+    ],
     ids=["time", "time-buses-assets"],
 )
 @pytest.mark.parametrize(("block_cls", "config", "base_name", "solved"), AGGREGATED)
 def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
-    block_cls, config, base_name, solved, aggregation, request
+    block_cls, config, base_name, solved, aggregation, twinned, request, store_revision
 ):
-    rev = _run(TimePartition, CLUSTER, request.getfixturevalue(base_name))
+    """Merged by bus and asset, each generator merges with its twin, of no limit either, so
+    they split their flows evenly. The flows of a line, at each of its ends, are left out."""
+    base = request.getfixturevalue(base_name)
+    if twinned:
+        base = store_revision(_twinned(to_network(base)), "twinned")
+    rev = _run(TimePartition, CLUSTER, base)
 
     result = _run(block_cls, {**config, "aggregation": aggregation}, rev)
 
     frame = _snapshots(result)
     snapshots = frame["snapshot"][frame["period"].isin(solved)]
-    p = _stored(result, "p")
+    p = _stored(result, "p").query("entity != 'line'")
     assert to_network(result).snapshots.equals(to_network(rev).snapshots)
     assert not p.duplicated(["entity", "snapshot"]).any()
     assert set(p["snapshot"]) == set(snapshots)
     assert sorted(p.query("entity == 'load'")["snapshot"]) == sorted(snapshots)
+    if twinned:
+        flows = p.pivot(index="snapshot", columns="entity", values="value")
+        twins = flows.columns[flows.columns.str.endswith(TWIN)]
+        assert np.nanmax(flows[twins].abs().to_numpy()) > 1
+        np.testing.assert_allclose(flows[twins], flows[twins.str.removesuffix(TWIN)])
 
 
 @pytest.mark.parametrize(("block_cls", "config", "base_name", "_"), AGGREGATED)
