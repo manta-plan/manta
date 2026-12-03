@@ -93,7 +93,7 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
         "cluster": {"name": "seg_730", "segments": 730},
         "expansion_overnight": {"time_aggregation": "seg_730"},
         "expansion_myopic": {"time_aggregation": "seg_730"},
-        "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
+        "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}, "load_shedding": {}},
     }
 
 

@@ -497,7 +497,7 @@ export async function loadOptimisedMix(
       ? `
         SELECT ${category} AS category, m.carrier, sum(coalesce(m.capacity_opt, m.capacity))::DOUBLE AS value
         FROM members m
-        WHERE m.ctype NOT IN ('Load', 'GlobalConstraint') AND m.capacity IS NOT NULL ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
+        WHERE m.ctype <> 'Load' AND m.capacity IS NOT NULL ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
         GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > 0`
       : `
         SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
