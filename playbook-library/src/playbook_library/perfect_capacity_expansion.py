@@ -5,13 +5,14 @@
 import pypsa
 from datarecord import Revision
 from playbook.blocks.core import BlockDims, MantaBlock
+from pydantic import ConfigDict
 
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import optimize_network, solve_and_write, to_network
 
 
 class PerfectCapacityExpansionConfig(PyPSAOptimizeBlockConfig):
-    pass
+    model_config = ConfigDict(title="Perfect Foresight Capacity Expansion")
 
 
 class PerfectCapacityExpansion(MantaBlock[PerfectCapacityExpansionConfig]):

@@ -24,7 +24,7 @@ from duckdb import ConstantExpression as lit
 from duckdb import DuckDBPyRelation
 from duckdb import FunctionExpression as fn
 from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
-from pydantic import Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from scipy.sparse import diags
 from sklearn.cluster import AgglomerativeClustering
 from sklearn.preprocessing import MinMaxScaler
@@ -250,6 +250,8 @@ def segment_starts(rev: Revision, n_segments: int) -> DuckDBPyRelation:
 
 
 class TimePartitionConfig(ConfigSchema):
+    model_config = ConfigDict(title="Time Partitioning")
+
     name: str
     """What to call the time aggregation, so later blocks can choose to solve by it.
 
