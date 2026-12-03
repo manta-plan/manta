@@ -140,4 +140,26 @@ describe("the record slice", () => {
     expect(session.queries.filter(({ attached }) => attached === "pa")).toEqual([]);
     expect(error, "an overtaken load is dropped, not reported").not.toHaveBeenCalled();
   });
+
+  it("doesn't load the project of a reconnect that answers after another project was asked for", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const get = createStore();
+    api.listStores.mockRejectedValue(new Error("The server is unreachable"));
+    get().loadRecord("pa", "s");
+    await until(() => get().recordStatus === "error", "pa failed");
+    const held = deferred<void>();
+    api.openSession.mockImplementation(async (project: string) => {
+      await held.promise;
+      return openedSession(project, 2);
+    });
+
+    get().reconnect();
+    get().loadRecord("pb", "s");
+    await until(() => get().recordStatus === "error", "pb failed");
+    held.resolve();
+    await settle();
+
+    expect(get().recordRequest, "the reconnect leaves pb asked for").toBe("pb\ns");
+    expect(api.listStores.mock.calls.map(([project]) => project)).toEqual(["pa", "pb"]);
+  });
 });

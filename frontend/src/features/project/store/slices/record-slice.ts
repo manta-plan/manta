@@ -117,11 +117,13 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     // Restores the link and keeps what's loaded; loads the record only if it
     // never loaded.
     reconnect: () => {
-      const [project, store] = (get().recordRequest ?? "\n").split("\n");
+      const request = get().recordRequest;
+      const [project, store] = (request ?? "\n").split("\n");
       if (!project) throw new Error("No project is open to reconnect to.");
       reconnectRecord(project)
         .then(() => {
-          if (get().recordStatus === "error") get().loadRecord(project, store || null);
+          if (get().recordRequest === request && get().recordStatus === "error")
+            get().loadRecord(project, store || null);
         })
         .catch((error: unknown) =>
           console.error("Failed to reconnect to the datarecord session", error),
@@ -176,13 +178,18 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       switching = controller;
       const { signal } = controller;
       set({ switchingScenario: name });
-      withRevisionOpen(record.handle, record.info, name)
+      const loadSignal = record.handle.signal;
+      const reads = record.handle.withSignal(
+        loadSignal ? AbortSignal.any([loadSignal, signal]) : signal,
+      );
+      withRevisionOpen(reads, record.info, name)
         .then(async (info) => {
           signal.throwIfAborted();
-          const parts = await fetchScenario(record.handle, info, name);
+          const parts = await fetchScenario(reads, info, name);
           signal.throwIfAborted();
           writeScenarioToUrl(info, name);
-          set({ record: { ...record, info, ...parts }, switchingScenario: null });
+          const handle = record.handle.withRevision(parts.handle.revision);
+          set({ record: { ...record, info, ...parts, handle }, switchingScenario: null });
         })
         .catch((error: unknown) => {
           if (signal.aborted) return;
