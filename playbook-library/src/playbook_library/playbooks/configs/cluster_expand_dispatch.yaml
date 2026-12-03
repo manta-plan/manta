@@ -16,3 +16,4 @@ dispatch:
   optimize_config:
     horizon: 168
     overlap: 24
+  load_shedding: {}

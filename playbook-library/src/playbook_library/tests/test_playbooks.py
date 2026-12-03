@@ -76,7 +76,10 @@ def test_the_library_ships_the_playbook(name, steps):
                 "cluster": {"name": "seg_730", "segments": 730},
                 "expansion_overnight": {"time_aggregation": "seg_730"},
                 "expansion_myopic": {"time_aggregation": "seg_730"},
-                "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
+                "dispatch": {
+                    "optimize_config": {"horizon": 168, "overlap": 24},
+                    "load_shedding": {},
+                },
             },
         ),
     ],
@@ -116,7 +119,8 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
                     "optimize_config": {"solver_name": "highs"},
                 },
                 "dispatch": {
-                    "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24}
+                    "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
+                    "load_shedding": {},
                 },
             },
         ),

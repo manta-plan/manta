@@ -64,8 +64,8 @@ export function entitiesSql(period: string): string {
            list_filter(list_distinct([coalesce(a.bus, b.bus0)] || coalesce(b.outputs, [])), lambda x: x IS NOT NULL) AS buses,
            list_filter(list_distinct([coalesce(a.location, b.location0)] || coalesce(b.output_locations, [])), lambda x: x IS NOT NULL) AS locations,
            CASE e.ctype WHEN 'Store' THEN 'e_nom' WHEN 'Line' THEN 's_nom' WHEN 'Transformer' THEN 's_nom'
-                        WHEN 'Load' THEN NULL WHEN 'GlobalConstraint' THEN NULL ELSE 'p_nom' END AS cap_attribute,
-           CASE WHEN e.ctype NOT IN ('Load', 'GlobalConstraint') THEN coalesce(s.capacity, 0) END AS capacity,
+                        WHEN 'Load' THEN NULL ELSE 'p_nom' END AS cap_attribute,
+           CASE WHEN e.ctype <> 'Load' THEN coalesce(s.capacity, 0) END AS capacity,
            s.capacity_opt,
            coalesce(s.build_year, 0) AS build_year,
            coalesce(s.lifetime, 'inf'::DOUBLE) AS lifetime,
