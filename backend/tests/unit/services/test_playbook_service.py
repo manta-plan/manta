@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from playbook.playbooks import parse_doc
 from playbook_library import library_catalogue
-from playbook_library.playbooks import LibraryPlaybook, library_playbooks
+from playbook_library.playbooks import library_playbooks
 
 from manta.services.playbook_service import PlaybookService, config_of_run
 from manta.services.results.playbook_result import (
@@ -23,8 +23,7 @@ def _library_service() -> PlaybookService:
 
 def _service_of(raw: dict) -> PlaybookService:
     doc = parse_doc(raw)
-    playbooks = {doc.name: LibraryPlaybook(doc=doc, default_settings={})}
-    return PlaybookService(playbooks=playbooks, catalogue=library_catalogue())
+    return PlaybookService(playbooks={doc.name: doc}, catalogue=library_catalogue())
 
 
 def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
@@ -80,7 +79,7 @@ def test_get_playbook_describes_each_step_with_its_blocks_settings() -> None:
     assert steps["expansion_overnight"].inputs == {}
 
 
-def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> None:
+def test_get_playbook_offers_the_input_defaults_and_no_settings() -> None:
     # Given
     service = _library_service()
 
@@ -89,11 +88,11 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
 
     # Then
     assert result.default_config == {
-        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
-        "cluster": {"name": "seg_730", "segments": 730},
-        "expansion_overnight": {"time_aggregation": "seg_730"},
-        "expansion_myopic": {"time_aggregation": "seg_730"},
-        "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}, "load_shedding": {}},
+        "inputs": {"expansion_mode": "overnight", "solver_name": "highs", "time_segments": None},
+        "cluster": {},
+        "expansion_overnight": {},
+        "expansion_myopic": {},
+        "dispatch": {},
     }
 
 
@@ -109,6 +108,25 @@ def test_default_config_leaves_out_a_required_input() -> None:
 
     # When/Then
     assert service.default_config("needs") == {"inputs": {"on": None}, "cluster": {}}
+
+
+def test_a_condition_that_an_input_is_set_shows_the_step_as_always_active() -> None:
+    # Given
+    service = _service_of(
+        {
+            "name": "conditional",
+            "inputs": {"hours": {"type": "number"}},
+            "steps": [
+                {"id": "cluster", "block": "time_partition", "if": "${{ inputs.hours != null }}"}
+            ],
+        }
+    )
+
+    # When
+    result = service.get_playbook("conditional")
+
+    # Then
+    assert result.steps[0].when is None
 
 
 @pytest.mark.parametrize(
@@ -424,8 +442,8 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
         ({"cluster": None}, [("config", ["cluster"], ["cluster"])], "not None"),
         ({"cluster": [1]}, [("config", ["cluster"], ["cluster"])], "not [1]"),
         (
-            {"cluster": {"n_hours": "${{ oops"}},
-            [("config", ["cluster"], ["cluster", "n_hours"])],
+            {"dispatch": {"load_shedding": "${{ oops"}},
+            [("config", ["dispatch"], ["dispatch", "load_shedding"])],
             "contains an expression",
         ),
         ({"inputs": None}, [("inputs", [], ["inputs"])], "not None"),

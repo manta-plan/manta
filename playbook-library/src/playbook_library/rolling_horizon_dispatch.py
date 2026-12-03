@@ -71,8 +71,9 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     time_aggregation: str | None = None
     """The time aggregation to solve by: the `name` given to an earlier `time_partition` block.
 
-    A time aggregation groups the snapshots into clusters. With one, `horizon` and
-    `overlap` count clusters, not snapshots, and the results are spread over every
+    A time aggregation groups the snapshots into clusters, which can last different
+    hours. With one, `horizon_hours` and `overlap_hours` count clusters, not hours, so
+    each must be a whole number. The results are spread over every
     snapshot. A model without that time aggregation is refused. So is a model with
     storage that each window cycles or starts afresh. None solves at full resolution.
     """
@@ -226,6 +227,45 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
                     f"{restarting[restarting].index.tolist()}, which each window restarts"
                 )
 
+    def window(self, n: pypsa.Network) -> dict[str, int]:
+        """Return the `horizon` and `overlap` of PyPSA's rolling horizon, in snapshots of `n`.
+
+        Without a time aggregation, a snapshot lasts the hours of its `stores` weighting,
+        the hours that storage carries its state over. With one, `n` is clustered, and
+        `horizon_hours` and `overlap_hours` count its clusters as they are. Raises
+        `ValueError` if the snapshots of `n` do not all last the same hours, or if
+        `horizon_hours` or `overlap_hours` is not a whole number of snapshots.
+        """
+        if self.config.time_aggregation is None:
+            length = self.snapshot_hours(n)
+            unit = f"snapshots of {length:g} hours"
+        else:
+            length, unit = 1.0, "clusters"
+        config = self.config.optimize_config
+        hours = {"horizon": config.horizon_hours, "overlap": config.overlap_hours}
+        for key, value in hours.items():
+            if not (value / length).is_integer():
+                raise ValueError(
+                    f"`{key}_hours` is {value:g}, which is not a whole number of {unit}. "
+                    f"Set it to a multiple of {length:g}."
+                )
+        return {key: int(value / length) for key, value in hours.items()}
+
+    @staticmethod
+    def snapshot_hours(n: pypsa.Network) -> float:
+        """Return the hours that every snapshot of `n` lasts, by its `stores` weighting.
+
+        Raises `ValueError` if the snapshots of `n` do not all last the same hours.
+        """
+        lengths = sorted(n.snapshot_weightings["stores"].unique().tolist())
+        if len(lengths) != 1:
+            raise ValueError(
+                f"The snapshots last {lengths} hours, but a rolling horizon in hours needs "
+                "every snapshot to last the same. Dispatch a model at uniform resolution."
+            )
+        (length,) = lengths
+        return length
+
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
         """Solve `n` one window at a time, and return it.
 
@@ -235,13 +275,15 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         which PyPSA itself only logs.
         """
         self.drop_split_global_constraints(n)
+        options = self.config.optimize_config.model_dump(exclude={"horizon_hours", "overlap_hours"})
+        window = self.window(n)
         logger = logging.getLogger("pypsa.optimization.abstract")
         failed = FailedWindows()
         level = logger.level
         logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
         logger.addHandler(failed)
         try:
-            n.optimize.optimize_with_rolling_horizon(**self.config.optimize_config.model_dump())
+            n.optimize.optimize_with_rolling_horizon(**options, **window)
         finally:
             logger.removeHandler(failed)
             logger.setLevel(level)

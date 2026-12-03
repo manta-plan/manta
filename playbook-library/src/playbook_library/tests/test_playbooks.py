@@ -42,7 +42,7 @@ def described_only(playbook: Playbook) -> Playbook:
 
 @pytest.fixture
 def as_the_backend_sees_it(tuned_playbook):
-    """Build a shipped playbook with its default settings and every block described only."""
+    """Build a shipped playbook with every block described only."""
 
     def build(name: str) -> Playbook:
         return described_only(tuned_playbook(name))
@@ -64,42 +64,12 @@ def as_the_backend_sees_it(tuned_playbook):
 def test_the_library_ships_the_playbook(name, steps):
     playbooks = library_playbooks()
     assert name in playbooks
-    assert [step.id for step in playbooks[name].doc.steps] == steps
-
-
-@pytest.mark.parametrize(
-    ("name", "default_settings"),
-    [
-        ("expand", {}),
-        (
-            "cluster-expand-dispatch",
-            {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_overnight": {"time_aggregation": "seg_730"},
-                "expansion_myopic": {"time_aggregation": "seg_730"},
-                "dispatch": {
-                    "optimize_config": {"horizon": 168, "overlap": 24},
-                    "load_shedding": {},
-                },
-            },
-        ),
-        (
-            "cluster-expand-dispatch-period",
-            {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion": {"time_aggregation": "seg_730"},
-                "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
-            },
-        ),
-    ],
-)
-def test_a_shipped_playbook_comes_with_its_default_settings(name, default_settings):
-    assert library_playbooks()[name].default_settings == default_settings
+    assert [step.id for step in playbooks[name].steps] == steps
 
 
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
 @pytest.mark.parametrize("inputs", [None, {}])
-def test_a_shipped_playbook_has_no_issues_with_its_default_settings(
+def test_a_shipped_playbook_has_no_issues_with_its_default_inputs(
     as_the_backend_sees_it, name, inputs
 ):
     assert as_the_backend_sees_it(name).find_issues(inputs) == []
@@ -107,7 +77,7 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings(
 
 @pytest.mark.pypsa
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
-def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_blocks_import(
+def test_a_shipped_playbook_has_no_issues_with_its_default_inputs_where_its_blocks_import(
     tuned_playbook, name
 ):
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
@@ -116,39 +86,58 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
     assert playbook.find_issues({}) == []
 
 
+SEGMENTS = {"name": "seg_730", "segments": 730, "n_hours": None}
+HIGHS = {"solver_name": "highs"}
+
+
 @pytest.mark.parametrize(
-    ("mode", "settings"),
+    ("name", "inputs", "settings"),
     [
         (
-            "overnight",
+            "cluster-expand-dispatch",
+            {},
             {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_overnight": {
-                    "time_aggregation": "seg_730",
-                    "optimize_config": {"solver_name": "highs"},
-                },
-                "dispatch": {
-                    "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
-                    "load_shedding": {},
-                },
+                "expansion_overnight": {"time_aggregation": None, "optimize_config": HIGHS},
+                "dispatch": {"time_aggregation": None, "optimize_config": HIGHS},
             },
         ),
         (
-            "myopic",
+            "cluster-expand-dispatch",
+            {"time_segments": 730},
             {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_myopic": {
-                    "time_aggregation": "seg_730",
-                    "optimize_config": {"solver_name": "highs"},
-                },
+                "cluster": SEGMENTS,
+                "expansion_overnight": {"time_aggregation": "seg_730", "optimize_config": HIGHS},
+                "dispatch": {"time_aggregation": None, "optimize_config": HIGHS},
+            },
+        ),
+        (
+            "cluster-expand-dispatch",
+            {"expansion_mode": "myopic", "time_segments": 730},
+            {
+                "cluster": SEGMENTS,
+                "expansion_myopic": {"time_aggregation": "seg_730", "optimize_config": HIGHS},
+            },
+        ),
+        (
+            "cluster-expand-dispatch-period",
+            {},
+            {"expansion": {"time_aggregation": None}, "dispatch": {"time_aggregation": None}},
+        ),
+        (
+            "cluster-expand-dispatch-period",
+            {"time_segments": 730},
+            {
+                "cluster": SEGMENTS,
+                "expansion": {"time_aggregation": "seg_730"},
+                "dispatch": {"time_aggregation": None},
             },
         ),
     ],
 )
-def test_cluster_expand_dispatch_plans_its_default_settings_and_the_solver(
-    as_the_backend_sees_it, mode, settings
+def test_a_shipped_playbook_aggregates_time_only_by_the_segments_it_is_given(
+    as_the_backend_sees_it, name, inputs, settings
 ):
-    planned = plan(as_the_backend_sees_it("cluster-expand-dispatch"), {"expansion_mode": mode})
+    planned = plan(as_the_backend_sees_it(name), inputs)
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     assert {step.path[-1]: step.settings for step in blocks} == settings
 
@@ -159,7 +148,8 @@ def test_cluster_expand_dispatch_plans_its_default_settings_and_the_solver(
 def test_cluster_expand_dispatch_period_expands_and_dispatches_the_period_it_is_given(
     as_the_backend_sees_it, inputs, member
 ):
-    planned = plan(as_the_backend_sees_it("cluster-expand-dispatch-period"), inputs)
+    playbook = as_the_backend_sees_it("cluster-expand-dispatch-period")
+    planned = plan(playbook, {"time_segments": 730, **inputs})
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     selected = {"period": member}
     assert {step.path[-1]: step.select for step in blocks} == {
@@ -195,13 +185,14 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 
 @pytest.mark.pypsa
 def test_a_rule_a_block_writes_in_code_is_only_checked_where_the_block_imports(tuned_playbook):
-    # `time_partition` needs exactly one of `n_hours` and `segments`: a rule written in
-    # Python, which its JSON schema cannot carry. So the backend, knowing the block
-    # only from the catalogue, lets this through; the block refuses it when it runs.
+    # `rolling_horizon_dispatch` needs `overlap_hours` below `horizon_hours`: a rule
+    # written in Python, which its JSON schema cannot carry. So the backend, knowing the
+    # block only from the catalogue, lets this through; the block refuses it when it runs.
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    tuned = tuned_playbook("cluster-expand-dispatch", {"cluster": {"segments": None}})
+    settings = {"dispatch": {"optimize_config": {"horizon_hours": 24, "overlap_hours": 24}}}
+    tuned = tuned_playbook("cluster-expand-dispatch", settings)
 
     assert described_only(tuned).find_issues({}) == []
 
     issues = tuned.find_issues({})
-    assert [(i.kind, i.step_path) for i in issues] == [("config", ("cluster",))]
+    assert [(i.kind, i.step_path) for i in issues] == [("config", ("dispatch",))]

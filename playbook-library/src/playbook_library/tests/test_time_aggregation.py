@@ -185,6 +185,21 @@ def test_segment_starts_are_those_of_tsam(seed, n_segments):
     assert (_segment_starts(matrix, n_segments) == _tsam_starts(matrix, n_segments)).all()
 
 
+@pytest.mark.parametrize(
+    ("builder", "period", "count"),
+    [("new_single_period_network", 0, 24), ("new_multi_period_network", 2030, 4)],
+)
+def test_segmenting_refuses_more_segments_than_a_period_has_snapshots(
+    builder, period, count, store_revision, request
+):
+    n = request.getfixturevalue(builder)()
+    _with_solar(n, [1.0])
+    rev = store_revision(n, "solar")
+    match = f"Period {period} has {count} snapshots, so it cannot be split into 25 segments"
+    with pytest.raises(ValueError, match=match):
+        segment_starts(rev, 25)
+
+
 def test_segmenting_refuses_a_series_without_a_value_at_some_snapshots(storage):
     gaps = _sparse(storage, "p_max_pu", fallback=False)
     with pytest.raises(ValueError, match="no value at some snapshots"):

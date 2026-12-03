@@ -207,19 +207,18 @@ def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
 def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
-    # Given a config that clusters by segments, and gives no input values
+    # Given a config that clusters by segments, and sets the dispatch windows
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
     default_config = service.playbook_service.default_config("cluster-expand-dispatch")
+    windows = {"horizon_hours": 48, "overlap_hours": 24}
     config = {
         **default_config,
-        "inputs": {},
-        "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {"time_aggregation": "seg_10"},
-        "expansion_myopic": {"time_aggregation": "seg_10"},
+        "inputs": {"time_segments": 10},
+        "dispatch": {"optimize_config": windows},
     }
 
     # When
@@ -234,23 +233,28 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
 
     # Then the step gets exactly the given settings...
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["steps"][0]["with"] == {"name": "seg_10", "segments": 10}
+    assert parameters["playbook"]["steps"][3]["with"] == {
+        "time_aggregation": None,
+        "optimize_config": {"solver_name": "${{ inputs.solver_name }}", **windows},
+    }
     # ...and the config read back has the input defaults, every expression of a step
     # that runs evaluated, and the `with` of the step that does not run as written
     assert _config_read_back(parameters) == {
-        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
-        "cluster": {"name": "seg_10", "segments": 10},
+        "inputs": {"expansion_mode": "overnight", "solver_name": "highs", "time_segments": 10},
+        "cluster": {"name": "seg_10", "segments": 10, "n_hours": None},
         "expansion_overnight": {
             "time_aggregation": "seg_10",
             "optimize_config": {"solver_name": "highs"},
         },
         "expansion_myopic": {
-            "time_aggregation": "seg_10",
+            "time_aggregation": (
+                "${{ inputs.time_segments && format('seg_{0}', inputs.time_segments) || null }}"
+            ),
             "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
         },
         "dispatch": {
-            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
-            "load_shedding": {},
+            "time_aggregation": None,
+            "optimize_config": {"solver_name": "highs", **windows},
         },
     }
 
