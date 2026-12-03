@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""Run a library playbook on the full-resolution Belgian model of the public bucket.
+"""Run a library playbook on the full-resolution Croatia-Slovenia model of the public bucket.
 
     pixi run -e full python -m playbook_library.examples [directory] [--playbook NAME]
 
 The playbook is `cluster-expand-dispatch` unless named. The script downloads the
-`BEL-full-res` datarecord store into the directory, or into a new temporary directory,
+`HRV-SVN-full-res` datarecord store into the directory, or into a new temporary directory,
 because each block writes its result as a new revision into the store it reads and the
 bucket is read-only. The tests download the public
 stores with the same functions, which need the `public-data` extra.
@@ -25,7 +25,7 @@ from playbook.playbooks import apply_settings, playbook_from_doc
 from playbook_library.playbooks import library_playbooks
 from playbook_library.public_data import download_public_store
 
-EXAMPLE_STORE = "BEL-full-res"
+EXAMPLE_STORE = "HRV-SVN-full-res"
 EXAMPLE_PLAYBOOK = "cluster-expand-dispatch"
 
 

@@ -44,7 +44,7 @@ src/playbook_library/
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
   datarecord_helpers.py         What block settings can name in a datarecord revision
-  examples.py                   The example run: `cluster-expand-dispatch` on the Belgian test model
+  examples.py                   The example run: `cluster-expand-dispatch` on the Croatia-Slovenia test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
     configs/                    The default settings of each playbook, by step id
@@ -58,17 +58,17 @@ pixi run -e dev test     # packaging, registration, and the catalogue, without P
 pixi run -e full test    # everything, including the blocks and the end-to-end run
 ```
 
-To see a whole playbook run, run the `cluster-expand-dispatch` playbook on the full-resolution Belgian test model from the public `manta-public-test-data` bucket:
+To see a whole playbook run, run the `cluster-expand-dispatch` playbook on the full-resolution Croatia-Slovenia test model from the public `manta-public-test-data` bucket:
 
 ```bash
 pixi run -e full python -m playbook_library.examples [directory] [--playbook NAME]
 ```
 
 Each block writes its result as a new revision into the store it reads, and the bucket is read-only.
-So the script first copies the datarecord store into `<directory>/BEL-full-res/`, or into a new temporary directory if you give none.
+So the script first copies the datarecord store into `<directory>/HRV-SVN-full-res/`, or into a new temporary directory if you give none.
 With its default settings, the playbook splits the year into 730 segments, then solves an overnight capacity expansion and a rolling horizon dispatch.
-Each solve merges the buses by `busmap_5` and the assets by `technology_group`, which gives the five regions of `BEL-pre-aggregated`,
-and spreads its results back over every bus and asset.
+Each solve merges the buses by `country` and the assets by `technology_group`, which gives two regions, Croatia and Slovenia, and spreads its results back over every bus and
+asset.
 The script prints the final revision.
 Pass `--playbook expand-water-value-dispatch` to dispatch 2050 with the hydrogen stores priced by a weekly solve instead.
 
@@ -91,7 +91,7 @@ The environments themselves are pixi's:
 | --- | --- |
 | `default` | no PyPSA — what a process that only *reads* blocks looks like |
 | `pypsa` | the solver stack: what a block actually runs in |
-| `dev` | `default` plus pytest and ruff |
+| `dev` | `default` plus pytest, pytest-xdist and ruff |
 | `full` | everything; the only environment that can run the blocks |
 
 That `dev` has no PyPSA and its tests still pass is the check that a block's dependencies stay its own.

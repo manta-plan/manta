@@ -49,7 +49,7 @@ dependency-overrides = { highspy = ">=1.16,<1.17", numpy = ">=2", pandas = ">=3,
 
 [feature.dev.dependencies]
 pytest = ">=8"
-pytest-xdist = ">=3.8"
+pytest-xdist = ">=3.6"
 
 [feature.tsam.pypi-dependencies]
 # Only to check that the segmentation in `time_partition` is still that of tsam. From
@@ -62,7 +62,7 @@ ruff = ">=0.16.0"
 playbook-library = { path = ".", editable = true, extras = ["public-data"] }
 
 [feature.dev.tasks]
-test = "pytest"
+test = "pytest -n auto"
 lint = "ruff check src && ruff format --check src"
 
 [tasks]
