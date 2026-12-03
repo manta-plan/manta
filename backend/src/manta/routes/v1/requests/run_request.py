@@ -15,10 +15,11 @@ class PlaybookRequest(BaseModel):
     config: dict | None = None
     """The settings of the playbook: its input values under `inputs`, and the settings
     of each step under its id. The settings of a step are merged into its `with`, and
-    cannot change a setting that the `with` sets. Omitted means the library's own
-    default_config is used. Either way it is checked before anything is dispatched,
-    and a config the playbook cannot run with is refused with a 422 listing every
-    issue (see PlaybookIssueResult).
+    cannot change a setting that the `with` sets. Omitted means the default of each
+    input and the playbook's default_settings are used (see GET /v1/playbooks/{name}).
+    Either way it is checked before anything is dispatched, and a config the playbook
+    cannot run with is refused with a 422 listing every issue (see
+    PlaybookIssueResult).
 
     TODO: accepted fresh on every request for now. Once playbooks/configs are
     persisted in the database, a run should reference a stored, versioned

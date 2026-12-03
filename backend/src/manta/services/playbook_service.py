@@ -5,6 +5,7 @@
 from fastapi import Depends, HTTPException
 from playbook.blocks import Catalogue
 from playbook.playbooks import (
+    BlockStep,
     BlockStepDoc,
     Planned,
     PlannedBlock,
@@ -14,6 +15,7 @@ from playbook.playbooks import (
     PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookStep,
+    PlaybookStepDoc,
     Step,
     StepDoc,
     apply_settings,
@@ -23,7 +25,6 @@ from playbook.playbooks import (
     playbook_from_doc,
     resolve_inputs,
 )
-from playbook.playbooks.expressions import Compare, Const, Ref, parse
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
 # MVP corner-cut, not the intended shape — see the TODO on these two
@@ -34,47 +35,38 @@ from playbook_library.playbooks import LibraryPlaybook, library_playbooks
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
     ListPlaybooksResult,
+    PlaybookBlockResult,
     PlaybookIssueResult,
-    PlaybookStepConditionResult,
-    PlaybookStepResult,
     PlaybookStepSummaryResult,
     PlaybookSummaryResult,
     ValidatePlaybookConfigResult,
 )
 
 
-def _config_path(issue: PlaybookIssue) -> list[str | int] | None:
-    if issue.setting_path is not None:
-        return [*issue.step_path, *issue.setting_path]
-    if issue.input_path is not None:
-        return [*(issue.step_path or ("inputs",)), *issue.input_path]
-    return None
-
-
 def _build_issue_result(issue: PlaybookIssue) -> PlaybookIssueResult:
-    return PlaybookIssueResult(
-        kind=issue.kind,
-        message=issue.message,
-        step_path=list(issue.step_path),
-        config_path=_config_path(issue),
-        input=None,
-    )
+    return PlaybookIssueResult(**issue.model_dump())
 
 
-def _when(playbook_name: str, step: StepDoc) -> PlaybookStepConditionResult | None:
-    if step.if_ is None:
-        return None
-    match parse(step.if_):
-        case Compare("==", Ref("inputs", (name,)), Const(value)):
-            return PlaybookStepConditionResult(config=f"inputs.{name}", equals=value)
-    raise HTTPException(
-        status_code=501,
-        detail=(
-            f"Playbook {playbook_name!r}, step {step.id!r}: the web app cannot show the "
-            f"condition {step.if_!r}. Write the condition in the form "
-            "`${{ inputs.<name> == <value> }}`."
-        ),
-    )
+def _build_step_summary_result(step: StepDoc) -> PlaybookStepSummaryResult:
+    match step:
+        case BlockStepDoc():
+            return PlaybookStepSummaryResult(id=step.id, kind="block", block=step.block)
+        case PlaybookStepDoc():
+            return PlaybookStepSummaryResult(id=step.id, kind="playbook", block=None)
+
+
+def _blocks_of(playbook: Playbook) -> dict[str, PlaybookBlockResult]:
+    """Return each block that a step of `playbook` or of its nested playbooks runs, by name."""
+    blocks = {}
+    for step in playbook.steps:
+        match step:
+            case BlockStep():
+                blocks[step.block.name] = PlaybookBlockResult(
+                    summary=step.block.description.doc, config_schema=step.block.config_schema
+                )
+            case PlaybookStep():
+                blocks.update(_blocks_of(step.playbook))
+    return blocks
 
 
 def run_inputs(config: dict) -> object:
@@ -122,21 +114,21 @@ class PlaybookService:
         items = [
             PlaybookSummaryResult(
                 name=name,
-                steps=[
-                    PlaybookStepSummaryResult(name=step.id, block=_block_name(step))
-                    for step in playbook.doc.steps
-                ],
+                steps=list(map(_build_step_summary_result, playbook.doc.steps)),
             )
             for name, playbook in self.playbooks.items()
         ]
         return ListPlaybooksResult(items=items, total=len(items))
 
     def get_playbook(self, playbook_name: str) -> GetPlaybookResult:
-        doc = self._get_doc(playbook_name)
+        library_playbook = self._get_library_playbook(playbook_name)
+        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
         return GetPlaybookResult(
             name=playbook_name,
-            default_config=self.default_config(playbook_name),
-            steps=[self._build_step_result(playbook_name, step) for step in doc.steps],
+            inputs=effective_inputs(playbook),
+            default_settings=library_playbook.default_settings,
+            doc=playbook.to_doc(),
+            blocks=_blocks_of(playbook),
         )
 
     def default_config(self, playbook_name: str) -> dict:
@@ -180,7 +172,7 @@ class PlaybookService:
             )
             return [
                 PlaybookIssueResult(
-                    kind="inputs", message=message, step_path=[], config_path=["inputs"], input=None
+                    kind="inputs", message=message, step_path=[], input_path=[], setting_path=None
                 )
             ]
         try:
@@ -215,36 +207,26 @@ class PlaybookService:
         issues = self.find_config_issues(playbook_name, run_config)
         return ValidatePlaybookConfigResult(valid=not issues, issues=issues)
 
-    def _get_doc(self, playbook_name: str) -> PlaybookDoc:
+    def _get_library_playbook(self, playbook_name: str) -> LibraryPlaybook:
         playbook = self.playbooks.get(playbook_name)
         if playbook is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
-        for step in playbook.doc.steps:
-            if step.id == "inputs":
-                raise HTTPException(
-                    status_code=501,
-                    detail=(
-                        f"Playbook {playbook_name!r} has a step called 'inputs', which the web "
-                        "app cannot tell apart from the inputs of a run. Rename the step."
-                    ),
-                )
-            _when(playbook_name, step)
-        return playbook.doc
+        return playbook
 
-    def _build_step_result(self, playbook_name: str, step: StepDoc) -> PlaybookStepResult:
-        # A step running a nested playbook has no block of its own to describe. No
-        # library playbook nests another yet, so it is listed but not expanded.
-        name = _block_name(step)
-        block = self.catalogue.blocks[name] if name is not None else None
-        return PlaybookStepResult(
-            name=step.id,
-            block=name,
-            block_summary=block.doc if block is not None else None,
-            block_config_schema=block.config_schema if block is not None else None,
-            when=_when(playbook_name, step),
-            inputs={},
-        )
+    def _get_doc(self, playbook_name: str) -> PlaybookDoc:
+        """Return the document of `playbook_name`, for a run that takes one config.
 
-
-def _block_name(step: StepDoc) -> str | None:
-    return step.block if isinstance(step, BlockStepDoc) else None
+        Raises:
+            HTTPException: With a 501 if a step has the id `inputs`, which is the key
+                of the input values in a config.
+        """
+        doc = self._get_library_playbook(playbook_name).doc
+        if any(step.id == "inputs" for step in doc.steps):
+            raise HTTPException(
+                status_code=501,
+                detail=(
+                    f"Playbook {playbook_name!r} has a step called 'inputs', which the web "
+                    "app cannot tell apart from the inputs of a run. Rename the step."
+                ),
+            )
+        return doc

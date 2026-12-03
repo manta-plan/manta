@@ -38,46 +38,51 @@ def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
     assert result.total == len(library_playbooks())
     assert [item.name for item in result.items] == list(library_playbooks())
     playbook = next(item for item in result.items if item.name == _LIBRARY_PLAYBOOK)
-    assert [(step.name, step.block) for step in playbook.steps] == [
-        ("expansion_overnight", "overnight_capacity_expansion"),
-        ("expansion_myopic", "myopic_capacity_expansion"),
-        ("expansion_perfect", "perfect_capacity_expansion"),
+    assert [(step.id, step.kind, step.block) for step in playbook.steps] == [
+        ("expansion_overnight", "block", "overnight_capacity_expansion"),
+        ("expansion_myopic", "block", "myopic_capacity_expansion"),
+        ("expansion_perfect", "block", "perfect_capacity_expansion"),
     ]
 
 
-def test_get_playbook_describes_each_step_with_its_blocks_settings() -> None:
+def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
     # Given
     service = _library_service()
     catalogue = library_catalogue()
+    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK].doc
 
     # When
     result = service.get_playbook(_LIBRARY_PLAYBOOK)
 
-    # Then: the playbook's own defaults come along, so a caller has a valid
-    # starting config without reading the library's source...
+    # Then the inputs come with their type, options and default, so a caller can
+    # offer each one without reading the library's source...
     assert result.name == _LIBRARY_PLAYBOOK
-    assert result.default_config == {
-        "inputs": {"expansion_mode": "overnight"},
-        "expansion_overnight": {},
-        "expansion_myopic": {},
-        "expansion_perfect": {},
+    assert result.inputs == library_doc.inputs
+    assert result.inputs["expansion_mode"].model_dump() == {
+        "type": "choice",
+        "options": ["overnight", "myopic", "perfect"],
+        "default": "overnight",
+        "required": False,
+        "description": "How to optimise capacities over the investment periods.",
+    }
+    assert result.default_settings == {}
+
+    # ...the document has each step as the playbook writes it...
+    assert result.doc == library_doc
+    written = result.doc.model_dump(mode="json", by_alias=True)["steps"]
+    assert written[0] == {
+        "id": "expansion_overnight",
+        "block": "overnight_capacity_expansion",
+        "if": "${{ inputs.expansion_mode == 'overnight' }}",
+        "with": {},
     }
 
-    # ...and every step carries its block's description and settings schema
+    # ...and every block a step runs carries its description and settings schema
     # straight from the catalogue.
-    steps = {step.name: step for step in result.steps}
-    assert list(steps) == ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
-    for step in result.steps:
-        block = catalogue.blocks[step.block]
-        assert step.block_summary == block.doc
-        assert step.block_config_schema == block.config_schema
-
-    # And the step-level conditions are reported per step.
-    assert steps["expansion_overnight"].when.config == "inputs.expansion_mode"
-    assert steps["expansion_overnight"].when.equals == "overnight"
-    assert steps["expansion_myopic"].when.equals == "myopic"
-    assert steps["expansion_perfect"].when.equals == "perfect"
-    assert steps["expansion_overnight"].inputs == {}
+    assert list(result.blocks) == [step.block for step in library_doc.steps]
+    for name, block in result.blocks.items():
+        assert block.summary == catalogue.blocks[name].doc
+        assert block.config_schema == catalogue.blocks[name].config_schema
 
 
 def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> None:
@@ -90,8 +95,7 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     # Then
     zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
     seg_730_zones_and_groups = {"snapshot": "seg_730", **zones_and_groups}
-    assert result.default_config == {
-        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
+    assert result.default_settings == {
         "cluster": {"name": "seg_730", "segments": 730},
         "expansion_overnight": {"aggregation": seg_730_zones_and_groups},
         "expansion_myopic": {"aggregation": seg_730_zones_and_groups},
@@ -101,6 +105,8 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
             "optimize_config": {"horizon": 168, "overlap": 24},
         },
     }
+    dispatch = result.doc.steps[-1]
+    assert dispatch.with_ == {"optimize_config": {"solver_name": "${{ inputs.solver_name }}"}}
 
 
 def test_default_config_leaves_out_a_required_input() -> None:
@@ -121,20 +127,12 @@ def test_default_config_leaves_out_a_required_input() -> None:
     "condition",
     ["${{ inputs.mode != 'a' }}", "${{ !inputs.on }}", "${{ inputs.on && inputs.mode == 'a' }}"],
 )
-@pytest.mark.parametrize(
-    "request_playbook",
-    [
-        lambda service: service.get_playbook("conditional"),
-        lambda service: service.validate_playbook_config("conditional", config=None),
-        lambda service: service.find_config_issues("conditional", {}),
-    ],
-    ids=["detail", "validate", "check-before-run"],
-)
-def test_a_condition_the_web_app_cannot_show_is_refused_with_a_501(condition, request_playbook):
+def test_a_condition_that_is_not_one_comparison_is_returned_as_written(condition) -> None:
     # Given a playbook whose step condition is not one input compared with `==`
     service = _service_of(
         {
             "name": "conditional",
+            "initial_data": {"dims": ["snapshot"]},
             "inputs": {
                 "on": {"type": "boolean", "default": True},
                 "mode": {"type": "string", "default": "a"},
@@ -143,26 +141,37 @@ def test_a_condition_the_web_app_cannot_show_is_refused_with_a_501(condition, re
         }
     )
 
-    # When/Then: it is still listed...
-    assert [item.name for item in service.list_playbooks().items] == ["conditional"]
-    # ...but any request needing its conditions is refused, naming the step and condition
-    with pytest.raises(HTTPException) as exc_info:
-        request_playbook(service)
-    assert exc_info.value.status_code == 501
-    assert "'conditional'" in exc_info.value.detail
-    assert "'cluster'" in exc_info.value.detail
-    assert condition in exc_info.value.detail
+    # When
+    result = service.get_playbook("conditional")
+    validation = service.validate_playbook_config(
+        "conditional", config={"cluster": {"name": "seg_10", "segments": 10}}
+    )
+
+    # Then
+    assert result.doc.steps[0].if_ == condition
+    assert validation == ValidatePlaybookConfigResult(valid=True, issues=[])
+
+
+def test_get_playbook_returns_a_playbook_with_a_step_called_inputs() -> None:
+    # Given a playbook with a step whose id is the key of the inputs in a config
+    service = _service_of({"name": "named", "steps": [{"id": "inputs", "block": "time_partition"}]})
+
+    # When
+    result = service.get_playbook("named")
+
+    # Then
+    assert [step.id for step in result.doc.steps] == ["inputs"]
 
 
 @pytest.mark.parametrize(
     "request_playbook",
     [
-        lambda service: service.get_playbook("named"),
         lambda service: service.validate_playbook_config("named", config=None),
+        lambda service: service.find_config_issues("named", {}),
     ],
-    ids=["detail", "validate"],
+    ids=["validate", "check-before-run"],
 )
-def test_a_step_called_inputs_is_refused_with_a_501(request_playbook) -> None:
+def test_a_config_for_a_step_called_inputs_is_refused_with_a_501(request_playbook) -> None:
     # Given a playbook with a step whose id is the key of the inputs in a config
     service = _service_of({"name": "named", "steps": [{"id": "inputs", "block": "time_partition"}]})
 
@@ -174,8 +183,8 @@ def test_a_step_called_inputs_is_refused_with_a_501(request_playbook) -> None:
     assert "Rename the step" in exc_info.value.detail
 
 
-def test_get_playbook_describes_a_block_used_by_two_steps_once_per_step() -> None:
-    # Given a playbook using the same block twice, under two step names
+def test_get_playbook_lists_a_block_used_by_two_steps_once() -> None:
+    # Given a playbook using the same block twice, under two step ids
     service = _service_of(
         {
             "name": "two-dispatches",
@@ -189,28 +198,34 @@ def test_get_playbook_describes_a_block_used_by_two_steps_once_per_step() -> Non
     # When
     result = service.get_playbook("two-dispatches")
 
-    # Then each step is its own entry, with its own name but the same block
-    assert [(step.name, step.block) for step in result.steps] == [
+    # Then each step is its own entry of the document, and both name the one block
+    assert [(step.id, step.block) for step in result.doc.steps] == [
         ("dispatch_2030", "rolling_horizon_dispatch"),
         ("dispatch_2040", "rolling_horizon_dispatch"),
     ]
-    assert result.steps[0].block_config_schema == result.steps[1].block_config_schema
+    assert list(result.blocks) == ["rolling_horizon_dispatch"]
 
 
-def test_get_playbook_lists_a_nested_playbook_step_without_a_block() -> None:
-    # Given a playbook with a step that runs another playbook rather than a block
+def test_get_playbook_writes_out_a_nested_playbook_with_its_inputs_and_blocks() -> None:
+    # Given a playbook with a step that runs another playbook and inherits its inputs
+    inner = {
+        "name": "inner",
+        "inputs": {"horizon": {"type": "number", "default": 24}},
+        "steps": [
+            {
+                "id": "dispatch",
+                "block": "rolling_horizon_dispatch",
+                "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
+            }
+        ],
+    }
     service = _service_of(
         {
             "name": "outer",
+            "inputs": {"on": {"type": "boolean", "default": True}},
             "steps": [
                 {"id": "cluster", "block": "time_partition"},
-                {
-                    "id": "inner",
-                    "playbook": {
-                        "name": "inner",
-                        "steps": [{"id": "x", "block": "time_partition"}],
-                    },
-                },
+                {"id": "inner", "playbook": inner, "inputs": "inherit"},
             ],
         }
     )
@@ -218,12 +233,47 @@ def test_get_playbook_lists_a_nested_playbook_step_without_a_block() -> None:
     # When
     result = service.get_playbook("outer")
 
-    # Then the nested step is listed by name, with nothing block-specific
-    nested_step = result.steps[1]
-    assert nested_step.name == "inner"
-    assert nested_step.block is None
-    assert nested_step.block_summary is None
-    assert nested_step.block_config_schema is None
+    # Then the inputs include the one the nested playbook passes up...
+    assert list(result.inputs) == ["on", "horizon"]
+    assert list(result.doc.inputs) == ["on"], "the document has the inputs as written"
+
+    # ...the nested step has its own document, written out in place...
+    nested_step = result.doc.model_dump(mode="json", by_alias=True)["steps"][1]
+    assert nested_step["inputs"] == "inherit"
+    assert nested_step["playbook"]["steps"] == [
+        {
+            "id": "dispatch",
+            "block": "rolling_horizon_dispatch",
+            "if": None,
+            "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
+        }
+    ]
+
+    # ...and the blocks include the block of the nested playbook.
+    assert list(result.blocks) == ["time_partition", "rolling_horizon_dispatch"]
+
+
+def test_list_playbooks_lists_a_nested_playbook_step_without_a_block() -> None:
+    # Given a playbook with a step that runs another playbook rather than a block
+    inner = {"name": "inner", "steps": [{"id": "x", "block": "time_partition"}]}
+    service = _service_of(
+        {
+            "name": "outer",
+            "steps": [
+                {"id": "cluster", "block": "time_partition"},
+                {"id": "inner", "playbook": inner},
+            ],
+        }
+    )
+
+    # When
+    result = service.list_playbooks()
+
+    # Then
+    assert [(step.id, step.kind, step.block) for step in result.items[0].steps] == [
+        ("cluster", "block", "time_partition"),
+        ("inner", "playbook", None),
+    ]
 
 
 def test_config_of_run_keeps_a_skipped_step_as_written_and_lists_nested_settings() -> None:
@@ -297,21 +347,21 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
     issues = service.find_config_issues(_LIBRARY_PLAYBOOK, config)
 
     # Then each is reported on its own, with the path to that setting from the top of
-    # the config, so a form can mark that one field
+    # the settings of its step, so a form can mark that one field
     assert issues == [
         PlaybookIssueResult(
             kind="config",
             message="there is no setting called 'perod'",
             step_path=["expansion_overnight"],
-            config_path=["expansion_overnight", "perod"],
-            input=None,
+            input_path=None,
+            setting_path=["perod"],
         ),
         PlaybookIssueResult(
             kind="config",
             message="'yes' is not of type 'boolean'",
             step_path=["expansion_overnight"],
-            config_path=["expansion_overnight", "optimize_config", "linearized_unit_commitment"],
-            input=None,
+            input_path=None,
+            setting_path=["optimize_config", "linearized_unit_commitment"],
         ),
     ]
 
@@ -319,18 +369,18 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
 @pytest.mark.parametrize(
     ("changed", "found", "message"),
     [
-        ({"cluster": None}, [("config", ["cluster"], ["cluster"])], "not None"),
-        ({"cluster": [1]}, [("config", ["cluster"], ["cluster"])], "not [1]"),
+        ({"cluster": None}, [("config", ["cluster"], None, [])], "not None"),
+        ({"cluster": [1]}, [("config", ["cluster"], None, [])], "not [1]"),
         (
             {"cluster": {"n_hours": "${{ oops"}},
-            [("config", ["cluster"], ["cluster", "n_hours"])],
+            [("config", ["cluster"], None, ["n_hours"])],
             "contains an expression",
         ),
-        ({"inputs": None}, [("inputs", [], ["inputs"])], "not None"),
-        ({"inputs": ["a"]}, [("inputs", [], ["inputs"])], "not ['a']"),
+        ({"inputs": None}, [("inputs", [], [], None)], "not None"),
+        ({"inputs": ["a"]}, [("inputs", [], [], None)], "not ['a']"),
         (
             {"dispatch": {"optimize_config": {"solver_name": "x"}}},
-            [("config", ["dispatch"], ["dispatch", "optimize_config", "solver_name"])],
+            [("config", ["dispatch"], None, ["optimize_config", "solver_name"])],
             "${{ inputs.solver_name }}",
         ),
     ],
@@ -347,7 +397,7 @@ def test_find_config_issues_answers_a_config_that_cannot_apply_with_issues(
 
     # Then
     assert result.valid is False
-    assert [(i.kind, i.step_path, i.config_path) for i in result.issues] == found
+    assert [(i.kind, i.step_path, i.input_path, i.setting_path) for i in result.issues] == found
     assert message in result.issues[0].message
 
 
@@ -380,8 +430,8 @@ def test_raise_for_config_issues_refuses_with_422_listing_every_issue() -> None:
                     "['expansion_overnight', 'expansion_myopic', 'expansion_perfect']"
                 ),
                 "step_path": [],
-                "config_path": ["not_a_step"],
-                "input": None,
+                "input_path": None,
+                "setting_path": ["not_a_step"],
             }
         ],
     }
@@ -401,8 +451,8 @@ def test_validate_playbook_config_without_a_config_checks_the_playbooks_default(
 @pytest.mark.parametrize(
     ("mode", "issues"),
     [
-        ("myopic", [("dims", ["expansion_myopic"], None)]),
-        ("greenfield", [("inputs", [], ["inputs", "expansion_mode"])]),
+        ("myopic", [("dims", ["expansion_myopic"], None, None)]),
+        ("greenfield", [("inputs", [], ["expansion_mode"], None)]),
     ],
     ids=["myopic-needs-a-period", "not-offered"],
 )
@@ -420,7 +470,10 @@ def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
     # Then the issues are the same ones a run with this config is refused with
     assert result.valid is False
     assert result.issues == service.find_config_issues(_LIBRARY_PLAYBOOK, config)
-    found = [(issue.kind, issue.step_path, issue.config_path) for issue in result.issues]
+    found = [
+        (issue.kind, issue.step_path, issue.input_path, issue.setting_path)
+        for issue in result.issues
+    ]
     assert found == issues
 
 

@@ -37,7 +37,7 @@ Nothing runs and no solver starts while a user prepares a run.
 The backend serves everything from the catalogue, without importing a block.
 
 `GET /v1/playbooks` lists the playbooks `playbook-library` ships.
-`GET /v1/playbooks/{playbook_name}` returns one, with each step's block summary, settings schema and condition, and the default settings.
+`GET /v1/playbooks/{playbook_name}` returns one: its inputs, its default settings, its steps as written in the playbook, and the summary and settings schema of each block.
 
 `POST /v1/playbooks/{playbook_name}/validate` checks a set of settings and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types and issues are the expected answer.
