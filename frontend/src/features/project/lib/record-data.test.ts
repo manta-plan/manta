@@ -10,7 +10,10 @@ import { useProjectStore } from "../store/project-store";
 import type { LoadedRecord } from "../store/types";
 import { deferred } from "./record-server/__tests__/fake-session";
 
-const handleIn = (project: string) => new RecordHandle(project, "pypsa-eur", "base", new Map());
+const handleIn = (project: string, signal?: AbortSignal) =>
+  new RecordHandle(project, "pypsa-eur", "base", new Map(), signal);
+
+const aborted = () => AbortSignal.abort();
 
 describe("recordKey", () => {
   it.each([
@@ -53,5 +56,30 @@ describe("readShown", () => {
     expect(outcome, "a read is judged by the revision it read, not the handle object").toBe(
       kept ? "rows" : "dropped",
     );
+  });
+});
+
+describe("a read whose record load was aborted", () => {
+  afterEach(() => useProjectStore.setState({ record: null, switchingScenario: null }));
+
+  /** Rejects like a server query under an aborted signal. */
+  const load = async (handle: RecordHandle) => {
+    handle.signal?.throwIfAborted();
+    return "rows";
+  };
+
+  it.each([
+    ["reads again when the same record was loaded again", handleIn("alpha"), "rows"],
+    ["fails when the record loaded since was aborted too", handleIn("alpha", aborted()), "aborted"],
+  ])("%s", async (_, shown, outcome) => {
+    useProjectStore.setState({
+      record: { handle: shown } as LoadedRecord,
+      switchingScenario: null,
+    });
+    const read = readShown("buses", handleIn("alpha", aborted()), [], load).read();
+
+    expect(
+      await read.catch((error: unknown) => (error as Error).name === "AbortError" && "aborted"),
+    ).toBe(outcome);
   });
 });

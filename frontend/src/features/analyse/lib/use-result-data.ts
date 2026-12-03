@@ -33,12 +33,12 @@ export function useResultRead<T>(
   name: string,
   result: InspectResult | null,
   args: readonly unknown[] | null,
-  load: (handle: RecordHandle) => Promise<T>,
+  read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
-  return useRecordData(`analyse-${name}`, handle, args, load, {
+  return useRecordData(`analyse-${name}`, handle, args, read, {
     revalidateIfStale: false,
     keepPreviousData: keepPrevious,
   });

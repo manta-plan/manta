@@ -106,6 +106,31 @@ export function recordKey(
 }
 
 /**
+ * Runs `read` in `handle`, and once more under the current load if `handle`'s
+ * load was aborted and the same project and store were loaded again: SWR
+ * hands a read to every later reader of its key, including one of that
+ * later load.
+ */
+async function rereadIfReloaded<T>(
+  handle: RecordHandle,
+  read: (handle: RecordHandle) => Promise<T>,
+): Promise<T> {
+  try {
+    return await read(handle);
+  } catch (error) {
+    const live = useProjectStore.getState().record?.handle;
+    const resumable =
+      handle.signal?.aborted &&
+      live !== undefined &&
+      live.project === handle.project &&
+      live.store === handle.store &&
+      !live.signal?.aborted;
+    if (!resumable) throw error;
+    return read(handle.withSignal(live.signal));
+  }
+}
+
+/**
  * Something read in `handle`, cached under its project and revision. `args`
  * says which; null for either skips. Not refreshed on focus or reconnect,
  * and not retried on error, unless `options` says otherwise.
@@ -114,10 +139,10 @@ export function useRecordData<T>(
   name: string,
   handle: RecordHandle | null,
   args: readonly unknown[] | null,
-  load: (handle: RecordHandle) => Promise<T>,
+  read: (handle: RecordHandle) => Promise<T>,
   options?: SWRConfiguration,
 ): SWRResponse<T> {
-  return useSWR(recordKey(name, handle, args), () => load(handle!), {
+  return useSWR(recordKey(name, handle, args), () => rereadIfReloaded(handle!, read), {
     revalidateOnFocus: false,
     revalidateOnReconnect: false,
     shouldRetryOnError: false,
@@ -144,13 +169,13 @@ function isShown(handle: RecordHandle): boolean {
   return !switchingScenario && record !== null && record.handle.sameRevision(handle);
 }
 
-/** `load`, run in `handle`, or ShownMoved if the handle isn't (or stops being) shown. */
+/** `read`, run in `handle`, or ShownMoved if the handle isn't (or stops being) shown. */
 async function inShown<T>(
   handle: RecordHandle,
-  load: (handle: RecordHandle) => Promise<T>,
+  read: (handle: RecordHandle) => Promise<T>,
 ): Promise<T> {
   if (!isShown(handle)) throw new ShownMoved();
-  const value = await load(handle).catch((error: unknown) => {
+  const value = await read(handle).catch((error: unknown) => {
     throw isShown(handle) ? error : new ShownMoved();
   });
   if (!isShown(handle)) throw new ShownMoved();
@@ -185,7 +210,7 @@ export type ShownData<T> = Loaded<T> & {
 export function useShownData<T>(
   name: string,
   args: readonly unknown[] | null,
-  load: (handle: RecordHandle) => Promise<T>,
+  read: (handle: RecordHandle) => Promise<T>,
 ): ShownData<T> {
   const { handle, isResult } = useShownHandle();
   const which = args === null ? null : unstable_serialize([name, ...args]);
@@ -193,7 +218,7 @@ export function useShownData<T>(
     `shown-${name}`,
     handle,
     args,
-    async (shown) => ({ which, value: await inShown(shown, load) }),
+    async (shown) => ({ which, value: await inShown(shown, read) }),
     { keepPreviousData: true, revalidateIfStale: !isResult },
   );
   if (which === null) return { status: "loading", refreshing: false };
@@ -221,14 +246,14 @@ export function readShown<T>(
   name: string,
   handle: RecordHandle,
   args: readonly unknown[],
-  load: (handle: RecordHandle) => Promise<T>,
+  read: (handle: RecordHandle) => Promise<T>,
 ): { cached: T | undefined; read: () => Promise<T> } {
   const key = unstable_serialize(recordKey(`read-${name}`, handle, args));
   const cached = cache.get(key)?.data as T | undefined;
   return {
     cached,
     read: () =>
-      inShown(handle, load).then((value) => {
+      inShown(handle, (shown) => rereadIfReloaded(shown, read)).then((value) => {
         cache.set(key, { data: value });
         return value;
       }),

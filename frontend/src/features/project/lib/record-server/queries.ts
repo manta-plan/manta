@@ -86,6 +86,7 @@ function attributesUsedBy(handle: RecordHandle, ctype: string): Promise<Set<stri
       )
       .then((rows) => new Set(rows.map((row) => row.attribute)));
     usedByCtype.set(key, used);
+    used.catch(() => usedByCtype.delete(key));
   }
   return used;
 }
