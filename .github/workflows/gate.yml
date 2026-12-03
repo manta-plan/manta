@@ -19,5 +19,6 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           delay: 30
           interval: 30
-          # CodeRabbit reports a neutral conclusion when it skips a review, which the gate would count as a failure.
-          ignore: CodeRabbit
+          # Both report a neutral conclusion the gate would count as a failure: CodeRabbit when it skips a review,
+          # CodeQL until all its analyses finish. Neither is a required check today.
+          ignore: CodeRabbit,CodeQL
