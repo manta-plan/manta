@@ -7,6 +7,7 @@ import fixture from "../../playbook-config/__fixtures__/cluster-expand-dispatch.
 import { getInitialSettings } from "../../playbook-config/steps";
 import type {
   PlaybookDetail,
+  PlaybookIssue,
   RunInputs,
   ValidatePlaybookConfigResponse,
 } from "../../../utils/playbookTypes";
@@ -38,6 +39,13 @@ const validPlan: ValidatePlaybookConfigResponse = {
   issues: [],
   skipped_steps: [["expansion_myopic"]],
   resolved_settings: {},
+};
+const noPlanIssue: PlaybookIssue = {
+  kind: "inputs",
+  message: "is required and has no value",
+  step_path: [],
+  input_path: null,
+  setting_path: null,
 };
 const project = "project-1";
 const dataRecord = { name: "ac-dc-meshed", revision_uuid: "rev-1" };
@@ -244,6 +252,19 @@ describe("drafts", () => {
     expect(edited.inputs).toBe(draft.inputs);
   });
 
+  it("replaces the inputs with a new object, and clears the start error", () => {
+    const draft = newDraft(defaultSettings, { expansion_mode: "overnight" });
+    useRunsStore.setState({ startError: "This configuration cannot be run yet." });
+
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
+
+    const edited = useRunsStore.getState().drafts[0];
+    expect(edited.inputs).toEqual({ expansion_mode: "myopic" });
+    expect(edited.inputs).not.toBe(draft.inputs);
+    expect(edited.settings).toBe(draft.settings);
+    expect(useRunsStore.getState().startError).toBeNull();
+  });
+
   it("deletes a draft", () => {
     const draft = newDraft();
 
@@ -270,18 +291,46 @@ describe("planDraft", () => {
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
   });
 
-  it("keeps the last plan when the inputs have issues or the check fails", async () => {
+  it("drops the last plan when the answer has issues, and keeps the issues about the draft", async () => {
     const draft = newDraft();
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
     await useRunsStore.getState().planDraft(draft.id);
 
+    const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
+    const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
+    const ofDefaults = { ...noPlanIssue, kind: "config", step_path: ["cluster"] };
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
       valid: false,
-      issues: [],
+      issues: [ofInput, ofStep, ofDefaults],
       skipped_steps: null,
       resolved_settings: null,
     });
     await useRunsStore.getState().planDraft(draft.id);
+
+    const state = useRunsStore.getState();
+    expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
+    expect(
+      state.draftPlanIssues[draft.id],
+      "a config issue is about the settings the check leaves out",
+    ).toEqual([ofInput, ofStep]);
+  });
+
+  it("clears the issues once the inputs give a plan", async () => {
+    const draft = newDraft();
+    useRunsStore.setState({ draftPlanIssues: { [draft.id]: [noPlanIssue] } });
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+
+    await useRunsStore.getState().planDraft(draft.id);
+
+    expect(useRunsStore.getState().draftPlanIssues[draft.id]).toEqual([]);
+    expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+  });
+
+  it("keeps the last plan when the check fails", async () => {
+    const draft = newDraft();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    await useRunsStore.getState().planDraft(draft.id);
+
     vi.mocked(playbooksApi.validatePlaybookConfig).mockRejectedValue(new Error("offline"));
     await useRunsStore.getState().planDraft(draft.id);
 
