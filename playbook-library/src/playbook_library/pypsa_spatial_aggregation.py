@@ -104,7 +104,6 @@ LINE_STRATEGIES = {k: v for k, v in DEFAULT_LINE_STRATEGIES.items() if k not in 
 Between buses that do not move, their impedances combine in parallel and their cost is
 weighted by `s_nom`, and a line type sets their impedances from their merged length."""
 
-STRETCHED = ["length", "r", "x", "g", "b", "capital_cost"]
 """The line attributes PyPSA scales with the length of a line between merged buses."""
 
 TYPED = ["r", "x", "b"]
@@ -570,25 +569,31 @@ def _span(n: pypsa.Network, static: pd.DataFrame) -> pd.Series:
     return pd.Series(haversine_pts(*ends), static.index)
 
 
-def _detours(n: pypsa.Network, groups: pd.Series) -> pd.Series:
-    """Return how many times the distance between its buses each line that `groups` merges
-    lines of `n` into runs.
+def _merged_lengths(
+    n: pypsa.Network, grid: pypsa.Network, groups: pd.Series, distances: pd.Series
+) -> pd.Series:
+    """Return the length of each line that `groups` merges lines of `n` into, at
+    `distances` between its buses.
 
-    That is the `s_nom`-weighted mean of its members' length over the distance between
-    their own buses. Members without a length or that distance are left out, and a line of
-    only those runs that distance, as PyPSA sets it.
+    Each member stretches its length as PyPSA stretches its impedances from its length in
+    `grid`, or runs that distance if it has no length. The merged line is their parallels
+    combined, so that a line type reproduces their impedances in parallel.
     """
-    lines = n.c.lines.static.loc[groups.index]
-    span = _span(n, lines)
-    members = groups[(lines["length"] > 0) & (span > 0)]
-    shares = lines.loc[members.index, "s_nom"].groupby(members).transform(normed_or_uniform)
-    detours = (lines.loc[members.index, "length"] / span[members.index] * shares).groupby(members)
-    return detours.sum().reindex(groups.unique(), fill_value=1.0)
+    lengths = n.c.lines.static.loc[groups.index, "length"]
+    lines = grid.c.lines.static.loc[groups.index]
+    distance = groups.map(distances)
+    stretched = (lengths * distance / lines["length"]).where(lengths > 0, distance)
+    parallels = lines["num_parallel"]
+    return parallels.groupby(groups).sum() / (parallels / stretched).groupby(groups).sum()
 
 
 def _grid(n: pypsa.Network) -> pypsa.Network:
     """Return a network of the buses, lines and carriers of `n`, at its snapshots and
-    investment periods, with the time series of its lines that are inputs."""
+    investment periods, with the time series of its lines that are inputs.
+
+    Each line is as long as the distance between its buses, if that is positive, so that
+    PyPSA stretches it by how much further apart its merged buses are.
+    """
     grid = pypsa.Network()
     grid.set_snapshots(n.snapshots)
     grid.snapshot_weightings = n.snapshot_weightings
@@ -596,7 +601,9 @@ def _grid(n: pypsa.Network) -> pypsa.Network:
         grid.set_investment_periods(n.investment_periods)
         grid.investment_period_weightings = n.investment_period_weightings
     grid.c.buses.static = n.c.buses.static
-    grid.c.lines.static = n.c.lines.static
+    lines = n.c.lines.static
+    span = _span(n, lines)
+    grid.c.lines.static = lines.assign(length=span.where(span > 0, lines["length"]))
     grid.c.carriers.static = n.c.carriers.static
     for attr in n.c.lines.dynamic.keys() - set(_outputs(n.components["Line"])):
         grid.c.lines.dynamic[attr] = n.c.lines.dynamic[attr]
@@ -609,8 +616,10 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
 
     Lines merge between each pair of merged buses, under their representative line, as
     PyPSA merges them: they add up their parallels and capacity, and lines of one type keep
-    it and take their impedances from it. They run the distance between the merged buses
-    times `_detours`, and their impedances and cost scale with it. Their `s_nom_max` is as
+    it and take their impedances from it. Each member first stretches its impedances and
+    cost by how much further apart its merged buses are than its own, as `_grid` sets up,
+    so lines between buses that do not move merge exactly. The merged line runs
+    as `_merged_lengths` says. Its `s_nom_max` is as
     `_s_nom_max` says. Raises `ValueError` where lines of different types merge. Lines
     within a merged bus are dropped. The limits PyPSA reads from `nom_min_...` and
     `nom_max_...` bus attributes add up, and global constraints merge as
@@ -637,7 +646,7 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     _check_types(lines, maps.lines)
     s_nom_max = _s_nom_max(lines, maps.lines)
     grid = _grid(n)
-    grid.c.lines.static = lines.assign(**{REPRESENTATIVE: maps.lines})
+    grid.c.lines.static[REPRESENTATIVE] = maps.lines
     clustered = grid.cluster.spatial.get_clustering_from_busmap(
         maps.buses,
         bus_strategies=strategies,
@@ -649,8 +658,8 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     for frame in clustered.c.lines.dynamic.values():
         frame.rename(columns=names, inplace=True)
     static = clustered.c.lines.static
-    detours = _detours(n, maps.lines)
-    static.loc[detours.index, STRETCHED] = static.loc[detours.index, STRETCHED].mul(detours, axis=0)
+    merged = _merged_lengths(n, grid, maps.lines, static["length"])
+    static.loc[merged.index, "length"] = merged
     static.loc[s_nom_max.index, "s_nom_max"] = s_nom_max
     _apply_line_types(clustered)
     clustered.c.global_constraints.static = _merged_constraints(n, maps)

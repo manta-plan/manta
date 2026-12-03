@@ -149,6 +149,21 @@ def test_merging_by_entity_merges_parallel_lines_exactly_and_leaves_bare_links(
     assert merged.lines.loc["ab", list(expected)].to_dict() == pytest.approx(expected)
 
 
+def test_parallel_lines_between_buses_that_do_not_move_merge_exactly(store_revision):
+    n = new_parallel_network()
+    n.buses["zone"] = n.buses.index
+    n.lines.loc["ab2", ["bus0", "bus1"]] = ["b", "a"]
+    n.lines.loc[["ab", "ab2"], "length"] = [100.0, 300.0]
+    n.lines.loc[["ab", "ab2"], "capital_cost"] = [10.0, 20.0]
+    rev = store_revision(n, "parallel_in_place")
+    merged = aggregate_network(to_network(rev), rev, ZONES)
+    expected = {"s_nom": 400.0, "x": 0.05, "r": 0.005, "capital_cost": 17.5, "length": 150.0}
+
+    assert merged.lines.loc["ab", list(expected)].to_dict() == pytest.approx(expected), (
+        "a bus aggregation that moves no bus merges parallel lines as an entity one does"
+    )
+
+
 LINE_TYPE = "Al/St 240/40 4-bundle 380.0"
 """A standard line type of PyPSA, of 0.03 ohm/km resistance and 0.246 ohm/km reactance."""
 
@@ -214,7 +229,7 @@ def test_merged_buses_and_lines_leave_text_pypsa_does_not_know_unset(
 @pytest.mark.parametrize(
     ("aggregation", "line", "ends", "detour"),
     [
-        pytest.param(ZONES, "ac", [[0.5, 1.0], [0.5, 0.0]], 0.25 * 1.0 + 0.75 * 1.4, id="by-zone"),
+        pytest.param(ZONES, "ac", [[0.5, 1.0], [0.5, 0.0]], 4 / (2 / 1.0 + 2 / 1.4), id="by-zone"),
         pytest.param(
             CARRIERS, "ab", [[0.0, 1.0], [1.0, 1.0]], 4 / (2 / 1.0 + 2 / 1.4), id="by-carrier"
         ),
@@ -223,9 +238,9 @@ def test_merged_buses_and_lines_leave_text_pypsa_does_not_know_unset(
 def test_merged_lines_keep_their_type_and_run_as_their_members(
     aggregation, line, ends, detour, typed_record
 ):
-    """Merged by zone, `ac` and `db` of 100 and 300 MW run between the centres of north and
-    south, as much longer as they are on average. Merged by carrier, `ab` and `ab2` keep
-    their buses and run as their parallels."""
+    """Merged by zone, `ac` and `db` run between the centres of north and south, as far
+    apart as their own buses, so they run as their parallels. Merged by carrier, `ab` and
+    `ab2` keep their buses and run as their parallels."""
     merged = aggregate_network(to_network(typed_record), typed_record, aggregation)
     length = detour * haversine_pts([ends[0]], [ends[1]])[0]
     expected = {
@@ -240,18 +255,20 @@ def test_merged_lines_keep_their_type_and_run_as_their_members(
     assert merged.lines.loc[line, list(expected)].to_dict() == pytest.approx(expected)
 
 
-def test_merged_untyped_lines_scale_their_impedances_and_cost_with_their_length(store_revision):
+def test_merged_untyped_lines_keep_their_impedances_and_cost_where_their_buses_stay_as_far_apart(
+    store_revision,
+):
     """`ac` and `db`, of 100 and 300 MW, run 1 and 1.4 times the distance between their
-    buses, as far apart as the centres of north and south, so the merged line runs 1.3."""
+    buses, as far apart as the centres of north and south, so they merge in parallel."""
     n = new_zoned_network()
     n.lines.loc[["ac", "db"], "length"] = _span(n, pd.Index(["ac", "db"])) * [1.0, 1.4]
     n.lines.loc[["ac", "db"], "capital_cost"] = [10.0, 20.0]
     rev = store_revision(n, "detours")
     merged = aggregate_network(to_network(rev), rev, ZONES)
     expected = {
-        "length": 1.3 * _span(n, pd.Index(["ac"]))[0],
-        "x": 1.3 * 0.1 / 2.4,
-        "capital_cost": 1.3 * (0.25 * 10.0 + 0.75 * 20.0 / 1.4),
+        "length": 2 / (1 / 1.0 + 1 / 1.4) * _span(n, pd.Index(["ac"]))[0],
+        "x": 0.05,
+        "capital_cost": 0.25 * 10.0 + 0.75 * 20.0,
     }
 
     assert merged.lines.loc["ac", list(expected)].to_dict() == pytest.approx(expected)
