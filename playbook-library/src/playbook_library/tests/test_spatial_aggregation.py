@@ -1245,6 +1245,30 @@ def test_merged_buses_drop_a_land_use_limit_one_of_them_has_not(store_revision):
     assert merged.objective == pytest.approx(full.objective) == pytest.approx(30.0)
 
 
+@pytest.mark.parametrize("limit_at_b", [None, 20.0], ids=["unlimited-b", "limited-b"])
+def test_land_use_limits_of_merged_buses_ignore_dropped_assets(limit_at_b, store_revision):
+    n = _unlimited_network()
+    n.global_constraints.loc["land_use solar a 2030", "constant"] = 5.0
+    if limit_at_b is not None:
+        n.add(
+            "GlobalConstraint",
+            "land_use solar b 2030",
+            type="tech_capacity_expansion_limit",
+            bus="b",
+            carrier_attribute="solar",
+            sense="<=",
+            constant=limit_at_b,
+        )
+    n.generators["group"] = n.generators["carrier"].where(n.generators.index != "solar_b")
+    rev = store_revision(n, "dropped_solar_b")
+    aggregation = Aggregation(bus="zone", entity="group", ungrouped="drop")
+    merged = aggregate_network(to_network(rev), rev, aggregation).global_constraints
+
+    assert merged[["sense", "constant"]].values.tolist() == [["<=", 5.0]], (
+        "only solar_a is left, so only its limit bounds the merged bus"
+    )
+
+
 @pytest.mark.parametrize(
     ("limits", "solar_at_b", "expected"),
     [

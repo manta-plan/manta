@@ -468,49 +468,53 @@ def _apply_line_types(n: pypsa.Network) -> None:
     apply_line_types(n)
 
 
-def _extendable_buses(n: pypsa.Network, carrier: str, period: float) -> pd.Index:
-    """Return the buses of `n` with an extendable asset of `carrier` active in `period`, or
-    in any if NaN, as PyPSA finds the assets a land-use limit bounds."""
+def _extendable_buses(n: pypsa.Network, carrier: str, period: float, dropped: pd.Index) -> pd.Index:
+    """Return the buses of `n` with an extendable asset of `carrier` outside `dropped` active
+    in `period`, or in any if NaN, as PyPSA finds the assets a land-use limit bounds."""
     active = None if np.isnan(period) else int(period)
     buses = []
     for c in n.components[list(nominal_attrs)]:
         if "carrier" not in c.static:
             continue
-        assets = c.extendables.intersection(c.static.index[c.static["carrier"] == carrier])
+        carried = c.static.index[c.static["carrier"] == carrier]
+        assets = c.extendables.difference(dropped).intersection(carried)
         assets = c.filter_by_active_assets(assets, active)
         buses.append(c.static.loc[assets, "bus0" if c.name in n.branch_components else "bus"])
     return pd.Index(pd.concat(buses).unique())
 
 
-def _limits(n: pypsa.Network, static: pd.DataFrame) -> Iterator[tuple[pd.DataFrame, pd.Index]]:
+def _limits(
+    n: pypsa.Network, static: pd.DataFrame, dropped: pd.Index
+) -> Iterator[tuple[pd.DataFrame, pd.Index]]:
     """Yield the land-use limits of `static` of each carrier and period, with the buses of
-    `n` with an extendable asset they bound."""
+    `n` with an extendable asset outside `dropped` they bound."""
     limits = static[_is_land_use(static)]
     for (carrier, _, period), group in limits.groupby(LIMIT_KEYS, dropna=False):
-        yield group, _extendable_buses(n, carrier, period)
+        yield group, _extendable_buses(n, carrier, period, dropped)
 
 
 def _partial(
-    n: pypsa.Network, static: pd.DataFrame, groups: pd.Series, buses: pd.Series
+    n: pypsa.Network, static: pd.DataFrame, groups: pd.Series, maps: SpatialMaps
 ) -> pd.Index:
     """Return the upper or fixed land-use limits `groups` merges those of `static` into that
-    leave out a member bus of `n` with an extendable asset they would bound.
+    leave out a member bus of `n` with an extendable asset they would bound and `maps` keeps.
 
     That bus has no limit, so its assets have none, and their merged asset neither. A lower
     limit stays, as no lower limit is a lower limit of zero.
     """
+    buses = maps.buses
     partial = pd.Index([])
-    for group, extendable in _limits(n, static[static["sense"] != ">="]):
+    for group, extendable in _limits(n, static[static["sense"] != ">="], maps.dropped):
         free = buses[extendable[~extendable.isin(group["bus"])]]
         partial = partial.union(groups[group.index[buses[group["bus"]].isin(free).to_numpy()]])
     return partial
 
 
-def _unbound(n: pypsa.Network) -> pd.Index:
-    """Return the land-use limits of `n` at a bus without an extendable asset they bound,
-    which PyPSA could not select."""
+def _unbound(n: pypsa.Network, dropped: pd.Index) -> pd.Index:
+    """Return the land-use limits of `n` at a bus without an extendable asset outside
+    `dropped` they bound, which PyPSA could not select."""
     unbound = pd.Index([])
-    for group, extendable in _limits(n, n.c.global_constraints.static):
+    for group, extendable in _limits(n, n.c.global_constraints.static, dropped):
         unbound = unbound.union(group.index[~group["bus"].isin(extendable)])
     return unbound
 
@@ -532,11 +536,11 @@ def _merged_constraints(n: pypsa.Network, maps: SpatialMaps) -> pd.DataFrame:
     bounds nothing more. After, one is dropped where `_partial` says, as no limit is no bound.
     """
     static = n.c.global_constraints.static
-    static = static.drop(_unbound(n).union(_loose(static)))
+    static = static.drop(_unbound(n, maps.dropped).union(_loose(static)))
     groups = maps.constraints[static.index]
     strategies = {**dict.fromkeys(static.columns, "first"), "constant": _total}
     merged = static.groupby(groups, sort=False).agg(strategies)
-    merged = merged.drop(_partial(n, static, groups, maps.buses))
+    merged = merged.drop(_partial(n, static, groups, maps))
     return _mapped(merged, maps.buses, ["bus"]).rename_axis(static.index.name)
 
 
@@ -895,7 +899,7 @@ def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation)
             clustered = n.copy()
             aggregate_lines(clustered, n, maps.lines)
         aggregate_entities(clustered, n, maps)
-        clustered.remove("GlobalConstraint", _unbound(clustered))
+        clustered.remove("GlobalConstraint", _unbound(clustered, pd.Index([])))
     if aggregation.snapshot is not None:
         clustered = cluster_network(clustered, rev, aggregation.snapshot)
     if aggregation.clip_p_max_pu is not None:
