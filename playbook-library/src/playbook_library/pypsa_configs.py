@@ -116,6 +116,8 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
 
 
 class Aggregation(ConfigSchema):
+    model_config = ConfigDict(title="Model Aggregation")
+
     snapshot: str | None = None
     """Time aggregation to solve by: the `name` of an earlier `time_partition` step."""
 
@@ -140,6 +142,8 @@ class Aggregation(ConfigSchema):
 
 
 class PyPSAOptimizeBlockConfig(ConfigSchema):
+    model_config = ConfigDict(title="Optimisation & Aggregation")
+
     optimize_config: PyPSAOptimizeSchema = Field(default_factory=PyPSAOptimizeSchema)
     aggregation: Aggregation = Field(default_factory=Aggregation)
     """Merge buses, assets and snapshots before solving. Results cover the full model."""

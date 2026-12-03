@@ -65,7 +65,7 @@
                 "type": "string"
               }
             },
-            "title": "Aggregation",
+            "title": "Model Aggregation",
             "type": "object"
           },
           "LinopyModelSchema": {
@@ -338,7 +338,7 @@
                 "type": "string"
               }
             },
-            "title": "Aggregation",
+            "title": "Model Aggregation",
             "type": "object"
           },
           "LinopyModelSchema": {
@@ -622,7 +622,7 @@
                 "type": "string"
               }
             },
-            "title": "Aggregation",
+            "title": "Model Aggregation",
             "type": "object"
           },
           "LinopyModelSchema": {
@@ -895,7 +895,7 @@
                 "type": "string"
               }
             },
-            "title": "Aggregation",
+            "title": "Model Aggregation",
             "type": "object"
           },
           "LinopyModelSchema": {
