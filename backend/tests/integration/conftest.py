@@ -49,6 +49,15 @@ to backend/.env, whose value suits a deployment: most tests start their runs as 
 same user and several do not wait for them to finish."""
 
 
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Sends every integration test to one xdist worker (with `--dist loadgroup`), so
+    only that worker boots the shared Compose stack."""
+    here = Path(__file__).parent
+    for item in items:
+        if item.path.is_relative_to(here):
+            item.add_marker(pytest.mark.xdist_group("integration"))
+
+
 def _print_logs(label: str, stdout: str, stderr: str) -> None:
     print(f"\n----- {label} logs -----")
     print(stdout)
