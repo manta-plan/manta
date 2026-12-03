@@ -116,20 +116,21 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
 
 
 class Aggregation(ConfigSchema):
-    snapshot: str | None = Field(None, json_schema_extra={"x-uses-property": "snapshot"})
+    snapshot: str | None = None
     """Time aggregation to solve by: the `name` of an earlier `time_partition` step."""
 
-    bus: str | None = Field(None, json_schema_extra={"x-uses-property": "bus"})
-    """Bus property to merge buses by, such as `country`."""
+    bus: str | None = None
+    """Bus property to merge buses of one carrier by, such as `country`."""
 
-    entity: str | None = Field(None, json_schema_extra={"x-uses-property": "entity"})
+    entity: str | None = None
     """Entity property to merge assets by, such as `carrier`."""
 
     ungrouped: Literal["keep", "drop"] = "keep"
     """What to do with an asset that has no `entity` value: solve it alone, or leave it out."""
 
     clip_p_max_pu: float | None = Field(None, ge=0.0)
-    """Set availability values at or below this threshold to 0, as PyPSA-Eur does."""
+    """Set time-varying `p_max_pu` and `p_min_pu` values and storage unit `inflow` at or below
+    this threshold, by absolute value, to 0, as PyPSA-Eur does."""
 
     @model_validator(mode="after")
     def drop_needs_entity(self: Self) -> Self:

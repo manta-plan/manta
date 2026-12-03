@@ -12,7 +12,6 @@ from playbook.blocks.core import BlockDims, MantaBlock, SolveError
 from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
-    Aggregation,
     LoadSheddingConfig,
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeRollingHorizonConfig,
@@ -27,6 +26,7 @@ from playbook_library.pypsa_helpers import (
     unscope_global_constraints,
     write_network,
 )
+from playbook_library.pypsa_spatial_aggregation import STATUS
 from playbook_library.pypsa_time_aggregation import STATES
 
 LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
@@ -61,9 +61,6 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
 
     load_shedding: LoadSheddingConfig | None = None
     """Let each bus shed load at a cost. None adds no load shedding."""
-
-    aggregation: Aggregation = Field(default_factory=Aggregation)
-    """Merge buses, assets and snapshots before dispatch. Results cover the full model."""
 
 
 class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
@@ -195,7 +192,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         before = n.c.generators.static.index
         n.optimize.add_load_shedding(**self.config.load_shedding.model_dump())
         added = n.c.generators.static.index.difference(before)
-        n.c.generators.static.loc[added, "asset_status"] = "existing"
+        n.c.generators.static.loc[added, STATUS] = "existing"
         entity = self.config.aggregation.entity
         if entity is not None:
             n.c.generators.static.loc[added, entity] = n.c.generators.static.loc[added, "carrier"]

@@ -9,10 +9,10 @@ then snapshots, and `expand_network` spreads the results of the merged buses and
 back over every bus and asset.
 
 Buses with the same value of a bus property merge into the first of them in axis order.
-Lines between the same merged buses merge, span the distance between those buses and take
-the impedances of their type. Land-use limits at buses that merge combine into one, and
-every land-use limit is stated again from the merged candidates, as PyPSA-Eur states them.
-The results of each bus are those of the bus it merged into.
+Lines between the same merged buses merge and span the distance between those buses,
+stretched as their members stretch over the distance between their own buses, and take the
+impedances of their type. Land-use limits at buses that merge add up into one. The results
+of each bus are those of the bus it merged into.
 
 Assets with the same value of an entity property merge into one, but only those of one
 component, at the same buses and of the same resource class. Candidate assets, by the
@@ -40,6 +40,7 @@ Snapshots merge by a time aggregation, as `pypsa_time_aggregation` does.
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -54,6 +55,7 @@ from pypsa.clustering.spatial import (
     align_strategies,
     normed_or_uniform,
 )
+from pypsa.descriptors import nominal_attrs
 from pypsa.geo import haversine_pts
 from pypsa.network.power_flow import apply_line_types
 
@@ -91,20 +93,22 @@ ENTITY_STRATEGIES = {
     "ramp_limit_down": "max",
     "committable": "any",
     "length": "capacity_weighted_average",
+    "e_initial": "sum",
+    "state_of_charge_initial": "sum",
 }
 """How the attributes of merged assets combine: as PyPSA-Eur merges power plants."""
 
 LINE_STRATEGIES = {k: v for k, v in DEFAULT_LINE_STRATEGIES.items() if k not in COHORT}
 """How the attributes of parallel lines combine: as PyPSA merges lines, keeping cohorts.
 
-Their length is the distance between their buses, as PyPSA sets it, which scales their
-impedances and cost as PyPSA scales them, and a line type sets their impedances."""
+Between buses that do not move, their impedances combine in parallel and their cost is
+weighted by `s_nom`, and a line type sets their impedances from their merged length."""
+
+STRETCHED = ["length", "r", "x", "g", "b", "capital_cost"]
+"""The line attributes PyPSA scales with the length of a line between merged buses."""
 
 TYPED = ["r", "x", "b"]
 """The line attributes PyPSA derives from a line type."""
-
-NOMINAL = {"Store": "e_nom"}
-"""The capacity attribute of an asset, `p_nom` where not named, by which results split back."""
 
 HELD = ["status", "start_up", "shut_down"]
 """The commitment results each member of a merged asset takes from it, as it takes duals."""
@@ -127,9 +131,9 @@ SUPPORTED_COMPONENTS = [
 """The components a bus aggregation knows what to do with.
 
 It merges buses and lines, carries over carriers and the merged global constraints, and
-merges the assets of `ENTITY_COMPONENTS`. It leaves out transformers, which `spatial_maps`
-allows only within merged buses, shapes, and the sub-networks and line and transformer
-types PyPSA sets up again."""
+merges the assets of `ENTITY_COMPONENTS`. It leaves out transformers, which
+`SpatialMaps.from_network` allows only within merged buses, shapes, and the sub-networks
+and line and transformer types PyPSA sets up again."""
 
 REPRESENTATIVE = "representative"
 """The line attribute by which a bus aggregation has PyPSA merge lines as `SpatialMaps.lines`."""
@@ -148,12 +152,12 @@ left out."""
 LAND_USE = "tech_capacity_expansion_limit"
 """The type of a global constraint that, at a bus and for a carrier, is a land-use limit.
 
-PyPSA-Eur sets its constant to the smallest `p_nom_max` of the extendable generators of the
-carrier at the bus built in its investment period. A bus aggregation refuses global
+PyPSA bounds by it the capacity of the extendable assets of the carrier at the bus active
+in its investment period, or in any where it has none. A bus aggregation refuses global
 constraints at buses that are not land-use limits."""
 
-LAND_USE_KEYS = ["carrier", "bus", "build_year"]
-"""The generator attributes that name the land-use limit a candidate falls under."""
+LIMIT_KEYS = ["carrier_attribute", "sense", "investment_period"]
+"""The attributes of a land-use limit by which PyPSA finds the assets it bounds."""
 
 CLIPPED = {
     "Generator": ["p_max_pu", "p_min_pu"],
@@ -211,6 +215,74 @@ class SpatialMaps:
 
     Land-use limits at buses that merge, alike but for their constant, merge into one.
     """
+
+    @classmethod
+    def from_network(
+        cls, n: pypsa.Network, rev: Revision, aggregation: Aggregation
+    ) -> "SpatialMaps":
+        """Return how `aggregation` merges the buses, lines and assets of `n`, built from `rev`.
+
+        Raises `ValueError` if `rev` lacks a property `aggregation` names, or the entity
+        property `asset_status` for an entity aggregation, or leaves the bus property unset
+        for a bus of `n`, or `asset_status` unset for an asset other than a load with a value
+        of the entity property. A load without it counts as existing. Assets and lines without
+        a value of the entity property stay apart, except one-ports, which map to nothing if
+        `aggregation.ungrouped` drops them. Existing assets merge only with those first and
+        last active in the same investment periods, and those active in none map to nothing.
+        Lines keep their cohorts apart whatever their status. Raises `NotImplementedError`
+        for a bus aggregation that leaves a transformer between buses that stay apart, which
+        PyPSA would drop, for a bus aggregation of global constraints at buses that are not
+        land-use limits, and for an entity aggregation that sets a value for a transformer it
+        keeps.
+        """
+        base = rev.record
+        entities = pd.Index(
+            [name for c in n.components[ENTITY_COMPONENTS] for name in c.static.index]
+        )
+        buses = _identity(n.c.buses.static.index)
+        lines = _identity(n.c.lines.static.index)
+        flipped = pd.Series(False, index=lines.index)
+        constraints = _identity(n.c.global_constraints.static.index)
+        if aggregation.bus is not None:
+            values = _property(base, "bus", aggregation.bus).reindex(buses.index)
+            unset = values.index[values.isna()]
+            if len(unset):
+                raise ValueError(f"bus.{aggregation.bus} is not set for {unset.tolist()}")
+            buses = _representatives(values.to_frame().assign(carrier=n.c.buses.static["carrier"]))
+            lines, flipped = _line_map(n, buses)
+            constraints = _constraint_map(n, buses)
+        transformers = _apart(n.components["Transformer"], buses)
+        if aggregation.bus is not None and not transformers.empty:
+            names = transformers.index.tolist()
+            raise NotImplementedError(
+                f"Bus aggregation of transformers between merged buses: {names}"
+            )
+        groups = _identity(entities)
+        horizons = NO_HORIZONS
+        ungrouped = NO_ASSETS
+        if aggregation.entity is not None:
+            values = _property(base, "entity", aggregation.entity)
+            status = _property(base, "entity", STATUS, ", which entity aggregation needs")
+            if values.reindex(transformers.index).notna().any():
+                raise NotImplementedError("Entity aggregation of transformers")
+            valued = values.reindex(entities).dropna().index
+            statuses = status.reindex(valued)
+            unset = valued[statuses.isna()].difference(n.c.loads.static.index)
+            if len(unset):
+                raise ValueError(f"entity.{STATUS} is not set for {unset.tolist()}")
+            existing = valued[statuses != CANDIDATE]
+            active = pd.concat([_horizons(n, c) for c in n.components[ENTITY_COMPONENTS]])
+            horizons = active[active.index.isin(existing)]
+            if aggregation.ungrouped == "drop":
+                one_ports = pd.Index(
+                    [name for c in n.components[ONE_PORTS] for name in c.static.index]
+                )
+                ungrouped = one_ports.difference(valued)
+            groups = _entity_map(n, values, buses, horizons)
+            if aggregation.bus is None:
+                lines = _grouped(n.components["Line"], values, buses)
+        maps = cls(buses, lines, flipped, groups, transformers, horizons, ungrouped, constraints)
+        return replace(maps, entities=groups.drop(maps.dropped))
 
     @property
     def dropped(self) -> pd.Index:
@@ -350,73 +422,11 @@ def _constraint_map(n: pypsa.Network, buses: pd.Series) -> pd.Series:
     return renamed.combine_first(_identity(c.static.index)).reindex(c.static.index)
 
 
-def spatial_maps(n: pypsa.Network, rev: Revision, aggregation: Aggregation) -> SpatialMaps:
-    """Return how `aggregation` merges the buses, lines and assets of `n`, built from `rev`.
-
-    Raises `ValueError` if `rev` lacks a property `aggregation` names, or the entity
-    property `asset_status` for an entity aggregation, or leaves the bus property unset
-    for a bus of `n`, or `asset_status` unset for an asset other than a load with a value
-    of the entity property. A load without it counts as existing. Assets and lines without
-    a value of the entity property stay apart, except one-ports, which map to nothing if
-    `aggregation.ungrouped` drops them. Existing assets merge only with those first and
-    last active in the same investment periods, and those active in none map to nothing.
-    Lines keep their cohorts apart whatever their status. Raises `NotImplementedError`
-    for a bus aggregation that leaves a transformer between buses that stay apart, which
-    PyPSA would drop, for a bus aggregation of global constraints at buses that are not
-    land-use limits, and for an entity aggregation that sets a value for a transformer it
-    keeps.
-    """
-    base = rev.record
-    entities = pd.Index([name for c in n.components[ENTITY_COMPONENTS] for name in c.static.index])
-    buses = _identity(n.c.buses.static.index)
-    lines = _identity(n.c.lines.static.index)
-    flipped = pd.Series(False, index=lines.index)
-    constraints = _identity(n.c.global_constraints.static.index)
-    if aggregation.bus is not None:
-        values = _property(base, "bus", aggregation.bus).reindex(buses.index)
-        unset = values.index[values.isna()]
-        if len(unset):
-            raise ValueError(f"bus.{aggregation.bus} is not set for {unset.tolist()}")
-        buses = _representatives(values.to_frame())
-        lines, flipped = _line_map(n, buses)
-        constraints = _constraint_map(n, buses)
-    transformers = _apart(n.components["Transformer"], buses)
-    if aggregation.bus is not None and not transformers.empty:
-        names = transformers.index.tolist()
-        raise NotImplementedError(f"Bus aggregation of transformers between merged buses: {names}")
-    groups = _identity(entities)
-    horizons = NO_HORIZONS
-    ungrouped = NO_ASSETS
-    if aggregation.entity is not None:
-        values = _property(base, "entity", aggregation.entity)
-        status = _property(base, "entity", STATUS, ", which entity aggregation needs")
-        if values.reindex(transformers.index).notna().any():
-            raise NotImplementedError("Entity aggregation of transformers")
-        valued = values.reindex(entities).dropna().index
-        statuses = status.reindex(valued)
-        unset = valued[statuses.isna()].difference(n.c.loads.static.index)
-        if len(unset):
-            raise ValueError(f"entity.{STATUS} is not set for {unset.tolist()}")
-        existing = valued[statuses != CANDIDATE]
-        active = pd.concat([_horizons(n, c) for c in n.components[ENTITY_COMPONENTS]])
-        horizons = active[active.index.isin(existing)]
-        if aggregation.ungrouped == "drop":
-            one_ports = pd.Index([name for c in n.components[ONE_PORTS] for name in c.static.index])
-            ungrouped = one_ports.difference(valued)
-        groups = _entity_map(n, values, buses, horizons)
-        if aggregation.bus is None:
-            lines = _grouped(n.components["Line"], values, buses)
-    maps = SpatialMaps(
-        buses, lines, flipped, groups, transformers, horizons, ungrouped, constraints
-    )
-    return replace(maps, entities=groups.drop(maps.dropped))
-
-
 def dropped_assets(n: pypsa.Network, rev: Revision, aggregation: Aggregation) -> pd.Index:
     """Return the assets of `n`, built from `rev`, that `aggregation` leaves out of the solve."""
     if aggregation.bus is None and aggregation.entity is None:
         return NO_ASSETS
-    return spatial_maps(n, rev, aggregation).dropped
+    return SpatialMaps.from_network(n, rev, aggregation).dropped
 
 
 def _total(values: pd.Series) -> float:
@@ -448,17 +458,85 @@ def _check_types(lines: pd.DataFrame, groups: pd.Series) -> None:
 
 
 def _apply_line_types(n: pypsa.Network) -> None:
-    """Set the impedances of each line of `n` with a type by its type, length and parallels."""
+    """Set the impedances of each line of `n` with a type by its type, length and parallels.
+
+    PyPSA sets them again before it solves, but setting them here leaves the merged network
+    consistent and keeps PyPSA from warning that its type overrides the merged impedances.
+    """
     lines = n.c.lines.static
     lines.loc[lines["type"] != "", TYPED] = 0.0
     apply_line_types(n)
 
 
+def _extendable_buses(n: pypsa.Network, carrier: str, period: float) -> pd.Index:
+    """Return the buses of `n` with an extendable asset of `carrier` active in `period`, or
+    in any if NaN, as PyPSA finds the assets a land-use limit bounds."""
+    active = None if np.isnan(period) else int(period)
+    buses = []
+    for c in n.components[list(nominal_attrs)]:
+        if "carrier" not in c.static:
+            continue
+        assets = c.extendables.intersection(c.static.index[c.static["carrier"] == carrier])
+        assets = c.filter_by_active_assets(assets, active)
+        buses.append(c.static.loc[assets, "bus0" if c.name in n.branch_components else "bus"])
+    return pd.Index(pd.concat(buses).unique())
+
+
+def _limits(n: pypsa.Network, static: pd.DataFrame) -> Iterator[tuple[pd.DataFrame, pd.Index]]:
+    """Yield the land-use limits of `static` of each carrier and period, with the buses of
+    `n` with an extendable asset they bound."""
+    limits = static[_is_land_use(static)]
+    for (carrier, _, period), group in limits.groupby(LIMIT_KEYS, dropna=False):
+        yield group, _extendable_buses(n, carrier, period)
+
+
+def _partial(
+    n: pypsa.Network, static: pd.DataFrame, groups: pd.Series, buses: pd.Series
+) -> pd.Index:
+    """Return the upper or fixed land-use limits `groups` merges those of `static` into that
+    leave out a member bus of `n` with an extendable asset they would bound.
+
+    That bus has no limit, so its assets have none, and their merged asset neither. A lower
+    limit stays, as no lower limit is a lower limit of zero.
+    """
+    partial = pd.Index([])
+    for group, extendable in _limits(n, static[static["sense"] != ">="]):
+        free = buses[extendable[~extendable.isin(group["bus"])]]
+        partial = partial.union(groups[group.index[buses[group["bus"]].isin(free).to_numpy()]])
+    return partial
+
+
+def _unbound(n: pypsa.Network) -> pd.Index:
+    """Return the land-use limits of `n` at a bus without an extendable asset they bound,
+    which PyPSA could not select."""
+    unbound = pd.Index([])
+    for group, extendable in _limits(n, n.c.global_constraints.static):
+        unbound = unbound.union(group.index[~group["bus"].isin(extendable)])
+    return unbound
+
+
+def _loose(static: pd.DataFrame) -> pd.Index:
+    """Return the land-use limits of `static` that another of their bus, carrier, sense and
+    period is tighter than, which PyPSA applies alongside it."""
+    limits = static[_is_land_use(static)]
+    tightness = limits["constant"].where(limits["sense"] == ">=", -limits["constant"])
+    keys = [limits[k] for k in ["bus", *LIMIT_KEYS]]
+    return limits.index.difference(tightness.groupby(keys, dropna=False).idxmax())
+
+
 def _merged_constraints(n: pypsa.Network, maps: SpatialMaps) -> pd.DataFrame:
     """Return the global constraints of `n` merged as `maps` says, each as the first it
-    merges, at its merged bus."""
+    merges, at its merged bus, with the constants of its members summed.
+
+    Before they merge, a land-use limit is dropped where `_unbound` or `_loose` says, as it
+    bounds nothing more. After, one is dropped where `_partial` says, as no limit is no bound.
+    """
     static = n.c.global_constraints.static
-    merged = static.groupby(maps.constraints[static.index], sort=False).first()
+    static = static.drop(_unbound(n).union(_loose(static)))
+    groups = maps.constraints[static.index]
+    strategies = {**dict.fromkeys(static.columns, "first"), "constant": _total}
+    merged = static.groupby(groups, sort=False).agg(strategies)
+    merged = merged.drop(_partial(n, static, groups, maps.buses))
     return _mapped(merged, maps.buses, ["bus"]).rename_axis(static.index.name)
 
 
@@ -479,6 +557,29 @@ def _s_nom_max(lines: pd.DataFrame, groups: pd.Series) -> pd.Series:
     if names:
         raise ValueError(f"Lines merge with `s_nom_min` above `s_nom_max` into {names}")
     return limits
+
+
+def _span(n: pypsa.Network, static: pd.DataFrame) -> pd.Series:
+    """Return the distance between the buses of each line of `static`."""
+    coords = n.c.buses.static[["x", "y"]]
+    ends = [coords.loc[static[end]] for end in ["bus0", "bus1"]]
+    return pd.Series(haversine_pts(*ends), static.index)
+
+
+def _detours(n: pypsa.Network, groups: pd.Series) -> pd.Series:
+    """Return how many times the distance between its buses each line that `groups` merges
+    lines of `n` into runs.
+
+    That is the `s_nom`-weighted mean of its members' length over the distance between
+    their own buses. Members without a length or that distance are left out, and a line of
+    only those runs that distance, as PyPSA sets it.
+    """
+    lines = n.c.lines.static.loc[groups.index]
+    span = _span(n, lines)
+    members = groups[(lines["length"] > 0) & (span > 0)]
+    shares = lines.loc[members.index, "s_nom"].groupby(members).transform(normed_or_uniform)
+    detours = (lines.loc[members.index, "length"] / span[members.index] * shares).groupby(members)
+    return detours.sum().reindex(groups.unique(), fill_value=1.0)
 
 
 def _grid(n: pypsa.Network) -> pypsa.Network:
@@ -503,13 +604,13 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     the carriers and merged global constraints of `n` and none of its assets.
 
     Lines merge between each pair of merged buses, under their representative line, as
-    PyPSA merges them: they span the distance between the merged buses and add up their
-    parallels and capacity, and lines of one type keep it and take their impedances from
-    it. Their `s_nom_max` is as `_s_nom_max` says. Raises `ValueError` where lines of
-    different types merge. Lines within a merged bus are dropped. The limits PyPSA reads
-    from `nom_min_...` and `nom_max_...` bus attributes add up. Land-use limits
-    `maps.constraints` merges keep the constant of the first until `restate_land_use`
-    states them again. Any other bus or line attribute PyPSA does not know is unset where
+    PyPSA merges them: they add up their parallels and capacity, and lines of one type keep
+    it and take their impedances from it. They run the distance between the merged buses
+    times `_detours`, and their impedances and cost scale with it. Their `s_nom_max` is as
+    `_s_nom_max` says. Raises `ValueError` where lines of different types merge. Lines
+    within a merged bus are dropped. The limits PyPSA reads from `nom_min_...` and
+    `nom_max_...` bus attributes add up, and global constraints merge as
+    `_merged_constraints` says. Any other bus or line attribute PyPSA does not know is unset where
     buses or lines merge if text or a flag, and else the representative's, as is the
     location. Time series of results of an earlier solve at buses and lines are left out,
     as are transformers and shapes. Raises `NotImplementedError` naming the components of
@@ -543,7 +644,10 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     clustered.c.lines.static.rename(index=names, inplace=True)
     for frame in clustered.c.lines.dynamic.values():
         frame.rename(columns=names, inplace=True)
-    clustered.c.lines.static.loc[s_nom_max.index, "s_nom_max"] = s_nom_max
+    static = clustered.c.lines.static
+    detours = _detours(n, maps.lines)
+    static.loc[detours.index, STRETCHED] = static.loc[detours.index, STRETCHED].mul(detours, axis=0)
+    static.loc[s_nom_max.index, "s_nom_max"] = s_nom_max
     _apply_line_types(clustered)
     clustered.c.global_constraints.static = _merged_constraints(n, maps)
     return clustered
@@ -559,9 +663,9 @@ def _split(sizes: pd.Series) -> pd.Series:
 def _sizes(static: pd.DataFrame, ctype: str, existing: pd.Index) -> pd.Series:
     """Return each asset's largest capacity if an extendable candidate, else its capacity.
 
-    The capacity is the attribute `NOMINAL` names, and the largest capacity its `_max`.
+    The capacity is the attribute `nominal_attrs` names, and the largest capacity its `_max`.
     """
-    nominal = NOMINAL.get(ctype, "p_nom")
+    nominal = nominal_attrs.get(ctype)
     if nominal not in static:
         return pd.Series(1.0, static.index)
     open_ended = static[f"{nominal}_extendable"] & ~static.index.isin(existing)
@@ -598,28 +702,33 @@ def _reciprocal_sum(values: pd.Series) -> float:
 
 
 def _weighted(
-    values: pd.Series | pd.DataFrame, strategy: object, weights: pd.Series, scale: pd.Series
+    values: pd.Series | pd.DataFrame, strategy: object, weights: pd.Series
 ) -> tuple[pd.Series | pd.DataFrame, object]:
     """Return `values` and `strategy` so that aggregating groups gives the merged values.
 
-    Lengths scale by `scale`, as PyPSA scales merged lines by their new length.
+    Impedances combine in parallel and admittances add up, as of lines between buses that
+    do not move.
     """
-    if strategy == "capacity_weighted_average":
+    if strategy in ("capacity_weighted_average", "length_capacity_weighted_average"):
         return values * weights, "sum"
-    if strategy == "length_capacity_weighted_average":
-        return values * scale * weights, "sum"
     if strategy == "voltage_weighted_average":
-        return values * scale, "sum"
+        return values, "sum"
     if strategy == "reciprocal_voltage_weighted_average":
-        return 1.0 / (values * scale), _reciprocal_sum
+        return 1.0 / values, _reciprocal_sum
     return values, strategy
 
 
-def _span(n: pypsa.Network, static: pd.DataFrame) -> pd.Series:
-    """Return the distance between the buses of each line of `static`."""
-    coords = n.c.buses.static[["x", "y"]]
-    ends = [coords.loc[static[end]] for end in ["bus0", "bus1"]]
-    return pd.Series(haversine_pts(*ends), static.index)
+def _consensus(grouped: pd.api.typing.DataFrameGroupBy, ctype: str, attr: str) -> pd.DataFrame:
+    """Return the time series each group of `grouped` agrees on, at each snapshot.
+
+    Raises `ValueError` naming the groups of `ctype` whose members' series of `attr` differ,
+    as PyPSA refuses static values without a rule that do not agree.
+    """
+    differ = grouped.nunique(dropna=False).gt(1).any(axis=1)
+    if differ.any():
+        names = differ.index[differ].tolist()
+        raise ValueError(f"In {ctype} {names}, the time series of {attr} do not agree")
+    return grouped.first()
 
 
 def _aggregated(
@@ -633,44 +742,43 @@ def _aggregated(
     `static`, of `c` in `n`, under their representatives.
 
     Each attribute combines as `LINE_STRATEGIES` or `ENTITY_STRATEGIES` says, and one
-    without a rule must agree within each group. A merged asset gets a time series of an
-    attribute only where one of its members has one. An average is weighted by the shares
-    `_shares` gives, by which the results are split back: by capacity, as PyPSA weighs
-    one-ports, for existing assets and those not extendable. Parallel lines span the
-    distance between their buses and combine their impedances and cost as PyPSA does,
-    scaled by that over their own length. Where their buses have no distance between them,
-    such as without coordinates, they keep their own length and impedances. A custom
-    attribute is the representative's, but a line's is unset if text or a flag.
+    without a rule, static or time-varying, must agree within each group. A merged asset
+    gets a time series of an attribute only where one of its members has one. An average
+    is weighted by the shares `_shares` gives, by which the results are split back: by
+    capacity, as PyPSA weighs one-ports, for existing assets and those not extendable.
+    Parallel lines keep their buses, so they combine exactly: their impedances in parallel,
+    their cost by `s_nom`, and their length as the line of their parallels that a line type
+    gives the impedances combined in parallel. A custom attribute is the representative's,
+    but a line's is unset if text or a flag.
     """
     outputs = _outputs(c)
     held = [attr for attr, df in c.dynamic.items() if df.columns.isin(static.index).any()]
     series = [attr for attr in held if attr not in outputs]
     static = static.loc[groups.index]
     custom = static.columns.difference(c.defaults.index)
-    scale = pd.Series(1.0, static.index)
     if c.name == "Line":
-        strategies = {**LINE_STRATEGIES, **_unknown(static, custom)}
-        span = _span(n, static)
-        scale = (span / static["length"]).where(static["length"] > 0, span)
-        scale = scale.where(span > 0, 1.0)
-        static["length"] = span.where(span > 0, static["length"])
+        parallels = static["num_parallel"].groupby(groups).transform(normed_or_uniform)
+        static["length"] = parallels / static["length"]
+        strategies = {**LINE_STRATEGIES, "length": _reciprocal_sum, **_unknown(static, custom)}
     else:
         strategies = {**ENTITY_STRATEGIES, **dict.fromkeys(custom, "first")}
     weights = _shares(static, c.name, groups, existing)
     columns = static.columns.difference(outputs, sort=False)
     static_strategies = align_strategies(dict(strategies), columns, c.name)
     for column, strategy in static_strategies.items():
-        weighted = _weighted(static[column], strategy, weights, scale)
-        static[column], static_strategies[column] = weighted
+        static[column], static_strategies[column] = _weighted(static[column], strategy, weights)
     merged = static.groupby(groups, sort=False).agg(static_strategies)
     dynamic = {}
-    for attr, strategy in align_strategies(dict(strategies), series, c.name).items():
+    for attr in series:
         with_series = groups.loc[groups.index.intersection(c.dynamic[attr].columns)].unique()
         timed = groups[groups.isin(with_series)]
         if timed.empty:
             continue
         dense = n.get_switchable_as_dense(c.name, attr, inds=timed.index)
-        dense, strategy = _weighted(dense, strategy, weights[timed.index], scale[timed.index])
+        if attr not in strategies:
+            dynamic[attr] = _consensus(dense.T.groupby(timed, sort=False), c.name, attr).T
+            continue
+        dense, strategy = _weighted(dense, strategies[attr], weights[timed.index])
         grouped = dense.T.groupby(timed, sort=False)
         combined = grouped.agg(strategy) if isinstance(strategy, str) else grouped.apply(strategy)
         dynamic[attr] = combined.T
@@ -742,70 +850,15 @@ def aggregate_entities(target: pypsa.Network, n: pypsa.Network, maps: SpatialMap
         _merge(target, n, c, static, groups, maps.horizons.index)
 
 
-def _land_use_limits(n: pypsa.Network) -> pd.DataFrame:
-    """Return the `constant` of each land-use limit of `n` and the one PyPSA-Eur's
-    `add_land_use_constraint` states for it, as `stated`, and whether any extendable
-    generator falls under it, as `bound`.
-
-    That is the smallest finite `p_nom_max` of the extendable generators of its carrier at
-    its bus built in its investment period, or NaN where there is none. Raises `ValueError`
-    naming the limits without an investment period, and `NotImplementedError` naming the
-    generators of a limit that share their resource class, as PyPSA-Eur states its limits
-    for one candidate per class.
-    """
-    static = n.c.global_constraints.static
-    land_use = static[_is_land_use(static)]
-    periods = land_use["investment_period"]
-    if periods.isna().any():
-        names = land_use.index[periods.isna()].tolist()
-        raise ValueError(f"Land-use limits without an investment period: {names}")
-    columns = [land_use["carrier_attribute"], land_use["bus"], periods.astype(int)]
-    keys = pd.MultiIndex.from_arrays(columns, names=LAND_USE_KEYS)
-    generators = n.c.generators.static
-    extendable = generators[generators["p_nom_extendable"]]
-    candidates = extendable[pd.MultiIndex.from_frame(extendable[LAND_USE_KEYS]).isin(keys)]
-    classes = [*LAND_USE_KEYS, *candidates.columns.intersection([RESOURCE_CLASS])]
-    shared = candidates.index[candidates.duplicated(classes, keep=False)]
-    if len(shared):
-        raise NotImplementedError(f"No rule states land-use limits of generators {shared.tolist()}")
-    potentials = candidates.groupby(LAND_USE_KEYS)["p_nom_max"].min()
-    stated = potentials[np.isfinite(potentials)].reindex(keys)
-    bound = keys.isin(potentials.index)
-    return land_use[["constant"]].assign(stated=stated.to_numpy(), bound=bound)
-
-
-def check_land_use(n: pypsa.Network) -> None:
-    """Raise `ValueError` naming the land-use limits of `n` whose constant differs from the
-    one `_land_use_limits` states, which aggregation could not state again.
-
-    A limit that no extendable generator falls under, as where a dispatch fixes every
-    capacity, limits nothing, so its constant is not checked.
-    """
-    limits = _land_use_limits(n)
-    differ = limits.index[limits["bound"] & ~np.isclose(limits["constant"], limits["stated"])]
-    if len(differ):
-        raise ValueError(f"Land-use limits not set by PyPSA-Eur's rule: {differ.tolist()}")
-
-
-def restate_land_use(n: pypsa.Network) -> None:
-    """Set the constant of each land-use limit of `n` to the one `_land_use_limits` states.
-
-    A limit without one is removed, as PyPSA-Eur states none.
-    """
-    limits = _land_use_limits(n)
-    n.c.global_constraints.static.loc[limits.index, "constant"] = limits["stated"]
-    n.remove("GlobalConstraint", limits.index[limits["stated"].isna()])
-
-
 def aggregate_lines(target: pypsa.Network, n: pypsa.Network, line_map: pd.Series) -> None:
     """Set the lines of `target` to those of `n`, with the parallel lines `line_map` maps to
     one merged under their representative.
 
-    A merged line spans the distance between its buses, and its impedances and cost
-    combine, as PyPSA merges lines where buses merge. Lines of one type keep it and take
-    their impedances from it. Raises `ValueError` where lines of different types merge.
-    Parallels and capacities add up, `s_nom_max` is as `_s_nom_max` says, and averages are
-    weighted by `s_nom`. Each merged line keeps the build year and lifetime of its members.
+    A merged line combines its members exactly, as `_aggregated` says. Lines of one type
+    keep it and take their impedances from it. Raises `ValueError` where lines of
+    different types merge. Parallels and capacities add up, `s_nom_max` is as `_s_nom_max`
+    says, and averages are weighted by `s_nom`. Each merged line keeps the build year and
+    lifetime of its members.
     """
     lines = n.c.lines.static
     _check_types(lines, line_map)
@@ -828,23 +881,21 @@ def clip_p_max_pu(n: pypsa.Network, threshold: float) -> None:
 def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation) -> pypsa.Network:
     """Return `n`, built from `rev`, merged by `aggregation`: buses, then assets, then time.
 
-    Without a bus aggregation, parallel lines merge by the entity aggregation. Before,
-    `check_land_use` checks that the land-use limits of `n` follow PyPSA-Eur's rule, and
-    after the assets merge, `restate_land_use` states them from the merged candidates.
-    Last, `clip_p_max_pu` clips the merged network by `aggregation.clip_p_max_pu`, if set,
-    with or without any other aggregation. Without any of them, `n` is returned as it is.
+    Without a bus aggregation, parallel lines merge by the entity aggregation. After the
+    assets merge, the land-use limits `_unbound` names are dropped. Last, `clip_p_max_pu`
+    clips the merged network by `aggregation.clip_p_max_pu`, if set, with or without any
+    other aggregation. Without any of them, `n` is returned as it is.
     """
     clustered = n
     if aggregation.bus is not None or aggregation.entity is not None:
-        check_land_use(n)
-        maps = spatial_maps(n, rev, aggregation)
+        maps = SpatialMaps.from_network(n, rev, aggregation)
         if aggregation.bus is not None:
             clustered = aggregate_buses(n, maps)
         else:
             clustered = n.copy()
             aggregate_lines(clustered, n, maps.lines)
         aggregate_entities(clustered, n, maps)
-        restate_land_use(clustered)
+        clustered.remove("GlobalConstraint", _unbound(clustered))
     if aggregation.snapshot is not None:
         clustered = cluster_network(clustered, rev, aggregation.snapshot)
     if aggregation.clip_p_max_pu is not None:
@@ -869,22 +920,24 @@ def _fractions(
 ) -> pd.DataFrame:
     """Return each member's share of its group's flow at each snapshot.
 
-    A load takes its share of the group's demand, though `_expand_entities` gives its flow
-    `p` its own demand. A generator takes its share in proportion to its share of capacity
-    times its `p_max_pu`. Any other asset, or where that is 0 across the group, takes its
-    share of capacity.
+    A generator takes its share in proportion to its share of `shares` times its
+    `p_max_pu`. Any other asset, or where that is 0 across the group, takes its share.
     """
     flat = pd.DataFrame(
         np.tile(shares.to_numpy(), (len(n.snapshots), 1)), n.snapshots, shares.index
     )
-    if c.name == "Load":
-        weights = n.get_switchable_as_dense("Load", "p_set", inds=groups.index)
-    elif c.name == "Generator":
-        weights = flat * n.get_switchable_as_dense("Generator", "p_max_pu", inds=groups.index)
-    else:
+    if c.name != "Generator":
         return flat
+    weights = flat * n.get_switchable_as_dense("Generator", "p_max_pu", inds=groups.index)
     totals = weights.T.groupby(groups).transform("sum").T
     return (weights / totals).where(totals != 0, flat)
+
+
+def _energy_shares(static: pd.DataFrame, groups: pd.Series, shares: pd.Series) -> pd.Series:
+    """Return each storage unit's share of its group's energy capacity: its share of power
+    capacity times its `max_hours`."""
+    energy = shares * static.loc[shares.index, "max_hours"]
+    return energy.groupby(groups).transform(normed_or_uniform)
 
 
 def _expand_buses(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) -> None:
@@ -930,21 +983,24 @@ def _expand_entities(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) 
                 held = _at(source.static[attr], groups)
                 target.static[attr] = held if _is_held(attr) else held * shares
         fractions = _fractions(n_t, target, groups, shares)
+        stored = fractions
+        if target.name == "StorageUnit":
+            stored = _fractions(n_t, target, groups, _energy_shares(target.static, groups, shares))
         for attr, frame in source.dynamic.items():
             if attr in _outputs(source) and not frame.empty:
                 held = _at(frame, groups)
-                if target.name == "Load" and attr == "p":
-                    demand = n_t.get_switchable_as_dense("Load", "p_set", inds=held.columns)
-                    target.dynamic[attr] = demand
+                if target.name == "Load":
+                    own = n_t.get_switchable_as_dense("Load", f"{attr}_set", inds=held.columns)
+                    target.dynamic[attr] = own
                 else:
-                    shared = held if _is_held(attr) else held * fractions[held.columns]
-                    target.dynamic[attr] = shared
+                    split = stored if attr == "state_of_charge" else fractions
+                    target.dynamic[attr] = held if _is_held(attr) else held * split[held.columns]
         _expand_dropped(target, target.static.index.intersection(maps.dropped))
 
 
 def _expand_constraints(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) -> None:
     """Give each global constraint the duals of the one it merged into, or 0 where that was
-    not stated again."""
+    dropped."""
     source, target = n_c.c.global_constraints, n_t.c.global_constraints
     for attr in source.static.columns.intersection(_outputs(source)):
         held = source.static[attr].reindex(maps.constraints.to_numpy(), fill_value=0.0)
@@ -954,7 +1010,7 @@ def _expand_constraints(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMap
 def _expand_dropped(target: pypsa.Components, dropped: pd.Index) -> None:
     """Give each asset of `dropped` in `target` the results PyPSA gives a fixed asset that is
     never active: its capacity and no flow."""
-    nominal = NOMINAL.get(target.name, "p_nom")
+    nominal = nominal_attrs.get(target.name)
     if nominal in target.static:
         target.static.loc[dropped, f"{nominal}_opt"] = target.static.loc[dropped, nominal]
     solved = SOLVED.get(target.name, ["p"])
@@ -992,12 +1048,13 @@ def expand_network(
     - An asset takes the capacity and flows of the merged asset in proportion to its share
       of their largest capacity, `p_nom_max` or `e_nom_max`, if an extendable candidate,
       or of their capacity, `p_nom` or `e_nom`, if not. Where one has no limit, the
-      shares are equal. A generator's flow follows its own
-      `p_max_pu`, and a load draws its own demand, so the merged flow is kept at each
-      snapshot. An asset takes the duals and commitment of the merged asset.
-    - A global constraint takes the dual of the one it merged into. A land-use limit
-      takes that of the limit stated again for its merged bus, carrier and period, or 0
-      where none was.
+      shares are equal. A generator's flow follows its own `p_max_pu`, so the merged flow
+      is kept at each snapshot. A storage unit's state of charge splits by its share of
+      energy capacity, its share times its `max_hours`. An asset takes the duals and
+      commitment of the merged asset.
+    - A load draws its own demand, `p_set` and `q_set`.
+    - A global constraint takes the dual of the one it merged into, or 0 where that was
+      dropped.
     - An existing asset active in no investment period, or a one-port without a value
       that the entity aggregation drops, keeps its capacity and carries no flow.
 
@@ -1007,4 +1064,4 @@ def expand_network(
         return n_c
     snapshot = aggregation.snapshot
     template = n.copy() if snapshot is None else cluster_network(n, rev, snapshot)
-    return _expanded(n_c, template, spatial_maps(n, rev, aggregation))
+    return _expanded(n_c, template, SpatialMaps.from_network(n, rev, aggregation))
