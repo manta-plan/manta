@@ -12,15 +12,16 @@ only ever changes it.
 """
 
 from collections.abc import Callable
-from typing import Any
 
 import numpy as np
 import pypsa
 from datarecord import Revision
 from datarecord.tools.base import UnsupportedRecordError
 from datarecord.tools.pypsa import PyPSA
+from playbook.blocks import Selection
 from playbook.blocks.core import DataRecordError, SolveError
 
+from playbook_library.datarecord_helpers import selected
 from playbook_library.pypsa_configs import PyPSAOptimizeSchema
 from playbook_library.pypsa_time_aggregation import (
     PYPSA_LABELS,
@@ -38,27 +39,30 @@ def nominal_attr(component_name: str) -> str:
     return {"Store": "e_nom", "Line": "s_nom", "Transformer": "s_nom"}.get(component_name, "p_nom")
 
 
-def to_network(rev: Revision, select: dict[str, Any] | None = None) -> pypsa.Network:
-    """Build the network stored in `rev`.
+def to_network(
+    rev: Revision, selection: Selection | None = None, periods: list[int] | None = None
+) -> pypsa.Network:
+    """Build the network stored in `rev`, narrowed to `selection` and to `periods`, if any.
 
     Every call builds the network from the store again, so a block gets a network of
-    its own and never has to copy one. `select` narrows what is built, such as a
-    single investment period.
+    its own and never has to copy one.
     """
+    record = selected(rev, selection)
     try:
-        return PyPSA.build(rev.record.select(**select) if select else rev.record)
+        return PyPSA.build(record.select(period=periods) if periods else record)
     except UnsupportedRecordError as exc:
         raise DataRecordError(str(exc)) from exc
 
 
-def investment_periods(rev: Revision) -> list[int]:
-    """The investment periods of the network in `rev`, read without building it.
+def investment_periods(rev: Revision, selection: Selection | None = None) -> list[int]:
+    """The investment periods of the network in `rev` within `selection`, read without building it.
 
     A network without investment periods has none.
     """
-    if "period" not in rev.record.dimensions:
+    record = selected(rev, selection)
+    if "period" not in record.dimensions:
         return []
-    return [period for (period,) in rev.record.dimensions["period"].fetchall()]
+    return [period for (period,) in record.dimensions["period"].fetchall()]
 
 
 def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False) -> Revision:

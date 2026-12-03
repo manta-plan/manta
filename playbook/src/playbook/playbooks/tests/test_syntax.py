@@ -107,6 +107,20 @@ def test_a_step_selects_a_member_as_written(kind, member):
             id="required-with-default",
         ),
         pytest.param(one_input({"type": "string", "required": "yes"}), id="required-not-bool"),
+        pytest.param(one_input({"type": "coordinate", "default": 2050}), id="coordinate-no-dim"),
+        pytest.param(
+            one_input({"type": "coordinate", "dim": "period", "default": 20.5}),
+            id="coordinate-default-fraction",
+        ),
+        pytest.param(one_input({"type": "list", "default": "a"}), id="list-default-text"),
+        pytest.param(one_input({"type": "dict", "properties": {}}), id="dict-no-properties"),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "dict"}}}), id="dict-in-dict"
+        ),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "string"}}, "default": {}}),
+            id="dict-default",
+        ),
         pytest.param(
             {
                 "name": "x",
@@ -127,6 +141,20 @@ def test_a_malformed_document_is_refused(doc):
     [
         ({"type": "number", "default": 3}, "default", 3),
         ({"type": "choice", "options": [1, 2.5, "a"], "default": 1}, "options", [1, 2.5, "a"]),
+        ({"type": "coordinate", "dim": "period", "default": 2050}, "default", 2050),
+        ({"type": "list", "default": [1, "a"]}, "default", [1, "a"]),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
+            "properties",
+            {
+                "bus": {
+                    "type": "string",
+                    "default": "busmap",
+                    "description": None,
+                    "required": False,
+                }
+            },
+        ),
     ],
 )
 def test_an_input_keeps_its_values_as_written(spec, field, value):

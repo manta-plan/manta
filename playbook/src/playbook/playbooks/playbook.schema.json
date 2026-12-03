@@ -167,6 +167,130 @@
       "title": "ChoiceInput",
       "type": "object"
     },
+    "CoordinateInput": {
+      "additionalProperties": false,
+      "description": "One member of the dimension `dim`, such as `2050` of `period`.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "coordinate",
+          "title": "Type",
+          "type": "string"
+        },
+        "dim": {
+          "pattern": "^[A-Za-z_]\\w*$",
+          "title": "Dim",
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "type",
+        "dim"
+      ],
+      "title": "CoordinateInput",
+      "type": "object"
+    },
+    "DictInput": {
+      "additionalProperties": false,
+      "description": "Named entries, each an input of any type but `dict` with its own `required` and `default`.",
+      "properties": {
+        "type": {
+          "const": "dict",
+          "title": "Type",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "properties": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z_]\\w*$": {
+              "discriminator": {
+                "mapping": {
+                  "boolean": "#/$defs/BooleanInput",
+                  "choice": "#/$defs/ChoiceInput",
+                  "coordinate": "#/$defs/CoordinateInput",
+                  "list": "#/$defs/ListInput",
+                  "number": "#/$defs/NumberInput",
+                  "string": "#/$defs/StringInput"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/StringInput"
+                },
+                {
+                  "$ref": "#/$defs/NumberInput"
+                },
+                {
+                  "$ref": "#/$defs/BooleanInput"
+                },
+                {
+                  "$ref": "#/$defs/ChoiceInput"
+                },
+                {
+                  "$ref": "#/$defs/CoordinateInput"
+                },
+                {
+                  "$ref": "#/$defs/ListInput"
+                }
+              ]
+            }
+          },
+          "minProperties": 1,
+          "additionalProperties": false,
+          "title": "Properties"
+        }
+      },
+      "required": [
+        "type",
+        "properties"
+      ],
+      "title": "DictInput",
+      "type": "object"
+    },
     "InitialDataDoc": {
       "additionalProperties": false,
       "description": "What the data already looks like before the playbook starts.\n\nThe author of the playbook states these dimensions. We aim to drop this key once\nthe backend can read the data record itself. The dimensions check needs to know\nwhether a dimension is populated, and the manifest of the record shows only that\nthe dimension is recorded.",
@@ -180,6 +304,51 @@
         }
       },
       "title": "InitialDataDoc",
+      "type": "object"
+    },
+    "ListInput": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "list",
+          "title": "Type",
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ListInput",
       "type": "object"
     },
     "NumberInput": {
@@ -248,6 +417,9 @@
                 "mapping": {
                   "boolean": "#/$defs/BooleanInput",
                   "choice": "#/$defs/ChoiceInput",
+                  "coordinate": "#/$defs/CoordinateInput",
+                  "dict": "#/$defs/DictInput",
+                  "list": "#/$defs/ListInput",
                   "number": "#/$defs/NumberInput",
                   "string": "#/$defs/StringInput"
                 },
@@ -265,6 +437,15 @@
                 },
                 {
                   "$ref": "#/$defs/ChoiceInput"
+                },
+                {
+                  "$ref": "#/$defs/CoordinateInput"
+                },
+                {
+                  "$ref": "#/$defs/ListInput"
+                },
+                {
+                  "$ref": "#/$defs/DictInput"
                 }
               ]
             }
