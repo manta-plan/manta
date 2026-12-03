@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  framework:
+  playbook-lint:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -23,7 +23,7 @@ jobs:
       - run: uv run ruff check src
       - run: uv run ruff format --check src
 
-  library:
+  playbook-library-lint:
     runs-on: ubuntu-latest
     defaults:
       run:

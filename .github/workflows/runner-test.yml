@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  runner:
+  runner-test:
     runs-on: ubuntu-latest
     defaults:
       run:
