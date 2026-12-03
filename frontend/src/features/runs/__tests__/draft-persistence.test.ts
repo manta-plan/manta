@@ -83,7 +83,7 @@ describe("draft storage", () => {
 
     storage.setItem(
       "manta-run-drafts-v1",
-      JSON.stringify({ "project-1": [{ ...rest, config: { globals: {} } }, draft("new")] }),
+      JSON.stringify({ "project-1": [{ ...rest, config: {} }, draft("new")] }),
     );
 
     expect(loadDrafts().map((item) => item.id)).toEqual(["new"]);
