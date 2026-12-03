@@ -28,6 +28,10 @@ Follow [Architecture decision records](docs/contributing/decisions/index.md).
 When a change makes a decision of the kind it describes, say so and offer to draft an ADR.
 In whichever merges last of the ADR PR and its implementation PRs, rewrite the ADR's design section to describe the design as built, and delete any plan folder.
 
+## Commits
+
+Run `pre-commit install` once per clone, as [Pre-commit hooks](CONTRIBUTING.md#pre-commit-hooks) describes, and never commit with `--no-verify`.
+
 ## Comments
 
 **No explanatory inline comments** — logic that needs explaining becomes a helper whose docstring carries the sentence:

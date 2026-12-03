@@ -2,7 +2,26 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 
+ci:
+  # The bot's fix commits are unsigned, and main requires signed commits.
+  autofix_prs: false
+  autoupdate_commit_msg: "chore: update pre-commit hooks"
+  # The lint workflows run Ruff at each package's locked version, and reuse-lint.yml runs REUSE.
+  skip: [ruff-check, ruff-format, reuse-lint-file]
+
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+        args: [--unsafe]
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+        args: [--assume-in-merge]
+      - id: mixed-line-ending
+      - id: check-added-large-files
+        args: ["--maxkb=3000", "--enforce-all"]
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.0
     hooks:
