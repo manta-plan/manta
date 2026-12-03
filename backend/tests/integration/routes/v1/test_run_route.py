@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import httpx2
 import psycopg
 from keycloak.openid_connection import KeycloakOpenID
+from playbook_library.playbooks import library_playbooks
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.exceptions import ObjectNotFound
@@ -21,9 +22,7 @@ _LIBRARY_PLAYBOOK = "expand"
 solve, dispatched through the actual docker work pool."""
 _DEFAULT_CONFIG = {
     "inputs": {"expansion_mode": "overnight"},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
-    "expansion_perfect": {},
+    **library_playbooks()[_LIBRARY_PLAYBOOK].default_settings,
 }
 _STEP_NAMES = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
