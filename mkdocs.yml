@@ -160,4 +160,5 @@ nav:
       - Test deployment: contributing/test-deployment.md
       - Architecture decisions:
           - contributing/decisions/index.md
+          - contributing/decisions/0488-playbook-inputs-and-settings-in-the-api.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
