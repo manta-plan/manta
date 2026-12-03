@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Manifest } from "../../project/lib/record-server/types";
-import type { LevelQueryScope } from "../level-sql";
+import type { QueryContext } from "../level-sql";
 import type { PickedSeries } from "../level-store";
 import {
   attributeDim,
@@ -71,7 +71,7 @@ export interface AttributeOption {
   /** Subjects storing it at the level. */
   n: number;
   result: boolean;
-  /** Readable in the catalog shown (a result in Build isn't). */
+  /** Readable in the revision shown (a result in Build isn't). */
   available: boolean;
 }
 
@@ -163,7 +163,7 @@ export function aggregationCaption(option: AttributeOption, aggregation: Aggrega
 
 /** The chart of an attribute over the level, aggregated. */
 export async function loadAttributeChart(
-  scope: LevelQueryScope,
+  context: QueryContext,
   option: AttributeOption,
   aggregation: Aggregation,
   inspect: boolean,
@@ -175,12 +175,12 @@ export async function loadAttributeChart(
     optimised: inspect,
   };
   const unit = option.unit ?? "";
-  const axisPromise = loadAxis(scope);
+  const axisPromise = loadAxis(context);
   if (aggregation === "sum" || aggregation === "mean") {
     const how = aggregation === "sum" ? "sum" : isPerUnit(option.unit) ? "weighted" : "mean";
     const [axis, lists] = await Promise.all([
       axisPromise,
-      loadAttributeAggregate(scope, query, how),
+      loadAttributeAggregate(context, query, how),
     ]);
     const values = lists.get("value");
     if (!values) return null;
@@ -199,7 +199,10 @@ export async function loadAttributeChart(
     };
   }
   if (aggregation === "all" && option.n > LINE_THRESHOLD) {
-    const [axis, lists] = await Promise.all([axisPromise, loadAttributeDistribution(scope, query)]);
+    const [axis, lists] = await Promise.all([
+      axisPromise,
+      loadAttributeDistribution(context, query),
+    ]);
     const get = (name: string) => (lists.get(name) ?? []).map((value) => value ?? 0);
     if (!lists.has("median")) return null;
     return {
@@ -219,7 +222,7 @@ export async function loadAttributeChart(
   }
   const [axis, each] = await Promise.all([
     axisPromise,
-    loadAttributeEach(scope, query, LINE_THRESHOLD),
+    loadAttributeEach(context, query, LINE_THRESHOLD),
   ]);
   if (each.length === 0) return null;
   return {

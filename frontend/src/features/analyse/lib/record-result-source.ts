@@ -2,11 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useProjectStore } from "../../project/store/project-store";
 import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
 import { CARRIER_GROUPS } from "./inspect-filters";
-import { registerView } from "../../project/lib/record-server/registrations";
-import { serverQuery, sqlString } from "../../project/lib/record-server/client";
+import { sqlString } from "../../project/lib/record-server/client";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
@@ -14,7 +13,7 @@ import {
   type ResultQuery,
   type ValueKind,
 } from "./result-queries";
-import type { InspectResult, QueryRequest, ResultSource, ResultTableInfo } from "./result-source";
+import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-source";
 
 // Answers the Analyse page from the record: a widget's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is
@@ -42,71 +41,60 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
   };
 }
 
-// ------------------------------------------------------------ Opening results
-
-/** A run result is registered in the session the first time it's read; the registration is shared. */
-async function ensureOpen(result: InspectResult): Promise<void> {
-  const info = useProjectStore.getState().record?.info;
-  const revision = info?.revisions.find((item) => item.name === result.id);
-  if (!info || !revision) return;
-  await registerView(info.id, revision.id);
-}
-
 // ------------------------------------------------------------ Running SQL
 
 const periodShapes = new Map<string, Promise<boolean>>();
 
 /** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
-function snapshotHasPeriods(result: InspectResult): Promise<boolean> {
-  let shape = periodShapes.get(result.catalog);
+function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
+  const key = `${handle.project}\n${handle.revision}`;
+  let shape = periodShapes.get(key);
   if (!shape) {
-    // A run result's catalog has to be attached before it can be read.
-    shape = ensureOpen(result)
-      .then(() =>
-        serverQuery<{ type: string }>(
-          compileQuerySql(
-            "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-            result.catalog,
-          ),
+    shape = handle
+      .serverQuery<{ type: string }>(
+        compileQuerySql(
+          "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
+          handle.prefix,
         ),
       )
       .then(([row]) => row === undefined || row.type.startsWith("STRUCT"));
-    periodShapes.set(result.catalog, shape);
-    shape.catch(() => periodShapes.delete(result.catalog));
+    periodShapes.set(key, shape);
+    shape.catch(() => periodShapes.delete(key));
   }
   return shape;
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
-export async function runResultSql<T>(result: InspectResult, sql: string): Promise<T[]> {
-  await ensureOpen(result);
-  const hasPeriods = await snapshotHasPeriods(result);
-  return serverQuery<T>(compileQuerySql(sql, result.catalog, BUILT_IN_QUERIES, hasPeriods));
+export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
+  await handle.register();
+  const hasPeriods = await snapshotHasPeriods(handle);
+  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
-export function describeResultSql(result: InspectResult, sql: string): Promise<OutputColumn[]> {
+export function describeResultSql(handle: RecordHandle, sql: string): Promise<OutputColumn[]> {
   return runResultSql<OutputColumn>(
-    result,
+    handle,
     `SELECT column_name AS name, column_type AS type FROM (DESCRIBE (\n${sql.trim().replace(/;\s*$/, "")}\n))`,
   );
 }
 
 /** Which component types each attribute belongs to, for grouping the raw tables. */
-export async function loadAttributeTypes(result: InspectResult): Promise<Map<string, string[]>> {
+export async function loadAttributeTypes(handle: RecordHandle): Promise<Map<string, string[]>> {
   const rows = await runResultSql<{ attribute: string; ctypes: string[] }>(
-    result,
+    handle,
     "SELECT attribute, list(DISTINCT ctype ORDER BY ctype) AS ctypes FROM manta.ctype_attributes GROUP BY attribute",
   );
   return new Map(rows.map((row) => [row.attribute, Array.from(row.ctypes ?? [])]));
 }
 
 /** The record's investment periods, from one result (cached by the caller, through SWR). */
-async function loadPeriods(result: InspectResult): Promise<string[]> {
+async function loadPeriods(handle: RecordHandle): Promise<string[]> {
   // A record without investment periods has none to list.
-  if (!(await snapshotHasPeriods(result))) return [];
+  await handle.register();
+  if (!(await snapshotHasPeriods(handle))) return [];
   const rows = await runResultSql<{ period: string }>(
-    result,
+    handle,
     "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",
   );
   return rows.map((row) => row.period);
@@ -114,13 +102,13 @@ async function loadPeriods(result: InspectResult): Promise<string[]> {
 
 /** A column's labels in one query, for the builder's value pickers (at most 500). */
 export async function loadColumnValues(
-  result: InspectResult,
+  handle: RecordHandle,
   queryName: string,
   column: string,
 ): Promise<string[]> {
   const name = `"${column.replaceAll('"', '""')}"`;
   const rows = await runResultSql<{ v: string }>(
-    result,
+    handle,
     `SELECT DISTINCT CAST(${name} AS VARCHAR) AS v FROM ${queryName} WHERE ${name} IS NOT NULL ORDER BY 1 LIMIT 500`,
   );
   return rows.map((row) => row.v);
@@ -256,7 +244,7 @@ function roundValue(value: number) {
   return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
 }
 
-async function runQuery(request: QueryRequest): Promise<QueryResult> {
+async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
@@ -265,7 +253,7 @@ async function runQuery(request: QueryRequest): Promise<QueryResult> {
     s?: string;
     value: number | null;
     o: number | null;
-  }>(request.result, widgetSql(source, request));
+  }>(handle, widgetSql(source, request));
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 

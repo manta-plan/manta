@@ -3,24 +3,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useContext, useMemo } from "react";
-import useSWRImmutable from "swr/immutable";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
-import {
-  resultSource,
-  type InspectResult,
-  type QueryRequest,
-  type ResultCatalogue,
-} from "./result-source";
+import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import { loadColumnValues, queryTableInfo } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
+import { useRecordData } from "../../project/lib/record-data";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
-// changes, so whatever is read from its catalog is cached for good, keyed by
-// that catalog: a duplicate widget, a built-in and its copy, going back to a
+// changes, so whatever is read from its registration is cached for good, keyed
+// by its revision: a duplicate widget, a built-in and its copy, going back to a
 // page or flipping back to an earlier filter ask the server nothing.
 
 function errorMessage(error: unknown) {
@@ -28,21 +25,23 @@ function errorMessage(error: unknown) {
 }
 
 /**
- * Something read from one result's catalog, cached for good. `key` names it
- * (the catalog first); null skips. With `keepPrevious`, the last key's data
- * stays while the next loads.
+ * Something read from one result's registration, cached for good under the
+ * result's revision of the loaded record. `args` says which; null for either
+ * skips. With `keepPrevious`, the last key's data stays while the next loads.
  */
 export function useResultRead<T>(
   name: string,
-  key: readonly unknown[] | null,
-  load: () => Promise<T>,
+  result: InspectResult | null,
+  args: readonly unknown[] | null,
+  read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
 ) {
-  return useSWRImmutable(
-    key === null ? null : ["result", `analyse-${name}`, ...key],
-    () => load(),
-    { shouldRetryOnError: false, keepPreviousData: keepPrevious },
-  );
+  const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
+  const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
+  return useRecordData(`analyse-${name}`, handle, args, read, {
+    revalidateIfStale: false,
+    keepPreviousData: keepPrevious,
+  });
 }
 
 // ------------------------------------------------------------ Catalogue
@@ -68,9 +67,7 @@ export function useLoadResultCatalogue(): CatalogueState {
   const results = useMemo(() => (recordInfo ? recordResults(recordInfo) : null), [recordInfo]);
   // Every result has the same periods; the first one's are read.
   const first = results?.[0] ?? null;
-  const periodsRead = useResultRead("periods", first ? [first.catalog] : null, () =>
-    resultSource.loadPeriods(first!),
-  );
+  const periodsRead = useResultRead("periods", first, [], resultSource.loadPeriods);
   // A record without results has nothing to read periods from, and nothing to show.
   const periods = first ? periodsRead.data : NO_PERIODS;
   const catalogue = useMemo(
@@ -145,18 +142,15 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
 export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
-  const request: QueryRequest | null = query && result ? { query, result, filters } : null;
-  const key = request
-    ? [
-        request.result.catalog,
-        JSON.stringify(request.query),
-        JSON.stringify(followedFilters(request)),
-      ]
+  const request: QueryRequest | null = query ? { query, filters } : null;
+  const args = request
+    ? [JSON.stringify(request.query), JSON.stringify(followedFilters(request))]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
-    key,
-    () => resultSource.runQuery(request!),
+    result,
+    args,
+    (handle) => resultSource.runQuery(handle, request!),
     true,
   );
   return useMemo((): QueryState => {
@@ -182,10 +176,8 @@ export function useColumnValues(
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead(
-    "values",
-    result && column ? [result.catalog, queryName, column] : null,
-    () => loadColumnValues(result!, queryName, column!),
+  const { data } = useResultRead("values", result, column ? [queryName, column] : null, (handle) =>
+    loadColumnValues(handle, queryName, column!),
   );
   return data ?? null;
 }

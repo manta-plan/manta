@@ -53,10 +53,12 @@ export function AttributesTable({
 }) {
   const manifest = useProjectStore((s) => s.record?.info.manifest);
   const [search, setSearch] = useState("");
-  const detail = useShownData("level-table-entity", manifest ? [entity] : null, () =>
-    getEntity(entity, manifest!),
+  const detail = useShownData("level-table-entity", manifest ? [entity] : null, (handle) =>
+    getEntity(handle, entity, manifest!),
   );
-  const dims = useShownData("level-table-entity-dims", [entity], () => loadEntityDims(entity));
+  const dims = useShownData("level-table-entity-dims", [entity], (handle) =>
+    loadEntityDims(handle, entity),
+  );
 
   const rows = useMemo<AttributeRow[] | null>(() => {
     if (detail.status !== "ready" || !detail.data) return null;

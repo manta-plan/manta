@@ -29,13 +29,14 @@ import {
   type BuiltInQuery,
   type OutputColumn,
 } from "../lib/result-queries";
-import type { InspectResult } from "../lib/result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
   useResultCatalogue,
   useResultRead,
 } from "../lib/use-result-data";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
 
 // A table registry page on Analyse: a computed table (what it computes, its SQL,
@@ -193,11 +194,10 @@ type Load<T> =
   | { status: "done"; data: T; seconds: number };
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
-function useShownRead<T>(read: (result: InspectResult) => Promise<T>, key: string): Load<T> {
-  const result = useShownResult();
-  const { data, error } = useResultRead("data-page", [result.catalog, key], async () => {
+function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
+  const { data, error } = useResultRead("data-page", useShownResult(), [key], async (shown) => {
     const started = performance.now();
-    const value = await read(result);
+    const value = await read(shown);
     return { value, seconds: (performance.now() - started) / 1000 };
   });
   if (data) return { status: "done", data: data.value, seconds: data.seconds };
@@ -213,11 +213,11 @@ interface TableData {
 
 const readTable =
   (sql: string) =>
-  async (result: InspectResult): Promise<TableData> => {
+  async (handle: RecordHandle): Promise<TableData> => {
     const [output, rows] = await Promise.all([
-      describeResultSql(result, sql),
+      describeResultSql(handle, sql),
       runResultSql<Record<string, unknown>>(
-        result,
+        handle,
         `SELECT * FROM (\n${sql}\n) LIMIT ${PREVIEW_ROWS}`,
       ),
     ]);
@@ -539,9 +539,7 @@ function RawPage({
     return { rows: Number(row.rows), series: Number(row.series) } satisfies RawCounts;
   }, `raw-counts:${attribute}`);
   // The same read as the table registry's grouping, so it's usually cached already.
-  const typesRead = useResultRead("attribute-types", [result.catalog], () =>
-    loadAttributeTypes(result),
-  );
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const ctypes = typesRead.data?.get(attribute) ?? [];
   const isResult =
     info?.revisions.find((item) => item.name === result.id)?.results.includes(attribute) ?? false;
