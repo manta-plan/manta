@@ -94,4 +94,3 @@ The first blocks answer two planning questions.
 The first is what to build and when (capacity expansion), and the second is how the system runs hour by hour (dispatch).
 Both are optimisation problems.
 Other kinds of analysis, such as how power moves through the grid (power flow), fit the same structure of blocks and playbooks.
-

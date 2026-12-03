@@ -91,6 +91,18 @@ Add the trailer when you commit with `git commit -s`, or add it to an existing c
 A [GitHub check](https://github.com/dcoapp/app) enforces this on every PR.
 To sign off an open PR, you can add an empty commit with just the trailer.
 
+### Pre-commit hooks
+
+[pre-commit](https://pre-commit.com/) runs the hooks in `.pre-commit-config.yaml` before each commit: Ruff, REUSE, and checks for whitespace, YAML, merge conflict markers, and large files.
+Set it up once per clone, from anywhere in the repository:
+
+```bash
+uv tool install pre-commit   # install the tool once, machine-wide
+pre-commit install           # wire it up to this repo's git hooks
+```
+
+Do not skip the hooks with `git commit --no-verify`.
+
 ### Licence headers
 
 Manta follows the [REUSE specification](https://reuse.software/spec-3.3/), and CI checks it on every PR.
@@ -201,9 +213,10 @@ Services are always classes, wired up via [FastAPI's dependency injection](https
 
 Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/), configured per package in its own `pyproject.toml` — the same rule set everywhere, so which package a file is in never changes how it should look.
 
-- **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every Python package and auto-fixes what it can before each commit — see [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) for one-time setup.
+- **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every Python package and auto-fixes what it can before each commit — see [Pre-commit hooks](#pre-commit-hooks) for one-time setup.
 - **In CI**, the same Ruff checks run read-only on every PR: they fail the build on violations but never push a fixup commit.
   If pre-commit was skipped or bypassed, fix locally and re-push.
+  The other pre-commit hooks, which check whitespace, YAML, merge conflict markers, and large files, run the same way, in [pre-commit.ci](https://pre-commit.ci/).
 
 ### Testing
 
