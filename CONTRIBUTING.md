@@ -93,7 +93,7 @@ To sign off an open PR, you can add an empty commit with just the trailer.
 
 ### Pre-commit hooks
 
-[pre-commit](https://pre-commit.com/) runs the hooks in `.pre-commit-config.yaml` before each commit: Ruff, REUSE, and checks for whitespace, YAML, merge conflict markers, and large files.
+[pre-commit](https://pre-commit.com/) runs the hooks in `.pre-commit-config.yaml` before each commit: Ruff, REUSE, Betterleaks, and checks for whitespace, YAML, merge conflict markers, and large files.
 Set it up once per clone, from anywhere in the repository:
 
 ```bash
@@ -217,6 +217,9 @@ Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/), c
 - **In CI**, the same Ruff checks run read-only on every PR: they fail the build on violations but never push a fixup commit.
   If pre-commit was skipped or bypassed, fix locally and re-push.
   The other pre-commit hooks, which check whitespace, YAML, merge conflict markers, and large files, run the same way, in [pre-commit.ci](https://pre-commit.ci/).
+- **Secrets** are caught by a [Betterleaks](https://github.com/betterleaks/betterleaks) hook, which scans staged changes before each commit.
+  In CI it scans every commit in the PR.
+  To scan the history of your current branch, run `pre-commit run betterleaks-history --hook-stage manual`.
 
 ### Testing
 
