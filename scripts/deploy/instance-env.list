@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# The settings a deployment may inject into an instance's backend, one
+# environment variable per line. The Deploy workflow looks each name up among
+# the GitHub secrets, then the GitHub variables, of the VM's environment and of
+# the repository, and sends what it finds to the VM (render-instance-env.sh).
+# A name that is set nowhere is left out, and the backend uses its default.
+#
+# To inject a new setting, add its name here, then set it in GitHub.
+FEEDBACK_SCRIPT_URL
+FEEDBACK_SCRIPT_SECRET
+# false hides "Continue as guest" and makes the backend refuse guest logins, so
+# only existing users can sign in. Unset, guests can sign in.
+GUEST_LOGIN_ENABLED
+# The login of the admin user, in place of manta-admin with password
+# manta-admin. Set them as secrets. Keycloak reads them only when it creates
+# the realm, so deploy with reset_data after setting or changing them. Unset,
+# the default login works.
+MANTA_ADMIN_USERNAME
+MANTA_ADMIN_PASSWORD

@@ -8,7 +8,7 @@
 # only things a deployment needs, since the whole stack runs in containers),
 # checks out a commit and (re)starts the whole stack
 # from docker/compose-dev-fullstack.yaml, with the frontend on ports 80 and 443
-# and the temporary record server (quack-server) behind it. The VM builds
+# and the datarecord sessions of its users behind it. The VM builds
 # nothing: the commit is only checked out for its compose files and
 # backend/.env, and the images are pulled from a registry, where
 # .github/workflows/publish-images.yml pushed them tagged with the commit SHA.
@@ -29,6 +29,13 @@
 # over HTTPS. The certificate lives in the caddy-data volume and outlives
 # redeployments.
 #
+# /etc/manta/instance.env, when it exists, holds the instance's own settings
+# (the Deploy workflow writes it, see instance-env.list). Compose reads it after
+# backend/.env, both for the backend's environment and for the ${NAME:-default}
+# the compose files substitute, so GUEST_LOGIN_ENABLED=false there hides
+# "Continue as guest" and makes the backend refuse guest logins. The same
+# images serve instances with and without guest logins.
+#
 # --reset-data also deletes the data volumes (database, stored files, Keycloak
 # users), so the instance starts from scratch. It keeps caddy-data: Let's
 # Encrypt issues at most 5 certificates for the same name a week.
@@ -48,20 +55,23 @@ BIND_IP=0.0.0.0
 # volume that holds Caddy's certificates.
 PROJECT=manta
 CADDY_VOLUME=caddy-data
+INSTANCE_ENV=/etc/manta/instance.env
 
-# The temporary-quack-setup profile adds quack-server. Variables set here take
-# precedence over backend/.env, whose SITE_ADDRESS (empty, plain HTTP) is only
-# right for a local run.
+# Variables set here take precedence over backend/.env, whose SITE_ADDRESS
+# (empty, plain HTTP) is only right for a local run.
 compose() {
+  local env_files=(--env-file backend/.env)
+  if [ -f "$INSTANCE_ENV" ]; then
+    env_files+=(--env-file "$INSTANCE_ENV")
+  fi
   FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \
-    COMPOSE_PROFILES=temporary-quack-setup \
     MANTA_IMAGE_PREFIX=$IMAGE_PREFIX \
     IMAGE_TAG=$IMAGE_TAG \
     docker compose \
-    --env-file backend/.env \
+    "${env_files[@]}" \
     -f docker/compose-dev-fullstack.yaml \
     -f docker/compose-deploy.yaml \
     "$@"
@@ -136,7 +146,7 @@ main() {
     esac
   done
   if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$SITE_HOST" ] || [ -z "$IMAGE_PREFIX" ]; then
-    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--reset-data]" >&2
+    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]" >&2
     exit 2
   fi
   IMAGE_TAG=$sha

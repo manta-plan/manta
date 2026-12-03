@@ -174,7 +174,7 @@ Each failure stops at a known point, and each has someone who notices it:
 | A block raises an exception                   | Its `run-block` flow run fails, `PrefectBlockRunner` raises an error naming the step and its flow run, and the playbook run fails | The user, from the run's state and log |
 | A block exceeds the block timeout             | Its `run-block` flow run ends as timed out and its container is removed, and the playbook run ends as timed out, naming the step | The user, from the run's state and log |
 | A playbook exceeds the playbook timeout       | The `run-playbook` flow run ends as timed out, and the step it was waiting for is cancelled, which stops and removes its container | The user, from the run's state      |
-| The playbook worker stops during a run        | The `run-playbook` flow run is expected to crash. A step it already started is cancelled if the flow run still gets to ask for it, and otherwise runs on without a parent until the block timeout. Nobody has tested this yet | The user, from the run's state      |
+| The playbook worker stops during a run        | Prefect ends the `run-playbook` flow run as `CRASHED` and cancels the step it was waiting for, once both have been [silent for the heartbeat timeout](orchestration.md#what-ends-a-run-whose-process-is-gone) | The user, from the run's state      |
 | The backend restarts during a run             | Nothing: the run carries on, and the next request reads its state from Prefect                    | Nobody                              |
 | A block cannot reach the object store         | The block fails to read or write its record, and its step fails                                  | The user, from the run's state      |
 

@@ -24,9 +24,10 @@ from datarecord.store.manifest import Manifest
 from pydantic import AfterValidator, BaseModel, TypeAdapter
 
 from datarecord_session import guard
+from datarecord_session.changes import create_changes
 from datarecord_session.config import Settings
 from datarecord_session.packs import Pack, create_pack, quote
-from datarecord_session.static import create_static_views
+from datarecord_session.static import create_static_views, create_summary
 
 CATALOG = "manta"
 
@@ -62,13 +63,23 @@ class ViewRegistration(BaseModel, frozen=True):
     packs: frozenset[Pack] = frozenset()
 
 
+class DiffRegistration(BaseModel, frozen=True):
+    kind: Literal["diff"]
+    store: StoreName
+    after: UUID
+    before: UUID
+
+
+RegistrationRequest = ViewRegistration | DiffRegistration
+
+
 class NotFoundError(Exception):
     pass
 
 
 @dataclass(frozen=True)
 class Registration:
-    request: ViewRegistration
+    request: RegistrationRequest
     prefix: str
     manifest: dict[str, Any]
     views: dict[str, list[str]]
@@ -113,32 +124,33 @@ class Session:
             raise NotFoundError(f"{name} is not registered")
         return self._registrations[name]
 
-    def register(self, name: str, request: ViewRegistration) -> Registration:
+    def register(self, name: str, request: RegistrationRequest) -> Registration:
         existing = self._registrations.get(name)
         if existing is not None and existing.request == request:
             return existing
-        revision = self._revision(request)
         if existing is None:
-            registration = self._register(name, request, revision)
+            registration = self._create(name, request)
         else:
-            previous = self._revision(existing.request)
             self.unregister(name)
             try:
-                registration = self._register(name, request, revision)
+                registration = self._create(name, request)
             except BaseException:
-                self._registrations[name] = self._register(name, existing.request, previous)
+                self._registrations[name] = self._create(name, existing.request)
                 raise
         self._registrations[name] = registration
         return registration
 
-    def _revision(self, request: ViewRegistration) -> Revision:
-        store = self._workspace.store(self.settings.store_uri(request.store))
+    def _revision(self, store: str, revision: UUID) -> Revision:
+        opened = self._workspace.store(self.settings.store_uri(store))
         try:
-            return store.revision(request.revision)
+            return opened.revision(revision)
         except KeyError as e:
-            raise NotFoundError(f"{request.store} has no revision {request.revision}") from e
+            raise NotFoundError(f"{store} has no revision {revision}") from e
 
-    def _register(self, name: str, request: ViewRegistration, revision: Revision) -> Registration:
+    def _create(self, name: str, request: RegistrationRequest) -> Registration:
+        if isinstance(request, DiffRegistration):
+            return self._create_diff(name, request)
+        revision = self._revision(request.store, request.revision)
         revision.record.register(name)
         try:
             return self._build(name, request, revision)
@@ -155,13 +167,67 @@ class Session:
             "properties": sorted(record.properties),
             "attributes": sorted(record.attributes),
             "static": create_static_views(con, prefix, record.schema),
+            "summary": create_summary(con, prefix, record.schema),
         }
         for pack in sorted(request.packs):
             views[pack] = create_pack(con, prefix, pack, record.schema)
         manifest = _MANIFEST.dump_python(revision.manifest, mode="json")
         return Registration(request=request, prefix=prefix, manifest=manifest, views=views)
 
+    def _create_diff(self, name: str, request: DiffRegistration) -> Registration:
+        after = self._revision(request.store, request.after)
+        before = self._revision(request.store, request.before)
+        written = self._written_between(request.store, after, before)
+        after_name, before_name = f"_{name}_after", f"_{name}_before"
+        con = self._workspace.con
+        after.record.register(after_name)
+        try:
+            before.record.register(before_name)
+            try:
+                con.execute(f"CREATE SCHEMA {prefix_of(name)}")
+                try:
+                    create_changes(
+                        con,
+                        prefix_of(name),
+                        prefix_of(after_name),
+                        prefix_of(before_name),
+                        after.record.schema,
+                        before.record.schema,
+                        written,
+                    )
+                except BaseException:
+                    con.execute(f"DROP SCHEMA {prefix_of(name)} CASCADE")
+                    raise
+            finally:
+                self._workspace.unregister(before_name)
+        finally:
+            self._workspace.unregister(after_name)
+        return Registration(
+            request=request, prefix=prefix_of(name), manifest={}, views={"diff": ["changes"]}
+        )
+
+    def _written_between(self, store: str, after: Revision, before: Revision) -> list[str]:
+        """The attributes written by the layers that lead to `after` and to `before` from the
+        revision they share, or by all the layers of both when they share none."""
+        after_chain = self._ancestry(store, after)
+        before_chain = self._ancestry(store, before)
+        shared = {r.id for r in after_chain} & {r.id for r in before_chain}
+        names: set[str] = set()
+        for revision in (*after_chain, *before_chain):
+            if revision.id not in shared:
+                names.update(revision.manifest.files.attributes)
+        return sorted(names)
+
+    def _ancestry(self, store: str, revision: Revision) -> list[Revision]:
+        chain = [revision]
+        while chain[-1].manifest.parent is not None:
+            chain.append(self._revision(store, chain[-1].manifest.parent))
+        return chain
+
     def unregister(self, name: str) -> None:
-        self.get(name)
-        self._workspace.unregister(name)
+        registration = self.get(name)
+        if isinstance(registration.request, DiffRegistration):
+            self._con.execute(f"DROP SCHEMA {registration.prefix} CASCADE")
+        else:
+            self._workspace.unregister(name)
         del self._registrations[name]

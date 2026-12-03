@@ -37,7 +37,7 @@ Data record
 The input model is the first layer, each scenario adds patch layers, and each block in a run adds a result layer.
 Each stage also reads from the data record.
 The Model stage reads the input model and scenario layers, and each block in a run reads the layer the block before it added.
-The Inspect and Report stages read a run's final result layer.
+The Inspect and Analyse stages read a run's final result layer.
 
 Inspection
 :   An inspection is a page of charts and tables built from the results of one or more runs.

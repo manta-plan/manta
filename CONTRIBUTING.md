@@ -91,6 +91,18 @@ Add the trailer when you commit with `git commit -s`, or add it to an existing c
 A [GitHub check](https://github.com/dcoapp/app) enforces this on every PR.
 To sign off an open PR, you can add an empty commit with just the trailer.
 
+### Pre-commit hooks
+
+[pre-commit](https://pre-commit.com/) runs the hooks in `.pre-commit-config.yaml` before each commit: Ruff, REUSE, Betterleaks, and checks for whitespace, YAML, merge conflict markers, and large files.
+Set it up once per clone, from anywhere in the repository:
+
+```bash
+uv tool install pre-commit   # install the tool once, machine-wide
+pre-commit install           # wire it up to this repo's git hooks
+```
+
+Do not skip the hooks with `git commit --no-verify`.
+
 ### Licence headers
 
 Manta follows the [REUSE specification](https://reuse.software/spec-3.3/), and CI checks it on every PR.
@@ -125,6 +137,31 @@ Write one sentence per line, with no line breaks at a fixed width.
 A diff of an edited sentence then shows that sentence alone, rather than the rest of a reflowed paragraph.
 A sentence too long to read on one line may break after a comma or colon, so each line holds one clause.
 This applies to Markdown files in the repository, not to PR or issue bodies, where GitHub renders each line break.
+
+### Model-agnostic code and docs
+
+Manta aims to work with any energy modelling framework.
+The blocks that ship with it today use [PyPSA](https://pypsa.org), because building on one framework first gets us to a working MVP sooner.
+Therefore:
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1290a77a096f06a4877432b78ccc4d6ea6b154c3051892c01a32fae67961150d -->
+
+- Name specific modelling frameworks in the blocks and playbooks that use them, in their tests and examples, and when documenting those blocks and playbooks.
+- In shared code and general documentation, use generic terms such as "modelling framework".
+  For instance, say "a model" or "a network", not `pypsa.Network`.
+- Configuration keys, environment names, and service names are exempt when you set them or quote them as literal deployment identifiers.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+### Dependency updates
+
+We update dependencies by hand, with no automatic version bumps, because a new version can contain a breaking change that needs manual testing.
+[Dependabot alerts](https://github.com/manta-plan/manta/security/dependabot) report known vulnerabilities, and issue [#289](https://github.com/manta-plan/manta/issues/289) tracks the regular manual audit that follows the MVP.
+
+To test an update, read the changelog of every major version it crosses, run the lint, tests, and build of each package whose lockfile changed, and use the affected features on the local stack.
+State what you ran and what you checked by hand in the PR.
 <!-- --8<-- [end:docs-general] -->
 
 ## Backend (Python)
@@ -176,9 +213,13 @@ Services are always classes, wired up via [FastAPI's dependency injection](https
 
 Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/), configured per package in its own `pyproject.toml` — the same rule set everywhere, so which package a file is in never changes how it should look.
 
-- **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every Python package and auto-fixes what it can before each commit — see [backend/README.md](https://github.com/manta-plan/manta/blob/main/backend/README.md) for one-time setup.
+- **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every Python package and auto-fixes what it can before each commit — see [Pre-commit hooks](#pre-commit-hooks) for one-time setup.
 - **In CI**, the same Ruff checks run read-only on every PR: they fail the build on violations but never push a fixup commit.
   If pre-commit was skipped or bypassed, fix locally and re-push.
+  The other pre-commit hooks, which check whitespace, YAML, merge conflict markers, and large files, run the same way, in [pre-commit.ci](https://pre-commit.ci/).
+- **Secrets** are caught by a [Betterleaks](https://github.com/betterleaks/betterleaks) hook, which scans staged changes before each commit.
+  In CI it scans every commit in the PR.
+  To scan the history of your current branch, run `pre-commit run betterleaks-history --hook-stage manual`.
 
 ### Testing
 
@@ -236,8 +277,7 @@ uv run ruff format --check src tests
 uv run pytest
 ```
 
-The SQL guard in `src/datarecord_session/guard.py` started as a copy of `docker/quack-server/app/quack.py`.
-Until the quack-server is removed, make every change to the rules of one in the other as well.
+The SQL guard is `src/datarecord_session/guard.py`.
 <!-- --8<-- [end:docs-datarecord-session] -->
 
 ## Frontend
