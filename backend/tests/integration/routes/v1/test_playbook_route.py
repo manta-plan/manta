@@ -10,9 +10,7 @@ from playbook_library.playbooks import library_playbooks
 _LIBRARY_PLAYBOOK = "expand"
 _DEFAULT_CONFIG = {
     "inputs": {"expansion_mode": "overnight"},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
-    "expansion_perfect": {},
+    **library_playbooks()[_LIBRARY_PLAYBOOK].default_settings,
 }
 
 
