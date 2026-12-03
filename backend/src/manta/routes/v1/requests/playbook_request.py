@@ -2,12 +2,16 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ValidatePlaybookConfigRequest(BaseModel):
-    config: dict | None = None
-    """The config to check, exactly as it would be sent to POST /v1/runs: values filed
-    by step id, plus an `inputs` section with the input values of the run. Omitted means the
-    default of each input and the playbook's default_settings, which is what a run created
-    without a config uses."""
+    """The inputs and settings to check, exactly as they would be sent to POST /v1/runs
+    (see PlaybookRequest)."""
+
+    # A key this request does not have is refused, so that a caller who still sends
+    # the `config` of the old request gets a 422, not a check of the defaults.
+    model_config = ConfigDict(extra="forbid")
+
+    inputs: dict = Field(default_factory=dict)
+    settings: dict[str, dict] = Field(default_factory=dict)

@@ -2260,10 +2260,18 @@
             "type": "string",
             "title": "Playbook"
           },
-          "config": {
+          "inputs": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Config"
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
           },
           "data_record": {
             "$ref": "#/components/schemas/DataRecordResult"
@@ -2283,7 +2291,8 @@
           "uuid",
           "project_uuid",
           "playbook",
-          "config",
+          "inputs",
+          "settings",
           "data_record",
           "status",
           "created_at"
@@ -2779,7 +2788,7 @@
           "setting_path"
         ],
         "title": "PlaybookIssueResult",
-        "description": "One reason a playbook cannot run with a particular config (see\nplaybook.playbooks.PlaybookIssue)."
+        "description": "One reason a playbook cannot run with particular inputs and settings (see\nplaybook.playbooks.PlaybookIssue)."
       },
       "PlaybookRequest": {
         "properties": {
@@ -2787,19 +2796,21 @@
             "type": "string",
             "title": "Name"
           },
-          "config": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Config"
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
@@ -3222,21 +3233,24 @@
       },
       "ValidatePlaybookConfigRequest": {
         "properties": {
-          "config": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Config"
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "title": "ValidatePlaybookConfigRequest"
+        "title": "ValidatePlaybookConfigRequest",
+        "description": "The inputs and settings to check, exactly as they would be sent to POST /v1/runs\n(see PlaybookRequest)."
       },
       "ValidatePlaybookConfigResult": {
         "properties": {
