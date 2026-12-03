@@ -9,6 +9,7 @@ on:
     paths:
       - "runner/**"
       - ".github/workflows/runner-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

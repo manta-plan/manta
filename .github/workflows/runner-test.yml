@@ -10,6 +10,7 @@ on:
       - "runner/**"
       - "playbook/**"
       - ".github/workflows/runner-test.yml"
+      - "!**/README.md"
   push:
     branches: [main]
 

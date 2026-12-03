@@ -9,6 +9,7 @@ on:
     paths:
       - "datarecord-session/**"
       - ".github/workflows/datarecord-session-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

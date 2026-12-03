@@ -18,6 +18,7 @@ on:
       - "playbook-library/**"
       - "runner/**"
       - ".github/workflows/docker-build.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

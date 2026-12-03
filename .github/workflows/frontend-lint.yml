@@ -9,6 +9,7 @@ on:
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

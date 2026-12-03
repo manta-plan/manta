@@ -9,6 +9,7 @@ on:
     paths:
       - "frontend/**"
       - ".github/workflows/frontend-test.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

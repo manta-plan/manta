@@ -12,6 +12,7 @@ on:
       - "playbook-library/**"
       - "runner/**"
       - ".github/workflows/backend-test.yml"
+      - "!**/README.md"
   push:
     branches: [main]
 
