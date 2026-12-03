@@ -4,12 +4,14 @@
 
 """Parse and evaluate the `${{ ... }}` expressions of a playbook document, without `eval`.
 
-A value is one whole expression or contains none. `parse` refuses text around an
-expression, so an expression always evaluates to a value of its own type.
+A value that is one whole expression evaluates to a value of its own type. A value with
+text around its expressions evaluates to text, with the value of each expression
+written in its place.
 """
 
 import operator
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,7 +21,6 @@ ROOTS = frozenset({"inputs"})
 """The names a reference can start with."""
 
 EXPRESSION_START = "${{"
-EXPRESSION_END = "}}"
 
 _GRAMMAR = r"""
 ?start: disjunction
@@ -28,6 +29,7 @@ _GRAMMAR = r"""
 ?comparison: unary (COMPARE unary)?
 ?unary: "!" unary -> negation
       | "(" disjunction ")"
+      | NAME "(" [disjunction ("," disjunction)*] ")" -> call
       | STRING -> string
       | NUMBER -> number
       | KEYWORD -> keyword
@@ -51,6 +53,8 @@ _COMPARISONS: dict[str, Callable[[Any, Any], bool]] = {
     ">=": operator.ge,
 }
 _ORDERINGS = frozenset({"<", "<=", ">", ">="})
+_EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|[^'])*?)\}\}")
+_FORMAT_FIELD = re.compile(r"\{\{|\}\}|\{(\d+)\}|[{}]")
 
 
 class ExpressionError(ValueError):
@@ -89,7 +93,18 @@ class Compare:
     right: "Node"
 
 
-Node = Const | Ref | Not | Logical | Compare
+@dataclass(frozen=True)
+class Call:
+    name: str
+    args: tuple["Node", ...]
+
+
+@dataclass(frozen=True)
+class Template:
+    parts: tuple["Node", ...]
+
+
+Node = Const | Ref | Not | Logical | Compare | Call | Template
 
 
 @v_args(inline=True)
@@ -118,24 +133,18 @@ class _Build(Transformer[Token, Node]):
     def ref(self, root: Token, *path: Token) -> Ref:
         return Ref(str(root), tuple(map(str, path)))
 
+    def call(self, name: Token, *args: Node | None) -> Call:
+        return Call(str(name), tuple(arg for arg in args if arg is not None))
+
 
 _PARSER = Lark(_GRAMMAR, parser="lalr", transformer=_Build())
 
 
-def _mixed(text: str) -> ExpressionError:
-    return ExpressionError(
-        f"{text!r} mixes an expression with other text. Write one whole "
-        f"`${{{{ ... }}}}` expression, or a value that contains none."
-    )
-
-
-def _parse_body(body: str, text: str) -> Node:
+def _parse_body(body: str) -> Node:
     try:
         node: Node = _PARSER.parse(body)
     except UnexpectedCharacters as exc:
         rest = body[exc.pos_in_stream :].strip()
-        if rest.startswith(EXPRESSION_END):
-            raise _mixed(text) from exc
         raise ExpressionError(
             f"The expression {body!r} cannot be read from {rest!r} onwards"
         ) from exc
@@ -145,13 +154,33 @@ def _parse_body(body: str, text: str) -> Node:
         raise ExpressionError(
             f"The expression {body!r} cannot be read at {exc.token.value!r}"
         ) from exc
-    for ref in refs(node):
-        if ref.root not in ROOTS:
-            raise ExpressionError(
-                f"The expression {body!r} reads {ref.root!r}, which no expression can read. "
-                f"Start each reference with one of {sorted(ROOTS)}."
-            )
+    for part in _nodes(node):
+        match part:
+            case Ref(root) if root not in ROOTS:
+                raise ExpressionError(
+                    f"The expression {body!r} reads {root!r}, which no expression can read. "
+                    f"Start each reference with one of {sorted(ROOTS)}."
+                )
+            case Call(name, args) if name != "format" or not args:
+                raise ExpressionError(
+                    f"The expression {body!r} calls {name}() with {len(args)} arguments. "
+                    f"The only function is format('text {{0}}', value, ...)."
+                )
     return node
+
+
+def _split(text: str) -> Iterator[Node]:
+    pieces = _EXPRESSION.split(text)
+    if any(EXPRESSION_START in piece for piece in pieces[::2]):
+        raise ExpressionError(
+            f"{text!r} opens an expression with `${{{{` that no `}}}}` closes. "
+            f"Close it with `}}}}`."
+        )
+    for index, piece in enumerate(pieces):
+        if index % 2:
+            yield _parse_body(piece)
+        elif piece:
+            yield Const(piece)
 
 
 def is_expression(value: object) -> bool:
@@ -160,32 +189,43 @@ def is_expression(value: object) -> bool:
 
 
 def parse(text: str) -> Node:
-    """Parse a whole `${{ ... }}` expression."""
-    whole = text.strip()
-    if not (whole.startswith(EXPRESSION_START) and whole.endswith(EXPRESSION_END)):
-        raise _mixed(text)
-    return _parse_body(whole.removeprefix(EXPRESSION_START).removesuffix(EXPRESSION_END), text)
+    """Parse text that holds one or more `${{ ... }}` expressions.
+
+    Text that is one whole expression, apart from the space around it, parses to that
+    expression. Other text parses to a `Template` of its text and expressions.
+    """
+    if not is_expression(text):
+        raise ExpressionError(f"{text!r} contains no `${{{{ ... }}}}` expression")
+    whole = tuple(_split(text.strip()))
+    return whole[0] if len(whole) == 1 else Template(tuple(_split(text)))
 
 
 def check_expression(text: str) -> str:
     """Return `text` if it is one whole expression that parses."""
-    parse(text)
+    if isinstance(parse(text), Template):
+        raise ExpressionError(
+            f"{text!r} mixes an expression with other text. Write a condition as one whole "
+            f"`${{{{ ... }}}}` expression."
+        )
     return text
+
+
+def _nodes(node: Node) -> Iterator[Node]:
+    yield node
+    match node:
+        case Not(operand):
+            yield from _nodes(operand)
+        case Compare(_, left, right):
+            yield from _nodes(left)
+            yield from _nodes(right)
+        case Logical(_, children) | Call(_, children) | Template(children):
+            for child in children:
+                yield from _nodes(child)
 
 
 def refs(node: Node) -> set[Ref]:
     """Return every reference that `node` reads."""
-    match node:
-        case Const():
-            return set()
-        case Ref():
-            return {node}
-        case Not(operand):
-            return refs(operand)
-        case Logical(_, operands):
-            return set().union(*map(refs, operands))
-        case Compare(_, left, right):
-            return refs(left) | refs(right)
+    return {ref for ref in _nodes(node) if isinstance(ref, Ref)}
 
 
 def _lookup(ref: Ref, scope: Mapping[str, Any]) -> object:
@@ -210,6 +250,54 @@ def _compare(op: str, left: object, right: object) -> bool:
     return _COMPARISONS[op](left, right)
 
 
+def _text(value: object) -> str:
+    match value:
+        case None:
+            return ""
+        case bool():
+            return str(value).lower()
+        case str() | int() | float():
+            return str(value)
+    raise ExpressionError(
+        f"{value!r} cannot be written into text. Read one value of it, such as a number."
+    )
+
+
+def _format(template: object, *args: object) -> str:
+    if not isinstance(template, str):
+        raise ExpressionError(
+            f"format() is given {template!r} as its first argument. "
+            f"Give it text, such as 'seg_{{0}}'."
+        )
+
+    def field(match: re.Match[str]) -> str:
+        token = match.group(0)
+        if token in ("{{", "}}"):
+            return token[0]
+        if match.group(1) is None:
+            raise ExpressionError(
+                f"format({template!r}, ...) has a lone {token!r}. "
+                f"Write {token * 2!r} for the brace itself."
+            )
+        index = int(match.group(1))
+        if index >= len(args):
+            raise ExpressionError(
+                f"format({template!r}, ...) reads {{{index}}}, but the text is followed by "
+                f"{len(args)} value(s). Number the values from {{0}}."
+            )
+        return _text(args[index])
+
+    return _FORMAT_FIELD.sub(field, template)
+
+
+def _logical(op: str, operands: tuple[Node, ...], scope: Mapping[str, Any]) -> object:
+    for operand in operands[:-1]:
+        value = evaluate(operand, scope)
+        if bool(value) == (op == "||"):
+            return value
+    return evaluate(operands[-1], scope)
+
+
 def evaluate(node: Node, scope: Mapping[str, Any]) -> object:
     """Return the value of `node`, with each reference read from `scope` by its root name."""
     match node:
@@ -219,12 +307,14 @@ def evaluate(node: Node, scope: Mapping[str, Any]) -> object:
             return _lookup(node, scope)
         case Not(operand):
             return not evaluate(operand, scope)
-        case Logical("&&", operands):
-            return all(evaluate(operand, scope) for operand in operands)
-        case Logical(_, operands):
-            return any(evaluate(operand, scope) for operand in operands)
+        case Logical(op, operands):
+            return _logical(op, operands, scope)
         case Compare(op, left, right):
             return _compare(op, evaluate(left, scope), evaluate(right, scope))
+        case Call(_, args):
+            return _format(*(evaluate(arg, scope) for arg in args))
+        case Template(parts):
+            return "".join(_text(evaluate(part, scope)) for part in parts)
 
 
 def map_expressions(value: object, function: Callable[[Node], object]) -> object:

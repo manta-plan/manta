@@ -7,6 +7,7 @@ import pytest
 from playbook.playbooks.expressions import (
     ExpressionError,
     Ref,
+    check_expression,
     check_expressions_in,
     evaluate,
     parse,
@@ -53,9 +54,26 @@ SCOPE = {
         ("${{ !inputs.enabled }}", False),
         ("${{ !!inputs.solver }}", True),
         ("${{ inputs.enabled && inputs.years == 3 }}", True),
-        ("${{ inputs.enabled && inputs.bus }}", False),
-        ("${{ inputs.bus || inputs.solver }}", True),
+        ("${{ inputs.enabled && inputs.bus }}", None),
+        ("${{ inputs.enabled && inputs.solver }}", "highs"),
+        ("${{ inputs.bus && inputs.solver }}", None),
+        ("${{ inputs.bus || inputs.solver }}", "highs"),
+        ("${{ inputs.solver || inputs.years }}", "highs"),
+        ("${{ 0 || inputs.bus }}", None),
         ("${{ false || false || true }}", True),
+        ("${{ inputs.years && format('seg_{0}', inputs.years) || null }}", "seg_3"),
+        ("${{ inputs.bus && format('seg_{0}', inputs.bus) || null }}", None),
+        ("${{ format('seg_{0}', inputs.years) }}", "seg_3"),
+        ("${{ format('{1}-{0}-{1}', inputs.solver, 2) }}", "2-highs-2"),
+        ("${{ format('{{{0}}}', inputs.enabled) }}", "{true}"),
+        ("${{ format('no fields') }}", "no fields"),
+        ("${{ format('[{0}]', inputs.bus) }}", "[]"),
+        ("seg_${{ inputs.years }}", "seg_3"),
+        ("${{ inputs.solver }}_${{ inputs.years }}h", "highs_3h"),
+        ("${{ inputs.years }}${{ inputs.target }}", "30.5"),
+        (" at ${{ inputs.bus }} ", " at  "),
+        ("${{ inputs.enabled }}: ${{ '}}' }}", "true: }}"),
+        ("  ${{ inputs.years }}  ", 3),
         ("${{ true || false && false }}", True),
         ("${{ (true || false) && false }}", False),
         ("${{ !(inputs.years == 3) }}", False),
@@ -73,6 +91,10 @@ def test_an_expression_evaluates_to_its_value(text, expected):
         (
             "${{ inputs.solver == 'w1' && !inputs.enabled }}",
             {Ref("inputs", ("solver",)), Ref("inputs", ("enabled",))},
+        ),
+        (
+            "${{ inputs.a }}_${{ format('{0}', inputs.b) }}",
+            {Ref("inputs", ("a",)), Ref("inputs", ("b",))},
         ),
     ],
 )
@@ -98,6 +120,11 @@ def test_refs_lists_what_an_expression_reads(text, expected):
         "${{ inputs.solver 'highs' }}",
         "${{ 1 < 2 < 3 }}",
         "${{ inputs.a + 1 }}",
+        "${{ upper(inputs.a) }}",
+        "${{ format() }}",
+        "seg_${{ inputs.a }}_${{ oops",
+        "seg_${{ inputs.a",
+        "seg_${{ inputs. }}",
         "${{ " + "''" * 20_000 + "x }}",
         "${{" + "'" * 40_001,
     ],
@@ -116,9 +143,9 @@ def test_a_malformed_expression_is_refused(text):
         "${{ inputs.a }}${{ inputs.b }}",
     ],
 )
-def test_text_around_an_expression_is_named_as_such(text):
+def test_a_condition_with_text_around_its_expression_is_refused(text):
     with pytest.raises(ExpressionError, match="mixes an expression with other text"):
-        parse(text)
+        check_expression(text)
 
 
 @pytest.mark.parametrize(
@@ -128,6 +155,10 @@ def test_text_around_an_expression_is_named_as_such(text):
         "${{ inputs.solver.name }}",
         "${{ inputs.bus < 1 }}",
         "${{ inputs.solver > 1 }}",
+        "${{ format('{1}', inputs.solver) }}",
+        "${{ format('{', inputs.solver) }}",
+        "${{ format(inputs.years, 1) }}",
+        "seg_${{ inputs }}",
     ],
 )
 def test_an_expression_that_cannot_be_evaluated_is_refused(text):
@@ -142,6 +173,7 @@ def test_substitute_evaluates_every_expression_and_keeps_its_type():
         "aggregation": {"snapshot": "weekly", "bus": "${{ inputs.bus }}"},
         "metrics": ["lole", "${{ inputs.solver }}"],
         "enabled": "${{ inputs.enabled }}",
+        "name": "seg_${{ inputs.years }}",
         "size": 4,
     }
     assert substitute(value, SCOPE) == {
@@ -150,13 +182,14 @@ def test_substitute_evaluates_every_expression_and_keeps_its_type():
         "aggregation": {"snapshot": "weekly", "bus": None},
         "metrics": ["lole", "highs"],
         "enabled": True,
+        "name": "seg_3",
         "size": 4,
     }
 
 
 @pytest.mark.parametrize(
     "value",
-    [{"resolution": "every ${{ inputs.years }}h"}, ["${{ inputs.years }}", ["${{ oops }}"]]],
+    [{"resolution": "every ${{ inputs. }}h"}, ["${{ inputs.years }}", ["${{ oops }}"]]],
 )
 def test_text_holding_a_broken_expression_is_refused_wherever_it_sits(value):
     with pytest.raises(ExpressionError):
