@@ -93,7 +93,7 @@ class WaterValueCalculation(MantaBlock[WaterValueCalculationConfig]):
     def period_values(self, base: Revision, period: int | None) -> pd.DataFrame:
         """Return the water value of each store of `carriers` over `period`, or all if None."""
         config = self.config.model_copy(update={"periods": None if period is None else [period]})
-        model, n = fixed_capacity_model(base, config, windowed=False)
+        model, n = fixed_capacity_model(base, config)
         buses = self.valued_stores(n)
         n.stores.loc[buses.index, "e_cyclic"] = True
         return self.marginal_prices(n, model)[buses].set_axis(buses.index, axis=1)

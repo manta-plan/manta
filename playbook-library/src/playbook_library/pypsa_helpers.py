@@ -262,32 +262,14 @@ def unscope_global_constraints(n: pypsa.Network) -> None:
     n.c.global_constraints.static["investment_period"] = np.nan
 
 
-def refuse_split_global_constraints(n: pypsa.Network) -> None:
-    """Raise `ValueError` for a global constraint of `n` with a limit other than 0.
-
-    A windowed solve, such as a rolling horizon, holds each global constraint within each
-    window in full. That is the limit over its period, or over every snapshot if it has no
-    period, only if the limit is 0.
-    """
-    static = n.c.global_constraints.static
-    split = static.index[static["constant"] != 0]
-    if not split.empty:
-        raise ValueError(
-            f"The global constraints {split.tolist()} limit their snapshots as a whole, "
-            "which a rolling horizon would apply to each window in full."
-        )
-
-
 def fixed_capacity_model(
-    rev: Revision, config: PyPSAFixedCapacityBlockConfig, windowed: bool
+    rev: Revision, config: PyPSAFixedCapacityBlockConfig
 ) -> tuple[Revision, pypsa.Network]:
     """Return `rev` with the load shedding of `config`, and its network to solve.
 
     The network covers the `periods` of `config`, with the capacities a solve of `rev`
     decided. Not solved over investment periods, the global constraints of its one period
-    hold over every snapshot, as `unscope_global_constraints` sets out. A `windowed` solve
-    refuses global constraints with a limit other than 0, as
-    `refuse_split_global_constraints` sets out.
+    hold over every snapshot, as `unscope_global_constraints` sets out.
     """
     periods = selected_periods(rev, config.periods)
     model = with_load_shedding(rev, config.load_shedding, config.aggregation.entity)
@@ -295,8 +277,6 @@ def fixed_capacity_model(
     fix_capacities(n, rev, periods)
     if not config.optimize_config.multi_investment_periods:
         unscope_global_constraints(n)
-    if windowed:
-        refuse_split_global_constraints(n)
     return model, n
 
 

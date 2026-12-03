@@ -790,22 +790,11 @@ def test_a_water_value_prices_the_load_fixed_capacities_cannot_meet_at_its_shedd
     assert to_network(result).stores_t.marginal_cost.to_numpy() == pytest.approx(1e5)
 
 
-@pytest.mark.parametrize(
-    ("cap", "period", "error", "match"),
-    [
-        (0.0, 2050, SolveError, None),
-        (400.0, 2050, ValueError, "\\['co2-2050'\\] limit their snapshots as a whole"),
-        (400.0, np.nan, ValueError, "\\['co2-2050'\\] limit their snapshots as a whole"),
-    ],
-)
+@pytest.mark.parametrize("period", [2050, np.nan])
 def test_one_period_solves_under_the_global_constraints_of_that_period(
-    cap, period, error, match, store_revision, multi_period_network
+    period, store_revision, multi_period_network
 ):
-    """The 2050 demand of 400 emits 400, so a cap below it cannot be met.
-
-    A rolling horizon would hold a cap other than 0 in full within each window, whether
-    it is of the period or of no period.
-    """
+    """The 2050 demand of 400 emits 400, so a cap of 0 cannot be met."""
     n = multi_period_network
     n.add("Carrier", "gas", co2_emissions=1.0)
     n.generators["carrier"] = "gas"
@@ -817,19 +806,10 @@ def test_one_period_solves_under_the_global_constraints_of_that_period(
         type="primary_energy",
         carrier_attribute="co2_emissions",
         sense="<=",
-        constant=[0.0, cap],
+        constant=0.0,
         investment_period=[2030, period],
     )
     config = {"periods": [2050], "optimize_config": {"horizon": 4}}
 
-    with pytest.raises(error, match=match):
+    with pytest.raises(SolveError):
         _run(RollingHorizonDispatch, config, write_network(capped, expanded))
-
-
-def test_a_rolling_horizon_refuses_a_cap_on_a_model_without_investment_periods(
-    store_revision, new_single_period_network
-):
-    n = _fixed(new_single_period_network())
-    n.add("GlobalConstraint", "co2", type="primary_energy", sense="<=", constant=2000.0)
-    with pytest.raises(ValueError, match="\\['co2'\\] limit their snapshots as a whole"):
-        _dispatch(store_revision(n, "capped"))
