@@ -32,6 +32,7 @@ def test_a_diff_lists_what_the_revision_changes(
     prefix = diff(register, "change", revisions).raise_for_status().json()["prefix"]
 
     assert changes(quack, prefix) == {
+        ("constant", "global_constraint", "co2", None): ("1000000.0", "500000.0", 0),
         ("efficiency", "entity", "line", "DE1"): ("0.98", "0.9", 0),
         ("p_max_pu", "entity", "wind", None): (None, None, 1),
         ("p_nom", "entity", "wind", None): ("100.0", "150.0", 0),
@@ -119,3 +120,4 @@ def test_a_view_registration_summarises_each_attribute_by_subject(
     assert ("p_max_pu", "entity", "line", None, "0.9", 0) in rows
     assert ("efficiency", "entity", "chp", "DE0", "0.4", 0) in rows
     assert ("busmap_1", "bus", "DE0", None, "Z1", 0) in rows
+    assert ("constant", "global_constraint", "land DE0", None, "50.0", 0) in rows

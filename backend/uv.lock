@@ -501,16 +501,16 @@ wheels = [
 
 [[package]]
 name = "datarecord"
-version = "0.1.0a2"
+version = "0.1.0a3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "duckdb" },
     { name = "mathspec" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a8/9f/58a99327d9c885e06e09f1028c281a76fb250fd9ca0021c8d2f76caf495e/datarecord-0.1.0a2.tar.gz", hash = "sha256:0634a06d16a9d7befcb13b761dcfcfd2a205cf37273dbb69b2add9dbff5c8d9d", size = 196554, upload-time = "2026-11-24T13:02:44.473Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fb/06/d1ad450b02ae1c045acf599bad0e083638544a424a2be03245346828b080/datarecord-0.1.0a3.tar.gz", hash = "sha256:1658b21739c51e5f04077f55021b6c88ab57326b02b62227f4f5cd7eaa447192", size = 197095, upload-time = "2026-12-01T09:35:07.887Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/16/70/f76b6e6d220bd8fb039d68ba5c217f1a72985eecb3d8e15eb1a0b4b662e1/datarecord-0.1.0a2-py3-none-any.whl", hash = "sha256:e3d0108b9d33655802032a203a895277252bc4d202b80b532a12def38a02e64b", size = 208196, upload-time = "2026-11-24T13:02:43.164Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/24/0e2b90a452cd45a50bff15f1f46bbf1c0a7e751cf2aaa529d5f257afaf13/datarecord-0.1.0a3-py3-none-any.whl", hash = "sha256:54a4bba544931d447c669179c0395c1c1ff853b6647d9f8f3c84d77cefd95c97", size = 208819, upload-time = "2026-12-01T09:35:06.439Z" },
 ]
 
 [package.optional-dependencies]
@@ -1019,7 +1019,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.43.73" },
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.43.73" },
     { name = "cachetools", specifier = ">=7.1.8" },
-    { name = "datarecord", extras = ["remote"], specifier = "==0.1.0a2" },
+    { name = "datarecord", extras = ["remote"], specifier = "==0.1.0a3" },
     { name = "docker", specifier = ">=7.2.0" },
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "httpx2", specifier = ">=2.9.1" },
@@ -1207,7 +1207,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a2" },
+    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a3" },
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "lark", specifier = ">=1.2" },
     { name = "pydantic", specifier = ">=2" },

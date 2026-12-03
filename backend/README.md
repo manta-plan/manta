@@ -62,7 +62,7 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-11-24` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-01` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
@@ -105,12 +105,7 @@ uv run ruff format .    # format
 ### Pre-commit hooks
 
 A [pre-commit](https://pre-commit.com/) hook runs Ruff automatically before each commit and auto-fixes what it can.
-One-time setup, from anywhere in the repo:
-
-```bash
-uv tool install pre-commit   # install the tool once, machine-wide
-pre-commit install           # wire it up to this repo's git hooks
-```
+For the one-time setup, see [Pre-commit hooks](https://github.com/manta-plan/manta/blob/main/CONTRIBUTING.md#pre-commit-hooks) in `CONTRIBUTING.md`.
 
 ## Testing
 

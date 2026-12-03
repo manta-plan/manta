@@ -580,8 +580,6 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
               (context) => lineRanks(context, "loading"),
             ),
           ];
-        case "GlobalConstraint":
-          return [];
         default:
           return capacityStatistics(level, ctype, inspect, [ctype]);
       }

@@ -89,6 +89,21 @@ def remove_unbuilt_cohorts(n: pypsa.Network) -> None:
         n.remove(c.name, static.index[earlier & np.isfinite(static.lifetime)])
 
 
+def unscope_global_constraints(n: pypsa.Network) -> None:
+    """Let the global constraints of the one investment period of `n` hold over every snapshot.
+
+    PyPSA solves a network without investment periods only with global constraints of no
+    period. Over one period, those of it hold over every snapshot, and those of another
+    hold over none, so they are removed. A network of several periods is left as it is.
+    """
+    if len(n.investment_periods) != 1:
+        return
+    (period,) = n.investment_periods
+    scoped = n.c.global_constraints.static["investment_period"]
+    n.remove("GlobalConstraint", scoped.index[scoped.notna() & (scoped != period)])
+    n.c.global_constraints.static["investment_period"] = np.nan
+
+
 def optimize_network(
     n: pypsa.Network, config: PyPSAOptimizeSchema, **overrides: object
 ) -> pypsa.Network:
