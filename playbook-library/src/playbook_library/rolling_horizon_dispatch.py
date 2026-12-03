@@ -23,6 +23,8 @@ from playbook_library.pypsa_helpers import (
 )
 from playbook_library.pypsa_time_aggregation import STATES
 
+LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
+
 
 class FailedWindows(logging.Handler):
     """A log handler that raises `SolveError` at the first window PyPSA could not solve.
@@ -42,6 +44,30 @@ class FailedWindows(logging.Handler):
             raise SolveError(f"PyPSA could not solve a window: {message}")
 
 
+def drop_split_global_constraints(
+    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig
+) -> None:
+    """Remove the limits over time of `n` other than 0 where `n` takes more than one window.
+
+    A rolling horizon holds each global constraint within each window in full, so a
+    limit over the whole horizon, such as on emissions, would apply to every window. A
+    limit of 0 holds the same either way, and so does a limit on capacity, so those stay.
+    """
+    if len(n.snapshots) <= config.horizon - config.overlap:
+        return
+    static = n.c.global_constraints.static
+    over_time = static["type"].isin(LIMITS_OVER_TIME) & (static["constant"] != 0)
+    split = static.index[over_time].unique("name")
+    if split.empty:
+        return
+    n.remove("GlobalConstraint", split)
+    logging.getLogger(__name__).warning(
+        "Rolling horizon dispatch leaves out the global constraints %s: their limit holds "
+        "over the whole horizon, which a rolling horizon would apply to each window in full.",
+        split.tolist(),
+    )
+
+
 def optimize_rolling_horizon(
     n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig
 ) -> pypsa.Network:
@@ -50,8 +76,10 @@ def optimize_rolling_horizon(
     Each result series then spans every snapshot. PyPSA keeps a series it writes whole
     on each window, such as `Bus.v_ang`, at the last window alone, so the windows before
     it are missing values. Raises `SolveError` at the first window that does not solve,
-    which PyPSA itself only logs.
+    which PyPSA itself only logs. Limits over time that the windows would split are left
+    out first, as `drop_split_global_constraints` sets out.
     """
+    drop_split_global_constraints(n, config)
     logger = logging.getLogger("pypsa.optimization.abstract")
     failed = FailedWindows()
     level = logger.level
@@ -108,7 +136,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
     def run(self, base: Revision) -> Revision:
         optimize_config = self.config.optimize_config
-        base, n_new = fixed_capacity_model(base, self.config, windowed=True)
+        base, n_new = fixed_capacity_model(base, self.config)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
 
