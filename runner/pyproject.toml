@@ -57,6 +57,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n auto"
 
 # Same rules as the backend and playbook, minus FastAPI's B008 exception. The
 # lower target-version follows requires-python above.
