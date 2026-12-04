@@ -17,21 +17,20 @@ import {
   getStepErrors,
   toSentence,
 } from "../run-draft";
-import { getRunStatusHint, normalizeRunStatus } from "../status";
+import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
 import { useRunsStore } from "../store/runs-store";
-import type { RunDraft } from "../types";
+import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
-import { RunLogsSection } from "./run-logs";
+import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunStatusBadge } from "./run-status-badge";
+import { RunStepsSection } from "./run-steps";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
-// The run logs refresh at this interval until the run is finished.
-const logsRefreshMs = 10_000;
 // A text field changes with every key: an edited draft is planned once the typing pauses.
 const planDelayMs = 300;
 
@@ -67,20 +66,29 @@ function IssueList({ issues }: { issues: PlaybookIssue[] }) {
   );
 }
 
-// The backend gives a state per run, not per block: every block shows the run's state.
+// The state a block shows for the status of its step, or for that of the run until the
+// steps are loaded.
 function toNodeStatus(status: string): RunFlowNodeStatus {
+  if (isRunFailed(status)) {
+    return "failed";
+  }
+
+  if (isStepSkipped(status)) {
+    return "skipped";
+  }
+
   switch (normalizeRunStatus(status)) {
     case "COMPLETED":
       return "done";
-    case "FAILED":
-    case "TIMED_OUT":
-    case "CRASHED":
-      return "failed";
     case "RUNNING":
       return "running";
     default:
       return "idle";
   }
+}
+
+function toStepStatuses(steps: RunStep[]): Record<string, RunFlowNodeStatus> {
+  return Object.fromEntries(steps.map((step) => [step.name, toNodeStatus(step.status)]));
 }
 
 function Notice({ children }: { children: ReactNode }) {
@@ -382,6 +390,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           onSelectStep={openRunNodeConfigDrawer}
           selectedStepName={configuringRunNodeId}
           status={nodeStatus}
+          stepStatuses={runSteps === null ? undefined : toStepStatuses(runSteps)}
           steps={steps}
         />
       )}
@@ -414,8 +423,13 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 {expanded.error}
               </p>
             ) : null}
+            {runSteps === null ? null : (
+              <div className="mb-4 font-sans">
+                <RunStepsSection steps={runSteps} />
+              </div>
+            )}
             <RunLogsSection
-              autoRefreshMs={logsRefreshMs}
+              autoRefreshMs={runDetailsRefreshMs}
               logClassName="bg-transparent p-0"
               onRefresh={() => void refreshRunDetails(runId)}
               state={expanded}

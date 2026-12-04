@@ -8,6 +8,9 @@ import { FiRefreshCw } from "react-icons/fi";
 import { isRunFinished } from "../status";
 import type { ExpandedRunState } from "../types";
 
+// A run's details refresh at this interval until the run is finished.
+export const runDetailsRefreshMs = 10_000;
+
 type RunLogsSectionProps = {
   state: ExpandedRunState;
   onRefresh: () => void;

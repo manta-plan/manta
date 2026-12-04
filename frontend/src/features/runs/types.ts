@@ -62,7 +62,10 @@ export type RunStep = {
   status: string;
   start_time: string | null;
   end_time: string | null;
+  /** Why a failed step failed; null for a step that completed or has not run. */
   message: string | null;
+  /** The revision the step wrote; null until the step has completed. */
+  output: { store_url: string; revision_uuid: string } | null;
 };
 
 export type GetRunStepsResponse = {
@@ -94,7 +97,7 @@ export type ExpandedRunState = {
   error: string | null;
   detail: GetRunResponse | null;
   logs: GetRunLogsResponse | null;
-  /** The run's steps, which say what it skipped. A run's inputs are fixed, so they load once. */
+  /** The run's steps, with the state of each and which of them it skipped. */
   steps: RunStep[] | null;
 };
 
