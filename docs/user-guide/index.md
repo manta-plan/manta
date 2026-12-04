@@ -33,3 +33,4 @@ The table below shows the current functionality for each stage and lists the mil
 - [Concepts](concepts.md) defines each term this guide uses.
 - [Playbooks and blocks](playbooks.md) explains what a playbook is made of and how Manta runs one.
 - [Start and follow a run](run.md) shows how to start a run in the web app.
+- [Details by page](pages/index.md) describes each page of the web app and what each control does.
