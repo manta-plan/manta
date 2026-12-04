@@ -47,4 +47,5 @@ This includes a decision made for the MVP and revisited after it.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
+| [488](0488-playbook-inputs-and-step-settings.md) | Declare a playbook's inputs in the GitHub Actions syntax, and keep a run's inputs and step settings apart | Implemented |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
