@@ -381,7 +381,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         const [detail, logs, steps, latestSummary] = await Promise.all([
           getRun(runId),
           getRunLogs(runId),
-          previous?.steps ?? getRunSteps(runId).then((response) => response.steps),
+          getRunSteps(runId).then((response) => response.steps),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
         const status = normalizeRunStatus(logs.run_status || detail.status);
