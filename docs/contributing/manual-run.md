@@ -64,6 +64,10 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    ```
 
    Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
+   An answer without issues also has the plan of the run.
+   `skipped_steps` lists the steps that the inputs leave out, and `resolved_settings` has the settings that each remaining block step receives.
+   Do not send `resolved_settings` back as the `settings` of a run.
+   It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
    Each step writes its output as a new revision into that same store.
