@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { setRecordCatalog } from "../../project/lib/record-server/client";
 import { levelBusesSql } from "../chart/chart-sql";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
-import { crossFilterLabel, pickLevel, treeOf } from "../level-pick";
+import { crossFilterLabel, highlightLabel, pickLevel, treeOf } from "../level-pick";
 import { membersSql, scopeKey, type LevelQueryScope } from "../level-sql";
 import { useLevelStore } from "../level-store";
 
@@ -70,6 +70,23 @@ describe("crossFilterLabel", () => {
     ).toBe("Generator · Solar");
     expect(crossFilterLabel({ kind: "location", location: "BE0 0" })).toBe("BE0 0");
     expect(crossFilterLabel({ kind: "bus", bus: "B", location: null })).toBe("Bus B");
+  });
+});
+
+describe("highlightLabel", () => {
+  it("names the highlighted level, an entity by its name", () => {
+    expect(highlightLabel(location)).toBe("BE0 0");
+    expect(highlightLabel({ kind: "bus", bus: "BE0 0 H2", location: "BE0 0" })).toBe(
+      "Bus BE0 0 H2",
+    );
+    expect(highlightLabel(generator)).toBe("Generator");
+    expect(highlightLabel(solar, () => "Solar")).toBe("Generator · Solar");
+    expect(highlightLabel({ kind: "entity", entity: "BE0 0 onwind" })).toBe("BE0 0 onwind");
+  });
+
+  it("is null on the roots, which highlight nothing", () => {
+    expect(highlightLabel(ALL_ENTITIES), "All entities has no highlight").toBeNull();
+    expect(highlightLabel(ALL_LOCATIONS), "All locations has no highlight").toBeNull();
   });
 });
 

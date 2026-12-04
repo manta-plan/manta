@@ -5,7 +5,8 @@
 import type { ReactNode } from "react";
 import { LuBoxes, LuFilter, LuMap, LuMapPin, LuX } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
-import { crossFilterLabel } from "../level-pick";
+import { useLevelPage } from "../level-page-context";
+import { crossFilterLabel, highlightLabel } from "../level-pick";
 import { useLevelStore } from "../level-store";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import { useInFullscreen } from "../fullscreen/fullscreen-context";
@@ -51,6 +52,7 @@ export function TableBar({
           | {rowCountLabel}
         </span>
       )}
+      <HighlightChip />
       <CrossFilterChip />
       {locations.length > 0 && (
         <button
@@ -97,6 +99,28 @@ export function TableBar({
         </button>
       )}
     </div>
+  );
+}
+
+/** The level the page highlights ("BE0 0", "Generator · Solar", an entity); × returns to the start view. */
+export function HighlightChip() {
+  const { level, returnToStart } = useLevelPage();
+  const carriers = useProjectStore((s) => s.record?.carriers);
+  const label = highlightLabel(level, (carrier) => carriers?.[carrier]?.niceName || carrier);
+  if (label === null) return null;
+  const Icon = level.kind === "location" || level.kind === "bus" ? LuMapPin : LuBoxes;
+  return (
+    <button
+      type="button"
+      onClick={returnToStart}
+      aria-label={`Remove the highlight: ${label}`}
+      title={`Showing ${label}. Return to the start view`}
+      className={`${chip} max-w-56`}
+    >
+      <Icon size={11} className="shrink-0" aria-hidden />
+      <span className="truncate">{label}</span>
+      <LuX size={11} className="shrink-0" aria-hidden />
+    </button>
   );
 }
 

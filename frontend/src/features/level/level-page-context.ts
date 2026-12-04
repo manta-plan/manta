@@ -19,6 +19,8 @@ export interface LevelPageValue {
   scope: LevelQueryScope | null;
   /** Opens another level (navigates; the tree follows), or narrows this one by a pick from the other tree (level-pick). */
   openLevel: (level: Level) => void;
+  /** Returns to the start view: All entities, no highlight, selection or filter, the map on the whole record (start-view). */
+  returnToStart: () => void;
 }
 
 export const LevelPageContext = createContext<LevelPageValue | null>(null);
