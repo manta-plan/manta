@@ -51,8 +51,8 @@ def test_each_kind_of_step_is_told_apart():
         pytest.param(one_step({"name": "a", "block": "b"}), id="name-not-id"),
         pytest.param(one_step({"id": "a", "block": "b", "if": "inputs.x"}), id="if-not-expr"),
         pytest.param(
-            one_step({"id": "a", "block": "b", "with": {"x": "at ${{ inputs.x }}"}}),
-            id="with-partial-expr",
+            one_step({"id": "a", "block": "b", "if": "at ${{ inputs.x }}"}),
+            id="if-partial-expr",
         ),
         pytest.param(
             one_step({"id": "a", "block": "b", "with": {"x": ["${{ matrix.x }}"]}}),
