@@ -49,11 +49,23 @@ to backend/.env, whose value suits a deployment: most tests start their runs as 
 same user and several do not wait for them to finish."""
 
 
-def _print_logs(label: str, stdout: str, stderr: str) -> None:
-    print(f"\n----- {label} logs -----")
-    print(stdout)
-    if stderr:
-        print(f"----- {label} stderr -----\n{stderr}")
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Sends every integration test to one xdist worker (with `--dist loadgroup`), so
+    only that worker boots the shared Compose stack."""
+    here = Path(__file__).parent
+    for item in items:
+        if item.path.is_relative_to(here):
+            item.add_marker(pytest.mark.xdist_group("integration"))
+
+
+def _print_logs(config: pytest.Config, label: str, stdout: str, stderr: str) -> None:
+    """Prints past pytest's capture, so the logs show even when every test passed. To
+    stderr, since an xdist worker's stdout never reaches the terminal."""
+    with config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
+        print(f"\n----- {label} logs -----\n{stdout}", file=sys.stderr)
+        if stderr:
+            print(f"----- {label} stderr -----\n{stderr}", file=sys.stderr)
 
 
 @pytest.fixture(scope="session")
@@ -63,22 +75,28 @@ def max_concurrent_runs_per_user() -> int:
 
 
 @pytest.fixture(scope="session")
-def docker_services() -> Iterator[DockerCompose]:
+def docker_services(pytestconfig: pytest.Config) -> Iterator[DockerCompose]:
     """Boots the same stack dev uses, via compose-test-services.yaml (which
     includes compose-dev-services.yaml wholesale) isolated under its own
     Compose project name and ephemeral host ports (see docker/.env.test).
-    Shared by every per-service fixture below so the stack only boots once."""
-    with DockerCompose(
-        DOCKER_DIR,
-        compose_file_name="compose-test-services.yaml",
-        env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
-        # Otherwise images built before a change to runner or playbook-library are
-        # reused, and the tests silently run the old code.
-        build=True,
-    ) as compose:
-        yield compose
-        # Fetched before `stop()` removes the containers — covers the whole session.
-        _print_logs("docker services", *compose.get_logs())
+    Shared by every per-service fixture below so the stack only boots once.
+
+    Compose prefers the process environment over its env files, and an xdist worker
+    has loaded backend/.env into it, so docker/.env.test is set there as well."""
+    with pytest.MonkeyPatch.context() as env:
+        for name, value in dotenv_values(DOCKER_ENV_TEST_FILE).items():
+            env.setenv(name, value or "")
+        with DockerCompose(
+            DOCKER_DIR,
+            compose_file_name="compose-test-services.yaml",
+            env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
+            # Otherwise images built before a change to runner or playbook-library are
+            # reused, and the tests silently run the old code.
+            build=True,
+        ) as compose:
+            yield compose
+            # Fetched before `stop()` removes the containers — covers the whole session.
+            _print_logs(pytestconfig, "docker services", *compose.get_logs())
 
 
 @pytest.fixture(scope="session")

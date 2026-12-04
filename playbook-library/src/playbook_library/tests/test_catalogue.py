@@ -41,6 +41,14 @@ def test_the_committed_catalogue_carries_enough_to_offer_a_blocks_settings():
         assert "properties" in description.config_schema, name
 
 
+def test_every_settings_group_has_a_display_title():
+    for name, description in library_catalogue().blocks.items():
+        schema = description.config_schema
+        assert " " in schema["title"], name
+        for def_name, definition in schema.get("$defs", {}).items():
+            assert definition["title"] != def_name, (name, def_name)
+
+
 @pytest.mark.pypsa
 def test_the_committed_catalogue_is_not_stale():
     # Regenerate with: pixi run -e pypsa catalogue
