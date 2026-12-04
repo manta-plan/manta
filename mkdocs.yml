@@ -126,6 +126,14 @@ nav:
       - Concepts: user-guide/concepts.md
       - Playbooks and blocks: user-guide/playbooks.md
       - Start and follow a run: user-guide/run.md
+      - Details by page:
+          - user-guide/pages/index.md
+          - Home page: user-guide/pages/home.md
+          - Workspace: user-guide/pages/workspace.md
+          - Build tab: user-guide/pages/build.md
+          - Run tab: user-guide/pages/run.md
+          - Inspect tab: user-guide/pages/inspect.md
+          - AI and support header: user-guide/pages/support-header.md
   - Installation:
       - installation/index.md
       - Full stack: installation/full-stack.md
