@@ -28,6 +28,7 @@ Each one declares its inputs with defaults, so a user can run it without setting
 | --- | --- |
 | `cluster-expand-dispatch` | Shorten the time series, decide what to build, then decide how to run it |
 | `expand` | Decide what to build: overnight, myopic or with perfect foresight |
+| `cluster-expand-dispatch-period` | Aggregate the time series, optimise capacities for the investment period given as its `period` input, then run a rolling horizon dispatch of that period |
 
 > This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
 
@@ -41,6 +42,7 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
+  datarecord_helpers.py         A revision narrowed to the selection of a block
   examples.py                   The example run: the `expand` playbook on the Belgian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
@@ -98,6 +100,8 @@ That `dev` has no PyPSA and its tests still pass is the check that a block's dep
    Registering the location rather than importing the class is what keeps this package importable without PyPSA.
 3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.
    Blocks never open files themselves, which is what lets the same block run against a local file or object storage unchanged.
+   `base` is the whole revision, whatever a step's `select` names, so pass `selection=self.selection` to `to_network` to build the members the block was given.
+   For other data, `selected(base, self.selection)` in `datarecord_helpers` returns the record narrowed in the same way.
    A helper only one block needs is a method on that block's class; `pypsa_helpers` holds only what blocks share.
 4. Regenerate the catalogue (below) and add tests (below).
 

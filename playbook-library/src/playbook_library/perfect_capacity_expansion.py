@@ -30,5 +30,5 @@ class PerfectCapacityExpansion(MantaBlock[PerfectCapacityExpansionConfig]):
         return optimize_network(n, self.config.optimize_config, multi_investment_periods=True)
 
     def run(self, base: Revision) -> Revision:
-        n = to_network(base)
+        n = to_network(base, self.selection)
         return solve_and_write(n, base, self.optimize, self.config.time_aggregation, True)[1]

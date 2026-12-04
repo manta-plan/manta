@@ -65,8 +65,8 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
     def run(self, base: Revision) -> Revision:
         written = base
         previous = None
-        for period in investment_periods(base):
-            n_period = to_network(base, select={"period": [period]})
+        for period in investment_periods(base, self.selection):
+            n_period = to_network(base, self.selection, [period])
             if previous is not None:
                 self.add_brownfield(n_period, previous)
             remove_unbuilt_cohorts(n_period)

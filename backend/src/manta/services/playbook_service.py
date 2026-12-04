@@ -24,6 +24,7 @@ from playbook.playbooks import (
     resolve_inputs,
 )
 from playbook.playbooks.expressions import Compare, Const, Ref, parse
+from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, ListInput
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
 # MVP corner-cut, not the intended shape — see the TODO on these two
@@ -73,6 +74,33 @@ def _when(playbook_name: str, step: StepDoc) -> PlaybookStepConditionResult | No
             f"Playbook {playbook_name!r}, step {step.id!r}: the web app cannot show the "
             f"condition {step.if_!r}. Write the condition in the form "
             "`${{ inputs.<name> == <value> }}`."
+        ),
+    )
+
+
+def _lacks_default(spec: InputSpec) -> bool:
+    """Whether a run from the web app has no value for `spec`.
+
+    The web app cannot enter a list, a dict or a coordinate, so a run takes the default.
+    """
+    if isinstance(spec, DictInput):
+        return any(sub.required or _lacks_default(sub) for sub in spec.properties.values())
+    return isinstance(spec, CoordinateInput | ListInput) and spec.default is None
+
+
+def _check_input(playbook_name: str, name: str, spec: InputSpec) -> None:
+    if not _lacks_default(spec):
+        return
+    fix = (
+        "Give each entry under `properties` a `default`"
+        if isinstance(spec, DictInput)
+        else "Give the input a `default`"
+    )
+    raise HTTPException(
+        status_code=501,
+        detail=(
+            f"Playbook {playbook_name!r}, input {name!r}: the web app cannot enter a value "
+            f"for a {spec.type} input. {fix}."
         ),
     )
 
@@ -229,6 +257,8 @@ class PlaybookService:
                     ),
                 )
             _when(playbook_name, step)
+        for name, spec in playbook.doc.inputs.items():
+            _check_input(playbook_name, name, spec)
         return playbook.doc
 
     def _build_step_result(self, playbook_name: str, step: StepDoc) -> PlaybookStepResult:

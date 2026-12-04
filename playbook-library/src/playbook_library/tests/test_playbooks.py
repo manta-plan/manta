@@ -58,6 +58,7 @@ def as_the_backend_sees_it(tuned_playbook):
             "cluster-expand-dispatch",
             ["cluster", "expansion_overnight", "expansion_myopic", "dispatch"],
         ),
+        ("cluster-expand-dispatch-period", ["cluster", "expansion", "dispatch"]),
     ],
 )
 def test_the_library_ships_the_playbook(name, steps):
@@ -80,6 +81,14 @@ def test_the_library_ships_the_playbook(name, steps):
                     "optimize_config": {"horizon": 168, "overlap": 24},
                     "load_shedding": {},
                 },
+            },
+        ),
+        (
+            "cluster-expand-dispatch-period",
+            {
+                "cluster": {"name": "seg_730", "segments": 730},
+                "expansion": {"time_aggregation": "seg_730"},
+                "dispatch": {"optimize_config": {"horizon": 168, "overlap": 24}},
             },
         ),
     ],
@@ -142,6 +151,22 @@ def test_cluster_expand_dispatch_plans_its_default_settings_and_the_solver(
     planned = plan(as_the_backend_sees_it("cluster-expand-dispatch"), {"expansion_mode": mode})
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     assert {step.path[-1]: step.settings for step in blocks} == settings
+
+
+@pytest.mark.parametrize(
+    ("inputs", "member"), [({}, "2050"), ({"period": "2040"}, "2040"), ({"period": 2040}, "2040")]
+)
+def test_cluster_expand_dispatch_period_expands_and_dispatches_the_period_it_is_given(
+    as_the_backend_sees_it, inputs, member
+):
+    planned = plan(as_the_backend_sees_it("cluster-expand-dispatch-period"), inputs)
+    blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
+    selected = {"period": member}
+    assert {step.path[-1]: step.select for step in blocks} == {
+        "cluster": {},
+        "expansion": selected,
+        "dispatch": selected,
+    }
 
 
 @pytest.mark.parametrize("name", ["expand", "cluster-expand-dispatch"])
