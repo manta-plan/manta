@@ -56,6 +56,7 @@ import {
   useSites,
   type RegionRow,
 } from "../map-graph-data";
+import { locationClick } from "./location-click";
 import { boundsOf, locationPoints, padBounds, type Bounds, type LngLat } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
@@ -136,7 +137,6 @@ export function LevelMap() {
   const appFocus = useProjectStore((s) => s.mapFocus);
   const selectedLocations = useLevelStore((s) => s.selectedLocations);
   const setSelectedLocations = useLevelStore((s) => s.setSelectedLocations);
-  const toggleSelectedLocation = useLevelStore((s) => s.toggleSelectedLocation);
   const mapFocus = useLevelStore((s) => s.mapFocus);
   const setMapFocus = useLevelStore((s) => s.setMapFocus);
   const layers = useMapLayerStore();
@@ -521,9 +521,10 @@ export function LevelMap() {
     if (layerId === LAYER.points || layerId === LAYER.regionFill) {
       const location = String(properties.location ?? "");
       if (!location) return;
-      if (event.originalEvent.ctrlKey || event.originalEvent.metaKey)
-        toggleSelectedLocation(location);
-      else openLevel({ kind: "location", location });
+      const multi = event.originalEvent.ctrlKey || event.originalEvent.metaKey;
+      const click = locationClick(level, selectedLocations, location, multi);
+      if (click.kind === "select") setSelectedLocations(click.locations);
+      else openLevel(click.level);
     } else if (layerId === LAYER.branchHit || layerId === LAYER.sites) {
       openLevel({ kind: "entity", entity: String(properties.entity) });
     }
