@@ -4,21 +4,32 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PlaybookRequest(BaseModel):
+    # A key this request does not have is refused, so that a caller who still sends
+    # the `config` of the old request gets a 422, not a run with the defaults.
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     """A library playbook's own name (playbook_library.playbooks.library_playbooks()
     keys by this), not a file path or deployment name."""
 
-    config: dict | None = None
-    """The settings of the playbook: its input values under `inputs`, and the settings
-    of each step under its id. The settings of a step are merged into its `with`, and
-    cannot change a setting that the `with` sets. Omitted means the default of each
-    input and the playbook's default_settings are used (see GET /v1/playbooks/{name}).
-    Either way it is checked before anything is dispatched, and a config the playbook
-    cannot run with is refused with a 422 listing every issue (see
+    inputs: dict = Field(default_factory=dict)
+    """The value of each input of the playbook that the run sets, by input name. An
+    input that is left out takes its default (see GetPlaybookResult.inputs)."""
+
+    settings: dict[str, dict] = Field(default_factory=dict)
+    """The settings of the steps that the run sets, by step path: the id of the step
+    after the ids of the nested playbook steps that contain it, joined with `/`, e.g.
+    `dispatch` or `plan/expansion_myopic`. The settings of a step are merged into its
+    `with`, over the playbook's default_settings (see GetPlaybookResult). A setting
+    replaces a value that `with` writes out. A value that `with` sets through an
+    expression follows an input, so the run sets that input instead.
+
+    The inputs and the settings are checked before anything is dispatched, and a run
+    the playbook cannot do with them is refused with a 422 listing every issue (see
     PlaybookIssueResult).
 
     TODO: accepted fresh on every request for now. Once playbooks/configs are

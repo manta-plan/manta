@@ -10,9 +10,9 @@ from pydantic import BaseModel
 
 class PlaybookStepSummaryResult(BaseModel):
     id: str
-    """The step's own id within its playbook, e.g. `dispatch`. Settings are filed
-    under this id in a run's config, since the same block can be used by more than
-    one step."""
+    """The step's own id within its playbook, e.g. `dispatch`. The settings of a run
+    are by step, not by block, since the same block can be used by more than one
+    step (see PlaybookRequest.settings)."""
 
     kind: Literal["block", "playbook"]
     """Whether the step runs a block or a nested playbook."""
@@ -40,8 +40,8 @@ class PlaybookBlockResult(BaseModel):
     """The block's one-line description (the first line of its docstring)."""
 
     config_schema: dict
-    """The block's settings, as a JSON schema. The values themselves go in a run's
-    config under the id of a step that runs this block."""
+    """The block's settings, as a JSON schema. The values themselves go in the
+    settings of a run, under the path of a step that runs this block."""
 
 
 class GetPlaybookResult(BaseModel):
@@ -53,9 +53,9 @@ class GetPlaybookResult(BaseModel):
     input uses its `default`, and must give each input that is `required`."""
 
     default_settings: dict
-    """The settings a run uses when it is created without a config, by step id. The
-    settings that the `with` of a step sets are not in it, since a run cannot change
-    them."""
+    """The settings every run of this playbook starts from, by step id. The settings
+    of a run are merged over them (see PlaybookRequest.settings). The settings that
+    the `with` of a step sets are not in it."""
 
     doc: PlaybookDoc
     """The playbook as its author wrote it, with each nested playbook written out in
@@ -67,7 +67,7 @@ class GetPlaybookResult(BaseModel):
 
 
 class PlaybookIssueResult(BaseModel):
-    """One reason a playbook cannot run with a particular config (see
+    """One reason a playbook cannot run with particular inputs and settings (see
     playbook.playbooks.PlaybookIssue)."""
 
     kind: PlaybookIssueKind
@@ -81,12 +81,12 @@ class PlaybookIssueResult(BaseModel):
     step_path: list[str]
     """The step this is about, as step ids from the outermost playbook inwards:
     `["dispatch"]` is the step `dispatch` (see PlaybookStepSummaryResult.id). Empty
-    for a problem with the playbook as a whole, such as config for a step that does
+    for a problem with the playbook as a whole, such as settings for a step that does
     not exist."""
 
     input_path: list[str] | None
-    """The input with the problem, e.g. `["expansion_mode"]`. Empty for a problem with
-    the inputs as a whole. None for a problem that is not about an input."""
+    """The input with the problem, e.g. `["expansion_mode"]`. None for a problem that
+    is not about an input."""
 
     setting_path: list[str | int] | None
     """Where in the settings of the step at `step_path` the problem is, as keys (and
@@ -96,8 +96,8 @@ class PlaybookIssueResult(BaseModel):
 
 class ValidatePlaybookConfigResult(BaseModel):
     valid: bool
-    """Whether a run of this playbook with this config would be accepted by
-    POST /v1/runs."""
+    """Whether a run of this playbook with these inputs and settings would be accepted
+    by POST /v1/runs."""
 
     issues: list[PlaybookIssueResult]
     """Every reason it would be refused; empty when `valid`."""

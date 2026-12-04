@@ -2,28 +2,23 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Mapping
+
 from fastapi import Depends, HTTPException
 from playbook.blocks import Catalogue
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
-    Planned,
-    PlannedBlock,
-    PlannedGroup,
     Playbook,
-    PlaybookDoc,
     PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookStep,
     PlaybookStepDoc,
-    Step,
     StepDoc,
     apply_settings,
     effective_inputs,
     find_playbook_issues,
-    plan,
     playbook_from_doc,
-    resolve_inputs,
 )
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
@@ -69,36 +64,49 @@ def _blocks_of(playbook: Playbook) -> dict[str, PlaybookBlockResult]:
     return blocks
 
 
-def run_inputs(config: dict) -> object:
-    """Return the inputs of a run with `config` (see `PlaybookService.run_playbook`)."""
-    return config.get("inputs", {})
+def _block_step_paths(playbook: Playbook, outer: tuple[str, ...] = ()) -> list[str]:
+    """Return the path of each block step of `playbook` and of its nested playbooks.
+
+    A path has the id of the step after the ids of the nested playbook steps that
+    contain it, joined with `/`. The runner gives the block run of a step the same name.
+    """
+    paths = []
+    for step in playbook.steps:
+        match step:
+            case BlockStep():
+                paths.append("/".join((*outer, step.id)))
+            case PlaybookStep():
+                paths.extend(_block_step_paths(step.playbook, (*outer, step.id)))
+    return paths
 
 
-def config_of_run(playbook: Playbook, inputs: dict) -> dict:
-    """Return the config a run started with, from its playbook and the inputs of its dispatch.
-
-    The config has the inputs with their defaults filled in, and the settings of each
-    step under its id. A step that ran has every expression in its settings evaluated.
-    A step that did not run has its `with` as written. A nested playbook step has the
-    settings of its own steps, by their ids.
+def _settings_by_step_id(playbook: Playbook, settings: Mapping[str, object]) -> dict:
+    """Return `settings`, which are by step path, in the shape that `apply_settings` takes.
 
     Raises:
-        PlaybookHasIssuesError: If `inputs` do not fit `playbook`.
+        PlaybookHasIssuesError: With one `config` issue for each key that is not the
+            path of a block step.
     """
-    resolved = resolve_inputs(effective_inputs(playbook), inputs)
-    return {"inputs": resolved, **_settings_of(playbook.steps, plan(playbook, inputs).steps)}
-
-
-def _settings_of(steps: list[Step], planned: tuple[Planned, ...]) -> dict:
-    ran = {step.path[-1]: step for step in planned}
-    return {step.id: _step_settings(step, ran.get(step.id)) for step in steps}
-
-
-def _step_settings(step: Step, planned: Planned | None) -> dict:
-    if isinstance(step, PlaybookStep):
-        inner = planned.steps if isinstance(planned, PlannedGroup) else ()
-        return _settings_of(step.playbook.steps, inner)
-    return planned.settings if isinstance(planned, PlannedBlock) else step.with_
+    paths = _block_step_paths(playbook)
+    issues = [
+        PlaybookIssue(
+            kind="config",
+            message=f"there is no block step with the path {key!r}. Use one of {paths}",
+            setting_path=(key,),
+        )
+        for key in settings
+        if key not in paths
+    ]
+    if issues:
+        raise PlaybookHasIssuesError(issues)
+    by_step_id: dict = {}
+    for key, entry in settings.items():
+        *outer, step_id = key.split("/")
+        steps = by_step_id
+        for nested in outer:
+            steps = steps.setdefault(nested, {})
+        steps[step_id] = entry
+    return by_step_id
 
 
 class PlaybookService:
@@ -131,80 +139,66 @@ class PlaybookService:
             blocks=_blocks_of(playbook),
         )
 
-    def default_config(self, playbook_name: str) -> dict:
-        """Return the config of a run that is created without one.
+    def run_playbook(self, playbook_name: str, settings: Mapping[str, object]) -> Playbook:
+        """Return the playbook a run of `playbook_name` with `settings` uses.
 
-        The config has the default of each input that is not required under `inputs`,
-        and the default settings of each step under its id.
-        """
-        doc = self._get_doc(playbook_name)
-        inputs = effective_inputs(playbook_from_doc(doc, catalogue=self.catalogue))
-        defaults = {name: spec.default for name, spec in inputs.items() if not spec.required}
-        settings = self.playbooks[playbook_name].default_settings
-        return {"inputs": defaults, **{step.id: settings.get(step.id, {}) for step in doc.steps}}
-
-    def run_playbook(self, playbook_name: str, config: dict) -> Playbook:
-        """Return the playbook a run of `playbook_name` with `config` uses.
-
-        Every key of `config` but `inputs` gives the settings of a step, applied to the
-        playbook with `apply_settings`.
+        `settings` has the settings of a step under its path (see `_block_step_paths`).
+        The default settings of the library playbook are merged into the `with` of each
+        step first, and then the settings of the run, with `apply_settings`. So a run
+        can replace a default.
 
         Raises:
             PlaybookHasIssuesError: If a setting cannot be applied.
         """
-        doc = self._get_doc(playbook_name)
-        settings = {key: value for key, value in config.items() if key != "inputs"}
-        return apply_settings(playbook_from_doc(doc, catalogue=self.catalogue), settings)
+        library_playbook = self._get_library_playbook(playbook_name)
+        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
+        with_defaults = apply_settings(playbook, library_playbook.default_settings)
+        return apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
 
-    def find_config_issues(self, playbook_name: str, config: dict) -> list[PlaybookIssueResult]:
-        """Every reason `playbook_name` cannot run with exactly `config`.
+    def find_config_issues(
+        self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
+    ) -> list[PlaybookIssueResult]:
+        """Every reason `playbook_name` cannot run with exactly `inputs` and `settings`.
 
         The blocks are known here only from the catalogue, so their settings are
         checked against its JSON schemas: wrong types, missing and unknown settings are
         caught, but a rule a block only expresses in code is not, and still fails when
         that block runs.
         """
-        inputs = run_inputs(config)
-        if not isinstance(inputs, dict):
-            message = (
-                f"the inputs are a mapping of input name to value, not {inputs!r}. "
-                "Write them as a mapping"
-            )
-            return [
-                PlaybookIssueResult(
-                    kind="inputs", message=message, step_path=[], input_path=[], setting_path=None
-                )
-            ]
         try:
-            playbook = self.run_playbook(playbook_name, config)
+            playbook = self.run_playbook(playbook_name, settings)
         except PlaybookHasIssuesError as exc:
             return list(map(_build_issue_result, exc.issues))
         return list(map(_build_issue_result, find_playbook_issues(playbook, inputs)))
 
-    def raise_for_config_issues(self, playbook_name: str, config: dict) -> None:
+    def raise_for_config_issues(
+        self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
+    ) -> None:
         """Refuse with a 422, listing every issue, if `playbook_name` cannot run with
-        `config`."""
-        issues = self.find_config_issues(playbook_name, config)
+        `inputs` and `settings`."""
+        issues = self.find_config_issues(playbook_name, inputs, settings)
         if issues:
             raise HTTPException(
                 status_code=422,
                 detail={
-                    "message": f"Playbook {playbook_name!r} cannot run with this config",
+                    "message": (
+                        f"Playbook {playbook_name!r} cannot run with these inputs and settings"
+                    ),
                     "issues": [issue.model_dump(mode="json") for issue in issues],
                 },
             )
 
     def validate_playbook_config(
-        self, playbook_name: str, config: dict | None
+        self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
     ) -> ValidatePlaybookConfigResult:
-        """Whether `playbook_name` can run with `config`, and every reason it cannot.
+        """Whether `playbook_name` can run with `inputs` and `settings`, and every reason
+        it cannot.
 
         The same check a run is refused by (see RunService.create_run), answered as
         data rather than an error, so an editor can show problems next to the form as
-        the user edits. A missing config means the playbook's default, as for a run.
+        the user edits.
         """
-        run_config = config if config is not None else self.default_config(playbook_name)
-        issues = self.find_config_issues(playbook_name, run_config)
+        issues = self.find_config_issues(playbook_name, inputs, settings)
         return ValidatePlaybookConfigResult(valid=not issues, issues=issues)
 
     def _get_library_playbook(self, playbook_name: str) -> LibraryPlaybook:
@@ -212,21 +206,3 @@ class PlaybookService:
         if playbook is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
         return playbook
-
-    def _get_doc(self, playbook_name: str) -> PlaybookDoc:
-        """Return the document of `playbook_name`, for a run that takes one config.
-
-        Raises:
-            HTTPException: With a 501 if a step has the id `inputs`, which is the key
-                of the input values in a config.
-        """
-        doc = self._get_library_playbook(playbook_name).doc
-        if any(step.id == "inputs" for step in doc.steps):
-            raise HTTPException(
-                status_code=501,
-                detail=(
-                    f"Playbook {playbook_name!r} has a step called 'inputs', which the web "
-                    "app cannot tell apart from the inputs of a run. Rename the step."
-                ),
-            )
-        return doc

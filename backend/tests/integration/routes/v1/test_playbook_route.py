@@ -8,12 +8,6 @@ from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
 _LIBRARY_PLAYBOOK = "expand"
-_DEFAULT_CONFIG = {
-    "inputs": {"expansion_mode": "overnight"},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
-    "expansion_perfect": {},
-}
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -97,7 +91,7 @@ def test_get_playbook_with_unknown_name_returns_404(
     assert response.status_code == 404
 
 
-def test_validate_playbook_config_without_a_config_checks_the_default(
+def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
     # Given
@@ -116,19 +110,18 @@ def test_validate_playbook_config_without_a_config_checks_the_default(
 def test_validate_playbook_config_lists_every_issue_with_a_200(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
-    # Given the default config switched to its myopic branch, which needs a dimension
-    # the playbook's data does not have, and with a misspelt setting
+    # Given the playbook switched to its myopic branch, which needs a dimension the
+    # playbook's data does not have, and with a misspelt setting
     headers = _auth_headers(app_server, kc_oidc_client)
-    config = {
-        **_DEFAULT_CONFIG,
+    body = {
         "inputs": {"expansion_mode": "myopic"},
-        "expansion_myopic": {"optimize_confg": {}},
+        "settings": {"expansion_myopic": {"optimize_confg": {}}},
     }
 
     # When
     response = httpx2.post(
         f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}/validate",
-        json={"config": config},
+        json=body,
         headers=headers,
     )
 
