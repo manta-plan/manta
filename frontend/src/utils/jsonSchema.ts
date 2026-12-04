@@ -23,8 +23,8 @@ export type ResolvedSchema = {
   description: string | null;
   defaultValue: unknown;
   hasDefault: boolean;
-  /** The `$defs` entry the property points at (`LinopyModelSchema`), if it does. */
-  defName: string | null;
+  /** The title of the `$defs` entry the property points at ("Solver Interface"), if it does. */
+  defTitle: string | null;
 };
 
 /** `expansion_mode` -> "Expansion Mode". */
@@ -52,20 +52,21 @@ function refName(ref: string): string {
   return (ref.split("/").pop() ?? "").replace(/^_+/, "");
 }
 
-// The def a property points at, directly or as the one non-null branch of `X | None`.
-function defNameOf(property: JsonSchemaProperty): string | null {
+// The title of the def a property points at, directly or as the one non-null branch of
+// `X | None`, else the def's name.
+function defTitleOf(property: JsonSchemaProperty, defs: Defs): string | null {
   if (property.$ref !== undefined) {
-    return refName(property.$ref) || null;
+    return defs[property.$ref.split("/").pop() ?? ""]?.title ?? (refName(property.$ref) || null);
   }
 
   const branches = (property.anyOf ?? []).filter((variant) => !isNullSchema(variant));
 
-  return branches.length === 1 ? defNameOf(branches[0]) : null;
+  return branches.length === 1 ? defTitleOf(branches[0], defs) : null;
 }
 
-/** What a nested group of settings is called: its def ("LinopyModelSchema Config"), else its label. */
+/** What a nested group of settings is called: its def's title ("Solver Interface"), else its label. */
 export function groupLabel(resolved: ResolvedSchema): string {
-  return resolved.defName === null ? resolved.label : `${resolved.defName} Config`;
+  return resolved.defTitle ?? resolved.label;
 }
 
 function isNullSchema(property: JsonSchemaProperty): boolean {
@@ -133,7 +134,7 @@ export function resolveSchema(
     description: property.description ?? schema.description ?? null,
     defaultValue: "default" in property ? property.default : schema.default,
     hasDefault: "default" in property || "default" in schema,
-    defName: defNameOf(property),
+    defTitle: defTitleOf(property, defs),
   };
 }
 
@@ -212,7 +213,7 @@ export function collectGroups(
       continue;
     }
 
-    if (linked && resolved.defName === null) {
+    if (linked && resolved.defTitle === null) {
       continue;
     }
 
