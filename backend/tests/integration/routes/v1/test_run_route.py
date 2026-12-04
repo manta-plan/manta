@@ -144,6 +144,7 @@ def _wait_for_logs(
     headers: dict[str, str],
     timeout: float = _LOGS_AVAILABLE_TIMEOUT,
     step: str | None = None,
+    min_lines: int = 1,
 ) -> dict:
     deadline = time.monotonic() + timeout
     last_body = None
@@ -154,11 +155,12 @@ def _wait_for_logs(
         )
         assert response.status_code == 200
         last_body = response.json()
-        if last_body["logs"]:
+        if len(last_body["logs"]) >= min_lines:
             return last_body
         time.sleep(0.25)
     raise TimeoutError(
-        f"Run {run_uuid} did not have any logs within {timeout}s (last response: {last_body})"
+        f"Run {run_uuid} did not have {min_lines} log lines within {timeout}s "
+        f"(last response: {last_body})"
     )
 
 
@@ -224,7 +226,7 @@ def test_create_and_run_a_playbook(
     assert logs_body["logs"]
 
     # And so are those of the step that ran, which live on its own flow run
-    step_logs_body = _wait_for_logs(app_server, run_uuid, headers, step=_STEP_NAMES[0])
+    step_logs_body = _wait_for_logs(app_server, run_uuid, headers, step=_STEP_NAMES[0], min_lines=2)
     assert step_logs_body["uuid"] == run_uuid
     assert step_logs_body["run_status"] == "COMPLETED"
     assert step_logs_body["logs"] != logs_body["logs"], "a step's log is its own block run's"
@@ -235,7 +237,11 @@ def test_create_and_run_a_playbook(
         params={"step": _STEP_NAMES[0], "offset": 1},
         headers=headers,
     ).json()["logs"]
-    assert rest == step_logs_body["logs"][1:], "offset counts lines from the start of the log"
+    already_read = step_logs_body["logs"]
+    assert already_read[1:] != already_read[:-1], "the lines differ, so a shifted page shows"
+    assert rest[: len(already_read) - 1] == already_read[1:], (
+        "offset counts lines from the start of the log"
+    )
 
     # And a step that never ran has no lines, while a step the playbook lacks is a 404
     skipped = httpx2.get(
