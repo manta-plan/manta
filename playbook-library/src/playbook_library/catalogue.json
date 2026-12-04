@@ -176,24 +176,6 @@
                 "title": "Multi Investment Periods",
                 "type": "boolean"
               },
-              "piecewise_options": {
-                "items": {},
-                "title": "Piecewise Options",
-                "type": "array"
-              },
-              "snapshots": {
-                "anyOf": [
-                  {
-                    "items": {},
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Snapshots"
-              },
               "solver_name": {
                 "const": "highs",
                 "default": "highs",
@@ -461,24 +443,6 @@
                 "title": "Multi Investment Periods",
                 "type": "boolean"
               },
-              "piecewise_options": {
-                "items": {},
-                "title": "Piecewise Options",
-                "type": "array"
-              },
-              "snapshots": {
-                "anyOf": [
-                  {
-                    "items": {},
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Snapshots"
-              },
               "solver_name": {
                 "const": "highs",
                 "default": "highs",
@@ -555,7 +519,11 @@
           "period": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "integer",
+                "x-manta-record": {
+                  "dim": "period",
+                  "kind": "coordinate"
+                }
               },
               {
                 "type": "null"
@@ -756,24 +724,6 @@
                 "default": false,
                 "title": "Multi Investment Periods",
                 "type": "boolean"
-              },
-              "piecewise_options": {
-                "items": {},
-                "title": "Piecewise Options",
-                "type": "array"
-              },
-              "snapshots": {
-                "anyOf": [
-                  {
-                    "items": {},
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Snapshots"
               },
               "solver_name": {
                 "const": "highs",
@@ -1074,24 +1024,6 @@
                 "title": "Overlap",
                 "type": "integer"
               },
-              "piecewise_options": {
-                "items": {},
-                "title": "Piecewise Options",
-                "type": "array"
-              },
-              "snapshots": {
-                "anyOf": [
-                  {
-                    "items": {},
-                    "type": "array"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "title": "Snapshots"
-              },
               "solver_name": {
                 "const": "highs",
                 "default": "highs",
@@ -1180,7 +1112,11 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "integer"
+                  "type": "integer",
+                  "x-manta-record": {
+                    "dim": "period",
+                    "kind": "coordinate"
+                  }
                 },
                 "minItems": 1,
                 "type": "array"
@@ -1266,6 +1202,341 @@
       "manifest": null,
       "module": "playbook_library.time_partition:TimePartition",
       "name": "time_partition"
+    },
+    "water_value_calculation": {
+      "config_schema": {
+        "$defs": {
+          "Aggregation": {
+            "additionalProperties": false,
+            "properties": {
+              "bus": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "bus",
+                      "kind": "property"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bus"
+              },
+              "clip_p_max_pu": {
+                "anyOf": [
+                  {
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clip P Max Pu"
+              },
+              "entity": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "entity",
+                      "kind": "property"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Entity"
+              },
+              "snapshot": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "snapshot",
+                      "kind": "property"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot"
+              },
+              "ungrouped": {
+                "default": "keep",
+                "enum": [
+                  "keep",
+                  "drop"
+                ],
+                "title": "Ungrouped",
+                "type": "string"
+              }
+            },
+            "title": "Model Aggregation",
+            "type": "object"
+          },
+          "LinopyModelSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_mask": {
+                "default": false,
+                "title": "Auto Mask",
+                "type": "boolean"
+              },
+              "chunk": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Chunk"
+              },
+              "force_dim_names": {
+                "default": false,
+                "title": "Force Dim Names",
+                "type": "boolean"
+              },
+              "freeze_constraints": {
+                "default": false,
+                "title": "Freeze Constraints",
+                "type": "boolean"
+              },
+              "set_names_in_solver_io": {
+                "default": true,
+                "title": "Set Names In Solver Io",
+                "type": "boolean"
+              },
+              "solver_dir": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Solver Dir"
+              }
+            },
+            "title": "Solver Interface",
+            "type": "object"
+          },
+          "LoadSheddingConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "marginal_cost": {
+                "default": 100.0,
+                "title": "Marginal Cost",
+                "type": "number"
+              },
+              "p_nom": {
+                "default": 1000000000.0,
+                "title": "P Nom",
+                "type": "number"
+              },
+              "sign": {
+                "default": 0.001,
+                "title": "Sign",
+                "type": "number"
+              }
+            },
+            "title": "Load Shedding",
+            "type": "object"
+          },
+          "WaterValueOptimizeSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "assign_all_duals": {
+                "default": false,
+                "title": "Assign All Duals",
+                "type": "boolean"
+              },
+              "committable_big_m": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Committable Big M"
+              },
+              "include_objective_constant": {
+                "default": true,
+                "title": "Include Objective Constant",
+                "type": "boolean"
+              },
+              "linearized_unit_commitment": {
+                "const": true,
+                "default": true,
+                "title": "Linearized Unit Commitment",
+                "type": "boolean"
+              },
+              "meshed_thresholds": {
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Meshed Thresholds",
+                "type": "array"
+              },
+              "model_kwargs": {
+                "$ref": "#/$defs/LinopyModelSchema"
+              },
+              "multi_investment_periods": {
+                "default": false,
+                "title": "Multi Investment Periods",
+                "type": "boolean"
+              },
+              "solver_name": {
+                "const": "highs",
+                "default": "highs",
+                "title": "Solver Name",
+                "type": "string"
+              },
+              "transmission_losses": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/_PyPSAOptimizeTransmissionLossesSchema"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "title": "Optimisation",
+            "type": "object"
+          },
+          "_PyPSAOptimizeTransmissionLossesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "atol": {
+                "default": 1.0,
+                "title": "Atol",
+                "type": "number"
+              },
+              "max_segments": {
+                "default": 20,
+                "title": "Max Segments",
+                "type": "integer"
+              },
+              "mode": {
+                "default": "secant",
+                "enum": [
+                  "secant",
+                  "tangent"
+                ],
+                "title": "Mode",
+                "type": "string"
+              },
+              "rtol": {
+                "default": 0.1,
+                "title": "Rtol",
+                "type": "number"
+              },
+              "segments": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Segments"
+              }
+            },
+            "title": "Transmission Losses",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "$ref": "#/$defs/Aggregation"
+          },
+          "carriers": {
+            "items": {
+              "type": "string",
+              "x-manta-record": {
+                "dim": "carrier",
+                "kind": "coordinate"
+              }
+            },
+            "minItems": 1,
+            "title": "Carriers",
+            "type": "array"
+          },
+          "load_shedding": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LoadSheddingConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "optimize_config": {
+            "$ref": "#/$defs/WaterValueOptimizeSchema"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "x-manta-record": {
+                    "dim": "period",
+                    "kind": "coordinate"
+                  }
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Periods"
+          }
+        },
+        "required": [
+          "carriers"
+        ],
+        "title": "Optimisation & Aggregation",
+        "type": "object"
+      },
+      "dims": {
+        "adds": [],
+        "removes": [],
+        "requires": [
+          "snapshot"
+        ]
+      },
+      "doc": "Price the energy in long-duration stores, so a rolling horizon dispatch keeps it for later.",
+      "env": "pypsa",
+      "manifest": null,
+      "module": "playbook_library.water_value_calculation:WaterValueCalculation",
+      "name": "water_value_calculation"
     }
   },
   "catalogue_version": 2,

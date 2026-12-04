@@ -21,7 +21,7 @@ from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_helpers import BUILT_COMPONENTS, nominal_attr, to_network
-from playbook_library.tests.networks import new_zoned_network
+from playbook_library.tests.networks import ZONES_AND_CARRIERS, new_zoned_network
 
 pytestmark = pytest.mark.pypsa
 
@@ -37,7 +37,6 @@ TINY_NETWORK_SETTINGS = {
     "expansion_myopic": {"aggregation": {"snapshot": "agg_3h"}},
     "dispatch": {"aggregation": {}, "optimize_config": {"horizon": 4}},
 }
-ZONES_AND_CARRIERS = {"bus": "zone", "entity": "carrier"}
 ZONED_TINY_NETWORK_SETTINGS = {
     **TINY_NETWORK_SETTINGS,
     "expansion_overnight": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
@@ -100,6 +99,33 @@ def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_play
     n = to_network(network)
     assert len(n.snapshots) == 24
     assert n.generators.p_nom_extendable["gen"]
+
+
+def test_water_values_chain_from_the_expansion_into_the_dispatch(
+    store_revision, workspace, tuned_playbook
+):
+    rev = store_revision(new_zoned_network(), "zoned")
+    settings = {
+        "cluster": ZONED_TINY_NETWORK_SETTINGS["cluster"],
+        "expansion_overnight": ZONED_TINY_NETWORK_SETTINGS["expansion_overnight"],
+        "dispatch": {**ZONED_TINY_NETWORK_SETTINGS["dispatch"], "periods": None},
+        "cluster_monthly": {"name": "agg_2h", "n_hours": 2},
+        "water_value": {
+            "periods": None,
+            "carriers": ["battery"],
+            "aggregation": {"snapshot": "agg_2h", **ZONES_AND_CARRIERS},
+            "load_shedding": {},
+        },
+    }
+
+    ref = tuned_playbook("expand-water-value-dispatch", settings).run(
+        RevisionRef.from_revision(rev), {}
+    )
+
+    n = to_network(open_revision(workspace, ref))
+    assert n.stores_t.marginal_cost[["st_c", "st_d"]].ge(0).all().all()
+    assert n.stores_t.e.shape == (6, 2)
+    assert n.generators_t.p.notna().all().all()
 
 
 BUILT_CARRIERS = [

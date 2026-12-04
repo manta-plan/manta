@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+cluster:
+  name: seg_730
+  segments: 730
+
+cluster_monthly:
+  name: month
+  n_hours: 730
+
+expansion_overnight:
+  aggregation:
+    snapshot: seg_730
+    bus: busmap_5
+    entity: technology_group
+
+water_value:
+  periods: [2050]
+  carriers: [H2]
+  aggregation:
+    snapshot: month
+    bus: busmap_5
+    entity: technology_group
+  load_shedding: {}
+
+dispatch:
+  periods: [2050]
+  aggregation:
+    bus: busmap_5
+    entity: technology_group
+  load_shedding: {}
+  optimize_config:
+    horizon: 168
+    overlap: 24
