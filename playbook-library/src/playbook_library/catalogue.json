@@ -131,52 +131,6 @@
             "title": "Solver Interface",
             "type": "object"
           },
-          "PiecewiseOptions": {
-            "description": "Options for piecewise constraint formulation.",
-            "properties": {
-              "attribute": {
-                "title": "Attribute",
-                "type": "string"
-              },
-              "component": {
-                "title": "Component",
-                "type": "string"
-              },
-              "cumulative_attr": {
-                "default": false,
-                "title": "Cumulative Attr",
-                "type": "boolean"
-              },
-              "method": {
-                "default": "auto",
-                "title": "Method",
-                "type": "string"
-              },
-              "name": {
-                "items": {
-                  "type": "string"
-                },
-                "title": "Name",
-                "type": "array"
-              },
-              "sign": {
-                "enum": [
-                  "=",
-                  "<=",
-                  ">="
-                ],
-                "title": "Sign",
-                "type": "string"
-              }
-            },
-            "required": [
-              "component",
-              "attribute",
-              "sign"
-            ],
-            "title": "PiecewiseOptions",
-            "type": "object"
-          },
           "PyPSAOptimizeSchema": {
             "additionalProperties": false,
             "properties": {
@@ -221,13 +175,6 @@
                 "default": false,
                 "title": "Multi Investment Periods",
                 "type": "boolean"
-              },
-              "piecewise_options": {
-                "items": {
-                  "$ref": "#/$defs/PiecewiseOptions"
-                },
-                "title": "Piecewise Options",
-                "type": "array"
               },
               "solver_name": {
                 "const": "highs",
@@ -451,52 +398,6 @@
             "title": "Solver Interface",
             "type": "object"
           },
-          "PiecewiseOptions": {
-            "description": "Options for piecewise constraint formulation.",
-            "properties": {
-              "attribute": {
-                "title": "Attribute",
-                "type": "string"
-              },
-              "component": {
-                "title": "Component",
-                "type": "string"
-              },
-              "cumulative_attr": {
-                "default": false,
-                "title": "Cumulative Attr",
-                "type": "boolean"
-              },
-              "method": {
-                "default": "auto",
-                "title": "Method",
-                "type": "string"
-              },
-              "name": {
-                "items": {
-                  "type": "string"
-                },
-                "title": "Name",
-                "type": "array"
-              },
-              "sign": {
-                "enum": [
-                  "=",
-                  "<=",
-                  ">="
-                ],
-                "title": "Sign",
-                "type": "string"
-              }
-            },
-            "required": [
-              "component",
-              "attribute",
-              "sign"
-            ],
-            "title": "PiecewiseOptions",
-            "type": "object"
-          },
           "PyPSAOptimizeSchema": {
             "additionalProperties": false,
             "properties": {
@@ -541,13 +442,6 @@
                 "default": false,
                 "title": "Multi Investment Periods",
                 "type": "boolean"
-              },
-              "piecewise_options": {
-                "items": {
-                  "$ref": "#/$defs/PiecewiseOptions"
-                },
-                "title": "Piecewise Options",
-                "type": "array"
               },
               "solver_name": {
                 "const": "highs",
@@ -786,52 +680,6 @@
             "title": "Solver Interface",
             "type": "object"
           },
-          "PiecewiseOptions": {
-            "description": "Options for piecewise constraint formulation.",
-            "properties": {
-              "attribute": {
-                "title": "Attribute",
-                "type": "string"
-              },
-              "component": {
-                "title": "Component",
-                "type": "string"
-              },
-              "cumulative_attr": {
-                "default": false,
-                "title": "Cumulative Attr",
-                "type": "boolean"
-              },
-              "method": {
-                "default": "auto",
-                "title": "Method",
-                "type": "string"
-              },
-              "name": {
-                "items": {
-                  "type": "string"
-                },
-                "title": "Name",
-                "type": "array"
-              },
-              "sign": {
-                "enum": [
-                  "=",
-                  "<=",
-                  ">="
-                ],
-                "title": "Sign",
-                "type": "string"
-              }
-            },
-            "required": [
-              "component",
-              "attribute",
-              "sign"
-            ],
-            "title": "PiecewiseOptions",
-            "type": "object"
-          },
           "PyPSAOptimizeSchema": {
             "additionalProperties": false,
             "properties": {
@@ -876,13 +724,6 @@
                 "default": false,
                 "title": "Multi Investment Periods",
                 "type": "boolean"
-              },
-              "piecewise_options": {
-                "items": {
-                  "$ref": "#/$defs/PiecewiseOptions"
-                },
-                "title": "Piecewise Options",
-                "type": "array"
               },
               "solver_name": {
                 "const": "highs",
@@ -1128,52 +969,6 @@
             "title": "Load Shedding",
             "type": "object"
           },
-          "PiecewiseOptions": {
-            "description": "Options for piecewise constraint formulation.",
-            "properties": {
-              "attribute": {
-                "title": "Attribute",
-                "type": "string"
-              },
-              "component": {
-                "title": "Component",
-                "type": "string"
-              },
-              "cumulative_attr": {
-                "default": false,
-                "title": "Cumulative Attr",
-                "type": "boolean"
-              },
-              "method": {
-                "default": "auto",
-                "title": "Method",
-                "type": "string"
-              },
-              "name": {
-                "items": {
-                  "type": "string"
-                },
-                "title": "Name",
-                "type": "array"
-              },
-              "sign": {
-                "enum": [
-                  "=",
-                  "<=",
-                  ">="
-                ],
-                "title": "Sign",
-                "type": "string"
-              }
-            },
-            "required": [
-              "component",
-              "attribute",
-              "sign"
-            ],
-            "title": "PiecewiseOptions",
-            "type": "object"
-          },
           "PyPSAOptimizeRollingHorizonConfig": {
             "additionalProperties": false,
             "properties": {
@@ -1228,13 +1023,6 @@
                 "default": 0,
                 "title": "Overlap",
                 "type": "integer"
-              },
-              "piecewise_options": {
-                "items": {
-                  "$ref": "#/$defs/PiecewiseOptions"
-                },
-                "title": "Piecewise Options",
-                "type": "array"
               },
               "solver_name": {
                 "const": "highs",
@@ -1492,7 +1280,7 @@
                 "type": "string"
               }
             },
-            "title": "Aggregation",
+            "title": "Model Aggregation",
             "type": "object"
           },
           "LinopyModelSchema": {
@@ -1543,7 +1331,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "LoadSheddingConfig": {
@@ -1565,56 +1353,10 @@
                 "type": "number"
               }
             },
-            "title": "LoadSheddingConfig",
+            "title": "Load Shedding",
             "type": "object"
           },
-          "PiecewiseOptions": {
-            "description": "Options for piecewise constraint formulation.",
-            "properties": {
-              "attribute": {
-                "title": "Attribute",
-                "type": "string"
-              },
-              "component": {
-                "title": "Component",
-                "type": "string"
-              },
-              "cumulative_attr": {
-                "default": false,
-                "title": "Cumulative Attr",
-                "type": "boolean"
-              },
-              "method": {
-                "default": "auto",
-                "title": "Method",
-                "type": "string"
-              },
-              "name": {
-                "items": {
-                  "type": "string"
-                },
-                "title": "Name",
-                "type": "array"
-              },
-              "sign": {
-                "enum": [
-                  "=",
-                  "<=",
-                  ">="
-                ],
-                "title": "Sign",
-                "type": "string"
-              }
-            },
-            "required": [
-              "component",
-              "attribute",
-              "sign"
-            ],
-            "title": "PiecewiseOptions",
-            "type": "object"
-          },
-          "PyPSAOptimizeSchema": {
+          "WaterValueOptimizeSchema": {
             "additionalProperties": false,
             "properties": {
               "assign_all_duals": {
@@ -1640,7 +1382,8 @@
                 "type": "boolean"
               },
               "linearized_unit_commitment": {
-                "default": false,
+                "const": true,
+                "default": true,
                 "title": "Linearized Unit Commitment",
                 "type": "boolean"
               },
@@ -1658,13 +1401,6 @@
                 "default": false,
                 "title": "Multi Investment Periods",
                 "type": "boolean"
-              },
-              "piecewise_options": {
-                "items": {
-                  "$ref": "#/$defs/PiecewiseOptions"
-                },
-                "title": "Piecewise Options",
-                "type": "array"
               },
               "solver_name": {
                 "const": "highs",
@@ -1684,7 +1420,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeSchema",
+            "title": "Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -1727,7 +1463,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -1760,7 +1496,7 @@
             "default": null
           },
           "optimize_config": {
-            "$ref": "#/$defs/PyPSAOptimizeSchema"
+            "$ref": "#/$defs/WaterValueOptimizeSchema"
           },
           "periods": {
             "anyOf": [
@@ -1786,7 +1522,7 @@
         "required": [
           "carriers"
         ],
-        "title": "WaterValueCalculationConfig",
+        "title": "Optimisation & Aggregation",
         "type": "object"
       },
       "dims": {

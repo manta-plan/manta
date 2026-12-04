@@ -699,9 +699,30 @@ def test_a_water_value_needs_stores_a_rolling_horizon_can_carry_energy_in(
         _water_value(store_revision(n, "cyclic"), carriers=carriers)
 
 
-def test_a_water_value_refuses_a_solve_over_investment_periods():
-    config = {"carriers": ["battery"], "optimize_config": {"multi_investment_periods": True}}
-    with pytest.raises(Exception, match="one investment period at a time"):
+@pytest.mark.parametrize("aggregation", [{}, ZONES_AND_CARRIERS])
+def test_a_water_value_linearises_the_unit_commitment_of_committable_assets(
+    aggregation, store_revision
+):
+    n = new_zoned_network()
+    apply_decided_capacities(n, pd.Series(FIXED))
+    n.generators.loc["gas_c", "committable"] = True
+    rev = store_revision(n, "committable")
+
+    result = _water_value(rev, aggregation=aggregation)
+
+    assert to_network(result).stores_t.marginal_cost.notna().all().all()
+
+
+@pytest.mark.parametrize(
+    ("optimize_config", "match"),
+    [
+        ({"multi_investment_periods": True}, "one investment period at a time"),
+        ({"linearized_unit_commitment": False}, "Input should be True"),
+    ],
+)
+def test_a_water_value_refuses_a_solve_that_gives_no_prices_for_one_period(optimize_config, match):
+    config = {"carriers": ["battery"], "optimize_config": optimize_config}
+    with pytest.raises(Exception, match=match):
         WaterValueCalculation(config)
 
 

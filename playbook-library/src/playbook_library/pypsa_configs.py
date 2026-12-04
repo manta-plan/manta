@@ -7,7 +7,6 @@ from typing import Annotated, Literal, Self
 
 from playbook.blocks import ConfigSchema, RecordDimCoord, RecordProperty
 from pydantic import ConfigDict, Field, computed_field, model_validator
-from pypsa.optimization.piecewise import PiecewiseOptions
 
 from playbook_library import linopy_configs
 
@@ -81,9 +80,6 @@ class PyPSAOptimizeSchema(ConfigSchema):
 
     meshed_thresholds: Sequence[int] = Field(default_factory=lambda: [30, 100, 400])
     """Bus connectivity thresholds that group the nodal balance constraints."""
-
-    piecewise_options: list[PiecewiseOptions] = Field(default_factory=list)
-    """Overrides for piecewise constraints, each read as `y operator f(x)`."""
 
     @computed_field
     def solver_options(self) -> linopy_configs.HighsOptions:
