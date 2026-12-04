@@ -31,7 +31,8 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
       - id: expansion
         block: overnight_capacity_expansion
         with:
-          time_aggregation: agg_3h
+          aggregation:
+            snapshot: agg_3h
     ```
 
 === "Python"
@@ -51,7 +52,7 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
             BlockStepDoc(
                 id="expansion",
                 block="overnight_capacity_expansion",
-                with_={"time_aggregation": "agg_3h"},
+                with_={"aggregation": {"snapshot": "agg_3h"}},
             ),
         ],
     )
@@ -711,12 +712,22 @@ cluster:
   segments: 730
 
 expansion_overnight:
-  time_aggregation: seg_730
+  aggregation:
+    snapshot: seg_730
+    bus: busmap_5
+    entity: technology_group
 
 expansion_myopic:
-  time_aggregation: seg_730
+  aggregation:
+    snapshot: seg_730
+    bus: busmap_5
+    entity: technology_group
 
 dispatch:
+  aggregation:
+    bus: busmap_5
+    entity: technology_group
+  load_shedding: {}
   optimize_config:
     horizon: 168
     overlap: 24
