@@ -21,9 +21,9 @@ def _library_service() -> PlaybookService:
     return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
 
 
-def _service_of(raw: dict) -> PlaybookService:
+def _service_of(raw: dict, default_settings: dict | None = None) -> PlaybookService:
     doc = parse_doc(raw)
-    playbooks = {doc.name: LibraryPlaybook(doc=doc, default_settings={})}
+    playbooks = {doc.name: LibraryPlaybook(doc=doc, default_settings=default_settings or {})}
     return PlaybookService(playbooks=playbooks, catalogue=library_catalogue())
 
 
@@ -292,6 +292,19 @@ def test_run_playbook_merges_settings_by_step_path_into_with() -> None:
     assert plan.playbook.steps[0].with_ == {
         "optimize_config": {"solver_name": "${{ inputs.solver_name }}", "mip_rel_gap": 0.01}
     }
+
+
+def test_run_playbook_merges_the_settings_of_a_run_over_the_default_settings() -> None:
+    # Given default settings for two settings of a step, and a run that sets one of them
+    service = _service_of(_NESTING, default_settings={"cluster": {"segments": 730, "n_hours": 3}})
+
+    # When
+    playbook = service.run_playbook("nesting", {"cluster": {"segments": 20}})
+
+    # Then
+    assert playbook.steps[0].with_ == {"name": "seg_10", "segments": 20, "n_hours": 3}, (
+        "the run replaces one default, and the step keeps the other default and its `with`"
+    )
 
 
 @pytest.mark.parametrize(
