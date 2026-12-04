@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
 import { useParams } from "wouter";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
@@ -22,8 +21,6 @@ export function RunNodeConfigForm() {
   const stepName = useProjectStore((s) => s.configuringRunNodeId);
   const selected = useSelectedRun(detailId);
   const setDraftStepConfig = useRunsStore((s) => s.setDraftStepConfig);
-  // Moves on "Use defaults", so inputs that keep their own text start again.
-  const [resetCount, setResetCount] = useState(0);
 
   const playbookName =
     selected?.kind === "draft"
@@ -109,7 +106,7 @@ export function RunNodeConfigForm() {
             idPrefix={step.name}
             inputs={step.inputs}
             // A fresh form per step, so inputs with local state don't carry over.
-            key={`${step.name}:${resetCount}`}
+            key={step.name}
             onChange={(next) => draft !== null && setDraftStepConfig(draft.id, step.name, next)}
             schema={step.block_config_schema}
             value={isObject(stepValue) ? stepValue : {}}
@@ -117,28 +114,13 @@ export function RunNodeConfigForm() {
         </fieldset>
       )}
 
-      <div className="border-surface-600/60 mt-auto flex flex-col gap-2 border-t pt-3">
-        {draft === null ? (
+      {draft === null ? (
+        <div className="border-surface-600/60 mt-auto flex flex-col gap-2 border-t pt-3">
           <p className="text-surface-400 text-[11px]">
             This run has already started, so its parameters are read-only.
           </p>
-        ) : step.block_config_schema === null ? null : (
-          <button
-            className="border-surface-600 text-surface-300 hover:bg-surface-700 w-full rounded border px-3 py-1.5 text-[12px] font-medium outline-none disabled:pointer-events-none disabled:opacity-50"
-            onClick={() => {
-              setDraftStepConfig(
-                draft.id,
-                step.name,
-                structuredClone(playbook.default_config[step.name] ?? {}),
-              );
-              setResetCount((count) => count + 1);
-            }}
-            type="button"
-          >
-            Use defaults
-          </button>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
