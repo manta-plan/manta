@@ -6,12 +6,14 @@ import { useEffect, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
-import { isObject } from "../../../utils/jsonObject";
-import type { PlaybookConfig, PlaybookDetail, PlaybookStep } from "../../../utils/playbookTypes";
-import { isStepActive } from "../../playbook-config/conditions";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
-import { describeStepErrors, getActiveSteps, getStepErrors } from "../run-draft";
+import {
+  describeStepErrors,
+  getActiveSteps,
+  getSkippedRunStepIds,
+  getStepErrors,
+} from "../run-draft";
 import { getRunStatusHint, normalizeRunStatus } from "../status";
 import { useRunsStore } from "../store/runs-store";
 import type { RunDraft } from "../types";
@@ -59,14 +61,6 @@ function toNodeStatus(status: string): RunFlowNodeStatus {
   }
 }
 
-// What a started run ran: with the settings it was started with, the steps that were active;
-// without them, the steps that need no setting to run.
-function getRunSteps(detail: PlaybookDetail, config: PlaybookConfig | null): PlaybookStep[] {
-  return config === null
-    ? detail.steps.filter((step) => step.when === null)
-    : detail.steps.filter((step) => isStepActive(step, config));
-}
-
 function Notice({ children }: { children: ReactNode }) {
   return (
     <div className="text-surface-400 flex h-full items-center justify-center gap-2 p-6 text-center text-[12px]">
@@ -95,6 +89,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const lookUpRun = useRunsStore((s) => s.lookUpRun);
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
+  const planDraft = useRunsStore((s) => s.planDraft);
+  const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
@@ -147,6 +143,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     }
   }, [playbookName, loadPlaybookDetail]);
 
+  // Which steps a draft runs follows from its inputs, and only the backend works that out.
+  const draftInputs = selected?.kind === "draft" ? selected.draft.inputs : null;
+
+  useEffect(() => {
+    if (draftInputs !== null) {
+      void planDraft(runId);
+    }
+  }, [draftInputs, runId, planDraft]);
+
   const hasExpanded = expanded !== undefined;
 
   useEffect(() => {
@@ -187,16 +192,12 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
-  const runConfig =
-    selected.kind === "run" && selected.detail !== null && isObject(selected.detail.config)
-      ? selected.detail.config
-      : null;
-  const steps =
-    playbook === undefined
-      ? []
-      : draft !== null
-        ? getActiveSteps(playbook, draft.config)
-        : getRunSteps(playbook, runConfig);
+  const runSteps = expanded?.steps ?? null;
+  const skippedStepIds =
+    draft !== null ? (draftSkippedStepIds ?? []) : getSkippedRunStepIds(runSteps);
+  const steps = playbook === undefined ? [] : getActiveSteps(playbook, skippedStepIds);
+  // A started run's flow waits for its steps, so the skipped ones never show first.
+  const isLoadingRunSteps = draft === null && runSteps === null && expanded?.error == null;
   const runStatus =
     selected.kind === "run"
       ? normalizeRunStatus(
@@ -207,7 +208,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const nodeStatus: RunFlowNodeStatus = runStatus === null ? "planned" : toNodeStatus(runStatus);
 
   const stepErrors =
-    draft !== null && playbook !== undefined ? getStepErrors(playbook, draft.config) : null;
+    draft !== null && playbook !== undefined
+      ? getStepErrors(playbook, draft.settings, skippedStepIds)
+      : null;
   const blockedReason =
     draft === null
       ? null
@@ -310,10 +313,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         >
           {playbookError}
         </div>
-      ) : playbook === undefined ? (
+      ) : playbook === undefined || isLoadingRunSteps ? (
         <div className="text-surface-400 border-surface-600 flex h-64 shrink-0 items-center justify-center gap-2 border-b text-[12px]">
           <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
-          Loading playbook...
+          {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
         </div>
       ) : (
         <RunFlowSnapshot
@@ -369,7 +372,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 {startIssues.map((issue, index) => (
                   <li key={`${issue.kind}:${index}`}>
                     <span className="font-semibold">
-                      {[...issue.step_path, ...(issue.config_path ?? [])].join(" › ") || "playbook"}
+                      {[...issue.step_path, ...(issue.input_path ?? issue.setting_path ?? [])].join(
+                        " › ",
+                      ) || "playbook"}
                     </span>
                     : {issue.message.charAt(0).toUpperCase() + issue.message.slice(1)}
                   </li>

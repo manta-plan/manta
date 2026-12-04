@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { PlaybookConfig } from "../../utils/playbookTypes";
+import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
 
 export type RunStatus = string;
 
@@ -31,8 +31,10 @@ export type GetRunResponse = {
   playbook: string;
   status: string;
   created_at: string;
-  /** The settings the run was started with. Read-only here; absent when the backend omits it. */
-  config?: PlaybookConfig | null;
+  /** The input values the run was started with, as they were sent. */
+  inputs: RunInputs;
+  /** The settings the run was started with, by step path, as they were sent. */
+  settings: RunSettings;
 };
 
 export type ListRunsResponse = {
@@ -46,6 +48,28 @@ export type ListRunsResponse = {
 export type GetRunSummaryResponse = {
   total: number;
   statuses: Record<string, number>;
+};
+
+export type RunStep = {
+  /** The step's id within the run's playbook. */
+  name: string;
+  /** null for a step that runs a nested playbook. */
+  block: string | null;
+  /**
+   * The state of the step's block run, or for a step without one: SKIPPED (its `if` is false
+   * for the run's inputs), NOT_STARTED, or UNKNOWN (it runs a nested playbook).
+   */
+  status: string;
+  start_time: string | null;
+  end_time: string | null;
+  message: string | null;
+};
+
+export type GetRunStepsResponse = {
+  uuid: string;
+  /** Every top-level step of the run's playbook, in playbook order. */
+  steps: RunStep[];
+  run_status: string;
 };
 
 export type GetRunLogsResponse = {
@@ -70,6 +94,8 @@ export type ExpandedRunState = {
   error: string | null;
   detail: GetRunResponse | null;
   logs: GetRunLogsResponse | null;
+  /** The run's steps, which say what it skipped. A run's inputs are fixed, so they load once. */
+  steps: RunStep[] | null;
 };
 
 /**
@@ -85,6 +111,7 @@ export type RunDraft = {
   dataRecord: DataRecordChoice;
   scenarioId: string | null;
   scenarioLabel: string | null;
-  config: PlaybookConfig;
+  inputs: RunInputs;
+  settings: RunSettings;
   createdAt: string;
 };
