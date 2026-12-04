@@ -56,6 +56,7 @@ import {
   useSites,
   type RegionRow,
 } from "../map-graph-data";
+import { emptyClickAction } from "./empty-click";
 import { boundsOf, locationPoints, padBounds, type Bounds, type LngLat } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
@@ -123,7 +124,7 @@ function scaleOf(layer: LayerValues | null) {
 }
 
 export function LevelMap() {
-  const { level, scope, result, openLevel } = useLevelPage();
+  const { level, scope, result, openLevel, returnToStart } = useLevelPage();
   const withResults = result !== null;
   const record = useProjectStore((s) => s.record);
   const viewState = useProjectStore((s) => s.viewState);
@@ -513,9 +514,18 @@ export function LevelMap() {
   });
 
   const onClick = (event: MapLayerMouseEvent) => {
-    if (measureMode) return;
     const feature = event.features?.[0];
-    if (!feature) return;
+    const { ctrlKey, metaKey, shiftKey } = event.originalEvent;
+    const action = emptyClickAction({
+      hit: feature !== undefined,
+      ctrlKey,
+      metaKey,
+      shiftKey,
+      measuring: measureMode !== null,
+      selecting: layers.isSelecting,
+    });
+    if (action === "reset") returnToStart();
+    if (measureMode || !feature) return;
     const layerId = feature.layer.id;
     const properties = feature.properties as Record<string, unknown>;
     if (layerId === LAYER.points || layerId === LAYER.regionFill) {
