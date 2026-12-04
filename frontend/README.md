@@ -143,7 +143,7 @@ Set these up first, in order.
 
 ## Datarecord session
 
-The data of a project (the Data Catalog, the data record of a run and the network views) comes from its datarecord session.
+The data of a project (the Data Catalogue, the data record of a run and the network views) comes from its datarecord session.
 The dev server proxies `/quack` to the Caddy of the compose stack's frontend, as the deployed frontend does itself, so the app reaches the session on its own origin.
 Set `QUACK_PROXY_URL` if that container is not on `localhost:80`.
 <!-- --8<-- [end:docs-dev] -->

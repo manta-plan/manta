@@ -5,6 +5,7 @@
 import pypsa
 from datarecord import Revision
 from playbook.blocks.core import BlockDims, MantaBlock
+from pydantic import ConfigDict
 
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
@@ -19,7 +20,7 @@ from playbook_library.pypsa_helpers import (
 
 
 class MyopicCapacityExpansionConfig(PyPSAOptimizeBlockConfig):
-    pass
+    model_config = ConfigDict(title="Myopic Foresight Capacity Expansion")
 
 
 class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):

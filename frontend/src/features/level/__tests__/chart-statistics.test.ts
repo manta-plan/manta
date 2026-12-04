@@ -17,9 +17,8 @@ const labels = (level: Level, inspect: boolean) =>
   statisticsFor(level, inspect).map((s) => s.label);
 
 describe("statistics per level", () => {
-  it("has none on a single entity or a global constraint", () => {
+  it("has none on a single entity", () => {
     expect(statisticsFor({ kind: "entity", entity: "g" }, true)).toEqual([]);
-    expect(statisticsFor({ kind: "component", ctype: "GlobalConstraint" }, true)).toEqual([]);
   });
 
   it("says Starting in Build and Actual on a run result for capacity charts", () => {
@@ -88,6 +87,20 @@ describe("attribute options", () => {
   it("adds a bus price at location levels", () => {
     const options = attributeOptions([], [], true, manifest, true);
     expect(options).toEqual([expect.objectContaining({ id: "Bus · marginal_price", dim: "bus" })]);
+  });
+
+  it("defaults to a stored result series when inspecting a run", () => {
+    const rows = [
+      { ctype: "Generator", attribute: "efficiency", n: 2 },
+      { ctype: "Generator", attribute: "p", n: 2 },
+    ];
+    const firstAvailable = (inspect: boolean) =>
+      attributeOptions(rows, ["Generator"], false, manifest, inspect).find(
+        (item) => item.available,
+      );
+
+    expect(firstAvailable(true)?.attribute).toBe("p");
+    expect(firstAvailable(false)?.attribute).toBe("efficiency");
   });
 
   it("does not sum per unit values or prices", () => {

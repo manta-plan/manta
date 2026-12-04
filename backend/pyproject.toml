@@ -16,7 +16,7 @@ dependencies = [
     # which FastAPI evaluates at import time.
     "boto3-stubs[s3]>=1.43.73",
     "cachetools>=7.1.8",
-    "datarecord[remote]==0.1.0a2",
+    "datarecord[remote]==0.1.0a3",
     "docker>=7.2.0",
     "fastapi>=0.141.1",
     "httpx2>=2.9.1",
@@ -57,6 +57,7 @@ dev = [
     "diff-cover>=10.5.0",
     "pytest>=9.1.1",
     "pytest-cov>=7.0.0",
+    "pytest-xdist>=3.8",
     "ruff>=0.16.0",
     "testcontainers>=4.15.0",
 ]
@@ -81,7 +82,7 @@ ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v"
+addopts = "-v -n auto --dist loadgroup"
 
 [tool.coverage.run]
 source = ["manta"]

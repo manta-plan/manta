@@ -21,7 +21,7 @@ Neither does a choice inside one module that the code and its review explain.
 An ADR may be accompanied by a plan of how the decision should be implemented.
 If the plan is _short_, include it in the `design` section of your ADR.
 If the plan is _long_, put it in a folder `NNNN-title/` in the same directory as the ADR, and summarise it in the `design` section of the ADR.
-An implementation PR can then link to this plan to support review; the plan should be updated if the implementation deviates from it. 
+An implementation PR can then link to this plan to support review; the plan should be updated if the implementation deviates from it.
 Once implementation is merged, the plan folder should be **removed**, leaving the ADR with the final design summary.
 
 The last PR to merge, whether the ADR PR or an implementation PR, completes the ADR.
@@ -47,3 +47,4 @@ This includes a decision made for the MVP and revisited after it.
 
 | ADR | Title | Status |
 | --- | ----- | ------ |
+| [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |

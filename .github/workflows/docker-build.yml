@@ -10,6 +10,15 @@ name: Docker build
 
 on:
   pull_request:
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "datarecord-session/**"
+      - "playbook/**"
+      - "playbook-library/**"
+      - "runner/**"
+      - ".github/workflows/docker-build.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

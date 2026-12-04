@@ -197,7 +197,7 @@ export async function loadMemberEnergy(
     FROM ${serverName("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
     JOIN ${serverName("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
-    WHERE p.connection.port = 0 AND p.snapshot.period::VARCHAR = ${sqlString(scope.period)}
+    WHERE p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, null)}
     GROUP BY 1`);
   return new Map(rows.map((row) => [row.entity, Number(row.energy)]));
 }
