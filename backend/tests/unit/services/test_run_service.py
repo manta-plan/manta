@@ -249,7 +249,12 @@ def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
         "dispatch": {
             "aggregation": {"bus": "busmap_5", "entity": "technology_group"},
             "load_shedding": {},
-            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
+            "optimize_config": {
+                "solver_name": "highs",
+                "horizon": 168,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
         },
     }
 
