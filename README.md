@@ -165,7 +165,8 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 That has consequences for what you see:
 
 - A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
-- A run executes on a copy of the data record you pick, in the backend's own storage.
+- A run executes on a copy of the data record the project shows, in the backend's own storage.
+  You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
@@ -183,9 +184,10 @@ That has consequences for what you see:
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
    - Playbook: `cluster-expand-dispatch`
-   - Data record: `ac-dc-meshed` (the form starts on the BEL record, so change it)
    - Expansion mode: `overnight`
 
+   The form has no data record field.
+   The run uses the data record the project shows, `BEL-pre-aggregated-incl-patches-incl-results` on the Example project.
    Then click **Create Run**.
    This opens a draft run with its three steps (blocks).
 

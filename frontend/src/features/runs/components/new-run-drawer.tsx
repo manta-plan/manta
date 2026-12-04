@@ -9,7 +9,6 @@ import { useLocation, useParams } from "wouter";
 import { humanize } from "../../../utils/jsonSchema";
 import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
-import { useProjectStores } from "../../project/lib/use-project-stores";
 import { rootRevision } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
 import { deriveGlobalFields, getIn, setAtPath } from "../../playbook-config/conditions";
@@ -59,6 +58,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const { projectId } = useParams<{ projectId: string }>();
   const [, navigate] = useLocation();
   const record = useProjectStore((s) => s.record);
+  const recordError = useProjectStore((s) => s.recordError);
   const playbooks = useRunsStore((s) => s.playbooks);
   const playbooksStatus = useRunsStore((s) => s.playbooksStatus);
   const playbooksError = useRunsStore((s) => s.playbooksError);
@@ -75,11 +75,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const [playbook, setPlaybook] = useState<string | null>(
     () => useRunsStore.getState().selectedPlaybook,
   );
-  const { stores, error: recordsError } = useProjectStores(projectId);
-  const dataRecords = (stores ?? []).map((item) => ({ id: item.name, label: item.label }));
-  // null until the user picks one: the store the project shows applies meanwhile.
-  const [chosenDataRecord, setChosenDataRecord] = useState<string | null>(null);
-  const dataRecordName = chosenDataRecord ?? record?.info.id ?? dataRecords[0]?.id ?? null;
+  const dataRecordName = record?.info.id ?? null;
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The global fields the user changed, by dotted path, on top of the playbook's defaults.
@@ -116,7 +112,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
         : detail === undefined
           ? "The playbook could not be loaded."
           : dataRecordName === null
-            ? "Select a data record to create the run."
+            ? (recordError ?? "Loading the project's data record...")
             : null;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -215,23 +211,6 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
               {detailError}
             </p>
           )}
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <span className={labelClassName}>Data record</span>
-          <FormSelect
-            ariaLabel="Data record"
-            onValueChange={setChosenDataRecord}
-            options={dataRecords.map((item) => ({ label: item.label, value: item.id }))}
-            placeholder={
-              recordsError
-                ? "Can't read the project's data records"
-                : stores
-                  ? "No data records available"
-                  : "Loading data records..."
-            }
-            value={dataRecordName}
-          />
         </div>
 
         {globalFields.map((field) => {
