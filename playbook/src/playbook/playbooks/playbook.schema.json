@@ -20,6 +20,23 @@
           "default": null,
           "title": "If"
         },
+        "select": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[A-Za-z_]\\w*$": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          "title": "Select",
+          "type": "object"
+        },
         "block": {
           "title": "Block",
           "type": "string"
@@ -297,6 +314,23 @@
           ],
           "default": null,
           "title": "If"
+        },
+        "select": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[A-Za-z_]\\w*$": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            }
+          },
+          "title": "Select",
+          "type": "object"
         },
         "playbook": {
           "anyOf": [

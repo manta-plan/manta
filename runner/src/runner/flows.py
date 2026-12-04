@@ -21,7 +21,6 @@ pass pointers to data rather than the data itself.
 import json
 import logging
 import time
-from contextlib import closing
 from uuid import UUID
 
 from playbook.blocks import BlockSpec, Catalogue, RevisionRef
@@ -148,18 +147,15 @@ def run_block(
     """
     # Imported here: only a block's own image installs `playbook[run]`, and the
     # control image imports this module to dispatch at this flow.
-    from datarecord import Workspace
-    from playbook.blocks.run import open_revision
+    from playbook.blocks.run import run_block_on
 
     # Nothing has imported this container's block library yet until this call
     # does: MANTA_BLOCK_SOURCES (see config.block_sources) names it, but only
     # importing it registers its blocks. Skipping this leaves every run failing
     # with BlockNotRegisteredError.
     load_block_sources()
-    instance = get_block(block)(config)
-    with closing(Workspace()) as workspace:
-        result = instance.run(open_revision(workspace, RevisionRef.from_dict(revision)))
-        output = RevisionRef.from_revision(result).to_dict()
+    block_cls = get_block(block)
+    output = run_block_on(block_cls, config, RevisionRef.from_dict(revision)).to_dict()
     create_table_artifact(table=[output], key=OUTPUT_ARTIFACT_KEY)
     return output
 

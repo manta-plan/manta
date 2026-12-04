@@ -5,8 +5,8 @@
 """Stand-in blocks for testing, which need nothing but datarecord installed.
 
 Each one commits an empty revision on top of the one it was given, labelled with its
-name, so the lineage of a finished run reads as a record of which blocks ran and in
-what order.
+name and the member of each dimension it was narrowed to, so the lineage of a finished
+run reads as a record of which blocks ran, in what order, and on what.
 
 They are registered here, once, and shared by the tests for both packages: a block
 name can only be claimed once per process, so registering them in two places would
@@ -74,7 +74,8 @@ class FakeBlock(MantaBlock[FakeConfig]):
     DIMS = BlockDims()
 
     def run(self, base: Revision) -> Revision:
-        return commit_step(base, self.config.label or type(self).__name__)
+        narrowed = "".join(f"[{dim}={member}]" for dim, member in self.selection.items())
+        return commit_step(base, f"{self.config.label or type(self).__name__}{narrowed}")
 
 
 @register("fake_passthrough")

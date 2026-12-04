@@ -14,6 +14,10 @@ def one_step(step: dict) -> dict:
     return {"name": "x", "steps": [step]}
 
 
+def one_select(select: dict) -> dict:
+    return one_step({"id": "a", "block": "b", "select": select})
+
+
 def one_input(spec: dict) -> dict:
     return {"name": "x", "inputs": {"value": spec}, "steps": [{"id": "a", "block": "b"}]}
 
@@ -36,6 +40,14 @@ def test_each_kind_of_step_is_told_apart():
     assert isinstance(plan, PlaybookStepDoc)
     assert (plan.playbook, plan.inputs) == ("capacity_expansion", "inherit")
     assert isinstance(partition, BlockStepDoc)
+
+
+@pytest.mark.parametrize("member", ["w1", 2050, "${{ inputs.period }}", "w${{ inputs.week }}"])
+@pytest.mark.parametrize("kind", [{"block": "b"}, {"playbook": "c"}])
+def test_a_step_selects_a_member_as_written(kind, member):
+    step = {"id": "a", "select": {"period": member}, **kind}
+    [parsed] = PlaybookDoc.model_validate(one_step(step)).steps
+    assert parsed.select == {"period": member}
 
 
 @pytest.mark.parametrize(
@@ -72,6 +84,12 @@ def test_each_kind_of_step_is_told_apart():
             one_step({"id": "a", "playbook": "c", "with": "${{ steps.c.record }}"}),
             id="playbook-with-steps",
         ),
+        pytest.param(one_select({"period": "${{ inputs.x"}), id="select-bad-expr"),
+        pytest.param(one_select({"period": "${{ steps.c.record }}"}), id="select-steps"),
+        pytest.param(one_select({"period": True}), id="select-bool"),
+        pytest.param(one_select({"period": 20.5}), id="select-fraction"),
+        pytest.param(one_select({"period": [2030, 2050]}), id="select-list"),
+        pytest.param(one_select({"a-b": 1}), id="select-bad-name"),
         pytest.param(one_input({"type": "text"}), id="unknown-input-type"),
         pytest.param(one_input({"default": 1}), id="input-without-type"),
         pytest.param(one_input({"type": "string", "default": 1}), id="string-default-number"),

@@ -18,6 +18,7 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
+    StrictInt,
     StringConstraints,
     Tag,
     model_validator,
@@ -28,6 +29,7 @@ from playbook.playbooks.expressions import check_expression, check_expressions_i
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z_]\w*$")]
 Expr = Annotated[str, AfterValidator(check_expression)]
 With = Annotated[dict[str, Any], AfterValidator(check_expressions_in)]
+Member = Annotated[str, AfterValidator(check_expressions_in)] | StrictInt
 Number = int | float
 
 
@@ -93,6 +95,9 @@ InputSpec = Annotated[
 class _StepDoc(Strict):
     id: Identifier
     if_: Expr | None = Field(None, alias="if")
+    select: dict[Identifier, Member] = Field(
+        default_factory=dict, json_schema_extra={"additionalProperties": False}
+    )
 
 
 class BlockStepDoc(_StepDoc):
