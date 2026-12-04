@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from keycloak.openid_connection import KeycloakOpenID
 from mypy_boto3_s3.client import S3Client
 
+from manta.routes.v1.requests.datarecord_reference_request import UpdateDatarecordReferenceRequest
 from manta.services.datarecord_reference_service import StoreReferences
 from manta.services.results.datarecord_store_result import ListDatarecordRevisionsResult
 
@@ -541,6 +542,37 @@ def test_move_reference(times: int, moves: bool, s3_client: S3Client, project_wi
     assert references["solved"]["revision"] == str(new if moves else solved.revision)
     assert references["base"]["label"].startswith("Relabelled elsewhere") == (times > 0), (
         "the other changes survive"
+    )
+
+
+def test_rename_reference_rebases_a_child_added_meanwhile(
+    s3_client: S3Client, project_with_store
+) -> None:
+    # Given
+    project_uuid, expected = project_with_store
+    _, solved = expected.references
+
+    def add_patch(file: dict[str, Any]) -> None:
+        file["references"]["patch"] = {
+            "revision": str(solved.revision),
+            "label": "Patch",
+            "base": "solved",
+        }
+
+    # When
+    with _foreign_writes(s3_client, project_uuid, add_patch, times=1):
+        StoreReferences(s3_client, BUCKET).update(
+            UUID(project_uuid),
+            "store",
+            "solved",
+            UpdateDatarecordReferenceRequest(name="renamed"),
+        )
+
+    # Then
+    references = _store_file(s3_client, project_uuid)["references"]
+    assert "solved" not in references
+    assert references["patch"]["base"] == "renamed", (
+        "the rename rebases the child that the other writer added"
     )
 
 
