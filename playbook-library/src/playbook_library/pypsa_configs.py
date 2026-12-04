@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Sequence
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from playbook.blocks.core import ConfigSchema
+from playbook.blocks import ConfigSchema, RecordProperty
 from pydantic import ConfigDict, Field, computed_field, model_validator
 
 from playbook_library import linopy_configs
@@ -118,13 +118,13 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
 class Aggregation(ConfigSchema):
     model_config = ConfigDict(title="Model Aggregation")
 
-    snapshot: str | None = None
+    snapshot: Annotated[str, RecordProperty("snapshot")] | None = None
     """Time aggregation to solve by: the `name` of an earlier `time_partition` step."""
 
-    bus: str | None = None
+    bus: Annotated[str, RecordProperty("bus")] | None = None
     """Bus property to merge buses of one carrier by, such as `country`."""
 
-    entity: str | None = None
+    entity: Annotated[str, RecordProperty("entity")] | None = None
     """Entity property to merge assets by, such as `carrier`."""
 
     ungrouped: Literal["keep", "drop"] = "keep"
