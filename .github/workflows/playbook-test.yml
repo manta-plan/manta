@@ -6,6 +6,11 @@ name: Playbook test
 
 on:
   pull_request:
+    paths:
+      - "playbook/**"
+      - "playbook-library/**"
+      - ".github/workflows/playbook-test.yml"
+      - "!**/README.md"
   push:
     branches: [main]
 
@@ -13,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  framework:
+  playbook-test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -24,7 +29,7 @@ jobs:
       - run: uv sync
       - run: uv run pytest
 
-  library:
+  playbook-library-test:
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from "react";
-import { LuSend } from "react-icons/lu";
+import { LuBookOpen, LuSend } from "react-icons/lu";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
 
 interface ChatMessage {
@@ -99,6 +99,15 @@ export function AiChatView() {
 
   return (
     <div className="flex h-full flex-col">
+      <a
+        href="https://manta-plan.readthedocs.io/en/latest/"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-accent-400 mx-3 mt-2 inline-flex items-center gap-1.5 self-start text-[12px] hover:underline"
+      >
+        <LuBookOpen size={14} />
+        Documentation
+      </a>
       <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-3">
         {messages.map((message) => (
           <div

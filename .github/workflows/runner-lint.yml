@@ -6,12 +6,16 @@ name: Runner lint
 
 on:
   pull_request:
+    paths:
+      - "runner/**"
+      - ".github/workflows/runner-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read
 
 jobs:
-  runner:
+  runner-lint:
     runs-on: ubuntu-latest
     defaults:
       run:

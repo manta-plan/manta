@@ -52,10 +52,12 @@ dev = [
     # The run-block flow runs a block in this process (tests/test_flows.py), which
     # opens datarecord stores; only block images install it for real.
     "playbook[run]",
+    "pytest-xdist>=3.8",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n auto"
 
 # Same rules as the backend and playbook, minus FastAPI's B008 exception. The
 # lower target-version follows requires-python above.

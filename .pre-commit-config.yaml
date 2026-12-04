@@ -43,3 +43,11 @@ repos:
         stages: [manual]
         always_run: true
         entry: bash -c 'betterleaks git --redact --verbose --log-opts="${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}${PRE_COMMIT_TO_REF:-HEAD}"'
+  - repo: local
+    hooks:
+      - id: check-package-readmes
+        name: check package readmes exist
+        language: python
+        entry: python scripts/check_package_readmes.py
+        always_run: true
+        pass_filenames: false

@@ -12,7 +12,7 @@ import Map, {
   type MapRef,
   type ViewStateChangeEvent,
 } from "react-map-gl/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
+import "../../../../utils/maplibre-setup";
 import type { GeoJSONSource } from "maplibre-gl";
 import { Toolbar } from "@base-ui/react/toolbar";
 import {
@@ -546,13 +546,12 @@ export function LevelMap() {
       ),
     ];
     const addAll = () => colors.forEach((color) => addDiamond(diamondIcon(color)));
-    const onMissing = (event: { id: string }) => addDiamond(event.id);
     addAll();
     map.on("style.load", addAll);
-    map.on("styleimagemissing", onMissing);
+    map.setMissingStyleImageResolver(addDiamond);
     return () => {
       map.off("style.load", addAll);
-      map.off("styleimagemissing", onMissing);
+      map.setMissingStyleImageResolver(null);
     };
   }, [isLoaded, record, addDiamond]);
 
