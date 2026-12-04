@@ -86,7 +86,8 @@ def records_by_step(
     """Get the record contents each step that runs will see with the given input values.
 
     A step sees the input record plus the properties added by earlier steps that run
-    (e.g., a time aggregation created by a time partition step).
+    (e.g., a time aggregation created by a time partition step), less the coordinates and
+    properties of each dimension that an earlier step removes.
 
     Args:
         playbook (Playbook): playbook whose steps to walk, nested playbooks included.
@@ -112,6 +113,8 @@ def _records_by_path(
             continue
         records[step.path] = record
         if isinstance(step, PlannedBlock):
+            for dim in step.block.dims.removes:
+                record = record.without_dim(dim)
             for dim, name in created_properties(step.block.config_schema, step.settings):
                 record = record.with_property(dim, name)
     return records

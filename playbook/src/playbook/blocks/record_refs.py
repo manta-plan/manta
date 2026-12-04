@@ -15,11 +15,15 @@ from dataclasses import dataclass
 from typing import ClassVar, Literal
 
 from annotated_types import GroupedMetadata
+from jsonschema import Draft202012Validator
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
 from pydantic.fields import FieldInfo
 
 RECORD_MARKER = "x-manta-record"
 """Marks a setting that names a property or coordinate of a record's dimension."""
+
+SHOWN_OPTIONS = 10
+"""Most allowed names an error message lists, since a dimension can have thousands."""
 
 RecordRefKind = Literal["property", "coordinate", "creates"]
 """What a record reference names: an existing property, a coordinate, or a new property."""
@@ -75,6 +79,21 @@ class RecordContents(BaseModel):
         properties = {**self.properties, dim: self.options("property", dim) | {name}}
         return self.model_copy(update={"properties": properties})
 
+    def without_dim(self, dim: str) -> "RecordContents":
+        """Remove a dimension's coordinates and properties from a copy of these contents.
+
+        Used when a playbook step removes the dimension from the data.
+
+        Args:
+            dim (str): dimension to remove (e.g., `bus`).
+
+        Returns:
+            RecordContents: copy without `dim`.
+        """
+        coordinates = {d: c for d, c in self.coordinates.items() if d != dim}
+        properties = {d: p for d, p in self.properties.items() if d != dim}
+        return self.model_copy(update={"coordinates": coordinates, "properties": properties})
+
 
 @dataclass(frozen=True)
 class _RecordRef(GroupedMetadata):
@@ -100,9 +119,16 @@ class _RecordRef(GroupedMetadata):
         if value not in options:
             raise ValueError(
                 f"{value!r} is not a {self.KIND} of {self.dim!r} in the record; "
-                f"choose from {sorted(options)}"
+                f"choose from {_some(options)}"
             )
         return value
+
+
+def _some(options: frozenset[str]) -> str:
+    """List up to `SHOWN_OPTIONS` of `options`, and say how many more there are."""
+    shown = sorted(options)[:SHOWN_OPTIONS]
+    rest = len(options) - len(shown)
+    return f"{shown}" + (f" and {rest} more" if rest else "")
 
 
 class RecordProperty(_RecordRef):
@@ -198,7 +224,8 @@ def referenced_dims(schema: object, kind: RecordRefKind) -> frozenset[str]:
 def created_properties(schema: dict, values: object) -> Iterator[tuple[str, str]]:
     """Find the properties that a block adds to the record when run with the given settings.
 
-    Only `CreatesProperty` settings given in `values` count; defaults are not read.
+    A `CreatesProperty` setting counts if `values` give it or it has a default.
+    Of the branches of a union (`anyOf`), only the first that `values` fit is read.
 
     Args:
         schema (dict): block settings JSON schema, as described in a catalogue.
@@ -209,6 +236,10 @@ def created_properties(schema: dict, values: object) -> Iterator[tuple[str, str]
     """
     definitions = schema.get("$defs", {})
 
+    def fits(node: dict, value: object) -> bool:
+        """Check whether `value` is valid against `node`."""
+        return Draft202012Validator({**node, "$defs": definitions}).is_valid(value)
+
     def walk(node: dict, value: object) -> Iterator[tuple[str, str]]:
         """Walk `value` down `node`, following `$ref`, `anyOf`, object properties and list items."""
         if "$ref" in node:
@@ -216,12 +247,15 @@ def created_properties(schema: dict, values: object) -> Iterator[tuple[str, str]
         marker = node.get(RECORD_MARKER)
         if marker is not None and marker["kind"] == "creates" and isinstance(value, str):
             yield marker["dim"], value
-        for branch in node.get("anyOf", []):
+        branch = next((b for b in node.get("anyOf", []) if fits(b, value)), None)
+        if branch is not None:
             yield from walk(branch, value)
         if isinstance(value, dict):
             for key, child in node.get("properties", {}).items():
                 if key in value:
                     yield from walk(child, value[key])
+                elif "default" in child:
+                    yield from walk(child, child["default"])
         if isinstance(value, list) and "items" in node:
             for item in value:
                 yield from walk(node["items"], item)

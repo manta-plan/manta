@@ -99,6 +99,11 @@ class FakeRemovesInvestmentPeriod(FakeBlock):
     DIMS = BlockDims(removes=frozenset({"period"}))
 
 
+@register("fake_removes_bus")
+class FakeRemovesBus(FakeBlock):
+    DIMS = BlockDims(removes=frozenset({"bus"}))
+
+
 class StrictConfig(ConfigSchema):
     required_field: int
 

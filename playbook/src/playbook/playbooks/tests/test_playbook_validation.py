@@ -315,6 +315,7 @@ READ_REGION = block("read", "fake_reads_record", **{"with": {"by": "region"}})
         ([MAKE_REGION, READ_REGION], []),
         ([READ_REGION, MAKE_REGION], [("read",)]),
         ([{"id": "nested", "playbook": steps(MAKE_REGION)}, READ_REGION], []),
+        ([MAKE_REGION, block("drop", "fake_removes_bus"), READ_REGION], [("read",)]),
     ],
 )
 def test_a_property_an_earlier_step_adds_can_be_named(build_playbook, listed, problems):
