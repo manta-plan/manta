@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { serverName, sqlString } from "../project/lib/record-server/client";
-import { levelFilter, type Level } from "./level";
+import { levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
 
@@ -16,6 +16,7 @@ import type { TimeWindow } from "./level-store";
 //                both it always is)
 //   members      the active entities at the level, narrowed by the
 //                cross-tree filter and the selected locations, if any
+//                (a selection replaces a location, see narrowingFilters)
 //   span         the period's snapshots inside the time window
 //
 // Every relation is in the shown catalog (serverName). Values are written in
@@ -94,6 +95,21 @@ export function entitiesSql(period: string): string {
     ) s USING (entity)`;
 }
 
+/**
+ * What the level and the cross-tree filter narrow by. A selection of locations
+ * replaces their location rather than adding to it: on location A, selecting
+ * B shows the entities at B, not only the lines from A to B. The rest (type,
+ * carrier, bus, entity) still applies.
+ */
+export function narrowingFilters(
+  level: Level,
+  locations: readonly string[] = [],
+  filter: CrossFilter | null = null,
+): LevelFilter[] {
+  const filters = [levelFilter(level), ...(filter ? [levelFilter(filter)] : [])];
+  return locations.length > 0 ? filters.map((f) => ({ ...f, location: null })) : filters;
+}
+
 /** Conditions on `entities` rows: the level's, the cross-tree filter's and the selected locations'. */
 export function levelConditions(
   level: Level,
@@ -101,7 +117,7 @@ export function levelConditions(
   filter: CrossFilter | null = null,
 ): string[] {
   const conditions: string[] = [];
-  for (const f of [levelFilter(level), ...(filter ? [levelFilter(filter)] : [])]) {
+  for (const f of narrowingFilters(level, locations, filter)) {
     if (f.ctype !== null) conditions.push(`ctype = ${literal(f.ctype)}`);
     if (f.carrier !== null) conditions.push(`carrier IS NOT DISTINCT FROM ${literal(f.carrier)}`);
     if (f.location !== null) conditions.push(`list_contains(locations, ${literal(f.location)})`);

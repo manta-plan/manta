@@ -114,10 +114,15 @@ function attributeValuesSql(
     SELECT x.key, t.snapshot, a.value FROM ${from} CROSS JOIN span t WHERE a.snapshot IS NULL`;
 }
 
-/** The location or bus the scope is at: its level's, else its cross-tree filter's (Generators at a location). */
+/**
+ * The location or bus the scope is at: its level's, else its cross-tree filter's
+ * (Generators at a location). Selected locations replace a location, as in
+ * narrowingFilters, so a location counts only without a selection.
+ */
 function placeOf(scope: LevelQueryScope) {
+  const selecting = (scope.locations?.length ?? 0) > 0;
   for (const level of [scope.level, scope.filter])
-    if (level?.kind === "location" || level?.kind === "bus") return level;
+    if (level?.kind === "bus" || (level?.kind === "location" && !selecting)) return level;
   return null;
 }
 
