@@ -8,11 +8,10 @@ SPDX-License-Identifier: CC-BY-4.0
 | ADR        | 488                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status     | Implemented in [#381](https://github.com/manta-plan/manta/pull/381), [#551](https://github.com/manta-plan/manta/pull/551), [#556](https://github.com/manta-plan/manta/pull/556), [#561](https://github.com/manta-plan/manta/pull/561), [#564](https://github.com/manta-plan/manta/pull/564), and [#565](https://github.com/manta-plan/manta/pull/565), 3 December 2026                             |
-| Decided in | _To be filled in by the author: the issue, meeting or PR where this was decided._                                                                                                                                                                                                                                                                                                               |
+| Decided in | [#227](https://github.com/manta-plan/manta/issues/227)                                                                                                                                                                                                                                                                                                                                          |
 
 > [!NOTE]
 > This ADR was drafted with AI assistance.
-> The author reviews it, and writes the intent and the "Decided in" row in their own words.
 
 ## Context
 
