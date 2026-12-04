@@ -112,4 +112,8 @@ class ValidatePlaybookConfigResult(BaseModel):
     """The settings each block step of a run receives, by step path (see
     PlaybookRequest.settings): the default settings, the `with` of the step, and the
     settings of the run merged, with every expression evaluated. A skipped step has no
-    entry. None when not `valid`."""
+    entry. None when not `valid`.
+
+    These settings are for display, and are not the settings to send with a run. They
+    include the values that `with` sets through an expression, and a run that sets one
+    of those is refused."""
