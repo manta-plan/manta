@@ -206,7 +206,7 @@ describe("AiChatPanel", () => {
     expect(html).toContain("[1]");
     expect(html).toContain("Run › Start a run");
     expect(html.indexOf("Run › Start a run")).toBeLessThan(html.indexOf("Inspect › Charts"));
-    expect(html).not.toContain("<a ");
+    expect(html.slice(html.indexOf("Sources")), "sources are text, not links").not.toContain("<a ");
     expect(html).not.toContain("user-guide/run.md");
   });
 

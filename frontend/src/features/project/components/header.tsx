@@ -17,6 +17,7 @@ import { AboutDialog } from "./about-dialog";
 import { KeyboardShortcutsDialog } from "./keyboard-shortcuts-dialog";
 import { useAppStore } from "../../home/store";
 import { useProjectStore } from "../store/project-store";
+import { PROJECT_SHARING_ENABLED } from "../store/slices/drawer-slice";
 import { getActiveProjectTab, projectTabSwitchHref, type ProjectTab } from "../lib/project-route";
 import { InspectResultToolbar } from "../../analyse/components/inspect-result-toolbar";
 import { startAnalyseWorkspaceTour } from "../../analyse/lib/analyse-tours";
@@ -244,12 +245,14 @@ export function Header() {
 
           {/* Right drawer (utility layer) controllers */}
           <Toolbar.Group className="flex items-center gap-0.5">
-            <ToolbarIconButton
-              icon={LuShare2}
-              label="Share"
-              active={utilityDrawerFlow === "share"}
-              onClick={() => toggleUtilityDrawer("share")}
-            />
+            {PROJECT_SHARING_ENABLED && (
+              <ToolbarIconButton
+                icon={LuShare2}
+                label="Share"
+                active={utilityDrawerFlow === "share"}
+                onClick={() => toggleUtilityDrawer("share")}
+              />
+            )}
             <ToolbarIconButton
               icon={RaiIcon}
               label="Ask Rai"
