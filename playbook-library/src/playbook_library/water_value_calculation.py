@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import pandas as pd
 import pypsa
@@ -11,7 +11,7 @@ from playbook.blocks import RecordDimCoord
 from playbook.blocks.core import BlockDims, MantaBlock
 from pydantic import Field, model_validator
 
-from playbook_library.pypsa_configs import PyPSAFixedCapacityBlockConfig
+from playbook_library.pypsa_configs import PyPSAFixedCapacityBlockConfig, PyPSAOptimizeSchema
 from playbook_library.pypsa_helpers import (
     fixed_capacity_model,
     optimize_network,
@@ -24,7 +24,14 @@ from playbook_library.pypsa_spatial_aggregation import aggregate_network, expand
 from playbook_library.pypsa_time_aggregation import snapshot_map
 
 
+class WaterValueOptimizeSchema(PyPSAOptimizeSchema):
+    linearized_unit_commitment: Literal[True] = True
+    """Use the linearised unit commitment formulation. Binary status variables would make the
+    problem mixed integer, and a mixed integer solve gives no marginal prices."""
+
+
 class WaterValueCalculationConfig(PyPSAFixedCapacityBlockConfig):
+    optimize_config: WaterValueOptimizeSchema = Field(default_factory=WaterValueOptimizeSchema)
     carriers: list[Annotated[str, RecordDimCoord("carrier")]] = Field(min_length=1)
     """Carriers of the stores to value, such as `H2`."""
 
