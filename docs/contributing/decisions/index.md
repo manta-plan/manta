@@ -48,3 +48,4 @@ This includes a decision made for the MVP and revisited after it.
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [571](0571-answer-the-chat-with-claude-from-the-docs-and-runs.md) | Answer the in-app chat with Claude, from the docs and the user's runs | Proposed |

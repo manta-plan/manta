@@ -47,6 +47,11 @@ uv run alembic downgrade -1   # roll back one revision
 uv run alembic current        # show the currently applied revision
 ```
 
+The chat's docs index (`doc_chunks`, an entity on `VectorBase`) lives in a separate pgvector database, with its own revisions in `src/manta/migrations_vector/`.
+Startup migrates only the app database, so the app starts while the vector database is down.
+`manta-ingest-docs` migrates the vector database before it reads or writes the docs index.
+Run the commands above against the vector database with `--name vector`, for example `uv run alembic --name vector revision --autogenerate -m "describe the change"`.
+
 ## File storage
 
 Files are stored in S3-compatible object storage — [SeaweedFS](https://github.com/seaweedfs/seaweedfs) locally (see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#services)), via [`S3FileStorageService`](https://github.com/manta-plan/manta/blob/main/backend/src/manta/services/s3_file_storage_service.py) (boto3 under the hood).
@@ -102,6 +107,30 @@ uv run ruff format .    # format
 
 A [pre-commit](https://pre-commit.com/) hook runs Ruff automatically before each commit and auto-fixes what it can.
 For the one-time setup, see [Pre-commit hooks](https://github.com/manta-plan/manta/blob/main/CONTRIBUTING.md#pre-commit-hooks) in `CONTRIBUTING.md`.
+
+### Fake secrets in tests
+
+Tests hold no value that looks like a secret, not even a fake one.
+The [Betterleaks](https://github.com/betterleaks/betterleaks) secret scan cannot tell a fake secret from a real one, so a fake one fails the scan on every commit that touches it.
+
+Three tests on the chat branch held fake secrets, and were removed for now:
+
+| Removed test | What it checked |
+| --- | --- |
+| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before Claude reads them. |
+| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to Claude. |
+| `test_the_vector_engine_gives_up_connecting_within_seconds` in `tests/unit/config/test_vector_database_config.py` | The vector database URL is built from the `VECTOR_POSTGRES_*` environment variables, with a connect timeout. |
+
+The chat sends what its tools return to Claude, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
+Until they come back, check that behaviour by hand when you change the redaction or a run tool.
+
+The fake values are still in the branch's history, in the commits that added these tests.
+[`.betterleaksignore`](https://github.com/manta-plan/manta/blob/main/.betterleaksignore) at the repo root lists those findings so the history scan passes.
+Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
+Never add a line for a new finding; remove the secret instead.
+
+The only real secret the backend needs is the Claude API key for the chat.
+It goes in your 1password secret manager, never in git.
 
 ## Testing
 
