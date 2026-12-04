@@ -12,7 +12,7 @@ def test_validate_playbook_config_request_leaves_the_config_out_when_none_is_giv
     # When
     request = ValidatePlaybookConfigRequest()
 
-    # Then the service falls back to the playbook's own default_config
+    # Then the service falls back to the playbook's own defaults
     assert request.config is None
 
 

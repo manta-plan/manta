@@ -29,8 +29,8 @@ class GetRunResult(BaseModel):
     with the defaults filled in, and the settings of each step under its id, with the
     `with` of the playbook included. A step that ran has every expression evaluated,
     and a step that did not run has its `with` as written. The settings come
-    from the caller's own config, or from the playbook's default_config when none was
-    given (see GET /v1/playbooks/{name} for those defaults). This is the resolved
+    from the caller's own config, or from the playbook's default_settings when none
+    was given (see GET /v1/playbooks/{name} for those defaults). This is the resolved
     config, so it cannot be posted as the config of a new run as it is: the settings
     the playbook writes in `with` are refused there."""
 
@@ -56,8 +56,8 @@ class ListRunsResult(BaseModel):
 
 class RunStepResult(BaseModel):
     name: str
-    """The step's own name within its playbook, e.g. `dispatch` (see
-    PlaybookStepResult.name)."""
+    """The step's own id within its playbook, e.g. `dispatch` (see
+    PlaybookStepSummaryResult.id)."""
 
     block: str | None
     """The name of the block this step runs, e.g. `rolling_horizon_dispatch`. None

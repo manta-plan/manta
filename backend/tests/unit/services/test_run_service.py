@@ -368,7 +368,7 @@ def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a
     [issue] = detail["issues"]
     assert issue["kind"] == "dims"
     assert issue["step_path"] == ["expansion_myopic"]
-    assert issue["config_path"] is None
+    assert issue["setting_path"] is None
     assert "'period'" in issue["message"]
     # ...and no run was minted, dispatched or persisted.
     mint_run_uuid.assert_not_called()

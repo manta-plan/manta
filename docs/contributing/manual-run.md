@@ -44,7 +44,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
-   The detail shows each step's block, its settings schema, and the playbook's `default_config`:
+   The detail has the playbook's inputs, its `default_settings`, its steps as written under `doc`, and the settings schema of each block under `blocks`:
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
@@ -63,11 +63,11 @@ You need three terminals: one for the Docker stack, one for the backend, and one
      -d '{"config": {"inputs": {"expansion_mode": "myopic"}}}'
    ```
 
-   Sending `{}` instead checks the `default_config`, which has no issues.
+   Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
    Each step writes its output as a new revision into that same store.
-   Leaving out `playbook.config` runs the playbook with its `default_config`.
+   Leaving out `playbook.config` runs the playbook with the default of each input and its `default_settings`.
    A config with issues is refused with a `422` listing the same issues the check above returns:
 
    ```bash

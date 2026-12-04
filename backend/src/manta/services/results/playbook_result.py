@@ -2,17 +2,20 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any
+from typing import Literal
 
-from playbook.playbooks import PlaybookIssueKind
+from playbook.playbooks import InputSpec, PlaybookDoc, PlaybookIssueKind
 from pydantic import BaseModel
 
 
 class PlaybookStepSummaryResult(BaseModel):
-    name: str
-    """The step's own name within its playbook, e.g. `dispatch`. Settings are filed
-    under this name in a run's config, since the same block can be used by more than
+    id: str
+    """The step's own id within its playbook, e.g. `dispatch`. Settings are filed
+    under this id in a run's config, since the same block can be used by more than
     one step."""
+
+    kind: Literal["block", "playbook"]
+    """Whether the step runs a block or a nested playbook."""
 
     block: str | None
     """The name of the block this step runs, e.g. `rolling_horizon_dispatch`. None
@@ -32,44 +35,35 @@ class ListPlaybooksResult(BaseModel):
     total: int
 
 
-class PlaybookStepConditionResult(BaseModel):
-    """A step only runs when the config value at `config` (a dotted path, e.g.
-    `inputs.expansion_mode`) equals `equals`."""
-
-    config: str
-    equals: Any
-
-
-class PlaybookStepResult(BaseModel):
-    name: str
-    """The step's own name within its playbook — see PlaybookStepSummaryResult.name."""
-
-    block: str | None
-    """The name of the block this step runs — see PlaybookStepSummaryResult.block."""
-
-    block_summary: str | None
+class PlaybookBlockResult(BaseModel):
+    summary: str
     """The block's one-line description (the first line of its docstring)."""
 
-    block_config_schema: dict | None
+    config_schema: dict
     """The block's settings, as a JSON schema. The values themselves go in a run's
-    config under this step's `name`."""
-
-    when: PlaybookStepConditionResult | None
-    """None means the step always runs."""
-
-    inputs: dict[str, str]
-    """Always empty. The key stays so that the answer has the shape the web app reads."""
+    config under the id of a step that runs this block."""
 
 
 class GetPlaybookResult(BaseModel):
     name: str
-    default_config: dict
-    """The config a run uses when it is created without one. It has the default of each
-    input of the playbook that is not required under `inputs`, and the default settings
-    of each step under its name. The settings that the `with` of a step sets are not in
-    it, since a run cannot change them."""
 
-    steps: list[PlaybookStepResult]
+    inputs: dict[str, InputSpec]
+    """The inputs a run of this playbook takes, by name: the playbook's own, and those
+    that its nested playbooks pass up with `inputs: inherit`. A run that leaves out an
+    input uses its `default`, and must give each input that is `required`."""
+
+    default_settings: dict
+    """The settings a run uses when it is created without a config, by step id. The
+    settings that the `with` of a step sets are not in it, since a run cannot change
+    them."""
+
+    doc: PlaybookDoc
+    """The playbook as its author wrote it, with each nested playbook written out in
+    place. The `if` and `with` of each step are as written: no expression is evaluated."""
+
+    blocks: dict[str, PlaybookBlockResult]
+    """Each block that a step of this playbook or of its nested playbooks runs, by
+    block name (see BlockStepDoc.block)."""
 
 
 class PlaybookIssueResult(BaseModel):
@@ -85,18 +79,19 @@ class PlaybookIssueResult(BaseModel):
     message: str
 
     step_path: list[str]
-    """The step this is about, as step names from the outermost playbook inwards:
-    `["dispatch"]` is the step `dispatch` (see PlaybookStepResult.name). Empty for a
-    problem with the playbook as a whole, such as config for a step that does not
-    exist."""
+    """The step this is about, as step ids from the outermost playbook inwards:
+    `["dispatch"]` is the step `dispatch` (see PlaybookStepSummaryResult.id). Empty
+    for a problem with the playbook as a whole, such as config for a step that does
+    not exist."""
 
-    config_path: list[str | int] | None
-    """Where in the config the problem is, as keys (and list indexes) from its top,
-    e.g. `["dispatch", "optimize_config", "horizon"]`. None for a problem that is not
-    about one setting, such as a missing dimension."""
+    input_path: list[str] | None
+    """The input with the problem, e.g. `["expansion_mode"]`. Empty for a problem with
+    the inputs as a whole. None for a problem that is not about an input."""
 
-    input: str | None
-    """Always None. The key stays so that the answer has the shape the web app reads."""
+    setting_path: list[str | int] | None
+    """Where in the settings of the step at `step_path` the problem is, as keys (and
+    list indexes) from the top of those settings, e.g. `["optimize_config", "horizon"]`.
+    None for a problem that is not about one setting, such as a missing dimension."""
 
 
 class ValidatePlaybookConfigResult(BaseModel):

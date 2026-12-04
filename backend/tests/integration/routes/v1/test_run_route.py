@@ -378,7 +378,7 @@ def test_create_run_refuses_a_config_with_issues_with_a_422(
     detail = response.json()["detail"]
     assert detail["message"] == f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with this config"
     assert [
-        (issue["kind"], issue["step_path"], issue["config_path"]) for issue in detail["issues"]
+        (issue["kind"], issue["step_path"], issue["setting_path"]) for issue in detail["issues"]
     ] == [("dims", ["expansion_myopic"], None)]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     assert _count_playbook_flow_runs(prefect_service) == flow_runs_before
