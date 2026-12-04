@@ -13,7 +13,7 @@ To learn more about the reasons behind Manta's design, see [Manta's purpose](pur
 
     Currently, the web app supports only some of the stages on this page, and some of those only in part.
     For more detail on the current functionality of each stage, see the [table of stages](index.md#what-the-web-app-supports-today).
-    Our goal is a web app that supports all seven stages as this page describes them.
+    Our goal is an application that supports all seven stages as this page describes them.
 
 ## The stages of a project
 
