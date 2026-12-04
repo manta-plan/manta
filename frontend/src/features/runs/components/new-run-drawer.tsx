@@ -6,15 +6,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FiLoader } from "react-icons/fi";
 import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
-import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
+import type { NewRunDrawerProps, RunInputs } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
 import { rootRevision } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
+import { getInitialInputs } from "../../playbook-config/inputs";
 import { getInitialSettings } from "../../playbook-config/steps";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { listRecordScenarios } from "../list-record-scenarios";
 import { useRunsStore } from "../store/runs-store";
+import { PlaybookInputsForm } from "./playbook-inputs-form";
 
 const noScenario = "__none__";
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -75,6 +77,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
     () => useRunsStore.getState().selectedPlaybook,
   );
   const dataRecordName = record?.info.id ?? null;
+  // null until the user edits an input: the playbook's defaults apply meanwhile. The edits are
+  // of one playbook, so picking another starts from that one's defaults.
+  const [editedInputs, setEditedInputs] = useState<{ playbook: string; inputs: RunInputs } | null>(
+    null,
+  );
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -90,6 +97,12 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
   const detail = playbook === null ? undefined : playbookDetails[playbook];
   const detailError = playbook === null ? undefined : playbookDetailErrors[playbook];
+  const inputs =
+    editedInputs !== null && editedInputs.playbook === playbook
+      ? editedInputs.inputs
+      : detail === undefined
+        ? {}
+        : getInitialInputs(detail);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
@@ -139,8 +152,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
       dataRecord,
       scenarioId: scenario?.name ?? null,
       scenarioLabel: scenario?.label ?? null,
-      // No input is set, so each takes the default the playbook gives it.
-      inputs: {},
+      inputs,
       settings: getInitialSettings(detail),
     });
 
@@ -199,6 +211,15 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             </p>
           )}
         </div>
+
+        {playbook === null || detail === undefined ? null : (
+          <PlaybookInputsForm
+            idPrefix="new-run-input"
+            onChange={(next) => setEditedInputs({ playbook, inputs: next })}
+            specs={detail.inputs}
+            value={inputs}
+          />
+        )}
 
         <div className="border-surface-600 bg-surface-900 rounded border p-2">
           <div className={labelClassName}>Execution</div>

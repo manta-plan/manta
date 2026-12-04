@@ -5,7 +5,7 @@
 import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
-import type { PlaybookDetail, RunSettings } from "../../utils/playbookTypes";
+import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
 import type { RunStep } from "./types";
 
 /**
@@ -19,6 +19,16 @@ export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[])
 /** The top-level steps among the step paths a check says are skipped. */
 export function toSkippedStepIds(skippedSteps: string[][]): string[] {
   return skippedSteps.filter((path) => path.length === 1).map((path) => path[0]);
+}
+
+/**
+ * The issues of a plan check that are about the draft: every one but the `config` issues.
+ *
+ * The check leaves the draft's settings out, so a `config` issue is about the playbook's
+ * defaults, which the draft's settings may replace. Start checks the settings.
+ */
+export function toPlanIssues(issues: PlaybookIssue[]): PlaybookIssue[] {
+  return issues.filter((issue) => issue.kind !== "config");
 }
 
 /** The steps a started run skipped; none while its steps have not loaded. */
@@ -52,11 +62,14 @@ export function describeStepErrors(errors: Map<string, FieldError[]>): string | 
     : `Resolve the settings of ${[...errors.keys()].map(humanize).join(", ")} before starting the run.`;
 }
 
+/** `message` with a capital: the backend writes an issue to follow the name of its subject. */
+export function toSentence(message: string): string {
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}
+
 /** The message the backend or the network gave, with a capital; or the fallback when it has none. */
 export function toMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== ""
-    ? error.message.charAt(0).toUpperCase() + error.message.slice(1)
-    : fallback;
+  return error instanceof Error && error.message !== "" ? toSentence(error.message) : fallback;
 }
 
 /** Why the Runs panel has no rows, or null when it has some. */
