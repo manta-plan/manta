@@ -154,7 +154,12 @@ A run or a step that exceeded its timeout is `TIMED_OUT`, not `FAILED`, so a cal
 Because each step keeps the name it has in the playbook, a drawing of the playbook can show the state of each step.
 
 `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run, with the run's state, so a caller knows whether the log is still growing.
-Each block's own log stays on its `run-block` flow run, which this endpoint does not read yet.
+Each block's own log stays on its `run-block` flow run.
+With `?step=<name>`, the endpoint returns the log of that step's flow run instead, such as the solver log or a traceback.
+A step with no flow run yet has no lines, and a name the playbook has no step of is a `404`.
+
+One request returns at most 200 lines.
+With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the lines after those it has until a request returns none.
 
 ## When something fails
 

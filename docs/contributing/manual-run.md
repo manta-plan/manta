@@ -85,12 +85,13 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    A step that runs has every expression evaluated, and a step that does not run has its `with` as written.
    A run cannot set what `with` sets, so for a playbook with settings in `with`, the backend refuses this `config` for a new run.
    The second returns each step's `status`: `SKIPPED` when the run's config turns the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
-   The third returns the run's logs:
+   The third returns the playbook's own logs, and the fourth those of one step, such as its solver log:
 
    ```bash
    curl -s http://localhost:8000/v1/runs/RUN_UUID -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/steps -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/logs -H "Authorization: Bearer $TOKEN"
+   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion_overnight" -H "Authorization: Bearer $TOKEN"
    ```
 
    Repeat them until the run's `status` is `COMPLETED`.

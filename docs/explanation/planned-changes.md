@@ -65,9 +65,9 @@ Manta builds no negotiation between versions until something needs it.
 
 ## The log of each step
 
-Today `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run only.
-Each block's log stays on its own `run-block` flow run.
-The web app needs the log of each step, to show next to the step that failed.
+Today the web app shows the log of the `run-playbook` flow run only.
+Each block's log stays on its own `run-block` flow run, which `GET /v1/runs/{run_uuid}/logs` returns with `?step=<name>`.
+The web app is to show the log of each step next to the step that failed.
 
 ## Runs that start from and return records
 
