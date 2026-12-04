@@ -11,7 +11,6 @@ from uuid import uuid4
 import httpx2
 import psycopg
 import pytest
-from keycloak.openid_connection import KeycloakOpenID
 
 # `chat_app_server` is the app with the chat enabled and a fake model behind it (see
 # conftest.py). `app_server` is the app as it is by default: chat disabled.
@@ -28,19 +27,6 @@ def _user(content: str) -> dict:
 
 def _assistant(content: str) -> dict:
     return {"role": "assistant", "content": content}
-
-
-@pytest.fixture
-def admin_headers(chat_app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
-    token = kc_oidc_client.token("manta-admin", "manta-admin")
-    claims = kc_oidc_client.decode_token(token["access_token"], validate=False)
-    # Registering is idempotent, and authenticating needs a registered user.
-    response = httpx2.post(
-        f"{chat_app_server}/v1/auth/register",
-        json={"username": "manta-admin", "idp_subject": claims["sub"], "idp_source": claims["iss"]},
-    )
-    assert response.status_code == 201
-    return {"Authorization": f"Bearer {token['access_token']}"}
 
 
 def _events(response: httpx2.Response) -> Iterator[tuple[str, dict]]:
