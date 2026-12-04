@@ -17,7 +17,7 @@ SPDX-License-Identifier: CC-BY-4.0
 ## Context
 
 A playbook declares `inputs`, and the `with` and `if` of a step read them through `${{ }}` expressions, as [Playbook syntax](../../reference/playbook/syntax.md) describes.
-The REST API and the web app were older than that syntax, and both worked with one `config` mapping per run.
+The REST API and the web app worked with one `config` mapping per run.
 The mapping had the input values under the key `inputs`, and beside them the settings of each step under the id of the step.
 
 That shape caused four problems.
