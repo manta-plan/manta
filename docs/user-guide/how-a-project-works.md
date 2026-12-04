@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # How a project works in Manta
 
-A project in Manta moves through seven stages from signing in to sharing a report.
+A project in Manta moves through seven stages from signing in to sharing a dashboard.
 This page explains each stage, and the kinds of analysis that Manta is designed to support.
 To learn more about the reasons behind Manta's design, see [Manta's purpose](purpose.md).
 
@@ -47,7 +47,7 @@ Manta keeps every change to the data of a project.
 
 ## Models
 
-A model is a description of an energy system that a solver can optimise.
+A model is a description of an energy system.
 It contains the network of the system, its technologies and their costs, and its time series, such as demand and weather data.
 
 Every project starts from a model.
@@ -161,8 +161,8 @@ In the Run stage, you pick a playbook and a scenario, adjust the playbook's conf
 While the run is in progress, you follow its status and its log.
 
 Manta runs each block in turn.
-Each block reads the layers from preceding blocks (or the initial input) and adds its own result layer on top;
-the last block adds the final result layer.
+Each block reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
+It then adds its own result layer, and the last block adds the final result layer.
 Manta keeps the result layer of every block, so you can inspect the intermediate results of a run.
 When a final result is unexpected, you can find the block that caused it.
 
@@ -170,11 +170,11 @@ In the Inspect stage, you read the final result layer of a run.
 It is structured just like the Build stage, but now with access to result data.
 You can see overviews of your system or drill down to specific points of interest to ensure your results look sensible and to prepare for analysis.
 
-In the Analyse stage, you can communicate model insights in reports.
-Your reports contain data as charts and tables, together with headings, text, and images.
-Each chart in a report shows the results of the run that you choose for it.
-You can also split your report to compare two runs side-by-side.
-Once you're ready, you can export the report as a PDF to print or share.
+In the Analyse stage, you can communicate model insights in dashboards.
+Your dashboards contain data as charts and tables, together with headings, text, and images.
+Each chart in a dashboard shows the results of the run that you choose for it.
+You can also split your dashboard to compare two runs side-by-side.
+Once you're ready, you can export the dashboard as a PDF to print or share.
 
 !!! note "Run, Inspect, and Analyse today"
 
