@@ -161,3 +161,4 @@ nav:
       - Architecture decisions:
           - contributing/decisions/index.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
+          - contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md
