@@ -54,7 +54,8 @@ The session checks each value against the declared dtype of its target, and refu
 It parses the labels of a `datetime` dimension from ISO strings and refuses one with an offset, and it refuses a `where` key that is a dimension of the target.
 datarecord refuses the rest, such as an unknown name, a label off its axis, or a multi-dimension given by some of its fields.
 A refused operation answers `422` with `{"detail": {"code": "operation_refused", "index", "op", "exception", "message"}}` and commits nothing; a refused commit has the `code` `commit_refused`.
-A request of the wrong shape answers FastAPI's `422` list in `detail`, each error with its `type`, `loc` and `msg` but without the `input` that may hold the credential.
+A changeset that does not parse answers `422` with the `code` `invalid_changeset`, the `index` of the operation when all errors lie in one, and the errors in `message`.
+Any other request of the wrong shape answers FastAPI's `422` list in `detail`, each error with its `type`, `loc` and `msg` but without the `input` that may hold the credential.
 
 A registration of a revision contains these views:
 

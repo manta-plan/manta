@@ -101,11 +101,13 @@ def _typed(dtype: str, value: Any, what: str) -> Any:
             return value
         case _, bool():
             pass
+        case _, int() if abs(value) > _SAFE_INT:
+            pass
         case "float", "inf" | "-inf":
             return float(value)
         case "float", int() | float() if not math.isnan(value):
             return float(value)
-        case "int", int() if abs(value) <= _SAFE_INT:
+        case "int", int():
             return value
         case "str", str():
             return value
