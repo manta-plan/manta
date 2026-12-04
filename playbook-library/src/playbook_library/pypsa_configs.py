@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, Self
 
 from playbook.blocks.core import ConfigSchema
-from pydantic import Field, computed_field, model_validator
+from pydantic import ConfigDict, Field, computed_field, model_validator
 
 from playbook_library import linopy_configs
 
@@ -20,6 +20,8 @@ except ImportError:
 
 class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
     # TODO: separate into different pydantic models per mode, which we can switch between
+    model_config = ConfigDict(title="Transmission Losses")
+
     mode: Literal["secant", "tangent"] = "secant"
     """Linear approximation method."""
 
@@ -45,6 +47,8 @@ class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
 class PyPSAOptimizeSchema(ConfigSchema):
     # TODO: dynamically generate this schema from the PyPSA optimize function
     # signature, so that we don't have to maintain it manually.
+    model_config = ConfigDict(title="Optimisation")
+
     snapshots: Sequence | None = None
     """A list of snapshots to optimise, must be a subset of n.snapshots, defaults to n.snapshots"""
 
@@ -117,6 +121,8 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # TODO: dynamically generate this schema from the PyPSA
     # optimize.optimize_with_rolling_horizon function signature, so that we don't have
     # to maintain it manually.
+    model_config = ConfigDict(title="Rolling Horizon Optimisation")
+
     horizon: int = 100
     """Number of snapshots to consider in each iteration."""
 
@@ -154,6 +160,8 @@ class PyPSAOptimizeBlockConfig(ConfigSchema):
 
 
 class LoadSheddingConfig(ConfigSchema):
+    model_config = ConfigDict(title="Load Shedding")
+
     marginal_cost: float = 100.0
     """The cost of shedding one unit of load, in the unit `sign` sets."""
 

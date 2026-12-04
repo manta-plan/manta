@@ -31,6 +31,7 @@ exclude = ["**/tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]
+addopts = "-n auto"
 markers = [
     "pypsa: needs PyPSA installed (run in the `full` environment)",
     "slow: takes minutes, solving a real network (deselect with `-m 'not slow'`)",

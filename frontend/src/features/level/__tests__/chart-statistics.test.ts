@@ -89,6 +89,20 @@ describe("attribute options", () => {
     expect(options).toEqual([expect.objectContaining({ id: "Bus · marginal_price", dim: "bus" })]);
   });
 
+  it("defaults to a stored result series when inspecting a run", () => {
+    const rows = [
+      { ctype: "Generator", attribute: "efficiency", n: 2 },
+      { ctype: "Generator", attribute: "p", n: 2 },
+    ];
+    const firstAvailable = (inspect: boolean) =>
+      attributeOptions(rows, ["Generator"], false, manifest, inspect).find(
+        (item) => item.available,
+      );
+
+    expect(firstAvailable(true)?.attribute).toBe("p");
+    expect(firstAvailable(false)?.attribute).toBe("efficiency");
+  });
+
   it("does not sum per unit values or prices", () => {
     expect(aggregationsFor("MW")).toEqual(["sum", "mean", "all", "each"]);
     expect(aggregationsFor("per unit")).toEqual(["mean", "all", "each"]);

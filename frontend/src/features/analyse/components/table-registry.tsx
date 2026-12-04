@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo, useState, type ReactNode } from "react";
+import { Dialog } from "@base-ui/react/dialog";
 import { SkeletonRows } from "../../../components/widget-states";
-import { Link, useParams } from "wouter";
-import { LuDatabase, LuSquareFunction, LuTable2 } from "react-icons/lu";
+import { LuDatabase, LuSquareFunction, LuTable2, LuX } from "react-icons/lu";
 import { computedPageId, rawPageId } from "../lib/data-pages";
+import { DataWorkspace } from "./data-workspace";
 import { resolveResultSelection, useResultSelection } from "../lib/inspect-result-selection";
-import { projectAnalyseHref } from "../../project/lib/project-route";
 import { loadAttributeTypes } from "../lib/record-result-source";
 import { recordResults } from "../../project/lib/record-results";
 import { BUILT_IN_QUERIES } from "../lib/result-queries";
@@ -16,10 +16,10 @@ import { useResultRead } from "../lib/use-result-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { RecordSearchBox } from "../../level/tree/record-search";
 
-// The Analyse tab's data: the tables we compute from a result (Computed), then
-// the result's own tables as the record stores them (Raw), grouped by the
-// component types that have them. Raw tables are for browsing; widgets read
-// computed ones.
+// The table registry, opened from the custom widget's SQL editor as a large dialog: a list of
+// the tables we compute from a result (Computed), then the result's own tables as the record
+// stores them (Raw), grouped by the component types that have them, and beside it the page of the
+// table picked. Raw tables are for browsing; widgets read computed ones.
 
 const NO_TYPES = new Map<string, string[]>();
 
@@ -40,18 +40,23 @@ function Row({
   name,
   detail,
   indent = false,
+  selected,
+  onSelect,
 }: {
   pageId: string;
   icon: typeof LuDatabase;
   name: string;
   detail?: string;
   indent?: boolean;
+  selected: string | null;
+  onSelect: (pageId: string) => void;
 }) {
-  const { projectId, detailId } = useParams<{ projectId: string; detailId?: string }>();
-  const isSelected = detailId === pageId;
+  const isSelected = selected === pageId;
   return (
-    <Link
-      href={projectAnalyseHref(projectId, isSelected ? undefined : pageId)}
+    <button
+      type="button"
+      aria-current={isSelected ? "page" : undefined}
+      onClick={() => onSelect(pageId)}
       className={`flex w-full items-center gap-2 py-1.5 pr-3 text-left text-[12px] outline-none ${indent ? "pl-6" : "pl-3"} ${isSelected ? "bg-accent-600/25" : "hover:bg-surface-700/60"}`}
     >
       <Icon
@@ -69,7 +74,7 @@ function Row({
           <code className="text-surface-400 min-w-0 truncate font-mono text-[11px]">{detail}</code>
         </>
       )}
-    </Link>
+    </button>
   );
 }
 
@@ -81,7 +86,10 @@ const matches = (text: string, term: string) =>
     .every((word) => text.toLowerCase().includes(word));
 
 /** The shown result's attributes by component type: its own results, and with `withInputs` the inputs it was solved from. */
-function useRawGroups(withInputs: boolean): { groups: [string, string[]][]; loading: boolean } {
+function useRawGroups(withInputs: boolean): {
+  groups: [string, string[]][];
+  loading: boolean;
+} {
   const info = useProjectStore((s) => s.record?.info ?? null);
   const selection = useResultSelection();
   const results = useMemo(() => (info ? recordResults(info) : []), [info]);
@@ -117,11 +125,16 @@ function useRawGroups(withInputs: boolean): { groups: [string, string[]][]; load
   return { groups, loading: result !== null && types === null };
 }
 
-export function DataPanel({ showSearch }: { showSearch: boolean }) {
+function TableList({
+  selected,
+  onSelect,
+}: {
+  selected: string | null;
+  onSelect: (pageId: string) => void;
+}) {
   const [term, setTerm] = useState("");
-  const [withInputs, setWithInputs] = useState(false);
-  // A hidden find box finds nothing.
-  const find = showSearch ? term : "";
+  const [withInputs, setWithInputs] = useState(true);
+  const find = term;
   const computed = BUILT_IN_QUERIES.filter((query) =>
     matches(`${query.name} ${query.label} ${query.description}`, find),
   );
@@ -135,9 +148,7 @@ export function DataPanel({ showSearch }: { showSearch: boolean }) {
 
   return (
     <div className="flex h-full flex-col">
-      {showSearch && (
-        <RecordSearchBox term={term} onChange={setTerm} placeholder="Find a table" autoFocus />
-      )}
+      <RecordSearchBox term={term} onChange={setTerm} placeholder="Find a table" autoFocus />
       <div className="min-h-0 flex-1 overflow-y-auto pb-1">
         {computed.length > 0 && <GroupLabel>Computed</GroupLabel>}
         {computed.map((query) => (
@@ -147,6 +158,8 @@ export function DataPanel({ showSearch }: { showSearch: boolean }) {
             icon={LuSquareFunction}
             name={query.label}
             detail={query.name}
+            selected={selected}
+            onSelect={onSelect}
           />
         ))}
         <GroupLabel
@@ -181,6 +194,8 @@ export function DataPanel({ showSearch }: { showSearch: boolean }) {
                 icon={LuTable2}
                 name={name}
                 indent
+                selected={selected}
+                onSelect={onSelect}
               />
             ))}
           </div>
@@ -192,5 +207,60 @@ export function DataPanel({ showSearch }: { showSearch: boolean }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** The button above the SQL box, and the large dialog it opens, with room around it to click the backdrop and close. A table opens beside the list, so the widget editor stays where it is. */
+export function TableRegistryDialog() {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger className="border-surface-600 text-surface-200 hover:bg-surface-700 flex h-7 w-full items-center justify-center gap-1.5 rounded border px-2.5 text-[12px] font-medium outline-none">
+        <LuDatabase size={12} />
+        Table registry
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/50 transition-opacity duration-200 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+        <Dialog.Popup className="border-surface-600 bg-surface-900 fixed inset-6 z-50 flex flex-col overflow-hidden rounded-lg border shadow-2xl shadow-black/50 transition-[opacity,transform] duration-200 outline-none data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0">
+          <div className="border-surface-600 bg-surface-800 flex shrink-0 items-center gap-3 border-b px-4 py-2.5">
+            <LuDatabase size={14} className="text-surface-400 shrink-0" />
+            <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
+              Table registry
+            </Dialog.Title>
+            <Dialog.Description className="text-surface-400 min-w-0 truncate text-[11px]">
+              Computed tables are ours, built from each solved result; widgets read these. Raw
+              tables are the result as the record stores it, to browse.
+            </Dialog.Description>
+            <Dialog.Close
+              aria-label="Close"
+              className="text-surface-400 hover:text-surface-100 ml-auto shrink-0 rounded outline-none"
+            >
+              <LuX size={16} />
+            </Dialog.Close>
+          </div>
+          <div className="flex min-h-0 flex-1">
+            <aside
+              aria-label="Tables"
+              className="border-surface-600 bg-surface-800 w-[340px] shrink-0 border-r"
+            >
+              <TableList selected={selected} onSelect={setSelected} />
+            </aside>
+            <main className="min-w-0 flex-1">
+              {selected ? (
+                <DataWorkspace pageId={selected} onOpenPage={setSelected} />
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
+                  <div className="text-surface-100 text-[13px] font-medium">Pick a table</div>
+                  <div className="text-surface-400 max-w-md text-[12px]">
+                    Its SQL, columns and a preview of the shown result appear here.
+                  </div>
+                </div>
+              )}
+            </main>
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
