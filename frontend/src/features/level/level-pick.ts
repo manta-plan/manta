@@ -61,3 +61,13 @@ export function crossFilterLabel(
       return `Bus ${filter.bus}`;
   }
 }
+
+/** The level the page highlights, in words, for its chip; null on the roots, which highlight nothing. */
+export function highlightLabel(
+  level: Level,
+  carrierName: (carrier: string) => string = (carrier) => carrier,
+): string | null {
+  if (level.kind === "all-entities" || level.kind === "all-locations") return null;
+  if (level.kind === "entity") return level.entity;
+  return crossFilterLabel(level, carrierName);
+}
