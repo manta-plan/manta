@@ -6,12 +6,14 @@ import asyncio
 import logging
 import secrets
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import httpx2
 from fastapi import Depends, HTTPException
+from pydantic import JsonValue
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -58,6 +60,17 @@ _PASSED_THROUGH_STATUS_CODES = (404, 422)
 SWEEP_INTERVAL = 60.0
 QUACK_TOUCH_INTERVAL = timedelta(minutes=1)
 _STARTING_LOCK = 4_172_903_516
+
+
+@dataclass(frozen=True)
+class DatarecordSessionApi:
+    """The API of a running session, read while its row was locked. A call to it holds no
+    lock, so another request may stop the session meanwhile, and the call then fails as a
+    transport error."""
+
+    session: UUID
+    url: str
+    secret: str
 
 
 class DatarecordSessionService:
@@ -188,6 +201,42 @@ class DatarecordSessionService:
                     raise
         self.db.commit()
 
+    def running(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSessionApi:
+        """The API of the session of `project`, started if need be and marked used, with its
+        row released: the calls to it that follow hold no lock."""
+        session, _ = self._ensure(project, user)
+        api = _api(session)
+        self.db.commit()
+        return api
+
+    def commit(self, api: DatarecordSessionApi, request: dict[str, Any]) -> str:
+        """Send a commit to the session at `api`, and answer the body of its success.
+
+        Only a refusal of the changeset, a 422 with a `code`, passes on. Any other error
+        answer is the backend's or datarecord's fault and answers 502: datarecord's own
+        faults, such as a denied key or a claim committed concurrently, reach the backend
+        as a bare 500.
+        """
+        claim = request["claim"]["id"]
+        try:
+            response = self._send(api, "POST", "/commits", json=request)
+        except httpx2.TransportError as error:
+            raise _unanswered(
+                error,
+                f"The datarecord session {api.session} did not answer the commit of claim "
+                f"{claim}, so revision {claim} may still be committed",
+            ) from error
+        detail = _json_detail(response) if response.status_code == 422 else None
+        if isinstance(detail, dict) and detail.get("code") is not None:
+            raise HTTPException(status_code=422, detail=detail)
+        if response.is_error:
+            raise BackendError(
+                status_code=502,
+                detail=f"The datarecord session {api.session} failed to commit claim {claim}, "
+                f"it answered {response.status_code}: {response.text}",
+            )
+        return response.text
+
     def sweep(self, unused_since: datetime) -> None:
         self._stop_unused(unused_since)
         self._remove_orphans()
@@ -195,7 +244,11 @@ class DatarecordSessionService:
     def ensure_datarecord_session(
         self, project_uuid: UUID, user: AuthenticatedUserResult
     ) -> tuple[DatarecordSession, list[str]]:
-        project = self.user_service.get_owned_project(project_uuid, user)
+        return self._ensure(self.user_service.get_owned_project(project_uuid, user), user)
+
+    def _ensure(
+        self, project: Project, user: AuthenticatedUserResult
+    ) -> tuple[DatarecordSession, list[str]]:
         session = self._locked_session(project, user)
         if session.status == DatarecordSessionStatus.ACTIVE and not self._is_healthy(session):
             logger.warning("Datarecord session %s does not answer, restarting it", session.uuid)
@@ -312,6 +365,8 @@ class DatarecordSessionService:
             try:
                 self._apply(session, registration)
             except HTTPException as error:
+                if error.status_code not in _PASSED_THROUGH_STATUS_CODES:
+                    raise
                 logger.warning(
                     "Skipped registration %r of project %s on replay, the session answered %d: %s",
                     registration.name,
@@ -324,10 +379,10 @@ class DatarecordSessionService:
 
     def _is_healthy(self, session: DatarecordSession) -> bool:
         try:
-            self._request(session, "GET", "/health")
-        except httpx2.TransportError:
+            response = self._send(_api(session), "GET", "/health")
+        except httpx2.HTTPError:
             return False
-        return True
+        return response.is_success
 
     def _wait_until_healthy(self, session: DatarecordSession) -> None:
         deadline = time.monotonic() + HEALTH_TIMEOUT
@@ -360,17 +415,34 @@ class DatarecordSessionService:
     def _request(
         self, session: DatarecordSession, method: str, path: str, json: Any = None
     ) -> httpx2.Response:
-        _, endpoint = _instance(session)
-        response = self.http.request(
-            method,
-            f"http://{endpoint}:{DATARECORD_SESSION_API_PORT}{path}",
-            json=json,
-            headers={"Authorization": f"Bearer {session.api_secret}"},
-        )
+        """Call `session`, passing on its 404 and 422."""
+        try:
+            response = self._send(_api(session), method, path, json=json)
+        except httpx2.TransportError as error:
+            raise _unanswered(
+                error, f"The datarecord session {session.uuid} did not answer {method} {path}"
+            ) from error
         if response.status_code in _PASSED_THROUGH_STATUS_CODES:
-            raise HTTPException(status_code=response.status_code, detail=response.json()["detail"])
+            detail = _json_detail(response)
+            if detail is None:
+                raise BackendError(
+                    status_code=502,
+                    detail=f"The datarecord session {session.uuid} answered {method} {path} "
+                    f"with {response.status_code} but no JSON detail: {response.text}",
+                )
+            raise HTTPException(status_code=response.status_code, detail=detail)
         response.raise_for_status()
         return response
+
+    def _send(
+        self, api: DatarecordSessionApi, method: str, path: str, json: Any = None
+    ) -> httpx2.Response:
+        return self.http.request(
+            method,
+            f"{api.url}{path}",
+            json=json,
+            headers={"Authorization": f"Bearer {api.secret}"},
+        )
 
     def _find_registration(
         self, session: DatarecordSession, name: str
@@ -421,3 +493,26 @@ def _instance(session: DatarecordSession) -> tuple[str, str]:
             detail=f"Datarecord session {session.uuid} is active without an instance"
         )
     return session.instance_ref, session.endpoint
+
+
+def _api(session: DatarecordSession) -> DatarecordSessionApi:
+    _, endpoint = _instance(session)
+    return DatarecordSessionApi(
+        session=session.uuid,
+        url=f"http://{endpoint}:{DATARECORD_SESSION_API_PORT}",
+        secret=session.api_secret,
+    )
+
+
+def _unanswered(error: httpx2.TransportError, detail: str) -> BackendError:
+    timed_out = isinstance(error, httpx2.ReadTimeout)
+    return BackendError(status_code=504 if timed_out else 502, detail=f"{detail}: {error!r}")
+
+
+def _json_detail(response: httpx2.Response) -> JsonValue:
+    """The `detail` of the session's error answer, or None when its body is no JSON object."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body.get("detail") if isinstance(body, dict) else None

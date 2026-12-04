@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""The failures of the routes that call the user's datarecord session, for their `responses`."""
+
+from typing import Any
+
+from fastapi import status
+
+_COMMIT_ERRORS = "see the reference page Datarecord session errors"
+
+SESSION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_502_BAD_GATEWAY: {"description": "The datarecord session failed: retry"},
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "description": "The datarecord session did not start: retry"
+    },
+    status.HTTP_504_GATEWAY_TIMEOUT: {"description": "The datarecord session is busy: retry"},
+}
+
+REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": "The project, registration, store or revision does not exist"
+    },
+    status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "The request is invalid"},
+    **SESSION_RESPONSES,
+}
+
+DELETE_REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_404_NOT_FOUND: {"description": "The project or registration does not exist"},
+    status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "The request is invalid"},
+    status.HTTP_502_BAD_GATEWAY: SESSION_RESPONSES[status.HTTP_502_BAD_GATEWAY],
+    status.HTTP_504_GATEWAY_TIMEOUT: SESSION_RESPONSES[status.HTTP_504_GATEWAY_TIMEOUT],
+}
+
+COMMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_404_NOT_FOUND: {
+        "description": f"The project, store or reference does not exist, {_COMMIT_ERRORS}"
+    },
+    status.HTTP_409_CONFLICT: {
+        "description": f"The reference moved or is not an edited scenario, {_COMMIT_ERRORS}"
+    },
+    status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Split the changeset into commits"},
+    status.HTTP_422_UNPROCESSABLE_CONTENT: {
+        "description": "The changeset is refused, `detail.code` says why"
+    },
+    status.HTTP_502_BAD_GATEWAY: {"description": f"The commit failed, {_COMMIT_ERRORS}"},
+    status.HTTP_503_SERVICE_UNAVAILABLE: {
+        "description": f"The session did not start or the reference did not move, {_COMMIT_ERRORS}"
+    },
+    status.HTTP_504_GATEWAY_TIMEOUT: {
+        "description": f"The commit may still land, {_COMMIT_ERRORS}"
+    },
+}

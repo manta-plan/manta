@@ -214,6 +214,15 @@
               }
             }
           },
+          "502": {
+            "description": "The datarecord session failed: retry"
+          },
+          "503": {
+            "description": "The datarecord session did not start: retry"
+          },
+          "504": {
+            "description": "The datarecord session is busy: retry"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -311,15 +320,20 @@
               }
             }
           },
+          "404": {
+            "description": "The project, registration, store or revision does not exist"
+          },
           "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "description": "The request is invalid"
+          },
+          "502": {
+            "description": "The datarecord session failed: retry"
+          },
+          "503": {
+            "description": "The datarecord session did not start: retry"
+          },
+          "504": {
+            "description": "The datarecord session is busy: retry"
           }
         }
       },
@@ -392,15 +406,20 @@
               }
             }
           },
+          "404": {
+            "description": "The project, registration, store or revision does not exist"
+          },
           "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "description": "The request is invalid"
+          },
+          "502": {
+            "description": "The datarecord session failed: retry"
+          },
+          "503": {
+            "description": "The datarecord session did not start: retry"
+          },
+          "504": {
+            "description": "The datarecord session is busy: retry"
           }
         }
       },
@@ -441,15 +460,17 @@
           "204": {
             "description": "Successful Response"
           },
+          "404": {
+            "description": "The project or registration does not exist"
+          },
           "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
+            "description": "The request is invalid"
+          },
+          "502": {
+            "description": "The datarecord session failed: retry"
+          },
+          "504": {
+            "description": "The datarecord session is busy: retry"
           }
         }
       }
@@ -607,6 +628,83 @@
                 }
               }
             }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "datarecord-stores"
+        ],
+        "summary": "Commit Datarecord Revision",
+        "operationId": "commit_datarecord_revision_v1_projects__project_uuid__datarecord_stores__store__datarecord_revisions_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Uuid"
+            }
+          },
+          {
+            "name": "store",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+              "title": "Store"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitDatarecordRevisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitDatarecordRevisionResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The project, store or reference does not exist, see the reference page Datarecord session errors"
+          },
+          "409": {
+            "description": "The reference moved or is not an edited scenario, see the reference page Datarecord session errors"
+          },
+          "413": {
+            "description": "Split the changeset into commits"
+          },
+          "422": {
+            "description": "The changeset is refused, `detail.code` says why"
+          },
+          "502": {
+            "description": "The commit failed, see the reference page Datarecord session errors"
+          },
+          "503": {
+            "description": "The session did not start or the reference did not move, see the reference page Datarecord session errors"
+          },
+          "504": {
+            "description": "The commit may still land, see the reference page Datarecord session errors"
           }
         }
       }
@@ -1736,6 +1834,47 @@
         ],
         "title": "AuthConfigResult"
       },
+      "CommitDatarecordRevisionRequest": {
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$",
+            "title": "Reference"
+          },
+          "expected_revision": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Expected Revision"
+          },
+          "changeset": {
+            "$ref": "#/components/schemas/DatarecordChangeset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reference",
+          "expected_revision",
+          "changeset"
+        ],
+        "title": "CommitDatarecordRevisionRequest",
+        "description": "A new revision made by applying `changeset` to `expected_revision`, the revision\nthe caller expects `reference` to point to; the reference then points to the new one."
+      },
+      "CommitDatarecordRevisionResult": {
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/DatarecordRevisionResult"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/StoreReferenceResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "reference"
+        ],
+        "title": "CommitDatarecordRevisionResult"
+      },
       "CreateDatarecordReferenceRequest": {
         "properties": {
           "name": {
@@ -1895,6 +2034,33 @@
           "revision_uuid"
         ],
         "title": "DataRecordResult"
+      },
+      "DatarecordChangeset": {
+        "properties": {
+          "format": {
+            "type": "integer",
+            "const": 1,
+            "title": "Format"
+          },
+          "operations": {
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Operations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "operations"
+        ],
+        "title": "DatarecordChangeset",
+        "description": "The ordered operations of a commit, in the datarecord session's format 1. The\nsession checks each operation against the schema of the parent revision."
       },
       "DatarecordReferenceResult": {
         "properties": {
@@ -2420,6 +2586,7 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "JsonValue": {},
       "ListDatarecordRevisionsResult": {
         "properties": {
           "store": {

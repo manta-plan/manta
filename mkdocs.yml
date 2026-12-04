@@ -148,6 +148,7 @@ nav:
       - playbook: reference/playbook/api.md
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md
+      - Datarecord session errors: reference/backend/datarecord-session-errors.md
   - Contributing:
       - contributing/index.md
       - Backend: contributing/backend.md
