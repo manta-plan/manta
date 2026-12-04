@@ -9,7 +9,7 @@ import { viewName } from "../../project/lib/record-server/view-names";
 // widgets can chart. Each is plain SQL over the record's views, written
 // without a catalog (`attributes.p`, `dimensions.snapshot`); it runs against
 // whichever result the page shows. They're listed, with their SQL and
-// assumptions, under Computed in the Data panel.
+// assumptions, under Computed in the table registry.
 //
 // Every table has a numeric `value`, plus dimension columns. Some names mean
 // more:
