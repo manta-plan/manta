@@ -8,6 +8,7 @@ import {
   NO_PERIOD,
   entitiesSql,
   inPeriod,
+  levelConditions,
   levelCtes,
   membersSql,
   scopeKey,
@@ -35,6 +36,26 @@ describe("level SQL", () => {
     expect(sql).toContain("carrier IS NOT DISTINCT FROM 'it''s'");
     expect(sql).toContain("list_has_any(locations, ['BE0 1'])");
     expect(membersSql(ALL_ENTITIES)).toBe("SELECT * FROM entities WHERE in_period");
+  });
+
+  it("lets selected locations replace a location level's location instead of ANDing it", () => {
+    const conditions = levelConditions({ kind: "location", location: "A" }, ["B"]);
+    expect(conditions).toEqual(["list_has_any(locations, ['B'])"]);
+    expect(
+      conditions.some((condition) => condition.includes("'A'")),
+      "entities at B need not touch A",
+    ).toBe(false);
+  });
+
+  it("keeps non-location narrowing when locations are selected", () => {
+    const conditions = levelConditions({ kind: "component", ctype: "Generator" }, ["A", "B"], {
+      kind: "location",
+      location: "C",
+    });
+    expect(conditions, "generators at A or B; the cross-filter's location is replaced").toEqual([
+      "ctype = 'Generator'",
+      "list_has_any(locations, ['A', 'B'])",
+    ]);
   });
 
   it("limits snapshots to the period and the time window", () => {
