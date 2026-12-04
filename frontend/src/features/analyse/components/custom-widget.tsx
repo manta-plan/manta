@@ -11,7 +11,7 @@ import Map, {
   Source,
   type MapLayerMouseEvent,
 } from "react-map-gl/maplibre";
-import "maplibre-gl/dist/maplibre-gl.css";
+import "../../../utils/maplibre-setup";
 import { LuCopy, LuDiff, LuSlidersHorizontal } from "react-icons/lu";
 import type { InspectResult } from "../lib/result-source";
 
