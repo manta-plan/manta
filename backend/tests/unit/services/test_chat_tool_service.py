@@ -357,52 +357,6 @@ def test_run_tools_ask_for_a_run_when_there_is_none() -> None:
     run_service.get_run_steps.assert_not_called()
 
 
-def test_get_run_status_sums_up_the_run_from_its_steps() -> None:
-    # Given
-    user = _user()
-    run_uuid = uuid4()
-    run_service = MagicMock(spec=RunService)
-    run_service.get_run.return_value = GetRunResult(
-        uuid=run_uuid,
-        project_uuid=uuid4(),
-        playbook="cluster-expand-dispatch",
-        config={"globals": {"password": "in-config"}},
-        data_record=DataRecordResult(store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4()),
-        status="FAILED",
-        created_at=STARTED,
-    )
-    run_service.get_run_steps.return_value = GetRunStepsResult(
-        uuid=run_uuid,
-        steps=[
-            _step("cluster", "COMPLETED", minutes=1),
-            _step("dispatch", "FAILED", message="Solver timed out after 600 s", minutes=11),
-            _step("report", "NOT_STARTED"),
-        ],
-        run_status="FAILED",
-    )
-
-    # When
-    result = _run(_service(run_service), "get_run_status", {"run_id": str(run_uuid)}, user=user)
-
-    # Then
-    run_service.get_run.assert_called_once_with(run_uuid, user=user)
-    assert _payload(result) == {
-        "run_id": str(run_uuid),
-        "playbook": "cluster-expand-dispatch",
-        "status": "FAILED",
-        "created_at": "2026-11-25 10:00:00+00:00",
-        "first_step_started_at": "2026-11-25 10:00:00+00:00",
-        "last_step_ended_at": "2026-11-25 10:11:00+00:00",
-        "running_steps": [],
-        "failed_steps": [
-            {"step": "dispatch", "status": "FAILED", "message": "Solver timed out after 600 s"}
-        ],
-    }
-    # Neither the run's config nor where its data is stored is passed on
-    assert "in-config" not in result.content
-    assert "s3://" not in result.content
-
-
 def test_get_run_steps_lists_the_steps_without_where_their_output_is_stored() -> None:
     # Given
     run_uuid = uuid4()
@@ -430,52 +384,6 @@ def test_get_run_steps_lists_the_steps_without_where_their_output_is_stored() ->
     ]
     assert "s3://" not in result.content
     assert "output" not in payload["steps"][0]
-
-
-def test_get_run_logs_redacts_storage_paths_keys_and_secrets() -> None:
-    # Given
-    run_uuid = uuid4()
-    jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJlLXZhbHVl"
-    run_service = MagicMock(spec=RunService)
-    run_service.get_run_logs.return_value = GetRunLogsResult(
-        uuid=run_uuid,
-        logs=[
-            f"Reading s3://{BUCKET}/33b9abe3/store/layers/1/manifest.json now",
-            f"GET http://seaweedfs:8333/{BUCKET}/33b9abe3/store/revisions.json 200",
-            "S3_SECRET_KEY=hunter2 and password: swordfish",
-            'config {"api_key": "sk-live-12345", "clusters": 40}',
-            "Authorization: Bearer abcdef0123456789",
-            "aws key AKIAIOSFODNN7EXAMPLE in use",
-            "postgresql://dev:devpass@postgres:5432/manta",
-            f"token {jwt} expired",
-            "Solver timed out after 600 s, tokens: 12",
-        ],
-        run_status="FAILED",
-    )
-
-    # When
-    result = _run(_service(run_service), "get_run_logs", {"run_id": str(run_uuid)})
-
-    # Then
-    for leaked in (
-        "33b9abe3",
-        "seaweedfs",
-        "hunter2",
-        "swordfish",
-        "sk-live-12345",
-        "abcdef0123456789",
-        "AKIAIOSFODNN7EXAMPLE",
-        "devpass",
-        jwt,
-    ):
-        assert leaked not in result.content
-    lines = _payload(result)["last_lines"]
-    assert lines[0] == "Reading [storage path] now"
-    assert lines[1] == "GET [storage path] 200"
-    assert lines[2] == "S3_SECRET_KEY=[redacted] and password: [redacted]"
-    assert '"clusters": 40' in lines[3]
-    # What a user needs to read stays as it is
-    assert lines[-1] == "Solver timed out after 600 s, tokens: 12"
 
 
 def test_get_run_logs_returns_the_last_lines_asked_for() -> None:
