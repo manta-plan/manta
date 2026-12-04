@@ -10,7 +10,7 @@ from uuid import UUID
 from botocore.exceptions import BotoCoreError, ClientError
 from datarecord import Claim, Revision, Store, Workspace
 from fastapi import Depends, HTTPException
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from manta.config.datarecord_config import datarecord_root, get_datarecord_workspace
 from manta.config.s3_config import layer_write_credential
@@ -84,8 +84,7 @@ class DatarecordCommitService:
             },
         )
         with _unreferenced(claim.id):
-            manifest = ManifestSummary.model_validate(committed)
-            _check_manifest(manifest, claim)
+            manifest = _manifest(committed, claim)
             reference = self.references.move(project_uuid, store, name, expected, claim.id)
         return CommitDatarecordRevisionResult(
             revision=DatarecordRevisionResult.from_revision(manifest, claim.created),
@@ -100,16 +99,10 @@ def _unreferenced(revision: UUID) -> Iterator[None]:
     suffix = f"; committed, unreferenced: {revision}"
     try:
         yield
-    except ValidationError as error:
-        raise BackendError(
-            status_code=502,
-            detail=f"The datarecord session answered a manifest the backend cannot read: "
-            f"{error}{suffix}",
-        ) from error
     except HTTPException as error:
         error.detail = f"{error.detail}{suffix}"
         raise
-    except (BotoCoreError, ClientError) as error:
+    except (BotoCoreError, ClientError, ValidationError) as error:
         raise BackendError(
             status_code=502,
             detail=f"The backend failed to move the reference in the {STORE_FILE}: {error}{suffix}",
@@ -125,6 +118,23 @@ def _referenced(dr_store: Store, name: str, store: str, revision: UUID) -> Revis
             detail=f"Reference {name!r} of store {store!r} points to revision {revision}, "
             "which the store does not hold",
         ) from None
+
+
+class _Committed(BaseModel):
+    manifest: ManifestSummary
+
+
+def _manifest(body: str, claim: Claim) -> ManifestSummary:
+    """The manifest in the session's answer `body` to the commit of `claim`."""
+    try:
+        manifest = _Committed.model_validate_json(body).manifest
+    except ValidationError as error:
+        raise BackendError(
+            status_code=502,
+            detail=f"The datarecord session answered a manifest the backend cannot read: {error}",
+        ) from error
+    _check_manifest(manifest, claim)
+    return manifest
 
 
 def _check_manifest(manifest: ManifestSummary, claim: Claim) -> None:

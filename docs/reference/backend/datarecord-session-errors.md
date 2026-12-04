@@ -44,6 +44,7 @@ The auth check takes the project from the `X-Manta-Project` header, and the othe
 
 The rows below apply to the five routes that call the session.
 These are [open a session](#open-a-session), [commit a revision](#commit-a-revision), and the routes that [get](#get-a-registration), [put](#put-a-registration), or [delete](#delete-a-registration) a registration.
+For the commit itself, the session's answers map as under [commit a revision](#commit-a-revision) instead.
 Each of these routes except the delete starts the session when it is stopped, or restarts it when it does not answer its health check.
 After a start, the backend replays every registration of the session, and the rows below apply to the replay too.
 The HTTP client of the backend waits 60 seconds for an answer of the session.
@@ -127,7 +128,7 @@ The rows below apply before the session commits.
 | The reference is `base` | 409 `Reference 'base' is the root scenario of store '<store>', which is not edited; create a reference on it and commit to that one` | Create a reference with `base` as its base, and commit to it. |
 | The reference points to another revision than `expected_revision` | 409 `Reference '<name>' of store '<store>' points to revision <revision>, not <expected>; list the references again` | List the references, then apply the edits to the current revision or tell the user that the scenario changed. |
 | The reference points to a revision that the store does not hold, so `store.json` and the store disagree | 502 `Reference '<name>' of store '<store>' points to revision <revision>, which the store does not hold` | Report a bug. |
-| The reference points to a revision of another kind than `scenario`, such as a result | 409 `Reference '<name>' of store '<store>' points to a revision of kind '<kind>', which is not edited; only a scenario is, so commit to a reference that points to a scenario revision` | Offer no edit on that reference. |
+| The reference points to a revision of another kind than `scenario`, such as a result | 409 `Reference '<name>' of store '<store>' points to a revision of kind '<kind>', which is not edited; only a scenario is, so commit to a reference that points to a scenario revision`, with `None` in place of `'<kind>'` when the revision has no kind | Offer no edit on that reference. |
 
 The rows below apply to the commit in the session.
 When the session refuses the changeset, `detail` is an object with the keys `code`, `index`, `op`, `exception`, and `message`.
@@ -139,8 +140,9 @@ The code `commit_refused` means that datarecord refused the whole commit, and `i
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
 | The session refuses the changeset | 422, an object with `code` | Show `message` at the operation at `index`, or at the changeset when `index` is null, and fix the changeset. |
-| The session answers another error, for example because it does not find the parent revision | 502 `The datarecord session <session> failed to commit claim <revision>, it answered <status>: <body>` | List the references, then retry. |
-| The connection to the session fails, or the session does not answer within 60 seconds | 502 or 504 `The datarecord session <session> did not answer the commit of claim <revision>, so revision <revision> may still be committed: <error>` | List the references, then retry. |
+| The session answers any other error status, for example a 404 because it does not find the parent revision, or a 422 without a `code` | 502 `The datarecord session <session> failed to commit claim <revision>, it answered <status>: <body>` | List the references, then retry. |
+| The connection to the session fails | 502 `The datarecord session <session> did not answer the commit of claim <revision>, so revision <revision> may still be committed: <error>` | List the references, then retry. |
+| The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer the commit of claim <revision>, so revision <revision> may still be committed: ReadTimeout(...)` | List the references, then retry. |
 
 The rows below apply after the session has committed the revision.
 Each `detail` ends in `; committed, unreferenced: <revision>`, which names the new revision: it exists in the store, and no reference points to it.
@@ -153,7 +155,7 @@ In each case, the frontend lists the references and commits the changeset again 
 | The store's `store.json` was deleted meanwhile | 404 `Store '<store>' not found in project <uuid>, list its stores at /v1/projects/<uuid>/datarecord-stores; committed, unreferenced: <revision>` |
 | Other writes changed `store.json` before each of 5 attempts to move the reference | 503 `The store.json of store '<store>' in project <uuid> changed before each of 5 writes, retry the request; committed, unreferenced: <revision>` |
 | The session answers a manifest that the backend cannot read | 502 `The datarecord session answered a manifest the backend cannot read: <error>; committed, unreferenced: <revision>` |
-| Reading or writing `store.json` fails in the bucket | 502 `The backend failed to move the reference in the store.json: <error>; committed, unreferenced: <revision>` |
+| Reading or writing `store.json` fails in the bucket, or `store.json` does not parse | 502 `The backend failed to move the reference in the store.json: <error>; committed, unreferenced: <revision>` |
 | The session committed a revision unlike the claim of the backend | 502 `The datarecord session committed revision <revision> on <parent> with meta <meta>, but the backend claimed revision <revision> on <parent> with meta <meta> and 'manta.committed_at'; committed, unreferenced: <revision>` |
 
 ## Create a reference

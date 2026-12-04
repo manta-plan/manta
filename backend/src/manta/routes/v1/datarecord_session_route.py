@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Response, Security, status
 
 from manta.routes.v1.datarecord_session_responses import (
+    DELETE_REGISTRATION_RESPONSES,
     REGISTRATION_RESPONSES,
     SESSION_RESPONSES,
 )
@@ -94,7 +95,7 @@ def put_datarecord_session_registration(
 @router.delete(
     "/registrations/{name}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=REGISTRATION_RESPONSES,
+    responses=DELETE_REGISTRATION_RESPONSES,
 )
 def delete_datarecord_session_registration(
     project_uuid: UUID,

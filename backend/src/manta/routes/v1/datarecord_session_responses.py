@@ -26,6 +26,13 @@ REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
     **SESSION_RESPONSES,
 }
 
+DELETE_REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_404_NOT_FOUND: {"description": "The project or registration does not exist"},
+    status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "The request is invalid"},
+    status.HTTP_502_BAD_GATEWAY: SESSION_RESPONSES[status.HTTP_502_BAD_GATEWAY],
+    status.HTTP_504_GATEWAY_TIMEOUT: SESSION_RESPONSES[status.HTTP_504_GATEWAY_TIMEOUT],
+}
+
 COMMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_404_NOT_FOUND: {
         "description": f"The project, store or reference does not exist, {_COMMIT_ERRORS}"

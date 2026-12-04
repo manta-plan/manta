@@ -209,8 +209,8 @@ class DatarecordSessionService:
         self.db.commit()
         return api
 
-    def commit(self, api: DatarecordSessionApi, request: dict[str, Any]) -> dict[str, Any]:
-        """Send a commit to the session at `api`, and answer the new manifest.
+    def commit(self, api: DatarecordSessionApi, request: dict[str, Any]) -> str:
+        """Send a commit to the session at `api`, and answer the body of its success.
 
         Only a refusal of the changeset, a 422 with a `code`, passes on. Any other error
         answer is the backend's or datarecord's fault and answers 502: datarecord's own
@@ -235,7 +235,7 @@ class DatarecordSessionService:
                 detail=f"The datarecord session {api.session} failed to commit claim {claim}, "
                 f"it answered {response.status_code}: {response.text}",
             )
-        return response.json()["manifest"]
+        return response.text
 
     def sweep(self, unused_since: datetime) -> None:
         self._stop_unused(unused_since)
