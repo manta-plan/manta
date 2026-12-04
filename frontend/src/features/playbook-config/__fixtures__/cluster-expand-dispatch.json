@@ -109,7 +109,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "PyPSAOptimizeSchema": {
@@ -193,7 +193,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeSchema",
+            "title": "Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -233,7 +233,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -306,7 +306,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "PyPSAOptimizeSchema": {
@@ -390,7 +390,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeSchema",
+            "title": "Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -430,7 +430,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },
@@ -520,7 +520,7 @@
                 "title": "Solver Dir"
               }
             },
-            "title": "LinopyModelSchema",
+            "title": "Solver Interface",
             "type": "object"
           },
           "PyPSAOptimizeRollingHorizonConfig": {
@@ -614,7 +614,7 @@
                 "default": null
               }
             },
-            "title": "PyPSAOptimizeRollingHorizonConfig",
+            "title": "Rolling Horizon Optimisation",
             "type": "object"
           },
           "_PyPSAOptimizeTransmissionLossesSchema": {
@@ -654,7 +654,7 @@
                 "title": "Segments"
               }
             },
-            "title": "_PyPSAOptimizeTransmissionLossesSchema",
+            "title": "Transmission Losses",
             "type": "object"
           }
         },

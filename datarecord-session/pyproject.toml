@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = "==3.14.*"
 license = "Apache-2.0"
 dependencies = [
-    "datarecord[remote]==0.1.0a2",
+    "datarecord[remote]==0.1.0a3",
     "duckdb>=2,<3",
     "fastapi>=0.141.1",
     "uvicorn[standard]>=0.52.0",
@@ -30,11 +30,13 @@ packages = ["src/datarecord_session"]
 dev = [
     "httpx>=0.28.1",
     "pytest>=9.1.1",
+    "pytest-xdist>=3.8",
     "ruff>=0.16.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n auto"
 
 [tool.ruff]
 target-version = "py314"

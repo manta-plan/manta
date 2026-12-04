@@ -4,7 +4,17 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { setRecordCatalog } from "../../project/lib/record-server/client";
-import { entitiesSql, levelCtes, membersSql, scopeKey, spanCondition, spanSql } from "../level-sql";
+import {
+  NO_PERIOD,
+  entitiesSql,
+  inPeriod,
+  levelCtes,
+  membersSql,
+  scopeKey,
+  spanCondition,
+  spanSql,
+  timestepSql,
+} from "../level-sql";
 import { ALL_ENTITIES } from "../level";
 
 afterEach(() => setRecordCatalog(null));
@@ -33,6 +43,30 @@ describe("level SQL", () => {
     const condition = spanCondition("snapshot", "2030", window);
     expect(condition).toContain("snapshot.timestep >= '2030-01-01T00:00:00Z'::TIMESTAMP");
     expect(condition).toContain("snapshot.timestep < '2030-01-08T00:00:00Z'::TIMESTAMP");
+  });
+
+  it("reads a plain datetime snapshot, with no period, as the timestep itself", () => {
+    expect(spanCondition("snapshot", NO_PERIOD, null)).toBe("true");
+    const window = {
+      start: "2030-01-01T00:00:00Z",
+      end: "2030-01-08T00:00:00Z",
+      label: "Week",
+      months: [0],
+    };
+    const condition = spanCondition("snapshot", NO_PERIOD, window);
+    expect(condition).toBe(
+      "snapshot >= '2030-01-01T00:00:00Z'::TIMESTAMP AND snapshot < '2030-01-08T00:00:00Z'::TIMESTAMP AND month(snapshot) IN (1)",
+    );
+    expect(condition).not.toContain(".period");
+    expect(condition).not.toContain(".timestep");
+    expect(timestepSql("t.snapshot", NO_PERIOD)).toBe("t.snapshot");
+    expect(timestepSql("t.snapshot", "2030")).toBe("t.snapshot.timestep");
+  });
+
+  it("counts every entity as active when the record has no periods", () => {
+    expect(entitiesSql(NO_PERIOD)).toContain("coalesce(NULL::DOUBLE IS NULL OR");
+    expect(inPeriod(NO_PERIOD)).toBe("");
+    expect(inPeriod("2030")).toBe(" in 2030");
   });
 
   it("keeps only a season's months inside its bounds, and tells windows apart in cache keys", () => {

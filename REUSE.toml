@@ -4,7 +4,12 @@ SPDX-PackageSupplier = "Manta contributors"
 SPDX-PackageDownloadLocation = "https://github.com/manta-plan/manta"
 
 [[annotations]]
-path = ["**/uv.lock", "**/pixi.lock", "frontend/pnpm-lock.yaml"]
+path = [
+    "**/uv.lock",
+    "**/pixi.lock",
+    "frontend/pnpm-lock.yaml",
+    "scripts/deploy/instance-env.list",
+]
 SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC0-1.0"
 

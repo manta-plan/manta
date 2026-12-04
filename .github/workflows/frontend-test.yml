@@ -6,6 +6,10 @@ name: Frontend test
 
 on:
   pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-test.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

@@ -143,11 +143,15 @@ export function RecordScenariosPanel({
           const key = `${activeTab}:${scenario.name}`;
           const isOpen = childCount > 0 && !collapsed.has(key);
           const parent = scenario.parent ? byName.get(scenario.parent) : undefined;
-          const isShown = scenario.name === record.scenario && !shownDraft;
+          const isBuild = activeTab === "changes";
+          const isShown = isBuild && scenario.name === record.scenario && !shownDraft;
           const ownDrafts = withDrafts
             ? drafts.filter((draft) => draft.parent === scenario.name)
             : [];
-          const canShow = Boolean(scenario.catalog);
+          const clickScenario = () => {
+            if (scenario.catalog) showScenario(scenario.name);
+            else if (childCount > 0) toggle(key);
+          };
           // One of its run results is shown, but not listed here: say which.
           const hiddenRunResult =
             isRunResult(shown) &&
@@ -168,24 +172,24 @@ export function RecordScenariosPanel({
           return (
             <div key={scenario.name}>
               <div
-                onClick={() =>
-                  canShow ? showScenario(scenario.name) : childCount > 0 && toggle(key)
-                }
+                onClick={isBuild ? clickScenario : undefined}
                 title={
                   [
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
-                    canShow && !isShown && "Click to show it",
+                    isBuild && scenario.catalog && !isShown && "Click to show it",
                   ]
                     .filter(Boolean)
                     .join("\n") || undefined
                 }
-                className={`group flex h-[26px] cursor-pointer items-center gap-1.5 px-2 text-[12px] ${
+                className={`group flex h-[26px] items-center gap-1.5 px-2 text-[12px] ${isBuild ? "cursor-pointer" : ""} ${
                   isShown
                     ? "bg-accent-600/25 text-surface-50"
                     : hiddenRunResult
                       ? "bg-accent-600/10 text-surface-100"
-                      : "text-surface-200 hover:bg-surface-700/60"
+                      : isBuild
+                        ? "text-surface-200 hover:bg-surface-700/60"
+                        : "text-surface-200"
                 }`}
               >
                 <button
@@ -196,7 +200,8 @@ export function RecordScenariosPanel({
                     event.stopPropagation();
                     toggle(key);
                   }}
-                  className="text-surface-400 hover:text-surface-100 flex w-3 shrink-0 justify-center outline-none"
+                  aria-expanded={childCount > 0 ? isOpen : undefined}
+                  className="text-surface-400 hover:text-surface-100 flex w-3 shrink-0 justify-center outline-none enabled:cursor-pointer"
                 >
                   {childCount > 0 &&
                     (isOpen ? <LuChevronDown size={12} /> : <LuChevronRight size={12} />)}

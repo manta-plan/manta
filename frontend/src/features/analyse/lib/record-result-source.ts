@@ -54,10 +54,34 @@ async function ensureOpen(result: InspectResult): Promise<void> {
 
 // ------------------------------------------------------------ Running SQL
 
+const periodShapes = new Map<string, Promise<boolean>>();
+
+/** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
+function snapshotHasPeriods(result: InspectResult): Promise<boolean> {
+  let shape = periodShapes.get(result.catalog);
+  if (!shape) {
+    // A run result's catalog has to be attached before it can be read.
+    shape = ensureOpen(result)
+      .then(() =>
+        serverQuery<{ type: string }>(
+          compileQuerySql(
+            "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
+            result.catalog,
+          ),
+        ),
+      )
+      .then(([row]) => row === undefined || row.type.startsWith("STRUCT"));
+    periodShapes.set(result.catalog, shape);
+    shape.catch(() => periodShapes.delete(result.catalog));
+  }
+  return shape;
+}
+
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
 export async function runResultSql<T>(result: InspectResult, sql: string): Promise<T[]> {
   await ensureOpen(result);
-  return serverQuery<T>(compileQuerySql(sql, result.catalog));
+  const hasPeriods = await snapshotHasPeriods(result);
+  return serverQuery<T>(compileQuerySql(sql, result.catalog, BUILT_IN_QUERIES, hasPeriods));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -79,9 +103,11 @@ export async function loadAttributeTypes(result: InspectResult): Promise<Map<str
 
 /** The record's investment periods, from one result (cached by the caller, through SWR). */
 async function loadPeriods(result: InspectResult): Promise<string[]> {
+  // A record without investment periods has none to list.
+  if (!(await snapshotHasPeriods(result))) return [];
   const rows = await runResultSql<{ period: string }>(
     result,
-    "SELECT DISTINCT CAST(snapshot.period AS VARCHAR) AS period FROM dimensions.snapshot ORDER BY 1",
+    "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",
   );
   return rows.map((row) => row.period);
 }
@@ -181,8 +207,8 @@ export function effectiveAggregate(kind: ValueKind, aggregate: Aggregate): Aggre
 /** A grouped column as a label: a snapshot as its time (with the period when more than one is shown). */
 function labelSql(name: string, withPeriod: boolean): string {
   if (name !== "snapshot") return `coalesce(CAST(${column(name)} AS VARCHAR), '(none)')`;
-  const time = "strftime(snapshot.timestep, '%-d %b %H:%M')";
-  return withPeriod ? `CAST(snapshot.period AS VARCHAR) || ' · ' || ${time}` : time;
+  const time = "strftime(@timestep(snapshot), '%-d %b %H:%M')";
+  return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
 }
 
 /** The widget's query as SQL over its source query (which reads plain record names). */
@@ -205,12 +231,12 @@ function widgetSql(source: ResultQuery, request: QueryRequest): string {
     !groups.includes("snapshot") &&
     periods !== 1
       ? periods === null
-        ? " / (SELECT count(DISTINCT snapshot.period) FROM dimensions.snapshot)"
+        ? " / (SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)"
         : ` / ${periods}`
       : "";
   const order =
     groups[0] === "snapshot"
-      ? "epoch(any_value(snapshot.timestep)) + 1e10 * any_value(snapshot.period)"
+      ? "epoch(any_value(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)"
       : "NULL::DOUBLE";
   if (source.kind === "static" || !timed) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);

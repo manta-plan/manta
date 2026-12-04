@@ -21,9 +21,20 @@ import type { TimeWindow } from "./level-store";
 // Every relation is in the shown catalog (serverName). Values are written in
 // with sqlString / numbers, never interpolated raw.
 
+/**
+ * The period of a record whose `snapshot` is a plain datetime: it has no investment
+ * periods, so every entity is active and the one "period" spans every snapshot.
+ */
+export const NO_PERIOD = "";
+
+/** In ` in 2030`: the period as a phrase, empty for a record without periods. */
+export function inPeriod(period: string): string {
+  return period === NO_PERIOD ? "" : ` in ${period}`;
+}
+
 export interface LevelQueryScope {
   level: Level;
-  /** The investment period (a snapshot period, as text). */
+  /** The investment period (a snapshot period, as text), or NO_PERIOD when the record has none. */
   period: string;
   /** The time window; null is the period's full span. */
   timeWindow: TimeWindow | null;
@@ -37,6 +48,7 @@ const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sq
 
 /** The period as a number for build_year arithmetic; a period that isn't one (a label) makes every entity active. */
 function periodNumber(period: string): string {
+  if (period === NO_PERIOD) return "NULL::DOUBLE";
   const value = Number(period);
   return Number.isFinite(value) ? String(value) : "NULL::DOUBLE";
 }
@@ -52,8 +64,8 @@ export function entitiesSql(period: string): string {
            list_filter(list_distinct([coalesce(a.bus, b.bus0)] || coalesce(b.outputs, [])), lambda x: x IS NOT NULL) AS buses,
            list_filter(list_distinct([coalesce(a.location, b.location0)] || coalesce(b.output_locations, [])), lambda x: x IS NOT NULL) AS locations,
            CASE e.ctype WHEN 'Store' THEN 'e_nom' WHEN 'Line' THEN 's_nom' WHEN 'Transformer' THEN 's_nom'
-                        WHEN 'Load' THEN NULL WHEN 'GlobalConstraint' THEN NULL ELSE 'p_nom' END AS cap_attribute,
-           CASE WHEN e.ctype NOT IN ('Load', 'GlobalConstraint') THEN coalesce(s.capacity, 0) END AS capacity,
+                        WHEN 'Load' THEN NULL ELSE 'p_nom' END AS cap_attribute,
+           CASE WHEN e.ctype <> 'Load' THEN coalesce(s.capacity, 0) END AS capacity,
            s.capacity_opt,
            coalesce(s.build_year, 0) AS build_year,
            coalesce(s.lifetime, 'inf'::DOUBLE) AS lifetime,
@@ -111,22 +123,27 @@ export function membersSql(
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 
-/** A condition on a `snapshot` struct column: in the period and the window. */
+/** The timestep of a `snapshot` column: a field of the struct, or the column itself when the record has no periods. */
+export function timestepSql(column: string, period: string): string {
+  return period === NO_PERIOD ? column : `${column}.timestep`;
+}
+
+/** A condition on a `snapshot` column: in the period (when the record has any) and the window. */
 export function spanCondition(
   column: string,
   period: string,
   timeWindow: TimeWindow | null,
 ): string {
-  const conditions = [`${column}.period::VARCHAR = ${sqlString(period)}`];
+  const timestep = timestepSql(column, period);
+  const conditions =
+    period === NO_PERIOD ? [] : [`${column}.period::VARCHAR = ${sqlString(period)}`];
   if (timeWindow) {
-    conditions.push(`${column}.timestep >= ${sqlString(timeWindow.start)}::TIMESTAMP`);
-    conditions.push(`${column}.timestep < ${sqlString(timeWindow.end)}::TIMESTAMP`);
+    conditions.push(`${timestep} >= ${sqlString(timeWindow.start)}::TIMESTAMP`);
+    conditions.push(`${timestep} < ${sqlString(timeWindow.end)}::TIMESTAMP`);
     if (timeWindow.months)
-      conditions.push(
-        `month(${column}.timestep) IN (${timeWindow.months.map((m) => m + 1).join(", ")})`,
-      );
+      conditions.push(`month(${timestep}) IN (${timeWindow.months.map((m) => m + 1).join(", ")})`);
   }
-  return conditions.join(" AND ");
+  return conditions.length > 0 ? conditions.join(" AND ") : "true";
 }
 
 /** The `span` CTE body: the period's snapshots in the window. */

@@ -38,10 +38,11 @@ scipy = ">=1.13"
 pyarrow = ">=25"
 
 [feature.pypsa.pypi-dependencies]
-datarecord = { version = "==0.1.0a2", extras = ["remote", "pypsa"] }
+datarecord = { version = "==0.1.0a3", extras = ["remote", "pypsa"] }
 
 [feature.dev.dependencies]
 pytest = ">=8"
+pytest-xdist = ">=3.8"
 
 [feature.tsam.dependencies]
 # Only to check that the segmentation in `time_partition` is still that of tsam.

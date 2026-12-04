@@ -114,7 +114,7 @@ Keep PyPSA imports inside the block modules.
    `cluster_expand_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
    Give every input a default, so that a user can run the playbook without setting any.
 4. Write the default of every other setting in `playbooks/configs/`, in a file with the same name as the playbook file, by step id.
-   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `time_aggregation` each expansion step solves by, and the dispatch windows of `dispatch`.
+   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `time_aggregation` each expansion step solves by, the dispatch windows of `dispatch`, and that `dispatch` sheds load where its fixed capacities fall short.
    A run starts from these settings and can change each of them.
 5. Run the tests.
    The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs and default settings, so a default that cannot run fails there.

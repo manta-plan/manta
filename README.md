@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # Manta
 
 <!-- --8<-- [start:docs-preamble] -->
-[![Backend tests](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml?query=branch%3Amain) [![Playbook tests](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml?query=branch%3Amain) [![Runner tests](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml?query=branch%3Amain) [![Documentation](https://readthedocs.org/projects/manta-plan/badge/?version=latest)](https://manta-plan.readthedocs.io/en/latest/) [![Licence](https://img.shields.io/github/license/manta-plan/manta)](https://github.com/manta-plan/manta/blob/main/LICENSE) [![REUSE status](https://api.reuse.software/badge/github.com/manta-plan/manta)](https://api.reuse.software/info/github.com/manta-plan/manta) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196)](https://www.conventionalcommits.org/en/v1.0.0/)
+[![Backend tests](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml?query=branch%3Amain) [![Playbook tests](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml?query=branch%3Amain) [![Runner tests](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml?query=branch%3Amain) [![Documentation](https://readthedocs.org/projects/manta-plan/badge/?version=latest)](https://manta-plan.readthedocs.io/en/latest/) [![Licence](https://img.shields.io/github/license/manta-plan/manta)](https://github.com/manta-plan/manta/blob/main/LICENSE) [![REUSE status](https://api.reuse.software/badge/github.com/manta-plan/manta)](https://api.reuse.software/info/github.com/manta-plan/manta) [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/manta-plan/manta/main.svg)](https://results.pre-commit.ci/latest/github/manta-plan/manta/main) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196)](https://www.conventionalcommits.org/en/v1.0.0/)
 
 Manta is an open-source energy modeling tool, designed to make cutting-edge energy models accessible to all.
 
@@ -164,13 +164,13 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its first data store, which the backend copied into the project when it was created.
+- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
 - A run executes on a copy of the data record you pick, in the backend's own storage.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
-  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` in `backend/.env`, the backend answers `503` and nothing is sent.
+  Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
 ### 3. Walk through the app
 
@@ -206,7 +206,7 @@ That has consequences for what you see:
 | What | Works | Not yet |
 | --- | --- | --- |
 | Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
+| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
 | Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
@@ -271,13 +271,22 @@ It runs the same stack as [Running Manta locally](#running-manta-locally): `comp
 Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](.github/workflows/deploy.yml)).
 The inputs are:
 
-| Input         | Meaning                                                       |
-| ------------- | ------------------------------------------------------------- |
-| `vm_name`     | VM name, also the subdomain (`<vm_name>.manta-plan.org`)      |
-| `gcp_project` | GCP project that hosts the VM                                 |
-| `ref`         | branch, tag or SHA to deploy (default `main`)                 |
-| `reset_data`  | delete the instance's data (database, files, users) first     |
-| `dry_run`     | only check the configuration, authentication and permissions  |
+| Input          | Meaning                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- |
+| `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
+| `gcp_project`  | GCP project that hosts the VM                                                       |
+| `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
+| `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
+| `reset_data`   | delete the instance's data (database, files, users) first                           |
+| `dry_run`      | only check the configuration, authentication and permissions                        |
+
+`machine_type` applies only when the workflow creates the VM.
+If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
+To resize an existing VM, stop it and edit its machine type in GCP.
+The workflow chooses the boot disk type from the machine series.
+The older series that accept Persistent Disk, such as E2 and N2, get `pd-balanced`.
+Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
+So does a bare metal machine type of any series, such as `c3-standard-192-metal`.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
@@ -298,10 +307,52 @@ published on every interface. To bind them to one address (for example
 variable `BIND_IP`, or the same variable on the VM's environment to override it
 for that VM. The next deployment applies it, with no change to the scripts.
 
+### Instance settings
+
+Some settings differ per instance and must stay out of the repository, such as the address and secret of the feedback script.
+A deployment injects them into the backend from GitHub:
+
+1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
+   A setting on the repository applies to every VM.
+   The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
+   When a secret and a variable have the same name, the secret wins.
+3. Deploy.
+   The workflow writes the settings that are set to `/etc/manta/instance.env` on the VM, readable by root only, and the backend reads that file after `backend/.env`.
+   Compose reads it too, so a setting that a compose file substitutes as `${NAME:-default}`, such as `GUEST_LOGIN_ENABLED`, takes its value from it.
+
+A setting that is set nowhere is left out, and the backend uses its default.
+Removing a setting in GitHub removes it from the VM at the next deployment.
+A value must not contain a single quote or a line break.
+A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
+
+### Replacing the default admin login
+
+Every instance starts with the user `manta-admin`, password `manta-admin`.
+On an instance that others can reach, such as `pentest`, replace that login with a random one, set as secrets on the VM's environment:
+
+```bash
+username="admin-$(openssl rand -hex 4)"
+password="$(openssl rand -base64 24)"
+echo "$username $password"
+gh secret set MANTA_ADMIN_USERNAME --env pentest --body "$username"
+printf %s "$password" | gh secret set MANTA_ADMIN_PASSWORD --env pentest
+```
+
+The commands print the login once, so store it in a password manager: GitHub does not show a secret again.
+The environment must exist, which it does after the first deployment to the VM, or after you create it under **Settings > Environments**.
+
+Then deploy with `reset_data` ticked.
+Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
+Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
+To rotate the login, set both secrets again and deploy with `reset_data` again.
+
 ### Deploying the `app` branch
 
 [`deploy-app.yml`](.github/workflows/deploy-app.yml) calls the same workflow on every push to the `app` branch and deploys it to `app.manta-plan.org`.
-Guest login is off on that instance, so only existing users can sign in. Every other VM keeps it.
+Guest login is off on that instance, so only existing users can sign in: set the variable `GUEST_LOGIN_ENABLED` to `false` on the `app` environment (see Instance settings).
+Without it, guests can sign in.
 To release, fast-forward `app` to the commit you want to ship:
 
 ```bash

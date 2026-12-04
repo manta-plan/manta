@@ -9,7 +9,6 @@ import { isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   collectGroups,
   groupLabel,
-  humanize,
   isConstant,
   isLinkedInput,
   resolveSchema,
@@ -99,7 +98,7 @@ function ObjectFields({
       !flat ||
       isConstant(property) ||
       !(isLinkedInput(property)
-        ? resolveSchema(key, property, context.defs).defName !== null
+        ? resolveSchema(key, property, context.defs).defTitle !== null
         : resolveSchema(key, property, context.defs).kind === "object"),
   );
 
@@ -452,10 +451,7 @@ function GroupSection({ context, group, groups, root, onChange }: GroupSectionPr
       className="border-surface-600 bg-surface-900 rounded-md border p-3"
       open={isEnabled && !nullable}
     >
-      <summary className="cursor-pointer text-sm font-semibold">
-        {label}
-        <span className="text-surface-400 ml-2 text-xs font-normal">({humanize(group.key)})</span>
-      </summary>
+      <summary className="cursor-pointer text-sm font-semibold">{label}</summary>
       <div className="mt-3 grid gap-4">
         {blocked ? (
           <p className="text-surface-400 text-xs">Enable {groupLabel(parent.resolved)} first.</p>

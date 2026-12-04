@@ -56,7 +56,7 @@ export function DataCatalogSection() {
 
   return (
     <HomeSectionFrame>
-      <SectionHeader title="Data Catalog" description="The data stores of your projects." />
+      <SectionHeader title="Data Catalogue" description="The data stores of your projects." />
 
       <HomeCard className="overflow-hidden p-0">
         <table className="w-full text-left text-[12px]">

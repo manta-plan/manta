@@ -40,6 +40,15 @@ export const COLORS = {
   line: "#94a3b8",
 };
 
+/**
+ * A branch's drawn width in px: `t` is its 0–1 position on the line colouring
+ * ramp, or null when lines are not coloured; else lit lines widen with capacity.
+ */
+export function branchWidth(on: boolean, capacity: number, t: number | null): number {
+  if (t !== null) return 2 + t * 4;
+  return on ? Math.min(7, 2 + capacity / 2000) : 1.5;
+}
+
 /** A diamond marker image id for a colour; drawn on demand (styleimagemissing). */
 export const diamondIcon = (color: string) => `site-diamond:${color}`;
 
