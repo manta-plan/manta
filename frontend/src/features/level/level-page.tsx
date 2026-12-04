@@ -21,6 +21,7 @@ import { useProjectStore } from "../project/store/project-store";
 import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
+import { returnToStart } from "./start-view";
 import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
 import {
   SPLIT_HEIGHT_DEFAULT,
@@ -52,6 +53,7 @@ export function LevelPage({
   const scope = useLevelScope(level);
   const resetForLevel = useLevelStore((s) => s.resetForLevel);
   const setCrossFilter = useLevelStore((s) => s.setCrossFilter);
+  const focusMap = useProjectStore((s) => s.focusMap);
   const pageId = levelPageId(level);
   // What belongs to the last level (filters, sort, focus, picks) goes.
   useEffect(() => resetForLevel(), [pageId, resetForLevel]);
@@ -68,10 +70,11 @@ export function LevelPage({
         if (outcome.kind === "filter") setCrossFilter(pageId, outcome.filter);
         else openPage(levelPageId(outcome.level));
       },
+      returnToStart: () => returnToStart(level, openPage, focusMap),
     }),
     // scope is rebuilt each render; its key says when it changed.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [pageId, stage, result, scope && scopeKey(scope), openPage, setCrossFilter],
+    [pageId, stage, result, scope && scopeKey(scope), openPage, setCrossFilter, focusMap],
   );
 
   return (
