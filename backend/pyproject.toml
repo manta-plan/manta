@@ -57,6 +57,7 @@ dev = [
     "diff-cover>=10.5.0",
     "pytest>=9.1.1",
     "pytest-cov>=7.0.0",
+    "pytest-xdist>=3.8",
     "ruff>=0.16.0",
     "testcontainers>=4.15.0",
 ]
@@ -81,7 +82,7 @@ ignore = ["B008"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v"
+addopts = "-v -n auto --dist loadgroup"
 
 [tool.coverage.run]
 source = ["manta"]

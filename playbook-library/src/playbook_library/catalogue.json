@@ -3,6 +3,71 @@
     "myopic_capacity_expansion": {
       "config_schema": {
         "$defs": {
+          "Aggregation": {
+            "additionalProperties": false,
+            "properties": {
+              "bus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bus"
+              },
+              "clip_p_max_pu": {
+                "anyOf": [
+                  {
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clip P Max Pu"
+              },
+              "entity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Entity"
+              },
+              "snapshot": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot"
+              },
+              "ungrouped": {
+                "default": "keep",
+                "enum": [
+                  "keep",
+                  "drop"
+                ],
+                "title": "Ungrouped",
+                "type": "string"
+              }
+            },
+            "title": "Model Aggregation",
+            "type": "object"
+          },
           "LinopyModelSchema": {
             "additionalProperties": false,
             "properties": {
@@ -184,20 +249,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "aggregation": {
+            "$ref": "#/$defs/Aggregation"
+          },
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema"
-          },
-          "time_aggregation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Time Aggregation"
           }
         },
         "title": "Myopic Foresight Capacity Expansion",
@@ -220,6 +276,71 @@
     "overnight_capacity_expansion": {
       "config_schema": {
         "$defs": {
+          "Aggregation": {
+            "additionalProperties": false,
+            "properties": {
+              "bus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bus"
+              },
+              "clip_p_max_pu": {
+                "anyOf": [
+                  {
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clip P Max Pu"
+              },
+              "entity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Entity"
+              },
+              "snapshot": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot"
+              },
+              "ungrouped": {
+                "default": "keep",
+                "enum": [
+                  "keep",
+                  "drop"
+                ],
+                "title": "Ungrouped",
+                "type": "string"
+              }
+            },
+            "title": "Model Aggregation",
+            "type": "object"
+          },
           "LinopyModelSchema": {
             "additionalProperties": false,
             "properties": {
@@ -401,6 +522,9 @@
         },
         "additionalProperties": false,
         "properties": {
+          "aggregation": {
+            "$ref": "#/$defs/Aggregation"
+          },
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema"
           },
@@ -415,18 +539,6 @@
             ],
             "default": null,
             "title": "Period"
-          },
-          "time_aggregation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Time Aggregation"
           }
         },
         "title": "Overnight Capacity Expansion",
@@ -448,6 +560,71 @@
     "perfect_capacity_expansion": {
       "config_schema": {
         "$defs": {
+          "Aggregation": {
+            "additionalProperties": false,
+            "properties": {
+              "bus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bus"
+              },
+              "clip_p_max_pu": {
+                "anyOf": [
+                  {
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clip P Max Pu"
+              },
+              "entity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Entity"
+              },
+              "snapshot": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot"
+              },
+              "ungrouped": {
+                "default": "keep",
+                "enum": [
+                  "keep",
+                  "drop"
+                ],
+                "title": "Ungrouped",
+                "type": "string"
+              }
+            },
+            "title": "Model Aggregation",
+            "type": "object"
+          },
           "LinopyModelSchema": {
             "additionalProperties": false,
             "properties": {
@@ -629,20 +806,11 @@
         },
         "additionalProperties": false,
         "properties": {
+          "aggregation": {
+            "$ref": "#/$defs/Aggregation"
+          },
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema"
-          },
-          "time_aggregation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Time Aggregation"
           }
         },
         "title": "Perfect Foresight Capacity Expansion",
@@ -665,6 +833,71 @@
     "rolling_horizon_dispatch": {
       "config_schema": {
         "$defs": {
+          "Aggregation": {
+            "additionalProperties": false,
+            "properties": {
+              "bus": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bus"
+              },
+              "clip_p_max_pu": {
+                "anyOf": [
+                  {
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Clip P Max Pu"
+              },
+              "entity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Entity"
+              },
+              "snapshot": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshot"
+              },
+              "ungrouped": {
+                "default": "keep",
+                "enum": [
+                  "keep",
+                  "drop"
+                ],
+                "title": "Ungrouped",
+                "type": "string"
+              }
+            },
+            "title": "Model Aggregation",
+            "type": "object"
+          },
           "LinopyModelSchema": {
             "additionalProperties": false,
             "properties": {
@@ -878,6 +1111,9 @@
         },
         "additionalProperties": false,
         "properties": {
+          "aggregation": {
+            "$ref": "#/$defs/Aggregation"
+          },
           "load_shedding": {
             "anyOf": [
               {
@@ -907,18 +1143,6 @@
             ],
             "default": null,
             "title": "Periods"
-          },
-          "time_aggregation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Time Aggregation"
           }
         },
         "title": "Rolling Horizon Dispatch",

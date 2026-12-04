@@ -6,6 +6,10 @@ name: Datarecord session test
 
 on:
   pull_request:
+    paths:
+      - "datarecord-session/**"
+      - ".github/workflows/datarecord-session-test.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read
