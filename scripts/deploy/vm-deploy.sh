@@ -13,7 +13,7 @@
 # backend/.env, and the images are pulled from a registry, where
 # .github/workflows/publish-images.yml pushed them tagged with the commit SHA.
 #
-#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--no-guest-login] [--reset-data]' \
+#   scripts/deploy/gcp-ssh.sh 'sudo bash -s -- --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]' \
 #     < scripts/deploy/vm-deploy.sh
 #
 # --image-prefix is the registry path the images share (ghcr.io/manta-plan),
@@ -29,10 +29,12 @@
 # over HTTPS. The certificate lives in the caddy-data volume and outlives
 # redeployments.
 #
-# --no-guest-login hides "Continue as guest" and makes the backend refuse guest
-# logins (GUEST_LOGIN_ENABLED=false), so only existing users can sign in. Both
-# follow from the backend's setting at runtime, so the same images serve
-# instances with and without guest logins.
+# /etc/manta/instance.env, when it exists, holds the instance's own settings
+# (the Deploy workflow writes it, see instance-env.list). Compose reads it after
+# backend/.env, both for the backend's environment and for the ${NAME:-default}
+# the compose files substitute, so GUEST_LOGIN_ENABLED=false there hides
+# "Continue as guest" and makes the backend refuse guest logins. The same
+# images serve instances with and without guest logins.
 #
 # --reset-data also deletes the data volumes (database, stored files, Keycloak
 # users), so the instance starts from scratch. It keeps caddy-data: Let's
@@ -49,24 +51,27 @@ SITE_HOST=""
 IMAGE_PREFIX=""
 IMAGE_TAG=""
 BIND_IP=0.0.0.0
-GUEST_LOGIN_ENABLED=true
 # Compose's project name (`name:` in compose-dev-fullstack.yaml) and the
 # volume that holds Caddy's certificates.
 PROJECT=manta
 CADDY_VOLUME=caddy-data
+INSTANCE_ENV=/etc/manta/instance.env
 
 # Variables set here take precedence over backend/.env, whose SITE_ADDRESS
 # (empty, plain HTTP) is only right for a local run.
 compose() {
+  local env_files=(--env-file backend/.env)
+  if [ -f "$INSTANCE_ENV" ]; then
+    env_files+=(--env-file "$INSTANCE_ENV")
+  fi
   FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \
-    GUEST_LOGIN_ENABLED=$GUEST_LOGIN_ENABLED \
     MANTA_IMAGE_PREFIX=$IMAGE_PREFIX \
     IMAGE_TAG=$IMAGE_TAG \
     docker compose \
-    --env-file backend/.env \
+    "${env_files[@]}" \
     -f docker/compose-dev-fullstack.yaml \
     -f docker/compose-deploy.yaml \
     "$@"
@@ -137,12 +142,11 @@ main() {
       --image-prefix) IMAGE_PREFIX=$2 && shift 2 ;;
       --bind-ip) BIND_IP=$2 && shift 2 ;;
       --reset-data) reset_data=true && shift ;;
-      --no-guest-login) GUEST_LOGIN_ENABLED=false && shift ;;
       *) echo "Unknown argument: $1" >&2 && exit 2 ;;
     esac
   done
   if [ -z "$repo" ] || [ -z "$sha" ] || [ -z "$SITE_HOST" ] || [ -z "$IMAGE_PREFIX" ]; then
-    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--no-guest-login] [--reset-data]" >&2
+    echo "Usage: vm-deploy.sh --repo <url> --sha <sha> --site-host <host> --image-prefix <prefix> [--bind-ip <ip>] [--reset-data]" >&2
     exit 2
   fi
   IMAGE_TAG=$sha

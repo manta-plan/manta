@@ -147,6 +147,10 @@ describe("shownRowOf", () => {
     expect(shownRowOf(rows, null)).toBe("entities");
   });
 
+  it("finds the row from the page id as the router hands it over, URI-decoded", () => {
+    expect(shownRowOf(rows, "entity:Line 0")).toBe("bus:B1@BE0 0/Line 0");
+  });
+
   it("skips 'more' rows and levels not shown", () => {
     expect(shownRowOf(rows, levelPageId({ kind: "component", ctype: "Line" }))).toBeNull();
     expect(shownRowOf(rows, levelPageId({ kind: "entity", entity: "Line 1" }))).toBeNull();

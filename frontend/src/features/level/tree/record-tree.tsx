@@ -16,7 +16,7 @@ import { useElementSize } from "../../project/lib/use-element-size";
 import { useProjectStore } from "../../project/store/project-store";
 import { isDropped, readShown, useShownCatalog, useShownData } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
-import { levelOfPageId, levelPageId, type Level } from "../level";
+import { isLevelOfPageId, levelOfPageId, levelPageId, type Level } from "../level";
 import { usePeriods } from "../periods";
 import { treeCounts, treeLocations } from "./tree-queries";
 import { useLastReady } from "./use-last-ready";
@@ -84,7 +84,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
   const isCategory = kind === "category";
   const Icon = isCategory ? (node.isOpen ? LuFolderOpen : LuFolder) : ICON[kind];
   // The row of the open level stays marked.
-  const isOpenLevel = level !== undefined && levelPageId(level) === openPageId;
+  const isOpenLevel = level !== undefined && isLevelOfPageId(level, openPageId);
   return (
     <div
       title={node.data.title}
@@ -101,7 +101,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
       ) : (
         <Icon
           size={13}
-          className={isCategory ? "text-surface-300 shrink-0" : "text-accent-400 shrink-0"}
+          className={`shrink-0 ${isCategory ? "text-surface-300" : isOpenLevel ? "text-surface-50" : "text-accent-400"}`}
         />
       )}
       <span
@@ -116,13 +116,15 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
       {pill && (
         <span
           title={`Region ${pill}`}
-          className="border-surface-600 text-surface-400 max-w-20 shrink-0 truncate rounded-full border px-1.5 text-[10px] leading-4"
+          className={`max-w-20 shrink-0 truncate rounded-full border px-1.5 text-[10px] leading-4 ${isOpenLevel ? "border-surface-300 text-surface-50" : "border-surface-600 text-surface-400"}`}
         >
           {pill}
         </span>
       )}
       {node.data.detail && (
-        <span className="text-surface-500 ml-auto shrink-0 text-[10px] tabular-nums">
+        <span
+          className={`ml-auto shrink-0 text-[10px] tabular-nums ${isOpenLevel ? "text-surface-50" : "text-surface-500"}`}
+        >
           {node.data.detail}
         </span>
       )}

@@ -38,13 +38,14 @@ dependencies = [
 # `RevisionRef` pointers along, and install plain `playbook`. Keep in step with
 # playbook-library/pixi.toml.
 run = [
-    "datarecord[remote]==0.1.0a2",
+    "datarecord[remote]==0.1.0a3",
 ]
 
 [dependency-groups]
 dev = [
     "playbook[run]",
     "pytest>=8",
+    "pytest-xdist>=3.8",
     "ruff>=0.16.0",
 ]
 
@@ -54,6 +55,7 @@ exclude = ["**/tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]
+addopts = "-n auto"
 
 # Matches the backend's rules (see CONTRIBUTING.md); the lower target-version follows
 # requires-python above, which is set by the interpreters block libraries run on.
