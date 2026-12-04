@@ -164,7 +164,7 @@ class StoreReferences:
                 IfMatch=etag,
             )
         except ClientError as error:
-            if error.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
+            if error.response["ResponseMetadata"]["HTTPStatusCode"] not in (409, 412):
                 raise
             return False
         return True
