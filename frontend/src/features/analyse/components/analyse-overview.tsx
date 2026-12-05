@@ -2,32 +2,23 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { Menu } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import type { IconType } from "react-icons";
-import {
-  LuArrowRight,
-  LuChevronDown,
-  LuDatabase,
-  LuGitCompareArrows,
-  LuLayoutDashboard,
-} from "react-icons/lu";
+import { LuArrowRight, LuLayoutDashboard, LuLibrary } from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
+import { LIBRARY_FOLDERS } from "../lib/widget-library";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
-import { computedPageId } from "../lib/data-pages";
-import { selectComparison, selectResult } from "../lib/inspect-result-selection";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { recordResults } from "../../project/lib/record-results";
-import { BUILT_IN_QUERIES } from "../lib/result-queries";
 import { useLoadResultCatalogue } from "../lib/use-result-data";
 import { startAnalyseWorkspaceTour } from "../lib/analyse-tours";
 import { useProjectStore } from "../../project/store/project-store";
 import { OverviewSectionHeader, OverviewTourButton } from "./workspace-overview-parts";
 import { LinesSkeleton } from "../../../components/widget-states";
 
-// The Analyse tab's home: how data and dashboards fit together, with a way
-// into each; the results there are to analyse; and the user's own dashboards.
+// The Analyse tab's home: dashboards and the widget library, with a way into
+// each; the results there are to chart; and the user's own dashboards.
 
 const FIRST_DASHBOARD = BUILT_IN_DASHBOARDS[0];
 
@@ -71,7 +62,7 @@ const Arrow = () => (
   </div>
 );
 
-function HowAnalyseWorks({ resultCount }: { resultCount: number }) {
+function HowAnalyseWorks() {
   const { projectId } = useParams<{ projectId: string }>();
   const [, navigate] = useLocation();
   const dashboards = useProjectStore((s) => s.dashboards);
@@ -85,25 +76,10 @@ function HowAnalyseWorks({ resultCount }: { resultCount: number }) {
       </OverviewSectionHeader>
       <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr] lg:divide-x lg:divide-y-0">
         <Step
-          icon={LuDatabase}
-          iconClassName="text-ok-500"
-          title="Data"
-          description="Tables computed from each solved result, with their SQL and assumptions, and the result's raw tables beside them."
-          count={`${plural(BUILT_IN_QUERIES.length, "computed table", "computed tables")} · ${plural(resultCount, "result", "results")}`}
-        >
-          <Link
-            href={projectAnalyseHref(projectId, computedPageId(BUILT_IN_QUERIES[0].name))}
-            className={actionClassName}
-          >
-            Browse data
-          </Link>
-        </Step>
-        <Arrow />
-        <Step
           icon={LuLayoutDashboard}
           iconClassName="text-accent-400"
           title="Dashboards"
-          description="Pages of tabs of widgets that chart the data, for the result you pick, or two results side by side."
+          description="Pages of tabs of widgets that chart a run, or two runs side by side. Each dashboard, tab and widget picks its own runs."
           count={`${BUILT_IN_DASHBOARDS.length} built-in · ${dashboards.length} yours`}
         >
           <Link
@@ -120,23 +96,30 @@ function HowAnalyseWorks({ resultCount }: { resultCount: number }) {
             New dashboard
           </button>
         </Step>
+        <Arrow />
+        <Step
+          icon={LuLibrary}
+          iconClassName="text-ok-500"
+          title="Widget library"
+          description="Ready-made charts and tables to add to the open tab, plus the widgets you saved to My widgets. Build your own from a query."
+          count={plural(
+            LIBRARY_FOLDERS.reduce((sum, folder) => sum + folder.entries.length, 0),
+            "ready-made widget",
+            "ready-made widgets",
+          )}
+        >
+          <span className="text-surface-400 text-[11px]">Find it in the Widgets panel.</span>
+        </Step>
       </div>
     </section>
   );
 }
 
 function ResultsInRecord() {
-  const { projectId } = useParams<{ projectId: string }>();
-  const [, navigate] = useLocation();
   const info = useProjectStore((s) => s.record?.info ?? null);
   const results = useMemo(() => (info ? recordResults(info) : []), [info]);
   const catalogue = useLoadResultCatalogue();
   const periods = catalogue.status === "ready" ? catalogue.catalogue.periods : [];
-  const open = (resultId: string, comparisonId = "") => {
-    selectResult(resultId);
-    selectComparison(comparisonId);
-    navigate(projectAnalyseHref(projectId, FIRST_DASHBOARD.id));
-  };
   return (
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="Results in this record">
@@ -166,36 +149,6 @@ function ResultsInRecord() {
               <span className="text-surface-400 w-40 shrink-0 truncate text-[12px]">
                 {result.scenarioLabel ? `from ${result.scenarioLabel}` : ""}
               </span>
-              <button type="button" onClick={() => open(result.id)} className={actionClassName}>
-                Open
-              </button>
-              <Menu.Root>
-                <Menu.Trigger
-                  className={`${actionClassName} data-[popup-open]:border-accent-500`}
-                  disabled={results.length < 2}
-                >
-                  <LuGitCompareArrows size={12} />
-                  Compare with
-                  <LuChevronDown size={11} className="text-surface-400" />
-                </Menu.Trigger>
-                <Menu.Portal>
-                  <Menu.Positioner className="z-50 outline-none" sideOffset={4} align="end">
-                    <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-48 rounded-md border py-1 text-[12px] shadow-2xl shadow-black/50 outline-none">
-                      {results
-                        .filter((other) => other.id !== result.id)
-                        .map((other) => (
-                          <Menu.Item
-                            key={other.id}
-                            onClick={() => open(result.id, other.id)}
-                            className="data-[highlighted]:bg-accent-600 flex cursor-pointer items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
-                          >
-                            <span className="font-mono">{other.label}</span>
-                          </Menu.Item>
-                        ))}
-                    </Menu.Popup>
-                  </Menu.Positioner>
-                </Menu.Portal>
-              </Menu.Root>
             </li>
           ))}
         </ul>
@@ -237,8 +190,6 @@ function Yours() {
 }
 
 export function AnalyseOverview() {
-  const info = useProjectStore((s) => s.record?.info ?? null);
-  const resultCount = info ? recordResults(info).length : 0;
   return (
     <div data-tour="analyse-home" className="bg-surface-900 flex h-full flex-col overflow-y-auto">
       <header className="border-surface-700 flex h-14 shrink-0 items-center gap-2 border-b px-5">
@@ -246,11 +197,11 @@ export function AnalyseOverview() {
         <div>
           <h1 className="text-surface-50 text-[14px] font-semibold">Analyse</h1>
           <p className="text-surface-400 mt-0.5 text-[11px]">
-            Chart the project's solved results, then lay the charts out as dashboards.
+            Lay out charts of the project's solved runs as dashboards.
           </p>
         </div>
       </header>
-      <HowAnalyseWorks resultCount={resultCount} />
+      <HowAnalyseWorks />
       <ResultsInRecord />
       <Yours />
     </div>

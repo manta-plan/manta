@@ -30,7 +30,7 @@ export function startAnalyseWorkspaceTour() {
   const dashboardPath = `${base}/system-overview`;
   const openDashboard = (next: () => void) => {
     goTo(dashboardPath);
-    void waitFor('[data-tour="result-toolbar"]').then(next);
+    void waitFor('[data-tour="run-pickers"]').then(next);
   };
   const openHome = (next: () => void) => {
     goTo(base);
@@ -49,11 +49,11 @@ export function startAnalyseWorkspaceTour() {
       },
     },
     {
-      element: '[data-tour="result-toolbar"]',
+      element: '[data-tour="run-pickers"]',
       popover: {
         title: "Result and comparison",
         description:
-          "Every dashboard shows the result picked here. Compare with puts a second result beside it, on the same scale, and each widget can switch to the difference.",
+          "The dashboard shows the run picked here. Compare with puts a second run beside it, on the same scale, and a tab or widget can pick its own runs or switch to the difference.",
         side: "bottom",
         align: "end",
         onPrevClick: (_element, _step, { driver }) => openHome(() => driver.movePrevious()),
@@ -85,7 +85,7 @@ export function startAnalyseWorkspaceTour() {
       popover: {
         title: "Back here",
         description:
-          "This page: the results there are to analyse, a way into data and dashboards, and your own dashboards. Return to it with the Analyse tab.",
+          "This page: dashboards and the widget library, the results there are to chart, and your own dashboards. Return to it with the Analyse tab.",
         side: "left",
         align: "center",
         onPrevClick: (_element, _step, { driver }) => openDashboard(() => driver.movePrevious()),
