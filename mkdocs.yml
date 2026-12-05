@@ -161,3 +161,4 @@ nav:
       - Architecture decisions:
           - contributing/decisions/index.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
+          - contributing/decisions/0601-analyse-dashboards-design.md

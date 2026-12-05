@@ -48,3 +48,4 @@ This includes a decision made for the MVP and revisited after it.
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [601](0601-analyse-dashboards-design.md) | Analyse dashboards are code constants, an ordered flow, and stored in the browser for now | Proposed |
