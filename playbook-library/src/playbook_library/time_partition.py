@@ -14,6 +14,7 @@ aggregation to solve by.
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import cache, reduce
+from typing import Annotated
 
 import numpy as np
 import pandas as pd
@@ -23,6 +24,7 @@ from duckdb import ColumnExpression as col
 from duckdb import ConstantExpression as lit
 from duckdb import DuckDBPyRelation
 from duckdb import FunctionExpression as fn
+from playbook.blocks import CreatesProperty
 from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
 from pydantic import ConfigDict, Field, field_validator, model_validator
 from scipy.sparse import diags
@@ -252,19 +254,11 @@ def segment_starts(rev: Revision, n_segments: int) -> DuckDBPyRelation:
 class TimePartitionConfig(ConfigSchema):
     model_config = ConfigDict(title="Time Partitioning")
 
-    name: str
-    """What to call the time aggregation, so later blocks can choose to solve by it.
-
-    A record can have several time aggregations, each under its own name. The name cannot
-    be `period` or `timestep`, which describe the snapshots themselves.
-    """
+    name: Annotated[str, CreatesProperty("snapshot")]
+    """Name later steps use to solve by this time aggregation. Not `period` or `timestep`."""
 
     segments: int | None = Field(default=None, gt=0)
-    """Group the time series into this many stretches of similar conditions.
-
-    Stretches can be of different lengths, so a few hours of unusual weather are kept
-    apart from a long stretch of ordinary weather.
-    """
+    """Group the snapshots into this many stretches of similar conditions, of varying length."""
 
     n_hours: int | None = Field(default=None, gt=0)
     """Group the time series into even blocks of this many hours."""
@@ -288,7 +282,7 @@ class TimePartition(MantaBlock[TimePartitionConfig]):
 
     A cluster is a contiguous stretch of snapshots within one investment period. The
     record keeps this time aggregation under its `name`, alongside the full time series.
-    Only the blocks whose `time_aggregation` names it solve by it, and their results
+    Only the blocks whose `aggregation.snapshot` names it solve by it, and their results
     cover every snapshot.
     """
 

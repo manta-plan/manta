@@ -49,7 +49,7 @@ export function branchWidth(on: boolean, capacity: number, t: number | null): nu
   return on ? Math.min(7, 2 + capacity / 2000) : 1.5;
 }
 
-/** A diamond marker image id for a colour; drawn on demand (styleimagemissing). */
+/** A diamond marker image id for a colour; drawn on demand by the map's missing-image resolver. */
 export const diamondIcon = (color: string) => `site-diamond:${color}`;
 
 export function drawDiamond(

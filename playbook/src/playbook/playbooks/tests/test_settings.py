@@ -43,6 +43,26 @@ def test_settings_are_merged_into_with_and_written_out(build_playbook):
     assert inner["playbook"]["steps"][0]["with"] == {"label": "y"}
 
 
+def test_a_setting_replaces_a_value_that_with_sets_as_written(build_playbook):
+    doc = {
+        "name": "fixed",
+        "inputs": {"size": {"type": "number", "default": 1}},
+        "steps": [
+            {
+                "id": "grouped",
+                "block": "fake_nested_settings",
+                "with": {"group": {"size": "${{ inputs.size }}", "extra": 1}, "other": [1]},
+            }
+        ],
+    }
+    settings = {"grouped": {"group": {"extra": 2}, "other": {"a": [3]}}}
+    [grouped] = apply_settings(build_playbook(doc), settings).steps
+    assert grouped.with_ == {
+        "group": {"size": "${{ inputs.size }}", "extra": 2},
+        "other": {"a": [3]},
+    }
+
+
 def test_applying_settings_leaves_the_playbook_and_the_settings_as_they_were(build_playbook):
     pb = build_playbook(DOC)
     settings = {"grouped": deepcopy(SETTINGS["grouped"])}
@@ -66,9 +86,14 @@ def test_applying_settings_leaves_the_playbook_and_the_settings_as_they_were(bui
             {"grouped": {"group": {"size": 3}}},
             ("grouped",),
             ("group", "size"),
-            "sets this to '${{ inputs.size }}'",
+            "sets this to '${{ inputs.size }}', so a run cannot set it. Set the input 'size'",
         ),
-        ({"grouped": {"group": None}}, ("grouped",), ("group",), "sets this to {"),
+        (
+            {"grouped": {"group": None}},
+            ("grouped",),
+            ("group",),
+            "sets this to {'size': '${{ inputs.size }}'}, so a run cannot set it. Set the input",
+        ),
         ({"label": {"label": "${{ oops"}}, ("label",), ("label",), "contains an expression"),
         (
             {"inner": {"leaf": {"label": ["${{ inputs.size }}"]}}},

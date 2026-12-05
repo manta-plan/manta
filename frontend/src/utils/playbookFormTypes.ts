@@ -12,9 +12,7 @@ export type JsonObject = Record<string, unknown>;
 export type FormContext = {
   defs: Defs;
   idPrefix: string;
-  /** The step's `inputs`: setting -> where another step supplies it. */
-  inputs: Record<string, string>;
-  /** The step's settings in the playbook's default config, to spot edits. */
+  /** The step's settings in the playbook's default settings, to spot edits. */
   defaults: JsonObject;
   errors: FieldError[];
   /** Groups of top-level settings of which exactly one may be set. */
@@ -27,7 +25,6 @@ export type PlaybookConfigFormProps = {
   onChange: (value: JsonObject) => void;
   /** Keeps element ids unique between steps. */
   idPrefix: string;
-  inputs?: Record<string, string>;
   defaults?: JsonObject;
   errors?: FieldError[];
   exclusive?: string[][];
@@ -48,7 +45,6 @@ export type ReadOnlyFieldProps = {
   id: string;
   name: string;
   property: JsonSchemaProperty;
-  source: string | null;
 };
 
 export type FieldProps = {

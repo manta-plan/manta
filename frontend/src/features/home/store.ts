@@ -87,11 +87,14 @@ const themeStorageKey = "manta-plan-theme";
 const projectsStorageKey = "manta-local-home-data";
 
 function readInitialTheme(): Theme {
+  let saved: string | null;
   try {
-    return window.localStorage.getItem(themeStorageKey) === "light" ? "light" : "dark";
+    saved = window.localStorage.getItem(themeStorageKey);
   } catch {
-    return "dark";
+    saved = null;
   }
+  if (saved === "light" || saved === "dark") return saved;
+  return globalThis.window?.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 function readInitialProjects(): Project[] {

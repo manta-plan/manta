@@ -235,7 +235,8 @@ The [runner README](https://github.com/manta-plan/manta/blob/main/runner/README.
 
 A row of the `runs` table has an `id`, a `uuid` and a `created_at` time.
 It also has the project, the name of the playbook, and the Prefect flow run id.
-It has no column for status, progress, settings, result or error.
+It has the inputs and settings the run was created with, as the request gave them.
+It has no column for status, progress, result or error.
 `GET /v1/runs/{uuid}` and the other run endpoints read those from Prefect on every request.
 
 Three reasons keep that state out of Manta's database.
