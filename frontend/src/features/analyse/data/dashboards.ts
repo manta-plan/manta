@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { InspectFilters } from "../lib/inspect-filters";
 import type { WidgetSetItem } from "../lib/widget-sets";
 
 /** One tab of a dashboard: a label and its widgets, in the order the grid flows them. */
@@ -22,7 +21,6 @@ export interface Dashboard {
   result: string;
   comparison: string | null;
   tabs: DashboardTab[];
-  filters?: InspectFilters;
 }
 
 /** What an edit of a dashboard can change, and so what undo restores. */

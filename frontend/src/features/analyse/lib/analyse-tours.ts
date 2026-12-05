@@ -60,16 +60,6 @@ export function startAnalyseWorkspaceTour() {
       },
     },
     {
-      element: '[data-tour="view-filters"]',
-      popover: {
-        title: "Filters",
-        description:
-          "Narrow a dashboard to one investment period, some buses or some carriers. They apply to every widget that can use them, and are saved with the dashboard.",
-        side: "bottom",
-        align: "end",
-      },
-    },
-    {
       element: '[data-tour="edit-layout"]',
       popover: {
         title: "Edit layout",

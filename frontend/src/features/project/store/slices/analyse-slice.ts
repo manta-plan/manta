@@ -17,7 +17,6 @@ import {
   type DashboardHistories,
   type EditOptions,
 } from "../../../analyse/lib/dashboard-history";
-import type { InspectFilters } from "../../../analyse/lib/inspect-filters";
 import {
   loadProjectDashboards,
   loadProjectMyWidgets,
@@ -57,6 +56,7 @@ function insertItem(
   beforeItemId: string | null,
 ): WidgetSetItem[] {
   const index = beforeItemId ? items.findIndex((candidate) => candidate.id === beforeItemId) : -1;
+  if (index < 0 && item.kind === "filter") return [item, ...items];
   return index < 0 ? [...items, item] : [...items.slice(0, index), item, ...items.slice(index)];
 }
 
@@ -214,13 +214,6 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       editDashboard(id, "Rename dashboard", "name", (dashboard) =>
         dashboard.name === name ? dashboard : { ...dashboard, name },
       ),
-    setDashboardFilters: (id: string, filters: InspectFilters) =>
-      set((state) => ({
-        dashboards: persistedDashboards(
-          state.currentProjectId,
-          state.dashboards.map((item) => (item.id === id ? { ...item, filters } : item)),
-        ),
-      })),
 
     updateTabItems: (
       dashboardId: string,

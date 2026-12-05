@@ -12,7 +12,7 @@ import {
   type QueryRequest,
   type ResultCatalogue,
 } from "./result-source";
-import { loadColumnValues, queryTableInfo } from "./record-result-source";
+import { loadColumnValues, loadCountries, queryTableInfo } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
@@ -128,7 +128,9 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
     request.query.where.filter(isPlaceholderCondition).map((condition) => condition.placeholder),
   );
   return {
-    ...(placeholders.has("buses") ? { buses: request.filters.buses } : {}),
+    ...(placeholders.has("buses")
+      ? { buses: request.filters.buses, countries: request.filters.countries }
+      : {}),
     // Snapshot labels carry their period only while no single period is picked.
     ...(placeholders.has("period") || request.query.groupBy.includes("snapshot")
       ? { period: request.filters.period }
@@ -186,6 +188,17 @@ export function useColumnValues(
     "values",
     result && column ? [result.catalog, queryName, column] : null,
     () => loadColumnValues(result!, queryName, column!),
+  );
+  return data ?? null;
+}
+
+/** The countries of the record's buses in a result, read when first asked; null while loading (or if it failed). */
+export function useCountries(resultId: string | null, enabled = true): string[] | null {
+  const catalogue = useContext(ResultCatalogueContext);
+  const result =
+    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
+  const { data } = useResultRead("countries", result && enabled ? [result.catalog] : null, () =>
+    loadCountries(result!),
   );
   return data ?? null;
 }
