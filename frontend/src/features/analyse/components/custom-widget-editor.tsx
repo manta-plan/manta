@@ -38,7 +38,7 @@ import {
   type QueryCondition,
 } from "../lib/custom-query";
 import { useColumnValues, useResultCatalogue } from "../lib/use-result-data";
-import { resolveResultSelection, useResultSelection } from "../lib/inspect-result-selection";
+import { useShownResult } from "../lib/use-shown-result";
 import { useInspectFilters } from "../lib/inspect-filters";
 import { useWidgetItem } from "../lib/widget-set-context";
 import { effectiveAggregate } from "../lib/record-result-source";
@@ -207,8 +207,7 @@ function ConditionValues({
   values: string[];
   onChange: (values: string[]) => void;
 }) {
-  const catalogue = useResultCatalogue();
-  const { selectedRun } = resolveResultSelection(catalogue, useResultSelection());
+  const selectedRun = useShownResult();
   const labels = useColumnValues(queryName, column === "bus" ? null : column, selectedRun.id);
   return (
     <ValuesMenu

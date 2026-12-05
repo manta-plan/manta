@@ -16,11 +16,8 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import { computedPageId, computedReading, computedUses, dataPageOf } from "../lib/data-pages";
-import {
-  resolveResultSelection,
-  useResultSelection,
-  writeResultSelectionToUrl,
-} from "../lib/inspect-result-selection";
+import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
+import { useShownResult } from "../lib/use-shown-result";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { describeResultSql, loadAttributeTypes, runResultSql } from "../lib/record-result-source";
 import {
@@ -33,7 +30,6 @@ import type { InspectResult } from "../lib/result-source";
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
-  useResultCatalogue,
   useResultRead,
 } from "../lib/use-result-data";
 import { useProjectStore } from "../../project/store/project-store";
@@ -180,11 +176,6 @@ function Header({
       </div>
     </header>
   );
-}
-
-function useShownResult(): InspectResult {
-  const catalogue = useResultCatalogue();
-  return resolveResultSelection(catalogue, useResultSelection()).selectedRun;
 }
 
 type Load<T> =
