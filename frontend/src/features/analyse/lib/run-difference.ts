@@ -124,6 +124,11 @@ export function byMagnitude(result: QueryResult): QueryResult {
   };
 }
 
+/** Whether every value of the difference is zero or missing: the two runs agree. */
+export function hasNoDifference(result: QueryResult): boolean {
+  return result.series.every((item) => item.values.every((value) => !value));
+}
+
 /** One series' total over all labels (missing values count as nothing), or null when it has none. */
 export function seriesTotal(result: QueryResult, name: string): number | null {
   const values = result.series.find((item) => item.name === name)?.values ?? [];

@@ -24,6 +24,7 @@ import {
   byMagnitude,
   differenceOf,
   energyBySign,
+  hasNoDifference,
   HIGHER_COLOR,
   LOWER_COLOR,
   overTheWeekSentence,
@@ -307,6 +308,8 @@ export function RunDifferenceWidget({
               <WidgetNoMap reason={NO_REGIONS} hint="Pick another view, such as bars by carrier." />
             ) : !shown || !difference ? null : difference.series.length === 0 ? (
               <WidgetMessage>No data for the current filters.</WidgetMessage>
+            ) : hasNoDifference(difference) ? (
+              <WidgetMessage>No difference between these runs.</WidgetMessage>
             ) : view === "map" ? (
               <ResultMapPanel
                 result={difference}

@@ -11,6 +11,7 @@ import {
   deltaOf,
   differenceOf,
   energyBySign,
+  hasNoDifference,
   overTheWeekSentence,
   seriesTotal,
   signedAmount,
@@ -153,5 +154,16 @@ describe("overTheWeekSentence", () => {
     expect(overTheWeekSentence({ higher: 1.5, lower: -0.25 }, "Base #14")).toBe(
       "Over the week: +1.5 TWh where Base #14 is higher, −0.25 TWh where it is lower",
     );
+  });
+});
+
+describe("hasNoDifference", () => {
+  it("is true when every value is zero or missing", () => {
+    expect(hasNoDifference(result(["a", "b"], { x: [0, null], y: [0, 0] }))).toBe(true);
+    expect(hasNoDifference(result([], {}))).toBe(true);
+  });
+
+  it("is false when any value differs", () => {
+    expect(hasNoDifference(result(["a", "b"], { x: [0, 0], y: [0, -0.5] }))).toBe(false);
   });
 });
