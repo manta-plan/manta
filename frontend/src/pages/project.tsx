@@ -53,11 +53,13 @@ export function ProjectPage() {
     if (projectUuid) loadRecord(projectUuid, recordId);
   }, [loadRecord, projectUuid, recordId]);
 
-  // Navigating drops the query string: keep `?scenario=` on every URL.
+  // Navigating drops the query string: keep `?scenario=` on every URL, except a dashboard's,
+  // which reads its results from its own references.
   const record = useProjectStore((state) => state.record);
+  const onDashboard = activeTab === "analyse" && Boolean(detailId) && !isDataPageId(detailId);
   useEffect(() => {
-    if (record) writeScenarioToUrl(record.info, record.scenario);
-  }, [location, record]);
+    if (record) writeScenarioToUrl(record.info, onDashboard ? null : record.scenario);
+  }, [location, record, onDashboard]);
 
   // First open of a new project, held back until the record has loaded so that
   // Start tour never lands on an empty tree.
