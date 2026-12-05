@@ -71,8 +71,8 @@ export function WidgetCard({
       data-editing={sidePanel ? "" : undefined}
       className={`bg-surface-900 flex w-full flex-col border p-4 ${hasFixedHeight ? "h-full min-h-0" : `shrink-0 ${SIZE_CLASS_NAMES[size]}`} ${isDataOpen ? "border-accent-500" : "border-surface-700"}`}
     >
-      <div className="border-surface-700 flex shrink-0 items-start justify-between gap-3 border-b pb-2">
-        <div className="flex min-w-0 items-start gap-1.5">
+      <div className="border-surface-700 flex shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b pb-2">
+        <div className="flex min-w-32 flex-1 items-start gap-1.5">
           <div className="min-w-0">
             <div className="text-surface-100 truncate text-[12px] font-medium">{title}</div>
             <div className="text-surface-400 truncate text-[11px]">{subtitle}</div>
