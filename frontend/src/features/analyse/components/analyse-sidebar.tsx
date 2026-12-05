@@ -94,7 +94,6 @@ function useDivider(
     handlers: {
       onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
         event.currentTarget.setPointerCapture(event.pointerId);
-        fromPointer(event);
       },
       onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) fromPointer(event);
@@ -156,7 +155,7 @@ export function AnalyseSidebar() {
     >
       <div
         data-tour="dashboards-panel"
-        className={`overflow-hidden ${isSplit || !isDashboardsOpen ? "shrink-0" : "min-h-0 flex-1"}`}
+        className={`min-h-0 overflow-hidden ${isSplit || !isDashboardsOpen ? "shrink-0" : "flex-1"}`}
         style={
           isSplit
             ? {
