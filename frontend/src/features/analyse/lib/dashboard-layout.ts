@@ -45,3 +45,13 @@ export function nextWidth(columns: number): number {
 export function describeSize(columns: number, height: number | null): string {
   return `${columns} of ${GRID_COLUMNS} columns × ${height === null ? "fit to content" : `${height} px`}`;
 }
+
+/** The items with `id` swapped one place earlier (-1) or later (1); the same list at either end. */
+export function moveItem(items: WidgetSetItem[], id: string, step: -1 | 1): WidgetSetItem[] {
+  const index = items.findIndex((item) => item.id === id);
+  const target = index + step;
+  if (index < 0 || target < 0 || target >= items.length) return items;
+  const moved = [...items];
+  [moved[index], moved[target]] = [moved[target], moved[index]];
+  return moved;
+}

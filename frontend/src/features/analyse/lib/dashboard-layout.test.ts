@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampColumns,
   describeSize,
+  moveItem,
   itemColumns,
   itemHeight,
   nextWidth,
@@ -42,5 +43,15 @@ describe("dashboard layout", () => {
   it("announces the size", () => {
     expect(describeSize(6, null)).toBe("6 of 12 columns × fit to content");
     expect(describeSize(12, 240)).toBe("12 of 12 columns × 240 px");
+  });
+
+  it("moves an item one place and stops at the ends", () => {
+    const [a, b, c] = [newNoteItem(), newNoteItem(), newNoteItem()];
+    const items = [a, b, c];
+    expect(moveItem(items, b.id, -1)).toEqual([b, a, c]);
+    expect(moveItem(items, b.id, 1)).toEqual([a, c, b]);
+    expect(moveItem(items, a.id, -1), "first item cannot move earlier").toBe(items);
+    expect(moveItem(items, c.id, 1), "last item cannot move later").toBe(items);
+    expect(moveItem(items, "missing", 1), "unknown id changes nothing").toBe(items);
   });
 });

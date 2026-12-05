@@ -9,7 +9,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { LuPlus, LuX } from "react-icons/lu";
+import { LuArrowDown, LuArrowUp, LuPlus, LuX } from "react-icons/lu";
 import {
   GRID_COLUMNS,
   GRID_GAP_PX,
@@ -162,6 +162,9 @@ function GridCell({
   children,
   onResize,
   onRemove,
+  onMove,
+  isFirst,
+  isLast,
   onInsert,
   onChooseFromLibrary,
   isInsertTarget,
@@ -172,6 +175,9 @@ function GridCell({
   children: ReactNode;
   onResize: (patch: ResizePatch) => void;
   onRemove: () => void;
+  onMove: (step: -1 | 1) => void;
+  isFirst: boolean;
+  isLast: boolean;
   onInsert: (added: WidgetSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
@@ -213,6 +219,26 @@ function GridCell({
           <div className="absolute top-1.5 right-1.5 z-20 flex items-center gap-1">
             <button
               type="button"
+              disabled={isFirst}
+              onClick={() => onMove(-1)}
+              aria-label={`Move ${label} earlier`}
+              title="Move earlier"
+              className={`${controlClassName} disabled:hover:border-surface-600 disabled:hover:text-surface-300 w-6 px-0 disabled:opacity-40`}
+            >
+              <LuArrowUp size={13} />
+            </button>
+            <button
+              type="button"
+              disabled={isLast}
+              onClick={() => onMove(1)}
+              aria-label={`Move ${label} later`}
+              title="Move later"
+              className={`${controlClassName} disabled:hover:border-surface-600 disabled:hover:text-surface-300 w-6 px-0 disabled:opacity-40`}
+            >
+              <LuArrowDown size={13} />
+            </button>
+            <button
+              type="button"
               onClick={() => onResize({ cols: nextWidth(columns) })}
               aria-label={`Width of ${label}: ${columns} of ${GRID_COLUMNS} columns. Change width`}
               title="Change width"
@@ -245,6 +271,7 @@ export function DashboardGrid({
   renderItem,
   onResize,
   onRemove,
+  onMove,
   onInsert,
   onChooseFromLibrary,
   children,
@@ -255,6 +282,7 @@ export function DashboardGrid({
   renderItem: (item: WidgetSetItem) => ReactNode;
   onResize: (id: string, patch: ResizePatch) => void;
   onRemove: (id: string) => void;
+  onMove: (id: string, step: -1 | 1) => void;
   onInsert: (beforeId: string, item: WidgetSetItem) => void;
   onChooseFromLibrary: (beforeId: string) => void;
   children?: ReactNode;
@@ -268,9 +296,12 @@ export function DashboardGrid({
       style={{ gap: GRID_GAP_PX }}
       className="grid shrink-0 grid-cols-12 content-start p-4"
     >
-      {items.map((item) => (
+      {items.map((item, index) => (
         <GridCell
           key={item.id}
+          isFirst={index === 0}
+          isLast={index === items.length - 1}
+          onMove={(step) => onMove(item.id, step)}
           item={item}
           isEditing={isEditing}
           gridRef={gridRef}

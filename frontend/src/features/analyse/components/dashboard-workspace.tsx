@@ -39,7 +39,7 @@ import { PRESET_WIDGETS } from "./inspect-widget-registry";
 import { CustomWidget } from "./custom-widget";
 import { NoteWidget } from "./note-widget";
 import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
-import { snapHeight } from "../lib/dashboard-layout";
+import { moveItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyWidgetItem, newCustomItem, type WidgetSetItem } from "../lib/widget-sets";
@@ -629,6 +629,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               onRemove={(id) =>
                 updateItems((list) => list.filter((item) => item.id !== id), "Remove widget")
               }
+              onMove={(id, step) => updateItems((list) => moveItem(list, id, step), "Move widget")}
               onInsert={insertBefore}
               onChooseFromLibrary={chooseFromLibrary}
             >
