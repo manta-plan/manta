@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { InspectionCanvas, InspectionContent } from "../../analyse/data/inspections";
-import type { PageSetup, Report, ReportBlock, ReportPage } from "../../analyse/data/reports";
-import type { ReportTheme } from "../../analyse/data/report-themes";
-import type { EditOptions, ReportHistories } from "../../analyse/lib/report-history";
+import type { Dashboard } from "../../analyse/data/dashboards";
+import type { DashboardHistories, EditOptions } from "../../analyse/lib/dashboard-history";
+import type { InspectFilters } from "../../analyse/lib/inspect-filters";
+import type { SavedWidget } from "../../analyse/lib/widget-library";
+import type { WidgetSetItem } from "../../analyse/lib/widget-sets";
 import type { ConnectionStatus } from "../lib/record-server/client";
 import type {
   Carrier,
@@ -33,8 +34,7 @@ import type {
 export type { Run } from "../data/runs";
 export type { Scenario } from "../data/scenarios";
 
-export type { InspectionCanvas } from "../../analyse/data/inspections";
-export type { Report } from "../../analyse/data/reports";
+export type { Dashboard } from "../../analyse/data/dashboards";
 
 export type ToolId = "select" | "identify" | "measure-distance" | "measure-area";
 
@@ -75,21 +75,12 @@ export interface CreateRunInput {
   horizon: string;
 }
 
-export interface CreateReportInput {
-  name: string;
-  page: PageSetup;
-  theme: ReportTheme;
-  /** What the report starts with; one empty page when left out. */
-  pages?: ReportPage[];
+/** Where the Widgets panel adds the next widget: a tab, and before which widget (the end when null). */
+export interface InsertTarget {
+  dashboardId: string;
+  tabId: string;
+  beforeItemId: string | null;
 }
-
-export interface CreateInspectionInput {
-  name: string;
-  description: string;
-}
-
-/** A new inspection also takes the page it starts from. */
-export type NewInspectionInput = CreateInspectionInput & InspectionContent;
 
 export interface CreateScenarioInput {
   name: string;
@@ -227,56 +218,59 @@ export interface ProjectState {
   selectedPlaybookScenarioId: string | null;
   selectPlaybook: (playbookId: string, scenarioId: string) => void;
 
-  // The Analyse tab: views (inspections) and reports, saved per project.
-  // The view or report open on the Analyse tab; selectedInspectionId is only a type or entity page on Inspect.
-  selectedViewId: string | null;
-  selectView: (id: string | null) => void;
-  reports: Report[];
-  /** Project whose reports are in `reports`; null until the first load. */
-  reportsProjectId: string | null;
-  updateReport: (id: string, patch: { name: string; page: PageSetup }) => void;
-  updateReportBlocks: (
-    reportId: string,
-    pageId: string,
-    update: (blocks: ReportBlock[]) => ReportBlock[],
+  // The Analyse tab: dashboards and the widgets the user saved, kept per project.
+  dashboards: Dashboard[];
+  /** Project whose dashboards are in `dashboards`; null until the first load. */
+  dashboardsProjectId: string | null;
+  myWidgets: SavedWidget[];
+  loadProjectDashboards: (projectId: string) => void;
+  /** The dashboard open on the Analyse tab: a built-in one or one of `dashboards`. (selectedInspectionId is only a type or entity page on Inspect.) */
+  selectedDashboardId: string | null;
+  selectDashboard: (id: string | null) => void;
+  /** The open tab of each dashboard; the first tab when a dashboard has none here. */
+  activeTabIds: Record<string, string>;
+  setActiveTab: (dashboardId: string, tabId: string) => void;
+  isEditingLayout: boolean;
+  setEditingLayout: (isEditing: boolean) => void;
+  isWidgetsPanelOpen: boolean;
+  setWidgetsPanelOpen: (isOpen: boolean) => void;
+  freshItemId: string | null;
+  setFreshItemId: (id: string | null) => void;
+  insertTarget: InsertTarget | null;
+  setInsertTarget: (target: InsertTarget | null) => void;
+  /** Makes and selects "Untitled dashboard", with one tab, in edit mode. */
+  createDashboard: () => Dashboard;
+  /** A copy of a built-in or own dashboard, which replaces it on screen when it is the open one. */
+  duplicateDashboard: (id: string) => Dashboard | null;
+  /** The id of the user's dashboard to change: `id`, or a copy of the built-in dashboard it names. */
+  ownDashboard: (id: string) => string;
+  deleteDashboard: (id: string) => void;
+  renameDashboard: (id: string, name: string) => void;
+  setDashboardFilters: (id: string, filters: InspectFilters) => void;
+  updateTabItems: (
+    dashboardId: string,
+    tabId: string,
+    update: (items: WidgetSetItem[]) => WidgetSetItem[],
     options?: EditOptions,
   ) => void;
-  /** Undo and redo steps per open report, in memory. */
-  reportHistory: ReportHistories;
-  undoReport: (reportId: string) => void;
-  redoReport: (reportId: string) => void;
-  setReportTheme: (reportId: string, theme: ReportTheme) => void;
-  addReportPage: (reportId: string) => void;
-  removeReportPage: (reportId: string, pageId: string) => void;
-  deleteReport: (id: string) => void;
-  /** Takes the views and reports another tab saved. */
+  /** Adds a widget to a tab, before another one or at the end. */
+  addItem: (
+    dashboardId: string,
+    tabId: string,
+    item: WidgetSetItem,
+    beforeItemId?: string | null,
+  ) => void;
+  addTab: (dashboardId: string) => string;
+  renameTab: (dashboardId: string, tabId: string, label: string) => void;
+  removeTab: (dashboardId: string, tabId: string) => void;
+  /** Undo and redo steps per dashboard, in memory. */
+  dashboardHistory: DashboardHistories;
+  undoDashboard: (dashboardId: string) => void;
+  redoDashboard: (dashboardId: string) => void;
+  saveToMyWidgets: (item: WidgetSetItem, title: string) => SavedWidget | null;
+  removeMyWidget: (id: string) => void;
+  /** Takes the dashboards and widgets another tab saved. */
   refreshFromStorage: () => void;
-  loadProjectReports: (projectId: string) => void;
-  selectedReportId: string | null;
-  selectReport: (id: string | null) => void;
-  isNewReportDrawerOpen: boolean;
-  openNewReportDrawer: () => void;
-  /** Report being edited in the New Report drawer; null when creating. */
-  editingReportId: string | null;
-  openEditReportDrawer: (reportId: string) => void;
-  closeNewReportDrawer: () => void;
-  createReport: (input: CreateReportInput) => Report;
-
-  inspections: InspectionCanvas[];
-  /** Project whose inspections are in `inspections`; null until the first load. */
-  inspectionsProjectId: string | null;
-  loadProjectInspections: (projectId: string) => void;
-  createInspection: (input: NewInspectionInput) => InspectionCanvas;
-  updateInspection: (id: string, input: CreateInspectionInput) => void;
-  /** Saves what an inspection's page holds: its widgets, result, comparison and filters. */
-  updateInspectionContent: (id: string, content: Partial<InspectionContent>) => void;
-  deleteInspection: (id: string) => void;
-  isNewInspectionDrawerOpen: boolean;
-  openNewInspectionDrawer: () => void;
-  /** Inspection being edited in the New Inspection drawer; null when creating. */
-  editingInspectionId: string | null;
-  openEditInspectionDrawer: (inspectionId: string) => void;
-  closeNewInspectionDrawer: () => void;
 
   viewState: ViewState;
   setViewState: (v: ViewState) => void;

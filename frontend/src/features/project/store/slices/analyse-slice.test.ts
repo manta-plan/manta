@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { create } from "zustand";
+import { BUILT_IN_DASHBOARDS } from "../../../analyse/data/dashboards";
+import { PROJECT_DASHBOARDS_STORAGE_KEY } from "../../../analyse/lib/project-dashboards";
+import { newNoteItem, presetItem } from "../../../analyse/lib/widget-sets";
+import type { ProjectState } from "../types";
+import { createAnalyseSlice } from "./analyse-slice";
+
+const memory = new Map<string, string>();
+const storage = {
+  getItem: (key: string) => memory.get(key) ?? null,
+  setItem: (key: string, value: string) => void memory.set(key, value),
+};
+
+function makeStore() {
+  return create<ProjectState>(
+    (set, get) =>
+      ({
+        currentProjectId: "project-1",
+        ...createAnalyseSlice(set as never, get as never),
+      }) as unknown as ProjectState,
+  );
+}
+
+let store: ReturnType<typeof makeStore>;
+
+beforeEach(() => {
+  memory.clear();
+  vi.stubGlobal("localStorage", storage);
+  store = makeStore();
+  store.getState().loadProjectDashboards("project-1");
+});
+
+function created() {
+  const dashboard = store.getState().createDashboard();
+  return { dashboard, tabId: dashboard.tabs[0].id };
+}
+
+function itemsOf(dashboardId: string, tabId: string) {
+  return (
+    store
+      .getState()
+      .dashboards.find((dashboard) => dashboard.id === dashboardId)
+      ?.tabs.find((tab) => tab.id === tabId)?.items ?? []
+  );
+}
+
+describe("creating a dashboard", () => {
+  it("makes Untitled dashboard with an Overview tab, open in edit mode", () => {
+    const { dashboard } = created();
+
+    expect(dashboard.name).toBe("Untitled dashboard");
+    expect(dashboard.tabs.map((tab) => tab.label)).toEqual(["Overview"]);
+    expect(store.getState().selectedDashboardId).toBe(dashboard.id);
+    expect(store.getState().isEditingLayout, "a new dashboard opens in edit mode").toBe(true);
+  });
+
+  it("saves to the project's storage", () => {
+    const { dashboard } = created();
+
+    const stored = JSON.parse(memory.get(PROJECT_DASHBOARDS_STORAGE_KEY) ?? "{}");
+    expect(stored["project-1"].map((item: { id: string }) => item.id)).toEqual([dashboard.id]);
+  });
+});
+
+describe("built-in dashboards", () => {
+  it("are copied, with the same tab ids, before the first change", () => {
+    const builtIn = BUILT_IN_DASHBOARDS[0];
+    store.getState().selectDashboard(builtIn.id);
+
+    const ownId = store.getState().ownDashboard(builtIn.id);
+
+    const copy = store.getState().dashboards.find((dashboard) => dashboard.id === ownId);
+    expect(ownId).not.toBe(builtIn.id);
+    expect(copy?.name).toBe(`${builtIn.name} (copy)`);
+    expect(copy?.tabs.map((tab) => tab.id)).toEqual(builtIn.tabs.map((tab) => tab.id));
+    expect(store.getState().selectedDashboardId, "the copy replaces the open dashboard").toBe(
+      ownId,
+    );
+  });
+
+  it("leave the user's own dashboards as they are", () => {
+    const { dashboard } = created();
+
+    expect(store.getState().ownDashboard(dashboard.id)).toBe(dashboard.id);
+    expect(store.getState().dashboards).toHaveLength(1);
+  });
+});
+
+describe("tabs", () => {
+  it("are added, renamed and removed, but one always stays", () => {
+    const { dashboard, tabId } = created();
+    const { addTab, renameTab, removeTab } = store.getState();
+
+    const second = addTab(dashboard.id);
+    renameTab(dashboard.id, second, "Costs");
+    const labels = () =>
+      store.getState().dashboards[0].tabs.map((tab) => `${tab.id === tabId ? "first" : tab.label}`);
+    expect(labels()).toEqual(["first", "Costs"]);
+
+    removeTab(dashboard.id, second);
+    removeTab(dashboard.id, tabId);
+    expect(labels(), "the last tab can't be removed").toEqual(["first"]);
+  });
+
+  it("show the new tab, and a neighbour after the open one is removed", () => {
+    const { dashboard, tabId } = created();
+    const second = store.getState().addTab(dashboard.id);
+    expect(store.getState().activeTabIds[dashboard.id]).toBe(second);
+
+    store.getState().removeTab(dashboard.id, second);
+
+    expect(store.getState().activeTabIds[dashboard.id]).toBe(tabId);
+  });
+});
+
+describe("widgets", () => {
+  it("are added at the end, or before another widget", () => {
+    const { dashboard, tabId } = created();
+    const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
+    store.getState().addItem(dashboard.id, tabId, a);
+    store.getState().addItem(dashboard.id, tabId, b);
+
+    store.getState().addItem(dashboard.id, tabId, c, b.id);
+
+    expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([a.id, c.id, b.id]);
+  });
+
+  it("go to the end when the widget to insert before is gone", () => {
+    const { dashboard, tabId } = created();
+    const [a, b] = [presetItem("load"), presetItem("curtailment")];
+    store.getState().addItem(dashboard.id, tabId, a);
+
+    store.getState().addItem(dashboard.id, tabId, b, "missing");
+
+    expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([a.id, b.id]);
+  });
+});
+
+describe("undo and redo", () => {
+  it("step back and forward through layout edits", () => {
+    const { dashboard, tabId } = created();
+    const item = presetItem("load");
+    store.getState().addItem(dashboard.id, tabId, item);
+    store
+      .getState()
+      .updateTabItems(dashboard.id, tabId, (items) =>
+        items.map((candidate) => ({ ...candidate, cols: 6 })),
+      );
+    expect(itemsOf(dashboard.id, tabId)[0].cols).toBe(6);
+
+    store.getState().undoDashboard(dashboard.id);
+    expect(itemsOf(dashboard.id, tabId)[0].cols, "undo restores the width").toBeUndefined();
+
+    store.getState().undoDashboard(dashboard.id);
+    expect(itemsOf(dashboard.id, tabId), "undo removes the added widget").toHaveLength(0);
+
+    store.getState().redoDashboard(dashboard.id);
+    store.getState().redoDashboard(dashboard.id);
+    expect(itemsOf(dashboard.id, tabId)[0].cols, "redo applies both edits again").toBe(6);
+  });
+
+  it("merge a burst of one edit into one step", () => {
+    const { dashboard, tabId } = created();
+    store.getState().addItem(dashboard.id, tabId, presetItem("load"));
+    for (const cols of [4, 5, 6]) {
+      store
+        .getState()
+        .updateTabItems(dashboard.id, tabId, (items) => items.map((item) => ({ ...item, cols })), {
+          label: "Resize widget",
+          mergeKey: "resize",
+        });
+    }
+
+    store.getState().undoDashboard(dashboard.id);
+
+    expect(itemsOf(dashboard.id, tabId)[0].cols, "one undo undoes the whole drag").toBeUndefined();
+  });
+});
+
+describe("deleting", () => {
+  it("closes the dashboard if it was open and forgets its history", () => {
+    const { dashboard } = created();
+
+    store.getState().deleteDashboard(dashboard.id);
+
+    expect(store.getState().dashboards).toHaveLength(0);
+    expect(store.getState().selectedDashboardId).toBeNull();
+    expect(store.getState().dashboardHistory[dashboard.id]).toBeUndefined();
+  });
+});
+
+describe("My widgets", () => {
+  it("keep a widget's query and chart under its title, and not notes", () => {
+    const saved = store.getState().saveToMyWidgets(presetItem("load"), "Load");
+
+    expect(saved?.item.kind).toBe("preset");
+    expect(store.getState().saveToMyWidgets(newNoteItem(), "Note")).toBeNull();
+    expect(store.getState().myWidgets.map((widget) => widget.title)).toEqual(["Load"]);
+  });
+});
+
+describe("loading a project", () => {
+  it("turns saved views into dashboards of one tab, once", () => {
+    memory.set(
+      "manta-project-inspections-v1",
+      JSON.stringify({
+        "project-1": [{ id: "view-1", name: "My view", items: [presetItem("load")] }],
+      }),
+    );
+
+    store.getState().loadProjectDashboards("project-1");
+
+    const [dashboard] = store.getState().dashboards;
+    expect(dashboard.name).toBe("My view");
+    expect(dashboard.tabs.map((tab) => tab.label)).toEqual(["Overview"]);
+    expect(dashboard.tabs[0].items).toHaveLength(1);
+
+    store.getState().loadProjectDashboards("project-1");
+    expect(store.getState().dashboards, "a second load doesn't migrate again").toHaveLength(1);
+  });
+});
