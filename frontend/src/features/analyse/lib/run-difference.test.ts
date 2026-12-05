@@ -14,7 +14,6 @@ import {
   hasNoDifference,
   overTheWeekSentence,
   seriesTotal,
-  signedAmount,
   splitBySign,
   stepHours,
   totalsDifference,
@@ -38,17 +37,6 @@ const result = (xLabels: string[], series: Record<string, (number | null)[]>): Q
   seriesColumn: null,
   xLabels,
   series: Object.entries(series).map(([name, values]) => ({ name, values })),
-});
-
-describe("signedAmount", () => {
-  it("shows the sign, with a true minus", () => {
-    expect(signedAmount(2)).toBe("+2");
-    expect(signedAmount(-2.5)).toBe("−2.5");
-  });
-
-  it("shows no sign on zero", () => {
-    expect(signedAmount(0)).toBe("0");
-  });
 });
 
 describe("deltaOf", () => {

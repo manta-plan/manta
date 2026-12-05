@@ -34,14 +34,13 @@ import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, CARRIER_COLORS, useChartColors } from "../../project/lib/use-widget-chart";
 import { categoryData, type WidgetData } from "../lib/widget-data";
+import { formatAmount, signedAmount } from "../lib/format-amount";
 import {
   alignedPair,
   deltaOf,
-  formatAmount,
   HIGHER_COLOR,
   LOWER_COLOR,
   seriesTotal,
-  signedAmount,
   unionLabels,
   unionSeriesNames,
   valueAt,

@@ -2,30 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { formatValue } from "../../project/lib/use-widget-chart";
 import type { QueryResult } from "./custom-query";
+import { signedAmount } from "./format-amount";
 
 // How a run compares with another one: the signed difference of two query
 // results, its sign split for the widgets that colour by it, and the
 // sentence the time series gives about it.
 
-const MINUS = "−";
-
 /** The colours of "higher in the run" and "lower in the run". */
 export const HIGHER_COLOR = "#5699ff";
 export const LOWER_COLOR = "#f2a541";
-
-export function formatAmount(value: number) {
-  return value !== 0 && Math.abs(value) < 1
-    ? value.toLocaleString(undefined, { maximumSignificantDigits: 3 })
-    : formatValue(value);
-}
-
-/** An amount with its sign always shown, and a true minus: "+1.5", "−3", "0". */
-export function signedAmount(value: number): string {
-  if (value === 0) return "0";
-  return `${value > 0 ? "+" : MINUS}${formatAmount(Math.abs(value))}`;
-}
 
 /** The first value minus the second, rounded; null when either is missing. */
 export function deltaOf(value: number | null, other: number | null): number | null {

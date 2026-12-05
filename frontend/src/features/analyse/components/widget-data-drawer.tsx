@@ -28,6 +28,7 @@ import {
   type WidgetDataCell,
 } from "../lib/widget-data";
 import type { CustomQuery } from "../lib/custom-query";
+import { formatAmount } from "../lib/format-amount";
 import {
   activeDimensions,
   FILTER_DIMENSION_DESCRIPTIONS,
@@ -116,10 +117,7 @@ export function WidgetDataDrawer({
 
 function formatCell(cell: WidgetDataCell) {
   if (cell === null) return "—";
-  if (typeof cell === "number")
-    return cell.toLocaleString(undefined, {
-      maximumFractionDigits: Math.abs(cell) < 1 && cell !== 0 ? 4 : 2,
-    });
+  if (typeof cell === "number") return formatAmount(cell);
   return cell;
 }
 

@@ -18,6 +18,7 @@ import {
   type DifferenceView,
 } from "../lib/difference-options";
 import type { QueryResult } from "../lib/custom-query";
+import { signedAmount } from "../lib/format-amount";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import {
   alignedPair,
@@ -28,7 +29,6 @@ import {
   HIGHER_COLOR,
   LOWER_COLOR,
   overTheWeekSentence,
-  signedAmount,
   splitBySign,
   stepHours,
   totalsDifference,
