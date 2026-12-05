@@ -6,7 +6,6 @@ import type { Dashboard } from "../../analyse/data/dashboards";
 import type { RefField, RefScope } from "../../analyse/lib/run-refs";
 import type { DashboardHistories, EditOptions } from "../../analyse/lib/dashboard-history";
 import type { Run as ListedRun } from "../../analyse/lib/run-source";
-import type { InspectFilters } from "../../analyse/lib/inspect-filters";
 import type { SavedWidget } from "../../analyse/lib/widget-library";
 import type { WidgetSetItem } from "../../analyse/lib/widget-sets";
 import type { ConnectionStatus } from "../lib/record-server/client";
@@ -258,7 +257,6 @@ export interface ProjectState {
   duplicateFrozenAsLive: (id: string) => Dashboard | null;
   deleteDashboard: (id: string) => void;
   renameDashboard: (id: string, name: string) => void;
-  setDashboardFilters: (id: string, filters: InspectFilters) => void;
   /** Sets the run a dashboard, one of its tabs or one widget shows or compares with; `undefined` returns a tab or widget to the level above. */
   setRunRef: (
     id: string,

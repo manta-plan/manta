@@ -31,7 +31,6 @@ const live = (): Dashboard => ({
   name: "Energy system",
   result: "latest:base",
   comparison: "latest:res",
-  filters: undefined,
   tabs: [
     {
       id: "t1",

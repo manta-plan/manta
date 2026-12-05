@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { InspectFilters } from "../lib/inspect-filters";
 import type { RunRefs } from "../lib/run-source";
 import type { WidgetSetItem } from "../lib/widget-sets";
 
@@ -34,7 +33,6 @@ export interface Dashboard {
   result: string;
   comparison: string | null;
   tabs: DashboardTab[];
-  filters?: InspectFilters;
   /** Set on a frozen copy, whose layout and runs never change. */
   frozen?: FrozenInfo;
 }

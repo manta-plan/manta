@@ -4,6 +4,7 @@
 
 import type { ViewState } from "../../project/store/types";
 import { querySql, type CustomQuery } from "./custom-query";
+import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
 import type { RunRefs } from "./run-source";
 
 // The widgets on a dashboard tab: each item is one widget and where it sits on the tab's grid.
@@ -24,6 +25,16 @@ export interface CustomWidgetState {
   mapViewState: ViewState;
 }
 
+/** What the author sets on a filter widget; the visitor's choice is not part of it. */
+export interface FilterSettings {
+  dimension: FilterDimension;
+  control: FilterControl;
+  /** Empty: the dimension's name. */
+  label: string;
+  /** What the filter starts on: null for all values. */
+  selection: FilterSelection;
+}
+
 /** Where an item sits on its tab's grid. */
 export interface ItemLayout {
   /** Width in grid columns; the tab's full width when left out. */
@@ -37,8 +48,8 @@ export type WidgetSetItem = (
   | ({ id: string; kind: "custom" } & CustomWidgetState)
   // Markdown text the user writes onto the page.
   | { id: string; kind: "note"; text: string }
-  // A control that filters its tab; what it filters is still to come.
-  | { id: string; kind: "filter"; label: string }
+  // A control that filters its tab: visitors pick values of `dimension`; `selection` is where it starts.
+  | ({ id: string; kind: "filter" } & FilterSettings)
 ) &
   ItemLayout &
   RunRefs;
@@ -76,5 +87,12 @@ export function newNoteItem(): NoteItem {
 }
 
 export function newFilterItem(): FilterItem {
-  return { id: crypto.randomUUID(), kind: "filter", label: "Filter" };
+  return {
+    id: crypto.randomUUID(),
+    kind: "filter",
+    dimension: "carrier",
+    control: "multi",
+    label: "",
+    selection: null,
+  };
 }

@@ -30,7 +30,7 @@ import {
 import type { CustomQuery } from "../lib/custom-query";
 import {
   activeDimensions,
-  FILTER_DIMENSION_LABELS,
+  FILTER_DIMENSION_DESCRIPTIONS,
   useInspectFilters,
   type FilterDimension,
 } from "../lib/inspect-filters";
@@ -150,7 +150,7 @@ function FilterApplies({ filteredBy }: { filteredBy: FilterDimension[] }) {
   const applied = active.filter((dimension) => filteredBy.includes(dimension));
   const ignored = active.filter((dimension) => !filteredBy.includes(dimension));
   const names = (list: FilterDimension[]) =>
-    list.map((dimension) => FILTER_DIMENSION_LABELS[dimension]).join(" and ");
+    list.map((dimension) => FILTER_DIMENSION_DESCRIPTIONS[dimension]).join(" and ");
   return (
     <span className="text-surface-400 text-[11px]">
       {active.length === 0

@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   LuChevronRight,
   LuCopy,
-  LuListFilter,
   LuPencilRuler,
   LuPlus,
   LuRedo2,
@@ -29,19 +28,14 @@ import { FrozenBanner, FrozenPill, FrozenRunBar, FrozenTabRuns } from "./frozen-
 import { DashboardGrid, type ResizePatch } from "./dashboard-grid";
 import { FilterWidget } from "./filter-widget";
 import { InsertMenu } from "./insert-menu";
-import { InspectFilterDrawer } from "./inspect-filter-drawer";
 import { DATA_DRAWER_DEFAULT_HEIGHT, WidgetDataDrawer } from "./widget-data-drawer";
 import { PRESET_WIDGETS } from "./inspect-widget-registry";
 import { CustomWidget } from "./custom-widget";
 import { NoteWidget } from "./note-widget";
 import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
 import { snapHeight } from "../lib/dashboard-layout";
-import {
-  EMPTY_FILTERS,
-  InspectFilterContext,
-  activeDimensions,
-  normalizeFilters,
-} from "../lib/inspect-filters";
+import { InspectFilterContext } from "../lib/inspect-filters";
+import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyWidgetItem, newCustomItem, type WidgetSetItem } from "../lib/widget-sets";
 import { useAddWidget } from "../lib/use-add-widget";
 import {
@@ -203,8 +197,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
   const store = useProjectStore.getState;
   const addWidget = useAddWidget();
-  const [sessionFilters, setSessionFilters] = useState(EMPTY_FILTERS);
-  const [isFilterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
   const [isFreezeOpen, setFreezeOpen] = useState(false);
   const [dataItemId, setDataItemId] = useState<string | null>(null);
   const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
@@ -247,9 +240,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const frozenLabelOf = useFrozenLabel(
     frozen ?? { parentId: "", frozenAt: "", note: "", runLabels: {} },
   );
-  const filters = isBuiltIn ? sessionFilters : normalizeFilters(dashboard?.filters);
+  const filters = useMemo(
+    () => tabFilters(activeTab?.items ?? [], filterPicks),
+    [activeTab, filterPicks],
+  );
   const filterContext = useMemo(() => ({ filters, allBuses }), [filters, allBuses]);
-  const activeFilterCount = activeDimensions(filters).length;
 
   useEffect(() => {
     if (isEditing) setDataItemId(null);
@@ -418,7 +413,23 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     }
     return (
       <WidgetItemContext.Provider value={{ item, isFrozen }}>
-        <FilterWidget item={item} />
+        <FilterWidget
+          item={item}
+          items={items}
+          tabLabel={tab.label}
+          isEditing={isEditing}
+          selection={selectionOf(item, filterPicks)}
+          isPicked={item.id in filterPicks}
+          resultId={selectedRun.id}
+          onSelect={(selection) => setFilterPicks((picks) => ({ ...picks, [item.id]: selection }))}
+          onReset={() =>
+            setFilterPicks((picks) => {
+              const { [item.id]: _picked, ...rest } = picks;
+              return rest;
+            })
+          }
+          onChange={(patch) => patchItem(item.id, patch, "Edit filter", `content:${item.id}`)}
+        />
       </WidgetItemContext.Provider>
     );
   };
@@ -511,25 +522,6 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                 </button>
               </>
             )}
-            <button
-              type="button"
-              data-tour="view-filters"
-              aria-pressed={isFilterDrawerOpen}
-              onClick={() => setFilterDrawerOpen((open) => !open)}
-              className={`focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
-                isFilterDrawerOpen || activeFilterCount > 0
-                  ? "border-accent-500/60 bg-accent-600/15 text-accent-300"
-                  : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700"
-              }`}
-            >
-              <LuListFilter size={13} />
-              Filters
-              {activeFilterCount > 0 && (
-                <span className="bg-accent-600 rounded-full px-1.5 text-[10px] leading-4 text-white">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
             {frozen && (
               <>
                 <button
@@ -676,16 +668,6 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
         height={dataDrawerHeight}
         onHeightChange={setDataDrawerHeight}
         onBodyRef={setDataDrawerBody}
-      />
-      <InspectFilterDrawer
-        isOpen={isFilterDrawerOpen}
-        onClose={() => setFilterDrawerOpen(false)}
-        filters={filters}
-        onChange={(next) =>
-          isBuiltIn ? setSessionFilters(next) : store().setDashboardFilters(dashboard.id, next)
-        }
-        allBuses={allBuses}
-        periods={catalogue.periods}
       />
     </div>
   );

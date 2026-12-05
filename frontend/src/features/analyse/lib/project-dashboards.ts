@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { DEFAULT_RESULT_REF, newTabId, type Dashboard } from "../data/dashboards";
-import type { InspectFilters } from "./inspect-filters";
 import type { SavedWidget } from "./widget-library";
 import type { WidgetSetItem } from "./widget-sets";
 import { mergeWithStored } from "./stored-lists";
@@ -22,7 +21,6 @@ interface LegacyInspection {
   id: string;
   name: string;
   items?: WidgetSetItem[];
-  filters?: InspectFilters;
 }
 
 function readStored<T>(key: string): Record<string, T[]> {
@@ -53,7 +51,6 @@ function migrateViews(projectId: string, dashboards: Dashboard[]): Dashboard[] {
         result: DEFAULT_RESULT_REF,
         comparison: null,
         tabs: [{ id: newTabId(), label: "Overview", items: view.items ?? [] }],
-        ...(view.filters ? { filters: view.filters } : {}),
       })),
   ];
   delete legacy[projectId];
