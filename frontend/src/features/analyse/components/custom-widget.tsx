@@ -941,6 +941,12 @@ export function CustomWidget({
       subtitle={subtitle}
       filteredBy={queryFilteredBy(item.query)}
       data={data}
+      dataSource={{
+        widget: title,
+        run: selectedRun,
+        comparison: comparisonRun,
+        query,
+      }}
       // A single number needs little room until it's being edited.
       size={isEditing ? "tall" : item.chart === "number" ? "compact" : "regular"}
       loadState={loadState}

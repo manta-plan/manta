@@ -614,10 +614,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
       <InspectFilterContext.Provider value={filterContext}>
         <WidgetDataDrawerContext.Provider value={dataDrawer}>
-          <main
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto"
-            style={isDataOpen ? { paddingBottom: dataDrawerHeight + 16 } : undefined}
-          >
+          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <DashboardGrid
               items={items}
               isEditing={isEditing}
