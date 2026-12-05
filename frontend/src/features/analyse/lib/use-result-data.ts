@@ -189,3 +189,20 @@ export function useColumnValues(
   );
   return data ?? null;
 }
+
+// Both results' queries as one state: loading until both answer, failing if either does.
+export function combineStates(primary: QueryState, compared: QueryState | null): LoadState {
+  const states = compared ? [primary, compared] : [primary];
+  const failed = states.find((state) => state.status === "error");
+  if (failed)
+    return {
+      status: "error",
+      error: failed.error,
+      retry: () => states.forEach((state) => state.status === "error" && state.retry()),
+    };
+  if (states.some((state) => state.status === "loading")) return { status: "loading" };
+  return {
+    status: "ready",
+    isRefreshing: states.some((state) => state.status === "ready" && state.isRefreshing),
+  };
+}

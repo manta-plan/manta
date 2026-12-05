@@ -18,7 +18,7 @@ export interface BuiltInWidgetSpec {
   chart: CustomChart;
 }
 
-const follow = (...placeholders: Placeholder[]) =>
+export const follow = (...placeholders: Placeholder[]) =>
   placeholders.map((placeholder) => ({ column: PLACEHOLDER_COLUMNS[placeholder], placeholder }));
 
 const largestFirst = { orderBy: { by: "value", direction: "desc" } } as const;

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { BUILT_IN_WIDGET_SPECS } from "./built-in-widget-specs";
+import { DIFFERENCE_WIDGET_ID } from "./difference-options";
 import { presetItem, type CustomItem, type WidgetSetItem } from "./widget-sets";
 
 export interface LibraryEntry {
@@ -77,7 +78,14 @@ export const LIBRARY_FOLDERS: LibraryFolder[] = [
   {
     id: "comparison",
     name: "Comparison",
-    entries: [{ id: "run-difference", title: "Difference between runs", hint: "Coming soon" }],
+    entries: [
+      {
+        id: "run-difference",
+        title: "Difference between runs",
+        hint: "Bars, time series or map",
+        widgetId: DIFFERENCE_WIDGET_ID,
+      },
+    ],
   },
 ];
 
@@ -109,7 +117,10 @@ export function itemOfSaved(saved: SavedWidget): WidgetSetItem {
 
 /** What an item is called: a widget's title, or its kind. */
 export function itemLabel(item: WidgetSetItem): string {
-  if (item.kind === "preset") return BUILT_IN_WIDGET_SPECS[item.widgetId]?.label ?? "Widget";
+  if (item.kind === "preset")
+    return item.widgetId === DIFFERENCE_WIDGET_ID
+      ? "Difference between runs"
+      : (BUILT_IN_WIDGET_SPECS[item.widgetId]?.label ?? "Widget");
   if (item.kind === "custom") return item.title.trim() || "Custom widget";
   return item.kind === "note" ? "Note" : item.label.trim() || "Filter";
 }
