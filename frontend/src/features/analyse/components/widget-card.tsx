@@ -17,7 +17,7 @@ import { showToast } from "../../../utils/toasts";
 import type { WidgetData } from "../lib/widget-data";
 import { compareWidgetData, useComparison } from "../lib/result-comparison";
 import { FilterNote } from "./filter-note";
-import { WidgetDataButton } from "./widget-data-drawer";
+import { WidgetDataButton, type WidgetDataSource } from "./widget-data-drawer";
 import { WidgetIconButton } from "./widget-icon-button";
 import { WidgetBody } from "../../../components/widget-states";
 import type { LoadState } from "../lib/use-result-data";
@@ -38,6 +38,7 @@ export function WidgetCard({
   action,
   filteredBy = [],
   data,
+  dataSource,
   sidePanel,
   size = "regular",
   loadState,
@@ -48,6 +49,8 @@ export function WidgetCard({
   action?: ReactNode;
   filteredBy?: FilterDimension[];
   data: WidgetData;
+  /** Where `data` comes from, for the data drawer's header and Query tab. */
+  dataSource?: Omit<WidgetDataSource, "filteredBy">;
   sidePanel?: ReactNode;
   size?: keyof typeof SIZE_CLASS_NAMES;
   /** For widgets that query: their body shows loading, errors and refreshing for them. */
@@ -124,7 +127,11 @@ export function WidgetCard({
                 onClick={widgetItem.onEditCopy}
               />
             )}
-            <WidgetDataButton title={shownTitle} data={shownData} />
+            <WidgetDataButton
+              title={shownTitle}
+              data={shownData}
+              source={dataSource ? { ...dataSource, filteredBy } : null}
+            />
             {widgetItem && (
               <WidgetIconButton
                 icon={LuBookmarkPlus}

@@ -252,6 +252,20 @@ function widgetSql(source: ResultQuery, request: QueryRequest): string {
   return `SELECT ${[...selects, `${time}${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM (${inner})${groups.length ? " GROUP BY ALL" : ""}`;
 }
 
+/** The SQL a widget's query runs for one result, in full, for anyone who wants to reproduce its table. */
+export async function reproducingSql(request: QueryRequest): Promise<string> {
+  const source = allQueries().find((query) => query.name === request.query.table);
+  if (!source)
+    throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
+  const hasPeriods = await snapshotHasPeriods(request.result);
+  return compileQuerySql(
+    widgetSql(source, request),
+    request.result.catalog,
+    BUILT_IN_QUERIES,
+    hasPeriods,
+  );
+}
+
 function roundValue(value: number) {
   return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
 }

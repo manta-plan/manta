@@ -12,7 +12,7 @@ import {
   type QueryRequest,
   type ResultCatalogue,
 } from "./result-source";
-import { loadColumnValues, queryTableInfo } from "./record-result-source";
+import { loadColumnValues, queryTableInfo, reproducingSql } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
@@ -166,6 +166,25 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     if (data) return { status: "ready", data, isRefreshing: isLoading };
     return { status: "loading" };
   }, [data, error, isLoading, mutate]);
+}
+
+/** The full SQL one result's query runs under the page's filters; undefined while it loads. */
+export function useReproducingSql(query: CustomQuery, resultId: string | null) {
+  const { filters } = useInspectFilters();
+  const result = useCatalogueResult(resultId);
+  const request: QueryRequest | null = result ? { query, result, filters } : null;
+  const { data, error } = useResultRead(
+    "sql",
+    request
+      ? [
+          request.result.catalog,
+          JSON.stringify(request.query),
+          JSON.stringify(followedFilters(request)),
+        ]
+      : null,
+    () => reproducingSql(request!),
+  );
+  return { sql: data, error: error === undefined ? null : errorMessage(error) };
 }
 
 // ------------------------------------------------------------ Column values
