@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "zustand";
 import { BUILT_IN_DASHBOARDS } from "../../../analyse/data/dashboards";
 import { PROJECT_DASHBOARDS_STORAGE_KEY } from "../../../analyse/lib/project-dashboards";
+import type { Run } from "../../../analyse/lib/run-source";
 import { newNoteItem, presetItem } from "../../../analyse/lib/widget-sets";
 import type { ProjectState } from "../types";
 import { createAnalyseSlice } from "./analyse-slice";
@@ -222,5 +223,77 @@ describe("loading a project", () => {
 
     store.getState().loadProjectDashboards("project-1");
     expect(store.getState().dashboards, "a second load doesn't migrate again").toHaveLength(1);
+  });
+});
+
+describe("freezing a dashboard", () => {
+  const run = (number: number): Run => ({
+    id: `base/r${number}`,
+    scenario: "base",
+    scenarioLabel: "Base",
+    number,
+    finishedAt: null,
+    running: false,
+  });
+  const RUNS = [run(1), run(2)];
+
+  function frozenOf(id: string) {
+    const frozen = store.getState().freezeDashboard(id, RUNS, { name: "Board", note: "" });
+    if (!frozen) throw new Error("not frozen");
+    return frozen;
+  }
+
+  const stored = (id: string) => store.getState().dashboards.find((item) => item.id === id);
+
+  it("saves the copy next to its parent, opens it and persists it", () => {
+    const { dashboard } = created();
+    const frozen = frozenOf(dashboard.id);
+
+    expect(store.getState().dashboards.map((item) => item.id)).toEqual([frozen.id, dashboard.id]);
+    expect(frozen.result).toBe("base/r2");
+    expect(frozen.frozen?.parentId).toBe(dashboard.id);
+    expect(store.getState().selectedDashboardId).toBe(frozen.id);
+    expect(memory.get(PROJECT_DASHBOARDS_STORAGE_KEY)).toContain(frozen.id);
+  });
+
+  it("freezes a built-in dashboard without copying it to the user's own", () => {
+    const frozen = frozenOf(BUILT_IN_DASHBOARDS[0].id);
+
+    expect(store.getState().dashboards.map((item) => item.id)).toEqual([frozen.id]);
+    expect(frozen.frozen?.parentId).toBe(BUILT_IN_DASHBOARDS[0].id);
+  });
+
+  it("does not freeze a frozen dashboard", () => {
+    const { dashboard } = created();
+    const frozen = frozenOf(dashboard.id);
+
+    expect(
+      store.getState().freezeDashboard(frozen.id, RUNS, { name: "Again", note: "" }),
+    ).toBeNull();
+  });
+
+  it("refuses every edit of a frozen dashboard", () => {
+    const { dashboard, tabId } = created();
+    const frozen = frozenOf(dashboard.id);
+    const before = JSON.stringify(stored(frozen.id));
+
+    store.getState().renameDashboard(frozen.id, "Other");
+    store.getState().setRunRef(frozen.id, {}, "result", "base/r1");
+    store.getState().addItem(frozen.id, tabId, newNoteItem());
+    store.getState().addTab(frozen.id);
+
+    expect(JSON.stringify(stored(frozen.id)), "a frozen dashboard never changes").toBe(before);
+  });
+
+  it("duplicates as a live dashboard named after the parent, runs still locked", () => {
+    const { dashboard } = created();
+    const frozen = frozenOf(dashboard.id);
+    const copy = store.getState().duplicateFrozenAsLive(frozen.id);
+
+    expect(copy?.frozen).toBeUndefined();
+    expect(copy?.name).toBe("Untitled dashboard (copy)");
+    expect(copy?.result).toBe("base/r2");
+    expect(store.getState().selectedDashboardId).toBe(copy?.id);
+    expect(store.getState().duplicateFrozenAsLive(dashboard.id), "a live dashboard").toBeNull();
   });
 });

@@ -18,15 +18,18 @@ export function NoteWidget({
   onChange,
   onDuplicate,
   startsEditing,
+  readOnly = false,
 }: {
   item: NoteItem;
   onChange: (text: string) => void;
   onDuplicate: () => void;
   startsEditing: boolean;
+  /** A note on a frozen dashboard: shown formatted, with no editor and no duplicate. */
+  readOnly?: boolean;
 }) {
   const widgetItem = useWidgetItem();
   const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null;
-  const [isEditing, setEditing] = useState(startsEditing || item.text.trim() === "");
+  const [isEditing, setEditing] = useState(!readOnly && (startsEditing || item.text.trim() === ""));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // The editor grows with the text, like the note it becomes.
@@ -82,7 +85,10 @@ export function NoteWidget({
             </>
           ) : (
             // Double-click the text to edit it.
-            <div onDoubleClick={() => setEditing(true)} className="note-content min-w-0">
+            <div
+              onDoubleClick={() => !readOnly && setEditing(true)}
+              className="note-content min-w-0"
+            >
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -98,19 +104,21 @@ export function NoteWidget({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <WidgetIconButton
-            icon={isEditing ? LuCheck : LuPencilLine}
-            label={isEditing ? "Done" : "Edit note"}
-            onClick={() => setEditing((editing) => !editing)}
-          />
-          <WidgetIconButton
-            icon={LuCopy}
-            label="Duplicate widget"
-            ariaLabel="Duplicate note"
-            onClick={onDuplicate}
-          />
-        </div>
+        {!readOnly && (
+          <div className="flex shrink-0 items-center gap-2">
+            <WidgetIconButton
+              icon={isEditing ? LuCheck : LuPencilLine}
+              label={isEditing ? "Done" : "Edit note"}
+              onClick={() => setEditing((editing) => !editing)}
+            />
+            <WidgetIconButton
+              icon={LuCopy}
+              label="Duplicate widget"
+              ariaLabel="Duplicate note"
+              onClick={onDuplicate}
+            />
+          </div>
+        )}
       </div>
     </section>
   );

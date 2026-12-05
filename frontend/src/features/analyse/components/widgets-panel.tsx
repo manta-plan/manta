@@ -139,7 +139,7 @@ const savedHint = (saved: SavedWidget) =>
 // library, and the widgets the user saved. A click adds to the open tab.
 export function WidgetsPanel() {
   const addWidget = useAddWidget();
-  const { tabLabel, insertBefore } = useWidgetsTarget();
+  const { tabLabel, insertBefore, isFrozen } = useWidgetsTarget();
   const myWidgets = useProjectStore((s) => s.myWidgets);
   const removeMyWidget = useProjectStore((s) => s.removeMyWidget);
   const setInsertTarget = useProjectStore((s) => s.setInsertTarget);
@@ -152,7 +152,9 @@ export function WidgetsPanel() {
     <div className="h-full overflow-y-auto pb-2">
       {isDisabled && (
         <div className="text-surface-400 px-3 pt-2 text-[11px] leading-4">
-          Open a dashboard to add widgets to it.
+          {isFrozen
+            ? "A frozen dashboard keeps the widgets it was frozen with. Duplicate it as a live dashboard to add more."
+            : "Open a dashboard to add widgets to it."}
         </div>
       )}
       {insertBefore && (

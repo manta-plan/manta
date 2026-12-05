@@ -13,6 +13,17 @@ export interface DashboardTab extends RunRefs {
   items: WidgetSetItem[];
 }
 
+/** What a frozen dashboard keeps besides its content: where it came from and when, and the names of its runs. */
+export interface FrozenInfo {
+  /** The dashboard it was frozen from, which may since be deleted. */
+  parentId: string;
+  /** ISO time of the freeze. */
+  frozenAt: string;
+  note: string;
+  /** Run id to run name as they were at the freeze, for when a run is no longer listed. */
+  runLabels: Record<string, string>;
+}
+
 /**
  * A page of tabs of widgets. `result` and `comparison` name the runs it shows:
  * `latest:<scenario>` for the newest run of a scenario, or a run's id.
@@ -24,6 +35,8 @@ export interface Dashboard {
   comparison: string | null;
   tabs: DashboardTab[];
   filters?: InspectFilters;
+  /** Set on a frozen copy, whose layout and runs never change. */
+  frozen?: FrozenInfo;
 }
 
 /** What an edit of a dashboard can change, and so what undo restores. */

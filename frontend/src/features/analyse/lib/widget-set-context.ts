@@ -13,10 +13,14 @@ export interface WidgetRunsValue {
   inherited: { result: string | null; comparison: string | null };
   canCompare: boolean;
   onChange: (field: RefField, value: string | null | undefined) => void;
+  /** Set on a frozen dashboard, where the runs are read-only labels instead of pickers. */
+  labelOf?: (ref: string) => string;
 }
 
 export interface WidgetItemContextValue {
   item: WidgetSetItem;
+  /** True on a frozen dashboard: a widget keeps its controls that only look at data and drops the ones that change the layout, runs or its own settings. */
+  isFrozen?: boolean;
   /** The run pickers of the widget's header; absent for widgets that draw no result. */
   runs?: WidgetRunsValue;
   /** The widget's name, for saving it to My widgets. */

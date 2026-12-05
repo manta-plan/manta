@@ -4,8 +4,14 @@
 
 import { useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
-import { LuCopy, LuLayoutDashboard, LuTrash2 } from "react-icons/lu";
-import { BUILT_IN_DASHBOARDS, runRefLabel, type Dashboard } from "../data/dashboards";
+import { LuCopy, LuLayoutDashboard, LuLock, LuTrash2 } from "react-icons/lu";
+import {
+  BUILT_IN_DASHBOARDS,
+  builtInDashboardById,
+  runRefLabel,
+  type Dashboard,
+} from "../data/dashboards";
+import { formatRunDate } from "../lib/run-refs";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
@@ -24,11 +30,14 @@ const actionClassName =
 function DashboardRow({
   dashboard,
   tourId,
+  isNested = false,
   onDuplicate,
   onDelete,
 }: {
   dashboard: Dashboard;
   tourId?: string;
+  /** A frozen dashboard listed under its parent. */
+  isNested?: boolean;
   onDuplicate?: () => void;
   onDelete?: () => void;
 }) {
@@ -36,17 +45,18 @@ function DashboardRow({
   const isSelected = useProjectStore((s) => s.selectedDashboardId === dashboard.id);
   const selectDashboard = useProjectStore((s) => s.selectDashboard);
   const hasActions = Boolean(onDuplicate || onDelete);
+  const Icon = dashboard.frozen ? LuLock : LuLayoutDashboard;
   return (
     <div className="group relative">
       <Link
         data-tour={tourId}
         href={projectAnalyseHref(projectId, isSelected ? undefined : dashboard.id)}
         onClick={() => selectDashboard(isSelected ? null : dashboard.id)}
-        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] outline-none ${hasActions ? "group-focus-within:pr-16 group-hover:pr-16" : ""} ${
+        className={`flex w-full items-center gap-2 py-2 pr-3 text-left text-[12px] outline-none ${isNested ? "pl-8" : "pl-3"} ${hasActions ? "group-focus-within:pr-16 group-hover:pr-16" : ""} ${
           isSelected ? "bg-accent-600/25" : "hover:bg-surface-700/60"
         }`}
       >
-        <LuLayoutDashboard
+        <Icon
           size={14}
           className={`shrink-0 ${isSelected ? "text-accent-400" : "text-surface-400"}`}
         />
@@ -54,7 +64,9 @@ function DashboardRow({
           {dashboard.name}
         </span>
         <span className="text-surface-400 shrink-0 text-[11px]">
-          {runRefLabel(dashboard.result)}
+          {dashboard.frozen
+            ? formatRunDate(dashboard.frozen.frozenAt)
+            : runRefLabel(dashboard.result)}
         </span>
       </Link>
       {hasActions && (
@@ -96,6 +108,20 @@ export function DashboardsPanel() {
   const duplicateDashboard = useProjectStore((s) => s.duplicateDashboard);
   const deleteDashboard = useProjectStore((s) => s.deleteDashboard);
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const frozenUnder = (parentId: string) =>
+    dashboards.filter((item) => item.frozen?.parentId === parentId);
+  const isOrphan = (dashboard: Dashboard) =>
+    Boolean(dashboard.frozen) &&
+    !builtInDashboardById(dashboard.frozen?.parentId ?? null) &&
+    !dashboards.some((item) => item.id === dashboard.frozen?.parentId);
+  const frozenRow = (dashboard: Dashboard, isNested: boolean) => (
+    <DashboardRow
+      key={dashboard.id}
+      dashboard={dashboard}
+      isNested={isNested}
+      onDelete={() => setToDelete({ id: dashboard.id, name: dashboard.name })}
+    />
+  );
 
   const confirmDelete = () => {
     if (!toDelete) return;
@@ -108,24 +134,31 @@ export function DashboardsPanel() {
     <div className="h-full overflow-y-auto pb-1">
       <GroupLabel>Built-in</GroupLabel>
       {BUILT_IN_DASHBOARDS.map((dashboard, index) => (
-        <DashboardRow
-          key={dashboard.id}
-          dashboard={dashboard}
-          tourId={index === 0 ? "dashboard-item" : undefined}
-        />
+        <div key={dashboard.id}>
+          <DashboardRow dashboard={dashboard} tourId={index === 0 ? "dashboard-item" : undefined} />
+          {frozenUnder(dashboard.id).map((frozen) => frozenRow(frozen, true))}
+        </div>
       ))}
       <GroupLabel>Yours</GroupLabel>
-      {dashboards.map((dashboard) => (
-        <DashboardRow
-          key={dashboard.id}
-          dashboard={dashboard}
-          onDuplicate={() => {
-            const copy = duplicateDashboard(dashboard.id);
-            if (copy) navigate(projectAnalyseHref(projectId, copy.id));
-          }}
-          onDelete={() => setToDelete({ id: dashboard.id, name: dashboard.name })}
-        />
-      ))}
+      {dashboards
+        .filter((dashboard) => !dashboard.frozen || isOrphan(dashboard))
+        .map((dashboard) =>
+          dashboard.frozen ? (
+            frozenRow(dashboard, false)
+          ) : (
+            <div key={dashboard.id}>
+              <DashboardRow
+                dashboard={dashboard}
+                onDuplicate={() => {
+                  const copy = duplicateDashboard(dashboard.id);
+                  if (copy) navigate(projectAnalyseHref(projectId, copy.id));
+                }}
+                onDelete={() => setToDelete({ id: dashboard.id, name: dashboard.name })}
+              />
+              {frozenUnder(dashboard.id).map((frozen) => frozenRow(frozen, true))}
+            </div>
+          ),
+        )}
       {dashboards.length === 0 && (
         <div className="text-surface-400 px-3 py-2 text-[12px] leading-5">
           None yet. Create one with +, or change a built-in dashboard to keep your own copy.
@@ -135,7 +168,11 @@ export function DashboardsPanel() {
         open={Boolean(toDelete)}
         onOpenChange={(open) => !open && setToDelete(null)}
         title="Delete dashboard"
-        description={toDelete ? `Delete ${toDelete.name}? Its tabs and widgets are removed.` : ""}
+        description={
+          toDelete
+            ? `Delete ${toDelete.name}? Its tabs and widgets are removed.${frozenUnder(toDelete.id).length > 0 ? " Its frozen copies are kept." : ""}`
+            : ""
+        }
         onConfirm={confirmDelete}
         confirmLabel="Delete"
       />

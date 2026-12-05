@@ -16,6 +16,7 @@ import {
 } from "../lib/run-refs";
 import { useWidgetItem } from "../lib/widget-set-context";
 import { useRuns } from "../lib/use-runs";
+import { RunLabels } from "./frozen-view";
 import { RunPicker } from "./run-picker";
 
 type SetRef = (scope: RefScope, field: RefField, value: string | null | undefined) => void;
@@ -103,6 +104,20 @@ export function WidgetRunPickers() {
   const widget = useWidgetItem();
   if (!widget?.runs) return null;
   const { item, runs } = widget;
+  if (runs.labelOf)
+    return (
+      <RunLabels
+        result={item.result ?? runs.inherited.result}
+        comparison={
+          runs.canCompare
+            ? item.comparison !== undefined
+              ? item.comparison
+              : runs.inherited.comparison
+            : null
+        }
+        labelOf={runs.labelOf}
+      />
+    );
   return (
     <div role="group" aria-label="Widget runs" className="flex items-center gap-1.5">
       <RunPicker

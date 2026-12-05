@@ -122,7 +122,9 @@ export function AnalyseSidebar() {
   const [isDashboardsOpen, setDashboardsOpen] = useState(true);
   const isWidgetsOpen = useProjectStore((s) => s.isWidgetsPanelOpen);
   const setWidgetsOpen = useProjectStore((s) => s.setWidgetsPanelOpen);
-  const dashboardCount = useProjectStore((s) => s.dashboards.length) + BUILT_IN_DASHBOARDS.length;
+  const frozenCount = useProjectStore((s) => s.dashboards.filter((item) => item.frozen).length);
+  const liveCount =
+    useProjectStore((s) => s.dashboards.length) - frozenCount + BUILT_IN_DASHBOARDS.length;
   const createDashboard = useProjectStore((s) => s.createDashboard);
   const { tabLabel } = useWidgetsTarget();
   const primary = useDivider(
@@ -168,7 +170,7 @@ export function AnalyseSidebar() {
         <SidebarPanel
           icon={LuLayoutDashboard}
           label="Dashboards"
-          qualifier={isDashboardsOpen ? undefined : `${dashboardCount} live`}
+          qualifier={isDashboardsOpen ? undefined : `${liveCount} live, ${frozenCount} frozen`}
           action={
             <div className="flex items-center gap-2">
               <HeaderButton
