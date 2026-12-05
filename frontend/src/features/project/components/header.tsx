@@ -38,7 +38,6 @@ export function Header() {
   const [location, setLocation] = useLocation();
   const { projectId, detailId } = useParams<{ projectId: string; detailId?: string }>();
   const activeTab = getActiveProjectTab(location);
-  const selectedDashboardId = useProjectStore((s) => s.selectedDashboardId);
   const isDataPage = /\/analyse\/(computed|raw):/.test(location);
   const project = useAppStore((s) => s.projects.find((p) => p.id === projectId));
   const viewState = useProjectStore((s) => s.viewState);
@@ -213,9 +212,7 @@ export function Header() {
         {/* Right toolbar */}
         <Toolbar.Root className="ml-auto flex shrink-0 items-center gap-1 pr-1">
           {/* The open level's actions (Build) come first, then the project-wide ones. */}
-          {activeTab === "analyse" && (selectedDashboardId || isDataPage) && (
-            <InspectResultToolbar withComparison={!isDataPage} />
-          )}
+          {activeTab === "analyse" && isDataPage && <InspectResultToolbar />}
 
           <LevelToolbarActions />
 

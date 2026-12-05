@@ -53,7 +53,6 @@ import {
 } from "../lib/run-refs";
 import { DashboardRunBar, NewerRunBanner, TabRunGroup } from "./dashboard-runs";
 import { useFollowNewRuns, useFrozenLabel, useRuns } from "../lib/use-runs";
-import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
@@ -693,17 +692,9 @@ function PageMessage({
 
 // The page needs the result catalogue (which results and tables there are)
 // before anything on it can draw.
-// `pageId` is a dashboard, on Analyse with the result and compare toolbar.
+// `pageId` is a dashboard.
 export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   const catalogueState = useLoadResultCatalogue();
-  // `?result=&compare=` stay in the address bar while a dashboard is open,
-  // including after moving to another one (which navigates to a bare path).
-  const [location] = useLocation();
-  const resultSelection = useResultSelection();
-  useEffect(() => {
-    writeResultSelectionToUrl();
-    return () => writeResultSelectionToUrl(true);
-  }, [location, resultSelection]);
   if (!pageId) return null;
   if (catalogueState.status === "loading") return <PageSkeleton label="Loading the dashboard" />;
   if (catalogueState.status === "error") {

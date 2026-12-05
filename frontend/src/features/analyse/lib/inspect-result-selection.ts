@@ -65,10 +65,6 @@ export function selectResult(resultId: string) {
   });
 }
 
-export function selectComparison(comparisonId: string) {
-  setSelection({ ...selection, comparisonId });
-}
-
 /** Puts the selection in the address bar, or takes it out (`clear`) when no inspection is open. */
 export function writeResultSelectionToUrl(clear = false) {
   const url = new URL(window.location.href);
