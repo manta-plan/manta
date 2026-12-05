@@ -197,14 +197,14 @@ export function WidgetsPanel() {
         />
         <ActionCard
           icon={LuStickyNote}
-          title="Note"
+          title="New note"
           hint="Markdown text on the dashboard"
           disabled={isDisabled}
           onClick={() => add(newNoteItem())}
         />
         <ActionCard
           icon={LuListFilter}
-          title="Filter"
+          title="New filter"
           hint="Dropdown, multi-select or slider that visitors use to filter this tab"
           disabled={isDisabled}
           onClick={() => add(newFilterItem())}
