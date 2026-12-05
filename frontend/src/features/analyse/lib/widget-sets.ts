@@ -4,6 +4,7 @@
 
 import type { ViewState } from "../../project/store/types";
 import { querySql, type CustomQuery } from "./custom-query";
+import type { RunRefs } from "./run-source";
 
 // The widgets on a dashboard tab: each item is one widget and where it sits on the tab's grid.
 
@@ -39,7 +40,8 @@ export type WidgetSetItem = (
   // A control that filters its tab; what it filters is still to come.
   | { id: string; kind: "filter"; label: string }
 ) &
-  ItemLayout;
+  ItemLayout &
+  RunRefs;
 export type CustomItem = Extract<WidgetSetItem, { kind: "custom" }>;
 export type NoteItem = Extract<WidgetSetItem, { kind: "note" }>;
 export type FilterItem = Extract<WidgetSetItem, { kind: "filter" }>;

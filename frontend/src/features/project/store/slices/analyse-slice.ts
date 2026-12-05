@@ -24,6 +24,7 @@ import {
   saveProjectDashboards,
   saveProjectMyWidgets,
 } from "../../../analyse/lib/project-dashboards";
+import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-refs";
 import { markDeleted } from "../../../analyse/lib/stored-lists";
 import { savedWidgetOf, type SavedWidget } from "../../../analyse/lib/widget-library";
 import { copyWidgetItem, type WidgetSetItem } from "../../../analyse/lib/widget-sets";
@@ -221,6 +222,9 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           state.dashboards.map((item) => (item.id === id ? { ...item, filters } : item)),
         ),
       })),
+
+    setRunRef: (id: string, scope: RefScope, field: RefField, value: string | null | undefined) =>
+      editDashboard(id, "Change run", null, (dashboard) => withRef(dashboard, scope, field, value)),
 
     updateTabItems: (
       dashboardId: string,

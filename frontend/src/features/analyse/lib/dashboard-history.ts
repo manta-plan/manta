@@ -41,7 +41,12 @@ const MERGE_WINDOW_MS = 700;
 export const EMPTY_HISTORY: DashboardHistory = { past: [], future: [], lastKey: null, lastAt: 0 };
 
 export function snapshotOf(dashboard: Dashboard): DashboardSnapshot {
-  return { name: dashboard.name, tabs: dashboard.tabs };
+  return {
+    name: dashboard.name,
+    tabs: dashboard.tabs,
+    result: dashboard.result,
+    comparison: dashboard.comparison,
+  };
 }
 
 /** The histories with an edit about to be made to `dashboard` recorded: its current state becomes an undo step. */

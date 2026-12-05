@@ -16,6 +16,7 @@ import { useProjectStore } from "../../project/store/project-store";
 import { showToast } from "../../../utils/toasts";
 import type { WidgetData } from "../lib/widget-data";
 import { compareWidgetData, useComparison } from "../lib/result-comparison";
+import { WidgetRunPickers } from "./dashboard-runs";
 import { FilterNote } from "./filter-note";
 import { WidgetDataButton } from "./widget-data-drawer";
 import { WidgetIconButton } from "./widget-icon-button";
@@ -114,6 +115,7 @@ export function WidgetCard({
         </div>
         {!isEditingLayout && (
           <div className="flex shrink-0 items-center gap-2">
+            <WidgetRunPickers />
             <FilterNote filteredBy={filteredBy} />
             {action}
             {widgetItem?.onEditCopy && (

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Dashboard } from "../../analyse/data/dashboards";
+import type { RefField, RefScope } from "../../analyse/lib/run-refs";
 import type { DashboardHistories, EditOptions } from "../../analyse/lib/dashboard-history";
 import type { InspectFilters } from "../../analyse/lib/inspect-filters";
 import type { SavedWidget } from "../../analyse/lib/widget-library";
@@ -171,6 +172,8 @@ export interface ProjectState {
   // default; undefined before any.
   recordRequest: string | null | undefined;
   loadRecord: (project: string, store: string | null) => void;
+  /** Adds the scenarios and run results the store gained since the record loaded. */
+  refreshRevisions: () => Promise<void>;
   // Shows another scenario: the record's per-scenario parts reload, and the
   // tree, drawers and map follow. The one being loaded, until it's shown.
   switchingScenario: string | null;
@@ -247,6 +250,13 @@ export interface ProjectState {
   deleteDashboard: (id: string) => void;
   renameDashboard: (id: string, name: string) => void;
   setDashboardFilters: (id: string, filters: InspectFilters) => void;
+  /** Sets the run a dashboard, one of its tabs or one widget shows or compares with; `undefined` returns a tab or widget to the level above. */
+  setRunRef: (
+    id: string,
+    scope: RefScope,
+    field: RefField,
+    value: string | null | undefined,
+  ) => void;
   updateTabItems: (
     dashboardId: string,
     tabId: string,

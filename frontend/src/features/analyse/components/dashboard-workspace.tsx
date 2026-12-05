@@ -16,7 +16,7 @@ import {
 } from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
 import type { InspectResult } from "../lib/result-source";
-import { activeTabOf, builtInDashboardById, runRefLabel, type Dashboard } from "../data/dashboards";
+import { activeTabOf, builtInDashboardById, type Dashboard } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
@@ -45,15 +45,20 @@ import {
 } from "../lib/widget-set-context";
 import { ResultContext } from "../lib/result-comparison";
 import {
+  resolveRef,
+  resolveSelection,
+  setsOwn,
+  type RefField,
+  type RefScope,
+} from "../lib/run-refs";
+import { DashboardRunBar, NewerRunBanner, TabRunGroup } from "./dashboard-runs";
+import { useFollowNewRuns, useRuns } from "../lib/use-runs";
+import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
+import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
   useResultCatalogue,
 } from "../lib/use-result-data";
-import {
-  resolveResultSelection,
-  useResultSelection,
-  writeResultSelectionToUrl,
-} from "../lib/inspect-result-selection";
 import { itemLabel } from "../lib/widget-library";
 
 const buttonClassName =
@@ -77,107 +82,99 @@ function useDashboard(id: string): { dashboard: Dashboard; isBuiltIn: boolean } 
   return builtIn ? { dashboard: builtIn, isBuiltIn: true } : null;
 }
 
-function RunPickers({ dashboard }: { dashboard: Dashboard }) {
-  return (
-    <div
-      data-tour="run-pickers"
-      className="border-surface-700 text-surface-400 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-5 py-1.5 text-[11px]"
-    >
-      <span className="flex items-center gap-1.5">
-        Result
-        <span className="border-surface-600 bg-surface-800 text-surface-200 rounded border px-1.5 py-0.5 text-[11px] font-medium">
-          {runRefLabel(dashboard.result)}
-        </span>
-      </span>
-      <span className="flex items-center gap-1.5">
-        Compare with
-        <span className="border-surface-600 bg-surface-800 text-surface-200 rounded border px-1.5 py-0.5 text-[11px] font-medium">
-          {dashboard.comparison ? runRefLabel(dashboard.comparison) : "None"}
-        </span>
-      </span>
-    </div>
-  );
-}
-
 function TabBar({
   dashboard,
   activeTabId,
   isEditing,
+  setRef,
 }: {
   dashboard: Dashboard;
   activeTabId: string;
   isEditing: boolean;
+  setRef: (scope: RefScope, field: RefField, value: string | null | undefined) => void;
 }) {
   const setActiveTab = useProjectStore((s) => s.setActiveTab);
   const renameTab = useProjectStore((s) => s.renameTab);
   const removeTab = useProjectStore((s) => s.removeTab);
   const addTab = useProjectStore((s) => s.addTab);
+  const activeTab = dashboard.tabs.find((tab) => tab.id === activeTabId);
   return (
-    <div
-      role="tablist"
-      aria-label="Dashboard tabs"
-      className="border-surface-700 flex shrink-0 items-end gap-1 overflow-x-auto border-b px-4"
-    >
-      {dashboard.tabs.map((tab) => {
-        const isActive = tab.id === activeTabId;
-        if (isActive && isEditing) {
+    <div className="border-surface-700 flex shrink-0 items-end border-b px-4">
+      <div
+        role="tablist"
+        aria-label="Dashboard tabs"
+        className="flex min-w-0 items-end gap-1 overflow-x-auto"
+      >
+        {dashboard.tabs.map((tab) => {
+          const isActive = tab.id === activeTabId;
+          if (isActive && isEditing) {
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected
+                className="border-accent-500 flex shrink-0 items-center gap-1 border-b-2 py-1"
+              >
+                <input
+                  value={tab.label}
+                  onChange={(event) => renameTab(dashboard.id, tab.id, event.target.value)}
+                  aria-label="Tab name"
+                  className="border-surface-600 bg-surface-950 text-surface-50 focus-visible:border-accent-500 h-7 w-36 rounded border px-2 text-[12px] font-medium outline-none"
+                />
+                {dashboard.tabs.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Remove tab ${tab.label}`}
+                    title="Remove tab"
+                    onClick={() => removeTab(dashboard.id, tab.id)}
+                    className="text-surface-400 hover:bg-surface-700 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded outline-none"
+                  >
+                    <LuX size={13} />
+                  </button>
+                )}
+              </div>
+            );
+          }
           return (
-            <div
+            <button
               key={tab.id}
+              type="button"
               role="tab"
-              aria-selected
-              className="border-accent-500 flex shrink-0 items-center gap-1 border-b-2 py-1"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(dashboard.id, tab.id)}
+              className={`focus-visible:bg-surface-800 flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-[12px] font-medium outline-none ${
+                isActive
+                  ? "border-accent-500 text-surface-50"
+                  : "text-surface-400 hover:text-surface-100 border-transparent"
+              }`}
             >
-              <input
-                value={tab.label}
-                onChange={(event) => renameTab(dashboard.id, tab.id, event.target.value)}
-                aria-label="Tab name"
-                className="border-surface-600 bg-surface-950 text-surface-50 focus-visible:border-accent-500 h-7 w-36 rounded border px-2 text-[12px] font-medium outline-none"
-              />
-              {dashboard.tabs.length > 1 && (
-                <button
-                  type="button"
-                  aria-label={`Remove tab ${tab.label}`}
-                  title="Remove tab"
-                  onClick={() => removeTab(dashboard.id, tab.id)}
-                  className="text-surface-400 hover:bg-surface-700 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded outline-none"
-                >
-                  <LuX size={13} />
-                </button>
+              {tab.label || "Untitled tab"}
+              {setsOwn(tab) && (
+                <span
+                  role="img"
+                  aria-label="Sets its own runs"
+                  title="Sets its own runs"
+                  className="bg-accent-500 h-1.5 w-1.5 rounded-full"
+                />
               )}
-            </div>
+              <span className="bg-surface-700 text-surface-300 rounded-full px-1.5 text-[10px] leading-4">
+                {tab.items.length}
+              </span>
+            </button>
           );
-        }
-        return (
+        })}
+        {isEditing && (
           <button
-            key={tab.id}
             type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => setActiveTab(dashboard.id, tab.id)}
-            className={`focus-visible:bg-surface-800 flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-[12px] font-medium outline-none ${
-              isActive
-                ? "border-accent-500 text-surface-50"
-                : "text-surface-400 hover:text-surface-100 border-transparent"
-            }`}
+            onClick={() => addTab(dashboard.id)}
+            className="text-surface-400 hover:text-surface-100 flex shrink-0 items-center gap-1 px-3 py-2 text-[12px] font-medium outline-none"
           >
-            {tab.label || "Untitled tab"}
-            <span className="bg-surface-700 text-surface-300 rounded-full px-1.5 text-[10px] leading-4">
-              {tab.items.length}
-            </span>
+            <LuPlus size={12} />
+            Add tab
           </button>
-        );
-      })}
-      {isEditing && (
-        <button
-          type="button"
-          onClick={() => addTab(dashboard.id)}
-          className="text-surface-400 hover:text-surface-100 flex shrink-0 items-center gap-1 px-3 py-2 text-[12px] font-medium outline-none"
-        >
-          <LuPlus size={12} />
-          Add tab
-        </button>
-      )}
+        )}
+      </div>
+      {activeTab && <TabRunGroup dashboard={dashboard} tab={activeTab} setRef={setRef} />}
     </div>
   );
 }
@@ -201,7 +198,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const [dataDrawerBody, setDataDrawerBody] = useState<HTMLDivElement | null>(null);
   const record = useProjectStore((s) => s.record);
   const catalogue = useResultCatalogue();
-  const resultSelection = useResultSelection();
+  const runs = useRuns();
   const allBuses = useMemo(
     () =>
       (record?.locations ?? [])
@@ -209,10 +206,21 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
         .sort((a, b) => a.localeCompare(b)),
     [record],
   );
-  const { selectedRun, comparisonRun } = resolveResultSelection(catalogue, resultSelection);
-  useShowResult(selectedRun);
+  useFollowNewRuns();
 
   const dashboard = found?.dashboard;
+  const activeTab = dashboard ? activeTabOf(dashboard, activeTabIds) : undefined;
+  const pageRefs = dashboard && {
+    result: resolveRef("result", dashboard, activeTab).ref,
+    comparison: resolveRef("comparison", dashboard, activeTab).ref,
+  };
+  const pageSelection = resolveSelection(
+    runs,
+    catalogue.results,
+    pageRefs?.result ?? null,
+    pageRefs?.comparison ?? null,
+  );
+  useShowResult(pageSelection.selected);
   const isBuiltIn = found?.isBuiltIn ?? true;
   const isEditing = isEditingLayout && !isBuiltIn;
   const filters = isBuiltIn ? sessionFilters : normalizeFilters(dashboard?.filters);
@@ -240,6 +248,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   if (!dashboard) return null;
   const tab = activeTabOf(dashboard, activeTabIds);
   const items = tab.items.filter((item) => item.kind !== "preset" || PRESET_WIDGETS[item.widgetId]);
+
+  const setRef = (scope: RefScope, field: RefField, value: string | null | undefined) => {
+    const ownId = store().ownDashboard(dashboardId);
+    store().setRunRef(ownId, scope, field, value);
+    if (ownId !== dashboardId) navigate(projectAnalyseHref(projectId, ownId));
+  };
 
   const editLayout = () => {
     const ownId = store().ownDashboard(dashboardId);
@@ -293,13 +307,31 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   };
 
   const renderItem = (item: WidgetSetItem) => {
+    const inherited = {
+      result: resolveRef("result", dashboard, tab).ref,
+      comparison: resolveRef("comparison", dashboard, tab).ref,
+    };
+    const { selected: selectedRun, compared: comparisonRun } = resolveSelection(
+      runs,
+      catalogue.results,
+      resolveRef("result", dashboard, tab, item).ref,
+      resolveRef("comparison", dashboard, tab, item).ref,
+    );
+    const widgetRuns = {
+      inherited,
+      canCompare: true,
+      onChange: (field: RefField, value: string | null | undefined) =>
+        setRef({ tabId: tab.id, itemId: item.id }, field, value),
+    };
     if (item.kind === "preset") {
       const onEditCopy =
         !isBuiltIn && BUILT_IN_WIDGET_SPECS[item.widgetId]
           ? () => editCopy(item.id, item.widgetId)
           : undefined;
       return (
-        <WidgetItemContext.Provider value={{ item, title: itemLabel(item), onEditCopy }}>
+        <WidgetItemContext.Provider
+          value={{ item, title: itemLabel(item), onEditCopy, runs: widgetRuns }}
+        >
           <ResultContext.Provider value={selectedRun.id}>
             <BuiltInWidget
               widgetId={item.widgetId}
@@ -324,7 +356,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     }
     if (item.kind === "custom") {
       return (
-        <WidgetItemContext.Provider value={{ item, title: itemLabel(item) }}>
+        <WidgetItemContext.Provider value={{ item, title: itemLabel(item), runs: widgetRuns }}>
           <ResultContext.Provider value={selectedRun.id}>
             <CustomWidget
               item={item}
@@ -450,7 +482,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           </div>
         </div>
       </header>
-      <RunPickers dashboard={dashboard} />
+      <DashboardRunBar dashboard={dashboard} setRef={setRef} />
+      <NewerRunBanner dashboard={dashboard} setRef={setRef} />
       {isEditing && (
         <div
           role="status"
@@ -469,7 +502,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           </button>
         </div>
       )}
-      <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} />
+      <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} setRef={setRef} />
 
       <InspectFilterContext.Provider value={filterContext}>
         <WidgetDataDrawerContext.Provider value={dataDrawer}>

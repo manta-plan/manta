@@ -3,12 +3,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useContext, useEffect, type RefObject } from "react";
+import type { RefField } from "./run-refs";
 import type { WidgetSetItem } from "./widget-sets";
 
 // What a widget card needs from the dashboard to offer its own actions: the
 // item it renders and how to rebuild it as a custom widget.
+export interface WidgetRunsValue {
+  /** What the widget's tab and dashboard give it. */
+  inherited: { result: string | null; comparison: string | null };
+  canCompare: boolean;
+  onChange: (field: RefField, value: string | null | undefined) => void;
+}
+
 export interface WidgetItemContextValue {
   item: WidgetSetItem;
+  /** The run pickers of the widget's header; absent for widgets that draw no result. */
+  runs?: WidgetRunsValue;
   /** The widget's name, for saving it to My widgets. */
   title?: string;
   /** For built-ins a custom widget can rebuild: replaces it with that copy, open for editing. */

@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { InspectFilters } from "../lib/inspect-filters";
+import type { RunRefs } from "../lib/run-source";
 import type { WidgetSetItem } from "../lib/widget-sets";
 
 /** One tab of a dashboard: a label and its widgets, in the order the grid flows them. */
-export interface DashboardTab {
+export interface DashboardTab extends RunRefs {
   id: string;
   label: string;
   items: WidgetSetItem[];
@@ -26,7 +27,7 @@ export interface Dashboard {
 }
 
 /** What an edit of a dashboard can change, and so what undo restores. */
-export type DashboardContent = Pick<Dashboard, "name" | "tabs">;
+export type DashboardContent = Pick<Dashboard, "name" | "tabs" | "result" | "comparison">;
 
 export const DEFAULT_RESULT_REF = "latest:base";
 
