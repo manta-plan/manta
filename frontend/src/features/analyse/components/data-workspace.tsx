@@ -396,9 +396,8 @@ function ComputedPage({
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
   const load = useShownRead(readTable(query.sql), `computed:${query.name}`);
-  const views = useProjectStore((s) => s.inspections);
-  const reports = useProjectStore((s) => s.reports);
-  const uses = computedUses(query.name, views, reports);
+  const dashboards = useProjectStore((s) => s.dashboards);
+  const uses = computedUses(query.name, dashboards);
   const kind = VALUE_KINDS.find((item) => item.id === query.kind);
   return (
     <div className="bg-surface-900 h-full overflow-y-auto">
@@ -487,7 +486,7 @@ function ComputedPage({
             >
               {uses.length === 0 ? (
                 <div className="text-surface-400 text-[12px] leading-5">
-                  Add a custom widget to a view and pick this table.
+                  Add a custom widget to a dashboard and pick this table.
                 </div>
               ) : (
                 <LinkList
@@ -495,7 +494,7 @@ function ComputedPage({
                     key: use.id,
                     ...(onOpenPage ? {} : { href: projectAnalyseHref(projectId, use.id) }),
                     label: use.name,
-                    detail: `${use.widgets} in ${use.kind}`,
+                    detail: `${use.widgets} widget(s)`,
                   }))}
                 />
               )}

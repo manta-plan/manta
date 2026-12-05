@@ -38,7 +38,7 @@ export function Header() {
   const [location, setLocation] = useLocation();
   const { projectId, detailId } = useParams<{ projectId: string; detailId?: string }>();
   const activeTab = getActiveProjectTab(location);
-  const selectedViewId = useProjectStore((s) => s.selectedViewId);
+  const selectedDashboardId = useProjectStore((s) => s.selectedDashboardId);
   const isDataPage = /\/analyse\/(computed|raw):/.test(location);
   const project = useAppStore((s) => s.projects.find((p) => p.id === projectId));
   const viewState = useProjectStore((s) => s.viewState);
@@ -87,7 +87,7 @@ export function Header() {
     },
   ];
 
-  // Remember the open view, report or data page so the Analyse tab comes back to it.
+  // Remember the open dashboard or data page so the Analyse tab comes back to it.
   useEffect(() => {
     if (activeTab === "analyse") rememberAnalyseLocation(projectId, location);
   }, [activeTab, location, projectId]);
@@ -213,7 +213,7 @@ export function Header() {
         {/* Right toolbar */}
         <Toolbar.Root className="ml-auto flex shrink-0 items-center gap-1 pr-1">
           {/* The open level's actions (Build) come first, then the project-wide ones. */}
-          {activeTab === "analyse" && (selectedViewId || isDataPage) && (
+          {activeTab === "analyse" && (selectedDashboardId || isDataPage) && (
             <InspectResultToolbar withComparison={!isDataPage} />
           )}
 

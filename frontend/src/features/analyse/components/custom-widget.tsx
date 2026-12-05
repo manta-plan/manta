@@ -43,7 +43,7 @@ import {
 } from "../../project/lib/use-widget-chart";
 import { categoryData, type WidgetData } from "../lib/widget-data";
 import type { CustomItem, CustomWidgetState } from "../lib/widget-sets";
-import { useWidgetColorScheme } from "../lib/widget-presentation";
+import { useWidgetColorScheme } from "../lib/widget-color-scheme";
 import type { ViewState } from "../../project/store/types";
 import { useProjectStore } from "../../project/store/project-store";
 import { CustomWidgetEditor } from "./custom-widget-editor";

@@ -6,19 +6,15 @@ import { Menu } from "@base-ui/react/menu";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import type { IconType } from "react-icons";
-import { GiMagnifyingGlass } from "react-icons/gi";
 import {
   LuArrowRight,
-  LuChartBar,
   LuChevronDown,
   LuDatabase,
-  LuFileText,
   LuGitCompareArrows,
   LuLayoutDashboard,
 } from "react-icons/lu";
-import { HiOutlineDocumentMagnifyingGlass } from "react-icons/hi2";
 import { Link, useLocation, useParams } from "wouter";
-import { BUILT_IN_INSPECTIONS } from "../data/inspections";
+import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { computedPageId } from "../lib/data-pages";
 import { selectComparison, selectResult } from "../lib/inspect-result-selection";
 import { projectAnalyseHref } from "../../project/lib/project-route";
@@ -30,11 +26,10 @@ import { useProjectStore } from "../../project/store/project-store";
 import { OverviewSectionHeader, OverviewTourButton } from "./workspace-overview-parts";
 import { LinesSkeleton } from "../../../components/widget-states";
 
-// The Analyse tab's home: how data, views and reports fit together, with a
-// way into each; the results there are to analyse; and the user's own views
-// and reports.
+// The Analyse tab's home: how data and dashboards fit together, with a way
+// into each; the results there are to analyse; and the user's own dashboards.
 
-const FIRST_VIEW = BUILT_IN_INSPECTIONS[0];
+const FIRST_DASHBOARD = BUILT_IN_DASHBOARDS[0];
 
 const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
@@ -78,10 +73,9 @@ const Arrow = () => (
 
 function HowAnalyseWorks({ resultCount }: { resultCount: number }) {
   const { projectId } = useParams<{ projectId: string }>();
-  const views = useProjectStore((s) => s.inspections);
-  const reports = useProjectStore((s) => s.reports);
-  const openNewInspectionDrawer = useProjectStore((s) => s.openNewInspectionDrawer);
-  const openNewReportDrawer = useProjectStore((s) => s.openNewReportDrawer);
+  const [, navigate] = useLocation();
+  const dashboards = useProjectStore((s) => s.dashboards);
+  const createDashboard = useProjectStore((s) => s.createDashboard);
   return (
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="How Analyse works">
@@ -89,7 +83,7 @@ function HowAnalyseWorks({ resultCount }: { resultCount: number }) {
           <OverviewTourButton onClick={startAnalyseWorkspaceTour} />
         </div>
       </OverviewSectionHeader>
-      <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:divide-x lg:divide-y-0">
+      <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr] lg:divide-x lg:divide-y-0">
         <Step
           icon={LuDatabase}
           iconClassName="text-ok-500"
@@ -106,29 +100,24 @@ function HowAnalyseWorks({ resultCount }: { resultCount: number }) {
         </Step>
         <Arrow />
         <Step
-          icon={GiMagnifyingGlass}
+          icon={LuLayoutDashboard}
           iconClassName="text-accent-400"
-          title="Views"
-          description="Pages of widgets that chart the data, for the result picked in the toolbar, or two results side by side."
-          count={`${BUILT_IN_INSPECTIONS.length} built-in · ${views.length} yours`}
+          title="Dashboards"
+          description="Pages of tabs of widgets that chart the data, for the result you pick, or two results side by side."
+          count={`${BUILT_IN_DASHBOARDS.length} built-in · ${dashboards.length} yours`}
         >
-          <Link href={projectAnalyseHref(projectId, FIRST_VIEW.id)} className={actionClassName}>
-            Open {FIRST_VIEW.name}
+          <Link
+            href={projectAnalyseHref(projectId, FIRST_DASHBOARD.id)}
+            className={actionClassName}
+          >
+            Open {FIRST_DASHBOARD.name}
           </Link>
-          <button type="button" onClick={openNewInspectionDrawer} className={actionClassName}>
-            New view
-          </button>
-        </Step>
-        <Arrow />
-        <Step
-          icon={LuChartBar}
-          iconClassName="text-warn-500"
-          title="Reports"
-          description="Paper pages of widgets, text and key figures to print or share, each widget on the result you choose."
-          count={plural(reports.length, "report", "reports")}
-        >
-          <button type="button" onClick={() => openNewReportDrawer()} className={actionClassName}>
-            New report
+          <button
+            type="button"
+            onClick={() => navigate(projectAnalyseHref(projectId, createDashboard().id))}
+            className={actionClassName}
+          >
+            New dashboard
           </button>
         </Step>
       </div>
@@ -146,7 +135,7 @@ function ResultsInRecord() {
   const open = (resultId: string, comparisonId = "") => {
     selectResult(resultId);
     selectComparison(comparisonId);
-    navigate(projectAnalyseHref(projectId, FIRST_VIEW.id));
+    navigate(projectAnalyseHref(projectId, FIRST_DASHBOARD.id));
   };
   return (
     <section className="border-surface-700 border-b">
@@ -217,65 +206,32 @@ function ResultsInRecord() {
 
 function Yours() {
   const { projectId } = useParams<{ projectId: string }>();
-  const views = useProjectStore((s) => s.inspections);
-  const reports = useProjectStore((s) => s.reports);
-  if (views.length === 0 && reports.length === 0) return null;
-  const row = (key: string, href: string, icon: IconType, name: string, detail: string) => {
-    const Icon = icon;
-    return (
-      <li key={key}>
-        <Link
-          href={href}
-          className="text-surface-200 hover:bg-surface-800 hover:text-surface-50 flex items-center gap-2 rounded px-2 py-1.5 text-[12px] outline-none"
-        >
-          <Icon size={14} className="text-surface-400 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{name}</span>
-          <span className="text-surface-500 shrink-0 text-[11px]">{detail}</span>
-        </Link>
-      </li>
-    );
-  };
+  const dashboards = useProjectStore((s) => s.dashboards);
+  if (dashboards.length === 0) return null;
   return (
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="Yours" />
-      <div className="grid gap-4 px-3 py-3 lg:grid-cols-2">
-        <div>
-          <h3 className="text-surface-400 px-2 pb-1 text-[11px] font-medium">Views</h3>
-          {views.length === 0 ? (
-            <p className="text-surface-500 px-2 text-[12px]">None yet.</p>
-          ) : (
-            <ul>
-              {views.map((view) =>
-                row(
-                  view.id,
-                  projectAnalyseHref(projectId, view.id),
-                  HiOutlineDocumentMagnifyingGlass,
-                  view.name,
-                  plural(view.items.length, "widget", "widgets"),
-                ),
-              )}
-            </ul>
-          )}
-        </div>
-        <div>
-          <h3 className="text-surface-400 px-2 pb-1 text-[11px] font-medium">Reports</h3>
-          {reports.length === 0 ? (
-            <p className="text-surface-500 px-2 text-[12px]">None yet.</p>
-          ) : (
-            <ul>
-              {reports.map((report) =>
-                row(
-                  report.id,
-                  projectAnalyseHref(projectId, report.id),
-                  LuFileText,
-                  report.name,
-                  `${plural(report.pages.length, "page", "pages")} · ${new Date(report.createdAt).toLocaleDateString()}`,
-                ),
-              )}
-            </ul>
-          )}
-        </div>
-      </div>
+      <ul className="px-3 py-3">
+        {dashboards.map((dashboard) => (
+          <li key={dashboard.id}>
+            <Link
+              href={projectAnalyseHref(projectId, dashboard.id)}
+              className="text-surface-200 hover:bg-surface-800 hover:text-surface-50 flex items-center gap-2 rounded px-2 py-1.5 text-[12px] outline-none"
+            >
+              <LuLayoutDashboard size={14} className="text-surface-400 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{dashboard.name}</span>
+              <span className="text-surface-500 shrink-0 text-[11px]">
+                {plural(dashboard.tabs.length, "tab", "tabs")} ·{" "}
+                {plural(
+                  dashboard.tabs.reduce((sum, tab) => sum + tab.items.length, 0),
+                  "widget",
+                  "widgets",
+                )}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -290,7 +246,7 @@ export function AnalyseOverview() {
         <div>
           <h1 className="text-surface-50 text-[14px] font-semibold">Analyse</h1>
           <p className="text-surface-400 mt-0.5 text-[11px]">
-            Chart the project's solved results, then lay the charts out as reports.
+            Chart the project's solved results, then lay the charts out as dashboards.
           </p>
         </div>
       </header>

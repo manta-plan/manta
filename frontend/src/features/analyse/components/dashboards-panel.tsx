@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { useState } from "react";
+import { Link, useLocation, useParams } from "wouter";
+import { LuCopy, LuLayoutDashboard, LuTrash2 } from "react-icons/lu";
+import { BUILT_IN_DASHBOARDS, runRefLabel, type Dashboard } from "../data/dashboards";
+import { projectAnalyseHref } from "../../project/lib/project-route";
+import { useProjectStore } from "../../project/store/project-store";
+import { ConfirmDialog } from "../../../components/confirm-dialog";
+
+function GroupLabel({ children }: { children: string }) {
+  return (
+    <div className="text-surface-500 px-3 pt-2.5 pb-1 text-[10px] font-medium tracking-wide uppercase">
+      {children}
+    </div>
+  );
+}
+
+const actionClassName =
+  "text-surface-400 hover:bg-surface-600 flex h-6 w-6 items-center justify-center rounded opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100";
+
+function DashboardRow({
+  dashboard,
+  tourId,
+  onDuplicate,
+  onDelete,
+}: {
+  dashboard: Dashboard;
+  tourId?: string;
+  onDuplicate?: () => void;
+  onDelete?: () => void;
+}) {
+  const { projectId } = useParams<{ projectId: string }>();
+  const isSelected = useProjectStore((s) => s.selectedDashboardId === dashboard.id);
+  const selectDashboard = useProjectStore((s) => s.selectDashboard);
+  const hasActions = Boolean(onDuplicate || onDelete);
+  return (
+    <div className="group relative">
+      <Link
+        data-tour={tourId}
+        href={projectAnalyseHref(projectId, isSelected ? undefined : dashboard.id)}
+        onClick={() => selectDashboard(isSelected ? null : dashboard.id)}
+        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] outline-none ${hasActions ? "group-focus-within:pr-16 group-hover:pr-16" : ""} ${
+          isSelected ? "bg-accent-600/25" : "hover:bg-surface-700/60"
+        }`}
+      >
+        <LuLayoutDashboard
+          size={14}
+          className={`shrink-0 ${isSelected ? "text-accent-400" : "text-surface-400"}`}
+        />
+        <span className="text-surface-50 min-w-0 flex-1 truncate font-medium">
+          {dashboard.name}
+        </span>
+        <span className="text-surface-400 shrink-0 text-[11px]">
+          {runRefLabel(dashboard.result)}
+        </span>
+      </Link>
+      {hasActions && (
+        <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center gap-0.5">
+          {onDuplicate && (
+            <button
+              type="button"
+              aria-label={`Duplicate ${dashboard.name}`}
+              title="Duplicate dashboard"
+              onClick={onDuplicate}
+              className={`${actionClassName} hover:text-surface-50`}
+            >
+              <LuCopy size={13} />
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              aria-label={`Delete ${dashboard.name}`}
+              title="Delete dashboard"
+              onClick={onDelete}
+              className={`${actionClassName} hover:text-danger-400`}
+            >
+              <LuTrash2 size={13} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The built-in dashboards every project has, then the user's own.
+export function DashboardsPanel() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const [, navigate] = useLocation();
+  const selectedDashboardId = useProjectStore((s) => s.selectedDashboardId);
+  const dashboards = useProjectStore((s) => s.dashboards);
+  const duplicateDashboard = useProjectStore((s) => s.duplicateDashboard);
+  const deleteDashboard = useProjectStore((s) => s.deleteDashboard);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+
+  const confirmDelete = () => {
+    if (!toDelete) return;
+    if (selectedDashboardId === toDelete.id) navigate(projectAnalyseHref(projectId));
+    deleteDashboard(toDelete.id);
+    setToDelete(null);
+  };
+
+  return (
+    <div className="h-full overflow-y-auto pb-1">
+      <GroupLabel>Built-in</GroupLabel>
+      {BUILT_IN_DASHBOARDS.map((dashboard, index) => (
+        <DashboardRow
+          key={dashboard.id}
+          dashboard={dashboard}
+          tourId={index === 0 ? "dashboard-item" : undefined}
+        />
+      ))}
+      <GroupLabel>Yours</GroupLabel>
+      {dashboards.map((dashboard) => (
+        <DashboardRow
+          key={dashboard.id}
+          dashboard={dashboard}
+          onDuplicate={() => {
+            const copy = duplicateDashboard(dashboard.id);
+            if (copy) navigate(projectAnalyseHref(projectId, copy.id));
+          }}
+          onDelete={() => setToDelete({ id: dashboard.id, name: dashboard.name })}
+        />
+      ))}
+      {dashboards.length === 0 && (
+        <div className="text-surface-400 px-3 py-2 text-[12px] leading-5">
+          None yet. Create one with +, or change a built-in dashboard to keep your own copy.
+        </div>
+      )}
+      <ConfirmDialog
+        open={Boolean(toDelete)}
+        onOpenChange={(open) => !open && setToDelete(null)}
+        title="Delete dashboard"
+        description={toDelete ? `Delete ${toDelete.name}? Its tabs and widgets are removed.` : ""}
+        onConfirm={confirmDelete}
+        confirmLabel="Delete"
+      />
+    </div>
+  );
+}

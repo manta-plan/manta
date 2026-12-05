@@ -5,14 +5,13 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { LuCheck, LuCopy, LuPencilLine, LuStickyNote, LuX } from "react-icons/lu";
+import { LuCheck, LuCopy, LuPencilLine, LuStickyNote } from "react-icons/lu";
+import { itemHeight } from "../lib/dashboard-layout";
 import { useWidgetItem } from "../lib/widget-set-context";
 import type { NoteItem } from "../lib/widget-sets";
-import { AddToMenu } from "./add-to-menu";
 import { WidgetIconButton } from "./widget-icon-button";
-import { WidgetDragHandle } from "./widget-reorder";
 
-// Text the user writes onto an inspection page, in Markdown. It shows
+// Text the user writes onto a dashboard, in Markdown. It shows
 // formatted, and grows with its text rather than taking a chart's height.
 export function NoteWidget({
   item,
@@ -26,6 +25,7 @@ export function NoteWidget({
   startsEditing: boolean;
 }) {
   const widgetItem = useWidgetItem();
+  const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null;
   const [isEditing, setEditing] = useState(startsEditing || item.text.trim() === "");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -46,10 +46,11 @@ export function NoteWidget({
   }, [isEditing]);
 
   return (
-    <section className="group border-surface-700 bg-surface-900 w-full shrink-0 border px-4 py-3">
+    <section
+      className={`group border-surface-700 bg-surface-900 w-full border px-4 py-3 ${hasFixedHeight ? "h-full overflow-y-auto" : "shrink-0"}`}
+    >
       <div className="flex items-start gap-3">
         <div className="-ml-1 flex shrink-0 items-center gap-1">
-          <WidgetDragHandle />
           <LuStickyNote size={14} className="text-surface-500 shrink-0" />
         </div>
         <div className="min-w-0 flex-1">
@@ -109,15 +110,6 @@ export function NoteWidget({
             ariaLabel="Duplicate note"
             onClick={onDuplicate}
           />
-          <AddToMenu widgetName="Note" />
-          {widgetItem && (
-            <WidgetIconButton
-              icon={LuX}
-              label="Remove widget"
-              ariaLabel="Remove note"
-              onClick={widgetItem.onRemove}
-            />
-          )}
         </div>
       </div>
     </section>
