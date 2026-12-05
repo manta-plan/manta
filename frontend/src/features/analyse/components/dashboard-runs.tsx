@@ -26,9 +26,9 @@ export function DashboardRunBar({ dashboard, setRef }: { dashboard: Dashboard; s
   return (
     <div
       data-tour="run-pickers"
-      className="border-surface-700 text-surface-400 flex shrink-0 flex-col gap-1 border-b px-5 py-1.5 text-[11px]"
+      className="border-surface-700 text-surface-400 flex shrink-0 items-center gap-x-4 border-b px-5 py-1.5 text-[11px]"
     >
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
         <span className="text-surface-300 font-medium">This dashboard shows</span>
         <span className="flex items-center gap-1.5">
           Result
@@ -49,7 +49,10 @@ export function DashboardRunBar({ dashboard, setRef }: { dashboard: Dashboard; s
           />
         </span>
       </div>
-      <div className="text-surface-400 truncate" title={summaryLine(runs, dashboard)}>
+      <div
+        className="text-surface-400 ml-auto min-w-0 truncate text-right"
+        title={summaryLine(runs, dashboard)}
+      >
         {summaryLine(runs, dashboard)}
       </div>
     </div>
