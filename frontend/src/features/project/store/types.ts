@@ -5,6 +5,7 @@
 import type { Dashboard } from "../../analyse/data/dashboards";
 import type { RefField, RefScope } from "../../analyse/lib/run-refs";
 import type { DashboardHistories, EditOptions } from "../../analyse/lib/dashboard-history";
+import type { Run as ListedRun } from "../../analyse/lib/run-source";
 import type { InspectFilters } from "../../analyse/lib/inspect-filters";
 import type { SavedWidget } from "../../analyse/lib/widget-library";
 import type { WidgetSetItem } from "../../analyse/lib/widget-sets";
@@ -247,6 +248,14 @@ export interface ProjectState {
   duplicateDashboard: (id: string) => Dashboard | null;
   /** The id of the user's dashboard to change: `id`, or a copy of the built-in dashboard it names. */
   ownDashboard: (id: string) => string;
+  /** A frozen copy of a live dashboard, with its `latest:` references locked to the runs in `runs`; it opens in place of the original. Null for a frozen or unknown one. */
+  freezeDashboard: (
+    id: string,
+    runs: ListedRun[],
+    input: { name: string; note: string },
+  ) => Dashboard | null;
+  /** A live copy of a frozen dashboard, with its runs still locked; null when `id` is not a frozen dashboard. */
+  duplicateFrozenAsLive: (id: string) => Dashboard | null;
   deleteDashboard: (id: string) => void;
   renameDashboard: (id: string, name: string) => void;
   setDashboardFilters: (id: string, filters: InspectFilters) => void;

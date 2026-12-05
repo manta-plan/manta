@@ -7,16 +7,24 @@ import { activeTabOf, builtInDashboardById } from "../data/dashboards";
 import { itemLabel } from "./widget-library";
 
 /** What the Widgets panel adds to, for its header: the open tab, or a prompt to open a dashboard. */
-export function useWidgetsTarget(): { tabLabel: string | null; insertBefore: string | null } {
+export function useWidgetsTarget(): {
+  tabLabel: string | null;
+  insertBefore: string | null;
+  isFrozen: boolean;
+} {
   const openId = useProjectStore((s) => s.selectedDashboardId);
   const activeTabIds = useProjectStore((s) => s.activeTabIds);
   const insertTarget = useProjectStore((s) => s.insertTarget);
   const dashboard = useProjectStore(
     (s) => s.dashboards.find((item) => item.id === openId) ?? builtInDashboardById(openId),
   );
-  if (!dashboard) return { tabLabel: null, insertBefore: null };
+  if (!dashboard) return { tabLabel: null, insertBefore: null, isFrozen: false };
   const tab = activeTabOf(dashboard, activeTabIds);
   const target = insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null;
   const before = target ? tab.items.find((item) => item.id === target) : null;
-  return { tabLabel: tab.label, insertBefore: before ? itemLabel(before) : null };
+  return {
+    tabLabel: dashboard.frozen ? null : tab.label,
+    insertBefore: before ? itemLabel(before) : null,
+    isFrozen: Boolean(dashboard.frozen),
+  };
 }

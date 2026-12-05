@@ -17,6 +17,7 @@ import {
   type DashboardHistories,
   type EditOptions,
 } from "../../../analyse/lib/dashboard-history";
+import { duplicateAsLive, freezeDashboard } from "../../../analyse/lib/freeze";
 import type { InspectFilters } from "../../../analyse/lib/inspect-filters";
 import {
   loadProjectDashboards,
@@ -25,6 +26,7 @@ import {
   saveProjectMyWidgets,
 } from "../../../analyse/lib/project-dashboards";
 import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-refs";
+import type { Run } from "../../../analyse/lib/run-source";
 import { markDeleted } from "../../../analyse/lib/stored-lists";
 import { savedWidgetOf, type SavedWidget } from "../../../analyse/lib/widget-library";
 import { copyWidgetItem, type WidgetSetItem } from "../../../analyse/lib/widget-sets";
@@ -78,7 +80,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     set((state) => {
       const dashboard = state.dashboards.find((item) => item.id === dashboardId);
       const next = dashboard && apply(dashboard);
-      if (!dashboard || !next || next === dashboard) return {};
+      if (!dashboard || dashboard.frozen || !next || next === dashboard) return {};
       return {
         dashboards: persistedDashboards(
           state.currentProjectId,
@@ -190,6 +192,28 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           : state.activeTabIds,
         insertTarget: null,
       }));
+      return copy;
+    },
+    // The frozen copy is saved and opens in place of its parent; it keeps `runs` as they are now.
+    freezeDashboard: (id: string, runs: Run[], input: { name: string; note: string }) => {
+      const source = get().dashboards.find((item) => item.id === id) ?? builtInDashboardById(id);
+      if (!source || source.frozen) return null;
+      const frozen = freezeDashboard(source, runs, { ...input, now: new Date() });
+      addCopy(frozen);
+      set({ selectedDashboardId: frozen.id, isEditingLayout: false, insertTarget: null });
+      return frozen;
+    },
+    // The live copy opens in place of the frozen dashboard; its runs stay locked.
+    duplicateFrozenAsLive: (id: string) => {
+      const source = get().dashboards.find((item) => item.id === id);
+      if (!source?.frozen) return null;
+      const parent =
+        get().dashboards.find((item) => item.id === source.frozen?.parentId) ??
+        builtInDashboardById(source.frozen.parentId);
+      const taken = new Set(get().dashboards.map((item) => item.name));
+      const copy = duplicateAsLive(source, copyName(parent?.name ?? source.name, taken));
+      addCopy(copy);
+      set({ selectedDashboardId: copy.id, isEditingLayout: false, insertTarget: null });
       return copy;
     },
     // The id of the user's dashboard to change: `id` itself, or a copy of the built-in one it names.

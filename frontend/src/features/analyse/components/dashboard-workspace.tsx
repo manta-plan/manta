@@ -6,12 +6,16 @@ import { PageSkeleton } from "../../../components/widget-states";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   LuChevronRight,
+  LuCopy,
   LuListFilter,
   LuPencilRuler,
   LuPlus,
   LuRedo2,
   LuRotateCcw,
+  LuShare2,
+  LuSnowflake,
   LuUndo2,
+  LuFileDown,
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
@@ -20,6 +24,8 @@ import { activeTabOf, builtInDashboardById, type Dashboard } from "../data/dashb
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
+import { FreezeDialog } from "./freeze-dialog";
+import { FrozenBanner, FrozenPill, FrozenRunBar, FrozenTabRuns } from "./frozen-view";
 import { DashboardGrid, type ResizePatch } from "./dashboard-grid";
 import { FilterWidget } from "./filter-widget";
 import { InsertMenu } from "./insert-menu";
@@ -52,7 +58,7 @@ import {
   type RefScope,
 } from "../lib/run-refs";
 import { DashboardRunBar, NewerRunBanner, TabRunGroup } from "./dashboard-runs";
-import { useFollowNewRuns, useRuns } from "../lib/use-runs";
+import { useFollowNewRuns, useFrozenLabel, useRuns } from "../lib/use-runs";
 import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
 import {
   ResultCatalogueContext,
@@ -60,6 +66,7 @@ import {
   useResultCatalogue,
 } from "../lib/use-result-data";
 import { itemLabel } from "../lib/widget-library";
+import { showToast } from "../../../utils/toasts";
 
 const buttonClassName =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
@@ -174,7 +181,12 @@ function TabBar({
           </button>
         )}
       </div>
-      {activeTab && <TabRunGroup dashboard={dashboard} tab={activeTab} setRef={setRef} />}
+      {activeTab &&
+        (dashboard.frozen ? (
+          <FrozenTabRuns tab={activeTab} frozen={dashboard.frozen} />
+        ) : (
+          <TabRunGroup dashboard={dashboard} tab={activeTab} setRef={setRef} />
+        ))}
     </div>
   );
 }
@@ -193,6 +205,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const addWidget = useAddWidget();
   const [sessionFilters, setSessionFilters] = useState(EMPTY_FILTERS);
   const [isFilterDrawerOpen, setFilterDrawerOpen] = useState(false);
+  const [isFreezeOpen, setFreezeOpen] = useState(false);
   const [dataItemId, setDataItemId] = useState<string | null>(null);
   const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
   const [dataDrawerBody, setDataDrawerBody] = useState<HTMLDivElement | null>(null);
@@ -222,7 +235,18 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   );
   useShowResult(pageSelection.selected);
   const isBuiltIn = found?.isBuiltIn ?? true;
-  const isEditing = isEditingLayout && !isBuiltIn;
+  const frozen = dashboard?.frozen;
+  const isEditing = isEditingLayout && !isBuiltIn && !frozen;
+  const parentName = useProjectStore((s) =>
+    frozen
+      ? (s.dashboards.find((item) => item.id === frozen.parentId)?.name ??
+        builtInDashboardById(frozen.parentId)?.name ??
+        null)
+      : null,
+  );
+  const frozenLabelOf = useFrozenLabel(
+    frozen ?? { parentId: "", frozenAt: "", note: "", runLabels: {} },
+  );
   const filters = isBuiltIn ? sessionFilters : normalizeFilters(dashboard?.filters);
   const filterContext = useMemo(() => ({ filters, allBuses }), [filters, allBuses]);
   const activeFilterCount = activeDimensions(filters).length;
@@ -248,6 +272,22 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   if (!dashboard) return null;
   const tab = activeTabOf(dashboard, activeTabIds);
   const items = tab.items.filter((item) => item.kind !== "preset" || PRESET_WIDGETS[item.widgetId]);
+
+  const freeze = (input: { name: string; note: string }) => {
+    const copy = store().freezeDashboard(dashboardId, runs, input);
+    setFreezeOpen(false);
+    if (copy) navigate(projectAnalyseHref(projectId, copy.id));
+  };
+  const duplicateAsLive = () => {
+    const copy = store().duplicateFrozenAsLive(dashboardId);
+    if (!copy) return;
+    navigate(projectAnalyseHref(projectId, copy.id));
+    showToast({
+      title: "Duplicated as a live dashboard.",
+      description:
+        "Its runs stay locked; unlock any of them to follow the latest run of a scenario.",
+    });
+  };
 
   const setRef = (scope: RefScope, field: RefField, value: string | null | undefined) => {
     const ownId = store().ownDashboard(dashboardId);
@@ -322,15 +362,17 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       canCompare: true,
       onChange: (field: RefField, value: string | null | undefined) =>
         setRef({ tabId: tab.id, itemId: item.id }, field, value),
+      labelOf: frozen ? frozenLabelOf : undefined,
     };
+    const isFrozen = Boolean(frozen);
     if (item.kind === "preset") {
       const onEditCopy =
-        !isBuiltIn && BUILT_IN_WIDGET_SPECS[item.widgetId]
+        !isBuiltIn && !isFrozen && BUILT_IN_WIDGET_SPECS[item.widgetId]
           ? () => editCopy(item.id, item.widgetId)
           : undefined;
       return (
         <WidgetItemContext.Provider
-          value={{ item, title: itemLabel(item), onEditCopy, runs: widgetRuns }}
+          value={{ item, isFrozen, title: itemLabel(item), onEditCopy, runs: widgetRuns }}
         >
           <ResultContext.Provider value={selectedRun.id}>
             <BuiltInWidget
@@ -344,8 +386,9 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     }
     if (item.kind === "note") {
       return (
-        <WidgetItemContext.Provider value={{ item }}>
+        <WidgetItemContext.Provider value={{ item, isFrozen }}>
           <NoteWidget
+            readOnly={isFrozen}
             item={item}
             onChange={(text) => patchItem(item.id, { text }, "Edit note", `content:${item.id}`)}
             onDuplicate={() => duplicateItem(item.id)}
@@ -356,9 +399,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     }
     if (item.kind === "custom") {
       return (
-        <WidgetItemContext.Provider value={{ item, title: itemLabel(item), runs: widgetRuns }}>
+        <WidgetItemContext.Provider
+          value={{ item, isFrozen, title: itemLabel(item), runs: widgetRuns }}
+        >
           <ResultContext.Provider value={selectedRun.id}>
             <CustomWidget
+              builtIn={isFrozen}
               item={item}
               onChange={(patch) => patchItem(item.id, patch, "Edit widget", `content:${item.id}`)}
               onDuplicate={() => duplicateItem(item.id)}
@@ -371,7 +417,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       );
     }
     return (
-      <WidgetItemContext.Provider value={{ item }}>
+      <WidgetItemContext.Provider value={{ item, isFrozen }}>
         <FilterWidget item={item} />
       </WidgetItemContext.Provider>
     );
@@ -401,6 +447,21 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           >
             Dashboards
           </Link>
+          {frozen && (
+            <>
+              <LuChevronRight size={11} aria-hidden />
+              {parentName ? (
+                <Link
+                  href={projectAnalyseHref(projectId, frozen.parentId)}
+                  className="hover:text-surface-100 truncate outline-none focus-visible:underline"
+                >
+                  {parentName}
+                </Link>
+              ) : (
+                <span className="truncate">Deleted dashboard</span>
+              )}
+            </>
+          )}
           <LuChevronRight size={11} aria-hidden />
           <span className="text-surface-200 truncate">{dashboard.name}</span>
         </nav>
@@ -417,10 +478,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               {dashboard.name}
             </h1>
           )}
-          <span className="border-ok-500/50 bg-ok-500/10 text-ok-500 flex shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-medium">
-            <span aria-hidden className="bg-ok-500 h-1.5 w-1.5 rounded-full" />
-            Live
-          </span>
+          {frozen ? (
+            <FrozenPill frozen={frozen} />
+          ) : (
+            <span className="border-ok-500/50 bg-ok-500/10 text-ok-500 flex shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-medium">
+              <span aria-hidden className="bg-ok-500 h-1.5 w-1.5 rounded-full" />
+              Live
+            </span>
+          )}
           <div className={`flex items-center gap-2 ${isEditing ? "" : "ml-auto"}`}>
             {isEditing && (
               <>
@@ -465,25 +530,68 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              data-tour="edit-layout"
-              aria-pressed={isEditing}
-              onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
-              className={`flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
-                isEditing
-                  ? "border-accent-500 bg-accent-600 text-white"
-                  : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
-              }`}
-            >
-              {!isEditing && <LuPencilRuler size={13} />}
-              {isEditing ? "Done" : "Edit layout"}
-            </button>
+            {frozen && (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  title="Exporting a frozen dashboard as a PDF is not available yet"
+                  className={buttonClassName}
+                >
+                  <LuFileDown size={13} />
+                  Export PDF
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  title="Sharing a frozen dashboard is not available yet"
+                  className={buttonClassName}
+                >
+                  <LuShare2 size={13} />
+                  Share
+                </button>
+                <button type="button" onClick={duplicateAsLive} className={buttonClassName}>
+                  <LuCopy size={13} />
+                  Duplicate as live dashboard
+                </button>
+              </>
+            )}
+            {!frozen && (
+              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+                <LuSnowflake size={13} />
+                Freeze…
+              </button>
+            )}
+            {!frozen && (
+              <button
+                type="button"
+                data-tour="edit-layout"
+                aria-pressed={isEditing}
+                onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
+                className={`flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
+                  isEditing
+                    ? "border-accent-500 bg-accent-600 text-white"
+                    : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
+                }`}
+              >
+                {!isEditing && <LuPencilRuler size={13} />}
+                {isEditing ? "Done" : "Edit layout"}
+              </button>
+            )}
           </div>
         </div>
       </header>
-      <DashboardRunBar dashboard={dashboard} setRef={setRef} />
-      <NewerRunBanner dashboard={dashboard} setRef={setRef} />
+      {frozen ? (
+        <>
+          <FrozenRunBar dashboard={dashboard} frozen={frozen} />
+          <FrozenBanner frozen={frozen} />
+        </>
+      ) : (
+        <>
+          <DashboardRunBar dashboard={dashboard} setRef={setRef} />
+          <NewerRunBanner dashboard={dashboard} setRef={setRef} />
+        </>
+      )}
       {isEditing && (
         <div
           role="status"
@@ -530,7 +638,9 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                   <div className="text-surface-400 text-[11px]">
                     {isEditing
                       ? "Add one below, or pick from the Widgets panel on the left."
-                      : "Add widgets from the Widgets panel on the left."}
+                      : frozen
+                        ? "A frozen dashboard keeps the layout it was frozen with."
+                        : "Add widgets from the Widgets panel on the left."}
                   </div>
                 </div>
               )}
@@ -556,6 +666,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           </main>
         </WidgetDataDrawerContext.Provider>
       </InspectFilterContext.Provider>
+      {!frozen && (
+        <FreezeDialog
+          dashboard={dashboard}
+          open={isFreezeOpen}
+          onOpenChange={setFreezeOpen}
+          onFreeze={freeze}
+        />
+      )}
       <WidgetDataDrawer
         isOpen={isDataOpen}
         height={dataDrawerHeight}

@@ -4,6 +4,8 @@
 
 import { useEffect, useMemo } from "react";
 import { useProjectStore } from "../../project/store/project-store";
+import type { FrozenInfo } from "../data/dashboards";
+import { frozenRunLabel } from "./freeze";
 import { isLatestRef, refScenario, runName } from "./run-refs";
 import { runSource, type Run } from "./run-source";
 import { useResultCatalogue } from "./use-result-data";
@@ -12,6 +14,12 @@ import { useResultCatalogue } from "./use-result-data";
 export function useRuns(): Run[] {
   const { results } = useResultCatalogue();
   return useMemo(() => runSource.runs(results), [results]);
+}
+
+/** How a frozen dashboard names a run reference: the run's name, kept from the freeze if it is gone. */
+export function useFrozenLabel(frozen: FrozenInfo): (ref: string) => string {
+  const runs = useRuns();
+  return (ref) => frozenRunLabel(frozen, runs, ref);
 }
 
 /** What a picker shows for a reference: "Latest Base", "Base #12", or "None". */
