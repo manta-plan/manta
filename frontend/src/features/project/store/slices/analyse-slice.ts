@@ -28,6 +28,7 @@ import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-
 import type { Run } from "../../../analyse/lib/run-source";
 import { markDeleted } from "../../../analyse/lib/stored-lists";
 import { savedWidgetOf, type SavedWidget } from "../../../analyse/lib/widget-library";
+import { parseImport } from "../../../analyse/lib/widget-share";
 import { copyWidgetItem, type WidgetSetItem } from "../../../analyse/lib/widget-sets";
 import type { InsertTarget, ProjectStoreGet, ProjectStoreSet } from "../types";
 
@@ -310,6 +311,13 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         return { myWidgets };
       });
       return saved;
+    },
+    /** Adds what the Import dialog was given to My widgets; returns why it was refused, or null. */
+    importMyWidget: (text: string) => {
+      const parsed = parseImport(text);
+      if (!parsed.ok) return parsed.error;
+      get().saveToMyWidgets(parsed.item, parsed.item.title);
+      return null;
     },
     removeMyWidget: (id: string) =>
       set((state) => {
