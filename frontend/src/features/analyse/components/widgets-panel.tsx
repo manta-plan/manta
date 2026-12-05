@@ -44,13 +44,12 @@ function ActionCard({
       data-tour={tourId}
       disabled={disabled}
       onClick={onClick}
-      className="border-surface-600 bg-surface-900 hover:border-accent-500 focus-visible:border-accent-500 disabled:hover:border-surface-600 flex w-full items-start gap-2 rounded border px-2.5 py-1.5 text-left outline-none disabled:cursor-default disabled:opacity-50"
+      title={hint}
+      aria-label={`${title}: ${hint}`}
+      className="border-surface-600 bg-surface-900 hover:border-accent-500 focus-visible:border-accent-500 disabled:hover:border-surface-600 flex min-w-0 flex-col items-center gap-1 rounded border px-1 py-2 outline-none disabled:cursor-default disabled:opacity-50"
     >
-      <Icon size={14} className="text-accent-400 mt-0.5 shrink-0" />
-      <span className="min-w-0">
-        <span className="text-surface-100 block text-[12px] font-medium">{title}</span>
-        <span className="text-surface-400 block text-[11px] leading-4">{hint}</span>
-      </span>
+      <Icon size={16} className="text-accent-400 shrink-0" />
+      <span className="text-surface-100 max-w-full truncate text-[11px] font-medium">{title}</span>
     </button>
   );
 }
@@ -187,24 +186,22 @@ export function WidgetsPanel() {
           </button>
         </div>
       )}
-      <div className="flex flex-col gap-1.5 px-3 py-2">
-        <div className="grid grid-cols-2 gap-1.5">
-          <ActionCard
-            icon={LuSlidersHorizontal}
-            title="New widget"
-            hint="Build your own, with the builder or SQL"
-            disabled={isDisabled}
-            tourId="new-widget-action"
-            onClick={() => add(blankCustomItem())}
-          />
-          <ActionCard
-            icon={LuStickyNote}
-            title="Note"
-            hint="Markdown text on the dashboard"
-            disabled={isDisabled}
-            onClick={() => add(newNoteItem())}
-          />
-        </div>
+      <div className="grid grid-cols-3 gap-1.5 px-3 py-2">
+        <ActionCard
+          icon={LuSlidersHorizontal}
+          title="New widget"
+          hint="Build your own, with the builder or SQL"
+          disabled={isDisabled}
+          tourId="new-widget-action"
+          onClick={() => add(blankCustomItem())}
+        />
+        <ActionCard
+          icon={LuStickyNote}
+          title="Note"
+          hint="Markdown text on the dashboard"
+          disabled={isDisabled}
+          onClick={() => add(newNoteItem())}
+        />
         <ActionCard
           icon={LuListFilter}
           title="Filter"
