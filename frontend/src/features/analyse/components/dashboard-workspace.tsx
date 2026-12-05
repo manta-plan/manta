@@ -591,13 +591,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                 data-tour="edit-layout"
                 aria-pressed={isEditing}
                 onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
-                className={`flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
+                className={`flex h-7 min-w-[6.75rem] items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
                   isEditing
                     ? "border-accent-500 bg-accent-600 text-white"
                     : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
                 }`}
               >
-                {!isEditing && <LuPencilRuler size={13} />}
+                <LuPencilRuler size={13} />
                 {isEditing ? "Done" : "Edit layout"}
               </button>
             )}
