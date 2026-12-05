@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { PageSkeleton } from "../../../components/widget-states";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
@@ -19,7 +20,12 @@ import {
 } from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
 import type { InspectResult } from "../lib/result-source";
-import { activeTabOf, builtInDashboardById, type Dashboard } from "../data/dashboards";
+import {
+  activeTabOf,
+  builtInDashboardById,
+  type Dashboard,
+  type DashboardTab,
+} from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
@@ -98,6 +104,13 @@ function TabBar({
   const removeTab = useProjectStore((s) => s.removeTab);
   const addTab = useProjectStore((s) => s.addTab);
   const activeTab = dashboard.tabs.find((tab) => tab.id === activeTabId);
+  const [toRemove, setToRemove] = useState<{ id: string; label: string; widgets: number } | null>(
+    null,
+  );
+  const askToRemove = (tab: DashboardTab) =>
+    tab.items.length === 0
+      ? removeTab(dashboard.id, tab.id)
+      : setToRemove({ id: tab.id, label: tab.label, widgets: tab.items.length });
   return (
     <div className="border-surface-700 flex shrink-0 items-end border-b px-4">
       <div
@@ -126,7 +139,7 @@ function TabBar({
                     type="button"
                     aria-label={`Remove tab ${tab.label}`}
                     title="Remove tab"
-                    onClick={() => removeTab(dashboard.id, tab.id)}
+                    onClick={() => askToRemove(tab)}
                     className="text-surface-400 hover:bg-surface-700 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded outline-none"
                   >
                     <LuX size={13} />
@@ -180,6 +193,20 @@ function TabBar({
         ) : (
           <TabRunGroup dashboard={dashboard} tab={activeTab} setRef={setRef} />
         ))}
+      <ConfirmDialog
+        open={Boolean(toRemove)}
+        onOpenChange={(open) => !open && setToRemove(null)}
+        title="Remove tab"
+        description={
+          toRemove
+            ? `Remove ${toRemove.label || "this tab"}? Its ${toRemove.widgets === 1 ? "widget is" : `${toRemove.widgets} widgets are`} removed too. You can undo this.`
+            : ""
+        }
+        onConfirm={() => {
+          if (toRemove) removeTab(dashboard.id, toRemove.id);
+          setToRemove(null);
+        }}
+      />
     </div>
   );
 }
