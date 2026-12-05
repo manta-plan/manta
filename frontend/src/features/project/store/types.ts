@@ -285,6 +285,7 @@ export interface ProjectState {
   undoDashboard: (dashboardId: string) => void;
   redoDashboard: (dashboardId: string) => void;
   saveToMyWidgets: (item: WidgetSetItem, title: string) => SavedWidget | null;
+  importMyWidget: (text: string) => string | null;
   removeMyWidget: (id: string) => void;
   /** Takes the dashboards and widgets another tab saved. */
   refreshFromStorage: () => void;

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption, SeriesOption } from "echarts";
 import Map, {
   AttributionControl,
@@ -19,8 +19,10 @@ import type { InspectResult } from "../lib/result-source";
 type ResultRef = Pick<InspectResult, "id" | "label">;
 import {
   AGGREGATE_LABELS,
+  DEFAULT_QUERY,
   isPlaceholderCondition,
   queryFilteredBy,
+  parseQuerySql,
   querySql,
   type QueryResult,
 } from "../lib/custom-query";
@@ -878,11 +880,32 @@ export function CustomWidget({
   const table = tables.find((entry) => entry.name === item.query.table) ?? null;
   const hasMap = useHasMapRegions();
   const noMap = item.chart === "map" && !hasMap;
-  const problem = table
-    ? noMap
-      ? NO_REGIONS
-      : shapeProblem(item)
-    : `This result has no "${item.query.table}" table. Pick another in the editor.`;
+  const awaitingSql =
+    item.mode === "sql" &&
+    JSON.stringify(item.query) === JSON.stringify(DEFAULT_QUERY) &&
+    item.sql.trim() !== querySql(item.query).trim();
+  const sqlParse = useMemo(
+    () => (awaitingSql && tables.length > 0 ? parseQuerySql(item.sql, tables) : null),
+    [awaitingSql, item.sql, tables],
+  );
+  const sqlQuery = sqlParse?.ok ? sqlParse.query : null;
+  const isSqlApplied = sqlQuery !== null && JSON.stringify(sqlQuery) === JSON.stringify(item.query);
+  useEffect(() => {
+    if (sqlQuery && !isSqlApplied) onChange({ query: sqlQuery });
+  }, [sqlQuery, isSqlApplied, onChange]);
+  const sqlProblem =
+    !awaitingSql || isSqlApplied
+      ? null
+      : sqlParse && !sqlParse.ok
+        ? sqlParse.error
+        : "Reading the SQL…";
+  const problem = sqlProblem
+    ? sqlProblem
+    : table
+      ? noMap
+        ? NO_REGIONS
+        : shapeProblem(item)
+      : `This result has no "${item.query.table}" table. Pick another in the editor.`;
   // Nothing to ask while the query can't be drawn.
   const query = problem ? null : item.query;
   const primaryState = useResultQuery(query, selectedRun.id);

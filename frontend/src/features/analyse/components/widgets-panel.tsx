@@ -10,6 +10,7 @@ import {
   LuFolder,
   LuListFilter,
   LuPlus,
+  LuShare2,
   LuSlidersHorizontal,
   LuStickyNote,
   LuTrash2,
@@ -18,6 +19,7 @@ import { blankCustomItem } from "../lib/blank-inspection";
 import { useAddWidget } from "../lib/use-add-widget";
 import { LIBRARY_FOLDERS, itemOfSaved, libraryItem, type SavedWidget } from "../lib/widget-library";
 import { newFilterItem, newNoteItem, type WidgetSetItem } from "../lib/widget-sets";
+import { ImportWidgetDialog, ShareWidgetDialog } from "./widget-share-dialogs";
 import { useProjectStore } from "../../project/store/project-store";
 import { useWidgetsTarget } from "../lib/use-widgets-target";
 
@@ -90,12 +92,14 @@ function LibraryRow({
   disabled,
   onAdd,
   onDelete,
+  onShare,
 }: {
   title: string;
   hint: string;
   disabled: boolean;
   onAdd: () => void;
   onDelete?: () => void;
+  onShare?: () => void;
 }) {
   return (
     <div className="group relative">
@@ -117,6 +121,17 @@ function LibraryRow({
           />
         )}
       </button>
+      {onShare && (
+        <button
+          type="button"
+          aria-label={`Share ${title}`}
+          title="Share"
+          onClick={onShare}
+          className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 absolute top-1/2 right-[52px] flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100"
+        >
+          <LuShare2 size={12} />
+        </button>
+      )}
       {onDelete && (
         <button
           type="button"
@@ -143,6 +158,9 @@ export function WidgetsPanel() {
   const myWidgets = useProjectStore((s) => s.myWidgets);
   const removeMyWidget = useProjectStore((s) => s.removeMyWidget);
   const setInsertTarget = useProjectStore((s) => s.setInsertTarget);
+  const importMyWidget = useProjectStore((s) => s.importMyWidget);
+  const [sharing, setSharing] = useState<SavedWidget | null>(null);
+  const [isImporting, setImporting] = useState(false);
   const isDisabled = tabLabel === null;
   const add = (item: WidgetSetItem | null) => {
     if (item) addWidget(item);
@@ -193,8 +211,15 @@ export function WidgetsPanel() {
           onClick={() => add(newFilterItem())}
         />
       </div>
-      <div className="text-surface-500 px-3 pt-1 pb-1 text-[10px] font-medium tracking-wide uppercase">
-        Library
+      <div className="text-surface-500 flex items-center px-3 pt-1 pb-1 text-[10px] font-medium tracking-wide uppercase">
+        <span className="flex-1">Library</span>
+        <button
+          type="button"
+          onClick={() => setImporting(true)}
+          className="text-accent-300 hover:text-accent-200 text-[11px] font-normal tracking-normal normal-case outline-none focus-visible:underline"
+        >
+          Import…
+        </button>
       </div>
       {LIBRARY_FOLDERS.map((folder) => (
         <Folder key={folder.id} name={folder.name} count={folder.entries.length}>
@@ -218,6 +243,7 @@ export function WidgetsPanel() {
             disabled={isDisabled}
             onAdd={() => add(itemOfSaved(saved))}
             onDelete={() => removeMyWidget(saved.id)}
+            onShare={saved.item.kind === "custom" ? () => setSharing(saved) : undefined}
           />
         ))}
         {myWidgets.length === 0 && (
@@ -226,6 +252,19 @@ export function WidgetsPanel() {
           </div>
         )}
       </Folder>
+      {sharing?.item.kind === "custom" && (
+        <ShareWidgetDialog
+          item={sharing.item}
+          title={sharing.title}
+          open
+          onOpenChange={(open) => !open && setSharing(null)}
+        />
+      )}
+      <ImportWidgetDialog
+        open={isImporting}
+        onOpenChange={setImporting}
+        onImport={importMyWidget}
+      />
     </div>
   );
 }

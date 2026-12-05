@@ -7,7 +7,18 @@ import { create } from "zustand";
 import { BUILT_IN_DASHBOARDS } from "../../../analyse/data/dashboards";
 import { PROJECT_DASHBOARDS_STORAGE_KEY } from "../../../analyse/lib/project-dashboards";
 import type { Run } from "../../../analyse/lib/run-source";
-import { newNoteItem, presetItem } from "../../../analyse/lib/widget-sets";
+import { itemOfSaved } from "../../../analyse/lib/widget-library";
+import {
+  encodeWidget,
+  EMPTY_IMPORT_ERROR,
+  UNREADABLE_IMPORT_ERROR,
+} from "../../../analyse/lib/widget-share";
+import {
+  newCustomItem,
+  newNoteItem,
+  presetItem,
+  type CustomItem,
+} from "../../../analyse/lib/widget-sets";
 import type { ProjectState } from "../types";
 import { createAnalyseSlice } from "./analyse-slice";
 
@@ -202,6 +213,61 @@ describe("My widgets", () => {
     expect(saved?.item.kind).toBe("preset");
     expect(store.getState().saveToMyWidgets(newNoteItem(), "Note")).toBeNull();
     expect(store.getState().myWidgets.map((widget) => widget.title)).toEqual(["Load"]);
+  });
+});
+
+describe("importing a widget", () => {
+  const custom = () =>
+    newCustomItem({
+      title: "Supply by bus",
+      subtitle: "Per bus",
+      query: {
+        table: "supply",
+        aggregate: "sum",
+        groupBy: ["bus"],
+        where: [],
+        orderBy: null,
+        limit: null,
+      },
+      chart: "line",
+      mapViewState: { longitude: 1, latitude: 2, zoom: 3, bearing: 0, pitch: 0 },
+    });
+
+  it("gives a shared widget back in My widgets, and keeps it after a reload", () => {
+    const original = custom();
+    store.getState().saveToMyWidgets(original, original.title);
+    const shared = store.getState().myWidgets[0];
+    const text = encodeWidget(shared.item as CustomItem);
+
+    expect(store.getState().importMyWidget(text)).toBeNull();
+
+    const [imported] = store.getState().myWidgets;
+    expect(imported.id).not.toBe(shared.id);
+    expect(imported.title).toBe("Supply by bus");
+    expect(imported.item).toEqual(shared.item);
+    expect(itemOfSaved(imported)).toMatchObject({ kind: "custom", chart: "line" });
+
+    const reloaded = makeStore();
+    reloaded.getState().loadProjectDashboards("project-1");
+    expect(reloaded.getState().myWidgets.map((widget) => widget.title)).toEqual([
+      "Supply by bus",
+      "Supply by bus",
+    ]);
+  });
+
+  it("adds a SQL query as a custom widget in SQL mode", () => {
+    expect(
+      store.getState().importMyWidget("SELECT sum(value) FROM supply GROUP BY bus"),
+    ).toBeNull();
+
+    const [saved] = store.getState().myWidgets;
+    expect(saved.item).toMatchObject({ kind: "custom", mode: "sql" });
+  });
+
+  it("refuses empty and unreadable text and adds nothing", () => {
+    expect(store.getState().importMyWidget("  ")).toBe(EMPTY_IMPORT_ERROR);
+    expect(store.getState().importMyWidget("hello")).toBe(UNREADABLE_IMPORT_ERROR);
+    expect(store.getState().myWidgets).toEqual([]);
   });
 });
 
