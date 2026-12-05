@@ -188,21 +188,23 @@ export function WidgetsPanel() {
         </div>
       )}
       <div className="flex flex-col gap-1.5 px-3 py-2">
-        <ActionCard
-          icon={LuSlidersHorizontal}
-          title="New widget"
-          hint="Build your own, with the builder or SQL"
-          disabled={isDisabled}
-          tourId="new-widget-action"
-          onClick={() => add(blankCustomItem())}
-        />
-        <ActionCard
-          icon={LuStickyNote}
-          title="Note"
-          hint="Markdown text on the dashboard"
-          disabled={isDisabled}
-          onClick={() => add(newNoteItem())}
-        />
+        <div className="grid grid-cols-2 gap-1.5">
+          <ActionCard
+            icon={LuSlidersHorizontal}
+            title="New widget"
+            hint="Build your own, with the builder or SQL"
+            disabled={isDisabled}
+            tourId="new-widget-action"
+            onClick={() => add(blankCustomItem())}
+          />
+          <ActionCard
+            icon={LuStickyNote}
+            title="Note"
+            hint="Markdown text on the dashboard"
+            disabled={isDisabled}
+            onClick={() => add(newNoteItem())}
+          />
+        </div>
         <ActionCard
           icon={LuListFilter}
           title="Filter"
@@ -218,7 +220,7 @@ export function WidgetsPanel() {
           onClick={() => setImporting(true)}
           className="text-accent-300 hover:text-accent-200 text-[11px] font-normal tracking-normal normal-case outline-none focus-visible:underline"
         >
-          Import…
+          Import
         </button>
       </div>
       {LIBRARY_FOLDERS.map((folder) => (

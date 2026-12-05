@@ -65,7 +65,7 @@ import {
   useResultCatalogue,
 } from "../lib/use-result-data";
 import { itemLabel } from "../lib/widget-library";
-import { showToast } from "../../../utils/toasts";
+import { showToast, toastManager } from "../../../utils/toasts";
 
 const buttonClassName =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
@@ -256,6 +256,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const isBuiltIn = found?.isBuiltIn ?? true;
   const frozen = dashboard?.frozen;
   const isEditing = isEditingLayout && !isBuiltIn && !frozen;
+  useEffect(() => {
+    if (!isEditing) return;
+    if (layoutHintToastId !== null) toastManager.close(layoutHintToastId);
+    layoutHintToastId = showToast(LAYOUT_HINT);
+  }, [isEditing]);
   const parentName = useProjectStore((s) =>
     frozen
       ? (s.dashboards.find((item) => item.id === frozen.parentId)?.name ??
@@ -577,7 +582,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             {!frozen && (
               <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
                 <LuSnowflake size={13} />
-                Freeze…
+                Freeze
               </button>
             )}
             {!frozen && (
@@ -609,24 +614,6 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           <DashboardRunBar dashboard={dashboard} setRef={setRef} />
           <NewerRunBanner dashboard={dashboard} setRef={setRef} />
         </>
-      )}
-      {isEditing && (
-        <div
-          role="status"
-          className="border-accent-500/40 bg-accent-600/10 text-surface-200 flex shrink-0 items-center gap-3 border-b px-5 py-1.5 text-[11px]"
-        >
-          <span className="min-w-0 flex-1">
-            Editing the layout. Use + at a widget’s corner to insert before it, or add at the end.
-            Move, resize or remove widgets here; tabs can be renamed and added.
-          </span>
-          <button
-            type="button"
-            onClick={() => store().setEditingLayout(false)}
-            className="bg-accent-600 hover:bg-accent-500 h-6 shrink-0 rounded px-2.5 text-[11px] font-medium text-white outline-none"
-          >
-            Done
-          </button>
-        </div>
       )}
       <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} setRef={setRef} />
 
@@ -720,6 +707,13 @@ function PageMessage({
 // The page needs the result catalogue (which results and tables there are)
 // before anything on it can draw.
 // `pageId` is a dashboard.
+const LAYOUT_HINT = {
+  title: "Use + to insert a widget before another",
+  description:
+    "Drag a widget’s edges to resize it, or remove it with ×. Rename or add tabs on the tab bar, then press Done.",
+};
+let layoutHintToastId: string | null = null;
+
 export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   const catalogueState = useLoadResultCatalogue();
   if (!pageId) return null;

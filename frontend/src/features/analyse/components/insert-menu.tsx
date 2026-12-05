@@ -50,7 +50,7 @@ export function InsertMenu({
             <Menu.Separator className="bg-surface-600 my-1 h-px" />
             <Menu.Item onClick={onChooseFromLibrary} className={itemClassName}>
               <LuLibrary size={13} className="shrink-0" />
-              From the library…
+              From the library
             </Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>
