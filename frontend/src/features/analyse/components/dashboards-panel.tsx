@@ -111,6 +111,11 @@ export function DashboardsPanel() {
   const dashboards = useProjectStore((s) => s.dashboards);
   const duplicateDashboard = useProjectStore((s) => s.duplicateDashboard);
   const deleteDashboard = useProjectStore((s) => s.deleteDashboard);
+  const createDashboard = useProjectStore((s) => s.createDashboard);
+  const newDashboard = () => {
+    const dashboard = createDashboard();
+    navigate(projectAnalyseHref(projectId, dashboard.id));
+  };
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
   const frozenUnder = (parentId: string) =>
     dashboards.filter((item) => item.frozen?.parentId === parentId);
@@ -165,7 +170,15 @@ export function DashboardsPanel() {
         )}
       {dashboards.length === 0 && (
         <div className="text-surface-400 px-3 py-2 text-[12px] leading-5">
-          None yet. Create one with +, or change a built-in dashboard to keep your own copy.
+          None yet.{" "}
+          <button
+            type="button"
+            onClick={newDashboard}
+            className="text-accent-300 hover:text-accent-200 outline-none focus-visible:underline"
+          >
+            Create a dashboard
+          </button>
+          , or change a built-in dashboard to keep your own copy.
         </div>
       )}
       <ConfirmDialog
