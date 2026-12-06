@@ -37,12 +37,14 @@ Nothing runs and no solver starts while a user prepares a run.
 The backend serves everything from the catalogue, without importing a block.
 
 `GET /v1/playbooks` lists the playbooks `playbook-library` ships.
-`GET /v1/playbooks/{playbook_name}` returns one, with each step's block summary, settings schema and condition, and the default settings.
+`GET /v1/playbooks/{playbook_name}` returns one: its inputs, its default settings, its steps as written in the playbook, and the summary and settings schema of each block.
 
-`POST /v1/playbooks/{playbook_name}/validate` checks a set of settings and returns every issue it finds.
+`POST /v1/playbooks/{playbook_name}/validate` checks a set of input values and settings, and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types and issues are the expected answer.
 Each issue names its step path and, where one is at fault, its settings path.
 So an editor can mark the right step and the right field.
+When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
+Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
 The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
 
@@ -51,14 +53,14 @@ The web app does not use these endpoints yet: it starts the `expand` playbook wi
 `POST /v1/runs` does six things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
-2. It finds the playbook by name in `playbook-library`, and takes the playbook's default config when the request has none.
-   A config has the input values under `inputs`, and the settings of each step under its id.
-3. It merges the settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
+2. It finds the playbook by name in `playbook-library`.
+   The request has the input values under `inputs`, and the settings of each step under `settings`, by step path such as `plan/expansion_myopic`.
+3. It merges the playbook's default settings and then the request's settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
    It refuses the run with HTTP 422 and every issue if any are found.
 4. It counts the user's active runs, and refuses the run with HTTP 429 if they already have as many as one user may have at once.
 5. It starts a `run-playbook` flow run, without waiting for it.
    The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-6. It inserts a `runs` row that links the project and the playbook name to the flow run id.
+6. It inserts a `runs` row that links the project and the playbook name to the flow run id, with the inputs and settings as the request gave them.
 
 The request names the starting record itself, as a store URL and a revision uuid.
 The backend does not yet look up a project's model for itself.
@@ -82,7 +84,7 @@ Manta checks a run's playbook and settings in three places, each with what it ca
 
 The backend checks first so that a run which cannot work is refused before anything is queued.
 The input values decide which steps run, and so which checks apply.
-A check without the run's exact config could pass a run that then fails, so the backend checks the config the run carries.
+A check without the run's exact inputs and settings could pass a run that then fails, so the backend checks the ones the run carries.
 
 `run-playbook` checks again because `execute_playbook` always checks before it runs anything.
 So any caller that dispatches a playbook gets the same check, whether or not it is Manta's backend.

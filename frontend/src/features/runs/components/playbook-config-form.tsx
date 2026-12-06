@@ -3,14 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from "react";
-import { getIn } from "../../playbook-config/conditions";
 import { blockedSettings } from "../../playbook-config/exclusiveSettings";
-import { isObject, setIn, withKey } from "../../../utils/jsonObject";
+import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   collectGroups,
   groupLabel,
   isConstant,
-  isLinkedInput,
   resolveSchema,
   seedDefaults,
 } from "../../../utils/jsonSchema";
@@ -39,7 +37,6 @@ export function PlaybookConfigForm({
   value,
   onChange,
   idPrefix,
-  inputs = {},
   defaults = {},
   errors = [],
   exclusive = [],
@@ -47,7 +44,6 @@ export function PlaybookConfigForm({
   const context: FormContext = {
     defs: schema.$defs ?? {},
     idPrefix,
-    inputs,
     defaults,
     errors,
     exclusive,
@@ -95,11 +91,7 @@ function ObjectFields({
 }: ObjectFieldsProps) {
   const entries = Object.entries(properties).filter(
     ([key, property]) =>
-      !flat ||
-      isConstant(property) ||
-      !(isLinkedInput(property)
-        ? resolveSchema(key, property, context.defs).defTitle !== null
-        : resolveSchema(key, property, context.defs).kind === "object"),
+      !flat || isConstant(property) || resolveSchema(key, property, context.defs).kind !== "object",
   );
 
   if (entries.length === 0) {
@@ -117,16 +109,8 @@ function ObjectFields({
         const fieldPath = [...path, key];
         const id = `${context.idPrefix}.${fieldPath.join(".")}`;
 
-        if (isLinkedInput(property) || isConstant(property)) {
-          return (
-            <ReadOnlyField
-              id={id}
-              key={key}
-              name={key}
-              property={property}
-              source={path.length === 0 ? (context.inputs[key] ?? null) : null}
-            />
-          );
+        if (isConstant(property)) {
+          return <ReadOnlyField id={id} key={key} name={key} property={property} />;
         }
 
         return (
@@ -148,27 +132,19 @@ function ObjectFields({
   );
 }
 
-// A fixed value, or one another step fills in: shown so the setting is visible, but
-// never editable and never part of the config that is sent.
-function ReadOnlyField({ id, name, property, source }: ReadOnlyFieldProps) {
-  const label = property.title ?? name;
-  const linked = isLinkedInput(property);
-  const stepName = source === null ? null : /^\$\{steps\.([^.}]+)\./.exec(source)?.[1];
-
+// A fixed value: shown so the setting is visible, but never editable and never part of the
+// settings that are sent.
+function ReadOnlyField({ id, name, property }: ReadOnlyFieldProps) {
   return (
     <div className="grid gap-1">
       <span className="text-sm font-semibold" id={id}>
-        {label}
+        {property.title ?? name}
       </span>
       <span
         aria-labelledby={id}
         className="border-surface-600 bg-surface-800 text-surface-400 inline-flex h-10 items-center rounded-md border px-3 text-sm"
       >
-        {linked
-          ? stepName
-            ? `Linked from step ${stepName}`
-            : "Linked from another step"
-          : String(property.const)}
+        {String(property.const)}
       </span>
     </div>
   );
@@ -431,7 +407,7 @@ function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
 // One dropdown per schema def. A nullable group has an on/off switch: off sends null,
 // on seeds the group from its own defaults. Its own nested groups are separate siblings.
 function GroupSection({ context, group, groups, root, onChange }: GroupSectionProps) {
-  const { resolved, path, properties, required, linked } = group;
+  const { resolved, path, properties, required } = group;
   const id = `${context.idPrefix}.${path.join(".")}`;
   const label = groupLabel(resolved);
   const value = getIn(root, path);
@@ -455,13 +431,6 @@ function GroupSection({ context, group, groups, root, onChange }: GroupSectionPr
       <div className="mt-3 grid gap-4">
         {blocked ? (
           <p className="text-surface-400 text-xs">Enable {groupLabel(parent.resolved)} first.</p>
-        ) : linked ? (
-          <ReadOnlyField
-            id={id}
-            name={group.key}
-            property={group.property}
-            source={path.length === 1 ? (context.inputs[group.key] ?? null) : null}
-          />
         ) : (
           <>
             {nullable ? (

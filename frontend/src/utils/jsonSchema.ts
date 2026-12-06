@@ -150,11 +150,6 @@ function isScalarItems(items: JsonSchemaProperty | undefined): boolean {
   return type === "integer" || type === "number" || type === "string" || type === "boolean";
 }
 
-/** Filled by another step (see the step's `inputs`); shown, never typed or sent. */
-export function isLinkedInput(property: JsonSchemaProperty): boolean {
-  return "x-manta-input" in property;
-}
-
 /** A fixed value the block always uses; shown, never sent. */
 export function isConstant(property: JsonSchemaProperty): boolean {
   return property.const !== undefined;
@@ -168,7 +163,7 @@ export function seedDefaults(
   const seeded: Record<string, unknown> = {};
 
   for (const [key, property] of Object.entries(properties)) {
-    if (isLinkedInput(property) || isConstant(property)) {
+    if (isConstant(property)) {
       continue;
     }
 
@@ -190,13 +185,11 @@ export type SchemaGroup = {
   property: JsonSchemaProperty;
   properties: Record<string, JsonSchemaProperty>;
   required: string[];
-  /** Filled by another step: shown read-only. */
-  linked: boolean;
 };
 
 /**
- * Every nested group of settings (an object, or a linked def such as RevisionRef),
- * depth-first and flattened, so each one can be its own top-level dropdown.
+ * Every nested group of settings, depth-first and flattened, so each one can be its own
+ * top-level dropdown.
  */
 export function collectGroups(
   properties: Record<string, JsonSchemaProperty>,
@@ -207,13 +200,8 @@ export function collectGroups(
 
   for (const [key, property] of Object.entries(properties)) {
     const resolved = resolveSchema(key, property, defs);
-    const linked = isLinkedInput(property);
 
-    if (isConstant(property) || (!linked && resolved.kind !== "object")) {
-      continue;
-    }
-
-    if (linked && resolved.defTitle === null) {
+    if (isConstant(property) || resolved.kind !== "object") {
       continue;
     }
 
@@ -226,12 +214,9 @@ export function collectGroups(
       property,
       properties: resolved.schema.properties ?? {},
       required: resolved.schema.required ?? [],
-      linked,
     });
 
-    if (!linked) {
-      groups.push(...collectGroups(resolved.schema.properties ?? {}, defs, fieldPath));
-    }
+    groups.push(...collectGroups(resolved.schema.properties ?? {}, defs, fieldPath));
   }
 
   return groups;

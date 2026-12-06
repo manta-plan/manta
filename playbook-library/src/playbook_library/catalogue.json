@@ -9,7 +9,11 @@
               "bus": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "bus",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -34,7 +38,11 @@
               "entity": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "entity",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -46,7 +54,11 @@
               "snapshot": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "snapshot",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -282,7 +294,11 @@
               "bus": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "bus",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -307,7 +323,11 @@
               "entity": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "entity",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -319,7 +339,11 @@
               "snapshot": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "snapshot",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -566,7 +590,11 @@
               "bus": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "bus",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -591,7 +619,11 @@
               "entity": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "entity",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -603,7 +635,11 @@
               "snapshot": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "snapshot",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -839,7 +875,11 @@
               "bus": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "bus",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -864,7 +904,11 @@
               "entity": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "entity",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -876,7 +920,11 @@
               "snapshot": {
                 "anyOf": [
                   {
-                    "type": "string"
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "snapshot",
+                      "kind": "property"
+                    }
                   },
                   {
                     "type": "null"
@@ -1180,7 +1228,11 @@
           },
           "name": {
             "title": "Name",
-            "type": "string"
+            "type": "string",
+            "x-manta-record": {
+              "dim": "snapshot",
+              "kind": "creates"
+            }
           },
           "segments": {
             "anyOf": [

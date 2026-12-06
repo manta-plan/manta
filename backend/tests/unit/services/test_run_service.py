@@ -64,28 +64,23 @@ def _library_playbook_service() -> PlaybookService:
     return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
 
 
-_DEFAULT_CONFIG = _library_playbook_service().default_config(_LIBRARY_PLAYBOOK)
-_MYOPIC_CONFIG = {**_DEFAULT_CONFIG, "inputs": {"expansion_mode": "myopic"}}
+_MYOPIC_INPUTS = {"expansion_mode": "myopic"}
 
 
-def _dispatched(config: dict) -> dict:
-    """The playbook and inputs a run of the library playbook with `config` is dispatched
+def _dispatched(inputs: dict | None = None) -> dict:
+    """The playbook and inputs a run of the library playbook with `inputs` is dispatched
     with (see RunService.create_run)."""
-    playbook = _library_playbook_service().run_playbook(_LIBRARY_PLAYBOOK, config)
+    playbook = _library_playbook_service().run_playbook(_LIBRARY_PLAYBOOK, {})
     return {
         "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
-        "inputs": config["inputs"],
+        "inputs": inputs or {},
     }
 
 
-def _fake_flow_run(state_type: str, config: dict = _DEFAULT_CONFIG):
-    # `_flow_run_status` reads `flow_run.state.type.value`, and `_flow_run_config`
-    # reads the config back from the parameters Prefect stored on the flow run.
-    return _fake_playbook_flow_run(state_type, _dispatched(config))
-
-
-def _config_read_back(parameters: dict) -> dict:
-    return run_service_module._flow_run_config(SimpleNamespace(parameters=parameters))
+def _fake_flow_run(state_type: str):
+    # `_flow_run_status` reads `flow_run.state.type.value`, and `_flow_run_data_record`
+    # reads the record back from the parameters Prefect stored on the flow run.
+    return _fake_playbook_flow_run(state_type, _dispatched())
 
 
 def _existing_user(user_id: int = 1, username: str = "alice") -> AuthenticatedUserResult:
@@ -116,7 +111,13 @@ def _dispatching_service(db, mock_s3_client) -> RunService:
 
 
 def _existing_run(project: Project) -> Run:
-    run = Run(project_id=project.id, prefect_flow_run_id=uuid4(), playbook=_LIBRARY_PLAYBOOK)
+    run = Run(
+        project_id=project.id,
+        prefect_flow_run_id=uuid4(),
+        playbook=_LIBRARY_PLAYBOOK,
+        inputs={},
+        settings={},
+    )
     run.id = 1
     run.uuid = uuid4()
     run.created_at = datetime.now(UTC)
@@ -142,7 +143,8 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     result = service.create_run(
         project_uuid=project.uuid,
         playbook=_LIBRARY_PLAYBOOK,
-        config=None,
+        inputs={},
+        settings={},
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=user,
@@ -156,26 +158,27 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     assert persisted_run.project_id == project.id
     assert persisted_run.prefect_flow_run_id == flow_run_id
     assert persisted_run.playbook == _LIBRARY_PLAYBOOK
+    assert persisted_run.inputs == {}
+    assert persisted_run.settings == {}
     assert result.uuid == db.uuid
     assert result.project_uuid == project.uuid
     assert result.playbook == _LIBRARY_PLAYBOOK
     assert result.created_at == db.created_at
 
     # ...and what actually reaches Prefect is the playbook resolved by name, the
-    # library's own default_config (none was supplied), the record as plain
+    # inputs as given (none, so the runner takes each default), the record as plain
     # data, and the catalogue encoded
     # as a JSON string (never a dict — see runner.flows.catalogue_parameter).
     assert dispatch.call_args.args[0] == run_service_module.PLAYBOOK_DEPLOYMENT
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["playbook"]["name"] == _LIBRARY_PLAYBOOK
-    assert parameters["inputs"] == {"expansion_mode": "overnight"}
-    assert _config_read_back(parameters) == _DEFAULT_CONFIG
+    assert parameters["inputs"] == {}
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
     assert "blocks" in json.loads(parameters["catalogue"])
 
 
-def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
+def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
     # Given
@@ -184,72 +187,80 @@ def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
-    custom_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
+    inputs = {"expansion_mode": "overnight"}
+    settings = {"expansion_overnight": {"period": 2050}}
 
     # When
     service.create_run(
         project_uuid=project.uuid,
         playbook=_LIBRARY_PLAYBOOK,
-        config=custom_config,
+        inputs=inputs,
+        settings=settings,
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
     )
 
-    # Then
+    # Then the settings reach Prefect merged into the `with` of their step, the
+    # inputs reach it as given...
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["inputs"] == {"expansion_mode": "overnight"}
-    assert _config_read_back(parameters) == custom_config
+    assert parameters["inputs"] == inputs
+    assert parameters["playbook"]["steps"][0]["with"] == {"period": 2050}
+    # ...and the run keeps both as they were sent
+    persisted_run = db.add.call_args.args[0]
+    assert persisted_run.inputs == inputs
+    assert persisted_run.settings == settings
 
 
-def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
+def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
-    # Given a config that clusters by segments, and gives no input values
+    # Given settings that replace part of the default settings of two steps
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
-    default_config = service.playbook_service.default_config("cluster-expand-dispatch")
-    config = {
-        **default_config,
-        "inputs": {},
+    settings = {
         "cluster": {"name": "seg_10", "segments": 10},
         "expansion_overnight": {"aggregation": {"snapshot": "seg_10"}},
-        "expansion_myopic": {"aggregation": {"snapshot": "seg_10"}},
+        "dispatch": {"optimize_config": {"horizon": 48}},
     }
 
     # When
     service.create_run(
         project_uuid=project.uuid,
         playbook="cluster-expand-dispatch",
-        config=config,
+        inputs={},
+        settings=settings,
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
     )
 
-    # Then the step gets exactly the given settings...
+    # Then each step gets its `with` as written, the default settings that the run
+    # leaves alone, and the settings of the run
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["steps"][0]["with"] == {"name": "seg_10", "segments": 10}
-    # ...and the config read back has the input defaults, every expression of a step
-    # that runs evaluated, and the `with` of the step that does not run as written
-    assert _config_read_back(parameters) == {
-        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
+    written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
+    zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
+    assert written == {
         "cluster": {"name": "seg_10", "segments": 10},
         "expansion_overnight": {
-            "aggregation": {"snapshot": "seg_10"},
-            "optimize_config": {"solver_name": "highs"},
+            "aggregation": {"snapshot": "seg_10", **zones_and_groups},
+            "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
         },
         "expansion_myopic": {
-            "aggregation": {"snapshot": "seg_10"},
+            "aggregation": {"snapshot": "seg_730", **zones_and_groups},
             "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
         },
         "dispatch": {
-            "aggregation": {"bus": "busmap_5", "entity": "technology_group"},
+            "aggregation": zones_and_groups,
+            "optimize_config": {
+                "solver_name": "${{ inputs.solver_name }}",
+                "horizon": 48,
+                "overlap": 24,
+            },
             "load_shedding": {},
-            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
         },
     }
 
@@ -278,7 +289,8 @@ def test_create_run_logs_orphaned_flow_run_when_commit_fails(
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=None,
+            inputs={},
+            settings={},
             store_url=_store_url(project),
             revision_uuid=_REVISION_UUID,
             user=user,
@@ -300,7 +312,8 @@ def test_create_run_with_unknown_project_raises_404(
         service.create_run(
             project_uuid=uuid4(),
             playbook=_LIBRARY_PLAYBOOK,
-            config=None,
+            inputs={},
+            settings={},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -325,7 +338,8 @@ def test_create_run_with_unknown_playbook_raises_404(
         service.create_run(
             project_uuid=project.uuid,
             playbook="does-not-exist",
-            config=None,
+            inputs={},
+            settings={},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -335,10 +349,10 @@ def test_create_run_with_unknown_playbook_raises_404(
     dispatch.assert_not_called()
 
 
-def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a_run(
+def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_run(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given the library's config switched to its myopic branch, whose expansion needs
+    # Given the library playbook switched to its myopic branch, whose expansion needs
     # a period dimension the playbook's data does not have
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
@@ -355,7 +369,8 @@ def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=_MYOPIC_CONFIG,
+            inputs=_MYOPIC_INPUTS,
+            settings={},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -364,11 +379,13 @@ def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a
     # Then it is refused with every issue, each pointing at the step it is about...
     assert exc_info.value.status_code == 422
     detail = exc_info.value.detail
-    assert detail["message"] == f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with this config"
+    assert detail["message"] == (
+        f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
+    )
     [issue] = detail["issues"]
     assert issue["kind"] == "dims"
     assert issue["step_path"] == ["expansion_myopic"]
-    assert issue["config_path"] is None
+    assert issue["setting_path"] is None
     assert "'period'" in issue["message"]
     # ...and no run was minted, dispatched or persisted.
     mint_run_uuid.assert_not_called()
@@ -400,7 +417,8 @@ def test_create_run_rejects_a_store_outside_the_projects_storage(
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=None,
+            inputs={},
+            settings={},
             store_url=store_url.format(project_uuid=project.uuid),
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -426,7 +444,8 @@ def test_create_run_with_unknown_revision_raises_404(
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=None,
+            inputs={},
+            settings={},
             store_url=_store_url(project),
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -445,11 +464,10 @@ def test_get_run_returns_dto_for_a_known_run(
     project = _existing_project()
     user = _existing_user()
     run = _existing_run(project)
+    run.inputs = {"expansion_mode": "overnight"}
+    run.settings = {"expansion_overnight": {"period": 2050}}
     db = mock_db_class(query_results={Run: run, Project: project})
-    started_with_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
-    fake_client = MagicMock(
-        read_flow_run=MagicMock(return_value=_fake_flow_run("COMPLETED", started_with_config))
-    )
+    fake_client = MagicMock(read_flow_run=MagicMock(return_value=_fake_flow_run("COMPLETED")))
     _patch_get_client(monkeypatch, fake_client)
     service = RunService(db=db, user_service=UserService(db))
 
@@ -460,8 +478,9 @@ def test_get_run_returns_dto_for_a_known_run(
     assert result.uuid == run.uuid
     assert result.project_uuid == project.uuid
     assert result.playbook == _LIBRARY_PLAYBOOK
-    # The config is whatever the run was dispatched with, read back from Prefect.
-    assert result.config == started_with_config
+    # The inputs and settings are what the run was created with, as they were sent.
+    assert result.inputs == {"expansion_mode": "overnight"}
+    assert result.settings == {"expansion_overnight": {"period": 2050}}
     assert result.data_record == DataRecordResult(
         store_url=_STORE_URL, revision_uuid=_REVISION_UUID
     )
@@ -531,6 +550,7 @@ def test_list_runs_returns_project_runs_with_prefect_statuses(
     second_run.id = 2
     second_run.uuid = uuid4()
     second_run.prefect_flow_run_id = uuid4()
+    second_run.inputs = _MYOPIC_INPUTS
     db = mock_db_class(query_results={Project: project, Run: [first_run, second_run]})
     monkeypatch.setattr(
         run_service_module,
@@ -538,7 +558,7 @@ def test_list_runs_returns_project_runs_with_prefect_statuses(
         MagicMock(
             return_value={
                 first_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
-                second_run.prefect_flow_run_id: _fake_flow_run("RUNNING", _MYOPIC_CONFIG),
+                second_run.prefect_flow_run_id: _fake_flow_run("RUNNING"),
             }
         ),
     )
@@ -563,7 +583,8 @@ def test_list_runs_returns_project_runs_with_prefect_statuses(
     assert [run.project_uuid for run in result.items] == [project.uuid, project.uuid]
     assert [run.playbook for run in result.items] == [_LIBRARY_PLAYBOOK, _LIBRARY_PLAYBOOK]
     assert [run.status for run in result.items] == ["COMPLETED", "RUNNING"]
-    assert [run.config for run in result.items] == [_DEFAULT_CONFIG, _MYOPIC_CONFIG]
+    assert [run.inputs for run in result.items] == [{}, _MYOPIC_INPUTS]
+    assert [run.settings for run in result.items] == [{}, {}]
     assert [run.created_at for run in result.items] == [first_run.created_at, second_run.created_at]
 
 
@@ -773,7 +794,7 @@ def _patch_flow_runs(
 def test_get_run_steps_reports_every_step_with_its_own_status(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given a run of the library playbook under its default config (overnight
+    # Given a run of the library playbook with its default inputs (overnight
     # expansion), part-way through: overnight expansion running
     project = _existing_project()
     run = _existing_run(project)
@@ -781,7 +802,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     started = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
     fake_client = _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("RUNNING", _dispatched(_DEFAULT_CONFIG)),
+        _fake_playbook_flow_run("RUNNING", _dispatched()),
         [
             _fake_block_run(
                 "expansion_overnight", "overnight_capacity_expansion", "RUNNING", started
@@ -812,7 +833,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     assert flow_run_filter.parent_flow_run_id.any_ == [run.prefect_flow_run_id]
 
 
-def test_get_run_steps_decides_skipped_steps_from_the_runs_own_config(
+def test_get_run_steps_decides_skipped_steps_from_the_runs_own_inputs(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
     # Given a run started in myopic mode, with nothing dispatched yet
@@ -821,7 +842,7 @@ def test_get_run_steps_decides_skipped_steps_from_the_runs_own_config(
     db = mock_db_class(query_results={Run: run, Project: project})
     _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("PENDING", _dispatched(_MYOPIC_CONFIG)),
+        _fake_playbook_flow_run("PENDING", _dispatched(_MYOPIC_INPUTS)),
         [],
     )
     service = RunService(db=db, user_service=UserService(db))
@@ -848,7 +869,7 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     second = datetime(2026, 10, 2, 13, 0, tzinfo=UTC)
     _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("RUNNING", _dispatched(_DEFAULT_CONFIG)),
+        _fake_playbook_flow_run("RUNNING", _dispatched()),
         # Deliberately newest first, so list order can't be what decides it.
         [
             _fake_block_run(
@@ -883,7 +904,7 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
     output_uuid = uuid4()
     fake_client = _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("COMPLETED", _dispatched(_DEFAULT_CONFIG)),
+        _fake_playbook_flow_run("COMPLETED", _dispatched()),
         [block_run],
         [_fake_output_artifact(block_run, {"store": _store_url(project), "id": str(output_uuid)})],
     )
@@ -913,7 +934,7 @@ def test_get_run_steps_reads_no_artifacts_before_any_block_has_run(
     db = mock_db_class(query_results={Run: run, Project: project})
     fake_client = _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("PENDING", _dispatched(_DEFAULT_CONFIG)),
+        _fake_playbook_flow_run("PENDING", _dispatched()),
         [],
     )
     service = RunService(db=db, user_service=UserService(db))
@@ -936,7 +957,7 @@ def test_get_run_steps_reports_why_a_step_failed(
     message = "Flow run encountered an exception: SolveError: solver status infeasible"
     _patch_flow_runs(
         monkeypatch,
-        _fake_playbook_flow_run("FAILED", _dispatched(_DEFAULT_CONFIG)),
+        _fake_playbook_flow_run("FAILED", _dispatched()),
         [
             _fake_block_run(
                 "expansion_overnight",
@@ -965,7 +986,7 @@ def test_get_run_steps_reports_a_step_that_timed_out(
     db = mock_db_class(query_results={Run: run, Project: project})
     _patch_flow_runs(
         monkeypatch,
-        _timed_out(_fake_playbook_flow_run("FAILED", _dispatched(_DEFAULT_CONFIG))),
+        _timed_out(_fake_playbook_flow_run("FAILED", _dispatched())),
         [
             _timed_out(
                 _fake_block_run(
@@ -1098,7 +1119,8 @@ def test_create_run_rejects_non_owner(monkeypatch: pytest.MonkeyPatch, mock_db_c
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=None,
+            inputs={},
+            settings={},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=other_user,

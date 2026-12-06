@@ -8,6 +8,17 @@ export function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The value at `path` inside `value`, or undefined when a key on the way is missing. */
+export function getIn(value: unknown, path: string[]): unknown {
+  return path.reduce<unknown>(
+    (current, key) =>
+      typeof current === "object" && current !== null
+        ? (current as Record<string, unknown>)[key]
+        : undefined,
+    value,
+  );
+}
+
 /** A copy of `object` with `key` set, or removed when `value` is undefined. */
 export function withKey(object: JsonObject, key: string, value: unknown): JsonObject {
   const next = { ...object };

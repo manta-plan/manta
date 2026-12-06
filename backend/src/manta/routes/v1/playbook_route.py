@@ -41,5 +41,7 @@ def validate_playbook_config(
     service: PlaybookService = Depends(),
 ) -> ValidatePlaybookConfigResult:
     # Issues are the expected answer here, since an editor calls this as the user
-    # edits: a config with issues is a 200 listing them, not an error status.
-    return service.validate_playbook_config(playbook_name, config=request.config)
+    # edits: inputs and settings with issues are a 200 listing them, not an error status.
+    return service.validate_playbook_config(
+        playbook_name, inputs=request.inputs, settings=request.settings
+    )

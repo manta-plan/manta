@@ -16,18 +16,12 @@ from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
 _LIBRARY_PLAYBOOK = "expand"
-"""Runs expansion_overnight under the library's own default config
+"""Runs expansion_overnight with the library's own default inputs
 (inputs.expansion_mode: overnight) — one real block, a real PyPSA/HiGHS
 solve, dispatched through the actual docker work pool."""
-_DEFAULT_CONFIG = {
-    "inputs": {"expansion_mode": "overnight"},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
-    "expansion_perfect": {},
-}
 _STEP_NAMES = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
-and perfect branches, which its default config skips."""
+and perfect branches, which its default inputs skip."""
 
 # The provisioner registers this deployment as part of bringing the stack up
 # (see docker_services in conftest.py, which waits on it via `--wait`), so this
@@ -97,11 +91,16 @@ def _create_run(
     project_uuid: str,
     example_store: Callable[[str], dict[str, dict[str, str]]],
     headers: dict[str, str],
-    config: dict | None = None,
+    inputs: dict | None = None,
+    settings: dict | None = None,
 ) -> dict:
     payload = {
         "project_uuid": project_uuid,
-        "playbook": {"name": _LIBRARY_PLAYBOOK, "config": config},
+        "playbook": {
+            "name": _LIBRARY_PLAYBOOK,
+            "inputs": inputs or {},
+            "settings": settings or {},
+        },
         **example_store(project_uuid),
     }
     response = httpx2.post(f"{app_server}/v1/runs", json=payload, headers=headers)
@@ -202,7 +201,7 @@ def test_create_and_run_a_playbook(
 
     # And its steps are reported straight away, before any has finished: every
     # step of the playbook in order, with the myopic and perfect branches skipped
-    # under the default config (inputs.expansion_mode: overnight)
+    # with the default inputs (inputs.expansion_mode: overnight)
     early_steps = _get_steps(app_server, run_uuid, headers)
     assert [step["name"] for step in early_steps] == _STEP_NAMES
     assert [step["status"] for step in early_steps[1:]] == ["SKIPPED", "SKIPPED"]
@@ -241,11 +240,12 @@ def test_create_and_run_a_playbook(
     assert output["store_url"] == data_record["store_url"]
     assert output["revision_uuid"] != data_record["revision_uuid"]
 
-    # And the run reports which playbook it ran, the config it was started with —
-    # the library's own default_config, since none was supplied — and its record
+    # And the run reports which playbook it ran, the inputs and settings it was
+    # started with — none, since none were supplied — and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
     assert run_body["playbook"] == _LIBRARY_PLAYBOOK
-    assert run_body["config"] == _DEFAULT_CONFIG
+    assert run_body["inputs"] == {}
+    assert run_body["settings"] == {}
     assert run_body["data_record"] == data_record
 
     # And the Run row is persisted with the right linkage
@@ -348,26 +348,25 @@ def test_create_run_with_unknown_revision_returns_404(
     assert response.status_code == 404, response.text
 
 
-def test_create_run_refuses_a_config_with_issues_with_a_422(
+def test_create_run_refuses_inputs_with_issues_with_a_422(
     app_server: str,
     prefect_service: dict[str, str],
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a project, and the library's config switched to its myopic branch, whose
+    # Given a project, and the library playbook switched to its myopic branch, whose
     # expansion needs a period dimension the playbook's data does not have
     headers = _auth_headers(app_server, kc_oidc_client)
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     flow_runs_before = _count_playbook_flow_runs(prefect_service)
-    myopic_config = {**_DEFAULT_CONFIG, "inputs": {"expansion_mode": "myopic"}}
 
     # When a run is requested with it
     response = httpx2.post(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "config": myopic_config},
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "myopic"}},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -376,9 +375,11 @@ def test_create_run_refuses_a_config_with_issues_with_a_422(
     # Then it is refused, with the issue pointing at the step it is about...
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
-    assert detail["message"] == f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with this config"
+    assert detail["message"] == (
+        f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
+    )
     assert [
-        (issue["kind"], issue["step_path"], issue["config_path"]) for issue in detail["issues"]
+        (issue["kind"], issue["step_path"], issue["setting_path"]) for issue in detail["issues"]
     ] == [("dims", ["expansion_myopic"], None)]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     assert _count_playbook_flow_runs(prefect_service) == flow_runs_before
@@ -404,7 +405,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     payloads = [
         {
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "config": None},
+            "playbook": {"name": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         }
         for project_uuid in projects
@@ -452,20 +453,21 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
-def test_get_run_returns_the_config_it_was_started_with(
+def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     app_server: str,
     prefect_service: dict[str, str],
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a run started with a config changed from the library's defaults
+    # Given a run started with an input and a setting of its own
     headers = _auth_headers(app_server, kc_oidc_client)
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    changed_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
-    run_uuid = _create_run(app_server, project_uuid, example_store, headers, config=changed_config)[
-        "uuid"
-    ]
+    inputs = {"expansion_mode": "overnight"}
+    settings = {"expansion_overnight": {"period": 2050}}
+    run_uuid = _create_run(
+        app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
+    )["uuid"]
 
     # When it is fetched, alone and as part of its project's runs
     run_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
@@ -473,11 +475,13 @@ def test_get_run_returns_the_config_it_was_started_with(
         f"{app_server}/v1/runs", params={"project_uuid": project_uuid}, headers=headers
     )
 
-    # Then both report exactly the changed config, not the defaults
+    # Then both report the inputs and settings exactly as they were sent
     assert run_response.status_code == 200
-    assert run_response.json()["config"] == changed_config
+    assert (run_response.json()["inputs"], run_response.json()["settings"]) == (inputs, settings)
     assert list_response.status_code == 200
-    assert [item["config"] for item in list_response.json()["items"]] == [changed_config]
+    assert [(item["inputs"], item["settings"]) for item in list_response.json()["items"]] == [
+        (inputs, settings)
+    ]
 
 
 def test_run_is_cascade_deleted_when_project_is_deleted(
