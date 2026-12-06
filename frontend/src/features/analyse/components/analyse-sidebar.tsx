@@ -15,7 +15,6 @@ import {
 import { SidebarPanel } from "../../project/components/sidebar-panel";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
-import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { DashboardsPanel } from "./dashboards-panel";
 import { useWidgetsTarget } from "../lib/use-widgets-target";
 import { WidgetsPanel } from "./widgets-panel";
@@ -118,12 +117,8 @@ export function AnalyseSidebar() {
   const { projectId } = useParams<{ projectId: string }>();
   const [, navigate] = useLocation();
   const sidebarRef = useRef<HTMLElement>(null);
-  const [isDashboardsOpen, setDashboardsOpen] = useState(true);
   const isWidgetsOpen = useProjectStore((s) => s.isWidgetsPanelOpen);
   const setWidgetsOpen = useProjectStore((s) => s.setWidgetsPanelOpen);
-  const frozenCount = useProjectStore((s) => s.dashboards.filter((item) => item.frozen).length);
-  const liveCount =
-    useProjectStore((s) => s.dashboards.length) - frozenCount + BUILT_IN_DASHBOARDS.length;
   const createDashboard = useProjectStore((s) => s.createDashboard);
   const { tabLabel } = useWidgetsTarget();
   const primary = useDivider(
@@ -132,7 +127,7 @@ export function AnalyseSidebar() {
     MINIMUM_WIDGETS_HEIGHT + SEPARATOR_HEIGHT,
     DEFAULT_TOP_SHARE / 100,
   );
-  const isSplit = isDashboardsOpen && isWidgetsOpen;
+  const isSplit = isWidgetsOpen;
 
   const toggle = (isOpen: boolean, onToggle: (isOpen: boolean) => void, name: string) => (
     <HeaderButton
@@ -155,37 +150,31 @@ export function AnalyseSidebar() {
     >
       <div
         data-tour="dashboards-panel"
-        className={`min-h-0 overflow-hidden ${isSplit || !isDashboardsOpen ? "shrink-0" : "flex-1"}`}
+        className={`min-h-0 overflow-hidden ${isSplit ? "shrink-0" : "flex-1"}`}
         style={
           isSplit
             ? {
                 height: `clamp(${MINIMUM_TOP_HEIGHT}px, ${primary.height === null ? `${DEFAULT_TOP_SHARE}%` : `${primary.height}px`}, calc(100% - ${MINIMUM_WIDGETS_HEIGHT + SEPARATOR_HEIGHT}px))`,
               }
-            : isDashboardsOpen
-              ? undefined
-              : { height: COLLAPSED_HEIGHT }
+            : undefined
         }
       >
         <SidebarPanel
           icon={LuLayoutDashboard}
           label="Dashboards"
-          qualifier={isDashboardsOpen ? undefined : `${liveCount} live, ${frozenCount} frozen`}
           action={
-            <div className="flex items-center gap-2">
-              <HeaderButton
-                label="New dashboard"
-                tourId="new-dashboard-action"
-                onClick={newDashboard}
-              >
-                <LuPlus size={13} />
-              </HeaderButton>
-              {toggle(isDashboardsOpen, setDashboardsOpen, "Dashboards")}
-            </div>
+            <HeaderButton
+              label="New dashboard"
+              tourId="new-dashboard-action"
+              onClick={newDashboard}
+            >
+              <LuPlus size={13} />
+            </HeaderButton>
           }
           onHeaderPointerDown={isSplit ? primary.handlers.onPointerDown : undefined}
           onHeaderPointerMove={isSplit ? primary.handlers.onPointerMove : undefined}
         >
-          {isDashboardsOpen && <DashboardsPanel />}
+          <DashboardsPanel />
         </SidebarPanel>
       </div>
       {isSplit && (
