@@ -1,0 +1,130 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# Plan: the playbook syntax of ADR 227
+
+> [!NOTE]
+> This plan was written by AI.
+
+## Goal
+
+Build what [ADR 227](../0227-playbook-syntax-after-github-actions.md) decides, in every part of Manta.
+A user then starts `cluster-expand-dispatch-period` with a period from the project's data record, sees every problem on its field while they edit, and sees why a failed step failed.
+Each element of the ADR links to the PR that builds it, or to the issue that tracks it.
+
+Out of scope: block internals such as rolling horizon windows (manta-plan/manta#362), and the Kubernetes executor (manta-plan/manta#77, manta-plan/manta#190).
+
+[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb` and refreshed on 2026-12-06.
+It lists every PR and issue, the before state, the after state, and the gaps.
+
+## Decision outline
+
+The table below shows each element that the ADR decides, the decision as it stands, and where it is built or tracked.
+"Decided" means the author or a merged PR settled it, and "proposed in this ADR" means that the ADR introduces it and no PR has it yet.
+"Open" means [`open-decisions.md`](open-decisions.md) states options and a recommendation.
+
+| Element | Decision | Status | Built or tracked in |
+| --- | --- | --- | --- |
+| Overall format | Steps, `id`, `if`, `with` and `${{ }}` expressions, after GitHub Actions | Decided, merged | #381, closes #227 |
+| Typed `inputs` | `string`, `number`, `boolean`, `choice`; then `coordinate`, `list`, `dict` | Decided; the four scalar types merged, the other three in an open PR | #381, #533 (#528) |
+| Nested playbooks | `playbook` step, `with` sets child inputs, `inputs: inherit` promotes unset ones | Decided, merged | #381, #232 |
+| Conditions | `if` reads inputs only, so the plan is fixed before any step runs | Decided, merged; data-reading conditions open | #381; `open-questions.md` |
+| Step wiring | `${steps.<id>.output}` removed; each step receives the previous step's revision | Decided, merged | #381 |
+| Text with expressions, `format()`, operand-returning `&&`/`\|\|` | As GitHub Actions | Decided, open PR | #516 (#477) |
+| `case()` | Main route for conditional values, in place of `a && b \|\| c` | Decided in the #516 thread, no PR yet | #516 |
+| `select` | Cuts the data: the block receives the revision with each selected dimension removed, and `playbook` writes results back at that label | Decided 2026-12-04; `select` as a label in an open PR, the cut in no PR | #523 (#522) |
+| Types of dimension labels | A member has the type of its dimension's labels; the type comes from the manifest of the data record; the frontend reads labels through the datarecord session, with a field per kind of dimension; a playbook names a part of a compound dimension (`timestep`, `period`), and the PyPSA tool of `datarecord` is to build `snapshot` as compound in every record | Decided 2026-12-04 and 2026-12-06 | #529, #530, #531, #532, #426, #269 |
+| Blocks and dimensions | A block declares `requires`, `adds`, `removes`, and the dimensions it must not receive (`excludes`); period settings leave the blocks | Decided 2026-12-04, no PR has it | #523 |
+| `selectable` on `BlockDims` | A block that writes dimensions or properties cannot run under a `select` | Decided in the #523 review, built in #523 | #523 |
+| Capacities between steps | Expansion blocks ignore every optimised capacity of earlier revisions; dispatch blocks fix them and refuse undecided assets; myopic carries only what its own earlier periods built. Opinionated: some modellers carry capacity between expansion runs | Decided in the #523 review, built in #523 | #523 |
+| `CAPACITIES` flag | Each block of `playbook-library` that solves a PyPSA network declares `Capacities.EXPAND` or `Capacities.FIXED`; no default, and a solving block without it fails; not in the engine or the catalogue | Decided in the #523 review, built in #523 | #523 |
+| `time_partition` under `select` | Cannot run under any `select`, because it writes `snapshot.<name>` on the axis that every member shares; `selectable=False` marks it | Decided in the #523 review, built in #523 | #523 |
+| A select-time rule per dimension | Rejected: "built" differs per block, and the PyPSA tool of `datarecord` already drops inactive assets | Rejected in the #523 review | #523 |
+| Putting a selected dimension back on write | `Selection.lift` of `datarecord`, which must rebuild a part of a compound label | Open | No `datarecord` issue yet |
+| The member a block was cut to | The `Selection` of `datarecord` exposes its labels; until then `playbook-library` reads past the cut | Open | #523 |
+| Dimensions and parts of a store in validation | Read from the manifest of the data record | Open | #269 |
+| Default config files | Removed; values become block defaults or required inputs | Decided, open PR | #547 (#464) |
+| Record references in settings | `x-manta-record` on block settings | Decided, merged 2026-12-04; frontend and backend use not started | #312 (#311), #426 |
+| Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it can replace a written-out `with` value, not one set by an expression; the backend stores both as sent | Decided, merged 2026-12-04 | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
+| Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps` and `resolved_settings` | Decided, merged 2026-12-04 | #561 (#481) |
+| Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
+| Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=` | Decided 2026-12-06 | #556, #561 threads, #480 |
+| Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record; `check-settings` at the start of a run | Proposed in this ADR | #485, #269, #489 |
+| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step; a status and a log per step; cancel and "Run again" | Proposed in this ADR; the log of a step in an open PR | #572 (#537), #534, #189 |
+| Output of a run | The revision of its last step; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab | Decided 2026-12-06, proposed in this ADR | #370, #545 |
+
+## Open decisions
+
+[`open-decisions.md`](open-decisions.md) lists the three decisions that the ADR leaves open, each with its options and a recommendation, and the five that the author settled on 2026-12-06.
+It links the issue that decides the open one.
+An element that has a design is not on that page: the ADR proposes it, and the plan of each part builds it.
+
+## Plans for each part
+
+Each part of the repository has a plan of its own, with its state, its numbered steps, the files of each step, and a check for each step.
+
+| Part | Plan | Ends when |
+| --- | --- | --- |
+| `playbook` | [`playbook.md`](playbook.md) | Every key of the ADR parses, is checked, and runs with `LocalBlockRunner`. |
+| `playbook-library` | [`playbook-library.md`](playbook-library.md) | A shipped playbook uses `select` and a `coordinate` input, and every rule of a block is in its JSON schema. |
+| Runner | [`runner.md`](runner.md) | Each block run has its step path, a run checks its settings first, and a cancel stops the block run in flight. |
+| Backend | [`backend.md`](backend.md) | The API checks a draft against the record, and returns selections and the steps, failures, logs, and output of a run by path. |
+| Frontend | [`frontend.md`](frontend.md) | The Run tab prepares, starts, follows, cancels, and repeats a run with any element. |
+
+## Order across the parts
+
+The steps of the five plans fall into two stages.
+A stage ends with an app that works for the elements built so far, so each stage can be released on its own.
+
+1. The syntax of the open PRs.
+   `playbook` steps 1 to 4, `playbook-library` steps 1 to 3, runner step 1, backend step 1, and frontend step 10.
+   After this stage, `main` has `case()`, the cut of `select`, the three new input types, and no files of default settings.
+2. Early checks, errors, and the web app for that syntax.
+   `playbook` steps 5 to 8, `playbook-library` steps 4 to 6, runner steps 2 to 5, backend steps 2 to 12, and frontend steps 1 to 9 and 11 to 14.
+   A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
+   After this stage, a user starts `cluster-expand-dispatch-period` with a period from the project's record, and sees every problem on its field while they edit.
+   A failed run shows which step failed, why, and its log.
+   A user can cancel a run, repeat it, and open its output and intermediate results in the Inspect tab.
+
+The meta issues manta-plan/manta#488, manta-plan/manta#489, and manta-plan/manta#490 close with the last PR of stage 2.
+
+## What every stage also delivers
+
+No single plan has these, so the last PR of each stage has them.
+
+- The pages that describe the design: `docs/explanation/blocks-and-playbooks.md`, `orchestration.md`, `run-lifecycle.md`, `deployment.md`, `planned-changes.md`, and `open-questions.md`.
+- The pages for a user of the web app, under `docs/user-guide/`, for each new field, status, and message.
+- One end-to-end test in CI that runs a shipped playbook of the stage through the backend, the runner, and a block container on the smallest test network.
+  Until it exists, the check of a stage is the manual run of `docs/contributing/manual-run.md`.
+- The deployment: each new flow, such as `check-settings`, in `runner/src/runner/deploy.py`.
+  Each new environment variable goes in the compose files under `docker/` and in the workflow that deploys an instance.
+- The removal of what a stage replaces: runs in an older shape, and issues that the stage closes.
+
+`initial_data` stays in the syntax after stage 2.
+A check with a data record no longer reads it, and a check without one, such as a run with `LocalBlockRunner`, still does.
+
+The last PR to merge rewrites the Design section of the ADR as built and deletes this folder, as the ADR index states.
+
+## Risks
+
+- The PRs move while the ADR is in review.
+  The refresh of 2026-12-06 found #551 to #573 and #312 merged since the survey.
+  Before the ADR is accepted, refresh PR states again with `gh pr list --repo manta-plan/manta --state all --search "playbook"` and update `sources.md` and the state columns of the ADR.
+- The ADR decides the cut of `select`, `excludes`, and `selectable`, and no PR has them yet.
+  The head of #523 (`ae5584c8`) still has blocks that read `self.selection`.
+  Read the #523 diff again once it has the cut, and correct the `playbook` and `playbook-library` parts of the ADR's Design where they differ.
+- The example playbook in the ADR's Decision section has not been run.
+  No PR has `case()`, the cut, and the `coordinate` input together; run the example once #533 is rebased onto #523.
+- The statuses of a step may grow beyond those of a line of steps.
+  The frontend shows a status that it does not know by its name, so a new status needs no change to the frontend before it has a label.
+- Stage 2 is large, and its backend and frontend steps change response shapes.
+  The [plan for the backend](backend.md) marks each breaking step, and the frontend step that follows it merges in the same release.
+
+## Done when
+
+- Both stages are merged, and each part plan meets its own "Done when".
+- Every PR and issue in the decision outline is linked from the ADR or from this plan.
+- The meta issues manta-plan/manta#488, manta-plan/manta#489, and manta-plan/manta#490 are closed.
+- The Design section of the ADR describes the design as built, and this folder is deleted.

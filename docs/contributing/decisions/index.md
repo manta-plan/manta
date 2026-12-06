@@ -48,3 +48,4 @@ This includes a decision made for the MVP and revisited after it.
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [227](0227-playbook-syntax-after-github-actions.md) | Write playbooks in a syntax modelled on GitHub Actions workflows | Proposed |
