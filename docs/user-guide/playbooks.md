@@ -100,10 +100,31 @@ We maintain the following core blocks and playbooks in the Manta project:
 
 ### Playbooks
 
-- `expand`: A single step playbook that runs only capacity expansion.
-  Technically, three steps are defined, but only one of them can run, according to the choice made on capacity expansion in the playbook's `inputs.expansion_mode` setting.
-  It is purposefully simple and is primarily used in our tests.
-- `cluster-expand-dispatch`: A multi-step playbook that is presented earlier on the page, when we detail [what a playbook is made of](#what-a-playbook-is-made-of).
-  It first applies the time partitioning helper block, then capacity expansion (with the same conditional block choice available in the `expand` playbook), then the rolling horizon dispatch block.
-  This represents a simple integrated planning study, in which future capacities of a simplified large model are optimised (aggregating over time, space, and assets), then a more highly resolved dispatch model is run with capacities fixed to their optimal values.
-  This is the basis for a more advanced playbook which is under development, in which any load shedding in the dispatch run is used to inform updated constraints in the capacity expansion step, as part of a convergence loop.
+#### expand
+
+=== "Description"
+
+    A single step playbook that runs only capacity expansion.
+    Technically, three steps are defined, but only one of them can run, according to the choice made on capacity expansion in the playbook's `inputs.expansion_mode` setting.
+    It is purposefully simple and is primarily used in our tests.
+
+=== "Implementation"
+
+    ```yaml
+    --8<-- "playbook-library/src/playbook_library/playbooks/expand.yaml"
+    ```
+
+#### cluster-expand-dispatch
+
+=== "Description"
+
+    A multi-step playbook that is presented earlier on the page, when we detail [what a playbook is made of](#what-a-playbook-is-made-of).
+    It first applies the time partitioning helper block, then capacity expansion (with the same conditional block choice available in the `expand` playbook), then the rolling horizon dispatch block.
+    This represents a simple integrated planning study, in which future capacities of a simplified large model are optimised (aggregating over time, space, and assets), then a more highly resolved dispatch model is run with capacities fixed to their optimal values.
+    This is the basis for a more advanced playbook which is under development, in which any load shedding in the dispatch run is used to inform updated constraints in the capacity expansion step, as part of a convergence loop.
+
+=== "Implementation"
+
+    ```yaml
+    --8<-- "playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml"
+    ```
