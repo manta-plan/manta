@@ -161,6 +161,8 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     isEditingLayout: false,
     setEditingLayout: (isEditing: boolean) =>
       set(isEditing ? { isEditingLayout: true } : { isEditingLayout: false, insertTarget: null }),
+    footerHint: null as string | null,
+    setFooterHint: (hint: string | null) => set({ footerHint: hint }),
     isWidgetsPanelOpen: true,
     setWidgetsPanelOpen: (isOpen: boolean) => set({ isWidgetsPanelOpen: isOpen }),
     /** A custom widget or note just added, which opens with its editor. */

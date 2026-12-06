@@ -29,6 +29,7 @@ import {
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
+import { FROZEN_STORED_NOTE } from "../lib/freeze";
 import { FreezeDialog } from "./freeze-dialog";
 import { FrozenBanner, FrozenPill, FrozenRunBar, FrozenTabRuns } from "./frozen-view";
 import { DashboardGrid, type ResizePatch } from "./dashboard-grid";
@@ -65,7 +66,7 @@ import {
   useResultCatalogue,
 } from "../lib/use-result-data";
 import { itemLabel } from "../lib/widget-library";
-import { showToast, toastManager } from "../../../utils/toasts";
+import { showToast } from "../../../utils/toasts";
 
 const buttonClassName =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
@@ -257,10 +258,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const frozen = dashboard?.frozen;
   const isEditing = isEditingLayout && !isBuiltIn && !frozen;
   useEffect(() => {
-    if (!isEditing) return;
-    if (layoutHintToastId !== null) toastManager.close(layoutHintToastId);
-    layoutHintToastId = showToast(LAYOUT_HINT);
-  }, [isEditing]);
+    const hint = isEditing ? LAYOUT_HINT : frozen ? FROZEN_STORED_NOTE : null;
+    if (!hint) return;
+    const { setFooterHint } = useProjectStore.getState();
+    setFooterHint(hint);
+    return () => setFooterHint(null);
+  }, [isEditing, frozen]);
   const parentName = useProjectStore((s) =>
     frozen
       ? (s.dashboards.find((item) => item.id === frozen.parentId)?.name ??
@@ -708,12 +711,8 @@ function PageMessage({
 // The page needs the result catalogue (which results and tables there are)
 // before anything on it can draw.
 // `pageId` is a dashboard.
-const LAYOUT_HINT = {
-  title: "Use + to insert a widget before another",
-  description:
-    "Drag a widget’s edges to resize it, or remove it with ×. Rename or add tabs on the tab bar, then press Done.",
-};
-let layoutHintToastId: string | null = null;
+const LAYOUT_HINT =
+  "Use + to insert before a widget · drag its edges to resize · × removes it · rename or add tabs above";
 
 export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   const catalogueState = useLoadResultCatalogue();

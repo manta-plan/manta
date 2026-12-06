@@ -130,10 +130,13 @@ function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** The banner of a frozen dashboard, before its note. */
-export function frozenBannerText(frozen: FrozenInfo): string {
+export const FROZEN_STORED_NOTE =
+  "Its layout and numbers are stored and stay as they are, even when the run is re-run or deleted.";
+
+/** When a dashboard was frozen and with which results, as the run bar's summary. */
+export function frozenSummaryText(frozen: FrozenInfo): string {
   const date = formatRunDate(frozen.frozenAt);
   const names = unique(Object.values(frozen.runLabels));
   const results = names.length > 0 ? ` with the results of ${joinNames(names)}` : "";
-  return `Frozen${date ? ` on ${date}` : ""}${results}. Its layout and numbers are stored and stay as they are, even when the run is re-run or deleted.`;
+  return `Frozen${date ? ` on ${date}` : ""}${results}.`;
 }

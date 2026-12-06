@@ -4,7 +4,7 @@
 
 import { LuLock } from "react-icons/lu";
 import type { Dashboard, DashboardTab, FrozenInfo } from "../data/dashboards";
-import { frozenBannerText } from "../lib/freeze";
+import { frozenSummaryText } from "../lib/freeze";
 import { formatRunDate } from "../lib/run-refs";
 import { useFrozenLabel } from "../lib/use-runs";
 
@@ -43,16 +43,15 @@ export function FrozenPill({ frozen }: { frozen: FrozenInfo }) {
   );
 }
 
+/** The note the author left when freezing; nothing when there is none. */
 export function FrozenBanner({ frozen }: { frozen: FrozenInfo }) {
+  if (!frozen.note) return null;
   return (
     <div
       role="status"
-      className="border-surface-600 bg-surface-800 text-surface-200 shrink-0 border-b px-5 py-1.5 text-[11px]"
+      className="border-surface-600 bg-surface-800 text-surface-300 shrink-0 border-b px-5 py-1.5 text-[11px] whitespace-pre-wrap"
     >
-      <div>{frozenBannerText(frozen)}</div>
-      {frozen.note && (
-        <div className="text-surface-300 mt-0.5 whitespace-pre-wrap">{frozen.note}</div>
-      )}
+      {frozen.note}
     </div>
   );
 }
@@ -66,6 +65,9 @@ export function FrozenRunBar({ dashboard, frozen }: { dashboard: Dashboard; froz
     >
       <span className="text-surface-300 font-medium">This dashboard shows</span>
       <RunLabels result={dashboard.result} comparison={dashboard.comparison} labelOf={labelOf} />
+      <span className="ml-auto min-w-0 truncate text-right" title={frozenSummaryText(frozen)}>
+        {frozenSummaryText(frozen)}
+      </span>
     </div>
   );
 }

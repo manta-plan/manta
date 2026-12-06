@@ -46,6 +46,9 @@ function DashboardRow({
   const selectDashboard = useProjectStore((s) => s.selectDashboard);
   const hasActions = Boolean(onDuplicate || onDelete);
   const Icon = dashboard.frozen ? LuLock : LuLayoutDashboard;
+  const runLabel = dashboard.frozen
+    ? formatRunDate(dashboard.frozen.frozenAt)
+    : runRefLabel(dashboard.result);
   return (
     <div className="group relative">
       <Link
@@ -63,10 +66,11 @@ function DashboardRow({
         <span className="text-surface-50 min-w-0 flex-1 truncate font-medium">
           {dashboard.name}
         </span>
-        <span className="text-surface-400 shrink-0 text-[11px]">
-          {dashboard.frozen
-            ? formatRunDate(dashboard.frozen.frozenAt)
-            : runRefLabel(dashboard.result)}
+        <span
+          className={`text-surface-400 text-[11px] ${dashboard.frozen ? "shrink-0" : "max-w-[45%] min-w-0 truncate"}`}
+          title={runLabel ?? undefined}
+        >
+          {runLabel}
         </span>
       </Link>
       {hasActions && (

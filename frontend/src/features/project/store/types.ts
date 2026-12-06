@@ -235,6 +235,8 @@ export interface ProjectState {
   setActiveTab: (dashboardId: string, tabId: string) => void;
   isEditingLayout: boolean;
   setEditingLayout: (isEditing: boolean) => void;
+  footerHint: string | null;
+  setFooterHint: (hint: string | null) => void;
   isWidgetsPanelOpen: boolean;
   setWidgetsPanelOpen: (isOpen: boolean) => void;
   freshItemId: string | null;

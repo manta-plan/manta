@@ -9,7 +9,8 @@ import {
   duplicateAsLive,
   freezeDashboard,
   freezeSummary,
-  frozenBannerText,
+  FROZEN_STORED_NOTE,
+  frozenSummaryText,
   frozenRunLabel,
 } from "./freeze";
 import type { Run } from "./run-source";
@@ -150,12 +151,13 @@ describe("naming a frozen run", () => {
     expect(frozenRunLabel(frozen, [], "other")).toBe("other");
   });
 
-  it("words the banner with the date and the runs", () => {
+  it("words the summary with the date and the runs", () => {
     const { frozen } = freeze();
     if (!frozen) throw new Error("frozen");
 
-    expect(frozenBannerText(frozen)).toBe(
-      "Frozen on 5 Dec 2026 with the results of Base #12, High RES #3 and Base #11. Its layout and numbers are stored and stay as they are, even when the run is re-run or deleted.",
+    expect(frozenSummaryText(frozen)).toBe(
+      "Frozen on 5 Dec 2026 with the results of Base #12, High RES #3 and Base #11.",
     );
+    expect(FROZEN_STORED_NOTE).toContain("stored and stay as they are");
   });
 });
