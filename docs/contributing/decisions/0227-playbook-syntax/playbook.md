@@ -1,0 +1,129 @@
+<!--
+SPDX-FileCopyrightText: Manta contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# Plan: `playbook`
+
+> [!NOTE]
+> This plan was written by AI.
+
+## Goal
+
+`playbook` parses, checks, plans, and runs every element of the syntax in [ADR 227](../0227-playbook-syntax-after-github-actions.md).
+A playbook with any key of the ADR then runs with `LocalBlockRunner`.
+`find_playbook_issues` reports every problem that can be known before the first block starts, each with a code, a path, and a message that says what to write instead.
+
+Out of scope: the `run-block` and `check-settings` flows, which the [plan for the runner](runner.md) covers.
+
+## Decision
+
+`playbook` stays the only package that reads the syntax, and it imports nothing from Prefect.
+Each new element is a change to the same five modules.
+`syntax.py` has the document, `planner.py` the plan, `validation.py` the issues, `execution.py` the run, and `blocks/run.py` what a block receives.
+`blocks/run.py` has one way to narrow a revision, which is the cut that `select` makes.
+The `BlockRunner` protocol is the only thing an executor implements.
+It takes the address of a block run, and raises one of four errors of `playbook` for a block that did not finish.
+We do not add a second evaluator.
+
+## State
+
+The table below shows the state of each element in `playbook` on 6 December 2026.
+
+| Element | State | Where |
+| --- | --- | --- |
+| Typed `inputs`, `id`, `if`, `with`, expressions, nested playbooks, `inputs: inherit` | Merged | #381 |
+| `inputs` and `settings` apart, a run replaces a written-out `with` value | Merged | #556 |
+| `plan` returns the skipped steps and the resolved settings | Merged | #561 |
+| Record references in block settings (`x-manta-record`, `RecordContents`) | Merged | #312 |
+| Text with expressions, `format()`, operand-returning `&&` and `\|\|` | Open PR | #516 |
+| `select` as a label, with its `dims` issues | Open PR | #523 |
+| `coordinate`, `list`, and `dict` inputs | Open PR | #533 |
+| `case()`, the cut, `excludes`, `selectable`, typed members | Steps 1 to 3 | No PR has them |
+| Issues from every layer, with codes, and checks against the record | Steps 5 and 6 | No PR has them |
+| The address of a block run, its four errors, and the display `name` | Steps 7 and 8 | No PR has them |
+
+## Steps
+
+All paths are under `playbook/src/playbook/`.
+The check of every step is `uv run pytest` in `playbook/`, with `uv run ruff check src` and `uv run ruff format --check src`.
+A step that changes `playbooks/syntax.py` also runs `uv run python -m playbook.playbooks.schema` in `playbook/` and `pixi run docs-playbook-schema` in the repository root, and commits both results.
+A step that changes what a user writes updates `docs/reference/playbook/syntax.md` in the same PR.
+
+1. Add `case()` to #516 and merge it.
+   Files: `playbooks/expressions.py`, `playbooks/tests/test_expressions.py`, `playbooks/tests/test_planner.py`.
+   `case` takes an odd number of arguments, at least three, as pairs of a condition and a value and then a default.
+   Each condition must be a boolean, and `case` evaluates only up to the first true condition.
+   Check: a test for `case(inputs.years > 5, 'big', inputs.years > 2, 'mid', 'small')` with `years: 3` expects `'mid'`.
+2. Add the cut to #523.
+   Files: `blocks/core.py`, `blocks/registry.py`, `blocks/run.py`, `playbooks/validation.py`, `playbooks/execution.py`, and a new `blocks/tests/test_run.py`.
+   `BlockDims` gains `excludes` and `selectable`, and `MantaBlock.__init__` loses its `selection` argument.
+   `run_block(block, revision, selection)` gives the block a revision without each selected dimension, and writes each attribute value that the block commits back at the selected member.
+   It refuses a block that is not `selectable`, a dimension in `excludes` that still has labels, and a commit that wrote a dimension or a property.
+   `LocalBlockRunner` in `playbooks/execution.py` calls `run_block`, where it now calls the `run` of the block itself.
+   Step 1 of the [plan for the runner](runner.md) makes the same change in the `run-block` flow, in the same PR.
+   `find_playbook_issues` and `raise_for_playbook_issues` take the selection of the starting revision.
+   The `dims` check removes each selected dimension for the step and adds it back after the step.
+   Raise `CATALOGUE_VERSION` in `blocks/registry.py` from 2 to 3, because every block entry gains two keys.
+   Check: a test runs a block under `select` on a store with two members, and expects the other member unchanged.
+3. Rebase #533 onto #523 and onto the `inputs` and `settings` API of `main`, and keep the type of a member.
+   Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`.
+   Drop the commit of #533 that makes blocks read their selection.
+   The planner keeps a member as the whole number or the text that the document or the input gave, where it now turns every member into text.
+   A `coordinate` input whose value a `select` reads must name the dimension of that `select` in `dim`, or `find_playbook_issues` returns a `reference` issue.
+   Check: `find_playbook_issues` on `cluster-expand-dispatch-period` with `period: 2030` returns no issue, and `plan` gives the member as the whole number 2030.
+4. Merge #516, #523, and #533 in that order, each after the review of its own PR.
+   Check: `main` has `case()`, the cut, and the three input types, and the example playbook in the ADR's Decision section has no issue from `find_playbook_issues`.
+5. Return the issues of every layer, each with a code.
+   Files: `playbooks/issues.py`, `playbooks/validation.py`, `playbooks/planner.py`, `playbooks/settings.py`, `playbooks/expressions.py`, `playbooks/inputs.py`, and their tests.
+   `find_playbook_issues` now stops at the first input issue, so one wrong input hides every settings and `dims` issue.
+   It is to plan with the default of each faulty input, or with the steps that need no such input.
+   It then checks the settings and dimensions of those steps too.
+   `PlaybookIssue` gains a `code`, such as `settings.unknown_key` or `dims.member_missing`, which stays the same when the message text changes.
+   `apply_settings` gives the issue for an unknown step path its `step_path`, where it now puts the path in `setting_path`.
+   A message states what is wrong, where, and what to write instead, and contains no Python `repr`, no pydantic dump, and no parser fragment.
+   A new `playbooks/tests/test_messages.py` has one case per code, and fails for a message with a quote-wrapped `repr`, a URL, or a type name such as `NoneType`.
+   The structure checks run on the planned steps, so that an `if` cannot hide a broken sequence.
+   Check: a test with one wrong input and one wrong setting on a step that runs for any input expects both issues.
+6. Check a playbook against the data record.
+   Files: `blocks/record_refs.py`, `playbooks/validation.py`, and their tests.
+   `find_playbook_issues` already takes a `RecordContents` as `record`, with the labels of each dimension as text.
+   `RecordContents` gains the dimensions that the record populates, the type of the labels of each, whether each is ordered, and whether its labels are compound.
+   With `record`, the `dims` check starts from the dimensions of the record, and no longer from `initial_data`.
+   `find_playbook_issues` returns a `dims` issue for a dimension in `initial_data` that the record lacks, and for a member or a coordinate value that the record does not have.
+   It returns an `inputs` issue for a value of the wrong type or a comparison between two types.
+   With no `record`, it checks only that a member is text or a whole number.
+   The type of the labels comes from the schema in the manifest of the record.
+   A `select` or a `coordinate` input names a part of a compound dimension, such as `timestep` or `period`.
+   One that names the compound dimension itself, such as `snapshot`, is a `dims` issue that names the parts to use.
+   Check: tests for `select: {period: '2030'}` on whole-number labels expect one `inputs` issue, for `2031` one `dims` issue, and for `expand` on a record with periods one `dims` issue.
+7. Give each block run an address, and each failure a type.
+   Files: `playbooks/execution.py`, `playbooks/validation.py`, `playbooks/__init__.py`, `playbooks/tests/test_block_runner.py`.
+   `StepAddress(path)` has the ids of a step and of the steps around it, and its text is `plan/expansion_myopic`.
+   `BlockRunner.run_block` takes it in place of `step_path`.
+   `execution.py` defines `BlockFailedError`, `BlockCrashedError` with an exit code, `BlockTimedOutError`, and `BlockCancelledError`, and a `BlockRunner` raises one of them and no error of its own.
+   `find_playbook_issues` returns a `structure` issue for an `id` that contains `/`, `[`, `]`, or `=`.
+   Check: a test with a nested step expects the address `plan/expansion_myopic`, and a fake runner that raises `BlockTimedOutError` ends the run with that error.
+8. Add a display `name` to a step.
+   Files: `playbooks/syntax.py`, `playbooks/playbook.py`, `playbooks/yaml_io.py`.
+   An issue names a step by its path of ids, and never by its `name`.
+   Check: a document with `name` on a step loads and saves unchanged.
+
+## Risks
+
+- Step 7 changes the `BlockRunner` protocol, which the runner implements.
+  The [plan for the runner](runner.md) changes `PrefectBlockRunner` in the same PR.
+- Step 5 changes which issues a caller receives for one request.
+  The frontend shows issues by field, so more issues at once do not hide each other.
+- A rule that a block states only in code cannot reach `find_playbook_issues`.
+  Step 4 of the [plan for `playbook-library`](playbook-library.md) moves each such rule into the JSON schema.
+  Step 3 of the [plan for the runner](runner.md) checks the rest when a run starts.
+- Step 7 refuses an `id` that a shipped or a saved playbook may already use.
+  No shipped playbook has such an id, and the issue names the character to remove.
+
+## Done when
+
+- Every example playbook in the ADR and in `docs/reference/playbook/syntax.md` runs with `LocalBlockRunner`.
+- No key of the ADR raises `NotImplementedError`.
+- Every issue has a code, and `test_messages.py` covers every code.
+- `uv run pytest` passes in `playbook/`, and the committed `playbook.schema.json` and `docs/reference/playbook/schema.md` are current.
