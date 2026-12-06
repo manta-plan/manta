@@ -121,7 +121,7 @@ If the two objective values differ, your schema is missing an attribute or a def
 ## Split your workflow into blocks
 
 A block is one unit of work in an energy model workflow, and a playbook is blocks chained together into something you can run.
-For the blocks and playbooks included in Manta, see [Playbooks and blocks](../user-guide/playbooks.md#playbooks-and-currently-available-in-manta).
+For the blocks and playbooks included in Manta, see [Playbooks and blocks](../user-guide/playbooks.md#playbooks-and-blocks-currently-available-in-manta).
 
 Manta runs each block in a container of its own.
 A block gets one data record and its settings, and it returns a data record.
