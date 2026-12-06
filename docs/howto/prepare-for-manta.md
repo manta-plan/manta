@@ -93,7 +93,7 @@ For every field of a declaration, see the [schema reference of `datarecord`](htt
 !!! note "A common schema"
 
     Manta currently uses the schema that `datarecord` derives from PyPSA's components.
-    This means, you would need to align to the PyPSA schema to be able to have your model read into Manta currently.
+    This means you would need to align to the PyPSA schema to be able to have your model read into Manta currently.
     We plan to support data records that follow a common, framework-agnostic schema.
     Describing your model data already as a `datarecord`-compatible schema will make converting to a common schema easier later.
 
@@ -170,7 +170,7 @@ To check a block, [run it on its own](https://github.com/manta-plan/manta/blob/m
 
 Each block has configuration, in which every setting is defined alongside its type and default value.
 Before any block runs, Manta checks a playbook's configuration against these and lists every problem it finds.
-This covers common pitfalls in specifying the playbook, but will not catch validators written in Python; those will only be caught when you run the playbook.
+This covers common pitfalls in specifying the playbook, but will not catch validators written in the Python code that implements the block; those will only be caught when you run the playbook.
 
 To prepare, write one configuration for each block as [pydantic](https://docs.pydantic.dev) models:
 
@@ -207,8 +207,7 @@ To prepare, make each block run from a pinned environment:
 
 !!! note "Memory and run time"
 
-    Manta does not read the resource requirements of a block yet.
-    We aim for a block to declare the memory it needs.
+    Manta will eventually read the default resource requirements of a block from its declaration, and allow users to override them for a particular run in the web app.
     Measure the peak memory and the run time of each block on a model of known size, so that you already have those numbers.
 
 ## Check the result
