@@ -71,4 +71,61 @@ Each block adds a result layer to the data record, on top of the layer it starte
 So the intermediate models of a run are always available.
 You can follow the run status while it is running and read its logs when it has finished.
 
-[Start and follow a run](run.md) shows how to follow this flow in the web app.
+[Start and follow a run](../howto/start-and-follow-a-run.md) shows how to follow this flow in the web app.
+
+## Playbooks and blocks currently available in Manta
+
+We maintain the following core blocks and playbooks in the Manta project:
+
+### Blocks
+
+- `myopic_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over multiple investment periods using _myopic foresight_ capacity expansion.
+  That is, each investment period is optimised sequentially, using the decisions made in the previous period as the starting conditions for the next.
+  It converts a data record to a PyPSA model to undertake this optimisation.
+  Its output is per-period capacity investment and timeseries dispatch decision result attributes.
+- `overnight_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over a single investment period using _overnight_ (a.k.a. end-state) capacity expansion.
+  That is, a single future investment period (e.g. 2050) is optimised with only information about capacities installed today.
+  Decisions made in intermediate periods are not considered as only the end state of the system is being optimised.
+  It converts a data record to a PyPSA model to undertake this optimisation.
+  Its output is single-period capacity investment and timeseries dispatch decision result attributes.
+- `perfect_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over a multiple investment periods using _perfect foresight_ capacity expansion.
+  That is, all investment periods are optimised together, with perfect knowledge of the system state and constraints between periods; e.g., a decision in 2050 can influence one in 2030 and vice-versa.
+  It converts a data record to a PyPSA model to undertake this optimisation.
+  Its output is per-period capacity investment and timeseries dispatch decision result attributes.
+- `rolling_horizon_dispatch`: This block optimises the dispatch (and, optionally, unit commitment) decisions of assets with pre-defined capacities within a single investment period.
+  It runs small snapshots in time over a rolling horizon, where each optimisation is undertaken with a limited foresight window (e.g. one week) before locking in the immediate dispatch decisions (e.g. one day) and shifting the window forward by that same amount.
+  It converts a data record to a PyPSA model to undertake this optimisation.
+  Its output is timeseries dispatch decision result attributes.
+- `time_partition`: This block takes a PyPSA-schema datarecord and generates a timeseries property that maps the input timeseries (e.g. hourly) to a user-configured lower resolution (e.g. 3-hourly, or chronological segmentation).
+  Its output is a single property column attached to the `snapshot` dimension of the data record, with a user-configured name.
+
+### Playbooks
+
+#### expand
+
+=== "Description"
+
+    A single step playbook that runs only capacity expansion.
+    Technically, three steps are defined, but only one of them can run, according to the choice made on capacity expansion in the playbook's `inputs.expansion_mode` setting.
+    It is purposefully simple and is primarily used in our tests.
+
+=== "Implementation"
+
+    ```yaml
+    --8<-- "playbook-library/src/playbook_library/playbooks/expand.yaml"
+    ```
+
+#### cluster-expand-dispatch
+
+=== "Description"
+
+    A multi-step playbook that is presented earlier on the page, when we detail [what a playbook is made of](#what-a-playbook-is-made-of).
+    It first applies the time partitioning helper block, then capacity expansion (with the same conditional block choice available in the `expand` playbook), then the rolling horizon dispatch block.
+    This represents a simple integrated planning study, in which future capacities of a simplified large model are optimised (aggregating over time, space, and assets), then a more highly resolved dispatch model is run with capacities fixed to their optimal values.
+    This is the basis for a more advanced playbook which is under development, in which any load shedding in the dispatch run is used to inform updated constraints in the capacity expansion step, as part of a convergence loop.
+
+=== "Implementation"
+
+    ```yaml
+    --8<-- "playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml"
+    ```
