@@ -73,7 +73,7 @@ You can follow the run status while it is running and read its logs when it has 
 
 [Start and follow a run](../howto/start-and-follow-a-run.md) shows how to follow this flow in the web app.
 
-## Playbooks and currently available in Manta
+## Playbooks and blocks currently available in Manta
 
 We maintain the following core blocks and playbooks in the Manta project:
 
