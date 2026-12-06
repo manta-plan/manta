@@ -34,7 +34,7 @@ This guide has one section for each of the following parts:
 | ----------------------------------------------------- | -------------------------------------------------------------------------- |
 | Input and result files in your framework's format     | Tables in a data record, which follow a declared schema                    |
 | A script for each step                                | A block, which gets one version of the model and returns the next          |
-| A run script, or the rule graph of a workflow manager | A playbook, which is blocks chained together into something you can run    |
+| A run script, or the Directed Acyclic Graph (DAG) of a workflow manager | A playbook, which is blocks chained together into something you can run    |
 | One configuration file for the whole workflow         | Settings for each block, which Manta checks before the run                 |
 | A single set of dependencies, or one per script       | An environment for each block, which Manta runs in a container of its own  |
 
@@ -115,13 +115,13 @@ If the two objective values differ, your schema is missing an attribute or a def
 !!! note "Adopting `datarecord` for your model data"
 
     `datarecord` is an independent package that you may want to consider adopting whether or not you are preparing to use your framework in Manta.
-    It offers time-, memory-, and disk-efficient data storage and access, with a `git`-like revision history that allows you to track your data changes.
+    It is agnostic to a framework's schema and offers time-, memory-, and disk-efficient data storage and access, with a `git`-like revision history that allows you to track your data changes.
     It is being developed within the energy modelling community, so the key features you need are likely catered for!
 
 ## Split your workflow into blocks
 
 A block is one unit of work in an energy model workflow, and a playbook is blocks chained together into something you can run.
-For the blocks and playbooks included in Manta, see [Playbooks and blocks](../user-guide/playbooks.md).
+For the blocks and playbooks included in Manta, see [Playbooks and blocks](../user-guide/playbooks.md#playbooks-and-currently-available-in-manta).
 
 Manta runs each block in a container of its own.
 A block gets one data record and its settings, and it returns a data record.

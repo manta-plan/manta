@@ -9,9 +9,9 @@ In this section you will find guides to support you in using or developing Manta
 We expect different audiences to arrive at this page, so you will find only some of these guides useful to you.
 The current guides are written for the following audiences:
 
-- App users work on a study in the web app.
-- Modelling tool developers maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to use it in Manta. They also write blocks and playbooks.
-- Manta developers change Manta's own code.
+- App users working on a study in the web app.
+- Modelling tool developers maintaining a modelling framework, a workflow, or a tool that a workflow uses, and who want to use it in Manta. They also write blocks and playbooks.
+- Manta developers changing Manta's own code.
 
 To see only the guides for one reader, select that reader above the table.
 
