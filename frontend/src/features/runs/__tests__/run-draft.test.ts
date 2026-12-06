@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import fixture from "../../playbook-config/__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
 import { setAtPath } from "../../playbook-config/conditions";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {

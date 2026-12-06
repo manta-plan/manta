@@ -7,7 +7,7 @@ import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import { collectGroups, groupLabel, resolveSchema, seedDefaults } from "../../../utils/jsonSchema";
 import { buildConfig } from "../buildConfig";
 import { deriveGlobalFields, isStepActive, linkedSource, setAtPath } from "../conditions";
-import fixture from "../__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../__fixtures__/playbook-detail.json";
 import { validateStep } from "../validation";
 
 const playbook = fixture as unknown as PlaybookDetail;

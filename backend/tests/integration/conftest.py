@@ -42,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCKER_DIR = REPO_ROOT / "docker"
 BACKEND_ENV_FILE = REPO_ROOT / "backend" / ".env"
 DOCKER_ENV_TEST_FILE = REPO_ROOT / "docker" / ".env.test"
-EXAMPLE_STORE = "ac-dc-meshed"
+EXAMPLE_STORE = "HRV-SVN-aggregated"
 MAX_CONCURRENT_RUNS_PER_USER = 4
 """The app under test's MANTA_MAX_CONCURRENT_RUNS_PER_USER. Set here rather than left
 to backend/.env, whose value suits a deployment: most tests start their runs as the

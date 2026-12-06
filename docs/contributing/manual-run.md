@@ -48,24 +48,26 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
-   curl -s http://localhost:8000/v1/playbooks/expand -H "Authorization: Bearer $TOKEN"
+   curl -s http://localhost:8000/v1/playbooks/capacity-expansion -H "Authorization: Bearer $TOKEN"
    ```
 
 5. Check a config before running it.
    The answer lists every issue, each naming its step and, where there is one, the setting at fault.
-   This config switches the playbook to its myopic branch, which needs a `period` dimension the playbook's data does not have.
-   The answer has `"valid": false` and one `dims` issue on `expansion_myopic`:
+   This config sets the number of segments, which the playbook fixes at 730 in the `with` of its `cluster` step.
+   The answer has `"valid": false` and one `config` issue on `cluster`, at the setting `segments`:
 
    ```bash
-   curl -s -X POST http://localhost:8000/v1/playbooks/expand/validate \
+   curl -s -X POST http://localhost:8000/v1/playbooks/capacity-expansion/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"config": {"inputs": {"expansion_mode": "myopic"}}}'
+     -d '{"config": {"cluster": {"segments": 10}}}'
    ```
 
    Sending `{}` instead checks the `default_config`, which has no issues.
 
-6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
+6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
+   `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
+   `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.config` runs the playbook with its `default_config`.
    A config with issues is refused with a `422` listing the same issues the check above returns:
@@ -74,7 +76,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s -X POST http://localhost:8000/v1/runs \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "expand"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/BEL-pre-aggregated", "revision_uuid": "8ff7a95a-8aed-42a3-9acb-a2e36906685f"}}'
+     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "3a8848c2-8c11-42f7-8eb7-3d966dfeb853"}}'
    ```
 
    Copy the returned `uuid` as `RUN_UUID`.
@@ -96,7 +98,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat them until the run's `status` is `COMPLETED`.
    The Prefect dashboard shows the same run as it goes, as a `run-playbook` flow run with a `run-block` flow run for each step.
 
-8. Each step that ran wrote a new revision into the project's store, under `33b9abe3-2f25-4824-89e2-5a3d93671b6c/BEL-pre-aggregated/layers/`, which you can browse in the SeaweedFS dashboard.
+8. Each step that ran wrote a new revision into the project's store, under `33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated/layers/`, which you can browse in the SeaweedFS dashboard.
    The steps response names it as the step's `output` (`store_url` and `revision_uuid`).
    The last step that ran holds the run's final record.
 

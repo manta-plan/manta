@@ -119,6 +119,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const playbookError = useRunsStore((s) =>
     playbookName === null ? undefined : s.playbookDetailErrors[playbookName],
   );
+  const isPlaybookMissing = useRunsStore((s) =>
+    playbookName === null ? false : s.missingPlaybooks[playbookName] === true,
+  );
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -303,7 +306,20 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         </div>
       </div>
 
-      {playbookError !== undefined ? (
+      {selected.kind === "run" && isPlaybookMissing ? (
+        <div className="border-surface-600 text-surface-400 flex max-h-64 shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 text-[12px]">
+          <p>
+            The library no longer has the playbook {playbookName}, so the flow of this run cannot be
+            drawn.
+            {runConfig === null ? null : " It was started with these settings:"}
+          </p>
+          {runConfig === null ? null : (
+            <pre className="text-surface-200 font-mono text-[11px] whitespace-pre-wrap">
+              {JSON.stringify(runConfig, null, 2)}
+            </pre>
+          )}
+        </div>
+      ) : playbookError !== undefined ? (
         <div
           className="shrink-0 border-b border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-300"
           role="alert"

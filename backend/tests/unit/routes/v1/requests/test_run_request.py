@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from manta.routes.v1.requests.run_request import CreateRunRequest
 
-_PLAYBOOK = {"name": "expand"}
+_PLAYBOOK = {"name": "capacity-expansion"}
 _DATA_RECORD = {
     "store_url": "s3://bucket/store",
     "revision_uuid": UUID("3de02051-8918-45ab-a61b-980b3da170c4"),
@@ -30,7 +30,7 @@ def test_create_run_request_rejects_an_invalid_project_uuid() -> None:
 
 @pytest.mark.parametrize(
     "playbook",
-    [None, {}, {"name": "expand", "config": "not-a-mapping"}],
+    [None, {}, {"name": "capacity-expansion", "config": "not-a-mapping"}],
     ids=["no_playbook", "no_name", "invalid_config"],
 )
 def test_create_run_request_requires_a_valid_playbook(playbook: dict | None) -> None:
@@ -66,7 +66,7 @@ def test_create_run_request_accepts_the_required_fields() -> None:
 
     # Then
     assert request.project_uuid == project_uuid
-    assert request.playbook.name == "expand"
+    assert request.playbook.name == "capacity-expansion"
     assert request.data_record.store_url == _DATA_RECORD["store_url"]
     assert request.data_record.revision_uuid == _DATA_RECORD["revision_uuid"]
 

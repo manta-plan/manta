@@ -77,14 +77,15 @@ The stores, sizes and `base` revisions:
 | `BEL-pre-aggregated` | 0.5 MB | `34329fae-7b73-47ad-9d75-c272402d9bef` |
 | `BEL-pre-aggregated-hourly` | 2.5 MB | `e2644490-52cc-4cb9-8b0a-b61676a3c193` |
 | `BEL-pre-aggregated-incl-patches-incl-results` | 13.3 MB | `ae494e77-68a6-4a05-87bd-ca2229eec703` |
+| `HRV-SVN-aggregated` | 0.7 MB | `3a8848c2-8c11-42f7-8eb7-3d966dfeb853` |
 | `HRV-SVN-full-res` | 16.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
 | `BEL-full-res` | 25.9 MB | `71869ed7-15b8-458f-ba56-2f7ce0249e5e` |
 | `HRV-SVN-full-res-weather-years` | 116.4 MB | `7629601e-e454-4986-b857-fe14493144fa` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`HRV-SVN-full-res-weather-years` is left out of `EXAMPLE_DATA_STORES` by default for its size.
-The integration tests download only `ac-dc-meshed`.
+`backend/.env` leaves two stores out of `EXAMPLE_DATA_STORES`: `HRV-SVN-full-res-weather-years` for its size, and `BEL-full-res` because `HRV-SVN-full-res` is the full-resolution model the app offers.
+The integration tests download only `HRV-SVN-aggregated`.
 
 Keycloak only imports the realm into a fresh database.
 If your Keycloak volume predates the pinned `manta-admin` id, recreate it once with `docker compose --env-file ../backend/.env -f compose-dev-services.yaml down -v` (from `docker/`), or `manta-admin` won't own its example project.

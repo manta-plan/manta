@@ -164,7 +164,10 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
+- A project shows `HRV-SVN-full-res` when it names no store, else its first, which the backend copied into the project when it was created.
+  That store has no results, so Inspect and Analyse show none until a run's result is a reference of the store.
+- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
+  Both fix their aggregation, so a run cannot change it.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
@@ -183,33 +186,36 @@ That has consequences for what you see:
    It appears as a draft and stays one.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `cluster-expand-dispatch`
+   - Playbook: `capacity-expansion-plus-dispatch`
    - Expansion mode: `overnight`
+   - Dispatch period: `2050`
 
    The form has no data record field.
-   The run uses the data record the project shows, `BEL-pre-aggregated-incl-patches-incl-results` on the Example project.
+   The run uses the data record the project shows, `HRV-SVN-full-res` on the Example project.
    Then click **Create Run**.
-   This opens a draft run with its three steps (blocks).
+   This opens a draft run with its steps (blocks).
+   With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   Click the `cluster` step and set **Segments** to `10`.
-   Its default, 730, is more than the 10 time steps `ac-dc-meshed` has, so the run would fail at that step with `Cannot provide more clusters than samples`.
-   Leave **Name** as `seg_730`, because the other steps refer to it.
-   Leave the other steps at their defaults.
-   Click a step to change its configuration in the right sidebar.
+   The playbook fixes its aggregation: the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
+   That gives two regions, Croatia and Slovenia.
+   The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
+   The backend refuses a run that changes these settings.
+   Leave the steps at their defaults.
+   Click a step to see its configuration in the right sidebar.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
-7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
-8. **Open Analyse** and explore its reports and widgets.
+7. **Open Inspect.** It shows no results on `HRV-SVN-full-res` until a run's result is a reference of the store (see above), so use it to check the level pages work.
+8. **Open Analyse** and explore its reports and widgets, which have no results to show either.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
-| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
+| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered | Neither has been checked with a run from the app. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
+| Data records | `HRV-SVN-full-res` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-aggregated` and the `BEL-pre-aggregated*` ones) but not checked with a run from the app |
+| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results`, when a project names it | Any other record, including `HRV-SVN-full-res`, which has no results, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
 

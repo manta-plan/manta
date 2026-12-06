@@ -44,7 +44,7 @@ It answers with HTTP 200 even when it finds issues, because an editor calls it w
 Each issue names its step path and, where one is at fault, its settings path.
 So an editor can mark the right step and the right field.
 
-The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../user-guide/run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../user-guide/run.md) states.
 
 ## When a run starts
 

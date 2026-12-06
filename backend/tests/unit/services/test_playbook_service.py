@@ -14,7 +14,7 @@ from manta.services.results.playbook_result import (
     ValidatePlaybookConfigResult,
 )
 
-_LIBRARY_PLAYBOOK = "expand"
+_LIBRARY_PLAYBOOK = "capacity-expansion"
 
 
 def _library_service() -> PlaybookService:
@@ -39,6 +39,7 @@ def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
     assert [item.name for item in result.items] == list(library_playbooks())
     playbook = next(item for item in result.items if item.name == _LIBRARY_PLAYBOOK)
     assert [(step.name, step.block) for step in playbook.steps] == [
+        ("cluster", "time_partition"),
         ("expansion_overnight", "overnight_capacity_expansion"),
         ("expansion_myopic", "myopic_capacity_expansion"),
         ("expansion_perfect", "perfect_capacity_expansion"),
@@ -58,6 +59,7 @@ def test_get_playbook_describes_each_step_with_its_blocks_settings() -> None:
     assert result.name == _LIBRARY_PLAYBOOK
     assert result.default_config == {
         "inputs": {"expansion_mode": "overnight"},
+        "cluster": {},
         "expansion_overnight": {},
         "expansion_myopic": {},
         "expansion_perfect": {},
@@ -66,13 +68,19 @@ def test_get_playbook_describes_each_step_with_its_blocks_settings() -> None:
     # ...and every step carries its block's description and settings schema
     # straight from the catalogue.
     steps = {step.name: step for step in result.steps}
-    assert list(steps) == ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
+    assert list(steps) == [
+        "cluster",
+        "expansion_overnight",
+        "expansion_myopic",
+        "expansion_perfect",
+    ]
     for step in result.steps:
         block = catalogue.blocks[step.block]
         assert step.block_summary == block.doc
         assert step.block_config_schema == block.config_schema
 
     # And the step-level conditions are reported per step.
+    assert steps["cluster"].when is None
     assert steps["expansion_overnight"].when.config == "inputs.expansion_mode"
     assert steps["expansion_overnight"].when.equals == "overnight"
     assert steps["expansion_myopic"].when.equals == "myopic"
@@ -85,21 +93,16 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     service = _library_service()
 
     # When
-    result = service.get_playbook("cluster-expand-dispatch")
+    result = service.get_playbook("capacity-expansion-plus-dispatch")
 
     # Then
-    zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
-    seg_730_zones_and_groups = {"snapshot": "seg_730", **zones_and_groups}
     assert result.default_config == {
-        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
-        "cluster": {"name": "seg_730", "segments": 730},
-        "expansion_overnight": {"aggregation": seg_730_zones_and_groups},
-        "expansion_myopic": {"aggregation": seg_730_zones_and_groups},
-        "dispatch": {
-            "aggregation": zones_and_groups,
-            "load_shedding": {},
-            "optimize_config": {"horizon": 168, "overlap": 24},
-        },
+        "inputs": {"expansion_mode": "overnight", "dispatch_period": 2050, "solver_name": "highs"},
+        "cluster": {},
+        "expansion_overnight": {},
+        "expansion_myopic": {},
+        "expansion_perfect": {},
+        "dispatch": {"load_shedding": {}, "optimize_config": {"horizon": 168, "overlap": 24}},
     }
 
 
@@ -340,10 +343,10 @@ def test_find_config_issues_answers_a_config_that_cannot_apply_with_issues(
 ) -> None:
     # Given the default config with one entry replaced by something that cannot apply
     service = _library_service()
-    config = {**service.default_config("cluster-expand-dispatch"), **changed}
+    config = {**service.default_config("capacity-expansion-plus-dispatch"), **changed}
 
     # When
-    result = service.validate_playbook_config("cluster-expand-dispatch", config=config)
+    result = service.validate_playbook_config("capacity-expansion-plus-dispatch", config=config)
 
     # Then
     assert result.valid is False
@@ -377,7 +380,8 @@ def test_raise_for_config_issues_refuses_with_422_listing_every_issue() -> None:
                 "kind": "config",
                 "message": (
                     "there is no step called 'not_a_step'. Use one of "
-                    "['expansion_overnight', 'expansion_myopic', 'expansion_perfect']"
+                    "['cluster', 'expansion_overnight', 'expansion_myopic', "
+                    "'expansion_perfect']"
                 ),
                 "step_path": [],
                 "config_path": ["not_a_step"],
@@ -399,20 +403,23 @@ def test_validate_playbook_config_without_a_config_checks_the_playbooks_default(
 
 
 @pytest.mark.parametrize(
-    ("mode", "issues"),
+    ("changed", "issues"),
     [
-        ("myopic", [("dims", ["expansion_myopic"], None)]),
-        ("greenfield", [("inputs", [], ["inputs", "expansion_mode"])]),
+        ({"cluster": {"segments": 10}}, [("config", ["cluster"], ["cluster", "segments"])]),
+        (
+            {"inputs": {"expansion_mode": "greenfield"}},
+            [("inputs", [], ["inputs", "expansion_mode"])],
+        ),
     ],
-    ids=["myopic-needs-a-period", "not-offered"],
+    ids=["fixed-by-the-playbook", "not-offered"],
 )
 def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
-    mode, issues
+    changed, issues
 ) -> None:
-    # Given the default config switched to its myopic branch, which needs a period
-    # dimension the playbook's data does not have, or to a mode it does not offer
+    # Given the default config with a setting the playbook fixes, or a mode it does
+    # not offer
     service = _library_service()
-    config = {**service.default_config(_LIBRARY_PLAYBOOK), "inputs": {"expansion_mode": mode}}
+    config = {**service.default_config(_LIBRARY_PLAYBOOK), **changed}
 
     # When
     result = service.validate_playbook_config(_LIBRARY_PLAYBOOK, config=config)

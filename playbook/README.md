@@ -130,7 +130,7 @@ Rather than design a new YAML syntax, we loosely follow the [workflow syntax of 
 This playbook has one step for each of three ways to optimise capacities, and the `expansion_mode` input sets which one runs:
 
 ```yaml
-name: expand
+name: expansion
 
 initial_data:
   dims: [snapshot]
@@ -253,7 +253,7 @@ initial_data:
 
 steps:
   - id: plan
-    playbook: expand.yaml
+    playbook: expansion.yaml
     inputs: inherit
 
   - id: dispatch
@@ -261,7 +261,7 @@ steps:
     if: ${{ inputs.expansion_mode == 'overnight' }}
 ```
 
-So `expand_and_dispatch` takes the `expansion_mode` input of `expand.yaml`, and the `if` of `dispatch` can refer to it.
+So `expand_and_dispatch` takes the `expansion_mode` input of `expansion.yaml`, and the `if` of `dispatch` can refer to it.
 If the outer playbook already has an input of the same name as an inherited one, the check reports a `structure` issue.
 `load_playbook` raises `PlaybookLoadError` for a playbook document that nests itself, directly or through another playbook.
 
@@ -277,7 +277,7 @@ for issue in find_playbook_issues(playbook, inputs):
     print(issue)
 ```
 
-For the shipped `expand` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
+For the shipped `capacity-expansion` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
 
 ```text
 [inputs] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']

@@ -7,9 +7,10 @@ from keycloak.openid_connection import KeycloakOpenID
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
-_LIBRARY_PLAYBOOK = "expand"
+_LIBRARY_PLAYBOOK = "capacity-expansion"
 _DEFAULT_CONFIG = {
     "inputs": {"expansion_mode": "overnight"},
+    "cluster": {},
     "expansion_overnight": {},
     "expansion_myopic": {},
     "expansion_perfect": {},
@@ -39,6 +40,7 @@ def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None
     assert body["total"] == len(library_playbooks())
     playbook = next(item for item in body["items"] if item["name"] == _LIBRARY_PLAYBOOK)
     assert playbook["steps"] == [
+        {"name": "cluster", "block": "time_partition"},
         {"name": "expansion_overnight", "block": "overnight_capacity_expansion"},
         {"name": "expansion_myopic", "block": "myopic_capacity_expansion"},
         {"name": "expansion_perfect", "block": "perfect_capacity_expansion"},
@@ -103,12 +105,11 @@ def test_validate_playbook_config_without_a_config_checks_the_default(
 def test_validate_playbook_config_lists_every_issue_with_a_200(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
-    # Given the default config switched to its myopic branch, which needs a dimension
-    # the playbook's data does not have, and with a misspelt setting
+    # Given the default config with a setting the playbook fixes, and a misspelt one
     headers = _auth_headers(app_server, kc_oidc_client)
     config = {
         **_DEFAULT_CONFIG,
-        "inputs": {"expansion_mode": "myopic"},
+        "cluster": {"segments": 10},
         "expansion_myopic": {"optimize_confg": {}},
     }
 
@@ -127,7 +128,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
     assert [
         (issue["kind"], issue["step_path"], issue["config_path"]) for issue in body["issues"]
     ] == [
-        ("dims", ["expansion_myopic"], None),
+        ("config", ["cluster"], ["cluster", "segments"]),
         ("config", ["expansion_myopic"], ["expansion_myopic", "optimize_confg"]),
     ]
 

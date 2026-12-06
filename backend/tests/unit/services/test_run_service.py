@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -26,7 +27,6 @@ from manta.services.run_service import RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
 
-_LIBRARY_PLAYBOOK = "expand"
 _BUCKET = "manta"
 _STORE_URL = f"s3://{_BUCKET}/{uuid4()}/store"
 _REVISION_UUID = UUID("3de02051-8918-45ab-a61b-980b3da170c4")
@@ -58,6 +58,9 @@ def _timed_out(flow_run):
         name=TIMED_OUT_STATE_NAME, message="Flow run exceeded timeout of 3600 second(s)"
     )
     return flow_run
+
+
+_LIBRARY_PLAYBOOK = "capacity-expansion"
 
 
 def _library_playbook_service() -> PlaybookService:
@@ -124,7 +127,10 @@ def _existing_run(project: Project) -> Run:
 
 
 def test_create_run_persists_a_run_and_returns_its_dto(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    mock_s3_client,
+    read_back: Callable[[dict], dict],
 ) -> None:
     # Given
     project = _existing_project()
@@ -169,14 +175,17 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["playbook"]["name"] == _LIBRARY_PLAYBOOK
     assert parameters["inputs"] == {"expansion_mode": "overnight"}
-    assert _config_read_back(parameters) == _DEFAULT_CONFIG
+    assert _config_read_back(parameters) == read_back(_DEFAULT_CONFIG)
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
     assert "blocks" in json.loads(parameters["catalogue"])
 
 
 def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    mock_s3_client,
+    read_back: Callable[[dict], dict],
 ) -> None:
     # Given
     project = _existing_project()
@@ -199,57 +208,58 @@ def test_create_run_uses_an_explicitly_supplied_config_instead_of_the_default(
     # Then
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["inputs"] == {"expansion_mode": "overnight"}
-    assert _config_read_back(parameters) == custom_config
+    assert _config_read_back(parameters) == read_back(custom_config)
 
 
 def test_create_run_dispatches_settings_merged_and_reads_them_back_evaluated(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
-    # Given a config that clusters by segments, and gives no input values
+    # Given a config that changes the dispatch windows, and gives no input values
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
-    default_config = service.playbook_service.default_config("cluster-expand-dispatch")
-    config = {
-        **default_config,
-        "inputs": {},
-        "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {"aggregation": {"snapshot": "seg_10"}},
-        "expansion_myopic": {"aggregation": {"snapshot": "seg_10"}},
-    }
+    default_config = service.playbook_service.default_config("capacity-expansion-plus-dispatch")
+    windows = {"horizon": 24, "overlap": 0}
+    config = {**default_config, "inputs": {}, "dispatch": {"optimize_config": windows}}
 
     # When
     service.create_run(
         project_uuid=project.uuid,
-        playbook="cluster-expand-dispatch",
+        playbook="capacity-expansion-plus-dispatch",
         config=config,
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
     )
 
-    # Then the step gets exactly the given settings...
+    # Then the step gets the given settings merged into its `with`, expressions unevaluated...
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["steps"][0]["with"] == {"name": "seg_10", "segments": 10}
+    countries_and_groups = {"bus": "country", "entity": "technology_group"}
+    assert parameters["playbook"]["steps"][-1]["with"] == {
+        "periods": ["${{ inputs.dispatch_period }}"],
+        "optimize_config": {"solver_name": "${{ inputs.solver_name }}", **windows},
+        "aggregation": countries_and_groups,
+    }
     # ...and the config read back has the input defaults, every expression of a step
-    # that runs evaluated, and the `with` of the step that does not run as written
+    # that runs evaluated, and the `with` of the steps that do not run as written
+    fixed = {"snapshot": "seg_730", **countries_and_groups}
+    unevaluated = {"solver_name": "${{ inputs.solver_name }}"}
     assert _config_read_back(parameters) == {
-        "inputs": {"expansion_mode": "overnight", "solver_name": "highs"},
-        "cluster": {"name": "seg_10", "segments": 10},
+        "inputs": {"expansion_mode": "overnight", "dispatch_period": 2050, "solver_name": "highs"},
+        "cluster": {"name": "seg_730", "segments": 730},
         "expansion_overnight": {
-            "aggregation": {"snapshot": "seg_10"},
+            "period": 2050,
             "optimize_config": {"solver_name": "highs"},
+            "aggregation": fixed,
         },
-        "expansion_myopic": {
-            "aggregation": {"snapshot": "seg_10"},
-            "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
-        },
+        "expansion_myopic": {"optimize_config": unevaluated, "aggregation": fixed},
+        "expansion_perfect": {"optimize_config": unevaluated, "aggregation": fixed},
         "dispatch": {
-            "aggregation": {"bus": "busmap_5", "entity": "technology_group"},
-            "load_shedding": {},
-            "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
+            "periods": [2050],
+            "optimize_config": {"solver_name": "highs", **windows},
+            "aggregation": countries_and_groups,
         },
     }
 
@@ -338,8 +348,7 @@ def test_create_run_with_unknown_playbook_raises_404(
 def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a_run(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given the library's config switched to its myopic branch, whose expansion needs
-    # a period dimension the playbook's data does not have
+    # Given the library's config with fewer segments than the playbook fixes
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock()
@@ -355,7 +364,7 @@ def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            config=_MYOPIC_CONFIG,
+            config={**_DEFAULT_CONFIG, "cluster": {"segments": 10}},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
             user=_existing_user(),
@@ -366,10 +375,10 @@ def test_create_run_refuses_a_config_with_issues_before_minting_or_dispatching_a
     detail = exc_info.value.detail
     assert detail["message"] == f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with this config"
     [issue] = detail["issues"]
-    assert issue["kind"] == "dims"
-    assert issue["step_path"] == ["expansion_myopic"]
-    assert issue["config_path"] is None
-    assert "'period'" in issue["message"]
+    assert issue["kind"] == "config"
+    assert issue["step_path"] == ["cluster"]
+    assert issue["config_path"] == ["cluster", "segments"]
+    assert "the playbook sets this to 730" in issue["message"]
     # ...and no run was minted, dispatched or persisted.
     mint_run_uuid.assert_not_called()
     dispatch.assert_not_called()
@@ -439,7 +448,9 @@ def test_create_run_with_unknown_revision_raises_404(
 
 
 def test_get_run_returns_dto_for_a_known_run(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    read_back: Callable[[dict], dict],
 ) -> None:
     # Given
     project = _existing_project()
@@ -461,7 +472,7 @@ def test_get_run_returns_dto_for_a_known_run(
     assert result.project_uuid == project.uuid
     assert result.playbook == _LIBRARY_PLAYBOOK
     # The config is whatever the run was dispatched with, read back from Prefect.
-    assert result.config == started_with_config
+    assert result.config == read_back(started_with_config)
     assert result.data_record == DataRecordResult(
         store_url=_STORE_URL, revision_uuid=_REVISION_UUID
     )
@@ -522,7 +533,9 @@ def test_get_run_with_unknown_run_raises_404(mock_db_class) -> None:
 
 
 def test_list_runs_returns_project_runs_with_prefect_statuses(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    read_back: Callable[[dict], dict],
 ) -> None:
     # Given
     project = _existing_project()
@@ -563,7 +576,10 @@ def test_list_runs_returns_project_runs_with_prefect_statuses(
     assert [run.project_uuid for run in result.items] == [project.uuid, project.uuid]
     assert [run.playbook for run in result.items] == [_LIBRARY_PLAYBOOK, _LIBRARY_PLAYBOOK]
     assert [run.status for run in result.items] == ["COMPLETED", "RUNNING"]
-    assert [run.config for run in result.items] == [_DEFAULT_CONFIG, _MYOPIC_CONFIG]
+    assert [run.config for run in result.items] == [
+        read_back(_DEFAULT_CONFIG),
+        read_back(_MYOPIC_CONFIG),
+    ]
     assert [run.created_at for run in result.items] == [first_run.created_at, second_run.created_at]
 
 
@@ -774,7 +790,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
     # Given a run of the library playbook under its default config (overnight
-    # expansion), part-way through: overnight expansion running
+    # expansion), part-way through: clustering done, overnight expansion running
     project = _existing_project()
     run = _existing_run(project)
     db = mock_db_class(query_results={Run: run, Project: project})
@@ -783,6 +799,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
         monkeypatch,
         _fake_playbook_flow_run("RUNNING", _dispatched(_DEFAULT_CONFIG)),
         [
+            _fake_block_run("cluster", "time_partition", "COMPLETED", started),
             _fake_block_run(
                 "expansion_overnight", "overnight_capacity_expansion", "RUNNING", started
             ),
@@ -797,15 +814,16 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     assert result.uuid == run.uuid
     assert result.run_status == "RUNNING"
     assert [(step.name, step.block, step.status) for step in result.steps] == [
+        ("cluster", "time_partition", "COMPLETED"),
         ("expansion_overnight", "overnight_capacity_expansion", "RUNNING"),
         # Their `if` is false for this run's inputs, so they never run.
         ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
         ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
     ]
-    assert result.steps[0].start_time == started
-    assert result.steps[0].end_time is None
-    assert result.steps[1].start_time is None
+    assert result.steps[1].start_time == started
     assert result.steps[1].end_time is None
+    assert result.steps[2].start_time is None
+    assert result.steps[2].end_time is None
 
     # And the block runs were looked up as children of the playbook's flow run
     flow_run_filter = fake_client.read_flow_runs.call_args.kwargs["flow_run_filter"]
@@ -831,6 +849,7 @@ def test_get_run_steps_decides_skipped_steps_from_the_runs_own_config(
 
     # Then the overnight branch is the one skipped this time
     assert {step.name: step.status for step in result.steps} == {
+        "cluster": "NOT_STARTED",
         "expansion_overnight": "SKIPPED",
         "expansion_myopic": "NOT_STARTED",
         "expansion_perfect": "SKIPPED",
@@ -863,8 +882,9 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
     # Then
-    assert result.steps[0].status == "COMPLETED"
-    assert result.steps[0].start_time == second
+    [step] = [step for step in result.steps if step.name == "expansion_overnight"]
+    assert step.status == "COMPLETED"
+    assert step.start_time == second
 
 
 def test_get_run_steps_reports_the_output_record_each_block_run_published(
@@ -953,7 +973,7 @@ def test_get_run_steps_reports_why_a_step_failed(
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
     # Then the failed step carries the block's own error, the others nothing
-    assert [step.message for step in result.steps] == [message, None, None]
+    assert [step.message for step in result.steps] == [None, message, None, None]
 
 
 def test_get_run_steps_reports_a_step_that_timed_out(
@@ -1072,6 +1092,50 @@ def test_get_run_logs_returns_logs_and_status_for_a_known_run(
     assert result.uuid == run.uuid
     assert result.logs == ["line 1", "line 2"]
     assert result.run_status == "RUNNING"
+
+
+def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run stored under a playbook name the library no longer has
+    project = _existing_project()
+    user = _existing_user()
+    run = _existing_run(project)
+    run.playbook = "cluster-expand-dispatch"
+    assert run.playbook not in library_playbooks()
+    cluster = {"name": "seg_730", "segments": 730}
+    doc = {
+        "name": run.playbook,
+        "steps": [
+            {"id": "cluster", "block": "time_partition", "with": cluster},
+            {"id": "expansion_overnight", "block": "overnight_capacity_expansion"},
+        ],
+    }
+    flow_run = _fake_playbook_flow_run("COMPLETED", {"playbook": doc, "inputs": {}})
+    fake_client = _patch_flow_runs(monkeypatch, flow_run, block_runs=[])
+    fake_client.read_logs = MagicMock(return_value=[SimpleNamespace(message="done")])
+    monkeypatch.setattr(
+        run_service_module,
+        "_read_flow_runs",
+        MagicMock(return_value={run.prefect_flow_run_id: flow_run}),
+    )
+    listing_db = mock_db_class(query_results={Run: [run], Project: project})
+    listing = RunService(db=listing_db, user_service=UserService(listing_db))
+    db = mock_db_class(query_results={Run: run, Project: project})
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    listed = listing.list_runs(project.uuid, limit=10, offset=0, status_filters=None, user=user)
+    got = service.get_run(run_uuid=run.uuid, user=user)
+    steps = service.get_run_steps(run_uuid=run.uuid, user=user)
+    logs = service.get_run_logs(run_uuid=run.uuid, user=user)
+
+    # Then each reads the run from what it was dispatched with, not from the library
+    assert [item.playbook for item in listed.items] == [run.playbook]
+    assert got.playbook == run.playbook
+    assert got.config == {"inputs": {}, "cluster": cluster, "expansion_overnight": {}}
+    assert [step.name for step in steps.steps] == ["cluster", "expansion_overnight"]
+    assert logs.logs == ["done"]
 
 
 def test_get_run_logs_with_unknown_run_raises_404(mock_db_class) -> None:
