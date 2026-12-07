@@ -21,6 +21,11 @@ EXAMPLE_RUN = json.loads(Path(__file__).with_name("example_run.json").read_text(
 """A finished run of a playbook on one example store, kept as the snapshot of a run in
 each new user's example project that has that store (see Run.snapshot)."""
 
+EXAMPLE_RUN_SNAPSHOT = {
+    key: EXAMPLE_RUN[key] for key in ("store", "status", "revision", "steps", "logs")
+}
+"""The part of EXAMPLE_RUN kept as its Run.snapshot. The rest has columns of its own."""
+
 ADMIN_USERNAME = "manta-admin"
 ADMIN_IDP_SUBJECT = "0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41"
 """manta-admin's Keycloak id, pinned in docker/conf/manta-realm.json so the user can be

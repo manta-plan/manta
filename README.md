@@ -220,8 +220,8 @@ That has consequences for what you see:
 | What | Works | Not yet |
 | --- | --- | --- |
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
-| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res`, `HRV-SVN-aggregated` and the `BEL-pre-aggregated*` ones) but not checked with a run from the app |
-| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and `BEL-pre-aggregated-incl-patches-incl-results` when a project names it | Any other record, which has no results, and the result of your own run |
+| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
+| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results` | Any other record, which has no results, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
 

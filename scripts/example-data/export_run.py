@@ -25,10 +25,12 @@ from sqlalchemy.orm import Session
 from manta.config.database_config import get_engine
 from manta.entities.run import Run
 from manta.services.run_service import (
+    RUN_LOG_PAGE_SIZE,
     _build_run_step_result,
     _flow_run_data_record,
     _flow_run_playbook,
     _flow_run_status,
+    _latest_block_runs_by_step_name,
     _read_block_run_outputs,
     _read_flow_run_with_block_runs,
 )
@@ -40,7 +42,7 @@ def read_log(flow_run_id: UUID) -> list[str]:
     with get_client(sync_client=True) as client:
         while page := client.read_logs(
             log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id])),
-            limit=200,
+            limit=RUN_LOG_PAGE_SIZE,
             offset=len(lines),
         ):
             lines += [log.message for log in page]
@@ -54,7 +56,7 @@ with Session(get_engine()) as db:
 flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
 playbook = _flow_run_playbook(flow_run)
 active = {step.path[-1] for step in plan(playbook, flow_run.parameters["inputs"]).steps}
-by_step = {block_run.parameters["step_name"]: block_run for block_run in block_runs}
+by_step = _latest_block_runs_by_step_name(block_runs)
 outputs = _read_block_run_outputs(list(by_step.values()))
 steps = [
     _build_run_step_result(step, active, by_step, outputs).model_dump(mode="json")

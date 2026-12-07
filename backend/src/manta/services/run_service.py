@@ -171,14 +171,19 @@ def _latest_block_runs_by_step_name(block_runs: list[FlowRun]) -> dict[str, Flow
     }
 
 
+def _step_not_found(step_name: str) -> HTTPException:
+    """The 404 for a step name the run's playbook has no step of."""
+    return HTTPException(
+        status_code=404, detail=f"Step {step_name} not found in the run's playbook"
+    )
+
+
 def _step_block_run(flow_run: FlowRun, block_runs: list[FlowRun], step_name: str) -> FlowRun | None:
     """The block run of the step `step_name` of a playbook's flow run, or None for a
     step with no block run: one that has not started, is skipped, or runs a nested
     playbook. A name the playbook has no step of is a 404."""
     if step_name not in {step.id for step in _flow_run_playbook(flow_run).steps}:
-        raise HTTPException(
-            status_code=404, detail=f"Step {step_name} not found in the run's playbook"
-        )
+        raise _step_not_found(step_name)
     return _latest_block_runs_by_step_name(block_runs).get(step_name)
 
 
@@ -250,9 +255,7 @@ class _Snapshot:
         else:
             steps = {step["name"]: step for step in self.data["steps"]}
             if step_name not in steps:
-                raise HTTPException(
-                    status_code=404, detail=f"Step {step_name} not found in the run's playbook"
-                )
+                raise _step_not_found(step_name)
             lines = steps[step_name]["logs"]
         return lines[offset : offset + RUN_LOG_PAGE_SIZE]
 

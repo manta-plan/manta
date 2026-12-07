@@ -163,6 +163,9 @@ A step with no flow run yet has no lines, and a name the playbook has no step of
 One request returns at most 200 lines.
 With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the lines after those it has until a request returns none.
 
+The example run in a new account's Example project has no flow run.
+The backend seeded it from a finished run, and returns its state, steps and logs from a copy in its own database, paged in the same way.
+
 ## When something fails
 
 Each failure stops at a known point, and each has someone who notices it:

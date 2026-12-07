@@ -17,7 +17,7 @@ from playbook_library.playbooks import library_playbooks
 from prefect.states import Failed
 from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
 
-from manta.config.example_data_config import EXAMPLE_RUN
+from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.errors import AuthorizationError
@@ -1563,7 +1563,7 @@ def _snapshot_run(project: Project) -> Run:
     run = _existing_run(project)
     run.prefect_flow_run_id = None
     run.playbook = EXAMPLE_RUN["playbook"]
-    run.snapshot = EXAMPLE_RUN
+    run.snapshot = EXAMPLE_RUN_SNAPSHOT
     return run
 
 

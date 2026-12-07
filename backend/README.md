@@ -85,7 +85,8 @@ The stores, sizes and `base` revisions:
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`backend/.env` leaves two stores out of `EXAMPLE_DATA_STORES`: `HRV-SVN-full-res-weather-years` for its size, and `BEL-full-res` because `HRV-SVN-full-res` is the full-resolution model the app offers.
+`backend/.env` leaves the Belgian stores out of `EXAMPLE_DATA_STORES`, because the app offers the Croatian-Slovenian model and each store is copied into every new account's project.
+It also leaves out `HRV-SVN-full-res-weather-years`, for its size.
 `HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
 The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
 To replace it, export a finished run with `scripts/example-data/export_run.py` and its store with `scripts/example-data/export_store.py`, mark the result revisions with `manta.kind: result` and add them as references, then upload the store.

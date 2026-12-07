@@ -31,7 +31,7 @@ class Run(Base):
     """The input values the run was created with, as the caller sent them."""
     settings: Mapped[dict] = mapped_column(JSONB)
     """The settings the run was created with, by step path, as the caller sent them."""
-    snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     """A finished run this deployment's Prefect never had, served as recorded: its store,
-    the revision it started from, status, steps and logs (see config/example_run.json).
+    the revision it started from, status, steps and logs (see EXAMPLE_RUN_SNAPSHOT).
     None for a run in Prefect."""
