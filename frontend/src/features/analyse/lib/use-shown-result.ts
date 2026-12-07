@@ -6,7 +6,7 @@ import { useContext } from "react";
 import { useResultSelection } from "./inspect-result-selection";
 import { resolveShownResult } from "./shown-result";
 import { ResultContext } from "./result-comparison";
-import type { InspectResult } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import { useResultCatalogue } from "./use-result-data";
 
 /**

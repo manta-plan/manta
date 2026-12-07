@@ -102,9 +102,7 @@ function useRawGroups(withInputs: boolean): {
       : null;
   const revision = info?.revisions.find((item) => item.name === result?.id) ?? null;
   // Which component types have each attribute, through the record cache (SWR); without it, everything groups under Other.
-  const typesRead = useResultRead("attribute-types", result ? [result.catalog] : null, () =>
-    loadAttributeTypes(result!),
-  );
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const types = typesRead.data ?? (typesRead.error !== undefined ? NO_TYPES : null);
   const groups = useMemo(() => {
     if (!revision) return [];

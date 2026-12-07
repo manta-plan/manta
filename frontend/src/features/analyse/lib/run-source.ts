@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { InspectResult } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 
 /** One run of a scenario as the pickers list it. Its `id` is the id of the result it produced. */
 export interface Run {
