@@ -55,7 +55,7 @@ def test_a_step_whose_if_is_false_is_removed(capacity_expansion):
         ({}, {}),
     ],
 )
-def test_an_if_and_a_with_take_an_operand_and_text_around_an_expression(
+def test_a_with_takes_a_case_and_text_around_an_expression(
     build_playbook, spec_catalogue, inputs, expected
 ):
     pb = build_playbook(
@@ -70,7 +70,7 @@ def test_an_if_and_a_with_take_an_operand_and_text_around_an_expression(
                     "if": "${{ inputs.snapshot || null }}",
                     "with": {
                         "method": "resample",
-                        "resolution": "${{ inputs.snapshot && '3h' || '1h' }}",
+                        "resolution": "${{ case(inputs.snapshot == 'weekly', '3h', '1h') }}",
                         "property": "seg_${{ inputs.snapshot }}",
                     },
                 }

@@ -504,22 +504,22 @@ It refers to a value by a dotted name that starts at `inputs`, such as `${{ inpu
 | A comparison | `==`, `!=`, `<`, `<=`, `>`, and `>=`. |
 | A combination | `&&`, `||`, and `!`, with brackets. |
 | A literal | `'text'`, a number, `true`, `false`, and `null`. A `'` inside text is written `''`. |
-| A function | `format('text {0}', value, ...)`. |
+| A function | `format('text {0}', value, ...)` and `case(condition, value, ..., default)`. |
 
 The value of a whole expression has the type of its result, so `${{ inputs.horizon }}` is a number.
-
-`a && b` and `a || b` return one of their operands, as in GitHub Actions, not `true` or `false`.
-`a && b` returns `a` if `a` is false, `0`, `''` or `null`, and `b` otherwise.
-`a || b` returns `a` if `a` is none of these, and `b` otherwise.
-`!a` returns `true` or `false`.
+`&&`, `||` and `!` return `true` or `false`, and treat `false`, `0`, `''` and `null` as false.
 
 `format` returns its text with each `{n}` replaced by the value after the text at position `n`, counting from `0`.
 `{{` and `}}` in the text stand for one brace.
-Together with `&&` and `||`, `format` chooses a setting from an input:
+
+`case` returns the value after the first condition that is `true`, or the last argument if no condition is `true`.
+Each condition must be `true` or `false`, so write `inputs.segments != null`, not `inputs.segments`.
+`playbook` evaluates only the conditions up to the first `true` one, and only the value it returns.
+Together with `format`, `case` chooses a setting from an input:
 
 ```yaml
 with:
-  time_aggregation: ${{ inputs.segments && format('seg_{0}', inputs.segments) || null }}
+  time_aggregation: ${{ case(inputs.segments != null, format('seg_{0}', inputs.segments), null) }}
 ```
 
 With `segments` at `730`, `time_aggregation` is `'seg_730'`.

@@ -161,12 +161,22 @@ def _parse_body(body: str) -> Node:
                     f"The expression {body!r} reads {root!r}, which no expression can read. "
                     f"Start each reference with one of {sorted(ROOTS)}."
                 )
-            case Call(name, args) if name != "format" or not args:
+            case Call(name, args) if not _takes(name, len(args)):
                 raise ExpressionError(
                     f"The expression {body!r} calls {name}() with {len(args)} arguments. "
-                    f"The only function is format('text {{0}}', value, ...)."
+                    f"The functions are format('text {{0}}', value, ...) and "
+                    f"case(condition, value, ..., default), which takes an odd number."
                 )
     return node
+
+
+def _takes(name: str, count: int) -> bool:
+    match name:
+        case "format":
+            return count >= 1
+        case "case":
+            return count >= 3 and count % 2 == 1
+    return False
 
 
 def _split(text: str) -> Iterator[Node]:
@@ -290,12 +300,17 @@ def _format(template: object, *args: object) -> str:
     return _FORMAT_FIELD.sub(field, template)
 
 
-def _logical(op: str, operands: tuple[Node, ...], scope: Mapping[str, Any]) -> object:
-    for operand in operands[:-1]:
-        value = evaluate(operand, scope)
-        if bool(value) == (op == "||"):
-            return value
-    return evaluate(operands[-1], scope)
+def _case(args: tuple[Node, ...], scope: Mapping[str, Any]) -> object:
+    for condition, value in zip(args[:-1:2], args[1::2], strict=True):
+        result = evaluate(condition, scope)
+        if not isinstance(result, bool):
+            raise ExpressionError(
+                f"case() is given {result!r} as a condition. "
+                f"Give it a comparison, such as inputs.segments != null."
+            )
+        if result:
+            return evaluate(value, scope)
+    return evaluate(args[-1], scope)
 
 
 def evaluate(node: Node, scope: Mapping[str, Any]) -> object:
@@ -307,10 +322,14 @@ def evaluate(node: Node, scope: Mapping[str, Any]) -> object:
             return _lookup(node, scope)
         case Not(operand):
             return not evaluate(operand, scope)
-        case Logical(op, operands):
-            return _logical(op, operands, scope)
+        case Logical("&&", operands):
+            return all(evaluate(operand, scope) for operand in operands)
+        case Logical(_, operands):
+            return any(evaluate(operand, scope) for operand in operands)
         case Compare(op, left, right):
             return _compare(op, evaluate(left, scope), evaluate(right, scope))
+        case Call("case", args):
+            return _case(args, scope)
         case Call(_, args):
             return _format(*(evaluate(arg, scope) for arg in args))
         case Template(parts):
