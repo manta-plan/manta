@@ -48,3 +48,4 @@ This includes a decision made for the MVP and revisited after it.
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [N](NNNN-technical-docs-by-part.md) | Arrange the technical docs by part of Manta | Proposed |
