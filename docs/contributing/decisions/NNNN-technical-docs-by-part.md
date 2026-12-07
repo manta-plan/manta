@@ -49,6 +49,7 @@ Two constraints limit how much can change at once:
 ## Decision
 
 The pages of the explanation section are arranged by part of Manta, in groups that each have one main reader.
+The section is renamed from Architecture and design to How Manta works.
 Six rules follow from that.
 
 1. A group covers one part of Manta.
@@ -56,9 +57,9 @@ Six rules follow from that.
 2. The parts of Manta is the one page that every reader shares.
    It needs no knowledge of code, and a reader who does not change Manta can stop there.
    Manta's purpose and Users and scope stay in the user guide.
-3. The folders of `docs/` stay as they are, one for each kind of page.
+3. The folders of `docs/` and the sections of the site's top bar stay as they are, one for each kind of page.
    The docs home page, `docs/index.md`, gets a reading path for each reader: an ordered list of links across those folders.
-   Explanation pages get the reader tags that the how-to guides have, and three tags are added.
+   Explanation pages get the reader tags that the how-to guides have, and three tags are added: Everyone, Data engineers, and Operators.
 4. A page describes Manta as it is built.
    One page, What Manta will become, describes what is planned.
    On every other page, planned text is in a section of its own, with a label that a person and the chat can both read.
@@ -268,18 +269,3 @@ The website and the docs use different words for the same things, such as "plug-
 The parts of Manta uses the docs' words and names the website's word once, and the website itself is outside this decision.
 
 Revisit the arrangement when `playbook` or `playbook-library` moves to a repository of its own, because its pages then move with it.
-
-## Open points
-
-Reviewers are asked for a view on these five points.
-This section is removed when the ADR is accepted.
-
-1. The top bar of the site keeps a section for each kind of page: User guide, How-to guides, How Manta works, and Reference.
-   The alternative is the first of the other options above, a section for each part.
-   The groups and their pages are the same under both, so only the nav and the folders would differ.
-2. The section is named How Manta works.
-   Explanation and Design are the alternatives.
-3. The parts of Manta names a repository and a place to ask for each part, and no person.
-   The governance document of [issue #200](https://github.com/manta-plan/manta/issues/200) may change that.
-4. One of the six reader tags is Everyone, which may read oddly as a filter beside five named readers.
-5. The plan sorts the thirteen open questions into six that stay on the page and seven that are issues.
