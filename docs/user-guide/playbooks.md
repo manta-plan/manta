@@ -17,7 +17,7 @@ It then passes a new version of the model to the next block, or back to the app.
 An **input** is a value that you set for the whole playbook, such as the expansion mode.
 An input can switch a block on or off, so one playbook can cover several ways of running a study.
 
-Manta includes the `cluster-expand-dispatch` playbook.
+Manta includes the `capacity-expansion-plus-dispatch` playbook.
 It aggregates the time series, optimises capacity expansion decisions, and then runs a rolling horizon dispatch optimisation to verify them.
 
 ```mermaid
@@ -26,25 +26,27 @@ flowchart LR
     cluster -- model --> mode{"Expansion mode<br/>input"}
     mode -- overnight --> overnight["Optimise capacities<br/>for a single future year"]
     mode -- myopic --> myopic["Optimise capacities<br/>one investment period at a time"]
+    mode -- perfect --> perfect["Optimise capacities<br/>for all investment periods together"]
     overnight -- "model and<br/>optimised capacities" --> dispatch["Rolling horizon dispatch:<br/>verify supply meets demand"]
-    dispatch -- model --> done1[("Final model")]
-    myopic -- model --> done2[("Final model")]
+    myopic -- "model and<br/>optimised capacities" --> dispatch
+    perfect -- "model and<br/>optimised capacities" --> dispatch
+    dispatch -- model --> done[("Final model")]
 ```
 
 The diagram follows the model through the playbook from left to right.
-First, the playbook aggregates the model's time series, so that the chosen capacity expansion block can solve a smaller model.
-The expansion mode input then picks one of two blocks that optimise technology capacities.
+First, the playbook aggregates the model's time series into 730 segments in each investment period, so that the chosen capacity expansion block can solve a smaller model.
+The expansion mode input then picks one of three blocks that optimise technology capacities.
 With the overnight mode, the playbook treats the whole study period as one moment in time; i.e., an end-state or greenfield model run.
-It then passes the optimised capacities to the rolling horizon dispatch block.
 With the myopic mode, it optimises capacities one investment period at a time.
 The investment decisions from one period inform the starting conditions for the next.
-The playbook ends there, because the dispatch block runs only with the overnight mode.
-By default, the playbook groups the time series into even three-hour blocks and uses the overnight mode.
+With the perfect foresight mode, it plans all investment periods together.
+Every optimisation merges the buses by country and the assets by technology group.
 
-Manta also includes the `expand` playbook, which only runs the capacity expansion step.
-It is used for testing and should only be run on a small model as it has no time aggregation step.
-Its expansion mode input picks the overnight mode, the myopic mode, or a perfect foresight mode that plans all investment periods together.
-The default is the overnight mode.
+A rolling horizon dispatch follows every expansion mode, at hourly resolution, for the one investment period that its dispatch period input names.
+The default dispatch period is 2050.
+With the overnight mode, the expansion optimises capacities for the dispatch period.
+
+The `capacity-expansion` playbook runs the same time aggregation and capacity expansion, with the same aggregation, and no dispatch.
 
 ## How Manta runs a playbook
 
@@ -101,31 +103,32 @@ We maintain the following core blocks and playbooks in the Manta project:
 
 ### Playbooks
 
-#### expand
+#### capacity-expansion
 
 === "Description"
 
-    A single step playbook that runs only capacity expansion.
-    Technically, three steps are defined, but only one of them can run, according to the choice made on capacity expansion in the playbook's `inputs.expansion_mode` setting.
+    A playbook that aggregates the time series, then runs only capacity expansion.
+    It defines three capacity expansion steps, but only one of them runs, according to the playbook's `expansion_mode` input.
+    Each solve merges the buses by `country` and the assets by `technology_group`, so it needs a model with those two properties.
     It is purposefully simple and is primarily used in our tests.
 
 === "Implementation"
 
     ```yaml
-    --8<-- "playbook-library/src/playbook_library/playbooks/expand.yaml"
+    --8<-- "playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml"
     ```
 
-#### cluster-expand-dispatch
+#### capacity-expansion-plus-dispatch
 
 === "Description"
 
     A multi-step playbook that is presented earlier on the page, when we detail [what a playbook is made of](#what-a-playbook-is-made-of).
-    It first applies the time partitioning helper block, then capacity expansion (with the same conditional block choice available in the `expand` playbook), then the rolling horizon dispatch block.
+    It runs the same steps as the `capacity-expansion` playbook, then the rolling horizon dispatch block.
     This represents a simple integrated planning study, in which future capacities of a simplified large model are optimised (aggregating over time, space, and assets), then a more highly resolved dispatch model is run with capacities fixed to their optimal values.
     This is the basis for a more advanced playbook which is under development, in which any load shedding in the dispatch run is used to inform updated constraints in the capacity expansion step, as part of a convergence loop.
 
 === "Implementation"
 
     ```yaml
-    --8<-- "playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml"
+    --8<-- "playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml"
     ```

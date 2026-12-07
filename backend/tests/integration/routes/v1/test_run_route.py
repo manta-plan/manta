@@ -15,11 +15,14 @@ from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
-_LIBRARY_PLAYBOOK = "expand"
-"""Runs expansion_overnight with the library's own default inputs
-(inputs.expansion_mode: overnight) — one real block, a real PyPSA/HiGHS
-solve, dispatched through the actual docker work pool."""
-_STEP_NAMES = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
+_LIBRARY_PLAYBOOK = "capacity-expansion"
+"""Runs cluster and expansion_overnight with the library's own default inputs
+(inputs.expansion_mode: overnight) — two real blocks, a real PyPSA/HiGHS solve,
+dispatched through the actual docker work pool."""
+_ONE_PERIOD = {"expansion_overnight": {"period": 2050}}
+"""The settings every run here is started with: an overnight expansion of 2050 alone, so
+a run solves one investment period of the example network instead of all three."""
+_STEP_NAMES = ["cluster", "expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
 and perfect branches, which its default inputs skip."""
 
@@ -28,8 +31,8 @@ and perfect branches, which its default inputs skip."""
 # is normally instant — a defensive check with a clear failure message rather
 # than a hard requirement.
 _DEPLOYMENT_REGISTRATION_TIMEOUT = 30.0
-# A real playbook run: one block in its own throwaway container (image pull is
-# a no-op — already built locally — but container start/stop and a real
+# A real playbook run: two blocks, each in its own throwaway container (image
+# pull is a no-op — already built locally — but container start/stop and a real
 # PyPSA/HiGHS solve of the example store add up).
 _RUN_COMPLETION_TIMEOUT = 240.0
 # Prefect ships flow-run logs to the API asynchronously in batches
@@ -92,14 +95,14 @@ def _create_run(
     example_store: Callable[[str], dict[str, dict[str, str]]],
     headers: dict[str, str],
     inputs: dict | None = None,
-    settings: dict | None = None,
+    settings: dict = _ONE_PERIOD,
 ) -> dict:
     payload = {
         "project_uuid": project_uuid,
         "playbook": {
             "name": _LIBRARY_PLAYBOOK,
             "inputs": inputs or {},
-            "settings": settings or {},
+            "settings": settings,
         },
         **example_store(project_uuid),
     }
@@ -172,13 +175,11 @@ def _create_completed_runs(
     headers: dict[str, str],
 ) -> list[str]:
     _wait_for_deployment_registered(prefect_service)
-    run_uuids = []
-
-    for _ in range(count):
-        run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    run_uuids = [
+        _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(count)
+    ]
+    for run_uuid in run_uuids:
         assert _wait_for_terminal_status(app_server, run_uuid, headers) == "COMPLETED"
-        run_uuids.append(run_uuid)
-
     return run_uuids
 
 
@@ -210,11 +211,12 @@ def test_create_and_run_a_playbook(
     # with the default inputs (inputs.expansion_mode: overnight)
     early_steps = _get_steps(app_server, run_uuid, headers)
     assert [step["name"] for step in early_steps] == _STEP_NAMES
-    assert [step["status"] for step in early_steps[1:]] == ["SKIPPED", "SKIPPED"]
+    assert [step["status"] for step in early_steps[2:]] == ["SKIPPED", "SKIPPED"]
 
     # And it eventually completes: dispatched through a real Prefect server,
     # the playbook worker walking the playbook, and a real
-    # overnight_capacity_expansion block container solving the example network.
+    # time_partition block container clustering the example network and an
+    # overnight_capacity_expansion one solving it.
     status = _wait_for_terminal_status(app_server, run_uuid, headers)
     assert status == "COMPLETED"
 
@@ -244,7 +246,7 @@ def test_create_and_run_a_playbook(
 
     # And a step that never ran has no lines, while a step the playbook lacks is a 404
     skipped = httpx2.get(
-        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": _STEP_NAMES[1]}, headers=headers
+        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": _STEP_NAMES[2]}, headers=headers
     )
     assert skipped.status_code == 200
     assert skipped.json()["logs"] == []
@@ -256,6 +258,7 @@ def test_create_and_run_a_playbook(
     # And each step reports its own block run's outcome, not just the playbook's
     steps = _get_steps(app_server, run_uuid, headers)
     assert [(step["name"], step["block"], step["status"]) for step in steps] == [
+        ("cluster", "time_partition", "COMPLETED"),
         ("expansion_overnight", "overnight_capacity_expansion", "COMPLETED"),
         ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
         ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
@@ -267,18 +270,19 @@ def test_create_and_run_a_playbook(
         assert (step["output"] is not None) == ran
         assert step["message"] is None
 
-    # And the step that ran reports the new revision it wrote into the run's store
+    # And each step that ran reports the new revision it wrote into the run's store
     data_record = example_store(project_uuid)["data_record"]
-    output = steps[0]["output"]
-    assert output["store_url"] == data_record["store_url"]
-    assert output["revision_uuid"] != data_record["revision_uuid"]
+    outputs = [step["output"] for step in steps[:2]]
+    assert {output["store_url"] for output in outputs} == {data_record["store_url"]}
+    revisions = {data_record["revision_uuid"], *(output["revision_uuid"] for output in outputs)}
+    assert len(revisions) == 3
 
     # And the run reports which playbook it ran, the inputs and settings it was
-    # started with — none, since none were supplied — and its record
+    # started with, and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
     assert run_body["playbook"] == _LIBRARY_PLAYBOOK
     assert run_body["inputs"] == {}
-    assert run_body["settings"] == {}
+    assert run_body["settings"] == _ONE_PERIOD
     assert run_body["data_record"] == data_record
 
     # And the Run row is persisted with the right linkage
@@ -387,8 +391,7 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a project, and the library playbook switched to its myopic branch, whose
-    # expansion needs a period dimension the playbook's data does not have
+    # Given a project, and an expansion mode the library playbook does not offer
     headers = _auth_headers(app_server, kc_oidc_client)
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
@@ -399,7 +402,7 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "myopic"}},
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "greenfield"}},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -412,8 +415,8 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
         f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
     )
     assert [
-        (issue["kind"], issue["step_path"], issue["setting_path"]) for issue in detail["issues"]
-    ] == [("dims", ["expansion_myopic"], None)]
+        (issue["kind"], issue["step_path"], issue["input_path"]) for issue in detail["issues"]
+    ] == [("inputs", [], ["expansion_mode"])]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     assert _count_playbook_flow_runs(prefect_service) == flow_runs_before
     runs_response = httpx2.get(
@@ -438,7 +441,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     payloads = [
         {
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
             **example_store(project_uuid),
         }
         for project_uuid in projects

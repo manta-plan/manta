@@ -46,7 +46,7 @@ So an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
 Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
@@ -162,6 +162,9 @@ A step with no flow run yet has no lines, and a name the playbook has no step of
 
 One request returns at most 200 lines.
 With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the lines after those it has until a request returns none.
+
+The example run in a new account's Example project has no flow run.
+The backend seeded it from a finished run, and returns its state, steps and logs from a copy in its own database, paged in the same way.
 
 ## When something fails
 

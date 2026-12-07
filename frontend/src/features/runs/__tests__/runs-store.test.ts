@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import fixture from "../../playbook-config/__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
 import { getInitialSettings } from "../../playbook-config/steps";
 import type {
   PlaybookDetail,
@@ -28,6 +28,7 @@ vi.mock("../../playbooks/api", () => ({
   validatePlaybookConfig: vi.fn(),
 }));
 
+import { ApiError } from "../../../api/manta";
 import * as runsApi from "../api";
 import * as playbooksApi from "../../playbooks/api";
 import { runsPageSize, useRunsStore } from "../store/runs-store";
@@ -54,7 +55,7 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
   return {
     uuid,
     project_uuid: project,
-    playbook: "cluster-expand-dispatch",
+    playbook: playbook.name,
     status,
     created_at: "2026-11-01T10:00:00Z",
     inputs: {},
@@ -529,6 +530,18 @@ describe("playbooks", () => {
 
     expect(playbooksApi.getPlaybook).toHaveBeenCalledTimes(1);
     expect(useRunsStore.getState().playbookDetails[playbook.name]).toBe(playbook);
+  });
+
+  it.each([
+    [new ApiError(404, "Playbook 'expand' not found"), { expand: true }],
+    [new ApiError(500, "Internal error"), {}],
+  ])("marks a playbook the library no longer has as missing", async (error, missing) => {
+    vi.mocked(playbooksApi.getPlaybook).mockRejectedValueOnce(error);
+
+    await useRunsStore.getState().loadPlaybookDetail("expand");
+
+    expect(useRunsStore.getState().missingPlaybooks).toEqual(missing);
+    expect(useRunsStore.getState().playbookDetailErrors.expand).toBe(error.message);
   });
 });
 

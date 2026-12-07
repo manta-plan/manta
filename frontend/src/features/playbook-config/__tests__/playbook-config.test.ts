@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import { collectGroups, groupLabel, resolveSchema, seedDefaults } from "../../../utils/jsonSchema";
 import { buildSettings } from "../buildSettings";
-import fixture from "../__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../__fixtures__/playbook-detail.json";
 import { getInitialSettings, getPlaybookSteps } from "../steps";
 import { validateStep } from "../validation";
 
