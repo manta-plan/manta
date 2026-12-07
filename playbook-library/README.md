@@ -29,7 +29,7 @@ Each one declares its inputs with defaults, so a user can run it without setting
 | `capacity-expansion` | Aggregate the time series, then optimise capacities overnight, myopically or with perfect foresight |
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
 
-Both playbooks fix their aggregation, so a run cannot change it: 730 segments in each investment period, buses merged by `country` and assets by `technology_group`.
+Both playbooks set their aggregation in the `with` of each step: 730 segments in each investment period, buses merged by `country` and assets by `technology_group`.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
 > This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
@@ -44,6 +44,7 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
+  datarecord_helpers.py         What block settings can name in a datarecord revision
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the aggregated Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships

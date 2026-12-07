@@ -4,17 +4,33 @@
 
 import { create } from "zustand";
 import { ApiError } from "../../../api/manta";
-import { buildConfig } from "../../playbook-config/buildConfig";
+import { buildSettings } from "../../playbook-config/buildSettings";
 import { getPlaybook, listPlaybooks, validatePlaybookConfig } from "../../playbooks/api";
 import type {
-  PlaybookConfig,
   PlaybookDetail,
   PlaybookIssue,
   PlaybookSummary,
+  RunInputs,
+  RunSettings,
+  StepSettings,
 } from "../../../utils/playbookTypes";
-import { createRun, getProjectRun, getRun, getRunLogs, getRunSummary, listRuns } from "../api";
+import {
+  createRun,
+  getProjectRun,
+  getRun,
+  getRunLogs,
+  getRunSteps,
+  getRunSummary,
+  listRuns,
+} from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
-import { describeStepErrors, getStepErrors, toMessage } from "../run-draft";
+import {
+  describeStepErrors,
+  getStepErrors,
+  toMessage,
+  toPlanIssues,
+  toSkippedStepIds,
+} from "../run-draft";
 import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import type {
@@ -38,7 +54,8 @@ export type NewDraftInput = {
   dataRecord: DataRecordChoice;
   scenarioId: string | null;
   scenarioLabel: string | null;
-  config: PlaybookConfig;
+  inputs: RunInputs;
+  settings: RunSettings;
 };
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
@@ -75,6 +92,13 @@ export type RunsState = {
   missingPlaybooks: Record<string, true>;
 
   drafts: RunDraft[];
+  /**
+   * The top-level steps each draft's inputs leave out, by draft id. No entry until checked, and
+   * none of the steps when the check gave no plan.
+   */
+  draftSkippedSteps: Record<string, string[]>;
+  /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
+  draftPlanIssues: Record<string, PlaybookIssue[]>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
@@ -103,7 +127,9 @@ export type RunsState = {
 
   prepareNewRun: (selection?: { scenario?: string | null; playbook?: string | null }) => void;
   createDraft: (input: NewDraftInput) => RunDraft;
-  setDraftStepConfig: (id: string, stepName: string, value: Record<string, unknown>) => void;
+  setDraftInputs: (id: string, inputs: RunInputs) => void;
+  setDraftStepSettings: (id: string, stepId: string, value: StepSettings) => void;
+  planDraft: (id: string) => Promise<void>;
   deleteDraft: (id: string) => void;
   startDraft: (id: string) => Promise<string | null>;
   clearStartError: () => void;
@@ -228,6 +254,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
     missingPlaybooks: {},
 
     drafts: loadDrafts(),
+    draftSkippedSteps: {},
+    draftPlanIssues: {},
     selectedScenario: null,
     selectedPlaybook: null,
     newRunSession: 0,
@@ -347,15 +375,17 @@ export const useRunsStore = create<RunsState>((set, get) => {
             error: null,
             detail: previous?.detail ?? null,
             logs: previous?.logs ?? null,
+            steps: previous?.steps ?? null,
           },
         },
       }));
 
       try {
         const projectId = get().projectId;
-        const [detail, logs, latestSummary] = await Promise.all([
+        const [detail, logs, steps, latestSummary] = await Promise.all([
           getRun(runId),
           getRunLogs(runId),
+          previous?.steps ?? getRunSteps(runId).then((response) => response.steps),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
         const status = normalizeRunStatus(logs.run_status || detail.status);
@@ -366,7 +396,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           ),
           expandedRuns: {
             ...state.expandedRuns,
-            [runId]: { isLoading: false, error: null, detail, logs },
+            [runId]: { isLoading: false, error: null, detail, logs, steps },
           },
           runSummary: latestSummary ?? state.runSummary,
         }));
@@ -379,6 +409,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               error: toMessage(error, "Failed to load run details."),
               detail: state.expandedRuns[runId]?.detail ?? null,
               logs: state.expandedRuns[runId]?.logs ?? null,
+              steps: state.expandedRuns[runId]?.steps ?? null,
             },
           },
         }));
@@ -498,7 +529,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
       const draft: RunDraft = {
         ...input,
         id: `${draftIdPrefix}${crypto.randomUUID()}`,
-        config: structuredClone(input.config),
+        inputs: structuredClone(input.inputs),
+        settings: structuredClone(input.settings),
         createdAt: new Date().toISOString(),
       };
 
@@ -507,15 +539,62 @@ export const useRunsStore = create<RunsState>((set, get) => {
       return draft;
     },
 
-    setDraftStepConfig: (id, stepName, value) =>
+    setDraftInputs: (id, inputs) =>
+      set((state) => ({
+        // The plan and Start compare the inputs object to tell a draft edited meanwhile.
+        drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
+        startError: null,
+        startIssues: [],
+      })),
+
+    setDraftStepSettings: (id, stepId, value) =>
       set((state) => ({
         drafts: state.drafts.map((draft) =>
-          // A new config object: Start compares it to tell a draft edited while it checked.
-          draft.id === id ? { ...draft, config: { ...draft.config, [stepName]: value } } : draft,
+          // A new settings object: Start compares it to tell a draft edited while it checked.
+          draft.id === id ? { ...draft, settings: { ...draft.settings, [stepId]: value } } : draft,
         ),
         startError: null,
         startIssues: [],
       })),
+
+    planDraft: async (id) => {
+      const draft = get().drafts.find((item) => item.id === id);
+
+      if (draft === undefined) {
+        return;
+      }
+
+      try {
+        // Which steps run follows from the inputs alone, so the settings are left out: an
+        // issue in them would cost the answer its plan.
+        const result = await validatePlaybookConfig(draft.playbook, {
+          inputs: draft.inputs,
+          settings: {},
+        });
+        const current = get().drafts.find((item) => item.id === id);
+        const skippedSteps = result.skipped_steps;
+
+        // Deleted, or its inputs changed while it was checked: that plan is not this draft's.
+        if (current === undefined || current.inputs !== draft.inputs) {
+          return;
+        }
+
+        // An answer with issues has no plan. The last plan was for other inputs, so it goes:
+        // the flow shows every step, next to the issues that say why.
+        set((state) => ({
+          draftSkippedSteps: {
+            ...state.draftSkippedSteps,
+            [id]: skippedSteps === null ? [] : toSkippedStepIds(skippedSteps),
+          },
+          draftPlanIssues: {
+            ...state.draftPlanIssues,
+            [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
+          },
+        }));
+      } catch {
+        // The check itself failed: the flow keeps what it shows, and Start checks the draft again.
+      }
+    },
 
     deleteDraft: (id) =>
       set((state) => ({ drafts: state.drafts.filter((draft) => draft.id !== id) })),
@@ -537,7 +616,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return null;
       }
 
-      const stepError = describeStepErrors(getStepErrors(detail, draft.config));
+      const stepError = describeStepErrors(
+        getStepErrors(detail, draft.settings, get().draftSkippedSteps[id] ?? []),
+      );
 
       if (stepError !== null) {
         set({ startError: stepError, startIssues: [] });
@@ -547,17 +628,24 @@ export const useRunsStore = create<RunsState>((set, get) => {
       set({ startingDraftId: id, startPhase: "validating", startError: null, startIssues: [] });
 
       // Values are taken before the first await and used after it.
-      const config = buildConfig(detail, draft.config);
+      const request = {
+        inputs: draft.inputs,
+        settings: buildSettings(detail, draft.settings),
+      };
 
       try {
         // The backend's own check, so every problem is shown here instead of the run being
         // refused afterwards.
         try {
-          const result = await validatePlaybookConfig(draft.playbook, config);
+          const result = await validatePlaybookConfig(draft.playbook, request);
           const current = get().drafts.find((item) => item.id === id);
 
           // Deleted or edited while it was checked: that check says nothing of this draft.
-          if (current === undefined || current.config !== draft.config) {
+          if (
+            current === undefined ||
+            current.inputs !== draft.inputs ||
+            current.settings !== draft.settings
+          ) {
             return null;
           }
 
@@ -583,7 +671,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         try {
           created = await createRun(draft.projectId, {
             playbook: draft.playbook,
-            config,
+            ...request,
             dataRecord: draft.dataRecord,
           });
         } catch (error) {

@@ -12,7 +12,6 @@ from uuid import UUID, uuid4
 import pytest
 from datarecord import AttributeSpec, Dimension, Revision, Schema, Store, Workspace
 from duckdb import DuckDBPyConnection
-from playbook_library.playbooks import library_playbooks
 
 from manta.services.results.datarecord_store_result import (
     DatarecordReferenceResult,
@@ -142,18 +141,3 @@ def build_datarecord_store() -> DatarecordStoreBuilder:
         )
 
     return build
-
-
-@pytest.fixture(scope="session")
-def read_back() -> Callable[[dict], dict]:
-    """The config that a run of `capacity-expansion` started with `config` reports:
-    each step's settings with what the playbook's `with` fixes (see config_of_run)."""
-    fixed = {step.id: step.with_ for step in library_playbooks()["capacity-expansion"].doc.steps}
-
-    def read(config: dict) -> dict:
-        return {
-            key: value if key == "inputs" else {**value, **fixed[key]}
-            for key, value in config.items()
-        }
-
-    return read

@@ -143,33 +143,22 @@ def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expa
 
 
 @pytest.mark.parametrize(
-    ("name", "settings", "setting_path"),
+    ("settings", "setting_path"),
     [
-        ("capacity-expansion", {"cluster": {"segments": 10}}, ("segments",)),
+        ({"expansion_overnight": {"period": 2030}}, ("period",)),
         (
-            "capacity-expansion",
-            {"expansion_perfect": {"aggregation": {"bus": "busmap_5"}}},
-            ("aggregation", "bus"),
+            {"expansion_myopic": {"optimize_config": {"solver_name": "x"}}},
+            ("optimize_config", "solver_name"),
         ),
-        ("capacity-expansion-plus-dispatch", {"cluster": {"segments": 10}}, ("segments",)),
-        (
-            "capacity-expansion-plus-dispatch",
-            {"expansion_overnight": {"aggregation": {"bus": "busmap_5"}}},
-            ("aggregation", "bus"),
-        ),
-        (
-            "capacity-expansion-plus-dispatch",
-            {"dispatch": {"aggregation": {"entity": "carrier"}}},
-            ("aggregation", "entity"),
-        ),
-        ("capacity-expansion-plus-dispatch", {"dispatch": {"periods": [2030]}}, ("periods",)),
+        ({"dispatch": {"periods": [2030]}}, ("periods",)),
     ],
+    ids=["period", "solver", "periods"],
 )
-def test_a_run_cannot_change_what_a_fully_aggregated_playbook_fixes(
-    tuned_playbook, name, settings, setting_path
+def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(
+    tuned_playbook, settings, setting_path
 ):
     with pytest.raises(PlaybookHasIssuesError) as raised:
-        tuned_playbook(name, settings)
+        tuned_playbook("capacity-expansion-plus-dispatch", settings)
     step = next(iter(settings))
     assert [(i.kind, i.step_path, i.setting_path) for i in raised.value.issues] == [
         ("config", (step,), setting_path)

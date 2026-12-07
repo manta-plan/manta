@@ -5,43 +5,73 @@
 import { describe, expect, it } from "vitest";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import { collectGroups, groupLabel, resolveSchema, seedDefaults } from "../../../utils/jsonSchema";
-import { buildConfig } from "../buildConfig";
-import { deriveGlobalFields, isStepActive, linkedSource, setAtPath } from "../conditions";
+import { buildSettings } from "../buildSettings";
 import fixture from "../__fixtures__/playbook-detail.json";
+import { getInitialSettings, getPlaybookSteps } from "../steps";
 import { validateStep } from "../validation";
 
 const playbook = fixture as unknown as PlaybookDetail;
-const step = (name: string) => playbook.steps.find((item) => item.name === name)!;
+const steps = getPlaybookSteps(playbook);
+const step = (id: string) => steps.find((item) => item.id === id)!;
 
-describe("conditions", () => {
-  it("overnight activates cluster, expansion_overnight and dispatch", () => {
-    const active = playbook.steps.filter((s) => isStepActive(s, playbook.default_config));
-    expect(active.map((s) => s.name)).toEqual(["cluster", "expansion_overnight", "dispatch"]);
-  });
-
-  it("myopic activates cluster and expansion_myopic", () => {
-    const config = setAtPath(playbook.default_config, "globals.expansion_mode", "myopic");
-    const active = playbook.steps.filter((s) => isStepActive(s, config));
-    expect(active.map((s) => s.name)).toEqual(["cluster", "expansion_myopic"]);
-  });
-
-  it("derives the globals select from the when clauses", () => {
-    expect(deriveGlobalFields(playbook)).toEqual([
-      { path: "globals.expansion_mode", options: ["overnight", "myopic"] },
+describe("steps", () => {
+  it("lists the top-level steps with the summary and schema of their block", () => {
+    expect(steps.map((item) => [item.id, item.block])).toEqual([
+      ["cluster", "time_partition"],
+      ["expansion_overnight", "overnight_capacity_expansion"],
+      ["expansion_myopic", "myopic_capacity_expansion"],
+      ["dispatch", "rolling_horizon_dispatch"],
     ]);
+    expect(step("cluster").summary).toBe(playbook.blocks.time_partition.summary);
+    expect(step("cluster").configSchema).toBe(playbook.blocks.time_partition.config_schema);
   });
 
-  it("parses a linked input source", () => {
-    expect(linkedSource(step("dispatch"), "capacity_source")).toEqual({
-      stepName: "expansion_overnight",
-      field: "output",
+  it("gives a nested playbook step no block and no schema", () => {
+    const nested: PlaybookDetail = {
+      ...playbook,
+      doc: {
+        ...playbook.doc,
+        steps: [
+          { id: "plan", if: null, playbook: playbook.doc, with: {}, inputs: "inherit" },
+          ...playbook.doc.steps,
+        ],
+      },
+    };
+
+    expect(getPlaybookSteps(nested)[0]).toEqual({
+      id: "plan",
+      block: null,
+      summary: null,
+      configSchema: null,
     });
-    expect(linkedSource(step("cluster"), "n_hours")).toBeNull();
+  });
+
+  it("starts a run from a copy of the defaults of each block step", () => {
+    const initial = getInitialSettings(playbook);
+
+    expect(initial).toEqual(playbook.default_settings);
+    expect(initial.cluster).not.toBe(playbook.default_settings.cluster);
+  });
+
+  it("starts a step without defaults from no settings, and leaves a nested playbook out", () => {
+    const nested: PlaybookDetail = {
+      ...playbook,
+      default_settings: { plan: { cluster: { segments: 5 } } },
+      doc: {
+        ...playbook.doc,
+        steps: [
+          { id: "plan", if: null, playbook: playbook.doc, with: {}, inputs: null },
+          playbook.doc.steps[0],
+        ],
+      },
+    };
+
+    expect(getInitialSettings(nested)).toEqual({ cluster: {} });
   });
 });
 
 describe("schema resolution", () => {
-  const schema = step("expansion_myopic").block_config_schema!;
+  const schema = step("expansion_myopic").configSchema!;
   const defs = schema.$defs ?? {};
   const optimize = defs.PyPSAOptimizeSchema.properties!;
 
@@ -64,68 +94,104 @@ describe("schema resolution", () => {
 });
 
 describe("validation", () => {
-  it("accepts the default config of every step", () => {
-    for (const s of playbook.steps) {
-      expect(validateStep(s, playbook.default_config[s.name] ?? {})).toEqual([]);
+  it("accepts the default settings of every step", () => {
+    for (const s of steps) {
+      expect(validateStep(s, playbook.default_settings[s.id] ?? {})).toEqual([]);
     }
   });
 
   it("rejects a decimal n_hours", () => {
-    const errors = validateStep(step("cluster"), { n_hours: 2.5 });
+    const errors = validateStep(step("cluster"), { name: "hourly", n_hours: 2.5 });
     expect(errors.map((e) => e.path)).toContain("n_hours");
   });
 
   it("rejects an unknown key", () => {
-    const errors = validateStep(step("cluster"), { nope: 1 });
+    const errors = validateStep(step("cluster"), { name: "hourly", segments: 5, nope: 1 });
     expect(errors.map((e) => e.path)).toContain("nope");
   });
 
-  it("rejects both n_hours and segments set, or neither", () => {
-    const both = validateStep(step("cluster"), { n_hours: 3, segments: 15 });
-    const neither = validateStep(step("cluster"), {});
-    expect(both.map((e) => e.message)).toContain("Set exactly one of segments or n_hours");
-    expect(neither.map((e) => e.message)).toContain("Set exactly one of segments or n_hours");
-    expect(validateStep(step("cluster"), { segments: 15 })).toEqual([]);
+  it("rejects a missing required setting", () => {
+    const errors = validateStep(step("cluster"), { segments: 5 });
+    expect(errors.map((e) => e.path)).toContain("name");
   });
 
-  it("does not require a linked input", () => {
+  it("rejects both n_hours and segments set, or neither", () => {
+    const both = validateStep(step("cluster"), { name: "hourly", n_hours: 3, segments: 15 });
+    const neither = validateStep(step("cluster"), { name: "hourly" });
+    expect(both.map((e) => e.message)).toContain("Set exactly one of segments or n_hours");
+    expect(neither.map((e) => e.message)).toContain("Set exactly one of segments or n_hours");
+    expect(validateStep(step("cluster"), { name: "hourly", segments: 15 })).toEqual([]);
+  });
+
+  it("does not require a setting the playbook sets with `with`", () => {
     expect(validateStep(step("dispatch"), {})).toEqual([]);
   });
 });
 
-describe("buildConfig", () => {
-  it("keeps the default config as it is", () => {
-    expect(buildConfig(playbook, playbook.default_config)).toEqual(playbook.default_config);
+describe("buildSettings", () => {
+  it("keeps the default settings as they are", () => {
+    expect(buildSettings(playbook, getInitialSettings(playbook))).toEqual(
+      playbook.default_settings,
+    );
   });
 
-  it("drops unknown, const and linked keys but keeps every step", () => {
-    const config = {
-      ...playbook.default_config,
-      cluster: { n_hours: 2, bogus: 1 },
+  it("drops unknown and const keys but keeps every step", () => {
+    const settings = {
+      ...getInitialSettings(playbook),
+      cluster: { name: "hourly", segments: 5, bogus: 1 },
       expansion_overnight: {
+        time_aggregation: "hourly",
         optimize_config: { solver_name: "highs", assign_all_duals: true },
       },
-      dispatch: { capacity_source: "x" },
     };
-    const built = buildConfig(playbook, config);
-    expect(built.cluster).toEqual({ n_hours: 2 });
-    expect(built.expansion_overnight).toEqual({ optimize_config: { assign_all_duals: true } });
-    expect(built.dispatch).toEqual({});
-    expect(Object.keys(built)).toEqual(Object.keys(config));
+    const built = buildSettings(playbook, settings);
+    expect(built.cluster).toEqual({ name: "hourly", segments: 5 });
+    expect(built.expansion_overnight).toEqual({
+      time_aggregation: "hourly",
+      optimize_config: { assign_all_duals: true },
+    });
+    expect(Object.keys(built)).toEqual(Object.keys(settings));
   });
 
   it("keeps an explicit null", () => {
-    const built = buildConfig(playbook, {
-      ...playbook.default_config,
-      cluster: { n_hours: null },
+    const settings = {
+      ...getInitialSettings(playbook),
+      cluster: { name: "hourly", segments: null, n_hours: 3 },
+    };
+    expect(buildSettings(playbook, settings).cluster).toEqual({
+      name: "hourly",
+      segments: null,
+      n_hours: 3,
     });
-    expect(built.cluster).toEqual({ n_hours: null });
+  });
+
+  it("sends the block's default for a playbook default the user reset", () => {
+    const settings = {
+      ...getInitialSettings(playbook),
+      // `segments` and the nested `horizon` are reset: the playbook's defaults set both.
+      cluster: { name: "hourly", n_hours: 3 },
+      dispatch: { optimize_config: { overlap: 12 }, load_shedding: null },
+    };
+    const built = buildSettings(playbook, settings);
+    const horizon =
+      playbook.blocks.rolling_horizon_dispatch.config_schema.$defs!
+        .PyPSAOptimizeRollingHorizonConfig.properties!.horizon;
+
+    expect(built.cluster).toEqual({ name: "hourly", n_hours: 3, segments: null });
+    expect(built.dispatch).toEqual({
+      optimize_config: { overlap: 12, horizon: horizon.default },
+      load_shedding: null,
+    });
+  });
+
+  it("passes on settings for a key that is no block step", () => {
+    expect(buildSettings(playbook, { gone: { a: 1 } })).toEqual({ gone: { a: 1 } });
   });
 });
 
 describe("group labels", () => {
   const label = (name: string, key: string, path: string[] = []) => {
-    const schema = step(name).block_config_schema!;
+    const schema = step(name).configSchema!;
     const defs = schema.$defs ?? {};
     let properties = schema.properties!;
     let property = properties[key];
@@ -140,7 +206,7 @@ describe("group labels", () => {
   };
 
   it("has no groups when a block has no $defs", () => {
-    const schema = step("cluster").block_config_schema!;
+    const schema = step("cluster").configSchema!;
     expect(schema.$defs).toBeUndefined();
     for (const [key, property] of Object.entries(schema.properties!)) {
       expect(resolveSchema(key, property, {}).kind).not.toBe("object");
@@ -185,21 +251,17 @@ describe("group labels", () => {
 
 describe("collectGroups", () => {
   const groupsOf = (name: string) => {
-    const schema = step(name).block_config_schema!;
+    const schema = step(name).configSchema!;
     return collectGroups(schema.properties ?? {}, schema.$defs ?? {});
   };
 
   it("makes every def its own flat group in dispatch", () => {
     expect(groupsOf("dispatch").map((g) => [g.path.join("/"), groupLabel(g.resolved)])).toEqual([
-      ["capacity_source", "RevisionRef"],
+      ["load_shedding", "Load Shedding"],
       ["optimize_config", "Rolling Horizon Optimisation"],
       ["optimize_config/model_kwargs", "Solver Interface"],
       ["optimize_config/transmission_losses", "Transmission Losses"],
     ]);
-  });
-
-  it("marks capacity_source as linked", () => {
-    expect(groupsOf("dispatch")[0].linked).toBe(true);
   });
 
   it("gives expansion steps three groups and cluster none", () => {

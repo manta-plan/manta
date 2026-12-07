@@ -5,8 +5,9 @@
 // ── GET /v1/playbooks ───────────────────────────────────────────────────────
 
 export type PlaybookStepSummary = {
-  /** Step name within its playbook; the key its settings are filed under in a run's config. */
-  name: string;
+  /** The step's id within its playbook; the key its settings are filed under in a run. */
+  id: string;
+  kind: "block" | "playbook";
   /** Block the step runs. null for a step that runs a nested playbook. */
   block: string | null;
 };
@@ -51,8 +52,6 @@ export type JsonSchemaProperty = {
   items?: JsonSchemaProperty;
   properties?: Record<string, JsonSchemaProperty>;
   required?: string[];
-  /** Set on settings another step fills in; not typed by a user. */
-  "x-manta-input"?: unknown;
 };
 
 /** A block schema's `$defs`: def name -> its schema. */
@@ -66,37 +65,106 @@ export type BlockConfigSchema = {
   $defs?: Defs;
 };
 
-export type PlaybookStep = {
-  name: string;
-  block: string | null;
-  block_summary: string | null;
-  block_config_schema: BlockConfigSchema | null;
-  when: { config: string; equals: unknown } | null;
-  inputs: Record<string, string>;
+type InputBase = {
+  description: string | null;
+  /** A run must give a required input: it has no default to fall back on. */
+  required: boolean;
 };
 
-/** Values filed by step name, plus a `globals` section. */
-export type PlaybookConfig = Record<string, Record<string, unknown>>;
+/** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
+export type InputSpec =
+  | (InputBase & { type: "string"; default: string | null })
+  | (InputBase & { type: "number"; default: number | null })
+  | (InputBase & { type: "boolean"; default: boolean | null })
+  | (InputBase & {
+      type: "choice";
+      options: (string | number)[];
+      default: string | number | null;
+    });
+
+/** The settings of one step: setting name -> value, as its block's schema declares them. */
+export type StepSettings = Record<string, unknown>;
+
+export type BlockStepDoc = {
+  id: string;
+  /** An expression such as `${{ inputs.mode == 'overnight' }}`. Only the backend evaluates it. */
+  if: string | null;
+  block: string;
+  /** Settings the playbook sets, as written: a value may be an expression. */
+  with: StepSettings;
+};
+
+export type PlaybookStepDoc = {
+  id: string;
+  if: string | null;
+  /** The backend writes a nested playbook out in place. */
+  playbook: PlaybookDoc | string;
+  /** The values of the nested playbook's inputs, as written. */
+  with: Record<string, unknown>;
+  inputs: "inherit" | null;
+};
+
+export type StepDoc = BlockStepDoc | PlaybookStepDoc;
+
+/** A playbook as its author wrote it. */
+export type PlaybookDoc = {
+  name: string;
+  initial_data?: { dims?: string[] };
+  inputs: Record<string, InputSpec>;
+  steps: StepDoc[];
+};
+
+export type PlaybookBlock = {
+  /** The block's one-line description. */
+  summary: string;
+  config_schema: BlockConfigSchema;
+};
 
 export type PlaybookDetail = {
   name: string;
-  default_config: PlaybookConfig;
-  steps: PlaybookStep[];
+  /** The inputs a run takes, by name: the playbook's own and those its nested playbooks pass up. */
+  inputs: Record<string, InputSpec>;
+  /** The settings every run starts from, by step id. The backend merges a run's settings over them. */
+  default_settings: Record<string, StepSettings>;
+  doc: PlaybookDoc;
+  /** Every block a step runs, by block name. */
+  blocks: Record<string, PlaybookBlock>;
 };
 
-// ── POST /v1/playbooks/{name}/validate ──────────────────────────────────────
+// ── POST /v1/playbooks/{name}/validate, and the playbook of POST /v1/runs ────
+
+/** The value of each input a run sets, by input name. One left out takes its default. */
+export type RunInputs = Record<string, unknown>;
+
+/**
+ * The settings a run sets, by step path: the step's id after the ids of the nested playbook
+ * steps that contain it, joined with `/`. For a top-level step that is its id.
+ */
+export type RunSettings = Record<string, StepSettings>;
+
+export type ValidatePlaybookConfigRequest = {
+  inputs: RunInputs;
+  settings: RunSettings;
+};
 
 export type PlaybookIssue = {
   kind: string;
   message: string;
+  /** The step it is about, as step ids from the outermost playbook inwards; empty for none. */
   step_path: string[];
-  config_path: (string | number)[] | null;
-  input: string | null;
+  /** The input with the problem, e.g. ["expansion_mode"]. */
+  input_path: string[] | null;
+  /** Where in the step's settings the problem is, e.g. ["optimize_config", "horizon"]. */
+  setting_path: (string | number)[] | null;
 };
 
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;
   issues: PlaybookIssue[];
+  /** The steps these inputs leave out, each as a path of step ids. null when not valid. */
+  skipped_steps: string[][] | null;
+  /** The settings each block step that runs receives, by step path. null when not valid. */
+  resolved_settings: Record<string, StepSettings> | null;
 };
 
 // ── Drawer ──────────────────────────────────────────────────────────────────

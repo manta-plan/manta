@@ -8,13 +8,8 @@ from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
 _LIBRARY_PLAYBOOK = "capacity-expansion"
-_DEFAULT_CONFIG = {
-    "inputs": {"expansion_mode": "overnight"},
-    "cluster": {},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
-    "expansion_perfect": {},
-}
+_CLUSTER = {"name": "seg_730", "segments": 730}
+_AGGREGATION = {"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -40,10 +35,10 @@ def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None
     assert body["total"] == len(library_playbooks())
     playbook = next(item for item in body["items"] if item["name"] == _LIBRARY_PLAYBOOK)
     assert playbook["steps"] == [
-        {"name": "cluster", "block": "time_partition"},
-        {"name": "expansion_overnight", "block": "overnight_capacity_expansion"},
-        {"name": "expansion_myopic", "block": "myopic_capacity_expansion"},
-        {"name": "expansion_perfect", "block": "perfect_capacity_expansion"},
+        {"id": "cluster", "kind": "block", "block": "time_partition"},
+        {"id": "expansion_overnight", "kind": "block", "block": "overnight_capacity_expansion"},
+        {"id": "expansion_myopic", "kind": "block", "block": "myopic_capacity_expansion"},
+        {"id": "expansion_perfect", "kind": "block", "block": "perfect_capacity_expansion"},
     ]
 
 
@@ -54,23 +49,39 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
     # When
     response = httpx2.get(f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}", headers=headers)
 
-    # Then it carries everything needed to build a config: the defaults, each
-    # step's block settings schema, and the conditions deciding which steps run
+    # Then it carries everything needed to build a config: the inputs, the default
+    # settings, the document with the conditions deciding which steps run, and the
+    # settings schema of each block
     assert response.status_code == 200
     body = response.json()
     assert body["name"] == _LIBRARY_PLAYBOOK
-    assert body["default_config"] == _DEFAULT_CONFIG
-    catalogue = library_catalogue()
-    steps = {step["name"]: step for step in body["steps"]}
-    for step in body["steps"]:
-        block = catalogue.blocks[step["block"]]
-        assert step["block_summary"] == block.doc
-        assert step["block_config_schema"] == block.config_schema
-    assert steps["expansion_overnight"]["when"] == {
-        "config": "inputs.expansion_mode",
-        "equals": "overnight",
+    assert body["inputs"] == {
+        "expansion_mode": {
+            "type": "choice",
+            "options": ["overnight", "myopic", "perfect"],
+            "default": "overnight",
+            "required": False,
+            "description": "How to optimise capacities over the investment periods.",
+        }
     }
-    assert steps["expansion_overnight"]["inputs"] == {}
+    assert body["default_settings"] == {}
+    assert body["doc"]["inputs"] == body["inputs"]
+    assert body["doc"]["steps"][:2] == [
+        {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
+        {
+            "id": "expansion_overnight",
+            "block": "overnight_capacity_expansion",
+            "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "with": {"aggregation": _AGGREGATION},
+        },
+    ]
+    catalogue = library_catalogue()
+    assert list(body["blocks"]) == [step["block"] for step in body["doc"]["steps"]]
+    for name, block in body["blocks"].items():
+        assert block == {
+            "summary": catalogue.blocks[name].doc,
+            "config_schema": catalogue.blocks[name].config_schema,
+        }
 
 
 def test_get_playbook_with_unknown_name_returns_404(
@@ -86,7 +97,7 @@ def test_get_playbook_with_unknown_name_returns_404(
     assert response.status_code == 404
 
 
-def test_validate_playbook_config_without_a_config_checks_the_default(
+def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
     # Given
@@ -97,26 +108,38 @@ def test_validate_playbook_config_without_a_config_checks_the_default(
         f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}/validate", json={}, headers=headers
     )
 
-    # Then the playbook's own default_config can run as it is
+    # Then the playbook can run with its own defaults as they are, and the answer
+    # has the plan of that run
     assert response.status_code == 200
-    assert response.json() == {"valid": True, "issues": []}
+    assert response.json() == {
+        "valid": True,
+        "issues": [],
+        "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
+        "resolved_settings": {
+            "cluster": _CLUSTER,
+            "expansion_overnight": {"aggregation": _AGGREGATION},
+        },
+    }
 
 
 def test_validate_playbook_config_lists_every_issue_with_a_200(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
-    # Given the default config with a setting the playbook fixes, and a misspelt one
+    # Given the playbook switched to its myopic branch, with a setting of the wrong
+    # type and a misspelt one
     headers = _auth_headers(app_server, kc_oidc_client)
-    config = {
-        **_DEFAULT_CONFIG,
-        "cluster": {"segments": 10},
-        "expansion_myopic": {"optimize_confg": {}},
+    body = {
+        "inputs": {"expansion_mode": "myopic"},
+        "settings": {
+            "cluster": {"segments": "many"},
+            "expansion_myopic": {"optimize_confg": {}},
+        },
     }
 
     # When
     response = httpx2.post(
         f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}/validate",
-        json={"config": config},
+        json=body,
         headers=headers,
     )
 
@@ -125,11 +148,14 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
     assert response.status_code == 200
     body = response.json()
     assert body["valid"] is False
+    assert body["skipped_steps"] is None
+    assert body["resolved_settings"] is None
     assert [
-        (issue["kind"], issue["step_path"], issue["config_path"]) for issue in body["issues"]
+        (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
+        for issue in body["issues"]
     ] == [
-        ("config", ["cluster"], ["cluster", "segments"]),
-        ("config", ["expansion_myopic"], ["expansion_myopic", "optimize_confg"]),
+        ("config", ["cluster"], None, ["segments"]),
+        ("config", ["expansion_myopic"], None, ["optimize_confg"]),
     ]
 
 
