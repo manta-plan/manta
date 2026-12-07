@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Dashboard, DashboardTab } from "../data/dashboards";
+import { plural } from "../../level/tiles/format";
 import type { Run, RunRefs } from "./run-source";
 import type { WidgetSetItem } from "./widget-sets";
 
@@ -135,10 +136,6 @@ export function countOverrides(dashboard: Dashboard): { tabs: number; widgets: n
     tabs: dashboard.tabs.filter(setsOwn).length,
     widgets: dashboard.tabs.flatMap((tab) => tab.items).filter(setsOwn).length,
   };
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function summaryLine(runs: Run[], dashboard: Dashboard): string {

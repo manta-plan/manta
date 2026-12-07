@@ -200,7 +200,7 @@ That has consequences for what you see:
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
 7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
-8. **Open Analyse** and explore its reports and widgets.
+8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today

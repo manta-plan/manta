@@ -5,15 +5,12 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useMemo, useState } from "react";
 import type { Dashboard } from "../data/dashboards";
+import { plural } from "../../level/tiles/format";
 import { defaultFreezeName, freezeSummary } from "../lib/freeze";
 import { useRuns } from "../lib/use-runs";
 
 const fieldClassName =
   "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 mt-1 w-full rounded border px-2 text-[12px] outline-none";
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`;
-}
 
 function FreezeForm({
   dashboard,
