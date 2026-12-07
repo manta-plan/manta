@@ -90,7 +90,7 @@ No single plan has these, so the last PR of each stage has them.
 - The pages that describe the design: `docs/explanation/blocks-and-playbooks.md`, `orchestration.md`, `run-lifecycle.md`, `deployment.md`, `planned-changes.md`, and `open-questions.md`.
 - The pages for a user of the web app, under `docs/user-guide/`, for each new field, status, and message.
 - One end-to-end test in CI that runs a shipped playbook of the stage through the backend, the runner, and a block container on the smallest test network.
-  Until it exists, the check of a stage is the manual run of `docs/contributing/manual-run.md`.
+  Until it exists, the check of a stage is the manual run of `docs/howto/run-a-playbook-through-the-rest-api.md`.
 - The deployment: each new flow, such as `check-settings`, in `runner/src/runner/deploy.py`.
   Each new environment variable goes in the compose files under `docker/` and in the workflow that deploys an instance.
 - The removal of what a stage replaces: runs in an older shape, and issues that the stage closes.

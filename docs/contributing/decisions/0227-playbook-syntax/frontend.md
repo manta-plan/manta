@@ -144,7 +144,9 @@ Each step also names what to see in the Run tab against a local stack.
    This step closes manta-plan/manta#487 and manta-plan/manta#382, whose text predates the rule that a run can replace a written-out value.
    Check: the `optimize_config.solver_name` field of an expansion step is read-only and names `solver_name`.
 10. Follow the removal of period settings and of default settings.
-    Files: `features/playbook-config/steps.ts` (`getInitialSettings`), `features/runs/draft-storage.ts`.
+    Files: `features/playbook-config/steps.ts` (`getInitialSettings`), `features/playbook-config/buildSettings.ts`, `features/runs/components/run-node-config-form.tsx`, `features/runs/draft-storage.ts`, `utils/playbookTypes.ts`.
+    #588 removed the "Use defaults" button.
+    `getInitialSettings`, `buildSettings.ts`, `run-node-config-form.tsx` and the `PlaybookDetail` type are the last readers of `default_settings`; each drops it.
     After #547, a draft starts from the defaults of each block and the `with` of each step.
     A stored draft drops a setting that its block no longer describes, such as `period`, when it loads.
     Check: a draft saved with `period: 2050` on the expansion step loads without an issue.
