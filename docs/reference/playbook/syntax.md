@@ -519,11 +519,12 @@ Together with `format`, `case` chooses a setting from an input:
 
 ```yaml
 with:
-  time_aggregation: ${{ case(inputs.segments != null, format('seg_{0}', inputs.segments), null) }}
+  aggregation:
+    snapshot: ${{ case(inputs.segments != null, format('seg_{0}', inputs.segments), null) }}
 ```
 
-With `segments` at `730`, `time_aggregation` is `'seg_730'`.
-With `segments` at `null`, `time_aggregation` is `null`.
+With `segments` at `730`, `snapshot` is `'seg_730'`.
+With `segments` at `null`, `snapshot` is `null`.
 
 ### Text with expressions
 
