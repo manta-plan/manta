@@ -7,7 +7,11 @@ from keycloak.openid_connection import KeycloakOpenID
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
-_LIBRARY_PLAYBOOK = "expand"
+_LIBRARY_PLAYBOOK = "capacity-expansion"
+_CLUSTER = {"name": "seg_730", "segments": 730}
+_AGGREGATION = {"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}
+_DEFAULT_SETTINGS = library_playbooks()[_LIBRARY_PLAYBOOK].default_settings
+_HIPO = {"solver_options": {"solver": "hipo"}}
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -33,6 +37,7 @@ def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None
     assert body["total"] == len(library_playbooks())
     playbook = next(item for item in body["items"] if item["name"] == _LIBRARY_PLAYBOOK)
     assert playbook["steps"] == [
+        {"id": "cluster", "kind": "block", "block": "time_partition"},
         {"id": "expansion_overnight", "kind": "block", "block": "overnight_capacity_expansion"},
         {"id": "expansion_myopic", "kind": "block", "block": "myopic_capacity_expansion"},
         {"id": "expansion_perfect", "kind": "block", "block": "perfect_capacity_expansion"},
@@ -61,14 +66,17 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "description": "How to optimise capacities over the investment periods.",
         }
     }
-    assert body["default_settings"] == {}
+    assert body["default_settings"] == _DEFAULT_SETTINGS
     assert body["doc"]["inputs"] == body["inputs"]
-    assert body["doc"]["steps"][0] == {
-        "id": "expansion_overnight",
-        "block": "overnight_capacity_expansion",
-        "if": "${{ inputs.expansion_mode == 'overnight' }}",
-        "with": {},
-    }
+    assert body["doc"]["steps"][:2] == [
+        {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
+        {
+            "id": "expansion_overnight",
+            "block": "overnight_capacity_expansion",
+            "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "with": {"aggregation": _AGGREGATION},
+        },
+    ]
     catalogue = library_catalogue()
     assert list(body["blocks"]) == [step["block"] for step in body["doc"]["steps"]]
     for name, block in body["blocks"].items():
@@ -109,19 +117,25 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "valid": True,
         "issues": [],
         "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
-        "resolved_settings": {"expansion_overnight": {}},
+        "resolved_settings": {
+            "cluster": _CLUSTER,
+            "expansion_overnight": {"aggregation": _AGGREGATION, "optimize_config": _HIPO},
+        },
     }
 
 
 def test_validate_playbook_config_lists_every_issue_with_a_200(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
-    # Given the playbook switched to its myopic branch, which needs a dimension the
-    # playbook's data does not have, and with a misspelt setting
+    # Given the playbook switched to its myopic branch, with a setting of the wrong
+    # type and a misspelt one
     headers = _auth_headers(app_server, kc_oidc_client)
     body = {
         "inputs": {"expansion_mode": "myopic"},
-        "settings": {"expansion_myopic": {"optimize_confg": {}}},
+        "settings": {
+            "cluster": {"segments": "many"},
+            "expansion_myopic": {"optimize_confg": {}},
+        },
     }
 
     # When
@@ -142,7 +156,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in body["issues"]
     ] == [
-        ("dims", ["expansion_myopic"], None, None),
+        ("config", ["cluster"], None, ["segments"]),
         ("config", ["expansion_myopic"], None, ["optimize_confg"]),
     ]
 

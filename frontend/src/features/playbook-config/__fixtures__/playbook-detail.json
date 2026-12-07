@@ -1,0 +1,818 @@
+{
+  "name": "test-playbook",
+  "inputs": {
+    "expansion_mode": {
+      "description": "How to optimise capacities. Only overnight expansion is dispatched.",
+      "required": false,
+      "type": "choice",
+      "options": ["overnight", "myopic"],
+      "default": "overnight"
+    },
+    "solver_name": {
+      "description": "The solver that every optimisation of this playbook uses.",
+      "required": false,
+      "type": "choice",
+      "options": ["highs"],
+      "default": "highs"
+    }
+  },
+  "default_settings": {
+    "cluster": {
+      "name": "seg_730",
+      "segments": 730
+    },
+    "expansion_overnight": {
+      "time_aggregation": "seg_730"
+    },
+    "expansion_myopic": {
+      "time_aggregation": "seg_730"
+    },
+    "dispatch": {
+      "optimize_config": {
+        "horizon": 168,
+        "overlap": 24
+      },
+      "load_shedding": {}
+    }
+  },
+  "doc": {
+    "name": "test-playbook",
+    "initial_data": {
+      "dims": ["snapshot"]
+    },
+    "inputs": {
+      "expansion_mode": {
+        "description": "How to optimise capacities. Only overnight expansion is dispatched.",
+        "required": false,
+        "type": "choice",
+        "options": ["overnight", "myopic"],
+        "default": "overnight"
+      },
+      "solver_name": {
+        "description": "The solver that every optimisation of this playbook uses.",
+        "required": false,
+        "type": "choice",
+        "options": ["highs"],
+        "default": "highs"
+      }
+    },
+    "steps": [
+      {
+        "id": "cluster",
+        "if": null,
+        "block": "time_partition",
+        "with": {}
+      },
+      {
+        "id": "expansion_overnight",
+        "if": "${{ inputs.expansion_mode == 'overnight' }}",
+        "block": "overnight_capacity_expansion",
+        "with": {
+          "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}"
+          }
+        }
+      },
+      {
+        "id": "expansion_myopic",
+        "if": "${{ inputs.expansion_mode == 'myopic' }}",
+        "block": "myopic_capacity_expansion",
+        "with": {
+          "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}"
+          }
+        }
+      },
+      {
+        "id": "dispatch",
+        "if": "${{ inputs.expansion_mode == 'overnight' }}",
+        "block": "rolling_horizon_dispatch",
+        "with": {
+          "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}"
+          }
+        }
+      }
+    ]
+  },
+  "blocks": {
+    "time_partition": {
+      "summary": "Group a model's snapshots into clusters, so later blocks can solve a smaller model.",
+      "config_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "n_hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "N Hours"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "segments": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Segments"
+          }
+        },
+        "required": ["name"],
+        "title": "TimePartitionConfig",
+        "type": "object"
+      }
+    },
+    "overnight_capacity_expansion": {
+      "summary": "Decide what to build, treating the whole model as one moment in time.",
+      "config_schema": {
+        "$defs": {
+          "LinopyModelSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_mask": {
+                "default": false,
+                "title": "Auto Mask",
+                "type": "boolean"
+              },
+              "chunk": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Chunk"
+              },
+              "force_dim_names": {
+                "default": false,
+                "title": "Force Dim Names",
+                "type": "boolean"
+              },
+              "freeze_constraints": {
+                "default": false,
+                "title": "Freeze Constraints",
+                "type": "boolean"
+              },
+              "set_names_in_solver_io": {
+                "default": true,
+                "title": "Set Names In Solver Io",
+                "type": "boolean"
+              },
+              "solver_dir": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Solver Dir"
+              }
+            },
+            "title": "Solver Interface",
+            "type": "object"
+          },
+          "PyPSAOptimizeSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "assign_all_duals": {
+                "default": false,
+                "title": "Assign All Duals",
+                "type": "boolean"
+              },
+              "committable_big_m": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Committable Big M"
+              },
+              "include_objective_constant": {
+                "default": true,
+                "title": "Include Objective Constant",
+                "type": "boolean"
+              },
+              "linearized_unit_commitment": {
+                "default": false,
+                "title": "Linearized Unit Commitment",
+                "type": "boolean"
+              },
+              "meshed_thresholds": {
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Meshed Thresholds",
+                "type": "array"
+              },
+              "model_kwargs": {
+                "$ref": "#/$defs/LinopyModelSchema"
+              },
+              "multi_investment_periods": {
+                "default": false,
+                "title": "Multi Investment Periods",
+                "type": "boolean"
+              },
+              "piecewise_options": {
+                "items": {},
+                "title": "Piecewise Options",
+                "type": "array"
+              },
+              "snapshots": {
+                "anyOf": [
+                  {
+                    "items": {},
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshots"
+              },
+              "solver_name": {
+                "const": "highs",
+                "default": "highs",
+                "title": "Solver Name",
+                "type": "string"
+              },
+              "transmission_losses": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/_PyPSAOptimizeTransmissionLossesSchema"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "title": "Optimisation",
+            "type": "object"
+          },
+          "_PyPSAOptimizeTransmissionLossesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "atol": {
+                "default": 1.0,
+                "title": "Atol",
+                "type": "number"
+              },
+              "max_segments": {
+                "default": 20,
+                "title": "Max Segments",
+                "type": "integer"
+              },
+              "mode": {
+                "default": "secant",
+                "enum": ["secant", "tangent"],
+                "title": "Mode",
+                "type": "string"
+              },
+              "rtol": {
+                "default": 0.1,
+                "title": "Rtol",
+                "type": "number"
+              },
+              "segments": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Segments"
+              }
+            },
+            "title": "Transmission Losses",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "optimize_config": {
+            "$ref": "#/$defs/PyPSAOptimizeSchema"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Period"
+          },
+          "time_aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Aggregation"
+          }
+        },
+        "title": "OvernightCapacityExpansionConfig",
+        "type": "object"
+      }
+    },
+    "myopic_capacity_expansion": {
+      "summary": "Decide what to build one investment period at a time, in order.",
+      "config_schema": {
+        "$defs": {
+          "LinopyModelSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_mask": {
+                "default": false,
+                "title": "Auto Mask",
+                "type": "boolean"
+              },
+              "chunk": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Chunk"
+              },
+              "force_dim_names": {
+                "default": false,
+                "title": "Force Dim Names",
+                "type": "boolean"
+              },
+              "freeze_constraints": {
+                "default": false,
+                "title": "Freeze Constraints",
+                "type": "boolean"
+              },
+              "set_names_in_solver_io": {
+                "default": true,
+                "title": "Set Names In Solver Io",
+                "type": "boolean"
+              },
+              "solver_dir": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Solver Dir"
+              }
+            },
+            "title": "Solver Interface",
+            "type": "object"
+          },
+          "PyPSAOptimizeSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "assign_all_duals": {
+                "default": false,
+                "title": "Assign All Duals",
+                "type": "boolean"
+              },
+              "committable_big_m": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Committable Big M"
+              },
+              "include_objective_constant": {
+                "default": true,
+                "title": "Include Objective Constant",
+                "type": "boolean"
+              },
+              "linearized_unit_commitment": {
+                "default": false,
+                "title": "Linearized Unit Commitment",
+                "type": "boolean"
+              },
+              "meshed_thresholds": {
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Meshed Thresholds",
+                "type": "array"
+              },
+              "model_kwargs": {
+                "$ref": "#/$defs/LinopyModelSchema"
+              },
+              "multi_investment_periods": {
+                "default": false,
+                "title": "Multi Investment Periods",
+                "type": "boolean"
+              },
+              "piecewise_options": {
+                "items": {},
+                "title": "Piecewise Options",
+                "type": "array"
+              },
+              "snapshots": {
+                "anyOf": [
+                  {
+                    "items": {},
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshots"
+              },
+              "solver_name": {
+                "const": "highs",
+                "default": "highs",
+                "title": "Solver Name",
+                "type": "string"
+              },
+              "transmission_losses": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/_PyPSAOptimizeTransmissionLossesSchema"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "title": "Optimisation",
+            "type": "object"
+          },
+          "_PyPSAOptimizeTransmissionLossesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "atol": {
+                "default": 1.0,
+                "title": "Atol",
+                "type": "number"
+              },
+              "max_segments": {
+                "default": 20,
+                "title": "Max Segments",
+                "type": "integer"
+              },
+              "mode": {
+                "default": "secant",
+                "enum": ["secant", "tangent"],
+                "title": "Mode",
+                "type": "string"
+              },
+              "rtol": {
+                "default": 0.1,
+                "title": "Rtol",
+                "type": "number"
+              },
+              "segments": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Segments"
+              }
+            },
+            "title": "Transmission Losses",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "optimize_config": {
+            "$ref": "#/$defs/PyPSAOptimizeSchema"
+          },
+          "time_aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Aggregation"
+          }
+        },
+        "title": "MyopicCapacityExpansionConfig",
+        "type": "object"
+      }
+    },
+    "rolling_horizon_dispatch": {
+      "summary": "Decide how to run a system, one window of time at a time.",
+      "config_schema": {
+        "$defs": {
+          "LinopyModelSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_mask": {
+                "default": false,
+                "title": "Auto Mask",
+                "type": "boolean"
+              },
+              "chunk": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Chunk"
+              },
+              "force_dim_names": {
+                "default": false,
+                "title": "Force Dim Names",
+                "type": "boolean"
+              },
+              "freeze_constraints": {
+                "default": false,
+                "title": "Freeze Constraints",
+                "type": "boolean"
+              },
+              "set_names_in_solver_io": {
+                "default": true,
+                "title": "Set Names In Solver Io",
+                "type": "boolean"
+              },
+              "solver_dir": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Solver Dir"
+              }
+            },
+            "title": "Solver Interface",
+            "type": "object"
+          },
+          "LoadSheddingConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "marginal_cost": {
+                "default": 100.0,
+                "title": "Marginal Cost",
+                "type": "number"
+              },
+              "p_nom": {
+                "default": 1000000000.0,
+                "title": "P Nom",
+                "type": "number"
+              },
+              "sign": {
+                "default": 0.001,
+                "title": "Sign",
+                "type": "number"
+              }
+            },
+            "title": "Load Shedding",
+            "type": "object"
+          },
+          "PyPSAOptimizeRollingHorizonConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "assign_all_duals": {
+                "default": false,
+                "title": "Assign All Duals",
+                "type": "boolean"
+              },
+              "committable_big_m": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Committable Big M"
+              },
+              "horizon": {
+                "default": 100,
+                "title": "Horizon",
+                "type": "integer"
+              },
+              "include_objective_constant": {
+                "default": true,
+                "title": "Include Objective Constant",
+                "type": "boolean"
+              },
+              "linearized_unit_commitment": {
+                "default": false,
+                "title": "Linearized Unit Commitment",
+                "type": "boolean"
+              },
+              "meshed_thresholds": {
+                "items": {
+                  "type": "integer"
+                },
+                "title": "Meshed Thresholds",
+                "type": "array"
+              },
+              "model_kwargs": {
+                "$ref": "#/$defs/LinopyModelSchema"
+              },
+              "multi_investment_periods": {
+                "default": false,
+                "title": "Multi Investment Periods",
+                "type": "boolean"
+              },
+              "overlap": {
+                "default": 0,
+                "title": "Overlap",
+                "type": "integer"
+              },
+              "piecewise_options": {
+                "items": {},
+                "title": "Piecewise Options",
+                "type": "array"
+              },
+              "snapshots": {
+                "anyOf": [
+                  {
+                    "items": {},
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Snapshots"
+              },
+              "solver_name": {
+                "const": "highs",
+                "default": "highs",
+                "title": "Solver Name",
+                "type": "string"
+              },
+              "transmission_losses": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/_PyPSAOptimizeTransmissionLossesSchema"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "title": "Rolling Horizon Optimisation",
+            "type": "object"
+          },
+          "_PyPSAOptimizeTransmissionLossesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "atol": {
+                "default": 1.0,
+                "title": "Atol",
+                "type": "number"
+              },
+              "max_segments": {
+                "default": 20,
+                "title": "Max Segments",
+                "type": "integer"
+              },
+              "mode": {
+                "default": "secant",
+                "enum": ["secant", "tangent"],
+                "title": "Mode",
+                "type": "string"
+              },
+              "rtol": {
+                "default": 0.1,
+                "title": "Rtol",
+                "type": "number"
+              },
+              "segments": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Segments"
+              }
+            },
+            "title": "Transmission Losses",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "load_shedding": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LoadSheddingConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "optimize_config": {
+            "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Periods"
+          },
+          "time_aggregation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Time Aggregation"
+          }
+        },
+        "title": "RollingHorizonDispatchConfig",
+        "type": "object"
+      }
+    }
+  }
+}

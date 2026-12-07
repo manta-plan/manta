@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { create } from "zustand";
+import { ApiError } from "../../../api/manta";
 import { buildSettings } from "../../playbook-config/buildSettings";
 import { getPlaybook, listPlaybooks, validatePlaybookConfig } from "../../playbooks/api";
 import type {
@@ -88,6 +89,8 @@ export type RunsState = {
   playbooksError: string | null;
   playbookDetails: Record<string, PlaybookDetail>;
   playbookDetailErrors: Record<string, string>;
+  /** Playbooks the library no longer has, such as the one an old run was started with. */
+  missingPlaybooks: Record<string, true>;
 
   drafts: RunDraft[];
   /**
@@ -263,6 +266,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     playbooksError: null,
     playbookDetails: {},
     playbookDetailErrors: {},
+    missingPlaybooks: {},
 
     drafts: loadDrafts(),
     draftSkippedSteps: {},
@@ -520,13 +524,25 @@ export const useRunsStore = create<RunsState>((set, get) => {
       try {
         const detail = await getPlaybook(name);
 
-        set((state) => ({ playbookDetails: { ...state.playbookDetails, [name]: detail } }));
+        set((state) => {
+          const { [name]: _found, ...missingPlaybooks } = state.missingPlaybooks;
+
+          return {
+            playbookDetails: { ...state.playbookDetails, [name]: detail },
+            missingPlaybooks,
+          };
+        });
       } catch (error) {
+        const isMissing = error instanceof ApiError && error.status === 404;
+
         set((state) => ({
           playbookDetailErrors: {
             ...state.playbookDetailErrors,
             [name]: toMessage(error, "Failed to load playbook."),
           },
+          missingPlaybooks: isMissing
+            ? { ...state.missingPlaybooks, [name]: true }
+            : state.missingPlaybooks,
         }));
       } finally {
         detailRequests.delete(name);

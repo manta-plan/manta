@@ -15,7 +15,7 @@ authors = [
     "Bryn Pickering <bryn.pickering@openenergytransition.org>",
     "Jonas Hörsch <jonas.hoersch@openenergytransition.org>"
 ]
-channels = ["conda-forge", { channel = "conda-forge/label/dev", priority = -1 }]
+channels = ["conda-forge"]
 name = "playbook-library"
 platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
 version = "0.1.0"
@@ -29,23 +29,34 @@ python = ">=3.12,<3.15"
 playbook = { path = "../playbook", editable = true }
 playbook-library = { path = ".", editable = true }
 
+# --8<-- [start:docs-deps]
 [feature.pypsa.dependencies]
 # The solver stack, from conda-forge.
 pypsa = ">=1.4,<2"
-highspy = { version = ">=1.13.2.dev0,<1.13.3", channel = "conda-forge/label/dev" }
+highspy = ">=1.16,<1.17"
+highspy-extras = ">=1.16,<1.17"
 scikit-learn = ">=1.5"
 scipy = ">=1.13"
 pyarrow = ">=25"
+# botocore, which datarecord needs for S3, caps python-dateutil below 3.
+python-dateutil = "<3"
+pandas = ">=3,<3.1"
 
 [feature.pypsa.pypi-dependencies]
 datarecord = { version = "==0.1.0a3", extras = ["remote", "pypsa"] }
+# --8<-- [end:docs-deps]
+
+[pypi-options]
+dependency-overrides = { highspy = ">=1.16,<1.17", numpy = ">=2", pandas = ">=3,<3.1" }
 
 [feature.dev.dependencies]
 pytest = ">=8"
 pytest-xdist = ">=3.8"
 
-[feature.tsam.dependencies]
-# Only to check that the segmentation in `time_partition` is still that of tsam.
+[feature.tsam.pypi-dependencies]
+# Only to check that the segmentation in `time_partition` is still that of tsam. From
+# PyPI, so that `dependency-overrides` can lift its caps on packages it does not need
+# capped, such as HiGHS 1.16 for HiPO.
 tsam = ">=4.1,<5"
 
 [feature.dev.pypi-dependencies]

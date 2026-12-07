@@ -104,10 +104,15 @@ export function defaultQuery(table: ResultTableInfo): CustomQuery {
   };
 }
 
+/** The dimensions a query follows: a query that follows the buses follows their country too. */
 export function queryFilteredBy(query: CustomQuery): FilterDimension[] {
   return query.where
     .filter(isPlaceholderCondition)
-    .map((condition) => PLACEHOLDER_DIMENSIONS[condition.placeholder]);
+    .flatMap((condition): FilterDimension[] =>
+      condition.placeholder === "buses"
+        ? ["bus", "country"]
+        : [PLACEHOLDER_DIMENSIONS[condition.placeholder]],
+    );
 }
 
 // ---------------------------------------------------------------- SQL text

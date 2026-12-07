@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState } from "react";
-import type { EChartsOption } from "echarts";
+import { useEffect, useMemo, useState } from "react";
+import type { EChartsOption, SeriesOption } from "echarts";
 import Map, {
   AttributionControl,
   Layer,
@@ -12,38 +12,41 @@ import Map, {
   type MapLayerMouseEvent,
 } from "react-map-gl/maplibre";
 import "../../../utils/maplibre-setup";
-import { LuCopy, LuDiff, LuSlidersHorizontal } from "react-icons/lu";
-import type { InspectResult } from "../lib/result-source";
+import { LuCopy, LuSlidersHorizontal } from "react-icons/lu";
+import type { InspectResult } from "../../project/lib/record-results";
 
 /** What a widget needs of a result: its id to query, its label to show. */
 type ResultRef = Pick<InspectResult, "id" | "label">;
 import {
   AGGREGATE_LABELS,
+  DEFAULT_QUERY,
   isPlaceholderCondition,
   queryFilteredBy,
+  parseQuerySql,
   querySql,
   type QueryResult,
 } from "../lib/custom-query";
 import { useInspectFilters } from "../lib/inspect-filters";
 import type { ResultTableInfo } from "../lib/result-source";
-import {
-  useResultCatalogue,
-  useResultQuery,
-  type LoadState,
-  type QueryState,
-} from "../lib/use-result-data";
+import { useResultCatalogue, combineStates, useResultQuery } from "../lib/use-result-data";
 import { CARRIER_GROUPS, carrierGroupOf } from "../lib/inspect-filters";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
-import {
-  BAR_COLOR,
-  CARRIER_COLORS,
-  formatValue,
-  useChartColors,
-} from "../../project/lib/use-widget-chart";
+import { BAR_COLOR, CARRIER_COLORS, useChartColors } from "../../project/lib/use-widget-chart";
 import { categoryData, type WidgetData } from "../lib/widget-data";
+import { formatAmount, signedAmount } from "../lib/format-amount";
+import {
+  alignedPair,
+  deltaOf,
+  HIGHER_COLOR,
+  LOWER_COLOR,
+  seriesTotal,
+  unionLabels,
+  unionSeriesNames,
+  valueAt,
+} from "../lib/run-difference";
 import type { CustomItem, CustomWidgetState } from "../lib/widget-sets";
-import { useWidgetColorScheme } from "../lib/widget-presentation";
+import { useWidgetColorScheme } from "../lib/widget-color-scheme";
 import type { ViewState } from "../../project/store/types";
 import { useProjectStore } from "../../project/store/project-store";
 import { CustomWidgetEditor } from "./custom-widget-editor";
@@ -100,12 +103,6 @@ function useRecordCarrierColors(): Record<string, string> {
   );
 }
 
-function formatAmount(value: number) {
-  return value !== 0 && Math.abs(value) < 1
-    ? value.toLocaleString(undefined, { maximumSignificantDigits: 3 })
-    : formatValue(value);
-}
-
 /** The title a widget falls back to: "Supply by carrier". */
 function customWidgetTitle(state: Pick<CustomWidgetState, "title" | "query">, valueLabel: string) {
   if (state.title.trim()) return state.title.trim();
@@ -153,64 +150,6 @@ function periodContext(
     : span;
 }
 
-/** The selected result's labels, then the compared result's extra ones. */
-function unionLabels(primary: QueryResult, other: QueryResult): string[] {
-  return [...primary.xLabels, ...other.xLabels.filter((label) => !primary.xLabels.includes(label))];
-}
-
-/** The series names of both results, the selected one's first. */
-function unionSeriesNames(primary: QueryResult, other: QueryResult): string[] {
-  return [
-    ...primary.series.map((item) => item.name),
-    ...other.series
-      .map((item) => item.name)
-      .filter((name) => !primary.series.some((item) => item.name === name)),
-  ];
-}
-
-/** A series' value at a label, or null when the result has no such series or label. */
-function valueAt(result: QueryResult, name: string, label: string): number | null {
-  const position = result.xLabels.indexOf(label);
-  return position < 0
-    ? null
-    : (result.series.find((item) => item.name === name)?.values[position] ?? null);
-}
-
-/** The selected result minus the compared one, label by label and series by series (a missing value counts as nothing there). */
-function differenceOf(primary: QueryResult, other: QueryResult): QueryResult {
-  const labels = unionLabels(primary, other);
-  return {
-    ...primary,
-    xLabels: labels,
-    series: unionSeriesNames(primary, other).map((name) => ({
-      name,
-      values: labels.map((label) => {
-        const [mine, theirs] = [valueAt(primary, name, label), valueAt(other, name, label)];
-        return mine === null && theirs === null
-          ? null
-          : Math.round(((mine ?? 0) - (theirs ?? 0)) * 1000) / 1000;
-      }),
-    })),
-  };
-}
-
-/** The other result's labels in the selected one's order (its extra ones after), so two charts side by side line up. */
-function alignedTo(primary: QueryResult, other: QueryResult): QueryResult {
-  const order = [
-    ...primary.xLabels,
-    ...other.xLabels.filter((label) => !primary.xLabels.includes(label)),
-  ];
-  const index = new globalThis.Map(other.xLabels.map((label, position) => [label, position]));
-  return {
-    ...other,
-    xLabels: order,
-    series: other.series.map((item) => ({
-      ...item,
-      values: order.map((label) => (index.has(label) ? item.values[index.get(label)!] : null)),
-    })),
-  };
-}
-
 function valueRange(results: QueryResult[]): [number, number] {
   const values = results
     .flatMap((result) => result.series.flatMap((item) => item.values))
@@ -256,10 +195,20 @@ function niceCeil(value: number) {
   return step * power;
 }
 
+/** The compared run, on the same labels as the run it is drawn beside. */
+interface ChartComparison {
+  result: QueryResult;
+  runLabel: string;
+  comparisonLabel: string;
+}
+
+const COMPARISON_OPACITY = 0.55;
+
 function useChartOption(
   result: QueryResult,
   chart: CustomWidgetState["chart"],
   range: [number, number],
+  comparison: ChartComparison | null,
 ): EChartsOption {
   const colors = useChartColors();
   const recordColors = useRecordCarrierColors();
@@ -267,8 +216,68 @@ function useChartOption(
     const { table, xColumn, seriesColumn, xLabels, series } = result;
     const isStacked = chart === "stacked-bar" || chart === "area";
     const isLine = chart === "line" || chart === "area";
-    const hasLegend = seriesColumn !== null;
+    const hasLegend = seriesColumn !== null && comparison === null;
     const isTime = xColumn === "snapshot";
+    const mainName = (name: string) => (comparison && !seriesColumn ? comparison.runLabel : name);
+    const barWidth = comparison ? "46%" : undefined;
+    const comparedSeries: SeriesOption[] = comparison
+      ? comparison.result.series.flatMap((item, index): SeriesOption[] => {
+          const color = seriesColumn ? seriesColor(item.name, index, recordColors) : BAR_COLOR;
+          const name = seriesColumn
+            ? `${item.name} · ${comparison.comparisonLabel}`
+            : comparison.comparisonLabel;
+          if (chart === "area") return [];
+          if (isLine)
+            return [
+              {
+                type: "line" as const,
+                name,
+                data: item.values,
+                symbol: "none",
+                lineStyle: { width: 1.5, color, type: "dashed" as const },
+                itemStyle: { color },
+              },
+            ];
+          return [
+            {
+              type: "bar" as const,
+              name,
+              data: item.values,
+              stack: isStacked ? "comparison" : undefined,
+              barWidth: "22%",
+              itemStyle: {
+                color,
+                opacity: COMPARISON_OPACITY,
+                borderRadius: isStacked ? 0 : [2, 2, 0, 0],
+              },
+            },
+          ];
+        })
+      : [];
+    const comparedTotal =
+      comparison && chart === "area"
+        ? [
+            {
+              type: "line" as const,
+              name: comparison.comparisonLabel,
+              data: comparison.result.xLabels.map((label) => {
+                const values = comparison.result.series
+                  .map((item) => valueAt(comparison.result, item.name, label))
+                  .filter((value): value is number => value !== null);
+                return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0);
+              }),
+              symbol: "none",
+              lineStyle: { width: 1.5, color: colors.strongText, type: "dashed" as const },
+              itemStyle: { color: colors.strongText },
+            },
+          ]
+        : [];
+    const deltas =
+      comparison && !seriesColumn && !isLine
+        ? result.series[0]?.values.map((value, index) =>
+            deltaOf(value, comparison.result.series[0]?.values[index] ?? null),
+          )
+        : undefined;
     return {
       backgroundColor: "transparent",
       textStyle: { color: colors.text, fontSize: 11, fontFamily: "Inter, sans-serif" },
@@ -329,52 +338,160 @@ function useChartOption(
         nameLocation: "end",
         nameGap: 10,
         nameTextStyle: { color: colors.text, fontSize: 11, align: "left" },
-        // Round ends, shared by both results' charts when comparing.
         min: -niceCeil(-range[0]),
         max: niceCeil(range[1]),
         axisLabel: { color: colors.text, fontSize: 10 },
         splitLine: { lineStyle: { color: colors.splitLine } },
       },
-      series: series.map((item, index) => {
-        const color = seriesColumn ? seriesColor(item.name, index, recordColors) : BAR_COLOR;
-        return isLine
-          ? {
-              type: "line" as const,
-              name: item.name,
-              data: item.values,
-              stack: isStacked ? "total" : undefined,
-              symbol: "none",
-              lineStyle: { width: chart === "area" ? 0 : 1.5, color },
-              areaStyle: chart === "area" ? { color, opacity: 0.9 } : undefined,
-              itemStyle: { color },
-            }
-          : {
-              type: "bar" as const,
-              name: item.name,
-              data: item.values,
-              stack: isStacked ? "total" : undefined,
-              barMaxWidth: 120,
-              itemStyle: { color, borderRadius: isStacked ? 0 : [2, 2, 0, 0] },
-            };
-      }),
+      series: [
+        ...series.map((item, index) => {
+          const color = seriesColumn ? seriesColor(item.name, index, recordColors) : BAR_COLOR;
+          return isLine
+            ? {
+                type: "line" as const,
+                name: mainName(item.name),
+                data: item.values,
+                stack: isStacked ? "total" : undefined,
+                symbol: "none",
+                lineStyle: { width: chart === "area" ? 0 : 1.5, color },
+                areaStyle: chart === "area" ? { color, opacity: 0.9 } : undefined,
+                itemStyle: { color },
+              }
+            : {
+                type: "bar" as const,
+                name: mainName(item.name),
+                data: deltas
+                  ? item.values.map((value, position) => {
+                      const delta = deltas[position];
+                      return {
+                        value,
+                        label: {
+                          show: delta !== null,
+                          position: "top" as const,
+                          formatter: delta === null ? "" : signedAmount(delta),
+                          color:
+                            delta === null || delta === 0
+                              ? colors.text
+                              : delta > 0
+                                ? HIGHER_COLOR
+                                : LOWER_COLOR,
+                          fontSize: 10,
+                        },
+                      };
+                    })
+                  : item.values,
+                stack: isStacked ? "total" : undefined,
+                barMaxWidth: 120,
+                barWidth,
+                barGap: comparison ? "12%" : undefined,
+                itemStyle: { color, borderRadius: isStacked ? 0 : [2, 2, 0, 0] },
+              };
+        }),
+        ...comparedSeries,
+        ...comparedTotal,
+      ],
     };
-  }, [result, chart, range, colors, recordColors]);
+  }, [result, chart, range, comparison, colors, recordColors]);
+}
+
+/** What a comparison chart's bars stand for: the run's wide bar and the comparison's thin one, and for a stacked or grouped chart every series' total with its difference. */
+function ComparisonLegend({
+  result,
+  chart,
+  comparison,
+}: {
+  result: QueryResult;
+  chart: CustomWidgetState["chart"];
+  comparison: ChartComparison;
+}) {
+  const recordColors = useRecordCarrierColors();
+  const isBars = chart === "bar" || chart === "stacked-bar";
+  const names = isBars && result.seriesColumn ? unionSeriesNames(result, comparison.result) : [];
+  const unit = result.table.unit;
+  return (
+    <div className="text-surface-300 shrink-0 pt-1 text-[11px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5">
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="bg-surface-300 h-2.5 w-3 rounded-sm" />
+          {comparison.runLabel}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden className="bg-surface-300/55 h-1.5 w-3 rounded-sm" />
+          {comparison.comparisonLabel}
+        </span>
+      </div>
+      {names.length > 0 && (
+        <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 tabular-nums">
+          {names.map((name, index) => {
+            const [value, compared] = [
+              seriesTotal(result, name),
+              seriesTotal(comparison.result, name),
+            ];
+            const delta = deltaOf(value ?? 0, compared ?? 0);
+            return (
+              <li key={name} className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="h-2.5 w-2.5 rounded-sm"
+                  style={{ background: seriesColor(name, index, recordColors) }}
+                />
+                <span className="text-surface-100">{name}</span>
+                <span>
+                  {value === null ? "—" : formatAmount(value)} {unit}
+                </span>
+                {delta !== null && (
+                  <span
+                    style={{
+                      color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR,
+                    }}
+                  >
+                    {signedAmount(delta)}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function ResultChartPanel({
   result,
   chart,
   range,
+  comparison,
 }: {
   result: QueryResult;
   chart: CustomWidgetState["chart"];
   range: [number, number];
+  comparison: ChartComparison | null;
 }) {
-  const option = useChartOption(result, chart, range);
-  return <EChart option={option} />;
+  const option = useChartOption(result, chart, range, comparison);
+  if (!comparison) return <EChart option={option} />;
+  return (
+    <div className="absolute inset-0 flex flex-col">
+      <ComparisonLegend result={result} chart={chart} comparison={comparison} />
+      <div className="relative min-h-0 flex-1">
+        <EChart option={option} />
+      </div>
+    </div>
+  );
 }
 
-function ResultTablePanel({ result }: { result: QueryResult }) {
+function tableDelta(value: number | null, compared: number | null) {
+  const delta = deltaOf(value, compared);
+  return delta === null ? "—" : signedAmount(delta);
+}
+
+function ResultTablePanel({
+  result,
+  comparison,
+}: {
+  result: QueryResult;
+  comparison: QueryResult | null;
+}) {
   return (
     <div className="absolute inset-0 overflow-auto text-[12px]">
       <table className="w-full border-collapse">
@@ -409,6 +526,11 @@ function ResultTablePanel({ result }: { result: QueryResult }) {
                   className="border-surface-800 text-surface-300 border-b px-3 py-1 text-right whitespace-nowrap tabular-nums"
                 >
                   {item.values[index] === null ? "—" : formatAmount(item.values[index]!)}
+                  {comparison && (
+                    <div className="text-surface-400 text-[11px]">
+                      {tableDelta(item.values[index], valueAt(comparison, item.name, label))}
+                    </div>
+                  )}
                 </td>
               ))}
             </tr>
@@ -422,17 +544,18 @@ function ResultTablePanel({ result }: { result: QueryResult }) {
 function NumberPanel({
   result,
   aggregate,
+  runName,
   comparison,
   comparisonName,
 }: {
   result: QueryResult;
   aggregate: string;
+  runName: string;
   comparison: QueryResult | null;
   comparisonName: string;
 }) {
   const value = result.series[0]?.values[0] ?? null;
-  const comparedValue = comparison?.series[0]?.values[0] ?? null;
-  const delta = value !== null && comparedValue !== null ? value - comparedValue : null;
+  const delta = deltaOf(value, comparison?.series[0]?.values[0] ?? null);
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-center">
       <div className="text-surface-400 text-[11px] tracking-wide uppercase">
@@ -442,13 +565,15 @@ function NumberPanel({
         {value === null ? "—" : formatAmount(value)}
         <span className="text-surface-400 ml-1.5 text-[16px] font-medium">{result.table.unit}</span>
       </div>
-      {delta !== null && (
+      {delta !== null ? (
         <div
-          className={`text-[12px] tabular-nums ${delta > 0 ? "text-ok-500" : delta < 0 ? "text-danger-500" : "text-surface-400"}`}
+          className="text-[12px] tabular-nums"
+          style={{ color: delta === 0 ? undefined : delta > 0 ? HIGHER_COLOR : LOWER_COLOR }}
         >
-          {delta > 0 ? "+" : ""}
-          {formatAmount(delta)} {result.table.unit} vs {comparisonName}
+          {signedAmount(delta)} vs {comparisonName}
         </div>
+      ) : (
+        <div className="text-surface-400 text-[12px]">Results of {runName}</div>
       )}
     </div>
   );
@@ -477,16 +602,31 @@ function regionBounds(
     : null;
 }
 
-function ResultMapPanel({
+/** What a map's hover shows besides the colouring result: both runs' values at the shape. */
+export interface MapHover {
+  run: QueryResult;
+  comparison: QueryResult;
+  runLabel: string;
+  comparisonLabel: string;
+}
+
+const DIVERGING_RAMP = [LOWER_COLOR, "#d9dde2", HIGHER_COLOR];
+
+export function ResultMapPanel({
   result,
   domain,
   viewState,
   onViewStateChange,
+  hover = null,
+  diverging = false,
 }: {
   result: QueryResult;
   domain: [number, number];
   viewState: ViewState;
   onViewStateChange: (viewState: ViewState) => void;
+  hover?: MapHover | null;
+  /** Colours the values as differences around zero instead of along one scale. */
+  diverging?: boolean;
 }) {
   const theme = useWidgetColorScheme();
   const regions = useRegionFeatures();
@@ -508,6 +648,7 @@ function ResultMapPanel({
   const bounds = useMemo(() => regionBounds(areaData.features), [areaData]);
   const [low, high] = domain;
   const span = high - low || 1;
+  const ramp = diverging ? DIVERGING_RAMP : VIRIDIS;
   const fillColor = [
     "case",
     ["==", ["get", "value"], null],
@@ -516,9 +657,13 @@ function ResultMapPanel({
       "interpolate",
       ["linear"],
       ["get", "value"],
-      ...VIRIDIS.flatMap((color, index) => [low + (span * index) / (VIRIDIS.length - 1), color]),
+      ...ramp.flatMap((color, index) => [low + (span * index) / (ramp.length - 1), color]),
     ],
   ] as unknown as string;
+  const unit = result.table.unit;
+  const at = (source: QueryResult, name: string) =>
+    source.series[0] ? valueAt(source, source.series[0].name, name) : null;
+  const shown = (value: number | null) => (value === null ? "—" : `${formatAmount(value)} ${unit}`);
 
   const handleMouseMove = (event: MapLayerMouseEvent) => {
     const properties = event.features?.[0]?.properties;
@@ -575,7 +720,7 @@ function ResultMapPanel({
         </div>
         <div
           className="mt-1 h-2 rounded-sm"
-          style={{ background: `linear-gradient(to right, ${VIRIDIS.join(", ")})` }}
+          style={{ background: `linear-gradient(to right, ${ramp.join(", ")})` }}
         />
         <div className="text-surface-400 mt-0.5 flex justify-between text-[10px] tabular-nums">
           <span>{formatAmount(low)}</span>
@@ -584,34 +729,30 @@ function ResultMapPanel({
         {hovered && (
           <div className="border-surface-700 mt-1.5 border-t pt-1.5 text-[11px]">
             <div className="text-surface-100 truncate font-medium">{hovered.name}</div>
-            <div className="text-surface-300 tabular-nums">
-              {hovered.value === null
-                ? "Not in the query"
-                : `${formatAmount(hovered.value)} ${result.table.unit}`}
-            </div>
+            {hover ? (
+              <div className="text-surface-300 tabular-nums">
+                <div>
+                  {hover.runLabel}: {shown(at(hover.run, hovered.name))}
+                </div>
+                <div>
+                  {hover.comparisonLabel}: {shown(at(hover.comparison, hovered.name))}
+                </div>
+                <div>
+                  Difference:{" "}
+                  {tableDelta(at(hover.run, hovered.name), at(hover.comparison, hovered.name))}
+                </div>
+              </div>
+            ) : (
+              <div className="text-surface-300 tabular-nums">
+                {hovered.value === null ? "Not in the query" : shown(hovered.value)}
+              </div>
+            )}
           </div>
         )}
       </div>
       {areaData.features.length === 0 && <WidgetNoMap reason={NO_REGIONS} />}
     </div>
   );
-}
-
-// Both results' queries as one state: loading until both answer, failing if either does.
-function combinedState(primary: QueryState, compared: QueryState | null): LoadState {
-  const states = compared ? [primary, compared] : [primary];
-  const failed = states.find((state) => state.status === "error");
-  if (failed)
-    return {
-      status: "error",
-      error: failed.error,
-      retry: () => states.forEach((state) => state.status === "error" && state.retry()),
-    };
-  if (states.some((state) => state.status === "loading")) return { status: "loading" };
-  return {
-    status: "ready",
-    isRefreshing: states.some((state) => state.status === "ready" && state.isRefreshing),
-  };
 }
 
 // Why the chart can't draw this query's shape, if it can't.
@@ -630,6 +771,7 @@ function ResultView({
   state,
   result,
   comparison,
+  runName,
   comparisonName,
   range,
   onMapViewStateChange,
@@ -637,18 +779,20 @@ function ResultView({
   state: CustomWidgetState;
   result: QueryResult;
   comparison: QueryResult | null;
+  runName: string;
   comparisonName: string;
   range: [number, number];
   onMapViewStateChange: (viewState: ViewState) => void;
 }) {
   if (result.series.length === 0)
     return <WidgetMessage>No data for the current filters.</WidgetMessage>;
-  if (state.chart === "table") return <ResultTablePanel result={result} />;
+  if (state.chart === "table") return <ResultTablePanel result={result} comparison={comparison} />;
   if (state.chart === "number")
     return (
       <NumberPanel
         result={result}
         aggregate={AGGREGATE_LABELS[state.query.aggregate]}
+        runName={runName}
         comparison={comparison}
         comparisonName={comparisonName}
       />
@@ -660,9 +804,25 @@ function ResultView({
         domain={range}
         viewState={state.mapViewState}
         onViewStateChange={onMapViewStateChange}
+        hover={
+          comparison
+            ? { run: result, comparison, runLabel: runName, comparisonLabel: comparisonName }
+            : null
+        }
       />
     );
-  return <ResultChartPanel result={result} chart={state.chart} range={range} />;
+  return (
+    <ResultChartPanel
+      result={result}
+      chart={state.chart}
+      range={range}
+      comparison={
+        comparison
+          ? { result: comparison, runLabel: runName, comparisonLabel: comparisonName }
+          : null
+      }
+    />
+  );
 }
 
 // With a comparison: the selected and compared result, then the difference.
@@ -719,11 +879,32 @@ export function CustomWidget({
   const table = tables.find((entry) => entry.name === item.query.table) ?? null;
   const hasMap = useHasMapRegions();
   const noMap = item.chart === "map" && !hasMap;
-  const problem = table
-    ? noMap
-      ? NO_REGIONS
-      : shapeProblem(item)
-    : `This result has no "${item.query.table}" table. Pick another in the editor.`;
+  const awaitingSql =
+    item.mode === "sql" &&
+    JSON.stringify(item.query) === JSON.stringify(DEFAULT_QUERY) &&
+    item.sql.trim() !== querySql(item.query).trim();
+  const sqlParse = useMemo(
+    () => (awaitingSql && tables.length > 0 ? parseQuerySql(item.sql, tables) : null),
+    [awaitingSql, item.sql, tables],
+  );
+  const sqlQuery = sqlParse?.ok ? sqlParse.query : null;
+  const isSqlApplied = sqlQuery !== null && JSON.stringify(sqlQuery) === JSON.stringify(item.query);
+  useEffect(() => {
+    if (sqlQuery && !isSqlApplied) onChange({ query: sqlQuery });
+  }, [sqlQuery, isSqlApplied, onChange]);
+  const sqlProblem =
+    !awaitingSql || isSqlApplied
+      ? null
+      : sqlParse && !sqlParse.ok
+        ? sqlParse.error
+        : "Reading the SQL…";
+  const problem = sqlProblem
+    ? sqlProblem
+    : table
+      ? noMap
+        ? NO_REGIONS
+        : shapeProblem(item)
+      : `This result has no "${item.query.table}" table. Pick another in the editor.`;
   // Nothing to ask while the query can't be drawn.
   const query = problem ? null : item.query;
   const primaryState = useResultQuery(query, selectedRun.id);
@@ -731,33 +912,18 @@ export function CustomWidget({
   const result = primaryState.status === "ready" ? primaryState.data : null;
   const comparedData =
     comparisonRun && comparedState.status === "ready" ? comparedState.data : null;
-  const comparison = useMemo(
-    () =>
-      comparedData && result && item.query.groupBy[0] !== "snapshot"
-        ? alignedTo(result, comparedData)
-        : comparedData,
-    [comparedData, result, item.query.groupBy],
+  const pair = useMemo(
+    () => (result && comparedData ? alignedPair(result, comparedData) : null),
+    [result, comparedData],
   );
+  const shown = pair?.primary ?? result;
+  const comparison = pair?.other ?? null;
   const loadState = problem
     ? undefined
-    : combinedState(primaryState, comparisonRun ? comparedState : null);
-  // When comparing, one chart of the difference instead of two side by side (a number already shows its delta).
-  const [showDifference, setShowDifference] = useState(false);
-  const canShowDifference =
-    comparisonRun !== null && item.chart !== "number" && item.chart !== "table";
-  const difference = useMemo(
-    () =>
-      showDifference && canShowDifference && result && comparedData
-        ? differenceOf(result, alignedTo(result, comparedData))
-        : null,
-    [showDifference, canShowDifference, result, comparedData],
-  );
+    : combineStates(primaryState, comparisonRun ? comparedState : null);
   const results = useMemo(
-    () =>
-      difference
-        ? [difference]
-        : [result, comparison].filter((entry): entry is QueryResult => entry !== null),
-    [difference, result, comparison],
+    () => [shown, comparison].filter((entry): entry is QueryResult => entry !== null),
+    [shown, comparison],
   );
   // One value scale for both results, so equal heights and shades mean equal values.
   const range = useMemo(
@@ -772,16 +938,11 @@ export function CustomWidget({
   const title = customWidgetTitle(item, table?.valueLabel ?? "Custom widget");
 
   const data = useMemo<WidgetData>(() => {
-    if (!result) return { columns: [], rows: [] };
+    if (!shown) return { columns: [], rows: [] };
     if (comparison && comparisonRun)
-      return comparisonData(result, comparison, selectedRun, comparisonRun);
-    return categoryData(
-      result.xColumn ?? "Value",
-      result.xLabels,
-      result.series,
-      result.table.unit,
-    );
-  }, [result, comparison, selectedRun, comparisonRun]);
+      return comparisonData(shown, comparison, selectedRun, comparisonRun);
+    return categoryData(shown.xColumn ?? "Value", shown.xLabels, shown.series, shown.table.unit);
+  }, [shown, comparison, selectedRun, comparisonRun]);
 
   // Only SQL the builder couldn't have written makes it an SQL widget; looking at the SQL tab doesn't.
   const isSql = item.sql.trim() !== querySql(item.query).trim();
@@ -789,38 +950,25 @@ export function CustomWidget({
     item.subtitle.trim() ||
     `${AGGREGATE_LABELS[table ? effectiveAggregate(table.kind, item.query.aggregate) : item.query.aggregate]} of ${table?.valueLabel.toLowerCase() ?? "value"}${table ? ` [${table.unit}]` : ""} · ${isSql ? "SQL" : "custom"} widget`;
   const shownPeriod = table ? periodContext(item, table, filters.period, periods) : null;
-  const subtitle = shownPeriod ? `${baseSubtitle} · ${shownPeriod}` : baseSubtitle;
+  const withPeriod = shownPeriod ? `${baseSubtitle} · ${shownPeriod}` : baseSubtitle;
+  const subtitle =
+    comparisonRun && table
+      ? `${withPeriod} · ${selectedRun.label} vs ${comparisonRun.label}`
+      : withPeriod;
   const setMapViewState = (mapViewState: ViewState) => onChange({ mapViewState });
-
-  const panel = (
-    entry: QueryResult,
-    run: ResultRef,
-    other: QueryResult | null,
-    otherRun: ResultRef | null,
-  ) => (
-    <div key={run.id} className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {comparisonRun && (
-        <div className="text-surface-300 mb-1 truncate text-[11px] font-medium">{run.label}</div>
-      )}
-      <div className="relative min-h-0 flex-1">
-        <ResultView
-          state={item}
-          result={entry}
-          comparison={other}
-          comparisonName={otherRun ? otherRun.label : ""}
-          range={range}
-          onMapViewStateChange={setMapViewState}
-        />
-      </div>
-    </div>
-  );
 
   return (
     <WidgetCard
-      title={`${title}: ${selectedRun.label}${comparisonRun ? ` vs ${comparisonRun.label}` : ""}`}
+      title={comparisonRun ? title : `${title}: ${selectedRun.label}`}
       subtitle={subtitle}
       filteredBy={queryFilteredBy(item.query)}
       data={data}
+      dataSource={{
+        widget: title,
+        run: selectedRun,
+        comparison: comparisonRun,
+        query,
+      }}
       // A single number needs little room until it's being edited.
       size={isEditing ? "tall" : item.chart === "number" ? "compact" : "regular"}
       loadState={loadState}
@@ -845,18 +993,6 @@ export function CustomWidget({
             pressed={isEditing}
             onClick={() => setEditing((editing) => !editing)}
           />
-          {canShowDifference && (
-            <WidgetIconButton
-              icon={LuDiff}
-              label={
-                showDifference
-                  ? "Show side by side"
-                  : `Show the difference (${selectedRun.label} − ${comparisonRun.label})`
-              }
-              pressed={showDifference}
-              onClick={() => setShowDifference((on) => !on)}
-            />
-          )}
           {!builtIn && (
             <WidgetIconButton
               icon={LuCopy}
@@ -876,22 +1012,19 @@ export function CustomWidget({
       ) : problem ? (
         <WidgetMessage>{problem}</WidgetMessage>
       ) : (
-        result &&
-        (difference && comparisonRun ? (
-          <div className="absolute inset-0 flex gap-3 pt-2">
-            {panel(
-              difference,
-              { id: "difference", label: `${selectedRun.label} − ${comparisonRun.label}` },
-              null,
-              null,
-            )}
+        shown && (
+          <div className="absolute inset-0 pt-2">
+            <ResultView
+              state={item}
+              result={shown}
+              comparison={comparison}
+              runName={selectedRun.label}
+              comparisonName={comparisonRun?.label ?? ""}
+              range={range}
+              onMapViewStateChange={setMapViewState}
+            />
           </div>
-        ) : (
-          <div className="absolute inset-0 flex gap-3 pt-2">
-            {panel(result, selectedRun, comparison, comparisonRun)}
-            {comparison && comparisonRun && panel(comparison, comparisonRun, null, null)}
-          </div>
-        ))
+        )
       )}
     </WidgetCard>
   );

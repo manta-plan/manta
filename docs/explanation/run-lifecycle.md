@@ -46,7 +46,7 @@ So an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
 Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../user-guide/run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
@@ -156,7 +156,15 @@ A run or a step that exceeded its timeout is `TIMED_OUT`, not `FAILED`, so a cal
 Because each step keeps the name it has in the playbook, a drawing of the playbook can show the state of each step.
 
 `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run, with the run's state, so a caller knows whether the log is still growing.
-Each block's own log stays on its `run-block` flow run, which this endpoint does not read yet.
+Each block's own log stays on its `run-block` flow run.
+With `?step=<name>`, the endpoint returns the log of that step's flow run instead, such as the solver log or a traceback.
+A step with no flow run yet has no lines, and a name the playbook has no step of is a `404`.
+
+One request returns at most 200 lines.
+With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the lines after those it has until a request returns none.
+
+The example run in a new account's Example project has no flow run.
+The backend seeded it from a finished run, and returns its state, steps and logs from a copy in its own database, paged in the same way.
 
 ## When something fails
 
@@ -188,7 +196,7 @@ The user sees the run at four moments:
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
-The web app today shows the run's state and log only, as [Start and follow a run](../user-guide/run.md) describes.
+The web app today shows the run's state and log only, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
 [Planned changes](planned-changes.md) lists the parts still to come: the log of each step, and the run's result served as a record.
 
 From these stages you can judge where a new kind of failure is caught.

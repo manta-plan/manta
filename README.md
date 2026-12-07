@@ -164,7 +164,13 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
+- A project shows `HRV-SVN-full-res-incl-results` when it names no store, else its first, which the backend copied into the project when it was created.
+  That store holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references Inspect and Analyse show.
+- The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
+  The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
+- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
+  Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
+  The run form still lets you change these values, and the backend accepts a run that changes them.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
@@ -183,33 +189,39 @@ That has consequences for what you see:
    It appears as a draft and stays one.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `cluster-expand-dispatch`
+   - Playbook: `capacity-expansion-plus-dispatch`
    - Expansion mode: `overnight`
+   - Dispatch period: `2050`
 
    The form has no data record field.
-   The run uses the data record the project shows, `BEL-pre-aggregated-incl-patches-incl-results` on the Example project.
+   The run uses the data record the project shows, `HRV-SVN-full-res-incl-results` on the Example project.
    Then click **Create Run**.
-   This opens a draft run with its three steps (blocks).
+   This opens a draft run with its steps (blocks).
+   With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   Click the `cluster` step and set **Segments** to `10`.
-   Its default, 730, is more than the 10 time steps `ac-dc-meshed` has, so the run would fail at that step with `Cannot provide more clusters than samples`.
-   Leave **Name** as `seg_730`, because the other steps refer to it.
-   Leave the other steps at their defaults.
-   Click a step to change its configuration in the right sidebar.
+   The playbook fixes its aggregation: the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
+   That gives two regions, Croatia and Slovenia.
+   The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
+   Leave the steps at their defaults.
+   Click a step to see its configuration in the right sidebar.
+   As a guest or a new account, the list already holds the finished example run with the same settings, so you can compare its steps and their settings with those of your run.
+   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
-7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
-8. **Open Analyse** and explore its reports and widgets.
+7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
+   It does not show the result of your own run, which is not a reference of the store yet.
+8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
+   The widgets show the same two results.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
-| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
+| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
+| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
+| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results` | Any other record, which has no results, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
 
@@ -226,7 +238,7 @@ docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
 ```
 
 The same works for `frontend` (Caddy) and the workers; a datarecord session container is named `datarecord-session-<uuid>`.
-To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/contributing/manual-run.md).
+To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md).
 
 ## Repository Structure
 

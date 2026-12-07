@@ -75,6 +75,20 @@ export async function getValidAccessToken(): Promise<string | null> {
     : accessToken;
 }
 
+/**
+ * getValidAccessToken's token with the expiry it is refreshed by, read
+ * together from storage (which may by then hold another tab's newer token).
+ */
+export async function getValidAccess(): Promise<{
+  accessToken: string;
+  expiresAt: number;
+} | null> {
+  if ((await getValidAccessToken()) === null) return null;
+  const stored = readStoredSession();
+  if (stored === null) return null;
+  return { accessToken: stored.session.accessToken, expiresAt: stored.session.accessExpiresAt };
+}
+
 let inFlightRefresh: Promise<string | null> | null = null;
 
 // Swaps the refresh token for a new token set and returns the new access

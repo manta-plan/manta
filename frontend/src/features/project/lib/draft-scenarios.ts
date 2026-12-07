@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { EntityAttribute, Revision } from "./record-server/types";
-import { serverName, serverQuery, sqlString } from "./record-server/client";
+import { sqlString } from "./record-server/client";
+import type { RecordHandle } from "./record-server/handle";
 
 // Draft scenarios: made on the Build tab, kept in the browser per project
 // until the backend can write them into the record as layers. A draft starts
@@ -245,9 +246,9 @@ export function saveProjectDrafts(projectId: string | null, drafts: DraftScenari
 // ------------------------------------------------------------------ Server reads
 
 /** Attributes some entity of the ctype stores in the shown scenario: the ones worth offering to change. */
-export async function loadCtypeAttributes(ctype: string): Promise<string[]> {
-  const rows = await serverQuery<{ attribute: string }>(
-    `SELECT attribute FROM ${serverName("manta.ctype_attributes")} WHERE ctype = ${sqlString(ctype)} ORDER BY attribute`,
+export async function loadCtypeAttributes(handle: RecordHandle, ctype: string): Promise<string[]> {
+  const rows = await handle.serverQuery<{ attribute: string }>(
+    `SELECT attribute FROM ${handle.name("manta.ctype_attributes")} WHERE ctype = ${sqlString(ctype)} ORDER BY attribute`,
   );
   return rows.map((row) => row.attribute);
 }
@@ -266,23 +267,24 @@ export function isChangeable(
 }
 
 /** Whether an entity of this name is in the shown scenario already. */
-export async function entityExists(entity: string): Promise<boolean> {
-  const rows = await serverQuery<{ n: number }>(
-    `SELECT count(*)::INT AS n FROM ${serverName("properties.entity")} WHERE entity = ${sqlString(entity)}`,
+export async function entityExists(handle: RecordHandle, entity: string): Promise<boolean> {
+  const rows = await handle.serverQuery<{ n: number }>(
+    `SELECT count(*)::INT AS n FROM ${handle.name("properties.entity")} WHERE entity = ${sqlString(entity)}`,
   );
   return (rows[0]?.n ?? 0) > 0;
 }
 
 /** How entities of a ctype (and carrier) connect: each role, with the bus carriers they connect to there, most used first. */
 export async function loadCtypeConnections(
+  handle: RecordHandle,
   ctype: string,
   carrier: string | null,
 ): Promise<{ role: string; busCarriers: string[] }[]> {
-  const rows = await serverQuery<{ output: boolean; busCarrier: string | null; n: number }>(`
+  const rows = await handle.serverQuery<{ output: boolean; busCarrier: string | null; n: number }>(`
     SELECT c.connection.port > 0 AS output, b.carrier AS "busCarrier", count(*)::INT AS n
-    FROM ${serverName("properties.connection")} c
-    JOIN ${serverName("properties.entity")} e ON e.entity = c.connection.entity
-    JOIN ${serverName("manta.bus_location")} b ON b.bus = c.bus
+    FROM ${handle.name("properties.connection")} c
+    JOIN ${handle.name("properties.entity")} e ON e.entity = c.connection.entity
+    JOIN ${handle.name("manta.bus_location")} b ON b.bus = c.bus
     WHERE e.ctype = ${sqlString(ctype)}${carrier ? ` AND e.carrier = ${sqlString(carrier)}` : ""}
     GROUP BY ALL ORDER BY output, n DESC`);
   const portZero = rows.some((row) => row.output) ? "input" : "attached";
@@ -297,11 +299,11 @@ export async function loadCtypeConnections(
 }
 
 /** Every bus, with where it is and what it carries. */
-export async function loadBuses(): Promise<
-  { bus: string; location: string; carrier: string | null }[]
-> {
-  return serverQuery(
-    `SELECT bus, location, carrier FROM ${serverName("manta.bus_location")} ORDER BY location, bus`,
+export async function loadBuses(
+  handle: RecordHandle,
+): Promise<{ bus: string; location: string; carrier: string | null }[]> {
+  return handle.serverQuery(
+    `SELECT bus, location, carrier FROM ${handle.name("manta.bus_location")} ORDER BY location, bus`,
   );
 }
 
