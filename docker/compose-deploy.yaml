@@ -64,6 +64,12 @@ services:
       <<: *env-images
       DATARECORD_SESSION_IMAGE: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
 
+  user-sync:
+    image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
+    # Not unless-stopped: it exits with 0 on an instance without a sheet, and
+    # must then stay stopped.
+    restart: on-failure
+
   datarecord-session-image-builder:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
 

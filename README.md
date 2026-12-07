@@ -315,7 +315,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `USER_SYNC_SCRIPT_URL`, and `USER_SYNC_SCRIPT_SECRET` are listed already.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -349,6 +349,30 @@ Then deploy with `reset_data` ticked.
 Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
 Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
 To rotate the login, set both secrets again and deploy with `reset_data` again.
+
+### Creating user accounts from a Google Sheet
+
+On an instance without guest logins, people sign in with accounts that you create.
+An instance can take them from a Google Sheet with one row per user.
+
+1. Create the sheet, with the columns `username`, `password`, and `status` (see [User accounts from a Google Sheet](https://github.com/manta-plan/manta/blob/main/backend/README.md#user-accounts-from-a-google-sheet)).
+2. Add [`tools/user-sync-apps-script/Code.gs`](https://github.com/manta-plan/manta/blob/main/tools/user-sync-apps-script/Code.gs) to the sheet under **Extensions > Apps Script**, set its script properties, and deploy it as a web app, as the comment at the top of the file describes.
+3. Set the web app's `/exec` address and the secret on the environment of the VM that takes the accounts.
+   Set `vm_name` to the name of that VM, which is also the name of its environment:
+
+   ```bash
+   vm_name=app
+   secret="$(openssl rand -base64 32 | tr '+/' '-_')"
+   echo "$secret"
+   gh variable set USER_SYNC_SCRIPT_URL --env "$vm_name" --body "https://script.google.com/macros/s/<id>/exec"
+   printf %s "$secret" | gh secret set USER_SYNC_SCRIPT_SECRET --env "$vm_name"
+   ```
+
+   The printed secret is also the value of the script property `SECRET`.
+4. Deploy that VM.
+
+The instance then creates, disables, and enables accounts as the sheet lists them, within 15 minutes of an edit.
+A deployment with `reset_data` deletes the accounts, and the first run after it creates them again with the passwords in the sheet.
 
 ### Deploying the `app` branch
 

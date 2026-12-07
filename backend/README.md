@@ -187,6 +187,83 @@ A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from
 For local work, set them in `backend/.env` and do not commit them.
 Without a URL the endpoint returns `503`.
 
+## User accounts from a Google Sheet
+
+Manta has no sign-up page, so each account is created in Keycloak.
+The user sync (`manta.services.user_sync_service`) keeps the accounts of an instance in step with a list of users in a Google Sheet.
+It runs as the `user-sync` service, from the backend's image, and asks an Apps Script web app for the users every 15 minutes (source and setup: `tools/user-sync-apps-script`).
+A run that finds no difference changes nothing.
+
+A deployed instance gets `USER_SYNC_SCRIPT_URL` and `USER_SYNC_SCRIPT_SECRET` from GitHub, as described in the README under "Internal test deployment".
+For local work, set them in `backend/.env` and do not commit them.
+Without a URL the service exits when it starts, and the instance takes no accounts from a sheet.
+
+### The sheet
+
+The first row of the sheet is a header.
+The sync uses the columns `username`, `password`, and `status`, in any order, and the script returns no other column.
+Keep personal data such as an email address out of this sheet: a column with a number can link a row to a sign-up list that is kept elsewhere.
+Anyone who can open the sheet can read every password, so share it with the people who manage the accounts and no one else.
+
+| Column | Contents |
+| --- | --- |
+| `username` | 3 to 64 characters from `a-z`, `0-9`, `.`, `_`, and `-`, such as `beta-0042`. It starts with a letter or a digit, and a `.` is neither at the end nor next to another `.`. |
+| `password` | The password of the account. A row with the status `disabled` may leave it empty. |
+| `status` | `active`, `disabled`, or `reset-password`. |
+
+The table below shows what a run does for each status.
+
+| Status | The account does not exist | The account exists |
+| --- | --- | --- |
+| `active` | The run creates the account with the password in the row. | The run enables the account if it is disabled, and keeps its password. |
+| `disabled` | The run does nothing. | The run disables the account. |
+| `reset-password` | The run creates the account with the password in the row. | The run sets the password in the row, on every run, and enables the account. |
+
+A run sets a password only when it creates an account or when the status is `reset-password`.
+So an edit to the password of an `active` row changes nothing, which protects every account from a typo or a sort that moves the password column.
+To change a password, write the new one, set the status to `reset-password`, wait for a run, and set the status back to `active`.
+
+Keycloak requires an email for every user, so each account gets `<username>@beta.manta.invalid`.
+No mail can reach a `.invalid` domain.
+
+### What a run leaves alone
+
+A run never deletes an account.
+To turn an account off, set its status to `disabled`.
+
+A run changes only the accounts that the sync created, which are the members of the Keycloak group `sheet-managed`.
+The admin user, guests, and accounts made by hand are outside that group.
+When a row has the username of such an account, the run logs an error for the row and applies the other rows.
+
+When a managed account has no row, the run logs an error and leaves the account as it is.
+Put the row back, with the status `disabled` if the account should be off.
+
+A run that would disable more than 5 accounts and more than a tenth of the enabled managed accounts changes nothing.
+A sheet that lost its status column or was sorted wrongly looks like that.
+When the sheet is right, apply it once by hand with `--allow-mass-disable` (see below).
+
+A run also changes nothing when a row breaks one of the rules of the sheet.
+The error lists every such row by its number in the sheet.
+The sync logs usernames and never a password.
+
+### Running it by hand
+
+The service runs once when it starts, so every deployment brings the accounts in step, including one that deleted the instance's data.
+To run it at another time, start a single run in the service's container, from the directory of the compose files:
+
+```bash
+docker compose exec user-sync uv run --no-sync python -m manta.user_sync --once
+```
+
+Add `--dry-run` to log the number of changes without making them, and `--allow-mass-disable` to apply a sheet that disables many accounts.
+The service's log has one line per changed account and one summary per run:
+
+```text
+INFO Created 'beta-0001'
+INFO Disabled 'beta-0002'
+INFO 1 accounts were created, 0 enabled, 1 disabled, and 0 given their password again. 0 rows conflict and 0 accounts have no row.
+```
+
 <!-- --8<-- [end:docs-dev] -->
 
 ## Manually testing a run

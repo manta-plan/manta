@@ -20,7 +20,7 @@ include:
 services:
   backend:
     image: ${MANTA_BACKEND_IMAGE:-manta-backend}:${IMAGE_TAG:-latest}
-    build:
+    build: &backend-build
       context: ../backend
       # The backend depends on these by path; see backend/Dockerfile.
       additional_contexts:
@@ -87,6 +87,26 @@ services:
       datarecord-session-image-builder:
         condition: service_completed_successfully
       keycloak:
+        condition: service_healthy
+
+  # Brings Keycloak's accounts in step with the users in a Google Sheet, every
+  # 15 minutes (backend/src/manta/services/user_sync_service.py). It runs from the
+  # backend's image. Without USER_SYNC_SCRIPT_URL, the default, it exits at once
+  # and the instance takes no accounts from a sheet.
+  user-sync:
+    image: ${MANTA_BACKEND_IMAGE:-manta-backend}:${IMAGE_TAG:-latest}
+    build: *backend-build
+    command: uv run --no-sync python -m manta.user_sync
+    env_file: ../backend/.env
+    environment:
+      KEYCLOAK_HOST: keycloak
+      KEYCLOAK_PORT: 8080
+      USER_SYNC_SCRIPT_URL: ${USER_SYNC_SCRIPT_URL:-}
+      USER_SYNC_SCRIPT_SECRET: ${USER_SYNC_SCRIPT_SECRET:-}
+    depends_on:
+      # Not only keycloak: its admin login, which the sync uses, exists once
+      # Keycloak's post_start steps have run, and the backend waits for those.
+      backend:
         condition: service_healthy
 
   # One-shot: builds the image of the datarecord session (../datarecord-session)
