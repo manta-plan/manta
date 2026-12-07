@@ -48,3 +48,4 @@ This includes a decision made for the MVP and revisited after it.
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [616](0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md) | Send the logs and metrics of a deployed instance to Google Cloud | Proposed |

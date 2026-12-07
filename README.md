@@ -368,6 +368,120 @@ Deployments to one VM queue rather than overlap.
 
 Pushing to `app` releases to the live instance, so restrict who can push to it in the branch settings.
 
+### Monitoring
+
+A new VM sends its logs and metrics to Google Cloud, where you read them in **Logs Explorer** and **Metrics Explorer** of the hosting project.
+The deployment sets this up on the VM, so a new instance needs no further step.
+The table below shows what a VM sends and where to find it.
+
+| What                                               | Collected by                                         | Where to find it                                           |
+| -------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
+| CPU, memory, disk, and processes of the VM         | the Ops Agent                                        | the VM's **Observability** tab, and Metrics Explorer       |
+| Memory and CPU of each container                   | cAdvisor, which the Ops Agent reads every 10 seconds | Metrics Explorer, as PromQL                                |
+| The output of each container, and the VM's journal | Docker's `journald` log driver, and the Ops Agent    | Logs Explorer, and `journalctl` or `docker logs` on the VM |
+
+Each service of the stack is a container, and so is each user's datarecord session and each block of a playbook run.
+A playbook run has no container of its own: the process that runs its steps one after the other is part of `playbook-worker`.
+
+#### Prepare a project
+
+A VM sends logs and metrics as a service account of its hosting project, `manta-vm-monitoring`, which may write logs and metrics and nothing else.
+Every project that hosts a VM needs that service account once, before the first deployment that creates a VM there.
+The Deploy workflow may not create service accounts or grant roles, so someone who administers IAM in the project runs these commands, with their own `gcloud` login:
+
+```bash
+project=<project>
+deployer=<deploy identity>
+account="manta-vm-monitoring@$project.iam.gserviceaccount.com"
+
+gcloud iam service-accounts create manta-vm-monitoring --project "$project" \
+  --display-name "Manta VM logs and metrics"
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/logging.logWriter
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/monitoring.metricWriter
+gcloud iam service-accounts add-iam-policy-binding "$account" --project "$project" \
+  --member "serviceAccount:$deployer" --role roles/iam.serviceAccountUser
+```
+
+`<project>` is the ID of the hosting project, the `gcp_project` of a deployment.
+`<deploy identity>` is the service account the workflow runs as, the value of the repository variable `GCP_SERVICE_ACCOUNT`.
+It can belong to another project than the one it deploys to.
+
+The first command creates the service account.
+The next two let it write logs and metrics in the project.
+The last one lets the deploy identity create VMs that run as it, and gives the deploy identity no other right.
+If a grant answers that the service account does not exist, Google Cloud has not finished creating it: run the grant again after a few seconds.
+The three grants are safe to repeat, and the first command only reports that the service account already exists.
+
+Until a project is prepared, the preflight of a deployment that creates a VM there fails with a message that points to this section.
+
+#### Open the logs and metrics
+
+The three pages below are in the Google Cloud console, at these addresses with `<project>`, `<zone>`, and `<vm_name>` replaced:
+
+- Logs Explorer contains the logs of every VM in the project: `https://console.cloud.google.com/logs/query?project=<project>`
+- Metrics Explorer contains the metrics of every VM and of every container: `https://console.cloud.google.com/monitoring/metrics-explorer?project=<project>`
+- The **Observability** tab of a VM has charts of its CPU, memory, and disk: `https://console.cloud.google.com/compute/instancesDetail/zones/<zone>/instances/<vm_name>?project=<project>&tab=monitoring`
+
+Your Google account needs the roles `roles/logging.viewer` and `roles/monitoring.viewer` in the project, or a role that includes them.
+
+On the VM itself, the journal has the same logs, also when Google Cloud is out of reach:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "10 minutes ago"
+```
+
+#### Find a container
+
+A container is identified by its name and its labels, in metrics and in logs alike.
+The table below shows them for each kind of container.
+
+| Container            | Name                                | Labels of a metric                                                            | Fields of a log entry                                                     |
+| -------------------- | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| A service            | `manta-<service>-1`                 | `container_label_com_docker_compose_service`                                  | `jsonPayload.COM_DOCKER_COMPOSE_SERVICE`                                  |
+| A datarecord session | `datarecord-session-<uuid>`         | `container_label_manta_datarecord_session_user`, `…_project`, and `…_session` | `jsonPayload.MANTA_DATARECORD_SESSION_USER`, `…_PROJECT`, and `…_SESSION` |
+| A block              | the name of its flow run in Prefect | `container_label_io_prefect_flow_run_id` and `…_name`                         | `jsonPayload.IO_PREFECT_FLOW_RUN_ID` and `…_NAME`                         |
+
+In Metrics Explorer, switch to PromQL.
+This query gives the highest memory each datarecord session used in the last hour:
+
+```promql
+max by (name) (max_over_time(container_memory_working_set_bytes{name=~"datarecord-session-.+"}[1h]))
+```
+
+Replace the filter with `container_label_io_prefect_flow_run_id!=""` for the blocks, or with `container_label_com_docker_compose_service!=""` for the services.
+`container_memory_working_set_bytes` is the memory a container cannot give back, which is what the kernel counts when it kills one for running out of memory.
+The other metrics are `container_memory_rss`, `container_memory_cache`, `container_memory_max_usage_bytes`, `container_spec_memory_limit_bytes`, `container_cpu_usage_seconds_total`, `container_oom_events_total`, `container_start_time_seconds`, and `container_last_seen`.
+The last two bracket how long a block's container lived; the duration of the playbook run itself is in Prefect.
+
+In Logs Explorer, a container's entries have its name in `jsonPayload.CONTAINER_NAME` and the line it printed in `jsonPayload.MESSAGE`:
+
+```text
+jsonPayload.CONTAINER_NAME="manta-backend-1"
+```
+
+The logs of a block outlive its container, which Docker removes when the block ends.
+Do not filter a container's entries by severity: Docker marks every line a container prints to stderr as an error, and the Python services print their whole log there.
+The kernel reports a container it killed for running out of memory in the same journal, under `jsonPayload._TRANSPORT="kernel"`.
+
+Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
+
+#### Add monitoring to an existing VM
+
+A VM created before the monitoring setup has no service account, so a deployment sets up no monitoring on it, and the workflow shows a warning.
+To add it, stop the VM, give it the service account, start it, and deploy again:
+
+```bash
+gcloud compute instances stop <vm_name> --zone <zone> --project <project>
+gcloud compute instances set-service-account <vm_name> --zone <zone> --project <project> \
+  --service-account manta-vm-monitoring@<project>.iam.gserviceaccount.com \
+  --scopes logging-write,monitoring-write
+gcloud compute instances start <vm_name> --zone <zone> --project <project>
+```
+
+The instance is down while the VM is stopped, and its address and data stay as they are.
+
 ### Summary
 
 This is still a prototype: one VM, no backups and development credentials.
