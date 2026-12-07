@@ -19,6 +19,9 @@ _LIBRARY_PLAYBOOK = "capacity-expansion"
 """Runs cluster and expansion_overnight with the library's own default inputs
 (inputs.expansion_mode: overnight) — two real blocks, a real PyPSA/HiGHS solve,
 dispatched through the actual docker work pool."""
+_ONE_PERIOD = {"expansion_overnight": {"period": 2050}}
+"""The settings every run here is started with: an overnight expansion of 2050 alone, so
+a run solves one investment period of the example network instead of all three."""
 _STEP_NAMES = ["cluster", "expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
 and perfect branches, which its default inputs skip."""
@@ -92,14 +95,14 @@ def _create_run(
     example_store: Callable[[str], dict[str, dict[str, str]]],
     headers: dict[str, str],
     inputs: dict | None = None,
-    settings: dict | None = None,
+    settings: dict = _ONE_PERIOD,
 ) -> dict:
     payload = {
         "project_uuid": project_uuid,
         "playbook": {
             "name": _LIBRARY_PLAYBOOK,
             "inputs": inputs or {},
-            "settings": settings or {},
+            "settings": settings,
         },
         **example_store(project_uuid),
     }
@@ -275,11 +278,11 @@ def test_create_and_run_a_playbook(
     assert len(revisions) == 3
 
     # And the run reports which playbook it ran, the inputs and settings it was
-    # started with — none, since none were supplied — and its record
+    # started with, and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
     assert run_body["playbook"] == _LIBRARY_PLAYBOOK
     assert run_body["inputs"] == {}
-    assert run_body["settings"] == {}
+    assert run_body["settings"] == _ONE_PERIOD
     assert run_body["data_record"] == data_record
 
     # And the Run row is persisted with the right linkage
@@ -438,7 +441,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     payloads = [
         {
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
             **example_store(project_uuid),
         }
         for project_uuid in projects
