@@ -8,6 +8,7 @@ from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
 _LIBRARY_PLAYBOOK = "expand"
+_DEFAULT_SETTINGS = library_playbooks()[_LIBRARY_PLAYBOOK].default_settings
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -61,7 +62,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "description": "How to optimise capacities over the investment periods.",
         }
     }
-    assert body["default_settings"] == {}
+    assert body["default_settings"] == _DEFAULT_SETTINGS
     assert body["doc"]["inputs"] == body["inputs"]
     assert body["doc"]["steps"][0] == {
         "id": "expansion_overnight",
@@ -109,7 +110,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "valid": True,
         "issues": [],
         "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
-        "resolved_settings": {"expansion_overnight": {}},
+        "resolved_settings": {"expansion_overnight": _DEFAULT_SETTINGS["expansion_overnight"]},
     }
 
 

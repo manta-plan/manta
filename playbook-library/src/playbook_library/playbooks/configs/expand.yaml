@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+expansion_overnight:
+  optimize_config:
+    solver_options:
+      solver: hipo
+
+expansion_myopic:
+  optimize_config:
+    solver_options:
+      solver: ipx
+      run_crossover: "on"
+
+expansion_perfect:
+  optimize_config:
+    solver_options:
+      solver: hipo
