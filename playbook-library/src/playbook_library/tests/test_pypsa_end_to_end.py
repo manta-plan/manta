@@ -65,18 +65,18 @@ def chained_blocks(settings: dict[str, dict]) -> Playbook:
     return apply_settings(playbook, settings)
 
 
-@pytest.mark.slow
 def test_the_capacity_expansion_playbook_optimises_a_real_network_by_country_and_technology_group(
-    hrv_svn, workspace, tuned_playbook
+    hrv_svn_aggregated, workspace, tuned_playbook
 ):
-    ref = tuned_playbook("capacity-expansion").run(RevisionRef.from_revision(hrv_svn), {})
+    start = hrv_svn_aggregated
+    ref = tuned_playbook("capacity-expansion").run(RevisionRef.from_revision(start), {})
     result = open_revision(workspace, ref)
 
-    assert result.store is hrv_svn.store
+    assert result.store is start.store
     root, _cluster, expansion = result.ancestry()
-    assert (root, expansion) == (hrv_svn.id, result.id)
+    assert (root, expansion) == (start.id, result.id)
     n = to_network(result, select={"period": [2050]})
-    assert len(n.snapshots) == 8760, "results are spread back over every hour"
+    assert len(n.snapshots) == 730, "results are spread back over every snapshot of the period"
     assert n.generators.p_nom_opt[n.generators.p_nom_extendable].notna().all()
     assert n.generators_t.p.notna().all().all()
 

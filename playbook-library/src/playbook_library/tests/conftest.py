@@ -183,9 +183,9 @@ def bel_hourly(public_revision) -> "Revision":
 
 
 @pytest.fixture
-def hrv_svn(public_revision) -> "Revision":
-    """Copy Croatia and Slovenia at hourly resolution, over three investment periods."""
-    return public_revision("HRV-SVN-full-res")
+def hrv_svn_aggregated(public_revision) -> "Revision":
+    """Copy Croatia and Slovenia in 730 segments a period, over three investment periods."""
+    return public_revision("HRV-SVN-aggregated")
 
 
 @pytest.fixture

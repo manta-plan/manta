@@ -172,13 +172,11 @@ def _create_completed_runs(
     headers: dict[str, str],
 ) -> list[str]:
     _wait_for_deployment_registered(prefect_service)
-    run_uuids = []
-
-    for _ in range(count):
-        run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    run_uuids = [
+        _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(count)
+    ]
+    for run_uuid in run_uuids:
         assert _wait_for_terminal_status(app_server, run_uuid, headers) == "COMPLETED"
-        run_uuids.append(run_uuid)
-
     return run_uuids
 
 
@@ -245,7 +243,7 @@ def test_create_and_run_a_playbook(
 
     # And a step that never ran has no lines, while a step the playbook lacks is a 404
     skipped = httpx2.get(
-        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": _STEP_NAMES[1]}, headers=headers
+        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": _STEP_NAMES[2]}, headers=headers
     )
     assert skipped.status_code == 200
     assert skipped.json()["logs"] == []
