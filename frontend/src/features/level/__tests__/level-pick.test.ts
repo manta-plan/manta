@@ -7,6 +7,7 @@ import { setRecordCatalog } from "../../project/lib/record-server/client";
 import { levelBusesSql } from "../chart/chart-sql";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
 import { crossFilterLabel, pickLevel, treeOf } from "../level-pick";
+import { schematicGroupLevel } from "../map-graph/graph/graph-data";
 import { membersSql, scopeKey, type LevelQueryScope } from "../level-sql";
 import { useLevelStore } from "../level-store";
 
@@ -118,7 +119,27 @@ describe("crossFilter in the store", () => {
     store.setCrossFilter("location:BE0%200", null);
     expect(useLevelStore.getState().crossFilter).toBeNull();
     store.setCrossFilter("location:BE0%200", { kind: "component", ctype: "Load" });
-    useLevelStore.getState().resetForLevel();
+    useLevelStore.getState().resetForLevel("bus:B");
     expect(useLevelStore.getState().crossFilter).toBeNull();
+  });
+});
+
+describe("graph group navigation", () => {
+  it("shows the selected wind assets after switching from the hydrogen bus to AC", () => {
+    const store = useLevelStore.getState();
+    store.setColumnFilter("carrier", { kind: "values", values: ["H2"] });
+    const entities = ["wind 2030", "wind 2040"];
+    const hydrogen: Level = { kind: "bus", bus: "BE0 0 H2", location: "BE0 0" };
+    const target = schematicGroupLevel(hydrogen, "BE0 0", "BE0 0 AC", null);
+    expect(target).toEqual(bus);
+    expect(schematicGroupLevel(hydrogen, "BE0 0", "BE0 0 AC", hydrogen.bus)).toBe(hydrogen);
+    expect(schematicGroupLevel(location, "BE0 0", "BE0 0 AC", null)).toBe(location);
+    store.setGraphGroup(target, entities);
+    store.resetForLevel("bus:BE0%200%20AC@BE0%200");
+    expect(useLevelStore.getState().columnFilters).toEqual({
+      entity: { kind: "values", values: entities },
+    });
+    store.resetForLevel("bus:H2");
+    expect(useLevelStore.getState().columnFilters).toEqual({});
   });
 });
