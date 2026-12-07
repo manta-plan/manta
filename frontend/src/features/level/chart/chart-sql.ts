@@ -36,8 +36,8 @@ const toNumbers = (values: unknown): (number | null)[] =>
 
 export async function loadAxis({ handle, scope }: QueryContext): Promise<Axis> {
   const rows = await handle.serverQuery<{ t: number; w: number }>(`
-    WITH span AS (SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", scope.period, scope.timeWindow)})
-    SELECT epoch_ms(${timestepSql("t.snapshot", scope.period)})::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
+    WITH span AS (SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", scope.snapshot, scope.timeWindow)})
+    SELECT epoch_ms(${timestepSql("t.snapshot", scope.snapshot)})::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
     FROM span t LEFT JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = t.snapshot
     ORDER BY t.snapshot`);
   return { times: rows.map((row) => Number(row.t)), weights: rows.map((row) => Number(row.w)) };
@@ -102,7 +102,7 @@ function attributeValuesSql(
   subjects: string,
 ): string {
   const view = handle.name(`attributes.${sqlName(attribute)}`);
-  const span = spanCondition("a.snapshot", scope.period, scope.timeWindow);
+  const span = spanCondition("a.snapshot", scope.snapshot, scope.timeWindow);
   let from: string;
   if (dim === "entity") from = `${view} a JOIN (${subjects}) x ON x.subject = a.entity`;
   else if (dim === "bus") from = `${view} a JOIN (${subjects}) x ON x.subject = a.bus`;
@@ -369,7 +369,7 @@ function powerSql({ handle, scope }: QueryContext, ctypes: string[], extra = "")
     SELECT m.entity, m.carrier, m.ctype, m.bus, p.snapshot, ${value} AS p
     FROM ${handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
-    WHERE m.ctype IN (${ctypes.map(sqlString).join(", ")}) AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${extra}`;
+    WHERE m.ctype IN (${ctypes.map(sqlString).join(", ")}) AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.snapshot, scope.timeWindow)}${extra}`;
 }
 
 /** Power per snapshot (MW), per carrier or in all: a run result's p of the level's `ctypes`. */
@@ -476,7 +476,7 @@ export async function loadLines(
   const cap = options.optimised ? "coalesce(e.capacity_opt, e.capacity)" : "e.capacity";
   const loading = options.optimised
     ? `(SELECT avg(abs(p.value)) FROM ${context.handle.name("attributes.p")} p
-        WHERE p.connection.entity = e.entity AND p.connection.port = 0 AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}) / nullif(${cap}, 0)`
+        WHERE p.connection.entity = e.entity AND p.connection.port = 0 AND ${spanCondition("p.snapshot", context.scope.snapshot, context.scope.timeWindow)}) / nullif(${cap}, 0)`
     : "NULL::DOUBLE";
   const rows = await loadRows<LineRow>(
     context,
@@ -523,7 +523,7 @@ export async function loadOptimisedMix(
         JOIN members m ON m.entity = p.connection.entity
         LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
         WHERE ((m.ctype IN ('Generator', 'StorageUnit') AND p.connection.port = 0) OR (m.ctype = 'Link' AND p.connection.port > 0))
-          AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}${busFilter}
+          AND ${spanCondition("p.snapshot", context.scope.snapshot, context.scope.timeWindow)}${busFilter}
         GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
   const rows = await loadRows<CategoryValue>(context, body);
   return rows.map((row) => ({ ...row, value: Number(row.value) }));

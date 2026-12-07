@@ -9,7 +9,7 @@ import type { LevelQueryScope } from "./level-sql";
 
 // What every part of a level's page reads: the level, the stage (Build edits
 // a scenario's inputs, Inspect reads a run's results too), the result shown
-// on Inspect, and the query scope (null until the periods are read).
+// on Inspect, and the query scope (null until the snapshots are read).
 
 export interface LevelPageValue {
   level: Level;

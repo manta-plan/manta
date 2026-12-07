@@ -30,7 +30,7 @@ function loadInnerLinks(context: QueryContext): Promise<InnerLink[]> {
 /** One row per pair of buses a link joins inside a location, with a carrier. */
 export function useInnerLinks(scope: LevelQueryScope | null) {
   const base = scope && baseScope(scope);
-  return useShownData("graph-inner-links", base ? [base.period] : null, (handle) =>
+  return useShownData("graph-inner-links", base ? [base.snapshot] : null, (handle) =>
     loadInnerLinks({ handle, scope: base! }),
   );
 }
@@ -71,7 +71,7 @@ export function useSchematic(scope: LevelQueryScope | null, location: string | n
     scope && location
       ? {
           level: { kind: "location", location },
-          period: scope.period,
+          snapshot: scope.snapshot,
           timeWindow: null,
           locations: [],
         }

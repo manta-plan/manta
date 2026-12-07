@@ -2,16 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { LuClock3, LuX } from "react-icons/lu";
 import { useLevelStore, type TimeWindow } from "./level-store";
-import { usePeriods } from "./periods";
+import { useSnapshots } from "./snapshots";
 import { DAY_MS, HOUR_MS, MIN_HOURS, iso, seasonWindow } from "./seasons";
 
-// The time window inside the investment period: its full span, a
+// The time window inside the snapshot selection: its full span, a
 // meteorological season, or a custom range of at least two hours. It slices
-// every time series and what's summed over hours. Global, like the period.
+// every time series and what's summed over hours. Global, like the selection.
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -40,8 +40,15 @@ function rangeLabel(start: number, end: number) {
 const inputValue = (ms: number) => new Date(ms).toISOString().slice(0, 16);
 const fromInput = (value: string) => Date.parse(`${value}:00Z`);
 
+export const TRIGGER_CLASS =
+  "focus-visible:border-accent-500 flex h-8 items-center gap-1.5 border px-2.5 text-[12px] outline-none";
+export const IDLE_TRIGGER_CLASS =
+  "border-surface-600 bg-surface-900 text-surface-300 hover:text-surface-100 rounded-md";
+export const POPUP_CLASS =
+  "border-surface-600 bg-surface-800 text-surface-100 flex w-72 flex-col gap-1 rounded-md border p-2 text-[12px] shadow-2xl shadow-black/50 outline-none";
+
 export function TimeWindowButton() {
-  const { span } = usePeriods();
+  const { span } = useSnapshots();
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const setTimeWindow = useLevelStore((s) => s.setTimeWindow);
   const [open, setOpen] = useState(false);
@@ -58,10 +65,10 @@ export function TimeWindowButton() {
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger
           title="Time window"
-          className={`focus-visible:border-accent-500 flex h-8 items-center gap-1.5 border px-2.5 text-[12px] outline-none ${
+          className={`${TRIGGER_CLASS} ${
             timeWindow
               ? "border-accent-500/60 bg-accent-600/20 text-accent-300 rounded-l-md"
-              : "border-surface-600 bg-surface-900 text-surface-300 hover:text-surface-100 rounded-md"
+              : IDLE_TRIGGER_CLASS
           }`}
         >
           <LuClock3 size={13} />
@@ -74,18 +81,14 @@ export function TimeWindowButton() {
             align="start"
             sideOffset={6}
           >
-            <Popover.Popup className="border-surface-600 bg-surface-800 text-surface-100 flex w-72 flex-col gap-1 rounded-md border p-2 text-[12px] shadow-2xl shadow-black/50 outline-none">
+            <Popover.Popup className={POPUP_CLASS}>
               <WindowOption
                 label="Full span"
                 detail={rangeLabel(spanStart, spanEnd)}
                 active={!timeWindow}
                 onSelect={() => (setTimeWindow(null), setOpen(false))}
               />
-              {seasons.length > 0 && (
-                <div className="text-surface-500 px-2 pt-2 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
-                  Meteorological season
-                </div>
-              )}
+              {seasons.length > 0 && <OptionHeading>Meteorological season</OptionHeading>}
               {seasons.map((season) => (
                 <WindowOption
                   key={season.label}
@@ -124,20 +127,32 @@ export function TimeWindowButton() {
   );
 }
 
-function WindowOption({
+export function OptionHeading({ children }: { children: ReactNode }) {
+  return (
+    <div className="text-surface-500 px-2 pt-2 pb-0.5 text-[10px] font-medium tracking-wide uppercase">
+      {children}
+    </div>
+  );
+}
+
+export function WindowOption({
   label,
   detail,
+  title,
   active,
   onSelect,
 }: {
   label: string;
-  detail: string;
+  detail?: string;
+  title?: string;
   active: boolean;
   onSelect: () => void;
 }) {
   return (
     <button
       type="button"
+      title={title}
+      aria-pressed={active}
       onClick={onSelect}
       className={`hover:bg-surface-700 focus-visible:bg-surface-700 flex items-center justify-between gap-3 rounded px-2 py-1.5 text-left outline-none ${active ? "text-accent-300" : ""}`}
     >
@@ -207,7 +222,7 @@ function CustomRange({
       </button>
       {!valid && (
         <span className="text-surface-500 text-[10px]">
-          At least {MIN_HOURS} hours, inside the period.
+          At least {MIN_HOURS} hours, inside the selection.
         </span>
       )}
     </div>

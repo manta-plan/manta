@@ -45,7 +45,7 @@ function ctx(level: Level, over: Partial<TileContext> = {}): TileContext {
     level,
     results: false,
     stage: "build",
-    period: "2030",
+    snapshot: { period: "2030" },
     windowLabel: "full span",
     inputs: ready(inputs()),
     runResults: null,

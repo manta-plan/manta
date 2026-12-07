@@ -21,8 +21,8 @@ import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId } from "../level";
-import { NO_PERIOD, inPeriod } from "../level-sql";
-import { usePeriods } from "../periods";
+import { inSelection } from "../level-sql";
+import { useSnapshots } from "../snapshots";
 import { loadMatches } from "./change-sql";
 import { opWords, plural } from "./change-wording";
 import { ChangeDialogShell } from "./change-dialog-shell";
@@ -48,7 +48,11 @@ const NEW_DRAFT = "__new__";
 const ANY = "__any__";
 
 const OPS: { value: DraftChangeOp; label: string; hint: string }[] = [
-  { value: "set", label: "Set", hint: "Replaces the value. A time series becomes this constant." },
+  {
+    value: "set",
+    label: "Set",
+    hint: "Replaces the value. A time series becomes this constant.",
+  },
   {
     value: "multiply",
     label: "Multiply",
@@ -72,7 +76,7 @@ export function DraftChangeDialog() {
   const showDraft = useProjectStore((s) => s.showDraft);
   const shownDraft = useShownDraft();
   const openPageId = useOpenRecordPageId();
-  const { period } = usePeriods();
+  const { snapshot } = useSnapshots();
 
   const [draftId, setDraftId] = useState(NEW_DRAFT);
   const [newName, setNewName] = useState("");
@@ -163,10 +167,10 @@ export function DraftChangeDialog() {
   // The filter's matches in the period shown, and the numeric or series attributes they store.
   const matches = useShownData(
     "change-matches",
-    seed && isFilter && filter && period !== null
-      ? [filter.ctype, filter.carrier, filter.location, period]
+    seed && isFilter && filter && snapshot !== null
+      ? [filter.ctype, filter.carrier, filter.location, snapshot]
       : null,
-    (handle) => loadMatches(handle, filter!, period!),
+    (handle) => loadMatches(handle, filter!, snapshot!),
   );
   const matchData = matches.status === "ready" ? matches.data : null;
 
@@ -226,7 +230,7 @@ export function DraftChangeDialog() {
         series > 0
           ? ` (${series.toLocaleString()} with a time series, ${op === "set" ? "replaced by a constant" : "changed value by value"})`
           : "";
-      return `${attribute}: ${opWords(op, number, unit)} for ${plural(matchData.matching, "entity", "entities")}${seriesNote}, counted${inPeriod(period ?? NO_PERIOD)}.`;
+      return `${attribute}: ${opWords(op, number, unit)} for ${plural(matchData.matching, "entity", "entities")}${seriesNote}, counted${inSelection(snapshot ?? {})}.`;
     }
     const change = describeOp(op, number, unit);
     if (detail.status === "loading") return `${attribute}: ${change}`;
@@ -250,8 +254,12 @@ export function DraftChangeDialog() {
     if (!canSave || !isEditing || !record || !target) return;
     const id =
       draftId === NEW_DRAFT
-        ? createDraft({ recordId, parent: record.scenario ?? "", name: newName, description: "" })
-            .id
+        ? createDraft({
+            recordId,
+            parent: record.scenario ?? "",
+            name: newName,
+            description: "",
+          }).id
         : draftId;
     saveDraftChange(id, {
       id: seed?.change?.id,
@@ -327,7 +335,7 @@ export function DraftChangeDialog() {
         hint={
           isFilter
             ? matchData
-              ? `${plural(matchData.matching, "matching entity", "matching entities")}${period === null ? "" : inPeriod(period)}`
+              ? `${plural(matchData.matching, "matching entity", "matching entities")}${snapshot === null ? "" : inSelection(snapshot)}`
               : matches.status === "error"
                 ? "Couldn't count the matching entities."
                 : "Counting…"

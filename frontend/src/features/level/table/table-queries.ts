@@ -97,7 +97,7 @@ export function peaksCte(context: QueryContext, from: "members" | "entities", ha
     return `peaks AS (SELECT NULL::VARCHAR AS entity, NULL::DOUBLE AS peak WHERE false)`;
   return `peaks AS (
     SELECT a.entity, max(a.value) AS peak FROM ${context.handle.name("attributes.p_set")} a JOIN ${from} m ON m.entity = a.entity
-    WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot IS NULL OR (${spanCondition("a.snapshot", context.scope.period, context.scope.timeWindow)}))
+    WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot IS NULL OR (${spanCondition("a.snapshot", context.scope.snapshot, context.scope.timeWindow)}))
     GROUP BY 1)`;
 }
 
@@ -203,7 +203,7 @@ export async function loadMemberEnergy(
     FROM ${context.handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
     JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
-    WHERE p.connection.port = 0 AND ${spanCondition("p.snapshot", context.scope.period, null)}
+    WHERE p.connection.port = 0 AND ${spanCondition("p.snapshot", context.scope.snapshot, null)}
     GROUP BY 1`);
   return new Map(rows.map((row) => [row.entity, Number(row.energy)]));
 }

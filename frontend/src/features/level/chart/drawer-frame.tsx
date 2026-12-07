@@ -8,13 +8,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuChartLine, LuMousePointerClick } from "react-icons/lu";
 import { useShownData } from "../../project/lib/record-data";
 import { useLevelPage } from "../level-page-context";
-import { NO_PERIOD, scopeKey } from "../level-sql";
+import { scopeKey } from "../level-sql";
 import { useLevelStore, type ChartDrawerMode } from "../level-store";
 import { loadAxis } from "./chart-sql";
 import { ChartSpaceContext, bodySpace } from "./use-chart-height";
 
 // The chart drawer's frame: "Chart", the Statistics | Attributes switch, the
-// mode's selectors, the period and window it reads, its actions and the
+// mode's selectors, the snapshot selection and window it reads, its actions and the
 // full screen button, then the chart and a hint. The bar and the hint stay;
 // the chart between them scrolls, and fits its space.
 
@@ -129,7 +129,7 @@ function PeriodNote() {
         : `, ${axis.data.times.length.toLocaleString()} snapshots`;
   return (
     <span className="text-surface-400 text-[11px]">
-      {scope.period === NO_PERIOD ? "" : `Period ${scope.period} · `}
+      {Object.values(scope.snapshot).map((value) => `${value} · `)}
       {timeWindow?.label ?? "Full span"}
       {resolution}
     </span>

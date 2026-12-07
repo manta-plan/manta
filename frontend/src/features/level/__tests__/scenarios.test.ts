@@ -63,7 +63,12 @@ const draft: DraftScenario = {
 describe("toChangeSet", () => {
   it("hands the backend the parent and each change in order", () => {
     const set = toChangeSet(draft);
-    expect(set).toMatchObject({ version: 1, record: "rec", parent: "base", name: "Solar +30%" });
+    expect(set).toMatchObject({
+      version: 1,
+      record: "rec",
+      parent: "base",
+      name: "Solar +30%",
+    });
     expect(set.changes).toEqual([
       {
         attribute: "capital_cost",
@@ -180,9 +185,9 @@ describe("change SQL", () => {
     await loadMatches(
       handle,
       { kind: "filter", ctype: "Generator", carrier: "it's", location: "A" },
-      "2030",
+      { period: "2030" },
     );
-    await loadDraftFigures(handle, draft.changes, "2030");
+    await loadDraftFigures(handle, draft.changes, { period: "2030" });
     const [matches, counts, stored] = sqls;
     expect(matches).toContain("e.in_period AND e.ctype = 'Generator'");
     expect(matches).toContain("e.carrier = 'it''s'");

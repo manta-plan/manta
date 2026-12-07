@@ -88,7 +88,7 @@ function hoursCtes({ handle, scope }: QueryContext): string {
       SELECT (SELECT coalesce(sum(w), 0) FROM weights) AS span_hours,
              (SELECT sum(coalesce(w.value, 1)) FROM ${handle.name("dimensions.snapshot")} d
                 LEFT JOIN ${weighting} w ON w.snapshot = d.snapshot
-              WHERE ${spanCondition("d.snapshot", scope.period, null)}) AS period_hours
+              WHERE ${spanCondition("d.snapshot", scope.snapshot, null)}) AS period_hours
     )`;
 }
 
@@ -98,7 +98,7 @@ const json = (expression: string) => `to_json(${expression})::VARCHAR`;
 export function inputsSql(context: QueryContext, parts: InputParts): string {
   const summary = context.handle.name("manta.attribute_summary");
   const span = (column: string) =>
-    spanCondition(column, context.scope.period, context.scope.timeWindow);
+    spanCondition(column, context.scope.snapshot, context.scope.timeWindow);
   const ctes = [
     levelCtes(context),
     `level_all AS (${levelAllSql(context.scope)})`,
@@ -302,7 +302,7 @@ export function resultParts(level: Level): ResultParts | null {
  */
 export function resultsSql(context: QueryContext, parts: ResultParts): string {
   const span = (column: string) =>
-    spanCondition(column, context.scope.period, context.scope.timeWindow);
+    spanCondition(column, context.scope.snapshot, context.scope.timeWindow);
   const p = context.handle.name("attributes.p");
   const ctes = [
     levelCtes(context),

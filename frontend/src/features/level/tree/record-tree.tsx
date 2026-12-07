@@ -18,7 +18,7 @@ import { isDropped, readShown, useShownData, useShownHandle } from "../../projec
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { levelOfPageId, levelPageId, type Level } from "../level";
 import { NO_SELECTION, useLevelStore } from "../level-store";
-import { usePeriods } from "../periods";
+import { useSnapshots } from "../snapshots";
 import { treeCounts, treeLocations } from "./tree-queries";
 import { useLastReady } from "./use-last-ready";
 import { RecordSearchBox, RecordSearchResults } from "./record-search";
@@ -236,15 +236,15 @@ export function RecordTree() {
   const record = useProjectStore((s) => s.record);
   const recordStatus = useProjectStore((s) => s.recordStatus);
   const reconnect = useProjectStore((s) => s.reconnect);
-  const { period } = usePeriods();
+  const { snapshot } = useSnapshots();
   const counts = useLastReady(
-    useShownData("tree-counts", period === null ? null : [period], (handle) =>
-      treeCounts(handle, period!),
+    useShownData("tree-counts", snapshot === null ? null : [snapshot], (handle) =>
+      treeCounts(handle, snapshot!),
     ),
   );
   const locations = useLastReady(
-    useShownData("tree-locations", period === null ? null : [period], (handle) =>
-      treeLocations(handle, period!),
+    useShownData("tree-locations", snapshot === null ? null : [snapshot], (handle) =>
+      treeLocations(handle, snapshot!),
     ),
   );
   const [containerRef, size] = useElementSize<HTMLDivElement>();
@@ -265,26 +265,26 @@ export function RecordTree() {
   const treeDataRef = useRef(treeData);
   treeDataRef.current = treeData;
 
-  // One folder's children in the shown handle and period: from the cache
+  // One folder's children in the shown handle and snapshot selection: from the cache
   // at once if read before, else read. Until then the folder shows what it
   // had, or skeleton rows. During a switch (no handle) it waits; the
   // switch's end loads it.
   const fetchChildren = useCallback(
     (id: string, force: boolean) => {
       wanted.current.add(id);
-      const key = `${handle?.project}\n${handle?.prefix}\n${period}\n${id}`;
+      const key = `${handle?.project}\n${handle?.prefix}\n${JSON.stringify(snapshot)}\n${id}`;
       if (
         !record ||
         !handle ||
-        period === null ||
+        snapshot === null ||
         (!force && loaded[id]) ||
         loading.current.has(key)
       )
         return;
       const lazy = findTreeNode(treeDataRef.current ?? [], id)?.lazy;
       if (!lazy) return;
-      const { cached, read } = readShown("tree-children", handle, [id, period], (handle) =>
-        loadChildren(handle, lazy, id, record, period),
+      const { cached, read } = readShown("tree-children", handle, [id, snapshot], (handle) =>
+        loadChildren(handle, lazy, id, record, snapshot),
       );
       if (cached) {
         setLoaded((current) => ({ ...current, [id]: orNone(id, cached) }));
@@ -303,17 +303,17 @@ export function RecordTree() {
         })
         .finally(() => loading.current.delete(key));
     },
-    [handle, loaded, period, record],
+    [handle, loaded, snapshot, record],
   );
   const ensureLoaded = useCallback((id: string) => fetchChildren(id, false), [fetchChildren]);
 
-  // Another scenario or period shown: every folder asked for, read again.
+  // Another scenario or snapshot selection shown: every folder asked for, read again.
   // The previous lists stay until each arrives.
   useEffect(() => {
     for (const id of wanted.current) fetchChildren(id, true);
-    // Only when the handle or period changes.
+    // Only when the handle or snapshot selection changes.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [handle, period]);
+  }, [handle, snapshot]);
 
   // The open level's row is unfolded to and scrolled into view, whether
   // it was picked here, in search, in the table or on the map; so is the
@@ -354,12 +354,12 @@ export function RecordTree() {
       >
         {/* Over the tree rather than instead of it, so the tree keeps its
             open folders for when the search clears. */}
-        {treeData && search.trim() && period !== null && (
+        {treeData && search.trim() && snapshot !== null && (
           <div
             className="bg-surface-800 absolute inset-0 z-10"
             onKeyDown={(event) => event.stopPropagation()}
           >
-            <RecordSearchResults term={search} period={period} />
+            <RecordSearchResults term={search} snapshot={snapshot} />
           </div>
         )}
         {!treeData ? (

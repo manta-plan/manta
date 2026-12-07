@@ -75,7 +75,11 @@ describe("crossFilterLabel", () => {
 
 describe("cross-tree filter in SQL", () => {
   it("adds the filter's conditions to the level's", () => {
-    const sql = membersSql(location, [], { kind: "carrier", ctype: "Generator", carrier: "solar" });
+    const sql = membersSql(location, [], {
+      kind: "carrier",
+      ctype: "Generator",
+      carrier: "solar",
+    });
     expect(sql).toBe(
       "SELECT * FROM entities WHERE in_period AND list_contains(locations, 'BE0 0') AND ctype = 'Generator' AND carrier IS NOT DISTINCT FROM 'solar'",
     );
@@ -85,7 +89,11 @@ describe("cross-tree filter in SQL", () => {
   });
 
   it("keys a filtered scope apart from the plain one", () => {
-    const plain: LevelQueryScope = { level: location, period: "2030", timeWindow: null };
+    const plain: LevelQueryScope = {
+      level: location,
+      snapshot: { period: "2030" },
+      timeWindow: null,
+    };
     expect(scopeKey({ ...plain, filter: { kind: "component", ctype: "Generator" } })).not.toBe(
       scopeKey(plain),
     );
@@ -95,7 +103,7 @@ describe("cross-tree filter in SQL", () => {
   it("reads the buses of a location or bus filter for a component's prices", () => {
     const scope: LevelQueryScope = {
       level: generator,
-      period: "2030",
+      snapshot: { period: "2030" },
       timeWindow: null,
       filter: { kind: "location", location: "BE0 0" },
     };

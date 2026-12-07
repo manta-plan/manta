@@ -21,7 +21,7 @@ export function LevelTiles() {
     level,
     results,
     stage,
-    period: scope?.period ?? "",
+    snapshot: scope?.snapshot ?? {},
     windowLabel: timeWindow?.label ?? "full span",
     inputs,
     runResults,

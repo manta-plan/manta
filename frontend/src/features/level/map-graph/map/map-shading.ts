@@ -9,7 +9,7 @@ import { baseScope } from "../map-graph-data";
 import type { LineColouring, RegionShading } from "./map-layer-store";
 
 // The values the map colours by: one per location (region shading) or per
-// Line (line colouring), over the period and time window. On Inspect a
+// Line (line colouring), over the snapshot selection and time window. On Inspect a
 // capacity is the optimised one where the solve set it. Energy is weighted
 // by snapshot_weighting_generators and a constant p_set counts for every
 // snapshot, as elsewhere in the app.

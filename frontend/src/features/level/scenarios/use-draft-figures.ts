@@ -10,7 +10,7 @@ import {
 } from "../../project/lib/draft-scenarios";
 import { useShownData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
-import { usePeriods } from "../periods";
+import { useSnapshots } from "../snapshots";
 import { formatValue } from "./change-wording";
 import { loadDraftFigures, valueKey, type DraftFigures } from "./change-sql";
 
@@ -21,14 +21,14 @@ import { loadDraftFigures, valueKey, type DraftFigures } from "./change-sql";
 
 export function useDraftFigures(draft: DraftScenario): DraftFigures | null {
   const scenario = useProjectStore((s) => s.record?.scenario ?? null);
-  const { period } = usePeriods();
+  const { snapshot } = useSnapshots();
   const changes = draft.changes.filter((change) => change.kind === "attribute");
   const args =
-    draft.parent === scenario && period !== null && changes.length > 0
-      ? [draft.id, JSON.stringify(changes), period]
+    draft.parent === scenario && snapshot !== null && changes.length > 0
+      ? [draft.id, JSON.stringify(changes), snapshot]
       : null;
   const figures = useShownData("draft-figures", args, (handle) =>
-    loadDraftFigures(handle, changes, period!),
+    loadDraftFigures(handle, changes, snapshot!),
   );
   return figures.status === "ready" ? figures.data : null;
 }

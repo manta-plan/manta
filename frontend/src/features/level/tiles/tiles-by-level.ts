@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Level } from "../level";
-import { inPeriod } from "../level-sql";
+import { inSelection, type SnapshotSelection } from "../level-sql";
 import { capacityUnit, formatMega, formatNumber, formatPercent, plural } from "./format";
 import type { Group, TileInputs, TileResults } from "./tile-queries";
 import type { TileSpec } from "./tile";
@@ -25,7 +25,7 @@ export interface TileContext {
   /** Inspect with a run result shown: result tiles read it, capacity tiles are "Actual". */
   results: boolean;
   stage: "build" | "inspect";
-  period: string;
+  snapshot: SnapshotSelection;
   /** What the window is called ("Winter", "Mon 7 Jan – Sun 13 Jan", "full span"). */
   windowLabel: string;
   inputs: Source<TileInputs>;
@@ -121,7 +121,7 @@ function opener(
 // ——— Tiles shared by several levels ———
 
 function activeEntities(ctx: TileContext): TileSpec {
-  return fromInputs(ctx, "active", `Entities active${inPeriod(ctx.period)}`, ({ counts }) => {
+  return fromInputs(ctx, "active", `Entities active${inSelection(ctx.snapshot)}`, ({ counts }) => {
     const parts =
       counts.with_status > 0
         ? [
@@ -235,7 +235,10 @@ function totalCapacity(ctx: TileContext, ctype: string): TileSpec {
   return fromInputs(ctx, "total-capacity", prefixed(ctx, "Total capacity"), ({ groups }) => {
     const existing = sum(groups.map((group) => group.capacity));
     if (!ctx.results)
-      return { value: formatMega(existing, unit), detail: "Existing · new build shown in Inspect" };
+      return {
+        value: formatMega(existing, unit),
+        detail: "Existing · new build shown in Inspect",
+      };
     const added = sum(groups.map((group) => group.new_build));
     return {
       value: formatMega(sum(groups.map((group) => group.actual)), unit),
@@ -552,7 +555,12 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
   const entity = ctx.inputs.status === "ready" ? ctx.inputs.data.entity : null;
   if (ctx.inputs.status === "ready" && entity === null)
     return [
-      { key: "missing", label: "Entity", value: DASH, detail: `Not active${inPeriod(ctx.period)}` },
+      {
+        key: "missing",
+        label: "Entity",
+        value: DASH,
+        detail: `Not active${inSelection(ctx.snapshot)}`,
+      },
     ];
   const ctype = entity?.ctype ?? null;
   const unit = capacityUnit(entity?.cap_attribute ?? null);
@@ -609,7 +617,7 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
   }
   if (ctx.results && ctype !== null && ctype !== "Load" && entity?.cap_attribute) {
     tiles.push(
-      fromResults(ctx, "optimised", `Optimised${inPeriod(ctx.period)}`, ({ entity: e }) => ({
+      fromResults(ctx, "optimised", `Optimised${inSelection(ctx.snapshot)}`, ({ entity: e }) => ({
         value: e?.capacity_opt == null ? DASH : formatMega(e.capacity_opt, unit),
         detail: `${e?.cap_attribute}_opt`,
       })),
@@ -619,7 +627,7 @@ function entityTiles(ctx: TileContext): (TileSpec | null)[] {
       fromResults(
         ctx,
         "energy",
-        `${generator ? "Generation" : "Throughput"}${inPeriod(ctx.period)}`,
+        `${generator ? "Generation" : "Throughput"}${inSelection(ctx.snapshot)}`,
         ({ entity: e }, results) => {
           const flow = flowOf(results, ctype);
           const energy =

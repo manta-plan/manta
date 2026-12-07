@@ -48,7 +48,7 @@ export interface BranchRow {
 export function baseScope(scope: LevelQueryScope): LevelQueryScope {
   return {
     level: ALL_ENTITIES,
-    period: scope.period,
+    snapshot: scope.snapshot,
     timeWindow: scope.timeWindow,
     locations: [],
     lines: [],
@@ -125,7 +125,7 @@ function loadBranches(context: QueryContext): Promise<BranchRow[]> {
 /** Branches between locations, active in the period. */
 export function useBranches(scope: LevelQueryScope | null) {
   const base = scope && baseScope(scope);
-  return useShownData("side-branches", base ? [base.period] : null, (handle) =>
+  return useShownData("side-branches", base ? [base.snapshot] : null, (handle) =>
     loadBranches({ handle, scope: base! }),
   );
 }
@@ -392,7 +392,7 @@ async function loadFocus(context: QueryContext, entity: string): Promise<FocusTa
 /** Where the entity the table asked about is: its site, its bus's location, a branch's ends. */
 export function useFocusTarget(scope: LevelQueryScope | null, entity: string | null) {
   const base = scope && baseScope(scope);
-  return useShownData("side-focus", base && entity ? [base.period, entity] : null, (handle) =>
+  return useShownData("side-focus", base && entity ? [base.snapshot, entity] : null, (handle) =>
     loadFocus({ handle, scope: base! }, entity!),
   );
 }
