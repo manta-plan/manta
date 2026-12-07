@@ -8,6 +8,7 @@ import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import type { PlaybookIssue } from "../../../utils/playbookTypes";
 import { splitInputIssues } from "../../playbook-config/inputs";
+import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import {
@@ -31,6 +32,8 @@ import { RunStepsSection, RunStepsWarning } from "./run-steps";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
+// What "Why did this fail?" puts in the chat, ready to send.
+const whyFailedQuestion = "Why did this run fail?";
 // A text field changes with every key: an edited draft is planned once the typing pauses.
 const planDelayMs = 300;
 
@@ -133,6 +136,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const closeRunNodeConfigDrawer = useProjectStore((s) => s.closeRunNodeConfigDrawer);
   const configuringRunNodeId = useProjectStore((s) => s.configuringRunNodeId);
   const openRunNodeConfigDrawer = useProjectStore((s) => s.openRunNodeConfigDrawer);
+  const openAiChat = useProjectStore((s) => s.openAiChat);
 
   const kind = selected?.kind;
   const playbookName =
@@ -290,6 +294,21 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         <h1 className="text-surface-50 min-w-0 truncate text-[13px] font-semibold">
           {draft?.playbook ?? (selected.kind === "run" ? selected.run.name : "")}
         </h1>
+        {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
+          <button
+            className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+            onClick={() =>
+              openAiChat({
+                run: { id: selected.run.id, name: selected.run.name },
+                question: whyFailedQuestion,
+              })
+            }
+            type="button"
+          >
+            <RaiMascot className="text-accent-500" size={18} />
+            Why did this fail?
+          </button>
+        ) : null}
       </div>
 
       <div className="border-surface-600 shrink-0 border-b p-3">
