@@ -433,10 +433,11 @@ Decided, built in #523:
 - `time_partition` cannot run under any `select`, because it writes the `snapshot.<name>` property on the snapshot axis, which every member of every other dimension shares.
   `BlockDims.selectable=False` marks this.
 
-Open:
+Decided by the author on 2026-12-07:
 
-- Where a selected dimension is put back on a write: `Selection.lift` of `datarecord` (recommended), or the block on the PyPSA network.
-  No `datarecord` issue is raised yet.
-- How a block learns the label it was cut to: the `Selection` of `datarecord` exposes its labels (recommended), or a block input.
-- Until both land, `playbook-library` reads past the cut through `narrowed_period`, `unnarrowed` and `_with_period`.
-- Validation has to know the dimensions and the parts of compound labels of a store before it accepts `select: {weather_year: 2010}` (#269).
+- `datarecord` puts a selected dimension back on a write, through `Selection.lift`, and not the block on the PyPSA network.
+  On `datarecord` main at `24c750f7`, the PyPSA tool writes results over a selection, but refuses a full export over one.
+- A block reads the member it was cut to from `labels` on the `Selection` it receives, and not from a block input.
+  `datarecord` has this today, so it needs no change there.
+- Until `playbook-library` uses both, it reads past the cut through `narrowed_period`, `unnarrowed` and `_with_period`.
+- The backend reads the dimensions and the parts of compound labels of a store from the manifest of the data record, so validation can accept `select: {weather_year: 2010}` (#269).

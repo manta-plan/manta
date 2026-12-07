@@ -23,7 +23,6 @@ It lists every PR and issue, the before state, the after state, and the gaps.
 
 The table below shows each element that the ADR decides, the decision as it stands, and where it is built or tracked.
 "Decided" means the author or a merged PR settled it, and "proposed in this ADR" means that the ADR introduces it and no PR has it yet.
-"Open" means [`open-decisions.md`](open-decisions.md) states options and a recommendation.
 
 | Element | Decision | Status | Built or tracked in |
 | --- | --- | --- | --- |
@@ -38,13 +37,13 @@ The table below shows each element that the ADR decides, the decision as it stan
 | Types of dimension labels | A member has the type of its dimension's labels; the type comes from the manifest of the data record; the frontend reads labels through the datarecord session, with a field per kind of dimension; a playbook names a part of a compound dimension (`timestep`, `period`), and the PyPSA tool of `datarecord` is to build `snapshot` as compound in every record | Decided 2026-12-04 and 2026-12-06 | #529, #530, #531, #532, #426, #269 |
 | Blocks and dimensions | A block declares `requires`, `adds`, `removes`, and the dimensions it must not receive (`excludes`); period settings leave the blocks | Decided 2026-12-04, no PR has it | #523 |
 | `selectable` on `BlockDims` | A block that writes dimensions or properties cannot run under a `select` | Decided in the #523 review, built in #523 | #523 |
-| Capacities between steps | Expansion blocks ignore every optimised capacity of earlier revisions; dispatch blocks fix them and refuse undecided assets; myopic carries only what its own earlier periods built. Opinionated: some modellers carry capacity between expansion runs | Decided in the #523 review, built in #523 | #523 |
+| Capacities between steps | The shipped expansion blocks ignore every optimised capacity of earlier revisions; the shipped dispatch blocks fix them and refuse undecided assets. Each block declares its rule; a block may follow other logic; a run cannot change it | Decided in the #523 review, built in #523 | #523 |
 | `CAPACITIES` flag | Each block of `playbook-library` that solves a PyPSA network declares `Capacities.EXPAND` or `Capacities.FIXED`; no default, and a solving block without it fails; not in the engine or the catalogue | Decided in the #523 review, built in #523 | #523 |
 | `time_partition` under `select` | Cannot run under any `select`, because it writes `snapshot.<name>` on the axis that every member shares; `selectable=False` marks it | Decided in the #523 review, built in #523 | #523 |
 | A select-time rule per dimension | Rejected: "built" differs per block, and the PyPSA tool of `datarecord` already drops inactive assets | Rejected in the #523 review | #523 |
-| Putting a selected dimension back on write | `Selection.lift` of `datarecord`, which must rebuild a part of a compound label | Open | No `datarecord` issue yet |
-| The member a block was cut to | The `Selection` of `datarecord` exposes its labels; until then `playbook-library` reads past the cut | Open | #523 |
-| Dimensions and parts of a store in validation | Read from the manifest of the data record | Open | #269 |
+| Putting a selected dimension back on write | `Selection.lift` of `datarecord`, which rebuilds a part of a compound label; the PyPSA tool still refuses a full export over a selection | Decided 2026-12-07; results written today, full export waits on `datarecord` | `datarecord` issue not yet raised |
+| The member a block was cut to | The block reads `labels` on the `Selection` it receives, which `datarecord` has today; until then `playbook-library` reads past the cut | Decided 2026-12-07, no PR has it | #523 |
+| Dimensions and parts of a store in validation | The backend reads them from the manifest of the data record, and `playbook` checks the dimensions of each step against them | Decided 2026-12-07, no PR has it | #269 |
 | Default config files | Removed; values become block defaults or required inputs | Decided, open PR | #547 (#464) |
 | Record references in settings | `x-manta-record` on block settings | Decided, merged 2026-12-04; frontend and backend use not started | #312 (#311), #426 |
 | Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it can replace a written-out `with` value, not one set by an expression; the backend stores both as sent | Decided, merged 2026-12-04 | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
@@ -52,14 +51,8 @@ The table below shows each element that the ADR decides, the decision as it stan
 | Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
 | Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=` | Decided 2026-12-06 | #556, #561 threads, #480 |
 | Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record; `check-settings` at the start of a run | Proposed in this ADR | #485, #269, #489 |
-| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step; a status and a log per step; cancel and "Run again" | Proposed in this ADR; the log of a step in an open PR | #572 (#537), #534, #189 |
+| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step, with issues on the fields at fault where it has a place in the settings; a status and a log per step; cancel and "Run again" | Proposed in this ADR; the log of a step in an open PR | #572 (#537), #534, #189 |
 | Output of a run | The revision of its last step; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab | Decided 2026-12-06, proposed in this ADR | #370, #545 |
-
-## Open decisions
-
-[`open-decisions.md`](open-decisions.md) lists the three decisions that the ADR leaves open, each with its options and a recommendation, and the five that the author settled on 2026-12-06.
-It links the issue that decides the open one.
-An element that has a design is not on that page: the ADR proposes it, and the plan of each part builds it.
 
 ## Plans for each part
 
