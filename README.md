@@ -451,7 +451,8 @@ max by (name) (max_over_time(container_memory_working_set_bytes{name=~"datarecor
 ```
 
 Replace the filter with `container_label_io_prefect_flow_run_id!=""` for the blocks, or with `container_label_com_docker_compose_service!=""` for the services.
-`container_memory_working_set_bytes` is the memory a container cannot give back, which is what the kernel counts when it kills one for running out of memory.
+`container_memory_working_set_bytes` is a container's memory use minus the file cache it has not read recently, which the kernel frees first.
+It is the best estimate of the memory a container needs, and the number to compare with a memory limit.
 The other metrics are `container_memory_rss`, `container_memory_cache`, `container_memory_max_usage_bytes`, `container_spec_memory_limit_bytes`, `container_cpu_usage_seconds_total`, `container_oom_events_total`, `container_start_time_seconds`, and `container_last_seen`.
 The last two bracket how long a block's container lived; the duration of the playbook run itself is in Prefect.
 

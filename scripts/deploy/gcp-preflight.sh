@@ -112,11 +112,15 @@ check_vm_service_account() {
     return 0
   fi
 
-  response=$(curl -sS -X POST -w '\n%{http_code}' \
+  if ! response=$(curl -sS -X POST -w '\n%{http_code}' \
     -H "Authorization: Bearer $token" \
     -H "Content-Type: application/json" \
     -d '{"permissions": ["iam.serviceAccounts.actAs"]}' \
-    "https://iam.googleapis.com/v1/projects/${GCP_PROJECT}/serviceAccounts/${VM_SERVICE_ACCOUNT}:testIamPermissions")
+    "https://iam.googleapis.com/v1/projects/${GCP_PROJECT}/serviceAccounts/${VM_SERVICE_ACCOUNT}:testIamPermissions"); then
+    echo "::warning::Could not check $VM_SERVICE_ACCOUNT: the IAM API did not answer."
+    unchecked=1
+    return 0
+  fi
   status=${response##*$'\n'}
   response=${response%$'\n'*}
 

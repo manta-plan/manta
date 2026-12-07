@@ -151,18 +151,20 @@ has_service_account() {
 
 # install_if_changed <file of the checkout> <target>
 # Succeeds when it changed the target, so the caller knows to restart whatever
-# reads it.
+# reads it. A copy that fails ends the deployment, because the callers test the
+# result and would take the failure for an unchanged target.
 install_if_changed() {
   if cmp -s "$1" "$2"; then
     return 1
   fi
-  install -D -m 0644 "$1" "$2"
+  install -D -m 0644 "$1" "$2" || exit 1
 }
 
 # Installs the Google Cloud Ops Agent with Google's own installer, see
 # https://cloud.google.com/monitoring/agent/ops-agent/installation, and gives
 # it the configuration of this commit. Stays on major version 2, the one that
-# configuration is written for.
+# configuration is written for. Also restarts an agent that is not running, so
+# that a deployment whose restart failed is not the last one to try.
 setup_ops_agent() {
   if dpkg-query --show --showformat '${Status}' google-cloud-ops-agent 2>/dev/null | grep -q 'ok installed'; then
     echo "==> The Ops Agent is already installed"
@@ -175,7 +177,8 @@ setup_ops_agent() {
     rm -f "$installer"
   fi
 
-  if install_if_changed docker/conf/ops-agent.yaml "$OPS_AGENT_CONFIG"; then
+  if install_if_changed docker/conf/ops-agent.yaml "$OPS_AGENT_CONFIG" ||
+    ! systemctl is-active --quiet google-cloud-ops-agent; then
     echo "==> Restarting the Ops Agent with the configuration of this commit"
     if ! systemctl restart google-cloud-ops-agent; then
       echo "The Ops Agent does not start with docker/conf/ops-agent.yaml. Its own message is in: journalctl --unit 'google-cloud-ops-agent*' --since '5 minutes ago'" >&2
