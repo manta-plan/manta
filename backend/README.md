@@ -81,8 +81,7 @@ The stores, sizes and `base` revisions:
 | `BEL-full-res` | 25.9 MB | `71869ed7-15b8-458f-ba56-2f7ce0249e5e` |
 | `HRV-SVN-full-res-weather-years` | 116.4 MB | `7629601e-e454-4986-b857-fe14493144fa` |
 
-Each store's `store.json` names its revisions under `references`.
-The one scenario without a `base` is the root, which a run starts from.
+Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
 `HRV-SVN-full-res-weather-years` is left out of `EXAMPLE_DATA_STORES` by default for its size.
 The integration tests download only `ac-dc-meshed`.

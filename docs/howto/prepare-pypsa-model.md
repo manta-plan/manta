@@ -94,8 +94,8 @@ Manta only opens a data record whose first revision is a `scenario`.
 
 ## Name the base revision
 
-Manta starts every run from the root scenario: the one scenario in `store.json` without a `base`.
-`store.json` is in the folder of the data record.
+Manta starts every run from the revision called `base`.
+It finds that name in `store.json`, in the folder of the data record.
 To name the revision, write that file:
 
 ```python
