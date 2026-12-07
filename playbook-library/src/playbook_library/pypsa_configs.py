@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections.abc import Sequence
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
-from playbook.blocks.core import ConfigSchema
+from playbook.blocks import ConfigSchema, RecordProperty
 from pydantic import ConfigDict, Field, computed_field, model_validator
 
 from playbook_library import linopy_configs
@@ -50,24 +50,16 @@ class PyPSAOptimizeSchema(ConfigSchema):
     model_config = ConfigDict(title="Optimisation")
 
     snapshots: Sequence | None = None
-    """A list of snapshots to optimise, must be a subset of n.snapshots, defaults to n.snapshots"""
+    """Snapshots to solve, a subset of the model's snapshots. None solves all of them."""
 
     multi_investment_periods: bool = False
-    """Whether to optimise as a single investment period or to optimise in multiple investment
-    periods.
-
-    If multiple investment periods requested, the `period` dimension must exist in the
-    model data.
-    """
+    """Solve all investment periods together. Needs a model with a `period` dimension."""
 
     transmission_losses: _PyPSAOptimizeTransmissionLossesSchema | None = None
-    """Include piecewise linear approximation of transmission losses for passive branches
-
-    See `https://go.pypsa.org/transmission-losses` for details.
-    """
+    """Approximate transmission losses on passive branches (go.pypsa.org/transmission-losses)."""
 
     linearized_unit_commitment: bool = False
-    """Whether to optimise using the linearised unit commitment formulation or not."""
+    """Use the linearised unit commitment formulation."""
 
     model_kwargs: linopy_configs.LinopyModelSchema = Field(
         default_factory=linopy_configs.LinopyModelSchema
@@ -77,8 +69,7 @@ class PyPSAOptimizeSchema(ConfigSchema):
     # extra_functionality: Callable | None = None # we do not allow this in blocks
 
     assign_all_duals: bool = False
-    """Whether to assign all dual values or only those that already have a designated place in the
-    network."""
+    """Keep every dual value, not only those the network has a place for."""
 
     solver_name: Literal["highs"] = "highs"
     """Name of the solver to use."""
@@ -88,28 +79,16 @@ class PyPSAOptimizeSchema(ConfigSchema):
     # compute_infeasibilities: bool = False # we do not allow this in MVP blocks
 
     include_objective_constant: bool = True
-    """Whether to include the objective constant (capital costs of existing infrastructure) as a
-    variable in the objective function.
-
-    Setting to False improves LP numerical conditioning, but the objective then leaves out the
-    capital costs of what already exists."""
+    """Include the capital cost of existing assets in the objective."""
 
     committable_big_m: float | None = None
-    """Big-M value for committable+extendable constraints.
-
-    If None, PyPSA infers a scale from the network (e.g. peak load).
-    Otherwise this numeric bound is used when no component-specific limit (p_nom_max) is available.
-    """
+    """Big-M for committable, extendable assets without `p_nom_max`. None lets PyPSA infer it."""
 
     meshed_thresholds: Sequence[int] = Field(default_factory=lambda: [30, 100, 400])
-    """Thresholds for splitting buses into nodal-balance constraint groups by bus connectivity
-    count."""
+    """Bus connectivity thresholds that group the nodal balance constraints."""
 
     piecewise_options: list[PiecewiseOptions] = Field(default_factory=list)
-    """Options to override defaults in piecewise constraint formulation.
-
-    Each operator is interpreted as ``y operator f(x)``.
-    """
+    """Overrides for piecewise constraints, each read as `y operator f(x)`."""
 
     @computed_field
     def solver_options(self) -> linopy_configs.HighsOptions:
@@ -127,10 +106,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     """Number of snapshots to consider in each iteration."""
 
     overlap: int = 0
-    """Number of snapshots to overlap between two iterations.
-
-    Results of overlapping snapshots will be superseded by those provided by the next
-    iteration(s)."""
+    """Snapshots shared by two windows. The later window's results replace the earlier ones."""
 
     @model_validator(mode="after")
     def overlap_must_be_shorter_than_horizon(self: Self) -> Self:
@@ -139,22 +115,44 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
         return self
 
 
-class PyPSAOptimizeBlockConfig(ConfigSchema):
-    optimize_config: PyPSAOptimizeSchema = Field(default_factory=PyPSAOptimizeSchema)
-    time_aggregation: str | None = None
-    """The time aggregation to solve by: the `name` given to an earlier `time_partition` block.
+class Aggregation(ConfigSchema):
+    model_config = ConfigDict(title="Model Aggregation")
 
-    A time aggregation groups the snapshots into clusters, and the block solves one
-    snapshot per cluster. The results cover every snapshot, spread over the cluster each
-    falls in. A model without that time aggregation is refused. None solves at full
-    resolution. A time aggregation cannot be combined with `optimize_config.snapshots`.
-    """
+    snapshot: Annotated[str, RecordProperty("snapshot")] | None = None
+    """Time aggregation to solve by: the `name` of an earlier `time_partition` step."""
+
+    bus: Annotated[str, RecordProperty("bus")] | None = None
+    """Bus property to merge buses of one carrier by, such as `country`."""
+
+    entity: Annotated[str, RecordProperty("entity")] | None = None
+    """Entity property to merge assets by, such as `carrier`."""
+
+    ungrouped: Literal["keep", "drop"] = "keep"
+    """What to do with an asset that has no `entity` value: solve it alone, or leave it out."""
+
+    clip_p_max_pu: float | None = Field(None, ge=0.0)
+    """Set time-varying `p_max_pu` and `p_min_pu` values and storage unit `inflow` at or below
+    this threshold, by absolute value, to 0, as PyPSA-Eur does."""
+
+    @model_validator(mode="after")
+    def drop_needs_entity(self: Self) -> Self:
+        if self.ungrouped == "drop" and self.entity is None:
+            raise ValueError("`ungrouped: drop` needs `entity` to be set.")
+        return self
+
+
+class PyPSAOptimizeBlockConfig(ConfigSchema):
+    model_config = ConfigDict(title="Optimisation & Aggregation")
+
+    optimize_config: PyPSAOptimizeSchema = Field(default_factory=PyPSAOptimizeSchema)
+    aggregation: Aggregation = Field(default_factory=Aggregation)
+    """Merge buses, assets and snapshots before solving. Results cover the full model."""
 
     @model_validator(mode="after")
     def snapshots_are_not_chosen_with_a_time_aggregation(self: Self) -> Self:
-        if self.time_aggregation is not None and self.optimize_config.snapshots is not None:
+        if self.aggregation.snapshot is not None and self.optimize_config.snapshots is not None:
             raise ValueError(
-                "`optimize_config.snapshots` cannot be set together with `time_aggregation`."
+                "`optimize_config.snapshots` cannot be set together with `aggregation.snapshot`."
             )
         return self
 
@@ -169,7 +167,4 @@ class LoadSheddingConfig(ConfigSchema):
     """The most load each bus can shed, in the unit `sign` sets."""
 
     sign: float = 1e-3
-    """The scale of shed load against the model's power unit.
-
-    With power in MW, 1e-3 counts shed load in kW.
-    """
+    """Scale of shed load against the model's power unit; 1e-3 turns MW into kW."""

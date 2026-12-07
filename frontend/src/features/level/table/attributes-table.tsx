@@ -147,6 +147,11 @@ export function AttributesTable({
 
   const term = search.trim().toLowerCase();
   const shown = rows?.filter((row) => !term || row.attribute.toLowerCase().includes(term)) ?? [];
+  const rowCountLabel = rows
+    ? shown.length === rows.length
+      ? `${rows.length} attributes`
+      : `${shown.length} of ${rows.length} attributes`
+    : undefined;
   const status =
     detail.status === "error"
       ? `Couldn't load the attributes: ${detail.error}`
@@ -158,7 +163,7 @@ export function AttributesTable({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <TableBar title="Attributes">
+      <TableBar title="Attributes" rowCountLabel={rowCountLabel}>
         <div className="border-surface-600 bg-surface-950 focus-within:border-accent-500 flex h-7 w-48 items-center gap-1.5 rounded border px-2">
           <LuSearch size={12} className="text-surface-400 shrink-0" />
           <input
@@ -234,13 +239,6 @@ export function AttributesTable({
             Nothing matches “{search.trim()}”.
           </div>
         )}
-      </div>
-      <div className="border-surface-700 text-surface-400 flex h-7 shrink-0 items-center border-t px-3 text-[11px] tabular-nums">
-        {rows
-          ? shown.length === rows.length
-            ? `${rows.length} attributes`
-            : `${shown.length} of ${rows.length} attributes`
-          : ""}
       </div>
     </div>
   );

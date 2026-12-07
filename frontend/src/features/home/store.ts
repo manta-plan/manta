@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { create } from "zustand";
-import { removeProjectInspections } from "../analyse/lib/project-inspections";
-import { removeProjectReports } from "../analyse/lib/project-reports";
+import { removeProjectDashboards } from "../analyse/lib/project-dashboards";
 import { removeProjectRuns } from "../project/lib/project-runs";
 import { removeProjectScenarios } from "../project/lib/project-scenarios";
 
@@ -88,11 +87,14 @@ const themeStorageKey = "manta-plan-theme";
 const projectsStorageKey = "manta-local-home-data";
 
 function readInitialTheme(): Theme {
+  let saved: string | null;
   try {
-    return window.localStorage.getItem(themeStorageKey) === "light" ? "light" : "dark";
+    saved = window.localStorage.getItem(themeStorageKey);
   } catch {
-    return "dark";
+    saved = null;
   }
+  if (saved === "light" || saved === "dark") return saved;
+  return globalThis.window?.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
 function readInitialProjects(): Project[] {
@@ -177,8 +179,7 @@ export const useAppStore = create<HomeState>((set, get) => ({
     // What the project workspace saved under this project goes with it.
     removeProjectScenarios(id);
     removeProjectRuns(id);
-    removeProjectInspections(id);
-    removeProjectReports(id);
+    removeProjectDashboards(id);
     const projects = get().projects.filter((project) => project.id !== id);
     persistProjects(projects);
     set({ projects });

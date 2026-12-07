@@ -41,7 +41,8 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
-  examples.py                   The example run: the `expand` playbook on the Belgian test model
+  datarecord_helpers.py         What block settings can name in a datarecord revision
+  examples.py                   The example run: `cluster-expand-dispatch` on the Belgian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
     configs/                    The default settings of each playbook, by step id
@@ -55,16 +56,18 @@ pixi run -e dev test     # packaging, registration, and the catalogue, without P
 pixi run -e full test    # everything, including the blocks and the end-to-end run
 ```
 
-To see a whole playbook run, run the `expand` playbook on the Belgian test model from the public `manta-public-test-data` bucket:
+To see a whole playbook run, run the `cluster-expand-dispatch` playbook on the full-resolution Belgian test model from the public `manta-public-test-data` bucket:
 
 ```bash
 pixi run -e full python -m playbook_library.examples [directory]
 ```
 
 Each block writes its result as a new revision into the store it reads, and the bucket is read-only.
-So the script first copies the datarecord store into `<directory>/BEL-pre-aggregated/`, or into a new temporary directory if you give none.
-The `expand` playbook then solves an overnight capacity expansion with its default settings, and the script prints the final revision.
-The run takes about a minute on a laptop.
+So the script first copies the datarecord store into `<directory>/BEL-full-res/`, or into a new temporary directory if you give none.
+With its default settings, the playbook splits the year into 730 segments, then solves an overnight capacity expansion and a rolling horizon dispatch.
+Each solve merges the buses by `busmap_5` and the assets by `technology_group`, which gives the five regions of `BEL-pre-aggregated`,
+and spreads its results back over every bus and asset.
+The script prints the final revision.
 
 To run a single block instead, without a playbook around it:
 
@@ -107,14 +110,15 @@ Keep PyPSA imports inside the block modules.
 ## Adding a playbook
 
 1. Write it as a YAML document in `playbooks/`.
-   For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md), and for a real playbook, see `expand.yaml`.
+   For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md).
+   For a real playbook, see `culster-expand-dispatch.yaml`.
 2. Write in the step's `with` only the settings that a run must not change.
    A run can give every other setting of the block.
 3. Declare an input for a value that decides which steps run, or that several steps share.
    `cluster_expand_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
    Give every input a default, so that a user can run the playbook without setting any.
 4. Write the default of every other setting in `playbooks/configs/`, in a file with the same name as the playbook file, by step id.
-   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `time_aggregation` each expansion step solves by, the dispatch windows of `dispatch`, and that `dispatch` sheds load where its fixed capacities fall short.
+   `configs/cluster_expand_dispatch.yaml` sets the time aggregation of `cluster`, the `aggregation` each expansion step solves by, and the dispatch windows of `dispatch`.
    A run starts from these settings and can change each of them.
 5. Run the tests.
    The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs and default settings, so a default that cannot run fails there.

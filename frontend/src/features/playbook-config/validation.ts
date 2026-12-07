@@ -3,31 +3,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
-import type { BlockConfigSchema, PlaybookStep } from "../../utils/playbookTypes";
+import type { BlockConfigSchema } from "../../utils/playbookTypes";
 import { exactlyOneErrors, exactlyOneOf } from "./exclusiveSettings";
+import type { PlaybookStep } from "./steps";
 
 const ajv = new Ajv({ allErrors: true, strict: false });
-ajv.addKeyword("x-manta-input");
 
 const compiled = new WeakMap<BlockConfigSchema, ValidateFunction>();
-
-// A setting another step fills in is wired by the backend, so the user can't be
-// asked to supply it.
-function withoutLinkedRequirements(schema: BlockConfigSchema): BlockConfigSchema {
-  const linked = new Set(
-    Object.entries(schema.properties ?? {})
-      .filter(([, property]) => "x-manta-input" in property)
-      .map(([key]) => key),
-  );
-
-  return { ...schema, required: (schema.required ?? []).filter((key) => !linked.has(key)) };
-}
 
 function validatorFor(schema: BlockConfigSchema): ValidateFunction {
   let validate = compiled.get(schema);
 
   if (validate === undefined) {
-    validate = ajv.compile(withoutLinkedRequirements(schema));
+    validate = ajv.compile(schema);
     compiled.set(schema, validate);
   }
 
@@ -50,11 +38,11 @@ function toFieldError(error: ErrorObject): FieldError {
 
 /** Errors in one step's settings; [] when it is valid or has no schema. */
 export function validateStep(step: PlaybookStep, value: unknown): FieldError[] {
-  if (step.block_config_schema === null) {
+  if (step.configSchema === null) {
     return [];
   }
 
-  const validate = validatorFor(step.block_config_schema);
+  const validate = validatorFor(step.configSchema);
   const schemaErrors = validate(value) ? [] : (validate.errors ?? []).map(toFieldError);
   const groups = step.block === null ? undefined : exactlyOneOf[step.block];
 

@@ -100,6 +100,24 @@ export async function loadRecordInfo(
   };
 }
 
+/**
+ * The record with the scenarios and run results the store has gained since it was loaded, or
+ * the same record when it has gained none. What is already open stays open.
+ */
+export async function withNewRevisions(project: string, info: RecordInfo): Promise<RecordInfo> {
+  const found = await listRevisions(project, info.id);
+  const known = new Set(info.revisions.map((revision) => revision.name));
+  const lineage = lineageOf(found);
+  const revisions = revisionsOf(found.references, lineage, info.defaultScenario);
+  if (revisions.every((revision) => known.has(revision.name))) return info;
+  const current = new Map(info.revisions.map((revision) => [revision.name, revision]));
+  return {
+    ...info,
+    lineage,
+    revisions: revisions.map((revision) => current.get(revision.name) ?? revision),
+  };
+}
+
 // The newest revision a revision and `other` share: where a scenario left the
 // scenario it was made from.
 export function forkPoint(

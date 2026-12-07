@@ -4,56 +4,75 @@
 
 import { describe, expect, it } from "vitest";
 import fixture from "../../playbook-config/__fixtures__/cluster-expand-dispatch.json";
-import { setAtPath } from "../../playbook-config/conditions";
+import { getInitialSettings } from "../../playbook-config/steps";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
   describeStepErrors,
   getActiveSteps,
   getRunsPanelEmptyMessage,
+  getSkippedRunStepIds,
   getStepErrors,
   toMessage,
+  toSkippedStepIds,
 } from "../run-draft";
+import type { RunStep } from "../types";
 
 const playbook = fixture as unknown as PlaybookDetail;
+const settings = getInitialSettings(playbook);
+
+function runStep(name: string, status: string): RunStep {
+  return { name, block: "b", status, start_time: null, end_time: null, message: null };
+}
 
 describe("getActiveSteps", () => {
-  it("lists the steps that run, in step order", () => {
-    expect(getActiveSteps(playbook, playbook.default_config).map((step) => step.name)).toEqual([
+  it("lists every step while none is known to be skipped", () => {
+    expect(getActiveSteps(playbook, []).map((step) => step.id)).toEqual([
+      "cluster",
+      "expansion_overnight",
+      "expansion_myopic",
+      "dispatch",
+    ]);
+  });
+
+  it("leaves out the skipped steps, in step order", () => {
+    expect(getActiveSteps(playbook, ["expansion_myopic"]).map((step) => step.id)).toEqual([
       "cluster",
       "expansion_overnight",
       "dispatch",
     ]);
   });
+});
 
-  it("follows a global field", () => {
-    const config = setAtPath(playbook.default_config, "globals.expansion_mode", "myopic");
-
-    expect(getActiveSteps(playbook, config).map((step) => step.name)).toEqual([
-      "cluster",
+describe("skipped steps", () => {
+  it("takes the top-level steps of a check's skipped paths", () => {
+    expect(toSkippedStepIds([["expansion_myopic"], ["plan", "expansion_perfect"]])).toEqual([
       "expansion_myopic",
     ]);
+  });
+
+  it("takes the steps a started run skipped", () => {
+    const steps = [runStep("cluster", "COMPLETED"), runStep("expansion_myopic", "SKIPPED")];
+
+    expect(getSkippedRunStepIds(steps)).toEqual(["expansion_myopic"]);
+    expect(getSkippedRunStepIds(null)).toEqual([]);
   });
 });
 
 describe("getStepErrors", () => {
-  it("is empty for the default config", () => {
-    expect(getStepErrors(playbook, playbook.default_config).size).toBe(0);
+  it("is empty for the default settings", () => {
+    expect(getStepErrors(playbook, settings, []).size).toBe(0);
   });
 
   it("flags an invalid active step", () => {
-    const config = { ...playbook.default_config, cluster: { n_hours: 2.5 } };
+    const edited = { ...settings, cluster: { name: "hourly", n_hours: 2.5 } };
 
-    expect([...getStepErrors(playbook, config).keys()]).toEqual(["cluster"]);
+    expect([...getStepErrors(playbook, edited, []).keys()]).toEqual(["cluster"]);
   });
 
   it("ignores a step that does not run", () => {
-    const config = setAtPath(
-      { ...playbook.default_config, expansion_overnight: { nope: 1 } },
-      "globals.expansion_mode",
-      "myopic",
-    );
+    const edited = { ...settings, expansion_myopic: { nope: 1 } };
 
-    expect(getStepErrors(playbook, config).has("expansion_overnight")).toBe(false);
+    expect(getStepErrors(playbook, edited, ["expansion_myopic"]).size).toBe(0);
   });
 });
 

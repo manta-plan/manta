@@ -15,13 +15,10 @@ import { createScenarioRunReportSlice } from "./slices/scenario-run-report-slice
 
 export type {
   BasemapId,
-  CreateInspectionInput,
-  CreateReportInput,
   CreateRunInput,
   CreateScenarioInput,
   CreateScenarioMutationInput,
   CreateScenarioDirectMutationInput,
-  NewInspectionInput,
   ProjectState,
   ScenarioSelection,
   ToolId,
@@ -32,7 +29,7 @@ export type {
 // and rename project drawers belong to the home store (features/home/store.ts).
 export const useProjectStore = create<ProjectState>((set, get) => ({
   ...createCurrentProjectSlice(set),
-  ...createMapToolSlice(set),
+  ...createMapToolSlice(set, useAppStore.getState().theme),
   ...createDrawerSlice(set),
   ...createRecordSlice(set, get),
   ...createDraftSlice(set, get),

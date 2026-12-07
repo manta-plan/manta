@@ -39,8 +39,9 @@ Each stage also reads from the data record.
 The Model stage reads the input model and scenario layers, and each block in a run reads the layer the block before it added.
 The Inspect and Analyse stages read a run's final result layer.
 
-Inspection
-:   An inspection is a page of charts and tables built from the results of one or more runs.
+Dashboard
+:   A dashboard is a set of tabs of widgets that chart the results of one or more runs.
+A frozen dashboard keeps its layout and numbers as they were when you froze it.
 
-Report
-:   A report is a set of pages of charts and text, arranged to print or share.
+Widget
+:   A widget is one chart, table, note or filter on a dashboard tab.

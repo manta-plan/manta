@@ -7,7 +7,12 @@ import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./cu
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
-import { loadColumnValues, queryTableInfo } from "./record-result-source";
+import {
+  loadColumnValues,
+  loadCountries,
+  queryTableInfo,
+  reproducingSql,
+} from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -125,7 +130,9 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
     request.query.where.filter(isPlaceholderCondition).map((condition) => condition.placeholder),
   );
   return {
-    ...(placeholders.has("buses") ? { buses: request.filters.buses } : {}),
+    ...(placeholders.has("buses")
+      ? { buses: request.filters.buses, countries: request.filters.countries }
+      : {}),
     // Snapshot labels carry their period only while no single period is picked.
     ...(placeholders.has("period") || request.query.groupBy.includes("snapshot")
       ? { period: request.filters.period }
@@ -162,6 +169,20 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
   }, [data, error, isLoading, mutate]);
 }
 
+/** The full SQL one result's query runs under the page's filters; undefined while it loads. */
+export function useReproducingSql(query: CustomQuery, resultId: string | null) {
+  const { filters } = useInspectFilters();
+  const result = useCatalogueResult(resultId);
+  const request: QueryRequest = { query, filters };
+  const { data, error } = useResultRead(
+    "sql",
+    result,
+    [JSON.stringify(query), JSON.stringify(followedFilters(request))],
+    (handle) => reproducingSql(handle, request),
+  );
+  return { sql: data, error: error === undefined ? null : errorMessage(error) };
+}
+
 // ------------------------------------------------------------ Column values
 
 /**
@@ -179,5 +200,31 @@ export function useColumnValues(
   const { data } = useResultRead("values", result, column ? [queryName, column] : null, (handle) =>
     loadColumnValues(handle, queryName, column!),
   );
+  return data ?? null;
+}
+
+// Both results' queries as one state: loading until both answer, failing if either does.
+export function combineStates(primary: QueryState, compared: QueryState | null): LoadState {
+  const states = compared ? [primary, compared] : [primary];
+  const failed = states.find((state) => state.status === "error");
+  if (failed)
+    return {
+      status: "error",
+      error: failed.error,
+      retry: () => states.forEach((state) => state.status === "error" && state.retry()),
+    };
+  if (states.some((state) => state.status === "loading")) return { status: "loading" };
+  return {
+    status: "ready",
+    isRefreshing: states.some((state) => state.status === "ready" && state.isRefreshing),
+  };
+}
+
+/** The countries of the record's buses in a result, read when first asked; null while loading (or if it failed). */
+export function useCountries(resultId: string | null, enabled = true): string[] | null {
+  const catalogue = useContext(ResultCatalogueContext);
+  const result =
+    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
+  const { data } = useResultRead("countries", result, enabled ? [] : null, loadCountries);
   return data ?? null;
 }

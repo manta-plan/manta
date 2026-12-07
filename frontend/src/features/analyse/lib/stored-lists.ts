@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// A project's views and reports are saved as one list per project in this
+// A project's dashboards and saved widgets are saved as one list per project in this
 // browser's storage, which every open tab of the app shares. A tab saving its
 // whole list would drop what another tab added since it loaded, so a save
 // merges: this tab's items, then the stored ones it doesn't have (unless it

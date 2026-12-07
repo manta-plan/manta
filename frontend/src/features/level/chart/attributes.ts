@@ -113,10 +113,9 @@ export function attributeOptions(
       if (!has.has(optionId(ctype, attribute))) missing.push(option(ctype, attribute, 0, false));
   if (withBuses && !has.has(optionId("Bus", "marginal_price")))
     missing.push(option("Bus", "marginal_price", 0, false));
-  // Inputs first, then results; each by type.
   return [...out, ...missing].sort(
     (a, b) =>
-      Number(a.result) - Number(b.result) ||
+      Number(b.result === inspect) - Number(a.result === inspect) ||
       a.ctype.localeCompare(b.ctype) ||
       a.attribute.localeCompare(b.attribute),
   );

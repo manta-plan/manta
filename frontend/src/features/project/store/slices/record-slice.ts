@@ -17,7 +17,11 @@ import {
 } from "../../lib/record-server/queries";
 import { pickStore } from "../../lib/default-store";
 import { listStores } from "../../lib/record-server/api";
-import { loadRecordInfo, registerScenarioDiffs } from "../../lib/record-server/record-info";
+import {
+  loadRecordInfo,
+  registerScenarioDiffs,
+  withNewRevisions,
+} from "../../lib/record-server/record-info";
 import { RecordHandle } from "../../lib/record-server/handle";
 import { initialScenario, revisionId, writeScenarioToUrl } from "../../lib/record-scenarios";
 import type { RecordInfo } from "../../lib/record-server/types";
@@ -167,6 +171,16 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
             recordError: error instanceof Error ? error.message : String(error),
           });
         });
+    },
+
+    refreshRevisions: async () => {
+      const { record } = get();
+      if (!record) return;
+      const info = await withNewRevisions(record.handle.project, record.info);
+      const current = get().record;
+      if (info !== record.info && current?.info === record.info) {
+        set({ record: { ...current, info } });
+      }
     },
 
     switchingScenario: null,

@@ -4,11 +4,15 @@
 
 import type { ProjectStoreSet, UtilityDrawerFlow } from "../types";
 
+export const PROJECT_SHARING_ENABLED = false;
+
 export function createDrawerSlice(set: ProjectStoreSet) {
   return {
     utilityDrawerFlow: null,
-    toggleUtilityDrawer: (flow: UtilityDrawerFlow) =>
-      set((state) => ({ utilityDrawerFlow: state.utilityDrawerFlow === flow ? null : flow })),
+    toggleUtilityDrawer: (flow: UtilityDrawerFlow) => {
+      if (flow === "share" && !PROJECT_SHARING_ENABLED) return;
+      set((state) => ({ utilityDrawerFlow: state.utilityDrawerFlow === flow ? null : flow }));
+    },
     closeUtilityDrawer: () => set({ utilityDrawerFlow: null }),
 
     // Closes what a tab opened, on leaving the tab.
@@ -16,11 +20,9 @@ export function createDrawerSlice(set: ProjectStoreSet) {
       set({
         configuringRunNodeId: null,
         scenarioChange: null,
-        // The Analyse drawers are the tab's own too: they shouldn't reopen on return.
-        isNewReportDrawerOpen: false,
-        editingReportId: null,
-        isNewInspectionDrawerOpen: false,
-        editingInspectionId: null,
+        // Editing a dashboard's layout is the tab's own too: it shouldn't resume on return.
+        isEditingLayout: false,
+        insertTarget: null,
       }),
 
     configuringRunNodeId: null,
