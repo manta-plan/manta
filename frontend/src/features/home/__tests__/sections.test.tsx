@@ -1,0 +1,145 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import type { ReactNode } from "react";
+import { renderToString } from "react-dom/server";
+import { SWRConfig, unstable_serialize } from "swr";
+import type { State } from "swr";
+import { describe, expect, it, vi } from "vitest";
+import { Router } from "wouter";
+import type { ProjectResponse } from "../api";
+import { projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
+import type { ProjectStores } from "../lib/home-data";
+import { DataCatalogSection } from "../sections/data-catalog-section";
+import { ProjectsSection } from "../sections/projects-section";
+
+vi.mock("../../auth/session", () => ({
+  useSessionUser: () => ({ username: "tester", claims: { sub: "user-a", iss: "test" } }),
+}));
+
+const project: ProjectResponse = {
+  uuid: "uuid-a",
+  name: "Example project",
+  description: null,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-02T00:00:00Z",
+};
+
+const stores: ProjectStores[] = [
+  { project: "uuid-a", stores: [{ name: "example", label: "Example store", description: null }] },
+];
+
+/** The markup of `section` on its first render, with `cached` as the SWR cache's entries. */
+function render(section: ReactNode, cached: [readonly unknown[], unknown][] = []) {
+  const cache = new Map<string, State>(
+    cached.map(([key, data]) => [unstable_serialize(key), { data }]),
+  );
+  return renderToString(
+    <SWRConfig value={{ provider: () => cache }}>
+      <Router ssrPath="/">{section}</Router>
+    </SWRConfig>,
+  );
+}
+
+describe("ProjectsSection", () => {
+  it("shows the skeleton while nothing is cached", () => {
+    const html = render(<ProjectsSection />);
+
+    expect(html, "the skeleton stands in for the cards").toContain('aria-label="Loading projects"');
+    expect(html, "no empty state before the list has loaded").not.toContain("No projects yet");
+  });
+
+  it("reserves one project card while the beta project loads", () => {
+    const loading = render(<ProjectsSection />);
+    const ready = render(<ProjectsSection />, [[projectsKey("user-a"), [project]]]);
+    const cardBody = /class="([^"]*min-h-\[104px\][^"]*)"/g;
+
+    const readyCards = [...ready.matchAll(cardBody)].map((match) => match[1]);
+    expect(readyCards).toHaveLength(1);
+    expect([...loading.matchAll(cardBody)].map((match) => match[1])).toEqual(readyCards);
+  });
+
+  it("shows the cached projects at once", () => {
+    const html = render(<ProjectsSection />, [[projectsKey("user-a"), [project]]]);
+
+    expect(html).toContain("Example project");
+    expect(html, "no skeleton when the list is cached").not.toContain("Loading projects");
+  });
+
+  it("does not show another user's cached projects", () => {
+    const html = render(<ProjectsSection />, [[projectsKey("user-b"), [project]]]);
+
+    expect(html, "the cache is per user").not.toContain("Example project");
+  });
+
+  it("shows the empty state for a cached empty list", () => {
+    expect(render(<ProjectsSection />, [[projectsKey("user-a"), []]])).toContain("No projects yet");
+  });
+});
+
+describe("DataCatalogSection", () => {
+  it("shows skeleton rows while nothing is cached", () => {
+    const html = render(<DataCatalogSection />);
+
+    expect(html, "the table is marked as loading").toContain('aria-label="Loading data stores"');
+    expect(html).not.toContain("No data stores yet.");
+  });
+
+  it("shows skeleton rows while only the projects are cached", () => {
+    const html = render(<DataCatalogSection />, [[projectsKey("user-a"), [project]]]);
+
+    expect(html, "the stores are still loading").toContain('aria-label="Loading data stores"');
+  });
+
+  it("shows the cached stores at once, under their project's name", () => {
+    const html = render(<DataCatalogSection />, [
+      [projectsKey("user-a"), [project]],
+      [projectStoresKey("user-a", ["uuid-a"]), stores],
+    ]);
+
+    expect(html).toContain("Example store");
+    expect(html).toContain("Example project");
+    expect(html, "no skeleton when the stores are cached").not.toContain("Loading data stores");
+  });
+});
+
+describe("project cache updates", () => {
+  function getActions(config: React.ComponentProps<typeof SWRConfig>["value"]) {
+    let actions!: ReturnType<typeof useProjectsCache>;
+    function Consumer() {
+      actions = useProjectsCache();
+      return null;
+    }
+    renderToString(
+      <SWRConfig value={config}>
+        <Consumer />
+      </SWRConfig>,
+    );
+    return actions;
+  }
+
+  it("asks SWR to revalidate the signed-in user's project list after creation", () => {
+    const mutate = vi.fn();
+    const config = { revalidateOnFocus: false, mutate };
+    getActions(config).refresh();
+    expect(mutate.mock.calls).toEqual([[projectsKey("user-a")]]);
+  });
+
+  const other = { ...project, uuid: "uuid-b", name: "Other project" };
+
+  it.each(["rename", "delete"] as const)("updates the cached list after %s", async (operation) => {
+    const key = unstable_serialize(projectsKey("user-a"));
+    const original = [project, other];
+    const cache = new Map<string, State>([[key, { data: original }]]);
+    const actions = getActions({ provider: () => cache });
+    const renamed = { ...project, name: "Renamed project" };
+
+    if (operation === "rename") actions.replace(renamed);
+    else actions.remove(project.uuid);
+
+    await vi.waitFor(() => {
+      expect(cache.get(key)?.data).toEqual(operation === "rename" ? [renamed, other] : [other]);
+    });
+  });
+});

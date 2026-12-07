@@ -1,0 +1,771 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { ConfirmDialog } from "../../../components/confirm-dialog";
+import { PageSkeleton } from "../../../components/widget-states";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  LuChevronRight,
+  LuCopy,
+  LuPencilRuler,
+  LuPlus,
+  LuRedo2,
+  LuRotateCcw,
+  LuShare2,
+  LuSnowflake,
+  LuUndo2,
+  LuFileDown,
+  LuX,
+} from "react-icons/lu";
+import { Link, useLocation, useParams } from "wouter";
+import type { InspectResult } from "../../project/lib/record-results";
+import {
+  activeTabOf,
+  builtInDashboardById,
+  type Dashboard,
+  type DashboardTab,
+} from "../data/dashboards";
+import { projectAnalyseHref } from "../../project/lib/project-route";
+import { useProjectStore } from "../../project/store/project-store";
+import { BuiltInWidget } from "./built-in-widget";
+import { FROZEN_STORED_NOTE } from "../lib/freeze";
+import { FreezeDialog } from "./freeze-dialog";
+import {
+  FrozenBanner,
+  FrozenPill,
+  FrozenRunBar,
+  FrozenTabRuns,
+  UnavailableRun,
+} from "./frozen-view";
+import { DashboardGrid, type ResizePatch } from "./dashboard-grid";
+import { FilterWidget } from "./filter-widget";
+import { InsertMenu } from "./insert-menu";
+import { DATA_DRAWER_DEFAULT_HEIGHT, WidgetDataDrawer } from "./widget-data-drawer";
+import { PRESET_WIDGETS } from "./inspect-widget-registry";
+import { CustomWidget } from "./custom-widget";
+import { NoteWidget } from "./note-widget";
+import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
+import { moveItem, snapHeight } from "../lib/dashboard-layout";
+import { InspectFilterContext } from "../lib/inspect-filters";
+import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
+import { copyWidgetItem, newCustomItem, type WidgetSetItem } from "../lib/widget-sets";
+import { useAddWidget } from "../lib/use-add-widget";
+import {
+  WidgetDataDrawerContext,
+  WidgetItemContext,
+  type WidgetDataDrawerValue,
+} from "../lib/widget-set-context";
+import { ResultContext } from "../lib/result-comparison";
+import {
+  resolveRef,
+  resolveSelection,
+  unresolvedRefs,
+  setsOwn,
+  type RefField,
+  type RefScope,
+} from "../lib/run-refs";
+import { DashboardRunBar, NewerRunBanner, TabRunGroup } from "./dashboard-runs";
+import { useFollowNewRuns, useFrozenLabel, useRuns } from "../lib/use-runs";
+import {
+  ResultCatalogueContext,
+  useLoadResultCatalogue,
+  useResultCatalogue,
+} from "../lib/use-result-data";
+import { itemLabel } from "../lib/widget-library";
+import { showToast } from "../../../utils/toasts";
+
+const buttonClassName =
+  "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
+
+// The record shows the picked result itself: the tree, the item panel (with
+// its Results section) and the dashboard read it. A result's first open takes
+// a while on the server; the tree's "Showing" line says it's loading meanwhile.
+function useShowResult(result: InspectResult | null) {
+  const showScenario = useProjectStore((s) => s.showScenario);
+  const id = result?.id ?? null;
+  useEffect(() => {
+    if (id) showScenario(id);
+  }, [id, showScenario]);
+}
+
+function useDashboard(id: string): { dashboard: Dashboard; isBuiltIn: boolean } | null {
+  const own = useProjectStore((s) => s.dashboards.find((dashboard) => dashboard.id === id));
+  if (own) return { dashboard: own, isBuiltIn: false };
+  const builtIn = builtInDashboardById(id);
+  return builtIn ? { dashboard: builtIn, isBuiltIn: true } : null;
+}
+
+function TabBar({
+  dashboard,
+  activeTabId,
+  isEditing,
+  setRef,
+}: {
+  dashboard: Dashboard;
+  activeTabId: string;
+  isEditing: boolean;
+  setRef: (scope: RefScope, field: RefField, value: string | null | undefined) => void;
+}) {
+  const setActiveTab = useProjectStore((s) => s.setActiveTab);
+  const renameTab = useProjectStore((s) => s.renameTab);
+  const removeTab = useProjectStore((s) => s.removeTab);
+  const addTab = useProjectStore((s) => s.addTab);
+  const activeTab = dashboard.tabs.find((tab) => tab.id === activeTabId);
+  const [toRemove, setToRemove] = useState<{ id: string; label: string; widgets: number } | null>(
+    null,
+  );
+  const askToRemove = (tab: DashboardTab) =>
+    tab.items.length === 0
+      ? removeTab(dashboard.id, tab.id)
+      : setToRemove({ id: tab.id, label: tab.label, widgets: tab.items.length });
+  return (
+    <div className="border-surface-700 flex shrink-0 items-end border-b px-4">
+      <div
+        role="tablist"
+        aria-label="Dashboard tabs"
+        className="flex min-w-0 items-end gap-1 overflow-x-auto"
+      >
+        {dashboard.tabs.map((tab) => {
+          const isActive = tab.id === activeTabId;
+          if (isActive && isEditing) {
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected
+                className="border-accent-500 flex shrink-0 items-center gap-1 border-b-2 py-1"
+              >
+                <input
+                  value={tab.label}
+                  onChange={(event) => renameTab(dashboard.id, tab.id, event.target.value)}
+                  aria-label="Tab name"
+                  className="border-surface-600 bg-surface-950 text-surface-50 focus-visible:border-accent-500 h-7 w-36 rounded border px-2 text-[12px] font-medium outline-none"
+                />
+                {dashboard.tabs.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Remove tab ${tab.label}`}
+                    title="Remove tab"
+                    onClick={() => askToRemove(tab)}
+                    className="text-surface-400 hover:bg-surface-700 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded outline-none"
+                  >
+                    <LuX size={13} />
+                  </button>
+                )}
+              </div>
+            );
+          }
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(dashboard.id, tab.id)}
+              className={`focus-visible:bg-surface-800 flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-[12px] font-medium outline-none ${
+                isActive
+                  ? "border-accent-500 text-surface-50"
+                  : "text-surface-400 hover:text-surface-100 border-transparent"
+              }`}
+            >
+              {tab.label || "Untitled tab"}
+              {setsOwn(tab) && (
+                <span
+                  role="img"
+                  aria-label="Sets its own runs"
+                  title="Sets its own runs"
+                  className="bg-accent-500 h-1.5 w-1.5 rounded-full"
+                />
+              )}
+              <span className="bg-surface-700 text-surface-300 rounded-full px-1.5 text-[10px] leading-4">
+                {tab.items.length}
+              </span>
+            </button>
+          );
+        })}
+        {isEditing && (
+          <button
+            type="button"
+            onClick={() => addTab(dashboard.id)}
+            className="text-surface-400 hover:text-surface-100 flex shrink-0 items-center gap-1 px-3 py-2 text-[12px] font-medium outline-none"
+          >
+            <LuPlus size={12} />
+            Add tab
+          </button>
+        )}
+      </div>
+      {activeTab &&
+        (dashboard.frozen ? (
+          <FrozenTabRuns tab={activeTab} frozen={dashboard.frozen} />
+        ) : (
+          <TabRunGroup dashboard={dashboard} tab={activeTab} setRef={setRef} />
+        ))}
+      <ConfirmDialog
+        open={Boolean(toRemove)}
+        onOpenChange={(open) => !open && setToRemove(null)}
+        title="Remove tab"
+        description={
+          toRemove
+            ? `Remove ${toRemove.label || "this tab"}? Its ${toRemove.widgets === 1 ? "widget is" : `${toRemove.widgets} widgets are`} removed too. You can undo this.`
+            : ""
+        }
+        onConfirm={() => {
+          if (toRemove) removeTab(dashboard.id, toRemove.id);
+          setToRemove(null);
+        }}
+      />
+    </div>
+  );
+}
+
+// One dashboard's page. Keyed by dashboard, so each one opens fresh.
+function DashboardPage({ dashboardId }: { dashboardId: string }) {
+  const { projectId } = useParams<{ projectId: string }>();
+  const [, navigate] = useLocation();
+  const found = useDashboard(dashboardId);
+  const activeTabIds = useProjectStore((s) => s.activeTabIds);
+  const isEditingLayout = useProjectStore((s) => s.isEditingLayout);
+  const insertTarget = useProjectStore((s) => s.insertTarget);
+  const freshItemId = useProjectStore((s) => s.freshItemId);
+  const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
+  const store = useProjectStore.getState;
+  const addWidget = useAddWidget();
+  const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
+  const [isFreezeOpen, setFreezeOpen] = useState(false);
+  const [dataItemId, setDataItemId] = useState<string | null>(null);
+  const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
+  const [dataDrawerBody, setDataDrawerBody] = useState<HTMLDivElement | null>(null);
+  const record = useProjectStore((s) => s.record);
+  const catalogue = useResultCatalogue();
+  const runs = useRuns();
+  const allBuses = useMemo(
+    () =>
+      (record?.locations ?? [])
+        .map((location) => location.location)
+        .sort((a, b) => a.localeCompare(b)),
+    [record],
+  );
+  useFollowNewRuns();
+
+  const dashboard = found?.dashboard;
+  const activeTab = dashboard ? activeTabOf(dashboard, activeTabIds) : undefined;
+  const pageRefs = dashboard && {
+    result: resolveRef("result", dashboard, activeTab).ref,
+    comparison: resolveRef("comparison", dashboard, activeTab).ref,
+  };
+  const pageSelection = resolveSelection(
+    runs,
+    catalogue.results,
+    pageRefs?.result ?? null,
+    pageRefs?.comparison ?? null,
+  );
+  useShowResult(pageSelection.selected);
+  const isBuiltIn = found?.isBuiltIn ?? true;
+  const frozen = dashboard?.frozen;
+  const isEditing = isEditingLayout && !isBuiltIn && !frozen;
+  useEffect(() => {
+    const hint = isEditing ? LAYOUT_HINT : frozen ? FROZEN_STORED_NOTE : null;
+    if (!hint) return;
+    const { setFooterHint } = useProjectStore.getState();
+    setFooterHint(hint);
+    return () => setFooterHint(null);
+  }, [isEditing, frozen]);
+  const parentName = useProjectStore((s) =>
+    frozen
+      ? (s.dashboards.find((item) => item.id === frozen.parentId)?.name ??
+        builtInDashboardById(frozen.parentId)?.name ??
+        null)
+      : null,
+  );
+  const frozenLabelOf = useFrozenLabel(
+    frozen ?? { parentId: "", frozenAt: "", note: "", runLabels: {} },
+  );
+  const filters = useMemo(
+    () => tabFilters(activeTab?.items ?? [], filterPicks),
+    [activeTab, filterPicks],
+  );
+  const filterContext = useMemo(() => ({ filters, allBuses }), [filters, allBuses]);
+
+  useEffect(() => {
+    if (isEditing) setDataItemId(null);
+  }, [isEditing]);
+
+  useEffect(() => {
+    if (!isEditing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable]")) return;
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z") return;
+      event.preventDefault();
+      if (event.shiftKey) store().redoDashboard(dashboardId);
+      else store().undoDashboard(dashboardId);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isEditing, dashboardId, store]);
+
+  if (!dashboard) return null;
+  const tab = activeTabOf(dashboard, activeTabIds);
+  const items = tab.items.filter((item) => item.kind !== "preset" || PRESET_WIDGETS[item.widgetId]);
+
+  const freeze = (input: { name: string; note: string }) => {
+    const copy = store().freezeDashboard(dashboardId, runs, input);
+    setFreezeOpen(false);
+    if (copy) navigate(projectAnalyseHref(projectId, copy.id));
+  };
+  const duplicateAsLive = () => {
+    const copy = store().duplicateFrozenAsLive(dashboardId);
+    if (!copy) return;
+    navigate(projectAnalyseHref(projectId, copy.id));
+    showToast({
+      title: "Duplicated as a live dashboard.",
+      description:
+        "Its runs stay locked; unlock any of them to follow the latest run of a scenario.",
+    });
+  };
+
+  const setRef = (scope: RefScope, field: RefField, value: string | null | undefined) => {
+    const ownId = store().ownDashboard(dashboardId);
+    store().setRunRef(ownId, scope, field, value);
+    if (ownId !== dashboardId) navigate(projectAnalyseHref(projectId, ownId));
+  };
+
+  const editLayout = () => {
+    const ownId = store().ownDashboard(dashboardId);
+    store().setEditingLayout(true);
+    if (ownId !== dashboardId) navigate(projectAnalyseHref(projectId, ownId));
+  };
+  const updateItems = (
+    update: (list: WidgetSetItem[]) => WidgetSetItem[],
+    label: string,
+    mergeKey?: string,
+  ) => store().updateTabItems(dashboardId, tab.id, update, { label, mergeKey });
+  const patchItem = (id: string, patch: Partial<WidgetSetItem>, label: string, mergeKey?: string) =>
+    updateItems(
+      (list) =>
+        list.map((item) => (item.id === id ? ({ ...item, ...patch } as WidgetSetItem) : item)),
+      label,
+      mergeKey,
+    );
+  const resizeItem = (id: string, patch: ResizePatch) => {
+    const next: Partial<WidgetSetItem> = {};
+    if (patch.cols !== undefined) next.cols = patch.cols;
+    if (patch.height !== undefined)
+      next.height = patch.height === null ? null : snapHeight(patch.height);
+    patchItem(id, next, "Resize widget", `resize:${id}`);
+  };
+  const duplicateItem = (id: string) =>
+    updateItems(
+      (list) => list.flatMap((item) => (item.id === id ? [item, copyWidgetItem(item)] : [item])),
+      "Duplicate widget",
+    );
+  const editCopy = (id: string, widgetId: string) => {
+    const spec = BUILT_IN_WIDGET_SPECS[widgetId];
+    if (!spec) return;
+    const copy = newCustomItem({
+      title: spec.label,
+      subtitle: spec.subtitle,
+      query: spec.query,
+      chart: spec.chart,
+      mapViewState: store().viewState,
+    });
+    store().setFreshItemId(copy.id);
+    updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
+  };
+  const insertBefore = (beforeId: string, item: WidgetSetItem) => {
+    store().setInsertTarget({ dashboardId, tabId: tab.id, beforeItemId: beforeId });
+    addWidget(item);
+  };
+  const chooseFromLibrary = (beforeId: string | null) => {
+    store().setInsertTarget({ dashboardId, tabId: tab.id, beforeItemId: beforeId });
+    store().setWidgetsPanelOpen(true);
+  };
+
+  const renderItem = (item: WidgetSetItem) => {
+    const inherited = {
+      result: resolveRef("result", dashboard, tab).ref,
+      comparison: resolveRef("comparison", dashboard, tab).ref,
+    };
+    const { selected: selectedRun, compared: comparisonRun } = resolveSelection(
+      runs,
+      catalogue.results,
+      resolveRef("result", dashboard, tab, item).ref,
+      resolveRef("comparison", dashboard, tab, item).ref,
+    );
+    const widgetRuns = {
+      inherited,
+      canCompare: true,
+      onChange: (field: RefField, value: string | null | undefined) =>
+        setRef({ tabId: tab.id, itemId: item.id }, field, value),
+      labelOf: frozen ? frozenLabelOf : undefined,
+    };
+    const isFrozen = Boolean(frozen);
+    const unavailable = frozen
+      ? unresolvedRefs(runs, [
+          resolveRef("result", dashboard, tab, item).ref,
+          resolveRef("comparison", dashboard, tab, item).ref,
+        ])
+      : [];
+    if (unavailable.length > 0 && item.kind !== "note") {
+      return (
+        <WidgetItemContext.Provider value={{ item, isFrozen }}>
+          <UnavailableRun names={unavailable.map(frozenLabelOf)} />
+        </WidgetItemContext.Provider>
+      );
+    }
+    if (item.kind === "preset") {
+      const onEditCopy =
+        !isBuiltIn && !isFrozen && BUILT_IN_WIDGET_SPECS[item.widgetId]
+          ? () => editCopy(item.id, item.widgetId)
+          : undefined;
+      return (
+        <WidgetItemContext.Provider
+          value={{ item, isFrozen, title: itemLabel(item), onEditCopy, runs: widgetRuns }}
+        >
+          <ResultContext.Provider value={selectedRun.id}>
+            <BuiltInWidget
+              widgetId={item.widgetId}
+              resultName={selectedRun.label}
+              comparison={comparisonRun}
+            />
+          </ResultContext.Provider>
+        </WidgetItemContext.Provider>
+      );
+    }
+    if (item.kind === "note") {
+      return (
+        <WidgetItemContext.Provider value={{ item, isFrozen }}>
+          <NoteWidget
+            readOnly={isFrozen}
+            item={item}
+            onChange={(text) => patchItem(item.id, { text }, "Edit note", `content:${item.id}`)}
+            onDuplicate={() => duplicateItem(item.id)}
+            startsEditing={item.id === freshItemId}
+          />
+        </WidgetItemContext.Provider>
+      );
+    }
+    if (item.kind === "custom") {
+      return (
+        <WidgetItemContext.Provider
+          value={{ item, isFrozen, title: itemLabel(item), runs: widgetRuns }}
+        >
+          <ResultContext.Provider value={selectedRun.id}>
+            <CustomWidget
+              builtIn={isFrozen}
+              item={item}
+              onChange={(patch) => patchItem(item.id, patch, "Edit widget", `content:${item.id}`)}
+              onDuplicate={() => duplicateItem(item.id)}
+              selectedRun={selectedRun}
+              comparisonRun={comparisonRun}
+              startsEditing={item.id === freshItemId}
+            />
+          </ResultContext.Provider>
+        </WidgetItemContext.Provider>
+      );
+    }
+    return (
+      <WidgetItemContext.Provider value={{ item, isFrozen }}>
+        <FilterWidget
+          item={item}
+          items={items}
+          tabLabel={tab.label}
+          isEditing={isEditing}
+          selection={selectionOf(item, filterPicks)}
+          isPicked={item.id in filterPicks}
+          resultId={selectedRun.id}
+          onSelect={(selection) => setFilterPicks((picks) => ({ ...picks, [item.id]: selection }))}
+          onReset={() =>
+            setFilterPicks((picks) => {
+              const { [item.id]: _picked, ...rest } = picks;
+              return rest;
+            })
+          }
+          onChange={(patch) => patchItem(item.id, patch, "Edit filter", `content:${item.id}`)}
+        />
+      </WidgetItemContext.Provider>
+    );
+  };
+
+  const isDataOpen = dataItemId !== null && items.some((item) => item.id === dataItemId);
+  const dataDrawer: WidgetDataDrawerValue = {
+    openItemId: isDataOpen ? dataItemId : null,
+    target: dataDrawerBody,
+    toggle: (itemId) => setDataItemId((current) => (current === itemId ? null : itemId)),
+    close: () => setDataItemId(null),
+  };
+
+  return (
+    <div
+      data-tour="dashboard-main"
+      className="bg-surface-900 relative flex h-full min-w-0 flex-col overflow-hidden"
+    >
+      <header className="shrink-0 px-5 pt-3 pb-2">
+        <nav
+          aria-label="Breadcrumb"
+          className="text-surface-400 flex items-center gap-1 text-[11px]"
+        >
+          <Link
+            href={projectAnalyseHref(projectId)}
+            className="hover:text-surface-100 outline-none focus-visible:underline"
+          >
+            Dashboards
+          </Link>
+          {frozen && (
+            <>
+              <LuChevronRight size={11} aria-hidden />
+              {parentName ? (
+                <Link
+                  href={projectAnalyseHref(projectId, frozen.parentId)}
+                  className="hover:text-surface-100 truncate outline-none focus-visible:underline"
+                >
+                  {parentName}
+                </Link>
+              ) : (
+                <span className="truncate">Deleted dashboard</span>
+              )}
+            </>
+          )}
+          <LuChevronRight size={11} aria-hidden />
+          <span className="text-surface-200 truncate">{dashboard.name}</span>
+        </nav>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+          {isEditing ? (
+            <input
+              value={dashboard.name}
+              onChange={(event) => store().renameDashboard(dashboard.id, event.target.value)}
+              aria-label="Dashboard name"
+              className="border-surface-600 bg-surface-950 text-surface-50 focus-visible:border-accent-500 h-8 min-w-0 flex-1 rounded border px-2 text-[15px] font-semibold outline-none"
+            />
+          ) : (
+            <h1 className="text-surface-50 min-w-0 truncate text-[15px] font-semibold">
+              {dashboard.name}
+            </h1>
+          )}
+          {frozen ? (
+            <FrozenPill frozen={frozen} />
+          ) : (
+            <span className="border-ok-500/50 bg-ok-500/10 text-ok-500 flex shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-medium">
+              <span aria-hidden className="bg-ok-500 h-1.5 w-1.5 rounded-full" />
+              Live
+            </span>
+          )}
+          <div className={`flex items-center gap-2 ${isEditing ? "" : "ml-auto"}`}>
+            {isEditing && (
+              <>
+                <button
+                  type="button"
+                  disabled={!history?.past.length}
+                  onClick={() => store().undoDashboard(dashboard.id)}
+                  aria-label="Undo"
+                  title={history?.past.length ? `Undo: ${history.past.at(-1)?.label}` : "Undo"}
+                  className={`${buttonClassName} w-7 justify-center px-0`}
+                >
+                  <LuUndo2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  disabled={!history?.future.length}
+                  onClick={() => store().redoDashboard(dashboard.id)}
+                  aria-label="Redo"
+                  title={history?.future.length ? `Redo: ${history.future.at(-1)?.label}` : "Redo"}
+                  className={`${buttonClassName} w-7 justify-center px-0`}
+                >
+                  <LuRedo2 size={13} />
+                </button>
+              </>
+            )}
+            {frozen && (
+              <>
+                <button
+                  type="button"
+                  disabled
+                  title="Exporting a frozen dashboard as a PDF is not available yet"
+                  className={buttonClassName}
+                >
+                  <LuFileDown size={13} />
+                  Export PDF
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  title="Sharing a frozen dashboard is not available yet"
+                  className={buttonClassName}
+                >
+                  <LuShare2 size={13} />
+                  Share
+                </button>
+                <button type="button" onClick={duplicateAsLive} className={buttonClassName}>
+                  <LuCopy size={13} />
+                  Duplicate as live dashboard
+                </button>
+              </>
+            )}
+            {!frozen && (
+              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+                <LuSnowflake size={13} />
+                Freeze
+              </button>
+            )}
+            {!frozen && (
+              <button
+                type="button"
+                data-tour="edit-layout"
+                aria-pressed={isEditing}
+                onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
+                className={`flex h-7 min-w-[6.75rem] items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
+                  isEditing
+                    ? "border-accent-500 bg-accent-600 text-white"
+                    : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
+                }`}
+              >
+                <LuPencilRuler size={13} />
+                {isEditing ? "Done" : "Edit layout"}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+      {frozen ? (
+        <>
+          <FrozenRunBar dashboard={dashboard} frozen={frozen} />
+          <FrozenBanner frozen={frozen} />
+        </>
+      ) : (
+        <>
+          <DashboardRunBar dashboard={dashboard} setRef={setRef} />
+          <NewerRunBanner dashboard={dashboard} setRef={setRef} />
+        </>
+      )}
+      <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} setRef={setRef} />
+
+      <InspectFilterContext.Provider value={filterContext}>
+        <WidgetDataDrawerContext.Provider value={dataDrawer}>
+          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <DashboardGrid
+              items={items}
+              isEditing={isEditing}
+              insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
+              renderItem={renderItem}
+              onResize={resizeItem}
+              onRemove={(id) =>
+                updateItems((list) => list.filter((item) => item.id !== id), "Remove widget")
+              }
+              onMove={(id, step) => updateItems((list) => moveItem(list, id, step), "Move widget")}
+              onInsert={insertBefore}
+              onChooseFromLibrary={chooseFromLibrary}
+            >
+              {items.length === 0 && (
+                <div className="border-surface-700 col-span-full flex h-40 flex-col items-center justify-center gap-1 rounded border text-center">
+                  <div className="text-surface-200 text-[12px] font-medium">
+                    No widgets on this tab yet
+                  </div>
+                  <div className="text-surface-400 text-[11px]">
+                    {isEditing
+                      ? "Add one below, or pick from the Widgets panel on the left."
+                      : frozen
+                        ? "A frozen dashboard keeps the layout it was frozen with."
+                        : "Add widgets from the Widgets panel on the left."}
+                  </div>
+                </div>
+              )}
+            </DashboardGrid>
+            {isEditing && (
+              <div className="px-4 pb-4">
+                <InsertMenu
+                  title="Add at the end"
+                  onAdd={(item) => addWidget(item)}
+                  onChooseFromLibrary={() => chooseFromLibrary(null)}
+                  trigger={
+                    <button
+                      type="button"
+                      className="border-surface-600 text-surface-400 hover:border-accent-500 hover:text-surface-100 focus-visible:border-accent-500 data-[popup-open]:border-accent-500 flex h-10 w-full items-center justify-center gap-1.5 rounded border border-dashed text-[12px] font-medium outline-none"
+                    >
+                      <LuPlus size={13} />
+                      Add at the end
+                    </button>
+                  }
+                />
+              </div>
+            )}
+          </main>
+        </WidgetDataDrawerContext.Provider>
+      </InspectFilterContext.Provider>
+      {!frozen && (
+        <FreezeDialog
+          dashboard={dashboard}
+          open={isFreezeOpen}
+          onOpenChange={setFreezeOpen}
+          onFreeze={freeze}
+        />
+      )}
+      <WidgetDataDrawer
+        isOpen={isDataOpen}
+        height={dataDrawerHeight}
+        onHeightChange={setDataDrawerHeight}
+        onBodyRef={setDataDrawerBody}
+      />
+    </div>
+  );
+}
+
+function PageMessage({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="bg-surface-900 flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
+      <div className="text-surface-100 text-[13px] font-medium">{title}</div>
+      <div className="text-surface-400 max-w-md text-[12px]">{detail}</div>
+      {action}
+    </div>
+  );
+}
+
+// The page needs the result catalogue (which results and tables there are)
+// before anything on it can draw.
+// `pageId` is a dashboard.
+const LAYOUT_HINT =
+  "Use + to insert before a widget · drag its edges to resize · × removes it · rename or add tabs above";
+
+export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
+  const catalogueState = useLoadResultCatalogue();
+  if (!pageId) return null;
+  if (catalogueState.status === "loading") return <PageSkeleton label="Loading the dashboard" />;
+  if (catalogueState.status === "error") {
+    return (
+      <PageMessage
+        title="Couldn't load the results"
+        detail={catalogueState.error}
+        action={
+          <button
+            type="button"
+            onClick={catalogueState.retry}
+            className={`${buttonClassName} mt-2`}
+          >
+            <LuRotateCcw size={12} />
+            Try again
+          </button>
+        }
+      />
+    );
+  }
+  if (catalogueState.catalogue.results.length === 0)
+    return (
+      <PageMessage
+        title="No results in this record"
+        detail="This project's record holds no solved results yet, so there's nothing to show."
+      />
+    );
+  return (
+    <ResultCatalogueContext.Provider value={catalogueState.catalogue}>
+      <DashboardPage key={pageId} dashboardId={pageId} />
+    </ResultCatalogueContext.Provider>
+  );
+}

@@ -205,7 +205,10 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     # inputs reach it as given...
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["inputs"] == inputs
-    assert parameters["playbook"]["steps"][0]["with"] == {"period": 2050}
+    assert parameters["playbook"]["steps"][0]["with"] == {
+        "optimize_config": {"solver_options": {"solver": "hipo"}},
+        "period": 2050,
+    }
     # ...and the run keeps both as they were sent
     persisted_run = db.add.call_args.args[0]
     assert persisted_run.inputs == inputs
@@ -247,11 +250,17 @@ def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
         "cluster": {"name": "seg_10", "segments": 10},
         "expansion_overnight": {
             "aggregation": {"snapshot": "seg_10", **zones_and_groups},
-            "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
+            "optimize_config": {
+                "solver_name": "${{ inputs.solver_name }}",
+                "solver_options": {"solver": "hipo"},
+            },
         },
         "expansion_myopic": {
             "aggregation": {"snapshot": "seg_730", **zones_and_groups},
-            "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
+            "optimize_config": {
+                "solver_name": "${{ inputs.solver_name }}",
+                "solver_options": {"solver": "ipx", "run_crossover": "on"},
+            },
         },
         "dispatch": {
             "aggregation": zones_and_groups,
@@ -259,6 +268,7 @@ def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
                 "solver_name": "${{ inputs.solver_name }}",
                 "horizon": 48,
                 "overlap": 24,
+                "solver_options": {"solver": "simplex"},
             },
             "load_shedding": {},
         },

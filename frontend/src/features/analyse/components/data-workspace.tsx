@@ -16,11 +16,8 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import { computedPageId, computedReading, computedUses, dataPageOf } from "../lib/data-pages";
-import {
-  resolveResultSelection,
-  useResultSelection,
-  writeResultSelectionToUrl,
-} from "../lib/inspect-result-selection";
+import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
+import { useShownResult } from "../lib/use-shown-result";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { describeResultSql, loadAttributeTypes, runResultSql } from "../lib/record-result-source";
 import {
@@ -29,13 +26,12 @@ import {
   type BuiltInQuery,
   type OutputColumn,
 } from "../lib/result-queries";
-import type { InspectResult } from "../lib/result-source";
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
-  useResultCatalogue,
   useResultRead,
 } from "../lib/use-result-data";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
 
 // A table registry page on Analyse: a computed table (what it computes, its SQL,
@@ -182,22 +178,16 @@ function Header({
   );
 }
 
-function useShownResult(): InspectResult {
-  const catalogue = useResultCatalogue();
-  return resolveResultSelection(catalogue, useResultSelection()).selectedRun;
-}
-
 type Load<T> =
   | { status: "loading" }
   | { status: "error"; error: string }
   | { status: "done"; data: T; seconds: number };
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
-function useShownRead<T>(read: (result: InspectResult) => Promise<T>, key: string): Load<T> {
-  const result = useShownResult();
-  const { data, error } = useResultRead("data-page", [result.catalog, key], async () => {
+function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
+  const { data, error } = useResultRead("data-page", useShownResult(), [key], async (shown) => {
     const started = performance.now();
-    const value = await read(result);
+    const value = await read(shown);
     return { value, seconds: (performance.now() - started) / 1000 };
   });
   if (data) return { status: "done", data: data.value, seconds: data.seconds };
@@ -213,11 +203,11 @@ interface TableData {
 
 const readTable =
   (sql: string) =>
-  async (result: InspectResult): Promise<TableData> => {
+  async (handle: RecordHandle): Promise<TableData> => {
     const [output, rows] = await Promise.all([
-      describeResultSql(result, sql),
+      describeResultSql(handle, sql),
       runResultSql<Record<string, unknown>>(
-        result,
+        handle,
         `SELECT * FROM (\n${sql}\n) LIMIT ${PREVIEW_ROWS}`,
       ),
     ]);
@@ -396,9 +386,8 @@ function ComputedPage({
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
   const load = useShownRead(readTable(query.sql), `computed:${query.name}`);
-  const views = useProjectStore((s) => s.inspections);
-  const reports = useProjectStore((s) => s.reports);
-  const uses = computedUses(query.name, views, reports);
+  const dashboards = useProjectStore((s) => s.dashboards);
+  const uses = computedUses(query.name, dashboards);
   const kind = VALUE_KINDS.find((item) => item.id === query.kind);
   return (
     <div className="bg-surface-900 h-full overflow-y-auto">
@@ -487,7 +476,7 @@ function ComputedPage({
             >
               {uses.length === 0 ? (
                 <div className="text-surface-400 text-[12px] leading-5">
-                  Add a custom widget to a view and pick this table.
+                  Add a custom widget to a dashboard and pick this table.
                 </div>
               ) : (
                 <LinkList
@@ -495,7 +484,7 @@ function ComputedPage({
                     key: use.id,
                     ...(onOpenPage ? {} : { href: projectAnalyseHref(projectId, use.id) }),
                     label: use.name,
-                    detail: `${use.widgets} in ${use.kind}`,
+                    detail: `${use.widgets} widget(s)`,
                   }))}
                 />
               )}
@@ -539,9 +528,7 @@ function RawPage({
     return { rows: Number(row.rows), series: Number(row.series) } satisfies RawCounts;
   }, `raw-counts:${attribute}`);
   // The same read as the table registry's grouping, so it's usually cached already.
-  const typesRead = useResultRead("attribute-types", [result.catalog], () =>
-    loadAttributeTypes(result),
-  );
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const ctypes = typesRead.data?.get(attribute) ?? [];
   const isResult =
     info?.revisions.find((item) => item.name === result.id)?.results.includes(attribute) ?? false;

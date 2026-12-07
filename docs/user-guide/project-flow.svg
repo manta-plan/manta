@@ -50,7 +50,7 @@ SPDX-License-Identifier: CC-BY-4.0
   <text class="mpf-s" x="922.5" y="96" text-anchor="middle">of the results</text>
   <rect class="mpf-box" x="1016" y="36" width="145" height="74" rx="6"/>
   <text class="mpf-t" x="1088.5" y="60" text-anchor="middle">Analyse</text>
-  <text class="mpf-s" x="1088.5" y="80" text-anchor="middle">pages to print</text>
+  <text class="mpf-s" x="1088.5" y="80" text-anchor="middle">dashboards</text>
   <text class="mpf-s" x="1088.5" y="96" text-anchor="middle">or share</text>
   <line class="mpf-flow" x1="167" y1="73" x2="184" y2="73" marker-end="url(#mpf-m-flow)"/>
   <line class="mpf-flow" x1="333" y1="73" x2="350" y2="73" marker-end="url(#mpf-m-flow)"/>
