@@ -64,6 +64,11 @@ export function resolveRun(runs: Run[], ref: string | null): Run | null {
   return finished(runs).find((run) => run.id === ref) ?? null;
 }
 
+/** The references that name no finished run, so nothing can be drawn for them. */
+export function unresolvedRefs(runs: Run[], refs: (string | null)[]): string[] {
+  return refs.filter((ref): ref is string => ref !== null && resolveRun(runs, ref) === null);
+}
+
 /** For a reference locked to a run: the newest run of its scenario when that is newer. */
 export function newerRun(runs: Run[], ref: string | null): Run | null {
   if (ref === null || isLatestRef(ref)) return null;

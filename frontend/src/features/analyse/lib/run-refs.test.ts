@@ -13,6 +13,7 @@ import {
   resolveRun,
   resolveSelection,
   summaryLine,
+  unresolvedRefs,
   withRef,
 } from "./run-refs";
 import type { Run } from "./run-source";
@@ -90,6 +91,15 @@ describe("runs", () => {
     expect(newerRun(RUNS, "base/run-1")?.id).toBe("base/run-2");
     expect(newerRun(RUNS, "base/run-2")).toBeNull();
     expect(newerRun(RUNS, "latest:base")).toBeNull();
+  });
+});
+
+describe("unresolvedRefs", () => {
+  it("lists the references that name no finished run, and skips a null comparison", () => {
+    expect(unresolvedRefs(RUNS, ["base/run-1", "gone", null, "latest:none"])).toEqual([
+      "gone",
+      "latest:none",
+    ]);
   });
 });
 

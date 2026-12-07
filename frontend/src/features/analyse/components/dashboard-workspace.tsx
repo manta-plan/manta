@@ -31,7 +31,13 @@ import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
 import { FROZEN_STORED_NOTE } from "../lib/freeze";
 import { FreezeDialog } from "./freeze-dialog";
-import { FrozenBanner, FrozenPill, FrozenRunBar, FrozenTabRuns } from "./frozen-view";
+import {
+  FrozenBanner,
+  FrozenPill,
+  FrozenRunBar,
+  FrozenTabRuns,
+  UnavailableRun,
+} from "./frozen-view";
 import { DashboardGrid, type ResizePatch } from "./dashboard-grid";
 import { FilterWidget } from "./filter-widget";
 import { InsertMenu } from "./insert-menu";
@@ -54,6 +60,7 @@ import { ResultContext } from "../lib/result-comparison";
 import {
   resolveRef,
   resolveSelection,
+  unresolvedRefs,
   setsOwn,
   type RefField,
   type RefScope,
@@ -394,6 +401,19 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       labelOf: frozen ? frozenLabelOf : undefined,
     };
     const isFrozen = Boolean(frozen);
+    const unavailable = frozen
+      ? unresolvedRefs(runs, [
+          resolveRef("result", dashboard, tab, item).ref,
+          resolveRef("comparison", dashboard, tab, item).ref,
+        ])
+      : [];
+    if (unavailable.length > 0 && item.kind !== "note") {
+      return (
+        <WidgetItemContext.Provider value={{ item, isFrozen }}>
+          <UnavailableRun names={unavailable.map(frozenLabelOf)} />
+        </WidgetItemContext.Provider>
+      );
+    }
     if (item.kind === "preset") {
       const onEditCopy =
         !isBuiltIn && !isFrozen && BUILT_IN_WIDGET_SPECS[item.widgetId]

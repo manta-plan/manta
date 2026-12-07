@@ -43,6 +43,22 @@ export function FrozenPill({ frozen }: { frozen: FrozenInfo }) {
   );
 }
 
+/** Stands where a widget would be when the run a frozen dashboard saved is no longer there. */
+export function UnavailableRun({ names }: { names: string[] }) {
+  return (
+    <div
+      role="status"
+      className="border-warn-500/40 bg-warn-500/10 text-surface-200 flex h-full min-h-[120px] flex-col items-center justify-center gap-1 rounded border px-4 py-6 text-center text-[12px]"
+    >
+      <span className="font-medium">Saved run unavailable</span>
+      <span className="text-surface-300 text-[11px]">
+        {names.join(" and ")} {names.length === 1 ? "is" : "are"} no longer in this record, so this
+        widget cannot show its numbers.
+      </span>
+    </div>
+  );
+}
+
 /** The note the author left when freezing; nothing when there is none. */
 export function FrozenBanner({ frozen }: { frozen: FrozenInfo }) {
   if (!frozen.note) return null;
