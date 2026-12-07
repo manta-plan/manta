@@ -21,7 +21,15 @@ const playbook = fixture as unknown as PlaybookDetail;
 const settings = getInitialSettings(playbook);
 
 function runStep(name: string, status: string): RunStep {
-  return { name, block: "b", status, start_time: null, end_time: null, message: null };
+  return {
+    name,
+    block: "b",
+    status,
+    start_time: null,
+    end_time: null,
+    message: null,
+    output: null,
+  };
 }
 
 describe("getActiveSteps", () => {
