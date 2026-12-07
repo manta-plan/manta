@@ -44,7 +44,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const data = useShownData(
     "level-chart-statistic",
     scope && statistic && !blocked ? [scopeKey(scope), statistic.base, inspect] : null,
-    () => statistic!.load({ scope: scope!, inspect, carrier, priceUnit }),
+    (handle) => statistic!.load({ handle, scope: scope!, inspect, carrier, priceUnit }),
   );
 
   const items = statistics.map((item) => ({

@@ -4,14 +4,15 @@
 
 import { describe, expect, it } from "vitest";
 import { resolveShownResult } from "./shown-result";
-import type { InspectResult, ResultCatalogue } from "./result-source";
+import type { ResultCatalogue } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 
 const result = (id: string): InspectResult => ({
   id,
   label: id,
   scenario: "base",
   scenarioLabel: "Base",
-  catalog: id,
+  revision: id,
 });
 
 const catalogue: ResultCatalogue = {

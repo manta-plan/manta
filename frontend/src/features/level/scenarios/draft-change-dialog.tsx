@@ -15,7 +15,7 @@ import {
   type DraftChangeOp,
   type DraftChangeTarget,
 } from "../../project/lib/draft-scenarios";
-import { useInputData, useShownData } from "../../project/lib/record-data";
+import { toLoaded, useRecordData, useShownData } from "../../project/lib/record-data";
 import { getEntity } from "../../project/lib/record-server/queries";
 import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
@@ -158,7 +158,7 @@ export function DraftChangeDialog() {
     seed && isFilter && filter && period !== null
       ? [filter.ctype, filter.carrier, filter.location, period]
       : null,
-    () => loadMatches(filter!, period!),
+    (handle) => loadMatches(handle, filter!, period!),
   );
   const matchData = matches.status === "ready" ? matches.data : null;
 
@@ -167,19 +167,22 @@ export function DraftChangeDialog() {
     () => new Set(record?.info.revisions.flatMap((revision) => revision.results) ?? []),
     [record],
   );
-  const ctypeStored = useInputData(
-    "ctype-attributes",
-    record && seed && !isFilter && target
-      ? `${recordId}\n${record.scenario ?? ""}\n${target.ctype}`
-      : null,
-    () => loadCtypeAttributes(target!.ctype),
+  const handle = record?.handle ?? null;
+  const ctypeStored = toLoaded(
+    useRecordData(
+      "ctype-attributes",
+      handle,
+      seed && !isFilter && target ? [target.ctype] : null,
+      (handle) => loadCtypeAttributes(handle, target!.ctype),
+    ),
   );
-  const detail = useInputData(
-    "entity-detail",
-    record && seed && !isFilter && seedEntity
-      ? `${recordId}\n${record.scenario ?? ""}\n${seedEntity.entity}`
-      : null,
-    () => getEntity(seedEntity!.entity, record!.info.manifest),
+  const detail = toLoaded(
+    useRecordData(
+      "entity-detail",
+      handle,
+      seed && !isFilter && seedEntity ? [seedEntity.entity] : null,
+      (handle) => getEntity(handle, seedEntity!.entity, record!.info.manifest),
+    ),
   );
 
   const attributes = useMemo(() => {
