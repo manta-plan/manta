@@ -1,3 +1,9 @@
+---
+tags:
+  - Manta developers
+description: Check a change to the backend, the runner, or a block from start to end, without the web app.
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -44,31 +50,36 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
-   The detail shows each step's block, its settings schema, and the playbook's `default_config`:
+   The detail has the playbook's inputs, its `default_settings`, its steps as written under `doc`, and the settings schema of each block under `blocks`:
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/playbooks/expand -H "Authorization: Bearer $TOKEN"
    ```
 
-5. Check a config before running it.
-   The answer lists every issue, each naming its step and, where there is one, the setting at fault.
-   This config switches the playbook to its myopic branch, which needs a `period` dimension the playbook's data does not have.
+5. Check the inputs and settings of a run before you start it.
+   The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.
+   These inputs switch the playbook to its myopic branch, which needs a `period` dimension the playbook's data does not have.
    The answer has `"valid": false` and one `dims` issue on `expansion_myopic`:
 
    ```bash
    curl -s -X POST http://localhost:8000/v1/playbooks/expand/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"config": {"inputs": {"expansion_mode": "myopic"}}}'
+     -d '{"inputs": {"expansion_mode": "myopic"}}'
    ```
 
-   Sending `{}` instead checks the `default_config`, which has no issues.
+   Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
+   An answer without issues also has the plan of the run.
+   `skipped_steps` lists the steps that the inputs leave out, and `resolved_settings` has the settings that each remaining block step receives.
+   Do not send `resolved_settings` back as the `settings` of a run.
+   It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
 
-6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
+6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
    Each step writes its output as a new revision into that same store.
-   Leaving out `playbook.config` runs the playbook with its `default_config`.
-   A config with issues is refused with a `422` listing the same issues the check above returns:
+   Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
+   `playbook.settings` has the settings of a step under its step path, such as `expansion_overnight`, and they are merged over the `default_settings`.
+   Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
 
    ```bash
    curl -s -X POST http://localhost:8000/v1/runs \
@@ -80,11 +91,9 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Copy the returned `uuid` as `RUN_UUID`.
 
 7. Follow the run.
-   The first request returns the run's overall `status`, and the `config` and `data_record` it was started with.
-   The `config` is resolved: it has the default of each input that the run left out, and each step has its `with` merged in.
-   A step that runs has every expression evaluated, and a step that does not run has its `with` as written.
-   A run cannot set what `with` sets, so for a playbook with settings in `with`, the backend refuses this `config` for a new run.
-   The second returns each step's `status`: `SKIPPED` when the run's config turns the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
+   The first request returns the run's overall `status`, and the `inputs`, `settings`, and `data_record` it was started with.
+   The `inputs` and `settings` are as the request gave them, so you can post them again to start the same run.
+   The second returns each step's `status`: `SKIPPED` when the run's inputs turn the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
    The third returns the run's logs:
 
    ```bash

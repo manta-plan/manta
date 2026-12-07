@@ -11,11 +11,12 @@ anything driving playbooks from outside. Where both apply, they have to agree.
 
 import pytest
 
-from playbook.blocks import Catalogue, describe_block
+from playbook.blocks import Catalogue, RecordContents, describe_block
 from playbook.blocks.tests.fakes import (
     FakeNestedSettings,
     FakeOtherEnv,
     FakePassthrough,
+    FakeReadsRecord,
     FakeStrictConfig,
 )
 from playbook.playbooks.tests.specs import SPEC_PLAYBOOKS, SPEC_REQUIRED_INPUTS
@@ -26,7 +27,9 @@ DESCRIBED = Catalogue(
         f"described_{block.name}": block.description.model_copy(
             update={"name": f"described_{block.name}"}
         )
-        for block in map(describe_block, [FakeStrictConfig, FakePassthrough, FakeNestedSettings])
+        for block in map(
+            describe_block, [FakeStrictConfig, FakePassthrough, FakeNestedSettings, FakeReadsRecord]
+        )
     }
 )
 IMPORTED_OR_DESCRIBED = pytest.mark.parametrize("prefix", ["", "described_"])
@@ -273,3 +276,48 @@ def test_an_issue_reads_well_when_printed(build_playbook):
     assert str(issue) == (
         "[config] step 'strict', setting 'required_field': this setting is required"
     )
+
+
+RECORD = RecordContents(
+    coordinates={"carrier": frozenset({"H2"})}, properties={"bus": frozenset({"zone"})}
+)
+
+
+@IMPORTED_OR_DESCRIBED
+@pytest.mark.parametrize(
+    ("settings", "problems"),
+    [
+        ({"by": "zone", "carriers": ["H2"]}, []),
+        ({"by": "country"}, [("by",)]),
+        ({"carriers": ["H2", "gas"]}, [("carriers", 1)]),
+    ],
+)
+def test_a_setting_naming_part_of_the_record_must_name_something_in_it(
+    build_playbook, prefix, settings, problems
+):
+    doc = steps(block("read", f"{prefix}fake_reads_record", **{"with": settings}))
+    issues = find_playbook_issues(build_playbook(doc, DESCRIBED), {}, RECORD)
+    assert [(i.kind, i.setting_path) for i in issues] == [("config", where) for where in problems]
+
+
+def test_without_a_record_a_name_missing_from_it_is_not_reported(build_playbook):
+    doc = steps(block("read", "fake_reads_record", **{"with": {"by": "country"}}))
+    assert build_playbook(doc).find_issues({}) == []
+
+
+MAKE_REGION = block("make", "fake_creates_bus_property", **{"with": {"name": "region"}})
+READ_REGION = block("read", "fake_reads_record", **{"with": {"by": "region"}})
+
+
+@pytest.mark.parametrize(
+    ("listed", "problems"),
+    [
+        ([MAKE_REGION, READ_REGION], []),
+        ([READ_REGION, MAKE_REGION], [("read",)]),
+        ([{"id": "nested", "playbook": steps(MAKE_REGION)}, READ_REGION], []),
+        ([MAKE_REGION, block("drop", "fake_removes_bus"), READ_REGION], [("read",)]),
+    ],
+)
+def test_a_property_an_earlier_step_adds_can_be_named(build_playbook, listed, problems):
+    pb = build_playbook(steps(*listed))
+    assert [i.step_path for i in pb.find_issues({}, RECORD)] == problems

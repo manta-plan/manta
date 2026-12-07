@@ -10,7 +10,7 @@
  * accepted and only fails minutes later when the block runs.
  */
 export const exactlyOneOf: Record<string, string[][]> = {
-  cluster_time: [["segments", "n_hours"]],
+  time_partition: [["segments", "n_hours"]],
 };
 
 function isSet(value: unknown): boolean {

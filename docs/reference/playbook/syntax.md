@@ -31,7 +31,8 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
       - id: expansion
         block: overnight_capacity_expansion
         with:
-          time_aggregation: agg_3h
+          aggregation:
+            snapshot: agg_3h
     ```
 
 === "Python"
@@ -51,7 +52,7 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
             BlockStepDoc(
                 id="expansion",
                 block="overnight_capacity_expansion",
-                with_={"time_aggregation": "agg_3h"},
+                with_={"aggregation": {"snapshot": "agg_3h"}},
             ),
         ],
     )
@@ -328,7 +329,7 @@ In an issue, a step is written as its path of ids from the outermost playbook in
 ### `block`
 
 `block` is the registered name of the block that the step runs, such as `time_partition`.
-The [`with`](#with) of the step sets the settings of the block that a run cannot change.
+The [`with`](#with) of the step sets settings of the block, and a run can give the others.
 
 ### `playbook`
 
@@ -471,8 +472,9 @@ On both kinds of step, `parse_doc` refuses a single expression in place of the m
 
 Each value in `with` is written out in place, or is an [expression](#expressions), at any depth of the mapping.
 In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping, and the one for `horizon` is inside `optimize_config`.
-A setting in `with` is fixed by the author of the playbook, as a value or through an expression.
-A run can give every other setting of the block, which [`apply_settings`](#settings-of-a-run) merges into `with`.
+A run can give every other setting of the block, and can replace a value that is written out in place.
+A value that `with` sets through an expression follows an input, so a run sets that input instead.
+[`apply_settings`](#settings-of-a-run) merges the settings of a run into `with`.
 
 Where the block can be imported, `find_playbook_issues` checks `with` against the settings model of the block.
 Where the block cannot be imported, `find_playbook_issues` checks `with` against the JSON schema of the block in the catalogue.
@@ -538,6 +540,7 @@ The message lists the inputs that the playbook has.
 `apply_settings(playbook, settings)` returns a copy of `playbook` with the settings of one run merged into the `with` of its steps.
 `settings` is a mapping from step id to the settings of that step.
 `apply_settings` merges nested mappings key by key, so a run can add a setting inside a mapping that `with` already has.
+A setting of the run replaces a value that is written out in place in `with`.
 For a `playbook` step, the entry contains the settings of the nested playbook, by its own step ids.
 `apply_settings` changes neither `playbook` nor `settings`.
 
@@ -566,22 +569,23 @@ print(applied.steps[1].with_)
 {'optimize_config': {'horizon': '${{ inputs.horizon }}', 'overlap': 24, 'solver_name': 'highs'}}
 ```
 
-`solver_name` sits beside the two settings that `with` fixes, and the expression for `horizon` is left for the run to evaluate.
+`solver_name` is beside the two settings that `with` sets, and the expression for `horizon` is left for the run to evaluate.
 
 `apply_settings` raises `PlaybookHasIssuesError`, with one `config` issue for each of these:
 
 - a step id that the playbook does not have
 - settings of a step that are not a mapping
-- a setting that `with` sets
+- a setting that `with` sets through an expression
 - a value that contains `${{`
 
-For the settings `{"dispatch": {"optimize_config": {"overlap": 48}}}`, the issue is:
+For the settings `{"dispatch": {"optimize_config": {"horizon": 48}}}`, the issue is:
 
 ```text
-[config] step 'dispatch', setting 'optimize_config.overlap': the playbook sets this to 24, so a run cannot set it. Leave it out of the settings
+[config] step 'dispatch', setting 'optimize_config.horizon': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
 ```
 
-The issue gives the path to `overlap` within the `with` of `dispatch`, where the playbook fixes it at `24`.
+The issue gives the path to `horizon` within the `with` of `dispatch`, and names the input that sets it.
+The settings `{"dispatch": {"optimize_config": {"overlap": 48}}}` raise no issue, because `overlap` is written out in place as `24`.
 
 ## Checking a playbook
 
@@ -711,12 +715,22 @@ cluster:
   segments: 730
 
 expansion_overnight:
-  time_aggregation: seg_730
+  aggregation:
+    snapshot: seg_730
+    bus: busmap_5
+    entity: technology_group
 
 expansion_myopic:
-  time_aggregation: seg_730
+  aggregation:
+    snapshot: seg_730
+    bus: busmap_5
+    entity: technology_group
 
 dispatch:
+  aggregation:
+    bus: busmap_5
+    entity: technology_group
+  load_shedding: {}
   optimize_config:
     horizon: 168
     overlap: 24

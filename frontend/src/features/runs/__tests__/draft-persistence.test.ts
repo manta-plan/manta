@@ -10,6 +10,7 @@ vi.mock("../api", () => ({
   getProjectRun: vi.fn(),
   getRun: vi.fn(),
   getRunLogs: vi.fn(),
+  getRunSteps: vi.fn(),
   getRunSummary: vi.fn(),
   listRuns: vi.fn(),
 }));
@@ -42,9 +43,10 @@ function draft(id: string, projectId = "project-1", playbookName = "pb"): RunDra
     dataRecord: { name: "rec", revision_uuid: "rev" },
     scenarioId: null,
     scenarioLabel: null,
-    config: {},
+    inputs: {},
+    settings: {},
     createdAt: "2026-11-01T10:00:00Z",
-  } as RunDraft;
+  };
 }
 
 beforeEach(() => {
@@ -76,6 +78,17 @@ describe("draft storage", () => {
     expect(loadDrafts()).toEqual([]);
   });
 
+  it("drops a draft saved with one config in place of inputs and settings", () => {
+    const { inputs: _inputs, settings: _settings, ...rest } = draft("old");
+
+    storage.setItem(
+      "manta-run-drafts-v1",
+      JSON.stringify({ "project-1": [{ ...rest, config: {} }, draft("new")] }),
+    );
+
+    expect(loadDrafts().map((item) => item.id)).toEqual(["new"]);
+  });
+
   it("does not throw when the storage refuses a write", () => {
     vi.stubGlobal("window", {
       localStorage: {
@@ -98,7 +111,8 @@ describe("saving from the store", () => {
       dataRecord: { name: "rec", revision_uuid: "rev" },
       scenarioId: null,
       scenarioLabel: null,
-      config: {},
+      inputs: {},
+      settings: {},
     });
 
     expect(loadDrafts().map((item) => item.id)).toEqual([created.id]);
@@ -137,7 +151,9 @@ describe("init for another project", () => {
       searchRunId: "x",
       activeSearchRunId: "x",
       expandedRunId: "r1",
-      expandedRuns: { r1: { isLoading: false, error: null, detail: null, logs: null } },
+      expandedRuns: {
+        r1: { isLoading: false, error: null, detail: null, logs: null, steps: null },
+      },
     });
 
     await useRunsStore.getState().init("project-b", "ada");
