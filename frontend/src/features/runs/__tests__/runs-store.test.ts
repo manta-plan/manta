@@ -515,12 +515,56 @@ describe("run details", () => {
     vi.mocked(runsApi.getRunSteps).mockResolvedValueOnce(steps);
     await useRunsStore.getState().refreshRunDetails("a");
 
-    vi.mocked(runsApi.getRunSteps).mockRejectedValueOnce(new Error("backend is down"));
+    vi.mocked(runsApi.getRunLogs).mockRejectedValueOnce(new Error("backend is down"));
     await useRunsStore.getState().refreshRunDetails("a");
 
     const expanded = useRunsStore.getState().expandedRuns.a;
     expect(expanded.error).toBe("Backend is down");
     expect(expanded.steps).toEqual(steps.steps);
+  });
+
+  it("stores the detail and logs when only the steps fail on the first load", async () => {
+    const logs = { uuid: "a", logs: [], run_status: "FAILED" };
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue(logs);
+    vi.mocked(runsApi.getRunSteps).mockRejectedValue(new Error("backend is down"));
+
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const expanded = useRunsStore.getState().expandedRuns.a;
+    expect(expanded.error).toBeNull();
+    expect(expanded.logs).toEqual(logs);
+    expect(expanded.detail).not.toBeNull();
+    expect(expanded.steps).toBeNull();
+    expect(expanded.stepsError).toBe("Backend is down");
+  });
+
+  it("stores the new logs and keeps the earlier steps when only the steps fail", async () => {
+    const newLogs = { uuid: "a", logs: [], run_status: "COMPLETED" };
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValueOnce({
+      uuid: "a",
+      logs: [],
+      run_status: "RUNNING",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValueOnce(steps);
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    vi.mocked(runsApi.getRunLogs).mockResolvedValueOnce(newLogs);
+    vi.mocked(runsApi.getRunSteps).mockRejectedValueOnce(new Error("backend is down"));
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const failed = useRunsStore.getState().expandedRuns.a;
+    expect(failed.error).toBeNull();
+    expect(failed.logs).toEqual(newLogs);
+    expect(failed.steps).toEqual(steps.steps);
+    expect(failed.stepsError).toBe("Backend is down");
+
+    vi.mocked(runsApi.getRunLogs).mockResolvedValueOnce(newLogs);
+    vi.mocked(runsApi.getRunSteps).mockResolvedValueOnce(steps);
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
   });
 });
 

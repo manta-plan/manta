@@ -6,7 +6,7 @@ import { Button } from "@base-ui/react/button";
 import { FiRefreshCw } from "react-icons/fi";
 import type { ExpandedRunState } from "../types";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
-import { RunStepsSection } from "./run-steps";
+import { RunStepsSection, RunStepsWarning } from "./run-steps";
 
 type RunDetailsPanelProps = {
   state: ExpandedRunState | undefined;
@@ -65,6 +65,9 @@ export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
       </dl>
 
       <div className="grid min-w-0 gap-4">
+        {state.stepsError === null ? null : (
+          <RunStepsWarning hasSteps={state.steps !== null} message={state.stepsError} />
+        )}
         {state.steps === null ? null : <RunStepsSection steps={state.steps} />}
         <RunLogsSection
           autoRefreshMs={runDetailsRefreshMs}

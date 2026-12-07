@@ -27,7 +27,7 @@ import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunStatusBadge } from "./run-status-badge";
-import { RunStepsSection } from "./run-steps";
+import { RunStepsSection, RunStepsWarning } from "./run-steps";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
@@ -238,7 +238,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     draft !== null ? (draftSkippedStepIds ?? []) : getSkippedRunStepIds(runSteps);
   const steps = playbook === undefined ? [] : getActiveSteps(playbook, skippedStepIds);
   // A started run's flow waits for its steps, so the skipped ones never show first.
-  const isLoadingRunSteps = draft === null && runSteps === null && expanded?.error == null;
+  const isLoadingRunSteps =
+    draft === null && runSteps === null && expanded?.error == null && expanded?.stepsError == null;
   const runStatus =
     selected.kind === "run"
       ? normalizeRunStatus(
@@ -423,6 +424,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 {expanded.error}
               </p>
             ) : null}
+            {expanded.stepsError === null ? null : (
+              <div className="mb-2 font-sans">
+                <RunStepsWarning hasSteps={runSteps !== null} message={expanded.stepsError} />
+              </div>
+            )}
             {runSteps === null ? null : (
               <div className="mb-4 font-sans">
                 <RunStepsSection steps={runSteps} />

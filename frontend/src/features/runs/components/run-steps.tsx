@@ -9,6 +9,17 @@ import { RunStatusBadge } from "./run-status-badge";
 
 // The steps of a run's playbook with the state of each, shared by the table row and the run
 // workspace. A skipped step is dimmed; a failed one shows why it failed.
+/** The warning shown when a run's steps did not load although its detail and logs did. */
+export function RunStepsWarning({ message, hasSteps }: { message: string; hasSteps: boolean }) {
+  return (
+    <p className="text-[12px] text-amber-300" role="alert">
+      {hasSteps
+        ? `Could not refresh the steps, so they may be out of date: ${message}`
+        : `Could not load the steps: ${message}`}
+    </p>
+  );
+}
+
 export function RunStepsSection({ steps }: { steps: RunStep[] }) {
   return (
     <section>

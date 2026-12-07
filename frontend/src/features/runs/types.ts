@@ -99,6 +99,8 @@ export type ExpandedRunState = {
   logs: GetRunLogsResponse | null;
   /** The run's steps, with the state of each and which of them it skipped. */
   steps: RunStep[] | null;
+  /** Why the last load of the steps failed, when the detail and logs loaded; `steps` keeps the earlier ones. */
+  stepsError: string | null;
 };
 
 /**
