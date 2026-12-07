@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.{py,mako,toml}]
+indent_size = 4
+
+[{Dockerfile,*.Dockerfile}]
+indent_size = 4
+
+[Caddyfile]
+indent_style = tab
+indent_size = unset
