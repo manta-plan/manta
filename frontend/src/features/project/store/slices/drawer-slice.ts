@@ -20,11 +20,9 @@ export function createDrawerSlice(set: ProjectStoreSet) {
       set({
         configuringRunNodeId: null,
         scenarioChange: null,
-        // The Analyse drawers are the tab's own too: they shouldn't reopen on return.
-        isNewReportDrawerOpen: false,
-        editingReportId: null,
-        isNewInspectionDrawerOpen: false,
-        editingInspectionId: null,
+        // Editing a dashboard's layout is the tab's own too: it shouldn't resume on return.
+        isEditingLayout: false,
+        insertTarget: null,
       }),
 
     configuringRunNodeId: null,

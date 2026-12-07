@@ -18,7 +18,7 @@ export interface BuiltInWidgetSpec {
   chart: CustomChart;
 }
 
-const follow = (...placeholders: Placeholder[]) =>
+export const follow = (...placeholders: Placeholder[]) =>
   placeholders.map((placeholder) => ({ column: PLACEHOLDER_COLUMNS[placeholder], placeholder }));
 
 const largestFirst = { orderBy: { by: "value", direction: "desc" } } as const;
@@ -157,7 +157,7 @@ export const BUILT_IN_WIDGET_SPECS: Record<string, BuiltInWidgetSpec> = {
     "bar",
   ),
   // Emissions & Policy
-  // Key figures: one number each, for reports.
+  // Key figures: one number each.
   "total-cost": spec(
     "Total system cost",
     "Annualised capex and opex",

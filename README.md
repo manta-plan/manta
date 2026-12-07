@@ -207,14 +207,15 @@ That has consequences for what you see:
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
 7. **Open Inspect.** It shows no results on `HRV-SVN-full-res` until a run's result is a reference of the store (see above), so use it to check the level pages work.
-8. **Open Analyse** and explore its reports and widgets, which have no results to show either.
+8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
+   The widgets have no results to show either.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered | Neither has been checked with a run from the app. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
+| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered | Neither has been checked with a run from the app. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
 | Data records | `HRV-SVN-full-res` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-aggregated` and the `BEL-pre-aggregated*` ones) but not checked with a run from the app |
 | Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results`, when a project names it | Any other record, including `HRV-SVN-full-res`, which has no results, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
@@ -233,7 +234,7 @@ docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
 ```
 
 The same works for `frontend` (Caddy) and the workers; a datarecord session container is named `datarecord-session-<uuid>`.
-To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/contributing/manual-run.md).
+To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md).
 
 ## Repository Structure
 

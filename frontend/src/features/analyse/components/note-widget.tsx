@@ -5,28 +5,31 @@
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { LuCheck, LuCopy, LuPencilLine, LuStickyNote, LuX } from "react-icons/lu";
+import { LuCheck, LuCopy, LuPencilLine, LuStickyNote } from "react-icons/lu";
+import { itemHeight } from "../lib/dashboard-layout";
 import { useWidgetItem } from "../lib/widget-set-context";
 import type { NoteItem } from "../lib/widget-sets";
-import { AddToMenu } from "./add-to-menu";
 import { WidgetIconButton } from "./widget-icon-button";
-import { WidgetDragHandle } from "./widget-reorder";
 
-// Text the user writes onto an inspection page, in Markdown. It shows
+// Text the user writes onto a dashboard, in Markdown. It shows
 // formatted, and grows with its text rather than taking a chart's height.
 export function NoteWidget({
   item,
   onChange,
   onDuplicate,
   startsEditing,
+  readOnly = false,
 }: {
   item: NoteItem;
   onChange: (text: string) => void;
   onDuplicate: () => void;
   startsEditing: boolean;
+  /** A note on a frozen dashboard: shown formatted, with no editor and no duplicate. */
+  readOnly?: boolean;
 }) {
   const widgetItem = useWidgetItem();
-  const [isEditing, setEditing] = useState(startsEditing || item.text.trim() === "");
+  const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null;
+  const [isEditing, setEditing] = useState(!readOnly && (startsEditing || item.text.trim() === ""));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // The editor grows with the text, like the note it becomes.
@@ -46,10 +49,11 @@ export function NoteWidget({
   }, [isEditing]);
 
   return (
-    <section className="group border-surface-700 bg-surface-900 w-full shrink-0 border px-4 py-3">
+    <section
+      className={`group border-surface-700 bg-surface-900 w-full border px-4 py-3 ${hasFixedHeight ? "h-full overflow-y-auto" : "shrink-0"}`}
+    >
       <div className="flex items-start gap-3">
         <div className="-ml-1 flex shrink-0 items-center gap-1">
-          <WidgetDragHandle />
           <LuStickyNote size={14} className="text-surface-500 shrink-0" />
         </div>
         <div className="min-w-0 flex-1">
@@ -81,7 +85,10 @@ export function NoteWidget({
             </>
           ) : (
             // Double-click the text to edit it.
-            <div onDoubleClick={() => setEditing(true)} className="note-content min-w-0">
+            <div
+              onDoubleClick={() => !readOnly && setEditing(true)}
+              className="note-content min-w-0"
+            >
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -97,28 +104,21 @@ export function NoteWidget({
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <WidgetIconButton
-            icon={isEditing ? LuCheck : LuPencilLine}
-            label={isEditing ? "Done" : "Edit note"}
-            onClick={() => setEditing((editing) => !editing)}
-          />
-          <WidgetIconButton
-            icon={LuCopy}
-            label="Duplicate widget"
-            ariaLabel="Duplicate note"
-            onClick={onDuplicate}
-          />
-          <AddToMenu widgetName="Note" />
-          {widgetItem && (
+        {!readOnly && (
+          <div className="flex shrink-0 items-center gap-2">
             <WidgetIconButton
-              icon={LuX}
-              label="Remove widget"
-              ariaLabel="Remove note"
-              onClick={widgetItem.onRemove}
+              icon={isEditing ? LuCheck : LuPencilLine}
+              label={isEditing ? "Done" : "Edit note"}
+              onClick={() => setEditing((editing) => !editing)}
             />
-          )}
-        </div>
+            <WidgetIconButton
+              icon={LuCopy}
+              label="Duplicate widget"
+              ariaLabel="Duplicate note"
+              onClick={onDuplicate}
+            />
+          </div>
+        )}
       </div>
     </section>
   );

@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # How a project works in Manta
 
-A project in Manta moves through seven stages from signing in to sharing a report.
+A project in Manta moves through seven stages from signing in to sharing the results.
 This page explains each stage, and the kinds of analysis that Manta is designed to support.
 To learn more about the reasons behind Manta's design, see [Manta's purpose](purpose.md).
 
@@ -170,11 +170,12 @@ In the Inspect stage, you read the final result layer of a run.
 It is structured just like the Build stage, but now with access to result data.
 You can see overviews of your system or drill down to specific points of interest to ensure your results look sensible and to prepare for analysis.
 
-In the Analyse stage, you can communicate model insights in reports.
-Your reports contain data as charts and tables, together with headings, text, and images.
-Each chart in a report shows the results of the run that you choose for it.
-You can also split your report to compare two runs side-by-side.
-Once you're ready, you can export the report as a PDF to print or share.
+In the Analyse stage, you can communicate model insights in dashboards.
+A dashboard is a set of tabs, and each tab holds widgets: charts, tables, notes and filters.
+Each dashboard shows the results of the run that you choose for it, and you can compare it with a second run.
+A tab or a single widget can show a different run.
+You can freeze a dashboard to keep its layout and numbers as they are, for example to report on a run.
+Exporting a dashboard as a PDF is not available yet.
 
 !!! note "Run, Inspect, and Analyse today"
 
@@ -184,7 +185,7 @@ Once you're ready, you can export the report as a PDF to print or share.
 
 !!! info "See also"
 
-    To start a run in the web app today, see [Start and follow a run](run.md).
+    To start a run in the web app today, see [Start and follow a run](../howto/start-and-follow-a-run.md).
 
 ## Tracing a result
 
