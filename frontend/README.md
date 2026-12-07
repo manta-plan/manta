@@ -61,7 +61,7 @@ A project has four tabs, switched from the header or with the keys `1` to `4` (`
 | Build   | `/project/:id/build[/:pageId]`     | The record and its scenarios: the level pages, plus drafting scenario changes |
 | Run     | `/project/:id/run[/:runId]`        | Runs and playbooks                                                            |
 | Inspect | `/project/:id/inspect[/:pageId]`   | The same level pages over a run result                                        |
-| Analyse | `/project/:id/analyse[/:reportId]` | Inspections, data pages and reports over the record and its run results       |
+| Analyse | `/project/:id/analyse[/:reportId]` | Dashboards of widgets over the record and its run results                     |
 
 `/project/:id` opens Build.
 On Build and Inspect the sidebar holds the Scenarios panel over the Record tree, and the main area is a **level page** (`src/features/level/`): the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.
@@ -136,8 +136,10 @@ Set these up first, in order.
      For example, `s3://manta/example-data/BEL-pre-aggregated` goes to `s3://manta/<project_uuid>/BEL-pre-aggregated`.
      You can browse and upload in the SeaweedFS dashboard at <http://localhost:23646>.
 
-4. **Check in the app.** With the records in the project's S3 path, the data catalogue lists the project's stores, and the project opens the first one.
-   Create a run, pick a playbook and its data record, and run it.
+4. **Check in the app.** With the records in the project's S3 path, the data catalogue lists the project's stores.
+   The project opens the store it names, else `BEL-pre-aggregated-incl-patches-incl-results`, else its first.
+   Create a run, pick a playbook, and run it.
+   The run uses the data record the project opens.
    If the app shows a data error, the datarecord session did not start, or `/quack` does not reach the frontend's Caddy.
    See [Datarecord session](#datarecord-session).
 

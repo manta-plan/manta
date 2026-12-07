@@ -46,7 +46,7 @@ from manta.config.database_config import get_db_session
 from manta.config.run_limit_config import max_concurrent_runs_per_user
 from manta.entities import Project, Run
 from manta.services.errors import AuthorizationError
-from manta.services.playbook_service import PlaybookService, config_of_run, run_inputs
+from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
     CreateRunResult,
@@ -197,18 +197,11 @@ def _flow_run_status(flow_run: FlowRun) -> str:
     return state.type.value
 
 
-def _flow_run_config(flow_run: FlowRun) -> dict:
-    # TODO(post-MVP): a shortcut for the MVP — the config a run was started with is
-    # read back from the parameters Prefect stored on its flow run, since Manta
-    # doesn't persist it itself. It belongs to the run, not to a playbook, so when
-    # the playbook entity is defined (see the TODOs on Run.playbook and
-    # CreateRunRequest.config), store it on Run itself and read it from there.
-    return config_of_run(_flow_run_playbook(flow_run), flow_run.parameters["inputs"])
-
-
 def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
-    # TODO(post-MVP): the same shortcut as _flow_run_config. Store the revision a run
-    # started from on Run itself once data records are tracked in Manta's database.
+    # TODO(post-MVP): a shortcut for the MVP — the revision a run started from is read
+    # back from the parameters Prefect stored on its flow run, since Manta doesn't
+    # persist it itself. Store it on Run itself once data records are tracked in
+    # Manta's database.
     return _data_record_result(flow_run.parameters["revision"])
 
 
@@ -219,7 +212,7 @@ def _data_record_result(data: dict) -> DataRecordResult:
 
 
 def _flow_run_playbook(flow_run: FlowRun) -> Playbook:
-    # TODO(post-MVP): the same shortcut as _flow_run_config — the playbook a run
+    # TODO(post-MVP): the same shortcut as _flow_run_data_record — the playbook a run
     # was started with is rebuilt from its flow run's parameters (the document and
     # catalogue it was dispatched with), rather than looked up live in the library
     # by Run.playbook, which may have changed since. Read it from the playbook
@@ -324,27 +317,24 @@ class RunService:
         self,
         project_uuid: UUID,
         playbook: str,
-        config: dict | None,
+        inputs: dict,
+        settings: dict[str, dict],
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
     ) -> CreateRunResult:
         project = self.user_service.get_owned_project(project_uuid, user)
 
-        run_config = (
-            config if config is not None else self.playbook_service.default_config(playbook)
-        )
-
-        # Before a run is minted or anything is dispatched, so a config that cannot
-        # work is refused here with every reason, rather than failing minutes later
-        # inside a block's container.
-        self.playbook_service.raise_for_config_issues(playbook, run_config)
+        # Before a run is minted or anything is dispatched, so inputs and settings that
+        # cannot work are refused here with every reason, rather than failing minutes
+        # later inside a block's container.
+        self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
         self._raise_for_record_issues(project, store_url, revision_uuid)
 
         self._raise_if_at_run_limit(user)
 
         run_uuid = uuid4()
-        run_playbook = self.playbook_service.run_playbook(playbook, run_config)
+        run_playbook = self.playbook_service.run_playbook(playbook, settings)
         run_document = run_playbook.to_doc().model_dump(
             mode="json", by_alias=True, exclude_unset=True
         )
@@ -353,7 +343,7 @@ class RunService:
             PLAYBOOK_DEPLOYMENT,
             parameters={
                 "playbook": run_document,
-                "inputs": run_inputs(run_config),
+                "inputs": inputs,
                 "revision": RevisionRef(store=store_url, id=revision_uuid).to_dict(),
                 "catalogue": catalogue_parameter(library_catalogue()),
             },
@@ -365,6 +355,8 @@ class RunService:
             project_id=project.id,
             prefect_flow_run_id=flow_run.id,
             playbook=playbook,
+            inputs=inputs,
+            settings=settings,
         )
         self.db.add(run)
         try:
@@ -556,7 +548,8 @@ class RunService:
                 uuid=run.uuid,
                 project_uuid=project_uuid,
                 playbook=run.playbook,
-                config=_flow_run_config(flow_runs[run.prefect_flow_run_id]),
+                inputs=run.inputs,
+                settings=run.settings,
                 data_record=_flow_run_data_record(flow_runs[run.prefect_flow_run_id]),
                 status=_flow_run_status(flow_runs[run.prefect_flow_run_id]),
                 created_at=run.created_at,
@@ -586,7 +579,8 @@ class RunService:
             uuid=run.uuid,
             project_uuid=project.uuid,
             playbook=run.playbook,
-            config=_flow_run_config(flow_run),
+            inputs=run.inputs,
+            settings=run.settings,
             data_record=_flow_run_data_record(flow_run),
             status=_flow_run_status(flow_run),
             created_at=run.created_at,

@@ -1,0 +1,384 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import type { ReactNode } from "react";
+import clsx from "clsx";
+import { LuListFilter } from "react-icons/lu";
+import { FormSelect } from "../../../components/form-select";
+import { Segmented } from "../../../components/segmented";
+import { itemHeight } from "../lib/dashboard-layout";
+import {
+  CARRIER_GROUPS,
+  FILTER_CONTROL_LABELS,
+  FILTER_DIMENSIONS,
+  FILTER_DIMENSION_DESCRIPTIONS,
+  FILTER_DIMENSION_PLURALS,
+  controlAvailable,
+  fittingControl,
+  useInspectFilters,
+  type FilterControl,
+  type FilterDimension,
+  type FilterSelection,
+} from "../lib/inspect-filters";
+import { widgetsUsing } from "../lib/tab-filters";
+import { useCountries, useResultCatalogue } from "../lib/use-result-data";
+import { useWidgetItem } from "../lib/widget-set-context";
+import type { FilterItem, WidgetSetItem } from "../lib/widget-sets";
+
+interface DimensionOption {
+  value: string;
+  label: string;
+}
+
+const ALL_VALUE = "__all__";
+
+const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+function countryName(code: string) {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** The values a filter on this dimension can pick, in the order a slider walks them; null while loading. */
+function useDimensionOptions(
+  dimension: FilterDimension,
+  resultId: string,
+): DimensionOption[] | null {
+  const { periods } = useResultCatalogue();
+  const { allBuses } = useInspectFilters();
+  const countries = useCountries(resultId, dimension === "country");
+  switch (dimension) {
+    case "period":
+      return periods.map((period) => ({ value: period, label: period }));
+    case "carrier":
+      return CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label }));
+    case "bus":
+      return allBuses.map((bus) => ({ value: bus, label: bus }));
+    case "country":
+      return countries?.map((code) => ({ value: code, label: countryName(code) })) ?? null;
+  }
+}
+
+function chipClassName(isActive: boolean) {
+  return clsx(
+    "rounded border px-2 py-0.5 text-[11px] outline-none focus-visible:border-accent-500",
+    isActive
+      ? "border-accent-500 bg-accent-600/20 text-surface-50"
+      : "border-surface-600 text-surface-300 hover:border-surface-500 hover:text-surface-100",
+  );
+}
+
+function MultiSelect({
+  options,
+  selection,
+  onChange,
+  label,
+}: {
+  options: DimensionOption[];
+  selection: FilterSelection;
+  onChange: (selection: FilterSelection) => void;
+  label: string;
+}) {
+  const picked = selection ?? options.map((option) => option.value);
+  const toggle = (value: string) => {
+    const next = picked.includes(value)
+      ? picked.filter((item) => item !== value)
+      : options
+          .map((option) => option.value)
+          .filter((item) => item === value || picked.includes(item));
+    onChange(next.length === options.length ? null : next);
+  };
+  return (
+    <div role="group" aria-label={label} className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
+      <button
+        type="button"
+        aria-pressed={selection === null}
+        onClick={() => onChange(null)}
+        className={chipClassName(selection === null)}
+      >
+        All
+      </button>
+      <button
+        type="button"
+        aria-pressed={selection !== null && selection.length === 0}
+        onClick={() => onChange([])}
+        className={chipClassName(selection !== null && selection.length === 0)}
+      >
+        None
+      </button>
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={picked.includes(option.value)}
+          onClick={() => toggle(option.value)}
+          className={chipClassName(picked.includes(option.value))}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SliderControl({
+  options,
+  selection,
+  onChange,
+  allLabel,
+  label,
+}: {
+  options: DimensionOption[];
+  selection: FilterSelection;
+  onChange: (selection: FilterSelection) => void;
+  allLabel: string;
+  label: string;
+}) {
+  const index =
+    selection === null ? 0 : options.findIndex((option) => option.value === selection[0]) + 1;
+  return (
+    <div className="flex items-center gap-3">
+      <input
+        type="range"
+        aria-label={label}
+        min={0}
+        max={options.length}
+        step={1}
+        value={index}
+        onChange={(event) => {
+          const next = Number(event.target.value);
+          onChange(next === 0 ? null : [options[next - 1].value]);
+        }}
+        className="accent-accent-500 min-w-0 flex-1"
+      />
+      <span className="text-surface-200 w-28 shrink-0 text-[12px] tabular-nums">
+        {index === 0 ? allLabel : options[index - 1].label}
+      </span>
+    </div>
+  );
+}
+
+/** The control a visitor filters with, and the author sets a default on. */
+function DimensionControl({
+  dimension,
+  control,
+  selection,
+  onChange,
+  resultId,
+  label,
+}: {
+  dimension: FilterDimension;
+  control: FilterControl;
+  selection: FilterSelection;
+  onChange: (selection: FilterSelection) => void;
+  resultId: string;
+  label: string;
+}) {
+  const options = useDimensionOptions(dimension, resultId);
+  const plural = FILTER_DIMENSION_PLURALS[dimension];
+  if (options === null)
+    return <div className="text-surface-500 text-[12px]">Loading {plural}…</div>;
+  if (options.length === 0)
+    return <div className="text-surface-500 text-[12px]">This record has no {plural}.</div>;
+  if (control === "multi")
+    return (
+      <MultiSelect options={options} selection={selection} onChange={onChange} label={label} />
+    );
+  if (control === "slider")
+    return (
+      <SliderControl
+        options={options}
+        selection={selection}
+        onChange={onChange}
+        allLabel={`All ${plural}`}
+        label={label}
+      />
+    );
+  return (
+    <div className="w-64 max-w-full">
+      <FormSelect
+        ariaLabel={label}
+        value={selection?.[0] ?? ALL_VALUE}
+        onValueChange={(value) => onChange(value === ALL_VALUE ? null : [value])}
+        options={[{ value: ALL_VALUE, label: `All ${plural}` }, ...options]}
+      />
+    </div>
+  );
+}
+
+const DIMENSION_CHOICES = FILTER_DIMENSIONS.map((dimension) => ({
+  value: dimension,
+  label: sentenceCase(FILTER_DIMENSION_DESCRIPTIONS[dimension]),
+}));
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="text-surface-300 text-[11px] font-medium">{label}</div>
+      {children}
+    </div>
+  );
+}
+
+function FilterSettingsForm({
+  item,
+  onChange,
+  resultId,
+}: {
+  item: FilterItem;
+  onChange: (patch: Partial<FilterItem>) => void;
+  resultId: string;
+}) {
+  const description = FILTER_DIMENSION_DESCRIPTIONS[item.dimension];
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Filter by">
+          <FormSelect
+            ariaLabel="Filter by"
+            value={item.dimension}
+            onValueChange={(value) => {
+              const dimension = value as FilterDimension;
+              onChange({
+                dimension,
+                control: fittingControl(dimension, item.control),
+                selection: null,
+              });
+            }}
+            options={DIMENSION_CHOICES}
+          />
+        </Field>
+        <Field label="Label">
+          <input
+            value={item.label}
+            onChange={(event) => onChange({ label: event.target.value })}
+            placeholder={description}
+            aria-label="Label"
+            className="border-surface-600 bg-surface-900 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 h-8 rounded border px-2 text-[13px] outline-none"
+          />
+        </Field>
+      </div>
+      <Field label="Control">
+        <Segmented<FilterControl>
+          ariaLabel="Control"
+          value={item.control}
+          onChange={(control) => onChange({ control, selection: null })}
+          options={(Object.keys(FILTER_CONTROL_LABELS) as FilterControl[]).map((control) => {
+            const isAvailable = controlAvailable(item.dimension, control);
+            return {
+              value: control,
+              label: FILTER_CONTROL_LABELS[control],
+              disabled: !isAvailable,
+              title: isAvailable ? undefined : `Not available for ${description}`,
+            };
+          })}
+        />
+      </Field>
+      <Field label="Default">
+        <DimensionControl
+          dimension={item.dimension}
+          control={item.control}
+          selection={item.selection}
+          onChange={(selection) => onChange({ selection })}
+          resultId={resultId}
+          label="Default"
+        />
+      </Field>
+      <p className="text-surface-400 text-[11px] leading-4">
+        Dashboard visitors can use these controls to filter content on the tab. Changes made are not
+        saved with the dashboard.
+      </p>
+    </div>
+  );
+}
+
+function summary(item: FilterItem, selection: FilterSelection, options: DimensionOption[] | null) {
+  const plural = FILTER_DIMENSION_PLURALS[item.dimension];
+  if (selection === null) return `All ${plural}`;
+  if (item.control === "multi") return `${selection.length} of ${options?.length ?? "?"} ${plural}`;
+  const [value] = selection;
+  return options?.find((option) => option.value === value)?.label ?? value ?? `No ${plural}`;
+}
+
+/**
+ * A control that filters its tab. The author sets what it filters by while
+ * editing; a visitor picks values, which live in the page's state and are not saved.
+ */
+export function FilterWidget({
+  item,
+  items,
+  tabLabel,
+  isEditing,
+  selection,
+  isPicked,
+  resultId,
+  onSelect,
+  onReset,
+  onChange,
+}: {
+  item: FilterItem;
+  /** The tab's widgets, to say how many the filter reaches. */
+  items: WidgetSetItem[];
+  tabLabel: string;
+  isEditing: boolean;
+  selection: FilterSelection;
+  /** Whether the visitor has moved it off the default. */
+  isPicked: boolean;
+  resultId: string;
+  onSelect: (selection: FilterSelection) => void;
+  onReset: () => void;
+  onChange: (patch: Partial<FilterItem>) => void;
+}) {
+  const widgetItem = useWidgetItem();
+  const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null;
+  const description = FILTER_DIMENSION_DESCRIPTIONS[item.dimension];
+  const title = item.label.trim() || description;
+  const options = useDimensionOptions(item.dimension, resultId);
+  const count = widgetsUsing(items, item.dimension);
+  const applies =
+    count === 0
+      ? `No widget on this tab uses ${description} yet`
+      : `Applies to ${count} ${count === 1 ? "widget" : "widgets"} on “${tabLabel}”`;
+
+  return (
+    <section
+      className={`border-surface-600 bg-surface-900 flex w-full flex-col gap-2 border px-4 py-3 ${isEditing ? "border-dashed" : ""} ${hasFixedHeight ? "h-full overflow-y-auto" : "shrink-0"}`}
+    >
+      <div className="flex items-center gap-2">
+        <LuListFilter size={13} className="text-surface-400 shrink-0" />
+        <div className="text-surface-100 min-w-0 truncate text-[12px] font-medium">{title}</div>
+      </div>
+      {isEditing ? (
+        <FilterSettingsForm item={item} onChange={onChange} resultId={resultId} />
+      ) : (
+        <>
+          <DimensionControl
+            dimension={item.dimension}
+            control={item.control}
+            selection={selection}
+            onChange={onSelect}
+            resultId={resultId}
+            label={title}
+          />
+          <div className="text-surface-400 flex items-center gap-2 text-[11px]">
+            <span className="min-w-0 flex-1 truncate">
+              {summary(item, selection, options)} · {applies}
+            </span>
+            <button
+              type="button"
+              disabled={!isPicked}
+              onClick={onReset}
+              className="text-accent-400 hover:text-accent-300 disabled:hover:text-accent-400 shrink-0 outline-none disabled:cursor-default disabled:opacity-40"
+            >
+              Reset
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

@@ -7,6 +7,7 @@ import { useParams } from "wouter";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
+import { getPlaybookSteps } from "../../playbook-config/steps";
 import { useProjectStore } from "../../project/store/project-store";
 import { getStepErrors } from "../run-draft";
 import { useRunsStore } from "../store/runs-store";
@@ -21,7 +22,10 @@ export function RunNodeConfigForm() {
   const { detailId } = useParams<{ detailId?: string }>();
   const stepName = useProjectStore((s) => s.configuringRunNodeId);
   const selected = useSelectedRun(detailId);
-  const setDraftStepConfig = useRunsStore((s) => s.setDraftStepConfig);
+  const setDraftStepSettings = useRunsStore((s) => s.setDraftStepSettings);
+  const skippedStepIds = useRunsStore((s) =>
+    detailId === undefined ? undefined : s.draftSkippedSteps[detailId],
+  );
   // Moves on "Use defaults", so inputs that keep their own text start again.
   const [resetCount, setResetCount] = useState(0);
 
@@ -37,7 +41,10 @@ export function RunNodeConfigForm() {
   const playbookError = useRunsStore((s) =>
     playbookName === null ? undefined : s.playbookDetailErrors[playbookName],
   );
-  const step = playbook?.steps.find((item) => item.name === stepName);
+  const step =
+    playbook === undefined
+      ? undefined
+      : getPlaybookSteps(playbook).find((item) => item.id === stepName);
 
   if (selected === null || (selected.kind !== "draft" && selected.kind !== "run")) {
     return (
@@ -68,14 +75,14 @@ export function RunNodeConfigForm() {
   }
 
   const draft = selected.kind === "draft" ? selected.draft : null;
-  // A run's own record: absent when the backend does not return it.
-  const runConfig =
-    selected.kind === "run" && selected.detail !== null && isObject(selected.detail.config)
-      ? selected.detail.config
-      : null;
-  const config = draft?.config ?? runConfig;
-  const stepValue = config?.[step.name];
-  const errors = draft === null ? undefined : getStepErrors(playbook, draft.config).get(step.name);
+  // A run's own record, as it was sent; null until it has loaded.
+  const runSettings = selected.kind === "run" ? (selected.detail?.settings ?? null) : null;
+  const settings = draft?.settings ?? runSettings;
+  const stepValue = settings?.[step.id];
+  const errors =
+    draft === null
+      ? undefined
+      : getStepErrors(playbook, draft.settings, skippedStepIds ?? []).get(step.id);
 
   return (
     <div className="text-surface-100 flex min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 py-3">
@@ -83,35 +90,30 @@ export function RunNodeConfigForm() {
         <div className="text-surface-400 text-[11px] font-medium">
           {step.block ?? "Nested playbook"}
         </div>
-        <div className="text-surface-100 mt-1 text-[13px] font-medium">{humanize(step.name)}</div>
-        {step.block_summary ? (
-          <div className="text-surface-500 mt-1 text-[11px]">{step.block_summary}</div>
+        <div className="text-surface-100 mt-1 text-[13px] font-medium">{humanize(step.id)}</div>
+        {step.summary ? (
+          <div className="text-surface-500 mt-1 text-[11px]">{step.summary}</div>
         ) : null}
       </div>
 
-      {step.block_config_schema === null ? (
+      {step.configSchema === null ? (
         <p className={noteClassName}>
           This step runs a nested playbook and has no settings of its own.
         </p>
-      ) : config === null ? (
-        <p className={noteClassName}>
-          {selected.kind === "run" && selected.detail === null
-            ? "Loading the settings of this run..."
-            : "Parameters are not available for this run."}
-        </p>
+      ) : settings === null ? (
+        <p className={noteClassName}>Loading the settings of this run...</p>
       ) : (
         // A fieldset disables every input in it: a started run's settings only show.
         <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
           <PlaybookConfigForm
-            defaults={playbook.default_config[step.name]}
+            defaults={playbook.default_settings[step.id]}
             errors={errors}
             exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
-            idPrefix={step.name}
-            inputs={step.inputs}
+            idPrefix={step.id}
             // A fresh form per step, so inputs with local state don't carry over.
-            key={`${step.name}:${resetCount}`}
-            onChange={(next) => draft !== null && setDraftStepConfig(draft.id, step.name, next)}
-            schema={step.block_config_schema}
+            key={`${step.id}:${resetCount}`}
+            onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
+            schema={step.configSchema}
             value={isObject(stepValue) ? stepValue : {}}
           />
         </fieldset>
@@ -122,14 +124,14 @@ export function RunNodeConfigForm() {
           <p className="text-surface-400 text-[11px]">
             This run has already started, so its parameters are read-only.
           </p>
-        ) : step.block_config_schema === null ? null : (
+        ) : step.configSchema === null ? null : (
           <button
             className="border-surface-600 text-surface-300 hover:bg-surface-700 w-full rounded border px-3 py-1.5 text-[12px] font-medium outline-none disabled:pointer-events-none disabled:opacity-50"
             onClick={() => {
-              setDraftStepConfig(
+              setDraftStepSettings(
                 draft.id,
-                step.name,
-                structuredClone(playbook.default_config[step.name] ?? {}),
+                step.id,
+                structuredClone(playbook.default_settings[step.id] ?? {}),
               );
               setResetCount((count) => count + 1);
             }}

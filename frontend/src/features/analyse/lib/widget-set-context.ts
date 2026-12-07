@@ -3,23 +3,30 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useContext, useEffect, type RefObject } from "react";
+import type { RefField } from "./run-refs";
 import type { WidgetSetItem } from "./widget-sets";
 
-// What a widget card needs from the inspection page to offer its own
-// actions: the item it renders, how to remove it, and where it can go.
+// What a widget card needs from the dashboard to offer its own actions: the
+// item it renders and how to rebuild it as a custom widget.
+export interface WidgetRunsValue {
+  /** What the widget's tab and dashboard give it. */
+  inherited: { result: string | null; comparison: string | null };
+  canCompare: boolean;
+  onChange: (field: RefField, value: string | null | undefined) => void;
+  /** Set on a frozen dashboard, where the runs are read-only labels instead of pickers. */
+  labelOf?: (ref: string) => string;
+}
 
 export interface WidgetItemContextValue {
   item: WidgetSetItem;
-  onRemove: () => void;
-  /** For built-ins a custom widget can rebuild: adds that copy after it, open for editing. */
+  /** True on a frozen dashboard: a widget keeps its controls that only look at data and drops the ones that change the layout, runs or its own settings. */
+  isFrozen?: boolean;
+  /** The run pickers of the widget's header; absent for widgets that draw no result. */
+  runs?: WidgetRunsValue;
+  /** The widget's name, for saving it to My widgets. */
+  title?: string;
+  /** For built-ins a custom widget can rebuild: replaces it with that copy, open for editing. */
   onEditCopy?: () => void;
-  /** Moving the widget on the page, by its header's grip. */
-  reorder?: {
-    onDragStart: () => void;
-    onDragEnd: () => void;
-    /** One place earlier (-1) or later (1). */
-    onStep: (direction: -1 | 1) => void;
-  };
 }
 
 export const WidgetItemContext = createContext<WidgetItemContextValue | null>(null);
@@ -28,21 +35,7 @@ export function useWidgetItem() {
   return useContext(WidgetItemContext);
 }
 
-export interface InspectionActionsValue {
-  /** The inspection on the page: a built-in id or one of the user's. */
-  currentInspectionId: string;
-  addToInspection: (inspectionId: string, item: WidgetSetItem) => void;
-  /** Asks for a name, then saves a new inspection holding just this item. */
-  addToNewInspection: (item: WidgetSetItem) => void;
-}
-
-export const InspectionActionsContext = createContext<InspectionActionsValue | null>(null);
-
-export function useInspectionActions() {
-  return useContext(InspectionActionsContext);
-}
-
-// The inspection page's data drawer: which widget it shows, and the element
+// The dashboard's data drawer: which widget it shows, and the element
 // that widget renders its table into, so the table stays live.
 export interface WidgetDataDrawerValue {
   openItemId: string | null;
@@ -53,7 +46,7 @@ export interface WidgetDataDrawerValue {
 
 export const WidgetDataDrawerContext = createContext<WidgetDataDrawerValue | null>(null);
 
-/** The data drawer as the current widget sees it; null outside an inspection. */
+/** The data drawer as the current widget sees it; null outside a dashboard. */
 export function useWidgetDataDrawer() {
   const drawer = useContext(WidgetDataDrawerContext);
   const widgetItem = useContext(WidgetItemContext);

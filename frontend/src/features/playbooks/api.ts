@@ -5,8 +5,8 @@
 import { getJson, postJson } from "../../api/manta";
 import type {
   ListPlaybooksResponse,
-  PlaybookConfig,
   PlaybookDetail,
+  ValidatePlaybookConfigRequest,
   ValidatePlaybookConfigResponse,
 } from "../../utils/playbookTypes";
 
@@ -18,9 +18,12 @@ export async function getPlaybook(playbookName: string) {
   return getJson<PlaybookDetail>(`/v1/playbooks/${encodeURIComponent(playbookName)}`);
 }
 
-export async function validatePlaybookConfig(playbookName: string, config: PlaybookConfig) {
+export async function validatePlaybookConfig(
+  playbookName: string,
+  request: ValidatePlaybookConfigRequest,
+) {
   return postJson<ValidatePlaybookConfigResponse>(
     `/v1/playbooks/${encodeURIComponent(playbookName)}/validate`,
-    { config },
+    request,
   );
 }

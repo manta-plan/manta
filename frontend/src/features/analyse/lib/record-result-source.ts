@@ -4,7 +4,7 @@
 
 import { useProjectStore } from "../../project/store/project-store";
 import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
-import { CARRIER_GROUPS } from "./inspect-filters";
+import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { registerView } from "../../project/lib/record-server/registrations";
 import { serverQuery, sqlString } from "../../project/lib/record-server/client";
 import {
@@ -126,6 +126,15 @@ export async function loadColumnValues(
   return rows.map((row) => row.v);
 }
 
+/** The countries the record's buses are in, for the country filter's values. */
+export async function loadCountries(result: InspectResult): Promise<string[]> {
+  const rows = await runResultSql<{ country: string }>(
+    result,
+    "SELECT DISTINCT country FROM properties.bus WHERE country IS NOT NULL AND country <> '' ORDER BY 1",
+  );
+  return rows.map((row) => row.country);
+}
+
 // ------------------------------------------------------------ Widget queries
 
 const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "max", min: "min" };
@@ -149,6 +158,19 @@ function carrierCondition(groups: string[]): string {
     : `(${matches.map((match) => `starts_with(lower(carrier), ${sqlString(match)})`).join(" OR ")})`;
 }
 
+/** The locations of the buses in these countries, from the buses' own country property. */
+function countryCondition(countries: string[]): string {
+  return `bus IN (SELECT bl.location FROM manta.bus_location bl JOIN properties.bus b ON b.bus = bl.bus WHERE b.country IN (${countries.map(sqlString).join(", ")}))`;
+}
+
+/** What the bus and country filters keep: both hold when both are set. */
+export function busConditions(filters: Pick<InspectFilters, "buses" | "countries">): string[] {
+  return [
+    ...(filters.buses.length > 0 ? [`bus IN (${filters.buses.map(sqlString).join(", ")})`] : []),
+    ...(filters.countries.length > 0 ? [countryCondition(filters.countries)] : []),
+  ];
+}
+
 const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 function conditions(request: QueryRequest): string[] {
@@ -161,10 +183,7 @@ function conditions(request: QueryRequest): string[] {
         : [
             `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(sqlString).join(", ")})`,
           ];
-    if (condition.placeholder === "buses")
-      return filters.buses.length > 0
-        ? [`bus IN (${filters.buses.map(sqlString).join(", ")})`]
-        : [];
+    if (condition.placeholder === "buses") return busConditions(filters);
     if (condition.placeholder === "period")
       return filters.period !== null ? [`period = ${sqlString(filters.period)}`] : [];
     return filters.carriers.length > 0 ? [carrierCondition(filters.carriers)] : [];
@@ -250,6 +269,20 @@ function widgetSql(source: ResultQuery, request: QueryRequest): string {
     (name, index) => `${labelSql(name, request.filters.period === null)} AS ${keys[index]}`,
   );
   return `SELECT ${[...selects, `${time}${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM (${inner})${groups.length ? " GROUP BY ALL" : ""}`;
+}
+
+/** The SQL a widget's query runs for one result, in full, for anyone who wants to reproduce its table. */
+export async function reproducingSql(request: QueryRequest): Promise<string> {
+  const source = allQueries().find((query) => query.name === request.query.table);
+  if (!source)
+    throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
+  const hasPeriods = await snapshotHasPeriods(request.result);
+  return compileQuerySql(
+    widgetSql(source, request),
+    request.result.catalog,
+    BUILT_IN_QUERIES,
+    hasPeriods,
+  );
 }
 
 function roundValue(value: number) {

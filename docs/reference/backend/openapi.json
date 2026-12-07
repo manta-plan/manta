@@ -1558,6 +1558,151 @@
         ],
         "title": "AuthConfigResult"
       },
+      "BlockStepDoc": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$",
+            "title": "Id"
+          },
+          "if": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "If"
+          },
+          "block": {
+            "type": "string",
+            "title": "Block"
+          },
+          "with": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "With"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "block"
+        ],
+        "title": "BlockStepDoc"
+      },
+      "BooleanInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "boolean",
+            "title": "Type"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "BooleanInput"
+      },
+      "ChoiceInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "choice",
+            "title": "Type"
+          },
+          "options": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Options"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "options"
+        ],
+        "title": "ChoiceInput"
+      },
       "CreateProjectRequest": {
         "properties": {
           "name": {
@@ -2044,24 +2189,58 @@
             "type": "string",
             "title": "Name"
           },
-          "default_config": {
+          "inputs": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/StringInput"
+                },
+                {
+                  "$ref": "#/components/schemas/NumberInput"
+                },
+                {
+                  "$ref": "#/components/schemas/BooleanInput"
+                },
+                {
+                  "$ref": "#/components/schemas/ChoiceInput"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "type",
+                "mapping": {
+                  "boolean": "#/components/schemas/BooleanInput",
+                  "choice": "#/components/schemas/ChoiceInput",
+                  "number": "#/components/schemas/NumberInput",
+                  "string": "#/components/schemas/StringInput"
+                }
+              }
+            },
+            "type": "object",
+            "title": "Inputs"
+          },
+          "default_settings": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Default Config"
+            "title": "Default Settings"
           },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/PlaybookStepResult"
+          "doc": {
+            "$ref": "#/components/schemas/PlaybookDoc"
+          },
+          "blocks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PlaybookBlockResult"
             },
-            "type": "array",
-            "title": "Steps"
+            "type": "object",
+            "title": "Blocks"
           }
         },
         "type": "object",
         "required": [
           "name",
-          "default_config",
-          "steps"
+          "inputs",
+          "default_settings",
+          "doc",
+          "blocks"
         ],
         "title": "GetPlaybookResult"
       },
@@ -2108,10 +2287,18 @@
             "type": "string",
             "title": "Playbook"
           },
-          "config": {
+          "inputs": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Config"
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
           },
           "data_record": {
             "$ref": "#/components/schemas/DataRecordResult"
@@ -2131,7 +2318,8 @@
           "uuid",
           "project_uuid",
           "playbook",
-          "config",
+          "inputs",
+          "settings",
           "data_record",
           "status",
           "created_at"
@@ -2198,6 +2386,21 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InitialDataDoc": {
+        "properties": {
+          "dims": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dims"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "InitialDataDoc",
+        "description": "What the data already looks like before the playbook starts.\n\nThe author of the playbook states these dimensions. We aim to drop this key once\nthe backend can read the data record itself. The dimensions check needs to know\nwhether a dimension is populated, and the manifest of the record shows only that\nthe dimension is recorded."
       },
       "ListDatarecordRevisionsResult": {
         "properties": {
@@ -2382,6 +2585,51 @@
         ],
         "title": "LoginResult"
       },
+      "NumberInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "number",
+            "title": "Type"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "NumberInput"
+      },
       "OpenDatarecordSessionResult": {
         "properties": {
           "status": {
@@ -2412,6 +2660,91 @@
         ],
         "title": "OpenDatarecordSessionResult"
       },
+      "PlaybookBlockResult": {
+        "properties": {
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "config_schema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config Schema"
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "config_schema"
+        ],
+        "title": "PlaybookBlockResult"
+      },
+      "PlaybookDoc": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "initial_data": {
+            "$ref": "#/components/schemas/InitialDataDoc"
+          },
+          "inputs": {
+            "patternProperties": {
+              "^[A-Za-z_]\\w*$": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StringInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NumberInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BooleanInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChoiceInput"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "boolean": "#/components/schemas/BooleanInput",
+                    "choice": "#/components/schemas/ChoiceInput",
+                    "number": "#/components/schemas/NumberInput",
+                    "string": "#/components/schemas/StringInput"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "steps": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/BlockStepDoc"
+                },
+                {
+                  "$ref": "#/components/schemas/PlaybookStepDoc"
+                }
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Steps"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "steps"
+        ],
+        "title": "PlaybookDoc",
+        "description": "A whole playbook, as written down."
+      },
       "PlaybookIssueResult": {
         "properties": {
           "kind": {
@@ -2437,7 +2770,21 @@
             "type": "array",
             "title": "Step Path"
           },
-          "config_path": {
+          "input_path": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Path"
+          },
+          "setting_path": {
             "anyOf": [
               {
                 "items": {
@@ -2456,18 +2803,7 @@
                 "type": "null"
               }
             ],
-            "title": "Config Path"
-          },
-          "input": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Input"
+            "title": "Setting Path"
           }
         },
         "type": "object",
@@ -2475,11 +2811,11 @@
           "kind",
           "message",
           "step_path",
-          "config_path",
-          "input"
+          "input_path",
+          "setting_path"
         ],
         "title": "PlaybookIssueResult",
-        "description": "One reason a playbook cannot run with a particular config (see\nplaybook.playbooks.PlaybookIssue)."
+        "description": "One reason a playbook cannot run with particular inputs and settings (see\nplaybook.playbooks.PlaybookIssue)."
       },
       "PlaybookRequest": {
         "properties": {
@@ -2487,50 +2823,35 @@
             "type": "string",
             "title": "Name"
           },
-          "config": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Config"
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name"
         ],
         "title": "PlaybookRequest"
       },
-      "PlaybookStepConditionResult": {
+      "PlaybookStepDoc": {
         "properties": {
-          "config": {
+          "id": {
             "type": "string",
-            "title": "Config"
+            "pattern": "^[A-Za-z_]\\w*$",
+            "title": "Id"
           },
-          "equals": {
-            "title": "Equals"
-          }
-        },
-        "type": "object",
-        "required": [
-          "config",
-          "equals"
-        ],
-        "title": "PlaybookStepConditionResult",
-        "description": "A step only runs when the config value at `config` (a dotted path, e.g.\n`inputs.expansion_mode`) equals `equals`."
-      },
-      "PlaybookStepResult": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "block": {
+          "if": {
             "anyOf": [
               {
                 "type": "string"
@@ -2539,65 +2860,58 @@
                 "type": "null"
               }
             ],
-            "title": "Block"
+            "title": "If"
           },
-          "block_summary": {
+          "playbook": {
             "anyOf": [
               {
                 "type": "string"
               },
               {
-                "type": "null"
+                "$ref": "#/components/schemas/PlaybookDoc"
               }
             ],
-            "title": "Block Summary"
+            "title": "Playbook"
           },
-          "block_config_schema": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Block Config Schema"
-          },
-          "when": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PlaybookStepConditionResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "with": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "With"
           },
           "inputs": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "inherit"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Inputs"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "name",
-          "block",
-          "block_summary",
-          "block_config_schema",
-          "when",
-          "inputs"
+          "id",
+          "playbook"
         ],
-        "title": "PlaybookStepResult"
+        "title": "PlaybookStepDoc"
       },
       "PlaybookStepSummaryResult": {
         "properties": {
-          "name": {
+          "id": {
             "type": "string",
-            "title": "Name"
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "block",
+              "playbook"
+            ],
+            "title": "Kind"
           },
           "block": {
             "anyOf": [
@@ -2613,7 +2927,8 @@
         },
         "type": "object",
         "required": [
-          "name",
+          "id",
+          "kind",
           "block"
         ],
         "title": "PlaybookStepSummaryResult"
@@ -2856,6 +3171,48 @@
         ],
         "title": "RunStepResult"
       },
+      "StringInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "string",
+            "title": "Type"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "StringInput"
+      },
       "SubmitFeedbackResult": {
         "properties": {
           "screenshot_id": {
@@ -2903,21 +3260,24 @@
       },
       "ValidatePlaybookConfigRequest": {
         "properties": {
-          "config": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Config"
+          "inputs": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Inputs"
+          },
+          "settings": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Settings"
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "title": "ValidatePlaybookConfigRequest"
+        "title": "ValidatePlaybookConfigRequest",
+        "description": "The inputs and settings to check, exactly as they would be sent to POST /v1/runs\n(see PlaybookRequest)."
       },
       "ValidatePlaybookConfigResult": {
         "properties": {
@@ -2931,12 +3291,46 @@
             },
             "type": "array",
             "title": "Issues"
+          },
+          "skipped_steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skipped Steps"
+          },
+          "resolved_settings": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Settings"
           }
         },
         "type": "object",
         "required": [
           "valid",
-          "issues"
+          "issues",
+          "skipped_steps",
+          "resolved_settings"
         ],
         "title": "ValidatePlaybookConfigResult"
       },

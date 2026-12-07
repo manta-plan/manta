@@ -165,7 +165,8 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 That has consequences for what you see:
 
 - A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
-- A run executes on a copy of the data record you pick, in the backend's own storage.
+- A run executes on a copy of the data record the project shows, in the backend's own storage.
+  You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
@@ -183,9 +184,10 @@ That has consequences for what you see:
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
    - Playbook: `cluster-expand-dispatch`
-   - Data record: `ac-dc-meshed` (the form starts on the BEL record, so change it)
    - Expansion mode: `overnight`
 
+   The form has no data record field.
+   The run uses the data record the project shows, `BEL-pre-aggregated-incl-patches-incl-results` on the Example project.
    Then click **Create Run**.
    This opens a draft run with its three steps (blocks).
 
@@ -198,14 +200,14 @@ That has consequences for what you see:
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
 7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
-8. **Open Analyse** and explore its reports and widgets.
+8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
+| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
 | Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
 | Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
@@ -224,7 +226,7 @@ docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
 ```
 
 The same works for `frontend` (Caddy) and the workers; a datarecord session container is named `datarecord-session-<uuid>`.
-To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/contributing/manual-run.md).
+To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md).
 
 ## Repository Structure
 
