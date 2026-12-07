@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from "vitest";
-import { setRecordCatalog } from "../../project/lib/record-server/client";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import { levelBusesSql } from "../chart/chart-sql";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
 import { crossFilterLabel, highlightLabel, pickLevel, treeOf } from "../level-pick";
@@ -11,7 +11,6 @@ import { membersSql, scopeKey, type LevelQueryScope } from "../level-sql";
 import { useLevelStore } from "../level-store";
 
 afterEach(() => {
-  setRecordCatalog(null);
   useLevelStore.getState().resetForProject();
 });
 
@@ -116,11 +115,14 @@ describe("cross-tree filter in SQL", () => {
       timeWindow: null,
       filter: { kind: "location", location: "BE0 0" },
     };
-    expect(levelBusesSql(scope, true)).toContain("b.location = 'BE0 0'");
-    expect(
-      levelBusesSql({ ...scope, filter: { kind: "bus", bus: "B", location: null } }, false),
-    ).toBe("SELECT 'B' AS bus");
-    expect(levelBusesSql({ ...scope, filter: null }, true)).not.toContain("b.location =");
+    const handle = new RecordHandle("project", "store", "rec", new Map());
+    const busesSql = (at: LevelQueryScope, acOnly: boolean) =>
+      levelBusesSql({ handle, scope: at }, acOnly);
+    expect(busesSql(scope, true)).toContain("b.location = 'BE0 0'");
+    expect(busesSql({ ...scope, filter: { kind: "bus", bus: "B", location: null } }, false)).toBe(
+      "SELECT 'B' AS bus",
+    );
+    expect(busesSql({ ...scope, filter: null }, true)).not.toContain("b.location =");
   });
 });
 

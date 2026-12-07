@@ -2,75 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useProjectStore } from "../../project/store/project-store";
 import { startAfterRender } from "../../project/lib/workspace-tours";
-
-function startReportBuilderTour() {
-  // Starts on the Insert tab, whichever tab the panel was left on.
-  document.querySelector<HTMLButtonElement>('[data-tour="report-tab-insert"]')?.click();
-  startAfterRender([
-    {
-      element: '[data-tour="report-desk"]',
-      popover: {
-        title: "Pages",
-        description:
-          "Your report as paper pages, to scale. Click a block to select it, drag it to move it, drag a grip to resize it. Arrow keys nudge it (Shift resizes) and Delete removes it. Blocks snap to a grid and never overlap.",
-        side: "left",
-        align: "center",
-      },
-    },
-    {
-      element: '[data-tour="report-tab-insert"]',
-      popover: {
-        title: "Insert",
-        description:
-          "Add headings, text, images and shapes, or any widget from the built-in views and your own. Each widget shows the run result you choose, so one report can compare several.",
-        side: "left",
-        align: "start",
-      },
-    },
-    {
-      element: '[data-tour="report-tab-block"]',
-      popover: {
-        title: "Block settings",
-        description:
-          "Select a block to set its run result, title and exact position. A widget stays linked to its view; detach it to keep a copy that later edits and deletions there can’t change.",
-        side: "left",
-        align: "start",
-      },
-    },
-    {
-      element: '[data-tour="report-tab-theme"]',
-      popover: {
-        title: "Theme",
-        description:
-          "Colors, fonts, chart palette and card style, plus a header, footer with page numbers, backdrop and your logo. A report keeps its own theme, whatever the app’s theme is.",
-        side: "left",
-        align: "start",
-      },
-    },
-    {
-      element: '[data-tour="report-view-controls"]',
-      popover: {
-        title: "Undo, zoom and grid",
-        description:
-          "Undo and redo cover layout, content, theme and pages. Zoom the page, or show the grid blocks snap to.",
-        side: "bottom",
-        align: "end",
-      },
-    },
-    {
-      element: '[data-tour="report-export"]',
-      popover: {
-        title: "Export",
-        description:
-          "Opens the print dialog with the report at its paper size. Choose Save as PDF there.",
-        side: "bottom",
-        align: "end",
-      },
-    },
-  ]);
-}
 
 /** Moves the app to `path` (wouter follows history.pushState). */
 function goTo(path: string) {
@@ -89,17 +21,16 @@ function waitFor(selector: string, timeoutMs = 15000): Promise<void> {
   });
 }
 
-// Views → reports, as the home page describes them. The result and
-// filter steps need a view open, so the tour opens System Overview for them
+// Dashboards and their widgets, as the home page describes them. The
+// dashboard steps need one open, so the tour opens System Overview for them
 // and comes back home at the end.
 export function startAnalyseWorkspaceTour() {
-  if (useProjectStore.getState().selectedReportId) return startReportBuilderTour();
   const base =
     window.location.pathname.match(/^\/project\/[^/]+\/analyse/)?.[0] ?? window.location.pathname;
-  const viewPath = `${base}/system-overview`;
-  const openView = (next: () => void) => {
-    goTo(viewPath);
-    void waitFor('[data-tour="result-toolbar"]').then(next);
+  const dashboardPath = `${base}/system-overview`;
+  const openDashboard = (next: () => void) => {
+    goTo(dashboardPath);
+    void waitFor('[data-tour="run-pickers"]').then(next);
   };
   const openHome = (next: () => void) => {
     goTo(base);
@@ -107,43 +38,43 @@ export function startAnalyseWorkspaceTour() {
   };
   startAfterRender([
     {
-      element: '[data-tour="views-panel"]',
+      element: '[data-tour="dashboards-panel"]',
       popover: {
-        title: "Views",
+        title: "Dashboards",
         description:
-          "Pages of widgets that chart the data: built-in ones first, then your own. + makes a new view; the search icon finds one. Next opens System Overview.",
+          "Pages of tabs of widgets that chart the data: built-in ones first, then your own. + makes a new dashboard, ready to edit. Next opens System Overview.",
         side: "right",
         align: "start",
-        onNextClick: (_element, _step, { driver }) => openView(() => driver.moveNext()),
+        onNextClick: (_element, _step, { driver }) => openDashboard(() => driver.moveNext()),
       },
     },
     {
-      element: '[data-tour="result-toolbar"]',
+      element: '[data-tour="run-pickers"]',
       popover: {
         title: "Result and comparison",
         description:
-          "Every view shows the result picked here. Compare with puts a second result beside it, on the same scale, and each widget can switch to the difference.",
+          "The dashboard shows the run picked here. Compare with puts a second run beside it, on the same scale, and a tab or widget can pick its own runs or switch to the difference.",
         side: "bottom",
         align: "end",
         onPrevClick: (_element, _step, { driver }) => openHome(() => driver.movePrevious()),
       },
     },
     {
-      element: '[data-tour="view-filters"]',
+      element: '[data-tour="edit-layout"]',
       popover: {
-        title: "Filters",
+        title: "Edit layout",
         description:
-          "Narrow a view to one investment period, some buses or some carriers. They apply to every widget that can use them, and are saved with the view.",
+          "Add, resize and remove widgets on a 12-column grid, and add or rename tabs. Changing a built-in dashboard makes your own copy of it.",
         side: "bottom",
         align: "end",
       },
     },
     {
-      element: '[data-tour="reports-panel"]',
+      element: '[data-tour="widgets-panel"]',
       popover: {
-        title: "Reports",
+        title: "Widgets",
         description:
-          "Paper pages of widgets, text and key figures to print or share. + starts one from a template; each widget shows the result you choose.",
+          "Build a new widget, add a note or a filter, or pick one from the library or from My widgets. A click adds it to the open tab. The bookmark in a widget’s header saves it to My widgets.",
         side: "right",
         align: "start",
         onNextClick: (_element, _step, { driver }) => openHome(() => driver.moveNext()),
@@ -154,10 +85,10 @@ export function startAnalyseWorkspaceTour() {
       popover: {
         title: "Back here",
         description:
-          "This page: the results there are to analyse, a way into data, views and reports, and your own views and reports. Return to it with the Analyse tab.",
+          "This page: dashboards and the widget library, the results there are to chart, and your own dashboards. Return to it with the Analyse tab.",
         side: "left",
         align: "center",
-        onPrevClick: (_element, _step, { driver }) => openView(() => driver.movePrevious()),
+        onPrevClick: (_element, _step, { driver }) => openDashboard(() => driver.movePrevious()),
       },
     },
   ]);

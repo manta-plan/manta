@@ -2,317 +2,355 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { newReportPage, type PageSetup, type ReportBlock } from "../../../analyse/data/reports";
-import type { ReportTheme } from "../../../analyse/data/report-themes";
-import type { InspectionContent } from "../../../analyse/data/inspections";
+import {
+  newDashboard,
+  newTabId,
+  type Dashboard,
+  type DashboardTab,
+} from "../../../analyse/data/dashboards";
+import { builtInDashboardById } from "../../../analyse/data/dashboards";
 import {
   forgetHistory,
   recordEdit,
   stepBack,
   stepForward,
+  type DashboardHistories,
   type EditOptions,
-  type ReportHistories,
-} from "../../../analyse/lib/report-history";
-import { refitPages } from "../../../analyse/lib/report-layout";
+} from "../../../analyse/lib/dashboard-history";
+import { duplicateAsLive, freezeDashboard } from "../../../analyse/lib/freeze";
 import {
-  loadProjectInspections,
-  saveProjectInspections,
-} from "../../../analyse/lib/project-inspections";
-import { loadProjectReports, saveProjectReports } from "../../../analyse/lib/project-reports";
+  loadProjectDashboards,
+  loadProjectMyWidgets,
+  saveProjectDashboards,
+  saveProjectMyWidgets,
+} from "../../../analyse/lib/project-dashboards";
+import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-refs";
+import type { Run } from "../../../analyse/lib/run-source";
 import { markDeleted } from "../../../analyse/lib/stored-lists";
-import type {
-  CreateInspectionInput,
-  CreateReportInput,
-  InspectionCanvas,
-  NewInspectionInput,
-  ProjectStoreGet,
-  ProjectStoreSet,
-  Report,
-} from "../types";
+import { savedWidgetOf, type SavedWidget } from "../../../analyse/lib/widget-library";
+import { parseImport } from "../../../analyse/lib/widget-share";
+import { copyWidgetItem, type WidgetSetItem } from "../../../analyse/lib/widget-sets";
+import type { InsertTarget, ProjectStoreGet, ProjectStoreSet } from "../types";
 
-// Write-through helper for reports, whose widget edits change them often.
-function persistedReports(projectId: string | null, reports: Report[]): Report[] {
-  saveProjectReports(projectId, reports);
-  return reports;
+function persistedDashboards(projectId: string | null, dashboards: Dashboard[]): Dashboard[] {
+  saveProjectDashboards(projectId, dashboards);
+  return dashboards;
 }
 
-let inspectionSaveTimeout: ReturnType<typeof setTimeout> | undefined;
-
-// What the Analyse tab keeps: the project's views (inspections) and reports,
-// which of them is open, and the drawers that make and rename them.
-export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
-  // Writes a waiting inspection edit now, to the project the inspections belong to.
-  const flushInspectionSave = () => {
-    if (inspectionSaveTimeout === undefined) return;
-    clearTimeout(inspectionSaveTimeout);
-    inspectionSaveTimeout = undefined;
-    saveProjectInspections(get().inspectionsProjectId, get().inspections);
+/** The dashboard as a copy of its own: new id, new item ids, the same tab ids. */
+function copyOf(dashboard: Dashboard, name: string): Dashboard {
+  return {
+    ...dashboard,
+    id: `dashboard-${crypto.randomUUID()}`,
+    name,
+    tabs: dashboard.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyWidgetItem) })),
   };
-  // Changes one report and records the change for undo. `apply` returns the
-  // report as it should become, or the same one when there's nothing to change.
-  const editReport = (
-    reportId: string,
+}
+
+function copyName(name: string, taken: Set<string>): string {
+  let candidate = `${name} (copy)`;
+  for (let n = 2; taken.has(candidate); n++) candidate = `${name} (copy ${n})`;
+  return candidate;
+}
+
+/** An item list with `item` added: before `beforeItemId`, or at the end when that is null or not there. */
+function insertItem(
+  items: WidgetSetItem[],
+  item: WidgetSetItem,
+  beforeItemId: string | null,
+): WidgetSetItem[] {
+  const index = beforeItemId ? items.findIndex((candidate) => candidate.id === beforeItemId) : -1;
+  if (index < 0 && item.kind === "filter") return [item, ...items];
+  return index < 0 ? [...items, item] : [...items.slice(0, index), item, ...items.slice(index)];
+}
+
+// What the Analyse tab keeps: the project's dashboards, which of them is open
+// and on which tab, whether its layout is being edited, and the widgets the
+// user saved. Built-in dashboards are not in the list: the first change to one
+// makes the user's own copy of it.
+export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
+  // Changes one of the user's dashboards and records the change for undo.
+  // `apply` returns the dashboard as it should become, or the same one when
+  // there's nothing to change.
+  const editDashboard = (
+    dashboardId: string,
     label: string,
     mergeKey: string | null,
-    apply: (report: Report) => Report,
+    apply: (dashboard: Dashboard) => Dashboard,
   ) =>
     set((state) => {
-      const report = state.reports.find((item) => item.id === reportId);
-      const next = report && apply(report);
-      if (!report || !next || next === report) return {};
+      const dashboard = state.dashboards.find((item) => item.id === dashboardId);
+      const next = dashboard && apply(dashboard);
+      if (!dashboard || dashboard.frozen || !next || next === dashboard) return {};
       return {
-        reports: persistedReports(
+        dashboards: persistedDashboards(
           state.currentProjectId,
-          state.reports.map((item) => (item.id === reportId ? next : item)),
+          state.dashboards.map((item) => (item.id === dashboardId ? next : item)),
         ),
-        reportHistory: recordEdit(state.reportHistory, report, label, mergeKey, Date.now()),
+        dashboardHistory: recordEdit(
+          state.dashboardHistory,
+          dashboard,
+          label,
+          mergeKey,
+          Date.now(),
+        ),
       };
     });
-  const stepReport = (reportId: string, step: typeof stepBack) =>
+  const editTab = (
+    dashboardId: string,
+    tabId: string,
+    label: string,
+    mergeKey: string | null,
+    apply: (tab: DashboardTab) => DashboardTab,
+  ) =>
+    editDashboard(dashboardId, label, mergeKey, (dashboard) => {
+      const tab = dashboard.tabs.find((item) => item.id === tabId);
+      const next = tab && apply(tab);
+      return tab && next && next !== tab
+        ? { ...dashboard, tabs: dashboard.tabs.map((item) => (item === tab ? next : item)) }
+        : dashboard;
+    });
+  const stepDashboard = (dashboardId: string, step: typeof stepBack) =>
     set((state) => {
-      const report = state.reports.find((item) => item.id === reportId);
-      const stepped = report && step(state.reportHistory, report);
-      if (!report || !stepped) return {};
+      const dashboard = state.dashboards.find((item) => item.id === dashboardId);
+      const stepped = dashboard && step(state.dashboardHistory, dashboard);
+      if (!dashboard || !stepped) return {};
       return {
-        reports: persistedReports(
+        dashboards: persistedDashboards(
           state.currentProjectId,
-          state.reports.map((item) =>
-            item.id === reportId ? { ...item, ...stepped.snapshot } : item,
+          state.dashboards.map((item) =>
+            item.id === dashboardId ? { ...item, ...stepped.snapshot } : item,
           ),
         ),
-        reportHistory: stepped.histories,
+        dashboardHistory: stepped.histories,
       };
     });
+  const addCopy = (copy: Dashboard) =>
+    set((state) => ({
+      dashboards: persistedDashboards(state.currentProjectId, [copy, ...state.dashboards]),
+    }));
 
   return {
-    selectedViewId: null,
-    selectView: (id: string | null) => set({ selectedViewId: id }),
-    inspections: [] as InspectionCanvas[],
-    inspectionsProjectId: null as string | null,
-    loadProjectInspections: (projectId: string) => {
-      // An edit of the project being left would otherwise be saved over this one's.
-      flushInspectionSave();
+    dashboards: [] as Dashboard[],
+    dashboardsProjectId: null as string | null,
+    myWidgets: [] as SavedWidget[],
+    loadProjectDashboards: (projectId: string) =>
       set({
-        inspections: loadProjectInspections(projectId),
-        inspectionsProjectId: projectId,
-        selectedInspectionId: null,
-        selectedViewId: null,
-      });
-    },
-    // Leaves selection to the route, so creating one from a widget's menu
-    // doesn't pull the user away from the page they're on.
-    createInspection: ({ name, description, ...content }: NewInspectionInput) => {
-      const inspection: InspectionCanvas = {
-        id: `inspection-${Date.now()}`,
-        name: name.trim(),
-        description: description.trim(),
-        ...content,
-      };
-      set((state) => {
-        const inspections = [inspection, ...state.inspections];
-        saveProjectInspections(state.currentProjectId, inspections);
-        return { inspections, isNewInspectionDrawerOpen: false };
-      });
-      return inspection;
-    },
-    updateInspection: (id: string, { name, description }: CreateInspectionInput) =>
-      set((state) => {
-        const inspections = state.inspections.map((inspection) =>
-          inspection.id === id
-            ? { ...inspection, name: name.trim(), description: description.trim() }
-            : inspection,
-        );
-        saveProjectInspections(state.currentProjectId, inspections);
-        return { inspections, isNewInspectionDrawerOpen: false, editingInspectionId: null };
+        dashboards: loadProjectDashboards(projectId),
+        dashboardsProjectId: projectId,
+        myWidgets: loadProjectMyWidgets(projectId),
+        selectedDashboardId: null,
+        activeTabIds: {},
+        isEditingLayout: false,
+        insertTarget: null,
+        dashboardHistory: {},
       }),
-    // Panning a map widget changes its inspection every frame, so the save
-    // waits for the changes to settle.
-    updateInspectionContent: (id: string, content: Partial<InspectionContent>) => {
+    selectedDashboardId: null as string | null,
+    selectDashboard: (id: string | null) =>
+      set((state) =>
+        state.selectedDashboardId === id
+          ? {}
+          : { selectedDashboardId: id, isEditingLayout: false, insertTarget: null },
+      ),
+    activeTabIds: {} as Record<string, string>,
+    setActiveTab: (dashboardId: string, tabId: string) =>
       set((state) => ({
-        inspections: state.inspections.map((inspection) =>
-          inspection.id === id ? { ...inspection, ...content } : inspection,
-        ),
+        activeTabIds: { ...state.activeTabIds, [dashboardId]: tabId },
+        insertTarget: null,
+      })),
+    isEditingLayout: false,
+    setEditingLayout: (isEditing: boolean) =>
+      set(isEditing ? { isEditingLayout: true } : { isEditingLayout: false, insertTarget: null }),
+    footerHint: null as string | null,
+    setFooterHint: (hint: string | null) => set({ footerHint: hint }),
+    isWidgetsPanelOpen: true,
+    setWidgetsPanelOpen: (isOpen: boolean) => set({ isWidgetsPanelOpen: isOpen }),
+    /** A custom widget or note just added, which opens with its editor. */
+    freshItemId: null as string | null,
+    setFreshItemId: (id: string | null) => set({ freshItemId: id }),
+    insertTarget: null as InsertTarget | null,
+    setInsertTarget: (target: InsertTarget | null) => set({ insertTarget: target }),
+
+    createDashboard: () => {
+      const dashboard = newDashboard();
+      set((state) => ({
+        dashboards: persistedDashboards(state.currentProjectId, [dashboard, ...state.dashboards]),
+        selectedDashboardId: dashboard.id,
+        isEditingLayout: true,
+        insertTarget: null,
       }));
-      clearTimeout(inspectionSaveTimeout);
-      inspectionSaveTimeout = setTimeout(flushInspectionSave, 400);
+      return dashboard;
     },
-    deleteInspection: (id: string) =>
+    // The copy opens in place of the original, on the same tab.
+    duplicateDashboard: (id: string) => {
+      const source = get().dashboards.find((item) => item.id === id) ?? builtInDashboardById(id);
+      if (!source) return null;
+      const taken = new Set(get().dashboards.map((item) => item.name));
+      const copy = copyOf(source, copyName(source.name, taken));
+      addCopy(copy);
+      set((state) => ({
+        selectedDashboardId: state.selectedDashboardId === id ? copy.id : state.selectedDashboardId,
+        activeTabIds: state.activeTabIds[id]
+          ? { ...state.activeTabIds, [copy.id]: state.activeTabIds[id] }
+          : state.activeTabIds,
+        insertTarget: null,
+      }));
+      return copy;
+    },
+    // The frozen copy is saved and opens in place of its parent; it keeps `runs` as they are now.
+    freezeDashboard: (id: string, runs: Run[], input: { name: string; note: string }) => {
+      const source = get().dashboards.find((item) => item.id === id) ?? builtInDashboardById(id);
+      if (!source || source.frozen) return null;
+      const frozen = freezeDashboard(source, runs, { ...input, now: new Date() });
+      addCopy(frozen);
+      set({ selectedDashboardId: frozen.id, isEditingLayout: false, insertTarget: null });
+      return frozen;
+    },
+    // The live copy opens in place of the frozen dashboard; its runs stay locked.
+    duplicateFrozenAsLive: (id: string) => {
+      const source = get().dashboards.find((item) => item.id === id);
+      if (!source?.frozen) return null;
+      const parent =
+        get().dashboards.find((item) => item.id === source.frozen?.parentId) ??
+        builtInDashboardById(source.frozen.parentId);
+      const taken = new Set(get().dashboards.map((item) => item.name));
+      const copy = duplicateAsLive(source, copyName(parent?.name ?? source.name, taken));
+      addCopy(copy);
+      set({ selectedDashboardId: copy.id, isEditingLayout: false, insertTarget: null });
+      return copy;
+    },
+    // The id of the user's dashboard to change: `id` itself, or a copy of the built-in one it names.
+    ownDashboard: (id: string): string => {
+      if (get().dashboards.some((item) => item.id === id)) return id;
+      return get().duplicateDashboard(id)?.id ?? id;
+    },
+    deleteDashboard: (id: string) =>
       set((state) => {
         markDeleted(id);
-        const inspections = state.inspections.filter((inspection) => inspection.id !== id);
-        saveProjectInspections(state.currentProjectId, inspections);
         return {
-          inspections,
-          ...(state.selectedViewId === id ? { selectedViewId: null } : {}),
-          // Don't leave the edit form open on an inspection that no longer exists.
-          ...(state.editingInspectionId === id
-            ? { isNewInspectionDrawerOpen: false, editingInspectionId: null }
+          dashboards: persistedDashboards(
+            state.currentProjectId,
+            state.dashboards.filter((dashboard) => dashboard.id !== id),
+          ),
+          dashboardHistory: forgetHistory(state.dashboardHistory, id),
+          ...(state.selectedDashboardId === id
+            ? { selectedDashboardId: null, isEditingLayout: false, insertTarget: null }
             : {}),
         };
       }),
-    reports: [] as Report[],
-    reportsProjectId: null as string | null,
-    loadProjectReports: (projectId: string) =>
-      set({
-        reports: loadProjectReports(projectId),
-        reportsProjectId: projectId,
-        selectedReportId: null,
-        reportHistory: {},
-      }),
-    selectedReportId: null,
-    selectReport: (id: string | null) => set({ selectedReportId: id }),
-    createReport: ({ name, page, theme, pages }: CreateReportInput) => {
-      const report: Report = {
-        id: `report-${Date.now()}`,
-        name: name.trim(),
-        createdAt: new Date().toISOString(),
-        page,
-        theme,
-        pages: pages ?? [newReportPage()],
-      };
-      set((state) => ({
-        reports: persistedReports(state.currentProjectId, [report, ...state.reports]),
-        selectedReportId: report.id,
-        isNewReportDrawerOpen: false,
-      }));
-      return report;
-    },
-    updateReport: (id: string, { name, page }: { name: string; page: PageSetup }) =>
-      set((state) => {
-        const report = state.reports.find((item) => item.id === id);
-        const closeDrawer = { isNewReportDrawerOpen: false, editingReportId: null };
-        if (!report) return closeDrawer;
-        const next = {
-          ...report,
-          name: name.trim(),
-          page,
-          pages: refitPages(report.pages, report.page, page),
-        };
-        return {
-          ...closeDrawer,
-          reports: persistedReports(
-            state.currentProjectId,
-            state.reports.map((item) => (item.id === id ? next : item)),
-          ),
-          reportHistory: recordEdit(
-            state.reportHistory,
-            report,
-            report.page.size !== page.size || report.page.orientation !== page.orientation
-              ? "Change paper"
-              : "Rename report",
-            null,
-            Date.now(),
-          ),
-        };
-      }),
-    updateReportBlocks: (
-      reportId: string,
-      pageId: string,
-      update: (blocks: ReportBlock[]) => ReportBlock[],
+    renameDashboard: (id: string, name: string) =>
+      editDashboard(id, "Rename dashboard", "name", (dashboard) =>
+        dashboard.name === name ? dashboard : { ...dashboard, name },
+      ),
+
+    setRunRef: (id: string, scope: RefScope, field: RefField, value: string | null | undefined) =>
+      editDashboard(id, "Change run", null, (dashboard) => withRef(dashboard, scope, field, value)),
+
+    updateTabItems: (
+      dashboardId: string,
+      tabId: string,
+      update: (items: WidgetSetItem[]) => WidgetSetItem[],
       options?: EditOptions,
     ) =>
-      editReport(reportId, options?.label ?? "Edit layout", options?.mergeKey ?? null, (report) => {
-        const page = report.pages.find((item) => item.id === pageId);
-        const blocks = page && update(page.blocks);
-        return page && blocks && blocks !== page.blocks
-          ? {
-              ...report,
-              pages: report.pages.map((item) => (item === page ? { ...page, blocks } : item)),
-            }
-          : report;
-      }),
-    setReportTheme: (reportId: string, theme: ReportTheme) =>
-      // Sliders and color pickers fire many times a second: one drag is one step.
-      editReport(reportId, "Change theme", "theme", (report) => ({ ...report, theme })),
-    addReportPage: (reportId: string) =>
-      editReport(reportId, "Add page", null, (report) => ({
-        ...report,
-        pages: [...report.pages, newReportPage()],
-      })),
-    // A report always keeps at least one page.
-    removeReportPage: (reportId: string, pageId: string) =>
-      editReport(reportId, "Remove page", null, (report) =>
-        report.pages.length > 1
-          ? { ...report, pages: report.pages.filter((page) => page.id !== pageId) }
-          : report,
+      editTab(
+        dashboardId,
+        tabId,
+        options?.label ?? "Edit layout",
+        options?.mergeKey ?? null,
+        (tab) => {
+          const items = update(tab.items);
+          return items === tab.items ? tab : { ...tab, items };
+        },
       ),
-    deleteReport: (id: string) =>
+    addItem: (
+      dashboardId: string,
+      tabId: string,
+      item: WidgetSetItem,
+      beforeItemId: string | null = null,
+    ) =>
+      editTab(dashboardId, tabId, "Add widget", null, (tab) => ({
+        ...tab,
+        items: insertItem(tab.items, item, beforeItemId),
+      })),
+    addTab: (dashboardId: string) => {
+      const tabId = newTabId();
+      editDashboard(dashboardId, "Add tab", null, (dashboard) => ({
+        ...dashboard,
+        tabs: [...dashboard.tabs, { id: tabId, label: "New tab", items: [] }],
+      }));
+      get().setActiveTab(dashboardId, tabId);
+      return tabId;
+    },
+    renameTab: (dashboardId: string, tabId: string, label: string) =>
+      editTab(dashboardId, tabId, "Rename tab", `tab-label:${tabId}`, (tab) =>
+        tab.label === label ? tab : { ...tab, label },
+      ),
+    // A dashboard always keeps at least one tab.
+    removeTab: (dashboardId: string, tabId: string) => {
+      const dashboard = get().dashboards.find((item) => item.id === dashboardId);
+      if (!dashboard || dashboard.tabs.length < 2) return;
+      const index = dashboard.tabs.findIndex((tab) => tab.id === tabId);
+      editDashboard(dashboardId, "Remove tab", null, (current) => ({
+        ...current,
+        tabs: current.tabs.filter((tab) => tab.id !== tabId),
+      }));
+      if (get().activeTabIds[dashboardId] === tabId) {
+        const remaining = get().dashboards.find((item) => item.id === dashboardId)?.tabs ?? [];
+        const neighbour = remaining[Math.min(index, remaining.length - 1)];
+        if (neighbour) get().setActiveTab(dashboardId, neighbour.id);
+      }
+    },
+    undoDashboard: (dashboardId: string) => stepDashboard(dashboardId, stepBack),
+    redoDashboard: (dashboardId: string) => stepDashboard(dashboardId, stepForward),
+    dashboardHistory: {} as DashboardHistories,
+
+    saveToMyWidgets: (item: WidgetSetItem, title: string) => {
+      const saved = savedWidgetOf(item, title);
+      if (!saved) return null;
+      set((state) => {
+        const myWidgets = [saved, ...state.myWidgets];
+        saveProjectMyWidgets(state.currentProjectId, myWidgets);
+        return { myWidgets };
+      });
+      return saved;
+    },
+    /** Adds what the Import dialog was given to My widgets; returns why it was refused, or null. */
+    importMyWidget: (text: string) => {
+      const parsed = parseImport(text);
+      if (!parsed.ok) return parsed.error;
+      get().saveToMyWidgets(parsed.item, parsed.item.title);
+      return null;
+    },
+    removeMyWidget: (id: string) =>
       set((state) => {
         markDeleted(id);
-        return {
-          reports: persistedReports(
-            state.currentProjectId,
-            state.reports.filter((report) => report.id !== id),
-          ),
-          reportHistory: forgetHistory(state.reportHistory, id),
-          ...(state.selectedReportId === id ? { selectedReportId: null } : {}),
-          ...(state.editingReportId === id
-            ? { isNewReportDrawerOpen: false, editingReportId: null }
-            : {}),
-        };
+        const myWidgets = state.myWidgets.filter((widget) => widget.id !== id);
+        saveProjectMyWidgets(state.currentProjectId, myWidgets);
+        return { myWidgets };
       }),
-    // Another tab saved views or reports: take the stored lists (they include this tab's saved changes).
+
+    // Another tab saved dashboards or widgets: take the stored lists (they include this tab's saved changes).
     refreshFromStorage: () =>
       set((state) => {
         const projectId = state.currentProjectId;
         if (!projectId) return {};
-        const reports = state.reportsProjectId === projectId ? loadProjectReports(projectId) : null;
+        const dashboards =
+          state.dashboardsProjectId === projectId ? loadProjectDashboards(projectId) : null;
         return {
-          // An edit still waiting to be saved would be lost by a reload: keep this tab's list until it is written.
-          ...(state.inspectionsProjectId === projectId && inspectionSaveTimeout === undefined
-            ? { inspections: loadProjectInspections(projectId) }
-            : {}),
-          ...(reports
+          myWidgets: loadProjectMyWidgets(projectId),
+          ...(dashboards
             ? {
-                reports,
-                // Undo restores whole reports, which would overwrite what the other tab changed.
-                reportHistory: reports.reduce((histories, report) => {
-                  const mine = state.reports.find((item) => item.id === report.id);
-                  return mine && JSON.stringify(mine) !== JSON.stringify(report)
-                    ? forgetHistory(histories, report.id)
+                dashboards,
+                // Undo restores whole dashboards, which would overwrite what the other tab changed.
+                dashboardHistory: dashboards.reduce((histories, dashboard) => {
+                  const mine = state.dashboards.find((item) => item.id === dashboard.id);
+                  return mine && JSON.stringify(mine) !== JSON.stringify(dashboard)
+                    ? forgetHistory(histories, dashboard.id)
                     : histories;
-                }, state.reportHistory),
+                }, state.dashboardHistory),
               }
             : {}),
         };
       }),
-    reportHistory: {} as ReportHistories,
-    undoReport: (reportId: string) => stepReport(reportId, stepBack),
-    redoReport: (reportId: string) => stepReport(reportId, stepForward),
-    isNewReportDrawerOpen: false,
-    editingReportId: null as string | null,
-    openNewReportDrawer: () =>
-      set({
-        isNewReportDrawerOpen: true,
-        editingReportId: null,
-        isNewInspectionDrawerOpen: false,
-        editingInspectionId: null,
-      }),
-    openEditReportDrawer: (reportId: string) =>
-      set({
-        isNewReportDrawerOpen: true,
-        editingReportId: reportId,
-        isNewInspectionDrawerOpen: false,
-        editingInspectionId: null,
-      }),
-    closeNewReportDrawer: () => set({ isNewReportDrawerOpen: false, editingReportId: null }),
-    isNewInspectionDrawerOpen: false,
-    editingInspectionId: null as string | null,
-    openNewInspectionDrawer: () =>
-      set({
-        isNewInspectionDrawerOpen: true,
-        editingInspectionId: null,
-        isNewReportDrawerOpen: false,
-        editingReportId: null,
-      }),
-    openEditInspectionDrawer: (inspectionId: string) =>
-      set({
-        isNewInspectionDrawerOpen: true,
-        editingInspectionId: inspectionId,
-        isNewReportDrawerOpen: false,
-        editingReportId: null,
-      }),
-    closeNewInspectionDrawer: () =>
-      set({ isNewInspectionDrawerOpen: false, editingInspectionId: null }),
   };
 }

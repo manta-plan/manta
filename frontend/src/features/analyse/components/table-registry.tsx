@@ -2,13 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { SkeletonRows } from "../../../components/widget-states";
 import { LuDatabase, LuSquareFunction, LuTable2, LuX } from "react-icons/lu";
 import { computedPageId, rawPageId } from "../lib/data-pages";
 import { DataWorkspace } from "./data-workspace";
-import { resolveResultSelection, useResultSelection } from "../lib/inspect-result-selection";
+import { useResultSelection } from "../lib/inspect-result-selection";
+import { resolveShownResult } from "../lib/shown-result";
+import { ResultContext } from "../lib/result-comparison";
 import { loadAttributeTypes } from "../lib/record-result-source";
 import { recordResults } from "../../project/lib/record-results";
 import { BUILT_IN_QUERIES } from "../lib/result-queries";
@@ -92,16 +94,15 @@ function useRawGroups(withInputs: boolean): {
 } {
   const info = useProjectStore((s) => s.record?.info ?? null);
   const selection = useResultSelection();
+  const widgetResultId = useContext(ResultContext);
   const results = useMemo(() => (info ? recordResults(info) : []), [info]);
   const result =
     results.length > 0
-      ? resolveResultSelection({ results, periods: [], tables: [] }, selection).selectedRun
+      ? resolveShownResult({ results, periods: [], tables: [] }, widgetResultId, selection)
       : null;
   const revision = info?.revisions.find((item) => item.name === result?.id) ?? null;
   // Which component types have each attribute, through the record cache (SWR); without it, everything groups under Other.
-  const typesRead = useResultRead("attribute-types", result ? [result.catalog] : null, () =>
-    loadAttributeTypes(result!),
-  );
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const types = typesRead.data ?? (typesRead.error !== undefined ? NO_TYPES : null);
   const groups = useMemo(() => {
     if (!revision) return [];

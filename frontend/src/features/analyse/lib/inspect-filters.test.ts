@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from "vitest";
+import { queryFilteredBy, type CustomQuery } from "./custom-query";
+import {
+  EMPTY_FILTERS,
+  NO_MATCH,
+  activeDimensions,
+  combineFilters,
+  controlAvailable,
+  fittingControl,
+} from "./inspect-filters";
+import { busConditions } from "./record-result-source";
+import { filterItems, itemFilteredBy, tabFilters, widgetsUsing } from "./tab-filters";
+import { newFilterItem, presetItem, type FilterItem, type WidgetSetItem } from "./widget-sets";
+
+const filterItem = (patch: Partial<FilterItem>): FilterItem => ({ ...newFilterItem(), ...patch });
+
+type Followed = "period" | "buses" | "carriers";
+
+const query = (placeholders: Followed[]): CustomQuery => ({
+  table: "supply",
+  aggregate: "sum",
+  groupBy: ["carrier"],
+  where: placeholders.map((placeholder) => ({
+    column: placeholder === "buses" ? "bus" : placeholder.replace(/s$/, ""),
+    placeholder,
+  })),
+  orderBy: null,
+  limit: null,
+});
+
+describe("combineFilters", () => {
+  it("keeps everything when no filter has picked", () => {
+    expect(combineFilters([])).toEqual(EMPTY_FILTERS);
+    expect(combineFilters([{ dimension: "carrier", selection: null }])).toEqual(EMPTY_FILTERS);
+  });
+
+  it("maps each dimension to its own filter", () => {
+    const combined = combineFilters([
+      { dimension: "period", selection: ["2030"] },
+      { dimension: "carrier", selection: ["solar", "gas"] },
+      { dimension: "country", selection: ["DE"] },
+      { dimension: "bus", selection: ["North"] },
+    ]);
+    expect(combined).toEqual({
+      period: "2030",
+      carriers: ["solar", "gas"],
+      countries: ["DE"],
+      buses: ["North"],
+    });
+    expect(activeDimensions(combined)).toEqual(["period", "bus", "country", "carrier"]);
+  });
+
+  it("keeps nothing when a filter has picked none", () => {
+    expect(combineFilters([{ dimension: "carrier", selection: [] }]).carriers).toEqual([NO_MATCH]);
+    expect(combineFilters([{ dimension: "period", selection: [] }]).period).toBe(NO_MATCH);
+  });
+
+  it("applies two filters on one dimension together", () => {
+    const both = combineFilters([
+      { dimension: "carrier", selection: ["solar", "gas"] },
+      { dimension: "carrier", selection: ["gas", "coal"] },
+    ]);
+    expect(both.carriers).toEqual(["gas"]);
+    const disjoint = combineFilters([
+      { dimension: "carrier", selection: ["solar"] },
+      { dimension: "carrier", selection: ["coal"] },
+    ]);
+    expect(disjoint.carriers).toEqual([NO_MATCH]);
+    const periods = combineFilters([
+      { dimension: "period", selection: ["2030"] },
+      { dimension: "period", selection: ["2040"] },
+    ]);
+    expect(periods.period).toBe(NO_MATCH);
+  });
+
+  it("applies filters on different dimensions together", () => {
+    const combined = combineFilters([
+      { dimension: "carrier", selection: ["solar"] },
+      { dimension: "country", selection: ["DE"] },
+    ]);
+    expect(activeDimensions(combined)).toEqual(["country", "carrier"]);
+  });
+});
+
+describe("controls", () => {
+  it("offers a slider only for an ordered dimension, and multi-select only for unordered ones", () => {
+    expect(controlAvailable("period", "slider")).toBe(true);
+    expect(controlAvailable("period", "multi")).toBe(false);
+    expect(controlAvailable("carrier", "slider")).toBe(false);
+    expect(controlAvailable("country", "multi")).toBe(true);
+    expect(controlAvailable("bus", "dropdown")).toBe(true);
+  });
+
+  it("falls back to a control that fits", () => {
+    expect(fittingControl("period", "multi")).toBe("slider");
+    expect(fittingControl("carrier", "slider")).toBe("multi");
+    expect(fittingControl("carrier", "dropdown")).toBe("dropdown");
+  });
+});
+
+describe("busConditions", () => {
+  it("writes nothing without a bus or country filter", () => {
+    expect(busConditions(EMPTY_FILTERS)).toEqual([]);
+  });
+
+  it("filters by the picked buses and quotes their names", () => {
+    expect(busConditions({ ...EMPTY_FILTERS, buses: ["A", "O'Neil"] })).toEqual([
+      "bus IN ('A', 'O''Neil')",
+    ]);
+  });
+
+  it("filters by the buses of the picked countries through their country property", () => {
+    const [condition] = busConditions({ ...EMPTY_FILTERS, countries: ["DE", "FR"] });
+    expect(condition).toContain("b.country IN ('DE', 'FR')");
+    expect(condition).toContain("manta.bus_location");
+  });
+
+  it("holds both when both are set", () => {
+    expect(busConditions({ ...EMPTY_FILTERS, buses: ["A"], countries: ["DE"] })).toHaveLength(2);
+  });
+});
+
+describe("what a widget follows", () => {
+  it("lists the dimensions its placeholders read, the buses' country with the buses", () => {
+    expect(queryFilteredBy(query(["period", "carriers"]))).toEqual(["period", "carrier"]);
+    expect(queryFilteredBy(query(["buses"]))).toEqual(["bus", "country"]);
+    expect(queryFilteredBy(query([]))).toEqual([]);
+  });
+
+  const custom = (placeholders: Followed[]): WidgetSetItem => ({
+    id: crypto.randomUUID(),
+    kind: "custom",
+    mode: "builder",
+    sql: "",
+    title: "",
+    subtitle: "",
+    query: query(placeholders),
+    chart: "bar",
+    mapViewState: {} as never,
+  });
+
+  it("counts the widgets of a tab that use a dimension", () => {
+    const items = [custom(["carriers"]), custom(["period"]), custom(["buses", "carriers"])];
+    expect(widgetsUsing(items, "carrier")).toBe(2);
+    expect(widgetsUsing(items, "country")).toBe(1);
+    expect(widgetsUsing(items, "period")).toBe(1);
+  });
+
+  it("leaves notes, filters and unknown built-ins out", () => {
+    const items: WidgetSetItem[] = [
+      { id: "n", kind: "note", text: "" },
+      filterItem({}),
+      presetItem("not-a-widget"),
+    ];
+    expect(items.map(itemFilteredBy)).toEqual([[], [], []]);
+  });
+});
+
+describe("tabFilters", () => {
+  const carrier = filterItem({ dimension: "carrier", selection: ["solar"] });
+  const country = filterItem({ dimension: "country", selection: null });
+  const items: WidgetSetItem[] = [carrier, country, { id: "n", kind: "note", text: "" }];
+
+  it("starts from each filter's default", () => {
+    expect(tabFilters(items, {}).carriers).toEqual(["solar"]);
+    expect(tabFilters(items, {}).countries).toEqual([]);
+  });
+
+  it("follows what the visitor picked over the default, including all values", () => {
+    expect(tabFilters(items, { [carrier.id]: ["gas"] }).carriers).toEqual(["gas"]);
+    expect(tabFilters(items, { [carrier.id]: null }).carriers).toEqual([]);
+    expect(tabFilters(items, { [country.id]: ["DE"] }).countries).toEqual(["DE"]);
+  });
+
+  it("finds the filter widgets of a tab", () => {
+    expect(filterItems(items)).toEqual([carrier, country]);
+  });
+});

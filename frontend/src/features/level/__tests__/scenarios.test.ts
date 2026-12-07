@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applyChanges,
   draftScenarioOptions,
@@ -11,13 +11,11 @@ import {
   toChangeSet,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
-import { setRecordCatalog } from "../../project/lib/record-server/client";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Revision } from "../../project/lib/record-server/types";
 import { loadDraftFigures, loadMatches } from "../scenarios/change-sql";
 import { filterWords, opWords, plural } from "../scenarios/change-wording";
 import { levelFilterTarget } from "../scenarios/level-target";
-
-afterEach(() => setRecordCatalog(null));
 
 const draft: DraftScenario = {
   id: "d1",
@@ -172,27 +170,24 @@ describe("change wording", () => {
 });
 
 describe("change SQL", () => {
-  it("builds queries lazily through serverName, quoted and scoped to the period", async () => {
-    // Without a connection the query rejects, but the SQL is built first; capture it.
-    setRecordCatalog("rec__base");
+  it("builds queries in the handle's revision, quoted and scoped to the period", async () => {
     const sqls: string[] = [];
-    const client = await import("../../project/lib/record-server/client");
-    const { vi } = await import("vitest");
-    const spy = vi.spyOn(client, "serverQuery").mockImplementation(async (sql: string) => {
+    const handle = new RecordHandle("project", "store", "base", new Map());
+    vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) => {
       sqls.push(sql);
       return [];
     });
     await loadMatches(
+      handle,
       { kind: "filter", ctype: "Generator", carrier: "it's", location: "A" },
       "2030",
     );
-    await loadDraftFigures(draft.changes, "2030");
-    spy.mockRestore();
+    await loadDraftFigures(handle, draft.changes, "2030");
     const [matches, counts, stored] = sqls;
     expect(matches).toContain("e.in_period AND e.ctype = 'Generator'");
     expect(matches).toContain("e.carrier = 'it''s'");
     expect(matches).toContain("list_contains(e.locations, 'A')");
-    expect(matches).toContain("rec__base");
+    expect(matches).toContain(handle.prefix);
     expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");

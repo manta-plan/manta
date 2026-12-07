@@ -4,9 +4,10 @@
 
 import type { ViewState } from "../../project/store/types";
 import { querySql, type CustomQuery } from "./custom-query";
+import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
+import type { RunRefs } from "./run-source";
 
-// The widgets on an inspection's page. Built-in inspections are fixed lists
-// of widget ids; the user's inspections hold their own items.
+// The widgets on a dashboard tab: each item is one widget and where it sits on the tab's grid.
 
 export type CustomChart = "bar" | "stacked-bar" | "line" | "area" | "table" | "number" | "map";
 
@@ -24,13 +25,37 @@ export interface CustomWidgetState {
   mapViewState: ViewState;
 }
 
-export type WidgetSetItem =
+/** What the author sets on a filter widget; the visitor's choice is not part of it. */
+export interface FilterSettings {
+  dimension: FilterDimension;
+  control: FilterControl;
+  /** Empty: the dimension's name. */
+  label: string;
+  /** What the filter starts on: null for all values. */
+  selection: FilterSelection;
+}
+
+/** Where an item sits on its tab's grid. */
+export interface ItemLayout {
+  /** Width in grid columns; the tab's full width when left out. */
+  cols?: number;
+  /** Height in pixels, or null to fit the content. */
+  height?: number | null;
+}
+
+export type WidgetSetItem = (
   | { id: string; kind: "preset"; widgetId: string }
   | ({ id: string; kind: "custom" } & CustomWidgetState)
   // Markdown text the user writes onto the page.
-  | { id: string; kind: "note"; text: string };
+  | { id: string; kind: "note"; text: string }
+  // A control that filters its tab: visitors pick values of `dimension`; `selection` is where it starts.
+  | ({ id: string; kind: "filter" } & FilterSettings)
+) &
+  ItemLayout &
+  RunRefs;
 export type CustomItem = Extract<WidgetSetItem, { kind: "custom" }>;
 export type NoteItem = Extract<WidgetSetItem, { kind: "note" }>;
+export type FilterItem = Extract<WidgetSetItem, { kind: "filter" }>;
 
 /** A copy of the item with its own id, for adding it somewhere else. */
 export function copyWidgetItem(item: WidgetSetItem): WidgetSetItem {
@@ -59,4 +84,15 @@ export function newCustomItem(
 
 export function newNoteItem(): NoteItem {
   return { id: crypto.randomUUID(), kind: "note", text: "" };
+}
+
+export function newFilterItem(): FilterItem {
+  return {
+    id: crypto.randomUUID(),
+    kind: "filter",
+    dimension: "carrier",
+    control: "multi",
+    label: "",
+    selection: null,
+  };
 }

@@ -2,11 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import * as echarts from "echarts";
 import type { EChartsOption } from "echarts";
-import { leaveChartScale, syncChartScale } from "../lib/chart-scale-sync";
-import { useComparison } from "../../analyse/lib/result-comparison";
 
 // Thin imperative wrapper (init/setOption/resize/dispose) rather than a
 // dependency like echarts-for-react — mirrors how MapView drives maplibre
@@ -17,11 +15,10 @@ import { useComparison } from "../../analyse/lib/result-comparison";
 // `onCanvasClick` fires for any click on the canvas (not just on a series
 // item) with the chart and pixel point, so callers can resolve it against
 // the grid themselves — e.g. a click anywhere in a category's column.
-// Inside a compared widget, both results' charts share hover and value scale.
 export function EChart({
   option,
   className,
-  group: groupProp,
+  group,
   onCanvasClick,
 }: {
   option: EChartsOption;
@@ -29,9 +26,6 @@ export function EChart({
   group?: string;
   onCanvasClick?: (chart: echarts.ECharts, point: [number, number]) => void;
 }) {
-  const chartId = useId();
-  const scaleGroup = useComparison()?.chartGroup;
-  const group = groupProp ?? scaleGroup;
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const onCanvasClickRef = useRef(onCanvasClick);
@@ -70,13 +64,7 @@ export function EChart({
     const chart = chartRef.current;
     if (!chart) return;
     chart.setOption(option, true);
-    if (scaleGroup) syncChartScale(scaleGroup, chartId, chart);
-  }, [option, scaleGroup, chartId]);
-
-  useEffect(() => {
-    if (!scaleGroup) return;
-    return () => leaveChartScale(scaleGroup, chartId);
-  }, [scaleGroup, chartId]);
+  }, [option]);
 
   return <div ref={containerRef} className={className ?? "h-full w-full"} />;
 }
