@@ -7,7 +7,7 @@ import { setRecordCatalog } from "../../../project/lib/record-server/client";
 import { ALL_ENTITIES } from "../../level";
 import { busCarrierOrder } from "../graph/graph-data";
 import { shortId } from "../graph/graph-look";
-import { boundsOf, locationPoints, padBounds } from "../map/map-geo";
+import { boundsOf, frameBounds, locationPoints, padBounds, type Bounds } from "../map/map-geo";
 import {
   LINE_COLOURING_OPTIONS,
   REGION_SHADING_ROWS,
@@ -49,6 +49,26 @@ const buses = [
 ];
 
 describe("map geometry", () => {
+  it("holds the camera until the requested focus or level is ready", () => {
+    const overview: Bounds = [
+      [0, 0],
+      [10, 10],
+    ];
+    const level: Bounds = [
+      [2, 2],
+      [3, 3],
+    ];
+    const focus: Bounds = [
+      [2.1, 2.1],
+      [2.2, 2.2],
+    ];
+    expect(frameBounds("pending", level, overview)).toBeNull();
+    expect(frameBounds(null, "pending", overview)).toBeNull();
+    expect(frameBounds(focus, "pending", overview)).toBe(focus);
+    expect(frameBounds(null, level, overview)).toBe(level);
+    expect(frameBounds(null, null, overview)).toBe(overview);
+  });
+
   it("places a location at the bus named after it, else its first with coordinates", () => {
     const points = locationPoints(buses);
     expect(points.get("BE0 1")).toEqual([4.5, 50.9]);

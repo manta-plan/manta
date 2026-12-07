@@ -56,7 +56,14 @@ import {
   useSites,
   type RegionRow,
 } from "../map-graph-data";
-import { boundsOf, locationPoints, padBounds, type Bounds, type LngLat } from "./map-geo";
+import {
+  boundsOf,
+  frameBounds,
+  locationPoints,
+  padBounds,
+  type Bounds,
+  type LngLat,
+} from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
 import { needsResults, rampColor, regionShadingLabel, useMapLayerStore } from "./map-layer-store";
@@ -149,15 +156,16 @@ export function LevelMap() {
   // The loading overlay fades out once the basemap and the buses are in, then goes.
   const [showOverlay, setShowOverlay] = useState(true);
   // 'level' frames the level's features (where it has a place), 'all' the whole record.
-  const [fit, setFit] = useState<"level" | "all">("level");
+  const [overviewPage, setOverviewPage] = useState<string | null>(null);
   // A zoom or pan by hand since the last fit.
   const [isManual, setIsManual] = useState(false);
   const [refit, setRefit] = useState(0);
 
   const pageId = levelPageId(level);
+  const overview = overviewPage === pageId;
   const zoomable = ZOOMABLE.has(level.kind);
   useEffect(() => {
-    setFit("level");
+    setOverviewPage(null);
     setIsManual(false);
   }, [pageId]);
 
@@ -331,7 +339,7 @@ export function LevelMap() {
       properties: {
         entity: site.entity,
         icon: diamondIcon(carrierColor(site.carrier)),
-        size: site.entity === focusEntity ? 1.1 : 0.75,
+        focused: site.entity === focusEntity,
       },
       geometry: point([site.lon, site.lat]),
     }));
@@ -353,7 +361,7 @@ export function LevelMap() {
         properties: {
           entity: target.entity,
           icon: diamondIcon(carrierColor(target.carrier)),
-          size: 1.1,
+          focused: true,
         },
         geometry: point(target.site),
       });
@@ -453,7 +461,16 @@ export function LevelMap() {
     return found && padBounds(found, 0.35, 0.05);
   }, [mapFocus, target, points, routeFeatures]);
 
-  const wanted = focusBounds ?? (fit === "level" && levelBounds ? levelBounds : allBounds);
+  const levelFrame = !overview && zoomable;
+  const wanted = frameBounds(
+    mapFocus && (focusData.status !== "ready" || !buses || !branches) ? "pending" : focusBounds,
+    levelFrame && (!highlight || !branches || sitesData.status !== "ready")
+      ? "pending"
+      : levelFrame
+        ? levelBounds
+        : null,
+    allBounds,
+  );
   const wantedKey = wanted
     ? wanted
         .flat()
@@ -462,9 +479,13 @@ export function LevelMap() {
     : null;
   useEffect(() => {
     const map = mapRef.current;
-    if (!isLoaded || !map || !wanted) return;
+    if (!isLoaded || !map) return;
+    if (!wanted) {
+      map.stop();
+      return;
+    }
     setIsManual(false);
-    map.fitBounds(wanted, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(wanted, { padding: 16, duration: 600, maxZoom: 12, linear: true });
     // wanted is rebuilt each render; wantedKey says when it changed.
   }, [isLoaded, wantedKey, refit]);
 
@@ -474,9 +495,9 @@ export function LevelMap() {
     if (!appFocus || appFocus.at === lastAppFocus.current) return;
     lastAppFocus.current = appFocus.at;
     setMapFocus(null);
-    setFit("all");
+    setOverviewPage(pageId);
     setRefit((n) => n + 1);
-  }, [appFocus, setMapFocus]);
+  }, [appFocus, pageId, setMapFocus]);
 
   const onMoveStart = (event: ViewStateChangeEvent) => {
     // A move the user started (wheel, drag), not a fit.
@@ -485,7 +506,7 @@ export function LevelMap() {
 
   const onFrame = () => {
     if (mapFocus) setMapFocus(null);
-    else if (!isManual && zoomable) setFit(fit === "level" ? "all" : "level");
+    else if (!isManual && zoomable) setOverviewPage(overview ? null : pageId);
     setRefit((n) => n + 1);
   };
   const area = areaName ?? "the record";
@@ -494,10 +515,10 @@ export function LevelMap() {
   const frameLabel = !zoomable
     ? showAll
     : isManual || mapFocus
-      ? fit === "level"
+      ? !overview
         ? "Zoom to this level"
         : showAll
-      : fit === "level"
+      : !overview
         ? showAll
         : "Zoom to this level";
 
@@ -745,7 +766,15 @@ export function LevelMap() {
             type="circle"
             layout={{ visibility: layers.showTopology ? "visible" : "none" }}
             paint={{
-              "circle-radius": ["match", ["get", "state"], "on", 4.5, "end", 3.6, 2.6],
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                4,
+                ["match", ["get", "state"], "on", 2, "end", 1.5, 1],
+                9,
+                ["match", ["get", "state"], "on", 4.5, "end", 3.6, 2.6],
+              ],
               "circle-color": [
                 "match",
                 ["get", "state"],
@@ -756,7 +785,7 @@ export function LevelMap() {
                 COLORS.muted,
               ],
               "circle-opacity": ["match", ["get", "state"], "off", 0.7, 1],
-              "circle-stroke-width": 1.2,
+              "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 4, 0.5, 9, 1.2],
               "circle-stroke-color": nodeStroke,
             }}
           />
@@ -785,7 +814,15 @@ export function LevelMap() {
             type="symbol"
             layout={{
               "icon-image": ["get", "icon"],
-              "icon-size": ["get", "size"],
+              "icon-size": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                4,
+                ["case", ["get", "focused"], 1.1, 0.25],
+                9,
+                ["case", ["get", "focused"], 1.1, 0.75],
+              ],
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
             }}

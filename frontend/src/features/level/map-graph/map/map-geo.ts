@@ -9,6 +9,14 @@ import type { BusRow } from "../map-graph-data";
 export type LngLat = [number, number];
 export type Bounds = [LngLat, LngLat];
 
+export function frameBounds(...frames: (Bounds | "pending" | null)[]): Bounds | null {
+  for (const frame of frames) {
+    if (frame === "pending") return null;
+    if (frame) return frame;
+  }
+  return null;
+}
+
 /** Each location's point: its own bus (named after it), else its first. */
 export function locationPoints(buses: BusRow[]): Map<string, LngLat> {
   const points = new Map<string, LngLat>();
