@@ -212,11 +212,15 @@ services:
       # value needs a deployment with reset_data.
       MANTA_ADMIN_USERNAME: ${MANTA_ADMIN_USERNAME:-manta-admin}
       MANTA_ADMIN_PASSWORD: ${MANTA_ADMIN_PASSWORD:-manta-admin}
+      # More user accounts, as username:email:password with commas between them
+      # (see conf/create-users.sh, which creates them each time this starts).
+      MANTA_USERS: ${MANTA_USERS:-}
     ports:
       - "${KEYCLOAK_PORT}:8080"
     volumes:
       - ./conf/user_profile.json:/tmp/user_profile.json:ro
       - ./conf/manta-realm.json:/opt/keycloak/data/import/manta-realm.json:ro
+      - ./conf/create-users.sh:/tmp/create-users.sh:ro
     healthcheck:
       # No curl/wget/nc in this image — /dev/tcp is the only thing available.
       # the default management interface for Keycloak is port 9000
@@ -303,6 +307,9 @@ services:
             -s 'config."included.client.audience"=${IDP_CLIENT_ID}'
             -s 'config."id.token.claim"=false' -s 'config."access.token.claim"=true'
             -s 'config."introspection.token.claim"=true' || true
+      # The accounts listed in MANTA_USERS, none by default. Not `|| true`: a
+      # list that cannot be read stops the start instead of leaving accounts out.
+      - command: ["bash", "/tmp/create-users.sh"]
 
 volumes:
   postgres-data:

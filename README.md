@@ -315,7 +315,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, and `MANTA_USERS` are listed already.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -349,6 +349,31 @@ Then deploy with `reset_data` ticked.
 Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
 Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
 To rotate the login, set both secrets again and deploy with `reset_data` again.
+
+### Adding user accounts
+
+Manta has no sign-up page, so on an instance without guest logins you create each account yourself.
+List the accounts in the secret `MANTA_USERS` on the VM's environment, as `username:email:password` with commas between accounts.
+The commands below generate a password for each of two accounts and set the secret:
+
+```bash
+users=""
+for account in alice:alice@example.org bob:bob@example.org; do
+  password="$(openssl rand -base64 18 | tr '+/' '-_')"
+  users+="${users:+,}$account:$password"
+  echo "$account $password"
+done
+printf %s "$users" | gh secret set MANTA_USERS --env app
+```
+
+The commands print each login once, so store them in a password manager: GitHub does not show a secret again.
+A username or an email must not contain a colon or a comma, and a password must not contain a comma.
+
+Then deploy.
+Keycloak runs [`docker/conf/create-users.sh`](docker/conf/create-users.sh) each time it starts, so a normal deployment creates the accounts, and a deployment with `reset_data` creates them again.
+An account that exists gets the listed password again, so to change a password, set the secret again and deploy.
+GitHub replaces a secret as a whole, so set the full list each time you add an account.
+An account that you take off the list stays in Keycloak: disable it there.
 
 ### Deploying the `app` branch
 

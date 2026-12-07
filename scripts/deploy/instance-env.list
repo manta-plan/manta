@@ -20,3 +20,9 @@ GUEST_LOGIN_ENABLED
 # the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
+# More user accounts, as username:email:password with commas between them, for
+# example alice:alice@example.org:<password>,bob:bob@example.org:<password>.
+# Set it as a secret. Keycloak creates the accounts each time it starts, so a
+# normal deployment applies a change and a reset_data brings them back. Unset,
+# no accounts are created.
+MANTA_USERS
