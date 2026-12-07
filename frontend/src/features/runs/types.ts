@@ -96,7 +96,10 @@ export type ExpandedRunState = {
   isLoading: boolean;
   error: string | null;
   detail: GetRunResponse | null;
+  /** The log of the playbook's own run: every line read so far, without its blocks' lines. */
   logs: GetRunLogsResponse | null;
+  /** The log lines read so far of each step whose log was opened, by step name. */
+  stepLogs: Record<string, string[]>;
   /** The run's steps, with the state of each and which of them it skipped. */
   steps: RunStep[] | null;
   /** Why the last load of the steps failed, when the detail and logs loaded; `steps` keeps the earlier ones. */

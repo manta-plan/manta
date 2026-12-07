@@ -25,8 +25,10 @@ import {
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
 import {
+  appendLogLines,
   describeStepErrors,
   getStepErrors,
+  getStepLogLines,
   toMessage,
   toPlanIssues,
   toSkippedStepIds,
@@ -119,7 +121,8 @@ export type RunsState = {
   clearSearch: () => Promise<void>;
   goToPreviousPage: () => Promise<void>;
   goToNextPage: () => Promise<void>;
-  refreshRunDetails: (runId: string) => Promise<void>;
+  /** Reads the run again, with the new lines of its log and, with `step`, of that step's log. */
+  refreshRunDetails: (runId: string, step?: string | null) => Promise<void>;
   toggleRunDetails: (runId: string) => Promise<void>;
   lookUpRun: (runId: string) => Promise<void>;
 
@@ -379,8 +382,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    refreshRunDetails: async (runId) => {
+    refreshRunDetails: async (runId, step = null) => {
       const previous = get().expandedRuns[runId];
+      const knownLines = previous?.logs?.logs ?? [];
+      const knownStepLines =
+        step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
 
       set((state) => ({
         expandedRuns: {
@@ -390,6 +396,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             error: null,
             detail: previous?.detail ?? null,
             logs: previous?.logs ?? null,
+            stepLogs: previous?.stepLogs ?? {},
             steps: previous?.steps ?? null,
             stepsError: previous?.stepsError ?? null,
           },
@@ -398,31 +405,51 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       try {
         const projectId = get().projectId;
-        const [detail, logs, stepsResult, latestSummary] = await Promise.all([
+        const [detail, newLogs, newStepLogs, stepsResult, latestSummary] = await Promise.all([
           getRun(runId),
-          getRunLogs(runId),
+          getRunLogs(runId, { step: null, offset: knownLines.length }),
+          step === null ? null : getRunLogs(runId, { step, offset: knownStepLines.length }),
           loadRunSteps(runId),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
-        const status = normalizeRunStatus(logs.run_status || detail.status);
+        const status = normalizeRunStatus(newLogs.run_status || detail.status);
 
-        set((state) => ({
-          runs: state.runs.map((run) =>
-            run.id === runId ? { ...run, status, startedAt: detail.created_at } : run,
-          ),
-          expandedRuns: {
-            ...state.expandedRuns,
-            [runId]: {
-              isLoading: false,
-              error: null,
-              detail,
-              logs,
-              steps: stepsResult.steps ?? state.expandedRuns[runId]?.steps ?? null,
-              stepsError: stepsResult.error,
+        set((state) => {
+          const current = state.expandedRuns[runId];
+          const stepLogs = current?.stepLogs ?? {};
+
+          return {
+            runs: state.runs.map((run) =>
+              run.id === runId ? { ...run, status, startedAt: detail.created_at } : run,
+            ),
+            expandedRuns: {
+              ...state.expandedRuns,
+              [runId]: {
+                isLoading: false,
+                error: null,
+                detail,
+                logs: {
+                  ...newLogs,
+                  logs: appendLogLines(current?.logs?.logs ?? [], knownLines.length, newLogs.logs),
+                },
+                stepLogs:
+                  step === null || newStepLogs === null
+                    ? stepLogs
+                    : {
+                        ...stepLogs,
+                        [step]: appendLogLines(
+                          getStepLogLines(stepLogs, step) ?? [],
+                          knownStepLines.length,
+                          newStepLogs.logs,
+                        ),
+                      },
+                steps: stepsResult.steps ?? current?.steps ?? null,
+                stepsError: stepsResult.error,
+              },
             },
-          },
-          runSummary: latestSummary ?? state.runSummary,
-        }));
+            runSummary: latestSummary ?? state.runSummary,
+          };
+        });
       } catch (error) {
         set((state) => ({
           expandedRuns: {
@@ -432,6 +459,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               error: toMessage(error, "Failed to load run details."),
               detail: state.expandedRuns[runId]?.detail ?? null,
               logs: state.expandedRuns[runId]?.logs ?? null,
+              stepLogs: state.expandedRuns[runId]?.stepLogs ?? {},
               steps: state.expandedRuns[runId]?.steps ?? null,
               stepsError: state.expandedRuns[runId]?.stepsError ?? null,
             },

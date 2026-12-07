@@ -16,7 +16,7 @@ type RunsTableProps = {
   runs: RunListItem[];
   expandedRunId: string | null;
   expandedRuns: Record<string, ExpandedRunState>;
-  onRefreshRunDetails: (runId: string) => void;
+  onRefreshRunDetails: (runId: string, step: string | null) => void;
   onToggleRunDetails: (runId: string) => void;
 };
 
@@ -94,7 +94,7 @@ export function RunsTable({
                     <td className="px-4 py-4" colSpan={7}>
                       <RunDetailsPanel
                         state={expandedRun}
-                        onRefresh={() => onRefreshRunDetails(run.id)}
+                        onRefresh={(step) => onRefreshRunDetails(run.id, step)}
                       />
                     </td>
                   </tr>
