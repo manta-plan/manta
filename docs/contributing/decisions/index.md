@@ -34,9 +34,12 @@ This includes a decision made for the MVP and revisited after it.
 
 ## How to write one
 
-1. Copy the [template](_template.md) to `NNNN-title.md`, with the decision as the title.
+1. Copy the [template](_template.md) to `NNNN-title.md`.
    `NNNN` is the number of the PR that adds the ADR, or of the issue where the decision was made, padded to four digits.
-   For PR #303, that is `0303-one-session-container-per-user-and-project.md`.
+   Keep the title and the file name short, because both appear in the nav, in links, and in every review.
+   The title is the decision in roughly ten words or fewer.
+   The file name is the number and at most five words that name the subject, and it does not repeat the title.
+   For PR #303, that is `0303-datarecord-session-containers.md`.
    Issues and PRs share one sequence of numbers on GitHub, so two ADRs never get the same number, and none is renumbered when another is rejected.
    Open the PR as a draft to learn its number before naming the files.
 2. Fill it in.
