@@ -62,11 +62,6 @@ Manta is a web application, hosted on a cloud service or on a client's own serve
 A desktop application is out of scope.
 A user who wants to can still run the whole stack on one machine, with Docker.
 
-So one system has to run in three places.
-These are a developer's Docker Compose stack, a service that Open Energy Transition hosts, and a client's own cluster.
-Nothing in how runs execute may assume one machine or a shared file system.
-That is why records are pointers into an object store, and why each step runs in a container of its own.
-
 ## Data and security
 
 Manta's security review classes it as high-risk, because its later releases are meant to handle confidential client data and personal information.
