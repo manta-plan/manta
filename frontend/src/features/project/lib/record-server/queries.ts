@@ -70,24 +70,21 @@ export function defaultFor(spec: AttributeSpec, ctype: string): unknown {
   return byCtype && ctype in byCtype ? byCtype[ctype] : spec.default;
 }
 
-const usedByCtype = new Map<string, Promise<Set<string>>>();
+const usedByCtype = new Map<string, Set<string>>();
 
 // Attributes this ctype has values for somewhere in the record: where an
 // entity without a value reads the default, rather than the attribute not
 // applying to it at all (the manifest doesn't say which ctype uses what).
 // Per scenario: a scenario may store values the base case leaves default.
-function attributesUsedBy(handle: RecordHandle, ctype: string): Promise<Set<string>> {
+async function attributesUsedBy(handle: RecordHandle, ctype: string): Promise<Set<string>> {
   const key = `${handle.project}\n${handle.prefix}\n${ctype}`;
-  let used = usedByCtype.get(key);
-  if (!used) {
-    used = handle
-      .serverQuery<{ attribute: string }>(
-        `SELECT attribute FROM ${handle.name("manta.ctype_attributes")} WHERE ctype = ${sqlString(ctype)}`,
-      )
-      .then((rows) => new Set(rows.map((row) => row.attribute)));
-    usedByCtype.set(key, used);
-    used.catch(() => usedByCtype.delete(key));
-  }
+  const known = usedByCtype.get(key);
+  if (known) return known;
+  const rows = await handle.serverQuery<{ attribute: string }>(
+    `SELECT attribute FROM ${handle.name("manta.ctype_attributes")} WHERE ctype = ${sqlString(ctype)}`,
+  );
+  const used = new Set(rows.map((row) => row.attribute));
+  usedByCtype.set(key, used);
   return used;
 }
 

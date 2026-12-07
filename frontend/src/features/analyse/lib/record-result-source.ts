@@ -43,24 +43,21 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Running SQL
 
-const periodShapes = new Map<string, Promise<boolean>>();
+const periodShapes = new Map<string, boolean>();
 
 /** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
-function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
+async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   const key = `${handle.project}\n${handle.revision}`;
-  let shape = periodShapes.get(key);
-  if (!shape) {
-    shape = handle
-      .serverQuery<{ type: string }>(
-        compileQuerySql(
-          "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-          handle.prefix,
-        ),
-      )
-      .then(([row]) => row === undefined || row.type.startsWith("STRUCT"));
-    periodShapes.set(key, shape);
-    shape.catch(() => periodShapes.delete(key));
-  }
+  const known = periodShapes.get(key);
+  if (known !== undefined) return known;
+  const [row] = await handle.serverQuery<{ type: string }>(
+    compileQuerySql(
+      "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
+      handle.prefix,
+    ),
+  );
+  const shape = row === undefined || row.type.startsWith("STRUCT");
+  periodShapes.set(key, shape);
   return shape;
 }
 
