@@ -19,7 +19,6 @@ Out of scope: the `run-block` and `check-settings` flows, which the [plan for th
 ## Decision
 
 `playbook` stays the only package that reads the syntax, and it imports nothing from Prefect.
-Each new element is a change to the same five modules.
 `syntax.py` has the document, `planner.py` the plan, `validation.py` the issues, `execution.py` the run, and `blocks/run.py` what a block receives.
 `blocks/run.py` has one way to narrow a revision, which is the cut that `select` makes.
 The `BlockRunner` protocol is the only thing an executor implements.
@@ -53,19 +52,24 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
 1. Add `case()` to #516 and merge it.
    Files: `playbooks/expressions.py`, `playbooks/tests/test_expressions.py`, `playbooks/tests/test_planner.py`.
    `case` takes an odd number of arguments, at least three, as pairs of a condition and a value and then a default.
-   Each condition must be a boolean, and `case` evaluates only up to the first true condition.
+   Each condition must be a boolean.
+   `case` evaluates only up to the first true condition.
    Check: a test for `case(inputs.years > 5, 'big', inputs.years > 2, 'mid', 'small')` with `years: 3` expects `'mid'`.
 2. Add the cut to #523.
    Files: `blocks/core.py`, `blocks/registry.py`, `blocks/run.py`, `playbooks/validation.py`, `playbooks/execution.py`, and a new `blocks/tests/test_run.py`.
-   `BlockDims` gains `excludes` and `selectable`, and `MantaBlock.__init__` loses its `selection` argument.
+   `BlockDims` gains `excludes` and `selectable`; `MantaBlock.__init__` loses its `selection` argument.
    `run_block(block, revision, selection)` gives the block a revision without each selected dimension, and writes each attribute value that the block commits back at the selected member.
    It refuses a block that is not `selectable`, a dimension in `excludes` that still has labels, and a commit that wrote a dimension or a property.
    `LocalBlockRunner` in `playbooks/execution.py` calls `run_block`, where it now calls the `run` of the block itself.
    Step 1 of the [plan for the runner](runner.md) makes the same change in the `run-block` flow, in the same PR.
    `find_playbook_issues` and `raise_for_playbook_issues` take the selection of the starting revision.
    The `dims` check removes each selected dimension for the step and adds it back after the step.
+   `_records_by_path` in `playbooks/validation.py` calls `RecordContents.without_dim` for each dimension that a step selects, as it now does only for the dimensions that a block removes.
+   A setting marked `RecordDimCoord` or `RecordProperty` on a selected dimension is then a `config` issue, because the block receives no such dimension.
+   Its message names the `select` of the step, and says to remove the setting or the selection.
    Raise `CATALOGUE_VERSION` in `blocks/registry.py` from 2 to 3, because every block entry gains two keys.
    Check: a test runs a block under `select` on a store with two members, and expects the other member unchanged.
+   A second test gives a block a `RecordDimCoord("period")` setting under `select: {period: 2030}`, and expects one `config` issue at that setting.
 3. Rebase #533 onto #523 and onto the `inputs` and `settings` API of `main`, and keep the type of a member.
    Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`.
    Drop the commit of #533 that makes blocks read their selection.
@@ -101,9 +105,13 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Files: `playbooks/execution.py`, `playbooks/validation.py`, `playbooks/__init__.py`, `playbooks/tests/test_block_runner.py`.
    `StepAddress(path)` has the ids of a step and of the steps around it, and its text is `plan/expansion_myopic`.
    `BlockRunner.run_block` takes it in place of `step_path`.
-   `execution.py` defines `BlockFailedError`, `BlockCrashedError` with an exit code, `BlockTimedOutError`, and `BlockCancelledError`, and a `BlockRunner` raises one of them and no error of its own.
+   `execution.py` defines `BlockFailedError`, `BlockCrashedError` with an exit code, `BlockTimedOutError`, and `BlockCancelledError`.
+   A `BlockRunner` raises one of them and no error of its own.
+   `BlockRunError` in `blocks/core.py` gains an optional `setting_path`, the path of the setting at fault inside the settings of the block.
+   `BlockFailedError` carries the `code`, the `message`, and, where the block gave a `setting_path`, one issue with the step path and the full setting path.
    `find_playbook_issues` returns a `structure` issue for an `id` that contains `/`, `[`, `]`, or `=`.
    Check: a test with a nested step expects the address `plan/expansion_myopic`, and a fake runner that raises `BlockTimedOutError` ends the run with that error.
+   A second test with a block that raises `BlockRunError(setting_path=("solver", "threads"))` expects one issue at `plan/expansion_myopic` and `solver.threads`.
 8. Add a display `name` to a step.
    Files: `playbooks/syntax.py`, `playbooks/playbook.py`, `playbooks/yaml_io.py`.
    An issue names a step by its path of ids, and never by its `name`.
@@ -119,11 +127,12 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
   Step 4 of the [plan for `playbook-library`](playbook-library.md) moves each such rule into the JSON schema.
   Step 3 of the [plan for the runner](runner.md) checks the rest when a run starts.
 - Step 7 refuses an `id` that a shipped or a saved playbook may already use.
-  No shipped playbook has such an id, and the issue names the character to remove.
+  No shipped playbook has such an id; the issue names the character to remove.
 
 ## Done when
 
 - Every example playbook in the ADR and in `docs/reference/playbook/syntax.md` runs with `LocalBlockRunner`.
 - No key of the ADR raises `NotImplementedError`.
 - Every issue has a code, and `test_messages.py` covers every code.
-- `uv run pytest` passes in `playbook/`, and the committed `playbook.schema.json` and `docs/reference/playbook/schema.md` are current.
+- `uv run pytest` passes in `playbook/`.
+  The committed `playbook.schema.json` and `docs/reference/playbook/schema.md` are current.

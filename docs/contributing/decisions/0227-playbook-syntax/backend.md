@@ -40,6 +40,21 @@ The table below shows the state of each element in the backend on 6 December 202
 | Selections, and the steps, failures, logs, and output of a run | Steps 5 to 10 | manta-plan/manta#529, manta-plan/manta#480, manta-plan/manta#537, manta-plan/manta#370 |
 | The cancel of a run, and no answer 501 for an input | Steps 11 and 12 | manta-plan/manta#189, manta-plan/manta#531 |
 
+The table below shows what each request of the playbook syntax returns on `main`.
+
+| Request | The backend returns |
+| --- | --- |
+| `GET /v1/playbooks/{playbook_name}` | `inputs`, `default_settings`, `doc`, and `blocks` |
+| `POST /v1/playbooks/{playbook_name}/validate` | `issues`, and with no issue `skipped_steps` and `resolved_settings` |
+| `POST /v1/runs` | The run, after it merges the settings, checks the playbook, and stores the request |
+| `GET /v1/runs/{run_uuid}` | The run, with the `inputs` and `settings` of its request |
+
+`doc` is the playbook as written, with each nested playbook written out in place and no expression evaluated.
+`blocks` has the summary and the settings schema of each block that a step runs.
+`default_settings` has the default settings of a playbook by step id, until #547 removes their files.
+The validation and run requests take the same two mappings: `inputs` by input name, and `settings` by step path.
+The backend refuses any other key with HTTP 422, and stores `inputs` and `settings` in two JSONB columns of the `runs` table, as the request gave them.
+
 ## Steps
 
 All paths are under `backend/`, and source paths are under `backend/src/manta/`.
@@ -54,7 +69,8 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    Check: a test gets the detail of `cluster-expand-dispatch-period` and expects `{"type": "coordinate", "dim": "period"}` in `inputs`.
 2. Answer every refused request in one shape.
    Files: the exception handlers of the app, `services/playbook_service.py`, `services/run_service.py`, the request models under `routes/v1/requests/`, and their tests.
-   Today a refused run has an object with `message` and `issues`, and a missing revision and a run limit have plain text.
+   Today a refused run has an object with `message` and `issues`.
+   A missing revision and a run limit have plain text.
    A misspelt key has a list from pydantic.
    Every answer with a status from 400 to 499 is to have a `code`, a `message`, and where they exist `issues`.
    Each issue has the `code` of step 5 of the [plan for `playbook`](playbook.md).
@@ -97,17 +113,19 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    A row has `path` in place of `name`, the `select` of its step, and no row has the status `UNKNOWN`.
    `prefect_states.py` maps the names of Prefect states to the statuses of Manta.
    It is the only module that names a Prefect state, such as the `TimedOut` name that `run_service.py` imports today.
-   A `path` is text joined with `/`, where manta-plan/manta#480 asks for a list, and this step closes that issue.
+   A `path` is text joined with `/`, where manta-plan/manta#480 asks for a list.
+   This step closes that issue.
    Check: a test with a nested playbook expects a row with the path `plan/expansion_myopic` and the status of its block run.
    A second test with 250 fake `run-block` children and one `check-settings` child expects the status of the 250th block run, and no row for `check-settings`.
 7. Return why a run or a step failed.
    Files: `services/results/run_result.py`, `services/run_service.py`, `services/prefect_states.py`, and their tests.
-   `GetRunResult` and each run step gain `failure`, with a `code` and a `message`.
+   `GetRunResult` and each run step gain `failure`, with a `code`, a `message`, and `issues` in the shape of the issues of validation.
+   A failure has issues wherever its cause has a place in the settings, and none for a cause such as an infeasible model, a time limit, or a killed container.
    A code names one cause that a user can act on.
    The codes of a step are `settings.invalid` from the check at the start of a run, and `block.error` and the codes that a block raises.
    The others are `block.crashed` with its exit code, and `block.timed_out`.
    The backend reads the message of a block from the artifact of step 4 of the [plan for the runner](runner.md).
-   It reads the issues of `settings.invalid` from the artifact of step 3 of that plan.
+   It reads the issues of `settings.invalid` from the artifact of step 3 of that plan, and the issue of a block error that names a setting from the artifact of step 4.
    The codes of a run are `run.timed_out`, `run.cancelled`, `run.orphaned`, and `run.no_worker`.
    A run that has waited longer than a minute with no worker for its pool has the status `PENDING` and the code `run.no_worker`.
    A step has the status `CANCELLED` when a cancel stopped it, and `NOT_RUN` when it comes after a failed step.
@@ -117,7 +135,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    Files: `services/run_service.py` (`get_run_logs`), `routes/v1/run_route.py`, `services/results/run_result.py`, and their tests.
    Merge #572, then read the log of a step by the step path of its block run, as step 6 matches it.
    The log of a run without a step stays the log of the playbook worker.
-   The reason of a failed block is often only in the log of its block run, so this step is part of stage 2.
+   The reason of a failed block is often only in the log of its block run, so this step is part of stage 2 of the [plan](README.md).
    This step closes manta-plan/manta#537.
    Check: a test asks for the log of `plan/expansion_myopic` and expects the lines of that block run alone.
 9. Return the output of a run.
@@ -148,13 +166,17 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
 - Steps 2, 6, and 10 change the shape of a response, so each is a breaking change with a `feat!` title.
   The frontend step that follows each one merges in the same release.
 - A run from before step 6 has block runs without `step_path`.
-  Step 6 reads `step_name` for those, and a run in the `when` and `globals` format is deleted by a script that the PR of step 6 adds and documents.
+  Step 6 reads `step_name` for those.
+  A run in the `when` and `globals` format is deleted by a script that the PR of step 6 adds and documents.
 - The backend depends on the names of the runner's flows and parameters.
   Step 6 keeps those names as constants in `prefect_states.py`, so a rename in the runner changes one module of the backend.
 
 ## Done when
 
-- `uv run pytest` passes in `backend/`, and `docs/reference/backend/openapi.json` is current.
-- For `cluster-expand-dispatch-period`, validation returns `resolved_select`, and the steps of a run return one row per block step by path.
-- No row in the steps of a run has the status `UNKNOWN`, and every failed run and failed step has a `failure` with a code.
+- `uv run pytest` passes in `backend/`.
+- `docs/reference/backend/openapi.json` is current.
+- For `cluster-expand-dispatch-period`, validation returns `resolved_select`.
+  The steps of a run return one row per block step by path.
+- No row in the steps of a run has the status `UNKNOWN`.
+- Every failed run and failed step has a `failure` with a code.
 - Only `services/prefect_states.py` names a Prefect state.

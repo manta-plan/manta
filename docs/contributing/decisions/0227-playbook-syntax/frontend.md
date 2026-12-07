@@ -24,6 +24,8 @@ It keeps one check of a draft, which is the last answer of the validation endpoi
 Every part of the Run tab reads that check, so the run form, the flow view, and the settings panel cannot disagree.
 A draft stores only the settings that the user changed, by step path.
 A change to a block default or to a `with` value then reaches every draft that did not touch that setting.
+The frontend sends every input, defaults included, so a run states the values it used after the defaults of the playbook change.
+With an issue, the validation answer has no plan, so the frontend shows every step.
 
 ## State
 
@@ -58,16 +60,19 @@ Each step also names what to see in the Run tab against a local stack.
    `planDraft` sends the inputs, the settings from `buildSettings`, the project, and its data record, 300 ms after the last change to an input or a setting.
    It aborts a request that a newer one replaces, and keeps the answer as one check object in place of `draftSkippedSteps` and `draftPlanIssues`.
    The check has four states that the Run tab shows: checking, checked, out of date, and failed with a retry button.
-   Today a failed validation request is dropped without a word, and a refused request shows as "Unprocessable Entity".
+   Today a failed validation request is dropped without a word.
+   A refused request shows as "Unprocessable Entity".
    `getResponseErrorMessage` is to read the `code`, `message`, and `issues` of step 2 of the [plan for the backend](backend.md).
    An issue goes to the field that its `input_path` or `setting_path` names, for a `dict` entry and for a setting of a nested step too.
    An issue with no field, such as a rule between two settings, shows at the top of the settings panel of its step.
    An issue on an input that a nested playbook passes up shows on that input in the run form.
    An issue with no step shows above the run form.
-   The Start button is disabled while the check has an issue or is not checked, and Start checks once more before it creates the run.
+   The Start button is disabled while the check has an issue or is not checked.
+   Start checks once more before it creates the run.
    The reason of a refused Start stays on the page until the next change.
    This step closes manta-plan/manta#485.
-   Check: with a number setting set to text, its field shows the issue within a second, and Start is disabled.
+   Check: with a number setting set to text, its field shows the issue within a second.
+   Start is disabled.
 3. Add fields for `coordinate`, `list`, and `dict` inputs.
    Files: `features/runs/components/playbook-inputs-form.tsx`, `features/playbook-config/inputs.ts`, a new label picker component in `features/playbook-config/`, `features/playbook-config/__tests__/inputs.test.ts`.
    The label picker reads the labels of a dimension and their type through the datarecord session of the project, as the Analyse tab reads `dimensions.snapshot` today.
@@ -75,11 +80,14 @@ Each step also names what to see in the Run tab against a local stack.
    The field depends on the dimension.
    A long, ordered dimension has a slider that selects a slice.
    A long dimension of names has a dropdown that filters as the user types, or a table that opens.
-   A dimension with compound labels has one selector for each part of a label, and each selector sets a `select` or an input on that part.
-   A `coordinate` input is a label picker for its `dim`, and its value has the type of the labels.
-   A `list` input has rows that a user adds and removes, and a `dict` input is a group of the fields of its properties.
+   A dimension with compound labels has one selector for each part of a label.
+   Each selector sets a `select` or an input on that part.
+   A `coordinate` input is a label picker for its `dim`; its value has the type of the labels.
+   A `list` input has rows that a user adds and removes.
+   A `dict` input is a group of the fields of its properties.
    This step closes manta-plan/manta#532.
-   Check: the run form of `cluster-expand-dispatch-period` offers the periods of the project's record, and the run starts with the chosen one.
+   Check: the run form of `cluster-expand-dispatch-period` offers the periods of the project's record.
+   The run starts with the chosen one.
 4. Add fields for settings that name record contents, and remove the copy of a block's rule.
    Files: `utils/jsonSchema.ts` (`resolveSchema`, `collectGroups`), `features/runs/components/playbook-config-form.tsx` (`Field`), `features/playbook-config/validation.ts`, `features/playbook-config/exclusiveSettings.ts`.
    A setting with `x-manta-record` of the kind `coordinate` is a label picker.
@@ -89,13 +97,15 @@ Each step also names what to see in the Run tab against a local stack.
    `exclusiveSettings.ts` has a copy of the rule that `time_partition` needs exactly one of two settings.
    Delete it after step 4 of the [plan for `playbook-library`](playbook-library.md), which puts that rule in the JSON schema.
    This step closes the frontend part of manta-plan/manta#426.
-   Check: the `aggregation.snapshot` setting of the expansion step offers `seg_730` after the `cluster` step names it, and a `cluster` step with both `n_hours` and `segments` shows one issue.
+   Check: the `aggregation.snapshot` setting of the expansion step offers `seg_730` after the `cluster` step names it.
+   A `cluster` step with both `n_hours` and `segments` shows one issue.
 5. Show every block step in the flow view.
    Files: a new `features/runs/playbook-steps.ts`, `features/runs/components/run-flow-snapshot.tsx`, `features/runs/components/run-flow-node.tsx`, `features/runs/components/run-detail-view.tsx`, `features/runs/run-draft.ts`, `features/playbook-config/steps.ts`, `features/runs/__tests__/`.
    `playbook-steps.ts` lists every step of a playbook document with its path, nested playbooks included.
    It builds the nodes of the flow view from the check of a draft or from the steps of a run.
    The steps of a nested playbook sit in a frame with the id of its step.
-   A skipped step is greyed out and not hidden, and each node of a started run has the status of its own row.
+   A skipped step is greyed out, not hidden.
+   Each node of a started run has the status of its own row.
    The settings panel opens for a nested block step, and stores its settings under its step path.
    The steps of a run are read again while the run is not finished, where they are now read once.
    Merge #592 first, or take its step details into this step.
@@ -103,13 +113,15 @@ Each step also names what to see in the Run tab against a local stack.
    Check: a playbook with a nested `expand` shows three expansion nodes in a frame, two of them greyed out.
 6. Show why a run or a step failed.
    Files: `features/runs/components/run-flow-node.tsx`, `features/runs/components/run-detail-view.tsx`, `features/runs/components/run-node-config-form.tsx`, a new `features/runs/failure-text.ts`.
-   A failed node shows the `message` of its `failure`, and the run page shows the failure of the run above the flow view.
+   A failed node shows the `message` of its `failure`.
+   The run page shows the failure of the run above the flow view.
    `failure-text.ts` has one sentence of advice per code.
    The advice for `block.timed_out` names the time limit of the instance: "Aggregate the time series further, or ask the administrator of the instance to raise the limit."
    A code without advice shows its message alone.
    The statuses `CANCELLED` and `NOT_RUN` each have a label and a colour of their own.
    A status that the frontend does not know shows its name in a neutral colour.
-   The issues of the check at the start of a run show on their fields, as the issues of a draft do.
+   The issues of a failure show on their fields, as the issues of a draft do, and not in the log.
+   They come from the check at the start of a run, and from a block that names the setting at fault.
    Check: a run whose block raises "the model is infeasible" shows that text on the node of the step.
 7. Show the log of one step.
    Files: `features/runs/components/run-logs.tsx`, `features/runs/api.ts`, `features/runs/types.ts`.
@@ -126,8 +138,9 @@ Each step also names what to see in the Run tab against a local stack.
 9. Show the values that `with` sets.
    Files: a new `features/playbook-config/overrides.ts`, `features/runs/components/playbook-config-form.tsx`, `features/runs/components/run-node-config-form.tsx`, `features/playbook-config/buildSettings.ts`, `features/playbook-config/steps.ts`, `features/playbook-config/validation.ts`.
    A value that `with` sets through an expression is read-only, and shows its resolved value and the input that sets it.
-   A value that `with` writes out is the starting value of its field, and the user can change it, as the ADR allows.
-   A draft stores only the values that differ from the starting values, and `buildSettings` sends those.
+   A value that `with` writes out is the starting value of its field.
+   The user can change it, as the ADR allows.
+   A draft stores only the values that differ from the starting values; `buildSettings` sends those.
    This step closes manta-plan/manta#487 and manta-plan/manta#382, whose text predates the rule that a run can replace a written-out value.
    Check: the `optimize_config.solver_name` field of an expansion step is read-only and names `solver_name`.
 10. Follow the removal of period settings and of default settings.
@@ -143,37 +156,42 @@ Each step also names what to see in the Run tab against a local stack.
     The Inspect tab offers only the periods that the run solved, from the selections of its steps.
     A period is a whole number in a selection and text in the Inspect filters today, so the filter compares them as the type of the dimension.
     This step follows step 9 of the [plan for the backend](backend.md), and closes manta-plan/manta#545.
-    Check: after a run with `period: 2030`, the Inspect tab offers 2030 alone, and a run of three steps lists two intermediate results under its output.
+    Check: after a run with `period: 2030`, the Inspect tab offers 2030 alone.
+    A run of three steps lists two intermediate results under its output.
 12. Cancel a run, and repeat one.
     Files: `features/runs/components/run-detail-view.tsx`, `features/runs/api.ts`, `features/runs/store/runs-store.ts`.
     A running run has a Cancel button, which calls the route of step 11 of the [plan for the backend](backend.md).
     A finished run has a "Run again" button, which makes a draft from the stored inputs and settings of the run.
+    The draft of a failed run shows the issues of its failure on their fields until the first check of the draft.
     Check: "Run again" on a run with `period: 2030` opens a draft with that period and the changed settings.
 13. Show the display `name` of a step.
     Files: `features/runs/components/run-flow-node.tsx`, `utils/playbookTypes.ts`.
-    Check: a step with `name` shows it on its node, and its issues still name its `id`.
+    Check: a step with `name` shows it on its node; its issues still name its `id`.
 14. Follow the compound `snapshot` of every record.
     Files: `features/analyse/lib/record-result-source.ts`, `features/analyse/lib/result-queries.ts`, and their tests.
     The Analyse code now reads a `snapshot` of the type `STRUCT` as "this record has investment periods".
     It is to test whether the labels of `snapshot` have a `period` part, so that a record with a compound `snapshot` and no period still shows.
-    This step follows the change to the PyPSA tool of `datarecord`.
+    This step follows energy-models/datarecord#205.
     Check: a record that was built from a network without investment periods shows its time series in the Analyse tab.
 
 ## Risks
 
 - The types in `utils/playbookTypes.ts` are written by hand, so they can drift from the API.
-  Step 1 changes them with each backend step, and `pnpm build` in CI catches a field that a component reads but the type lacks.
+  Step 1 changes them with each backend step.
+  `pnpm build` in CI catches a field that a component reads but the type lacks.
   It does not catch a field that the backend renamed, so each step is also checked against a local stack.
 - Step 5 replaces `getPlaybookSteps`, `getActiveSteps`, and `toSkippedStepIds`, which the store and three components use.
   Step 5 removes them in one PR, with the tests of `run-draft.test.ts` moved to the new module.
 - Step 9 changes what a stored draft means, from all settings to changed settings.
   `draft-storage.ts` converts a stored draft once, by comparing it with the starting values.
 - The check of a draft needs a request for every pause in typing.
-  Step 2 aborts stale requests, and the backend keeps the record contents by revision, so a check does not read the store again.
+  Step 2 aborts stale requests.
+  The backend keeps the record contents by revision, so a check does not read the store again.
 
 ## Done when
 
 - `pnpm test`, `pnpm lint`, and `pnpm build` pass in `frontend/`.
 - Each shipped playbook of the [plan for `playbook-library`](playbook-library.md) can be prepared, started, and followed in the Run tab, with no field that needs hand-written JSON.
 - Every issue of the validation endpoint shows on a field, on a step, or above the run form, and none shows as an HTTP status text.
-- The Run tab shows a node for every block run of a run, and a failed node shows its reason and links to its log.
+- The Run tab shows a node for every block run of a run.
+- A failed node shows its reason and links to its log.
