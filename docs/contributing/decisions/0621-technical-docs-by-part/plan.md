@@ -3,9 +3,9 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# Plan for ADR N
+# Plan for ADR 621
 
-This plan lists the pages, the reading paths, the diagrams, the issues to open, and the steps of [ADR N](../NNNN-technical-docs-by-part.md).
+This plan lists the pages, the reading paths, the diagrams, the issues to open, and the steps of [ADR 621](../0621-technical-docs-by-part.md).
 A page that does not exist yet is named by its file path and has no link.
 The plan folder is deleted when the last step merges, as the [ADR index](../index.md#plans-and-status) describes.
 

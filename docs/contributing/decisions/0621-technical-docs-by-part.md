@@ -3,13 +3,13 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# ADR N: Arrange the technical docs by part of Manta
+# ADR 621: Arrange the technical docs by part of Manta
 
-| ADR        | N                                                                                  |
+| ADR        | 621                                                                                |
 | ---------- | ---------------------------------------------------------------------------------- |
 | Status     | Proposed, 7 December 2026                                                          |
 | Decided in | _To be filled in by the author: the issue, meeting, or PR where this was decided._ |
-| Plan       | [Plan](NNNN-technical-docs-by-part/plan.md)                                        |
+| Plan       | [Plan](0621-technical-docs-by-part/plan.md)                                        |
 
 > [!NOTE]
 > This ADR was drafted with AI assistance.
@@ -98,7 +98,7 @@ Other options were considered:
 
 ## Design
 
-The [plan](NNNN-technical-docs-by-part/plan.md) lists every page with its source, every diagram, each reading path, the issues to open, and the order of work.
+The [plan](0621-technical-docs-by-part/plan.md) lists every page with its source, every diagram, each reading path, the issues to open, and the order of work.
 
 ### Readers
 
