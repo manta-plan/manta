@@ -108,7 +108,8 @@ STRUCTURED = PlaybookDoc.model_validate(
         "name": "structured",
         "inputs": {
             "period": {"type": "coordinate", "dim": "period", "default": 2050},
-            "years": {"type": "list", "default": [2030]},
+            "years": {"type": "list", "items": {"type": "number"}, "default": [2030]},
+            "periods": {"type": "list", "items": {"type": "coordinate", "dim": "period"}},
             "aggregate": {
                 "type": "dict",
                 "properties": {
@@ -129,6 +130,8 @@ STRUCTURED = PlaybookDoc.model_validate(
         ({"period": "2040"}, {"period": "2040"}),
         ({"period": 2040}, {"period": "2040"}),
         ({"years": []}, {"years": []}),
+        ({"years": [2040, 2050.5]}, {"years": [2040, 2050.5]}),
+        ({"periods": [2040, "w1"]}, {"periods": ["2040", "w1"]}),
         (
             {"aggregate": {"entity": "carrier"}},
             {"aggregate": {"bus": "busmap", "entity": "carrier"}},
@@ -138,7 +141,12 @@ STRUCTURED = PlaybookDoc.model_validate(
 def test_a_coordinate_is_text_and_a_dict_keeps_the_defaults_of_the_entries_it_leaves_out(
     given, changed
 ):
-    defaults = {"period": "2050", "years": [2030], "aggregate": {"bus": "busmap", "entity": None}}
+    defaults = {
+        "period": "2050",
+        "years": [2030],
+        "periods": None,
+        "aggregate": {"bus": "busmap", "entity": None},
+    }
     assert resolve_inputs(STRUCTURED, given) == {**defaults, **changed}
 
 
@@ -148,6 +156,9 @@ def test_a_coordinate_is_text_and_a_dict_keeps_the_defaults_of_the_entries_it_le
         ({"period": 20.5}, ("period",), "20.5 is not a coordinate"),
         ({"period": True}, ("period",), "True is not a coordinate"),
         ({"years": "2030"}, ("years",), "'2030' is not a list"),
+        ({"years": [2030, "2040"]}, ("years", "1"), "'2040' is not a number"),
+        ({"years": [True]}, ("years", "0"), "True is not a number"),
+        ({"periods": [None]}, ("periods", "0"), "None is not a coordinate"),
         ({"aggregate": "busmap"}, ("aggregate",), "'busmap' is not a dict"),
         (
             {"aggregate": None},

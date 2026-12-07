@@ -4,38 +4,22 @@
 
 """Check the values a run gives for the inputs of a playbook, and fill in the defaults."""
 
-import math
 from collections.abc import Mapping
 
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue
 from playbook.playbooks.playbook import Playbook, PlaybookStep
-from playbook.playbooks.syntax import ChoiceInput, CoordinateInput, DictInput, InputSpec
-
-_TYPES: dict[str, type | tuple[type, ...]] = {
-    "string": str,
-    "number": (int, float),
-    "boolean": bool,
-    "coordinate": (str, int),
-    "list": list,
-    "dict": Mapping,
-}
+from playbook.playbooks.syntax import (
+    CoordinateItem,
+    DictInput,
+    InputSpec,
+    ItemSpec,
+    ListInput,
+    item_problem,
+)
 
 
 def _issue(path: tuple[str, ...], message: str) -> PlaybookIssue:
     return PlaybookIssue(kind="inputs", message=message, input_path=path)
-
-
-def _problem(spec: InputSpec, value: object) -> str | None:
-    if value is None:
-        return _null_problem(spec)
-    if isinstance(spec, ChoiceInput):
-        listed = value in spec.options and not isinstance(value, bool)
-        return None if listed else f"{value!r} is not one of {spec.options}"
-    wrong_bool = isinstance(value, bool) and spec.type in ("number", "coordinate")
-    nan = isinstance(value, float) and math.isnan(value)
-    if wrong_bool or nan or not isinstance(value, _TYPES[spec.type]):
-        return f"{value!r} is not a {spec.type}"
-    return None
 
 
 def _null_problem(spec: InputSpec) -> str | None:
@@ -51,13 +35,32 @@ def _null_problem(spec: InputSpec) -> str | None:
 def _resolve(
     spec: InputSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
 ) -> object:
-    """Return `value` as `spec` passes it on: a `coordinate` as text, a `dict` entry by entry."""
+    """Return `value` as `spec` passes it on: a coordinate as text, a list or dict per entry."""
+    if value is None:
+        problem = _null_problem(spec)
+        if problem is not None:
+            issues.append(_issue(path, problem))
+        return None
     if isinstance(spec, DictInput) and isinstance(value, Mapping):
         return _resolve_each(spec.properties, path, value, issues)
-    problem = _problem(spec, value)
+    if isinstance(spec, ListInput) and isinstance(value, list):
+        return [
+            _resolve_item(spec.items, (*path, str(index)), entry, issues)
+            for index, entry in enumerate(value)
+        ]
+    if isinstance(spec, ListInput | DictInput):
+        issues.append(_issue(path, f"{value!r} is not a {spec.type}"))
+        return value
+    return _resolve_item(spec, path, value, issues)
+
+
+def _resolve_item(
+    item: ItemSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
+) -> object:
+    problem = item_problem(item, value)
     if problem is not None:
         issues.append(_issue(path, problem))
-    return str(value) if isinstance(spec, CoordinateInput) and value is not None else value
+    return str(value) if isinstance(item, CoordinateItem) else value
 
 
 def _resolve_each(

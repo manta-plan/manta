@@ -193,7 +193,7 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
     ("spec", "fix"),
     [
         ({"type": "coordinate", "dim": "period"}, "Give the input a `default`"),
-        ({"type": "list"}, "Give the input a `default`"),
+        ({"type": "list", "items": {"type": "number"}}, "Give the input a `default`"),
         (
             {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
             "Give each entry under `properties` a `default`",
@@ -242,7 +242,7 @@ def test_get_playbook_gives_the_defaults_of_list_dict_and_coordinate_inputs() ->
             "name": "structured",
             "inputs": {
                 "period": {"type": "coordinate", "dim": "period", "default": 2050},
-                "years": {"type": "list", "default": [2030, 2050]},
+                "years": {"type": "list", "items": {"type": "number"}, "default": [2030, 2050]},
                 "aggregate": {
                     "type": "dict",
                     "properties": {"bus": {"type": "string", "default": "busmap"}},

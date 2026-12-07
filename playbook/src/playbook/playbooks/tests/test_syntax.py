@@ -112,7 +112,37 @@ def test_a_step_selects_a_member_as_written(kind, member):
             one_input({"type": "coordinate", "dim": "period", "default": 20.5}),
             id="coordinate-default-fraction",
         ),
-        pytest.param(one_input({"type": "list", "default": "a"}), id="list-default-text"),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "string"}, "default": "a"}),
+            id="list-default-text",
+        ),
+        pytest.param(one_input({"type": "list", "default": [1]}), id="list-no-items"),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number"}, "default": [1, "a"]}),
+            id="list-default-entry-wrong-type",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number"}, "default": [None]}),
+            id="list-default-entry-null",
+        ),
+        pytest.param(
+            one_input(
+                {"type": "list", "items": {"type": "choice", "options": ["a"]}, "default": ["b"]}
+            ),
+            id="list-default-entry-not-an-option",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "coordinate"}}),
+            id="list-coordinate-no-dim",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "list", "items": {"type": "number"}}}),
+            id="list-of-lists",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number", "default": 1}}),
+            id="list-item-default",
+        ),
         pytest.param(one_input({"type": "dict", "properties": {}}), id="dict-no-properties"),
         pytest.param(
             one_input({"type": "dict", "properties": {"a": {"type": "dict"}}}), id="dict-in-dict"
@@ -142,7 +172,12 @@ def test_a_malformed_document_is_refused(doc):
         ({"type": "number", "default": 3}, "default", 3),
         ({"type": "choice", "options": [1, 2.5, "a"], "default": 1}, "options", [1, 2.5, "a"]),
         ({"type": "coordinate", "dim": "period", "default": 2050}, "default", 2050),
-        ({"type": "list", "default": [1, "a"]}, "default", [1, "a"]),
+        ({"type": "list", "items": {"type": "number"}, "default": [1, 2.5]}, "default", [1, 2.5]),
+        (
+            {"type": "list", "items": {"type": "coordinate", "dim": "period"}, "default": [2050]},
+            "items",
+            {"type": "coordinate", "dim": "period"},
+        ),
         (
             {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
             "properties",

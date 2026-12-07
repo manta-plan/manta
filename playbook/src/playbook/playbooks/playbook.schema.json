@@ -98,6 +98,21 @@
       "title": "BooleanInput",
       "type": "object"
     },
+    "BooleanItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "boolean",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "BooleanItem",
+      "type": "object"
+    },
     "ChoiceInput": {
       "additionalProperties": false,
       "properties": {
@@ -167,9 +182,42 @@
       "title": "ChoiceInput",
       "type": "object"
     },
+    "ChoiceItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "choice",
+          "title": "Type",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "options"
+      ],
+      "title": "ChoiceItem",
+      "type": "object"
+    },
     "CoordinateInput": {
       "additionalProperties": false,
-      "description": "One member of the dimension `dim`, such as `2050` of `period`.",
       "properties": {
         "description": {
           "anyOf": [
@@ -219,6 +267,28 @@
         "dim"
       ],
       "title": "CoordinateInput",
+      "type": "object"
+    },
+    "CoordinateItem": {
+      "additionalProperties": false,
+      "description": "One member of the dimension `dim`, such as `2050` of `period`.",
+      "properties": {
+        "type": {
+          "const": "coordinate",
+          "title": "Type",
+          "type": "string"
+        },
+        "dim": {
+          "pattern": "^[A-Za-z_]\\w*$",
+          "title": "Dim",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "dim"
+      ],
+      "title": "CoordinateItem",
       "type": "object"
     },
     "DictInput": {
@@ -308,6 +378,7 @@
     },
     "ListInput": {
       "additionalProperties": false,
+      "description": "Entries that each fit `items`, such as `[2030, 2050]` for `items: {type: number}`.",
       "properties": {
         "description": {
           "anyOf": [
@@ -331,6 +402,36 @@
           "title": "Type",
           "type": "string"
         },
+        "items": {
+          "discriminator": {
+            "mapping": {
+              "boolean": "#/$defs/BooleanItem",
+              "choice": "#/$defs/ChoiceItem",
+              "coordinate": "#/$defs/CoordinateItem",
+              "number": "#/$defs/NumberItem",
+              "string": "#/$defs/StringItem"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/StringItem"
+            },
+            {
+              "$ref": "#/$defs/NumberItem"
+            },
+            {
+              "$ref": "#/$defs/BooleanItem"
+            },
+            {
+              "$ref": "#/$defs/ChoiceItem"
+            },
+            {
+              "$ref": "#/$defs/CoordinateItem"
+            }
+          ],
+          "title": "Items"
+        },
         "default": {
           "anyOf": [
             {
@@ -346,7 +447,8 @@
         }
       },
       "required": [
-        "type"
+        "type",
+        "items"
       ],
       "title": "ListInput",
       "type": "object"
@@ -396,6 +498,21 @@
         "type"
       ],
       "title": "NumberInput",
+      "type": "object"
+    },
+    "NumberItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "number",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "NumberItem",
       "type": "object"
     },
     "PlaybookDoc": {
@@ -592,6 +709,21 @@
         "type"
       ],
       "title": "StringInput",
+      "type": "object"
+    },
+    "StringItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "string",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "StringItem",
       "type": "object"
     }
   },

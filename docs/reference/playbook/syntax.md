@@ -176,7 +176,7 @@ Each declaration has a `type`, and optionally a `description`, `required`, and a
 | `boolean` | `true` or `false`. | |
 | `choice` | One of `options`. | `options`, a list of one or more texts or numbers. A `default` other than `null` must be one of them. |
 | `coordinate` | One member of the dimension `dim`, such as `2050` of `period`. Text or a whole number, passed on as text. | `dim`, the name of the dimension. |
-| `list` | A list of values. | |
+| `list` | A list of values, each of the type `items` names. | `items`, the type of every entry: `{type: string}`, `{type: number}`, `{type: boolean}`, `{type: choice, options: [...]}`, or `{type: coordinate, dim: ...}`, with the same rules as an input of that type. A `default` must fit `items` entry by entry. |
 | `dict` | One value for each entry under `properties`. | `properties`, a mapping from the name of each entry to its declaration, of any type but `dict`. A `dict` has no `required` or `default` of its own. |
 
 A `dict` input groups inputs that belong together.
@@ -193,6 +193,19 @@ inputs:
 
 With the inputs `{"aggregate": {"entity": "carrier"}}`, `${{ inputs.aggregate.bus }}` resolves to `busmap_5` and `${{ inputs.aggregate.entity }}` to `carrier`.
 A `dict` input is required if one of its entries is, and it cannot be `null`.
+
+A `list` input names the type of its entries in `items`:
+
+```yaml
+inputs:
+  years:
+    type: list
+    items: {type: number}
+    default: [2030, 2050]
+```
+
+With the inputs `{"years": [2030, "2040"]}`, `playbook` reports an `inputs` issue at `years` entry `1`, because `"2040"` is not a number.
+A list of `coordinate` items passes each entry on as text, as a `coordinate` input does.
 
 `required` is `true` or `false`, and is `false` when the declaration leaves it out.
 Together with `default`, it sets the value of an input that a run leaves out or gives as `null`:
