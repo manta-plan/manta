@@ -42,6 +42,7 @@ export function Footer() {
   const cursorPosition = useProjectStore((s) => s.cursorPosition);
   const viewState = useProjectStore((s) => s.viewState);
   const statusMessage = useAppStore((s) => s.statusMessage);
+  const footerHint = useProjectStore((s) => s.footerHint);
   const username = useSessionUser()?.username;
 
   const mainView = useWorkspaceView().isMapShown ? "map" : "blank";
@@ -59,7 +60,15 @@ export function Footer() {
           <span>{username}</span>
         </div>
       </div>
-      <div className="flex items-center gap-4">
+      <div className="flex min-w-0 items-center gap-4">
+        {footerHint && (
+          <>
+            <span className="truncate" title={footerHint}>
+              {footerHint}
+            </span>
+            <span className="text-surface-600">|</span>
+          </>
+        )}
         {mainView === "map" ? (
           <>
             <span>

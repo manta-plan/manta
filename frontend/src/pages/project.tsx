@@ -8,9 +8,8 @@ import { useAppStore } from "../features/home/store";
 import { levelOfPageId } from "../features/level/level";
 import { AnalyseOverview } from "../features/analyse/components/analyse-overview";
 import { DataWorkspace } from "../features/analyse/components/data-workspace";
-import { InspectWorkspace } from "../features/analyse/components/inspect-workspace";
-import { ReportDashboard } from "../features/analyse/components/report-dashboard";
-import { builtInInspection } from "../features/analyse/data/inspections";
+import { DashboardWorkspace } from "../features/analyse/components/dashboard-workspace";
+import { builtInDashboardById } from "../features/analyse/data/dashboards";
 import { dataPageOf, isDataPageId } from "../features/analyse/lib/data-pages";
 import { RecordPages } from "../features/level/record-pages";
 import { ProjectLayout } from "../features/project/components/project-layout";
@@ -54,11 +53,13 @@ export function ProjectPage() {
     if (projectUuid) loadRecord(projectUuid, recordId);
   }, [loadRecord, projectUuid, recordId]);
 
-  // Navigating drops the query string: keep `?scenario=` on every URL.
+  // Navigating drops the query string: keep `?scenario=` on every URL, except a dashboard's,
+  // which reads its results from its own references.
   const record = useProjectStore((state) => state.record);
+  const onDashboard = activeTab === "analyse" && Boolean(detailId) && !isDataPageId(detailId);
   useEffect(() => {
-    if (record) writeScenarioToUrl(record.info, record.scenario);
-  }, [location, record]);
+    if (record) writeScenarioToUrl(record.info, onDashboard ? null : record.scenario);
+  }, [location, record, onDashboard]);
 
   // First open of a new project, held back until the record has loaded so that
   // Start tour never lands on an empty tree.
@@ -87,49 +88,38 @@ export function ProjectPage() {
     }
   }, [activeTab, namesNoLevel, projectId, setLocation]);
 
-  // The Analyse address opens a Data page, a report, or a view (built-in or the project's own).
-  const selectedViewId = useProjectStore((state) => state.selectedViewId);
-  const selectView = useProjectStore((state) => state.selectView);
-  const selectedReportId = useProjectStore((state) => state.selectedReportId);
-  const selectReport = useProjectStore((state) => state.selectReport);
-  const inspections = useProjectStore((state) => state.inspections);
-  const inspectionsProjectId = useProjectStore((state) => state.inspectionsProjectId);
-  const reports = useProjectStore((state) => state.reports);
-  const reportsProjectId = useProjectStore((state) => state.reportsProjectId);
+  // The Analyse address opens a Data page or a dashboard (built-in or the project's own).
+  const selectedDashboardId = useProjectStore((state) => state.selectedDashboardId);
+  const selectDashboard = useProjectStore((state) => state.selectDashboard);
+  const dashboards = useProjectStore((state) => state.dashboards);
+  const dashboardsProjectId = useProjectStore((state) => state.dashboardsProjectId);
   useEffect(() => {
     if (activeTab !== "analyse") return;
     if (!detailId) {
-      if (selectedReportId) selectReport(null);
-      if (selectedViewId) selectView(null);
+      if (selectedDashboardId) selectDashboard(null);
       return;
     }
-    // Wait for ProjectLayout to load this project's reports and views.
-    if (reportsProjectId !== projectId || inspectionsProjectId !== projectId) return;
+    // Wait for ProjectLayout to load this project's dashboards.
+    if (dashboardsProjectId !== projectId) return;
     if (isDataPageId(detailId)) {
-      if (selectedViewId) selectView(null);
-      if (selectedReportId) selectReport(null);
+      if (selectedDashboardId) selectDashboard(null);
       if (!dataPageOf(detailId)) setLocation(projectAnalyseHref(projectId));
-    } else if (reports.some((report) => report.id === detailId)) {
-      if (selectedViewId) selectView(null);
-      if (selectedReportId !== detailId) selectReport(detailId);
-    } else if (builtInInspection(detailId) || inspections.some((view) => view.id === detailId)) {
-      if (selectedReportId) selectReport(null);
-      if (selectedViewId !== detailId) selectView(detailId);
+    } else if (
+      builtInDashboardById(detailId) ||
+      dashboards.some((dashboard) => dashboard.id === detailId)
+    ) {
+      if (selectedDashboardId !== detailId) selectDashboard(detailId);
     } else {
       setLocation(projectAnalyseHref(projectId));
     }
   }, [
     activeTab,
     detailId,
-    inspections,
-    inspectionsProjectId,
+    dashboards,
+    dashboardsProjectId,
     projectId,
-    reports,
-    reportsProjectId,
-    selectedReportId,
-    selectedViewId,
-    selectReport,
-    selectView,
+    selectedDashboardId,
+    selectDashboard,
     setLocation,
   ]);
 
@@ -151,10 +141,8 @@ export function ProjectPage() {
       {activeTab === "analyse" &&
         (isDataPageId(detailId) ? (
           <DataWorkspace pageId={detailId} />
-        ) : selectedViewId ? (
-          <InspectWorkspace pageId={selectedViewId} />
-        ) : selectedReportId ? (
-          <ReportDashboard />
+        ) : selectedDashboardId ? (
+          <DashboardWorkspace pageId={selectedDashboardId} />
         ) : (
           <AnalyseOverview />
         ))}

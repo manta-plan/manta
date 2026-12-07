@@ -4,46 +4,118 @@
 
 import { createContext, useContext } from "react";
 
-// Shared filters for the Analyse page: one set of period, bus and carrier
-// filters applies to every widget of a view. A widget's query follows the
-// ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}).
+// The filters a tab's filter widgets apply: one set of period, bus, country
+// and carrier filters for the widgets of the tab. A widget's query follows the
+// ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
+// country filter narrows the buses.
 
-export type FilterDimension = "period" | "bus" | "carrier";
+export type FilterDimension = "period" | "bus" | "country" | "carrier";
 
-export const FILTER_DIMENSION_LABELS: Record<FilterDimension, string> = {
+export const FILTER_DIMENSIONS: FilterDimension[] = ["period", "carrier", "country", "bus"];
+
+/** A bus property or a dimension of the results, for the label placeholder. */
+export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
   period: "period",
   bus: "bus",
+  country: "bus country",
   carrier: "carrier",
+};
+
+export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
+  period: "periods",
+  bus: "buses",
+  country: "countries",
+  carrier: "carriers",
 };
 
 export interface InspectFilters {
   /** One investment period (`'2030'`), or null for all of them. */
   period: string | null;
   buses: string[];
+  countries: string[];
   carriers: string[];
 }
 
-export const EMPTY_FILTERS: InspectFilters = { period: null, buses: [], carriers: [] };
+export const EMPTY_FILTERS: InspectFilters = {
+  period: null,
+  buses: [],
+  countries: [],
+  carriers: [],
+};
 
-/** Filters as saved, which may predate a field. */
-export function normalizeFilters(filters: Partial<InspectFilters> | undefined): InspectFilters {
-  return {
-    period: filters?.period ?? null,
-    buses: filters?.buses ?? [],
-    carriers: filters?.carriers ?? [],
-  };
+/** A value that no row has: a filter that keeps nothing. */
+export const NO_MATCH = "(no match)";
+
+export type FilterControl = "dropdown" | "multi" | "slider";
+
+export const FILTER_CONTROL_LABELS: Record<FilterControl, string> = {
+  dropdown: "Dropdown",
+  multi: "Multi-select",
+  slider: "Slider",
+};
+
+/** Whether a control fits a dimension: a period is one of an ordered few, the rest are unordered sets. */
+export function controlAvailable(dimension: FilterDimension, control: FilterControl): boolean {
+  if (dimension === "period") return control !== "multi";
+  return control !== "slider";
+}
+
+/** The first control that fits, for when a dimension change leaves the chosen one without. */
+export function fittingControl(dimension: FilterDimension, control: FilterControl): FilterControl {
+  if (controlAvailable(dimension, control)) return control;
+  return dimension === "period" ? "slider" : "multi";
+}
+
+/**
+ * What a filter widget has picked: the values it keeps, null for all of
+ * them, and an empty list for none.
+ */
+export type FilterSelection = string[] | null;
+
+export interface DimensionFilter {
+  dimension: FilterDimension;
+  selection: FilterSelection;
+}
+
+function intersect(current: string[], next: string[]): string[] {
+  const kept = current.filter((value) => next.includes(value));
+  return kept.length > 0 ? kept : [NO_MATCH];
+}
+
+function addList(current: string[], selection: string[]): string[] {
+  const picked = selection.length > 0 ? selection : [NO_MATCH];
+  return current.length === 0 ? picked : intersect(current, picked);
+}
+
+/** The filters that every widget filter of a tab asks for together: two on one dimension both hold. */
+export function combineFilters(filters: DimensionFilter[]): InspectFilters {
+  return filters.reduce<InspectFilters>((combined, { dimension, selection }) => {
+    if (selection === null) return combined;
+    switch (dimension) {
+      case "period": {
+        const period = selection[0] ?? NO_MATCH;
+        return {
+          ...combined,
+          period: combined.period === null || combined.period === period ? period : NO_MATCH,
+        };
+      }
+      case "bus":
+        return { ...combined, buses: addList(combined.buses, selection) };
+      case "country":
+        return { ...combined, countries: addList(combined.countries, selection) };
+      case "carrier":
+        return { ...combined, carriers: addList(combined.carriers, selection) };
+    }
+  }, EMPTY_FILTERS);
 }
 
 export function activeDimensions(filters: InspectFilters): FilterDimension[] {
   return [
     ...(filters.period !== null ? ["period" as const] : []),
     ...(filters.buses.length > 0 ? ["bus" as const] : []),
+    ...(filters.countries.length > 0 ? ["country" as const] : []),
     ...(filters.carriers.length > 0 ? ["carrier" as const] : []),
   ];
-}
-
-export function describePeriod(period: string | null) {
-  return period === null ? "All periods (an average year)" : period;
 }
 
 // Carrier groups an analyst would filter by. Each matches the carrier and
