@@ -290,6 +290,17 @@ body {
 
 /* Project workspace */
 
+/* The tabs of a dashboard being printed: laid out off-screen at the paper's width until the print dialog shows them. */
+@media screen {
+  .dashboard-print-root {
+    position: fixed;
+    top: 0;
+    left: -10000px;
+    width: 277mm;
+    pointer-events: none;
+  }
+}
+
 /* Printing a dashboard: only the dashboard and the elements around it, flowing over pages instead of scrolling. */
 @media print {
   html.printing-dashboard,
@@ -323,12 +334,17 @@ body {
     print-color-adjust: exact;
   }
 
-  html.printing-dashboard [data-tour="dashboard-main"] main {
-    overflow: visible !important;
-  }
-
+  html.printing-dashboard [data-tour="dashboard-main"] main,
   html.printing-dashboard [data-print="hide"] {
     display: none !important;
+  }
+
+  html.printing-dashboard .dashboard-print-tab + .dashboard-print-tab {
+    break-before: page;
+  }
+
+  html.printing-dashboard .dashboard-print-tab h2 {
+    break-after: avoid;
   }
 }
 
