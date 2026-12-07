@@ -21,6 +21,8 @@ class Run(Base):
     )
 
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    # TODO(post-MVP): once the app no longer shows a precomputed example run, make
+    # prefect_flow_run_id required again and drop `snapshot` and its check constraint.
     prefect_flow_run_id: Mapped[UUID | None] = mapped_column(unique=True)
     """The run's flow run in this deployment's Prefect. None for a run with a snapshot."""
     # TODO(post-MVP): once ephemeral playbooks are introduced, replace this column
