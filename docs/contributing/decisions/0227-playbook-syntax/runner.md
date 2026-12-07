@@ -43,7 +43,7 @@ The table below shows the state of each element in the runner on 6 December 2026
 All paths are under `runner/`.
 The check of every step is `uv run pytest` in `runner/`.
 The tests in `tests/test_flows.py` replace `run_deployment` and the Prefect client with fakes, so they cannot show how Prefect links or cancels runs.
-A step that depends on that behaviour adds a test with `prefect_test_harness`, and runs one playbook through the stack, as `docs/contributing/manual-run.md` describes.
+A step that depends on that behaviour adds a test with `prefect_test_harness`, and runs one playbook through the stack, as `docs/howto/run-a-playbook-through-the-rest-api.md` describes.
 A step that changes how a run behaves updates `docs/explanation/orchestration.md` and `docs/explanation/run-lifecycle.md` in the same PR.
 
 1. Follow the cut, in #523.

@@ -81,7 +81,10 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    `expand` and `cluster-expand-dispatch` keep `initial_data.dims: [snapshot]`, so their overnight step runs only on a model without investment periods.
    Check: `find_playbook_issues` returns no issue for the playbook with its defaults.
 3. Remove the files of default settings, in #547.
-   Files: `playbooks/configs/`, `playbooks/__init__.py`, the settings models in `pypsa_configs.py`, `rolling_horizon_dispatch.py`.
+   Files: `playbooks/configs/`, `playbooks/__init__.py`, the settings models in `pypsa_configs.py` and `linopy_configs.py`, `myopic_capacity_expansion.py`, `rolling_horizon_dispatch.py`.
+   #321 added the HiGHS algorithm of each expansion step to `configs/expand.yaml` and `configs/cluster_expand_dispatch.yaml`.
+   The overnight and perfect steps use `hipo`, which is already the default of `HighsOptions` in `linopy_configs.py`.
+   The myopic step uses `ipx` with `run_crossover: "on"`; the settings model of the myopic block sets these as its defaults, so a run without the files keeps the same solver.
    Check: `library_playbooks()` returns every playbook with an empty `default_settings`.
    Each shipped playbook runs on the test network with inputs alone.
 4. State every rule between settings in the JSON schema.
