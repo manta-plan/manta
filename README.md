@@ -167,7 +167,8 @@ That has consequences for what you see:
 - A project shows `HRV-SVN-full-res` when it names no store, else its first, which the backend copied into the project when it was created.
   That store has no results, so Inspect and Analyse show none until a run's result is a reference of the store.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
-  Both fix their aggregation, so a run cannot change it.
+  Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
+  The run form still lets you change these values, and the backend accepts a run that changes them.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.

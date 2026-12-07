@@ -138,7 +138,7 @@ In `capacity-expansion-plus-dispatch`, the input `solver_name` sets the solver o
 The alternative we rejected is to let a run reach a block only through inputs.
 The author would then have to declare an input for every setting that any user might want to change.
 A block already describes all its settings in the catalogue, so declaring them again as inputs adds nothing for the user.
-Instead, the author decides only what cannot change, and a user keeps access to every other setting of a block.
+Instead, the author writes in `with` only the values the playbook needs, and a user keeps access to every other setting of a block.
 
 Each step has its own id, so one block can appear twice with different settings.
 `expansion_2030` and `expansion_2040` can be two steps of one block.
