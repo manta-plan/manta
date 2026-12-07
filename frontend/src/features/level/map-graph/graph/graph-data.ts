@@ -3,8 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useShownData } from "../../../project/lib/record-data";
-import { serverName, serverQuery } from "../../../project/lib/record-server/client";
-import type { LevelQueryScope } from "../../level-sql";
+import type { QueryContext, LevelQueryScope } from "../../level-sql";
 import { levelCtes, scopeKey } from "../../level-sql";
 import { baseScope, type BusRow } from "../map-graph-data";
 
@@ -17,11 +16,11 @@ export interface InnerLink {
   carrier: string | null;
 }
 
-function loadInnerLinks(scope: LevelQueryScope): Promise<InnerLink[]> {
-  return serverQuery<InnerLink>(`
-    WITH ${levelCtes(scope)}
+function loadInnerLinks(context: QueryContext): Promise<InnerLink[]> {
+  return context.handle.serverQuery<InnerLink>(`
+    WITH ${levelCtes(context)}
     SELECT b.bus0, b.bus1, any_value(b.carrier ORDER BY b.carrier) AS carrier
-    FROM ${serverName("manta.branches")} b
+    FROM ${context.handle.name("manta.branches")} b
     JOIN entities e ON e.entity = b.entity AND e.in_period
     WHERE b.scope = 'within'
     GROUP BY ALL`);
@@ -30,8 +29,8 @@ function loadInnerLinks(scope: LevelQueryScope): Promise<InnerLink[]> {
 /** One row per pair of buses a link joins inside a location, with a carrier. */
 export function useInnerLinks(scope: LevelQueryScope | null) {
   const base = scope && baseScope(scope);
-  return useShownData("graph-inner-links", base ? [base.period] : null, () =>
-    loadInnerLinks(base!),
+  return useShownData("graph-inner-links", base ? [base.period] : null, (handle) =>
+    loadInnerLinks({ handle, scope: base! }),
   );
 }
 
@@ -45,9 +44,9 @@ export interface SchematicEntity {
   location1: string | null;
 }
 
-function loadSchematic(scope: LevelQueryScope): Promise<SchematicEntity[]> {
-  return serverQuery<SchematicEntity>(`
-    WITH ${levelCtes(scope)}
+function loadSchematic(context: QueryContext): Promise<SchematicEntity[]> {
+  return context.handle.serverQuery<SchematicEntity>(`
+    WITH ${levelCtes(context)}
     SELECT entity, ctype, carrier, bus, bus1, location, location1 FROM members ORDER BY ctype, carrier, entity`);
 }
 
@@ -62,7 +61,9 @@ export function useSchematic(scope: LevelQueryScope | null, location: string | n
           locations: [],
         }
       : null;
-  return useShownData("graph-schematic", own ? [scopeKey(own)] : null, () => loadSchematic(own!));
+  return useShownData("graph-schematic", own ? [scopeKey(own)] : null, (handle) =>
+    loadSchematic({ handle, scope: own! }),
+  );
 }
 
 /**

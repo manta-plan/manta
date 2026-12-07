@@ -9,6 +9,7 @@ import type { Run as ListedRun } from "../../analyse/lib/run-source";
 import type { SavedWidget } from "../../analyse/lib/widget-library";
 import type { WidgetSetItem } from "../../analyse/lib/widget-sets";
 import type { ConnectionStatus } from "../lib/record-server/client";
+import type { RecordHandle } from "../lib/record-server/handle";
 import type {
   Carrier,
   EntityCount,
@@ -47,6 +48,8 @@ export type BasemapId = "vector-dark" | "vector-light" | "satellite";
 // an item's attributes are fetched on demand instead.
 export interface LoadedRecord {
   info: RecordInfo;
+  // What every read of the shown scenario goes through: its project, store and registration.
+  handle: RecordHandle;
   carriers: Record<string, Carrier>;
   entityCounts: EntityCount[];
   locations: Location[];
@@ -55,7 +58,7 @@ export interface LoadedRecord {
   scenarioChanges: ScenarioChangeSummary[];
   // The scenario shown (a revision name; null for a plain record), and the
   // values it changes against its parent, by changeKey. Everything above but
-  // info and scenarioChanges is this scenario's.
+  // info and scenarioChanges is this scenario's, handle included.
   scenario: string | null;
   changes: Map<string, ScenarioChangeValue>;
 }

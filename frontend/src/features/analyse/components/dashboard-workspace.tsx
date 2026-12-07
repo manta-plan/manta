@@ -19,7 +19,7 @@ import {
   LuX,
 } from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
-import type { InspectResult } from "../lib/result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 import {
   activeTabOf,
   builtInDashboardById,
