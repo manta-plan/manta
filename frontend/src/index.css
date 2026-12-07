@@ -290,22 +290,45 @@ body {
 
 /* Project workspace */
 
-@media screen {
-  #report-print-root {
-    position: fixed;
-    top: 0;
-    right: 100%;
-    pointer-events: none;
-  }
-}
-
+/* Printing a dashboard: only the dashboard and the elements around it, flowing over pages instead of scrolling. */
 @media print {
-  body:has(> #report-print-root) > :not(#report-print-root) {
+  html.printing-dashboard,
+  html.printing-dashboard body {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  html.printing-dashboard
+    body
+    *:not(:has([data-tour="dashboard-main"])):not([data-tour="dashboard-main"]):not(
+      [data-tour="dashboard-main"] *
+    ) {
     display: none !important;
   }
 
-  #report-print-root {
+  html.printing-dashboard body *:has([data-tour="dashboard-main"]) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+  }
+
+  html.printing-dashboard [data-tour="dashboard-main"] {
+    height: auto !important;
+    overflow: visible !important;
     print-color-adjust: exact;
+  }
+
+  html.printing-dashboard [data-tour="dashboard-main"] main {
+    overflow: visible !important;
+  }
+
+  html.printing-dashboard [data-print="hide"] {
+    display: none !important;
   }
 }
 

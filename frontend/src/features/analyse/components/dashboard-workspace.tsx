@@ -30,6 +30,7 @@ import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
 import { FROZEN_STORED_NOTE } from "../lib/freeze";
+import { printDashboard } from "../lib/print-dashboard";
 import { FreezeDialog } from "./freeze-dialog";
 import {
   FrozenBanner,
@@ -504,6 +505,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       <header className="shrink-0 px-5 pt-3 pb-2">
         <nav
           aria-label="Breadcrumb"
+          data-print="hide"
           className="text-surface-400 flex items-center gap-1 text-[11px]"
         >
           <Link
@@ -551,7 +553,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               Live
             </span>
           )}
-          <div className={`flex items-center gap-2 ${isEditing ? "" : "ml-auto"}`}>
+          <div
+            data-print="hide"
+            className={`flex items-center gap-2 ${isEditing ? "" : "ml-auto"}`}
+          >
             {isEditing && (
               <>
                 <button
@@ -580,8 +585,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               <>
                 <button
                   type="button"
-                  disabled
-                  title="Exporting a frozen dashboard as a PDF is not available yet"
+                  onClick={() => void printDashboard()}
+                  title="Print the open tab, or save it as a PDF from the print dialog"
                   className={buttonClassName}
                 >
                   <LuFileDown size={13} />

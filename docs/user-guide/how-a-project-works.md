@@ -175,7 +175,7 @@ A dashboard is a set of tabs, and each tab holds widgets: charts, tables, notes 
 Each dashboard shows the results of the run that you choose for it, and you can compare it with a second run.
 A tab or a single widget can show a different run.
 You can freeze a dashboard to keep its layout and numbers as they are, for example to report on a run.
-Exporting a dashboard as a PDF is not available yet.
+You can print the open tab of a frozen dashboard, or save it as a PDF from the print dialog.
 
 !!! note "Run, Inspect, and Analyse today"
 

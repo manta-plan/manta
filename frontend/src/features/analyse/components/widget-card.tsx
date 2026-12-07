@@ -83,27 +83,29 @@ export function WidgetCard({
             <WidgetRunPickers />
             <FilterNote filteredBy={filteredBy} />
             {action}
-            {widgetItem?.onEditCopy && (
-              <WidgetIconButton
-                icon={LuPencilLine}
-                label="Edit a copy"
-                ariaLabel={`Edit a copy of ${title}`}
-                onClick={widgetItem.onEditCopy}
+            <div data-print="hide" className="contents">
+              {widgetItem?.onEditCopy && (
+                <WidgetIconButton
+                  icon={LuPencilLine}
+                  label="Edit a copy"
+                  ariaLabel={`Edit a copy of ${title}`}
+                  onClick={widgetItem.onEditCopy}
+                />
+              )}
+              <WidgetDataButton
+                title={title}
+                data={data}
+                source={dataSource ? { ...dataSource, filteredBy } : null}
               />
-            )}
-            <WidgetDataButton
-              title={title}
-              data={data}
-              source={dataSource ? { ...dataSource, filteredBy } : null}
-            />
-            {widgetItem && (
-              <WidgetIconButton
-                icon={LuBookmarkPlus}
-                label="Save to My widgets"
-                ariaLabel={`Save ${title} to My widgets`}
-                onClick={saveWidget}
-              />
-            )}
+              {widgetItem && (
+                <WidgetIconButton
+                  icon={LuBookmarkPlus}
+                  label="Save to My widgets"
+                  ariaLabel={`Save ${title} to My widgets`}
+                  onClick={saveWidget}
+                />
+              )}
+            </div>
           </div>
         )}
       </div>
