@@ -53,16 +53,6 @@ describe("encodeWidget and parseImport", () => {
     expect(parsed.ok && parsed.item.mode).toBe("sql");
   });
 
-  it("still reads a string made before the SQL was kept", () => {
-    const {
-      mode: _mode,
-      sql: _sql,
-      ...old
-    } = JSON.parse(atob(encodeWidget(widget("Old")).slice(WIDGET_STRING_PREFIX.length)));
-    const parsed = parseImport(stringFor(old));
-    expect(parsed.ok && parsed.item.mode).toBe("builder");
-  });
-
   it("starts the string with the versioned prefix and leaves out ids", () => {
     const original = widget("Supply");
     const encoded = encodeWidget(original);

@@ -41,9 +41,9 @@ interface WidgetPayload {
   kind: "custom";
   settings: { subtitle: string; chart: CustomChart; mapViewState: ViewState };
   query: CustomQuery;
-  /** The SQL as written and which tab it was written in; left out of strings made before they were kept. */
-  mode?: CustomItem["mode"];
-  sql?: string;
+  /** The SQL as written and which tab it was written in. */
+  mode: CustomItem["mode"];
+  sql: string;
 }
 
 function toBase64(text: string): string {
@@ -136,8 +136,8 @@ function readPayload(value: unknown): WidgetPayload | null {
   const query = readQuery(value.query);
   if (!mapViewState || !query) return null;
   const { mode, sql } = value;
-  if (mode !== undefined && mode !== "builder" && mode !== "sql") return null;
-  if (sql !== undefined && typeof sql !== "string") return null;
+  if (mode !== "builder" && mode !== "sql") return null;
+  if (typeof sql !== "string") return null;
   return {
     title: value.title,
     kind: "custom",
@@ -158,7 +158,7 @@ function importWidgetString(text: string): CustomItem | null {
   if (!payload) return null;
   const { title, settings, query, mode, sql } = payload;
   const item = newCustomItem({ title, query, ...settings });
-  return { ...item, mode: mode ?? item.mode, sql: sql ?? item.sql };
+  return { ...item, mode, sql };
 }
 
 /** The table a plain SELECT reads from, to name the widget after it. */
