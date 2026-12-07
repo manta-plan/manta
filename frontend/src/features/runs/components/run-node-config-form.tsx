@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
 import { useParams } from "wouter";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
@@ -26,8 +25,6 @@ export function RunNodeConfigForm() {
   const skippedStepIds = useRunsStore((s) =>
     detailId === undefined ? undefined : s.draftSkippedSteps[detailId],
   );
-  // Moves on "Use defaults", so inputs that keep their own text start again.
-  const [resetCount, setResetCount] = useState(0);
 
   const playbookName =
     selected?.kind === "draft"
@@ -111,7 +108,7 @@ export function RunNodeConfigForm() {
             exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
             idPrefix={step.id}
             // A fresh form per step, so inputs with local state don't carry over.
-            key={`${step.id}:${resetCount}`}
+            key={step.id}
             onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
             schema={step.configSchema}
             value={isObject(stepValue) ? stepValue : {}}
@@ -119,28 +116,13 @@ export function RunNodeConfigForm() {
         </fieldset>
       )}
 
-      <div className="border-surface-600/60 mt-auto flex flex-col gap-2 border-t pt-3">
-        {draft === null ? (
+      {draft === null ? (
+        <div className="border-surface-600/60 mt-auto flex flex-col gap-2 border-t pt-3">
           <p className="text-surface-400 text-[11px]">
             This run has already started, so its parameters are read-only.
           </p>
-        ) : step.configSchema === null ? null : (
-          <button
-            className="border-surface-600 text-surface-300 hover:bg-surface-700 w-full rounded border px-3 py-1.5 text-[12px] font-medium outline-none disabled:pointer-events-none disabled:opacity-50"
-            onClick={() => {
-              setDraftStepSettings(
-                draft.id,
-                step.id,
-                structuredClone(playbook.default_settings[step.id] ?? {}),
-              );
-              setResetCount((count) => count + 1);
-            }}
-            type="button"
-          >
-            Use defaults
-          </button>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }
