@@ -12,7 +12,8 @@ import httpx2
 import pytest
 from botocore.exceptions import BotoCoreError
 
-from manta.config.example_data_config import ADMIN_IDP_SUBJECT, ADMIN_USERNAME
+from manta.config.example_data_config import ADMIN_IDP_SUBJECT, ADMIN_USERNAME, EXAMPLE_RUN
+from manta.entities import Project, Run
 from manta.services import example_data_service
 from manta.services.example_data_service import (
     PUBLIC_DATA_VERSION,
@@ -148,6 +149,39 @@ def test_create_project_keeps_the_project_when_copying_the_example_data_fails(
 
     # Then
     mock_db.commit.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("downloaded", "seeded"),
+    [(["small", EXAMPLE_RUN["store"]], True), (["small"], False)],
+    ids=["store_copied", "store_not_downloaded"],
+)
+def test_create_project_adds_the_example_run_only_with_its_store(
+    mock_db, s3_client, downloaded: list[str], seeded: bool
+) -> None:
+    # Given
+    s3_client.get_paginator.return_value.paginate.return_value = [
+        {"Contents": [{"Key": f"example-data/{store}/store.json"} for store in downloaded]}
+    ]
+
+    # When
+    _service(mock_db, s3_client).create_project(owner_id=1)
+
+    # Then
+    added = [call.args[0] for call in mock_db.add.call_args_list]
+    assert isinstance(added[0], Project)
+    runs = [entity for entity in added if isinstance(entity, Run)]
+    assert [
+        (run.project_id, run.playbook, run.inputs, run.settings, run.snapshot) for run in runs
+    ] == [
+        (
+            added[0].id,
+            EXAMPLE_RUN["playbook"],
+            EXAMPLE_RUN["inputs"],
+            EXAMPLE_RUN["settings"],
+            EXAMPLE_RUN,
+        )
+    ] * seeded
 
 
 def test_data_record_is_the_stores_base_revision(mock_db, s3_client) -> None:

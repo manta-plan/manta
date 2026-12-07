@@ -1,0 +1,97 @@
+{
+  "store": "HRV-SVN-full-res-incl-results",
+  "playbook": "capacity-expansion-plus-dispatch",
+  "inputs": {
+    "solver_name": "highs",
+    "expansion_mode": "overnight",
+    "dispatch_period": 2050
+  },
+  "settings": {
+    "cluster": {
+      "name": "seg_730",
+      "segments": 730
+    },
+    "dispatch": {
+      "aggregation": {
+        "bus": "country",
+        "entity": "technology_group"
+      },
+      "load_shedding": {},
+      "optimize_config": {
+        "horizon": 168,
+        "overlap": 24
+      }
+    },
+    "expansion_myopic": {},
+    "expansion_perfect": {},
+    "expansion_overnight": {
+      "aggregation": {
+        "bus": "country",
+        "entity": "technology_group",
+        "snapshot": "seg_730"
+      }
+    }
+  },
+  "created_at": "2026-12-07T09:53:51.395197+00:00",
+  "status": "COMPLETED",
+  "revision": "dbabc742-6cd9-45f3-91ef-53f6d5ebebf0",
+  "steps": [
+    {
+      "name": "cluster",
+      "block": "time_partition",
+      "status": "COMPLETED",
+      "start_time": "2026-12-07T09:54:14.663246Z",
+      "end_time": "2026-12-07T09:54:45.193285Z",
+      "message": null,
+      "output": "7b1d2f7b-2445-4c9f-89c2-d7f27650c3af"
+    },
+    {
+      "name": "expansion_overnight",
+      "block": "overnight_capacity_expansion",
+      "status": "COMPLETED",
+      "start_time": "2026-12-07T09:55:08.888463Z",
+      "end_time": "2026-12-07T09:57:58.015795Z",
+      "message": null,
+      "output": "5d24c02a-496b-43a9-ba64-7f0841e4b0bd"
+    },
+    {
+      "name": "expansion_myopic",
+      "block": "myopic_capacity_expansion",
+      "status": "SKIPPED",
+      "start_time": null,
+      "end_time": null,
+      "message": null,
+      "output": null
+    },
+    {
+      "name": "expansion_perfect",
+      "block": "perfect_capacity_expansion",
+      "status": "SKIPPED",
+      "start_time": null,
+      "end_time": null,
+      "message": null,
+      "output": null
+    },
+    {
+      "name": "dispatch",
+      "block": "rolling_horizon_dispatch",
+      "status": "COMPLETED",
+      "start_time": "2026-12-07T09:58:19.482806Z",
+      "end_time": "2026-12-07T10:07:39.740548Z",
+      "message": null,
+      "output": "2e8efb3d-2aa5-469e-9769-624fdd8756d2"
+    }
+  ],
+  "logs": [
+    "Worker 'ProcessWorker ea865e30-b6eb-447a-8e43-e82e408e04ae' submitting flow run 'b31d337e-ce63-4525-b6ba-2ead377c94bd'",
+    "Starting flow run process...",
+    "Flow run 'chivalrous-cow' submitted to infrastructure",
+    "Running 1 deployment pull step(s)",
+    "Executing deployment step: set_working_directory",
+    "Deployment step 'set_working_directory' completed successfully",
+    "All deployment steps completed successfully",
+    "Beginning flow run 'chivalrous-cow' for flow 'run-playbook'",
+    "Finished in state Completed()",
+    "Process for flow run 'chivalrous-cow' exited cleanly."
+  ]
+}

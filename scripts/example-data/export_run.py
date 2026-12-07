@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""Print a finished run as the snapshot the backend seeds into new example projects.
+
+Run inside a deployed backend container, which reaches Prefect and Postgres:
+
+    gcp-ssh.sh 'sudo docker exec -i -w /app/backend manta-backend-1 \
+        uv run --no-sync python - <run uuid>' < scripts/example-data/export_run.py
+
+Store URLs are reduced to revision ids, because each project holds its own copy of
+the store.
+"""
+
+import json
+import sys
+from uuid import UUID
+
+from playbook.playbooks import plan
+from sqlalchemy.orm import Session
+
+from manta.config.database_config import get_engine
+from manta.entities.run import Run
+from manta.services.run_service import (
+    _build_run_step_result,
+    _flow_run_data_record,
+    _flow_run_playbook,
+    _flow_run_status,
+    _read_block_run_outputs,
+    _read_flow_run_logs,
+    _read_flow_run_with_block_runs,
+)
+
+run_uuid = UUID(sys.argv[1])
+with Session(get_engine()) as db:
+    run = db.query(Run).filter(Run.uuid == run_uuid).one()
+
+flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
+playbook = _flow_run_playbook(flow_run)
+active = {step.path[-1] for step in plan(playbook, flow_run.parameters["inputs"]).steps}
+by_step = {block_run.parameters["step_name"]: block_run for block_run in block_runs}
+outputs = _read_block_run_outputs(list(by_step.values()))
+steps = [
+    _build_run_step_result(step, active, by_step, outputs).model_dump(mode="json")
+    for step in playbook.steps
+]
+for step in steps:
+    step["output"] = step["output"] and step["output"]["revision_uuid"]
+_, logs = _read_flow_run_logs(run.prefect_flow_run_id)
+
+json.dump(
+    {
+        "playbook": run.playbook,
+        "inputs": run.inputs,
+        "settings": run.settings,
+        "created_at": run.created_at.isoformat(),
+        "status": _flow_run_status(flow_run),
+        "revision": str(_flow_run_data_record(flow_run).revision_uuid),
+        "steps": steps,
+        "logs": logs,
+    },
+    sys.stdout,
+    indent=2,
+    ensure_ascii=False,
+)

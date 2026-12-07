@@ -164,8 +164,10 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows `HRV-SVN-full-res` when it names no store, else its first, which the backend copied into the project when it was created.
-  That store has no results, so Inspect and Analyse show none until a run's result is a reference of the store.
+- A project shows `HRV-SVN-full-res-incl-results` when it names no store, else its first, which the backend copied into the project when it was created.
+  That store holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references Inspect and Analyse show.
+- The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
+  The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
   Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
   The run form still lets you change these values, and the backend accepts a run that changes them.
@@ -192,7 +194,7 @@ That has consequences for what you see:
    - Dispatch period: `2050`
 
    The form has no data record field.
-   The run uses the data record the project shows, `HRV-SVN-full-res` on the Example project.
+   The run uses the data record the project shows, `HRV-SVN-full-res-incl-results` on the Example project.
    Then click **Create Run**.
    This opens a draft run with its steps (blocks).
    With the overnight mode, the myopic and perfect foresight expansion steps do not run.
@@ -200,24 +202,26 @@ That has consequences for what you see:
    The playbook fixes its aggregation: the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
    That gives two regions, Croatia and Slovenia.
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
-   The backend refuses a run that changes these settings.
    Leave the steps at their defaults.
    Click a step to see its configuration in the right sidebar.
+   As a guest or a new account, the list already holds the finished example run with the same settings, so you can compare a step's logs and outputs with it.
+   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
-7. **Open Inspect.** It shows no results on `HRV-SVN-full-res` until a run's result is a reference of the store (see above), so use it to check the level pages work.
+7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
+   It does not show the result of your own run, which is not a reference of the store yet.
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
-   The widgets have no results to show either.
+   The widgets show the same two results.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered | Neither has been checked with a run from the app. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
-| Data records | `HRV-SVN-full-res` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-aggregated` and the `BEL-pre-aggregated*` ones) but not checked with a run from the app |
-| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results`, when a project names it | Any other record, including `HRV-SVN-full-res`, which has no results, and the result of your own run |
+| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
+| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res`, `HRV-SVN-aggregated` and the `BEL-pre-aggregated*` ones) but not checked with a run from the app |
+| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and `BEL-pre-aggregated-incl-patches-incl-results` when a project names it | Any other record, which has no results, and the result of your own run |
 | Scenarios | Drafting and editing in the browser | Saving them, and running on them |
 | Login | Username and password, and guest | |
 

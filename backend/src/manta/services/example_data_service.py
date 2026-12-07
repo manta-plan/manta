@@ -16,6 +16,7 @@ import json
 import logging
 from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from uuid import UUID
 
 import httpx2
@@ -32,9 +33,10 @@ from manta.config.example_data_config import (
     ADMIN_USERNAME,
     EXAMPLE_DATA_PREFIX,
     EXAMPLE_PROJECT_NAME,
+    EXAMPLE_RUN,
 )
 from manta.config.s3_config import get_s3_client, s3_bucket_name
-from manta.entities import Project, User
+from manta.entities import Project, Run, User
 from manta.services.results.run_result import DataRecordResult
 
 logger = logging.getLogger(__name__)
@@ -142,11 +144,27 @@ class ExampleDataService:
         self.db.commit()
         logger.info("Created project %r (uuid=%s)", project.name, project.uuid)
 
-        self._fill_project(project.uuid)
+        if EXAMPLE_RUN["store"] in self._fill_project(project.uuid):
+            self._add_example_run(project)
 
-    def copy_to_project(self, project_uuid: UUID, stores: Collection[str] = ()) -> None:
+    def _add_example_run(self, project: Project) -> None:
+        self.db.add(
+            Run(
+                project_id=project.id,
+                playbook=EXAMPLE_RUN["playbook"],
+                inputs=EXAMPLE_RUN["inputs"],
+                settings=EXAMPLE_RUN["settings"],
+                created_at=datetime.fromisoformat(EXAMPLE_RUN["created_at"]),
+                snapshot=EXAMPLE_RUN,
+            )
+        )
+        self.db.commit()
+        logger.info("Added the example run to project %s", project.uuid)
+
+    def copy_to_project(self, project_uuid: UUID, stores: Collection[str] = ()) -> list[str]:
         """Copies the given stores (all downloaded ones when none are given), skipping those
-        already in the project."""
+        already in the project. Returns the stores it copied."""
+        copied = []
         for store, names in self._downloaded_stores().items():
             # Without a store.json, its download was cut short (see _copy_store()).
             if (stores and store not in stores) or f"{store}/{_MARKER}" not in names:
@@ -163,6 +181,8 @@ class ExampleDataService:
                     CopySource={"Bucket": self.bucket, "Key": f"{EXAMPLE_DATA_PREFIX}/{name}"},
                 ),
             )
+            copied.append(store)
+        return copied
 
     def data_record(self, project_uuid: UUID, store: str) -> DataRecordResult:
         """The record a run on one of the project's copied stores starts from: the `base`
@@ -174,14 +194,16 @@ class ExampleDataService:
             revision_uuid=json.loads(content["Body"].read())["references"]["base"]["revision"],
         )
 
-    def _fill_project(self, project_uuid: UUID) -> None:
+    def _fill_project(self, project_uuid: UUID) -> list[str]:
+        """Copies every downloaded store into the project, and returns those it copied."""
         # The project is usable without it, just empty, so this must not fail its creation.
         try:
-            self.copy_to_project(project_uuid)
+            return self.copy_to_project(project_uuid)
         except _S3_ERRORS:
             logger.warning(
                 "Failed to copy example data into project %s", project_uuid, exc_info=True
             )
+            return []
 
     def _exists(self, key: str) -> bool:
         return self.client.list_objects_v2(Bucket=self.bucket, Prefix=key)["KeyCount"] > 0

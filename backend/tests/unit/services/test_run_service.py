@@ -5,6 +5,7 @@
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import NoReturn
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -16,12 +17,13 @@ from playbook_library.playbooks import library_playbooks
 from prefect.states import Failed
 from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
 
+from manta.config.example_data_config import EXAMPLE_RUN
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.errors import AuthorizationError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
-from manta.services.results.run_result import DataRecordResult
+from manta.services.results.run_result import DataRecordResult, GetRunResult
 from manta.services.run_service import RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
@@ -48,6 +50,13 @@ def _patch_get_client(monkeypatch: pytest.MonkeyPatch, client) -> None:
     monkeypatch.setattr(
         run_service_module, "get_client", lambda sync_client=False: _FakeClientContext(client)
     )
+
+
+def _forbid_get_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _get_client(sync_client: bool = False) -> NoReturn:
+        raise AssertionError("a snapshot run never opens a Prefect client")
+
+    monkeypatch.setattr(run_service_module, "get_client", _get_client)
 
 
 def _timed_out(flow_run):
@@ -1395,3 +1404,109 @@ def test_ensure_no_active_runs_rejects_non_owner() -> None:
         RunService(db=MagicMock(), user_service=UserService(MagicMock())).ensure_no_active_runs(
             _existing_project(owner_id=1), _existing_user(user_id=2)
         )
+
+
+def _snapshot_run(project: Project) -> Run:
+    run = _existing_run(project)
+    run.prefect_flow_run_id = None
+    run.playbook = EXAMPLE_RUN["playbook"]
+    run.snapshot = EXAMPLE_RUN
+    return run
+
+
+def _snapshot_service(db) -> RunService:
+    return RunService(
+        db=db,
+        storage=S3FileStorageService(client=MagicMock(), bucket=_BUCKET),
+        user_service=UserService(db),
+    )
+
+
+def _snapshot_record(project: Project, revision: str) -> DataRecordResult:
+    return DataRecordResult(
+        store_url=f"s3://{_BUCKET}/{project.uuid}/{EXAMPLE_RUN['store']}",
+        revision_uuid=UUID(revision),
+    )
+
+
+def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    user = _existing_user()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+    service = _snapshot_service(db)
+
+    # When
+    result = service.get_run(run_uuid=run.uuid, user=user)
+    steps = service.get_run_steps(run_uuid=run.uuid, user=user)
+    logs = service.get_run_logs(run_uuid=run.uuid, user=user)
+
+    # Then
+    assert result == GetRunResult(
+        uuid=run.uuid,
+        project_uuid=project.uuid,
+        playbook=EXAMPLE_RUN["playbook"],
+        inputs=run.inputs,
+        settings=run.settings,
+        data_record=_snapshot_record(project, EXAMPLE_RUN["revision"]),
+        status="COMPLETED",
+        created_at=run.created_at,
+    )
+    assert steps.run_status == logs.run_status == "COMPLETED"
+    assert [step.name for step in steps.steps] == [step["name"] for step in EXAMPLE_RUN["steps"]]
+    assert [step.output for step in steps.steps] == [
+        None if step["output"] is None else _snapshot_record(project, step["output"])
+        for step in EXAMPLE_RUN["steps"]
+    ], "each step's output is a revision of the project's copy of the store"
+    assert logs.logs == EXAMPLE_RUN["logs"]
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda service, project, user: service.list_runs(project.uuid, 10, 0, None, user),
+        lambda service, project, user: service.get_run_summary(project.uuid, user),
+        lambda service, project, user: service.ensure_no_active_runs(project, user),
+        lambda service, project, user: service.delete_flow_runs(project, user),
+    ],
+    ids=["list_runs", "get_run_summary", "ensure_no_active_runs", "delete_flow_runs"],
+)
+def test_project_operations_leave_a_snapshot_run_out_of_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, operation
+) -> None:
+    # Given a project whose only run is a snapshot
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project, Run: [_snapshot_run(project)]})
+    _forbid_get_client(monkeypatch)
+
+    # When / Then
+    operation(_snapshot_service(db), project, _existing_user())
+
+
+def test_list_runs_mixes_snapshot_runs_with_runs_read_from_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    snapshot_run = _snapshot_run(project)
+    prefect_run = _existing_run(project)
+    db = mock_db_class(query_results={Project: project, Run: [snapshot_run, prefect_run]})
+    client = MagicMock(read_flow_run=MagicMock(return_value=_fake_flow_run("RUNNING")))
+    _patch_get_client(monkeypatch, client)
+
+    # When
+    result = _snapshot_service(db).list_runs(project.uuid, 10, 0, None, _existing_user())
+
+    # Then
+    assert [run.uuid for run in result.items] == [snapshot_run.uuid, prefect_run.uuid]
+    assert [run.status for run in result.items] == ["COMPLETED", "RUNNING"]
+    assert [run.data_record for run in result.items] == [
+        _snapshot_record(project, EXAMPLE_RUN["revision"]),
+        DataRecordResult(store_url=_STORE_URL, revision_uuid=_REVISION_UUID),
+    ]
+    assert result.summary.statuses == {"COMPLETED": 1, "RUNNING": 1}
+    client.read_flow_run.assert_called_once_with(prefect_run.prefect_flow_run_id)

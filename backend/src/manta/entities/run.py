@@ -4,7 +4,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import CheckConstraint, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,9 +13,16 @@ from manta.entities.base import Base
 
 class Run(Base):
     __tablename__ = "runs"
+    __table_args__ = (
+        CheckConstraint(
+            "(prefect_flow_run_id IS NULL) <> (snapshot IS NULL)",
+            name="ck_runs_prefect_flow_run_id_xor_snapshot",
+        ),
+    )
 
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
-    prefect_flow_run_id: Mapped[UUID] = mapped_column(unique=True)
+    prefect_flow_run_id: Mapped[UUID | None] = mapped_column(unique=True)
+    """The run's flow run in this deployment's Prefect. None for a run with a snapshot."""
     # TODO(post-MVP): once ephemeral playbooks are introduced, replace this column
     # with a separate playbooks table holding all of a playbook's data, referenced
     # from here. A bare library playbook name is fine for the MVP.
@@ -24,3 +31,7 @@ class Run(Base):
     """The input values the run was created with, as the caller sent them."""
     settings: Mapped[dict] = mapped_column(JSONB)
     """The settings the run was created with, by step path, as the caller sent them."""
+    snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    """A finished run this deployment's Prefect never had, served as recorded: its store,
+    the revision it started from, status, steps and logs (see config/example_run.json).
+    None for a run in Prefect."""

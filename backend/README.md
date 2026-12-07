@@ -81,10 +81,14 @@ The stores, sizes and `base` revisions:
 | `HRV-SVN-full-res` | 16.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
 | `BEL-full-res` | 25.9 MB | `71869ed7-15b8-458f-ba56-2f7ce0249e5e` |
 | `HRV-SVN-full-res-weather-years` | 116.4 MB | `7629601e-e454-4986-b857-fe14493144fa` |
+| `HRV-SVN-full-res-incl-results` | 123.5 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
 `backend/.env` leaves two stores out of `EXAMPLE_DATA_STORES`: `HRV-SVN-full-res-weather-years` for its size, and `BEL-full-res` because `HRV-SVN-full-res` is the full-resolution model the app offers.
+`HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
+The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
+To replace it, export a finished run with `scripts/example-data/export_run.py` and its store with `scripts/example-data/export_store.py`, mark the result revisions with `manta.kind: result` and add them as references, then upload the store.
 The integration tests download only `HRV-SVN-aggregated`.
 
 Keycloak only imports the realm into a fresh database.
