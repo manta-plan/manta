@@ -10,6 +10,8 @@ from playbook_library.playbooks import library_playbooks
 _LIBRARY_PLAYBOOK = "capacity-expansion"
 _CLUSTER = {"name": "seg_730", "segments": 730}
 _AGGREGATION = {"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}
+_DEFAULT_SETTINGS = library_playbooks()[_LIBRARY_PLAYBOOK].default_settings
+_HIPO = {"solver_options": {"solver": "hipo"}}
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -64,7 +66,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "description": "How to optimise capacities over the investment periods.",
         }
     }
-    assert body["default_settings"] == {}
+    assert body["default_settings"] == _DEFAULT_SETTINGS
     assert body["doc"]["inputs"] == body["inputs"]
     assert body["doc"]["steps"][:2] == [
         {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
@@ -117,7 +119,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
         "resolved_settings": {
             "cluster": _CLUSTER,
-            "expansion_overnight": {"aggregation": _AGGREGATION},
+            "expansion_overnight": {"aggregation": _AGGREGATION, "optimize_config": _HIPO},
         },
     }
 

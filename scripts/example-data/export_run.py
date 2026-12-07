@@ -18,6 +18,8 @@ import sys
 from uuid import UUID
 
 from playbook.playbooks import plan
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.filters import LogFilter, LogFilterFlowRunId
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_engine
@@ -28,9 +30,22 @@ from manta.services.run_service import (
     _flow_run_playbook,
     _flow_run_status,
     _read_block_run_outputs,
-    _read_flow_run_logs,
     _read_flow_run_with_block_runs,
 )
+
+
+def read_log(flow_run_id: UUID) -> list[str]:
+    """Every message of one flow run's own log, oldest first."""
+    lines: list[str] = []
+    with get_client(sync_client=True) as client:
+        while page := client.read_logs(
+            log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id])),
+            limit=200,
+            offset=len(lines),
+        ):
+            lines += [log.message for log in page]
+    return lines
+
 
 run_uuid = UUID(sys.argv[1])
 with Session(get_engine()) as db:
@@ -47,7 +62,8 @@ steps = [
 ]
 for step in steps:
     step["output"] = step["output"] and step["output"]["revision_uuid"]
-_, logs = _read_flow_run_logs(run.prefect_flow_run_id)
+    block_run = by_step.get(step["name"])
+    step["logs"] = read_log(block_run.id) if block_run is not None else []
 
 json.dump(
     {
@@ -58,7 +74,7 @@ json.dump(
         "status": _flow_run_status(flow_run),
         "revision": str(_flow_run_data_record(flow_run).revision_uuid),
         "steps": steps,
-        "logs": logs,
+        "logs": read_log(run.prefect_flow_run_id),
     },
     sys.stdout,
     indent=2,

@@ -18,6 +18,8 @@ _LIBRARY_PLAYBOOK = "capacity-expansion"
 _CLUSTER = {"name": "seg_730", "segments": 730}
 _COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
 _SEG_730_AGGREGATION = {"snapshot": "seg_730", **_COUNTRIES_AND_GROUPS}
+_HIPO = {"solver": "hipo"}
+_IPX = {"solver": "ipx", "run_crossover": "on"}
 
 
 def _library_service() -> PlaybookService:
@@ -69,7 +71,11 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         "required": False,
         "description": "How to optimise capacities over the investment periods.",
     }
-    assert result.default_settings == {}
+    assert result.default_settings == {
+        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
+        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
+        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
+    }
 
     # ...the document has each step as the playbook writes it...
     assert result.doc == library_doc
@@ -101,7 +107,17 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
 
     # Then
     assert result.default_settings == {
-        "dispatch": {"load_shedding": {}, "optimize_config": {"horizon": 168, "overlap": 24}},
+        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
+        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
+        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
+        "dispatch": {
+            "load_shedding": {},
+            "optimize_config": {
+                "horizon": 168,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
+        },
     }
     dispatch = result.doc.steps[-1]
     assert dispatch.with_ == {
@@ -529,7 +545,10 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
         resolved_settings={
             "cluster": _CLUSTER,
-            "expansion_overnight": {"aggregation": _SEG_730_AGGREGATION},
+            "expansion_overnight": {
+                "aggregation": _SEG_730_AGGREGATION,
+                "optimize_config": {"solver_options": _HIPO},
+            },
         },
     )
 
@@ -551,12 +570,17 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
         "cluster": _CLUSTER,
         "expansion_overnight": {
             "period": 2050,
-            "optimize_config": {"solver_name": "highs"},
+            "optimize_config": {"solver_name": "highs", "solver_options": _HIPO},
             "aggregation": _SEG_730_AGGREGATION,
         },
         "dispatch": {
             "periods": [2050],
-            "optimize_config": {"solver_name": "highs", "horizon": 48, "overlap": 24},
+            "optimize_config": {
+                "solver_name": "highs",
+                "horizon": 48,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
             "aggregation": _COUNTRIES_AND_GROUPS,
             "load_shedding": {},
         },

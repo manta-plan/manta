@@ -68,6 +68,11 @@ logger = logging.getLogger(__name__)
 TIMED_OUT_STATUS = "TIMED_OUT"
 """The status of a run, or of one of its steps, that exceeded its timeout."""
 
+RUN_LOG_PAGE_SIZE = 200
+"""The most log lines one read of a run's logs returns. It is also the most Prefect
+returns for a read that names no limit, and it is named here so that a change to the
+Prefect server's settings cannot change what the endpoint returns."""
+
 _RUN_LIMIT_LOCK_CLASS = 1
 """The first key of the advisory lock that admits one of a user's run requests at a time;
 the second is the user's id. Any other advisory lock in the backend needs a first key of
@@ -127,13 +132,17 @@ def _count_active_flow_runs(flow_run_ids: list[UUID]) -> int:
         )
 
 
-def _read_flow_run_logs(flow_run_id: UUID) -> tuple[FlowRun, list[str]]:
+def _read_flow_run_logs(flow_run_id: UUID, offset: int) -> list[str]:
+    """The messages of one flow run's own log, oldest first: at most RUN_LOG_PAGE_SIZE
+    of them, starting after the first `offset`. The log of a child flow run is not part
+    of it."""
     with get_client(sync_client=True) as client:
-        flow_run = client.read_flow_run(flow_run_id)
         logs = client.read_logs(
-            log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id]))
+            log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id])),
+            limit=RUN_LOG_PAGE_SIZE,
+            offset=offset,
         )
-        return flow_run, [log.message for log in logs]
+        return [log.message for log in logs]
 
 
 def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[FlowRun]]:
@@ -151,6 +160,26 @@ def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[Flo
             )
         )
         return flow_run, block_runs
+
+
+def _latest_block_runs_by_step_name(block_runs: list[FlowRun]) -> dict[str, FlowRun]:
+    """Each step's block run, by the step name it was dispatched with. Should a step
+    ever have more than one (the playbook run was retried), the latest wins."""
+    return {
+        block_run.parameters["step_name"]: block_run
+        for block_run in sorted(block_runs, key=lambda block_run: block_run.created)
+    }
+
+
+def _step_block_run(flow_run: FlowRun, block_runs: list[FlowRun], step_name: str) -> FlowRun | None:
+    """The block run of the step `step_name` of a playbook's flow run, or None for a
+    step with no block run: one that has not started, is skipped, or runs a nested
+    playbook. A name the playbook has no step of is a 404."""
+    if step_name not in {step.id for step in _flow_run_playbook(flow_run).steps}:
+        raise HTTPException(
+            status_code=404, detail=f"Step {step_name} not found in the run's playbook"
+        )
+    return _latest_block_runs_by_step_name(block_runs).get(step_name)
 
 
 def _flow_run_status(flow_run: FlowRun) -> str:
@@ -205,10 +234,27 @@ class _Snapshot:
     def steps(self) -> list[RunStepResult]:
         return [
             RunStepResult.model_validate(
-                {**step, "output": None if step["output"] is None else self.record(step["output"])}
+                {
+                    **{key: value for key, value in step.items() if key != "logs"},
+                    "output": None if step["output"] is None else self.record(step["output"]),
+                }
             )
             for step in self.data["steps"]
         ]
+
+    def logs(self, step_name: str | None, offset: int) -> list[str]:
+        """One page of the recorded log of the playbook's own flow run, or of `step_name`'s
+        block run, as `_read_flow_run_logs` pages a log in Prefect."""
+        if step_name is None:
+            lines = self.data["logs"]
+        else:
+            steps = {step["name"]: step for step in self.data["steps"]}
+            if step_name not in steps:
+                raise HTTPException(
+                    status_code=404, detail=f"Step {step_name} not found in the run's playbook"
+                )
+            lines = steps[step_name]["logs"]
+        return lines[offset : offset + RUN_LOG_PAGE_SIZE]
 
 
 def _flow_run_playbook(flow_run: FlowRun) -> Playbook:
@@ -601,12 +647,7 @@ class RunService:
         playbook = _flow_run_playbook(flow_run)
         planned = plan(playbook, flow_run.parameters["inputs"])
         active_step_names = {step.path[-1] for step in planned.steps}
-        # Matched by the step name each block run was dispatched with. Should a step
-        # ever have more than one (the playbook run was retried), the latest wins.
-        block_runs_by_step_name = {
-            block_run.parameters["step_name"]: block_run
-            for block_run in sorted(block_runs, key=lambda block_run: block_run.created)
-        }
+        block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
         outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
 
         return GetRunStepsResult(
@@ -618,13 +659,27 @@ class RunService:
             run_status=_flow_run_status(flow_run),
         )
 
-    def get_run_logs(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunLogsResult:
+    def get_run_logs(
+        self,
+        run_uuid: UUID,
+        user: AuthenticatedUserResult,
+        step: str | None = None,
+        offset: int = 0,
+    ) -> GetRunLogsResult:
+        """One page of a run's log: that of the block run of `step`, or without one,
+        that of the playbook's own flow run."""
         run, project = self._get_run_with_project(run_uuid, user)
         snapshot = self._snapshot(run, project.uuid)
         if snapshot is not None:
             return GetRunLogsResult(
-                uuid=run.uuid, logs=snapshot.data["logs"], run_status=snapshot.status
+                uuid=run.uuid, logs=snapshot.logs(step, offset), run_status=snapshot.status
             )
-        flow_run, logs = _read_flow_run_logs(run.prefect_flow_run_id)
+        if step is None:
+            flow_run = _read_flow_runs([run.prefect_flow_run_id])[run.prefect_flow_run_id]
+            logs = _read_flow_run_logs(run.prefect_flow_run_id, offset)
+        else:
+            flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
+            block_run = _step_block_run(flow_run, block_runs, step)
+            logs = _read_flow_run_logs(block_run.id, offset) if block_run is not None else []
 
         return GetRunLogsResult(uuid=run.uuid, logs=logs, run_status=_flow_run_status(flow_run))

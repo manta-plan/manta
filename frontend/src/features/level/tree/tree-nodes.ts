@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { busLabel, entityLabel } from "../../project/lib/record-format";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { LoadedRecord } from "../../project/store/types";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
 import {
@@ -220,13 +221,14 @@ export function buildTree(
 
 /** A node's children, active in `period`: a location's buses, or a node's entities (capped). */
 export async function loadChildren(
+  handle: RecordHandle,
   lazy: LazyChildren,
   parentId: string,
   record: LoadedRecord,
   period: string,
 ): Promise<TreeNode[]> {
   if (lazy.kind === "buses") {
-    const buses = await treeBuses(period, lazy.location);
+    const buses = await treeBuses(handle, period, lazy.location);
     return buses.map(({ bus, carrier, entities }): TreeNode => {
       const level: Level = { kind: "bus", bus, location: lazy.location };
       return {
@@ -242,7 +244,7 @@ export async function loadChildren(
     });
   }
 
-  const leaves = await treeLeaves(period, lazy.filter);
+  const leaves = await treeLeaves(handle, period, lazy.filter);
   const underBus = lazy.filter.kind === "bus";
   const nodes: TreeNode[] = leaves.map((leaf) => ({
     // An entity can sit under several nodes (both ends of a line): ids are per parent.

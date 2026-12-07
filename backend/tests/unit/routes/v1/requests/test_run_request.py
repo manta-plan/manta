@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from manta.routes.v1.requests.run_request import CreateRunRequest
+from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
 
 _PLAYBOOK = {"name": "capacity-expansion"}
 _DATA_RECORD = {
@@ -101,3 +101,18 @@ def test_create_run_request_accepts_inputs_and_settings_by_step_path() -> None:
     # Then
     assert request.playbook.inputs == inputs
     assert request.playbook.settings == settings
+
+
+def test_get_run_logs_request_defaults_to_the_playbooks_own_log_from_its_start() -> None:
+    # When
+    request = GetRunLogsRequest()
+
+    # Then
+    assert request.step is None
+    assert request.offset == 0
+
+
+def test_get_run_logs_request_rejects_a_negative_offset() -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        GetRunLogsRequest(offset=-1)

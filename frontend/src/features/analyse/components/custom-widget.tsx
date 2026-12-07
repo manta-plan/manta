@@ -13,7 +13,7 @@ import Map, {
 } from "react-map-gl/maplibre";
 import "../../../utils/maplibre-setup";
 import { LuCopy, LuSlidersHorizontal } from "react-icons/lu";
-import type { InspectResult } from "../lib/result-source";
+import type { InspectResult } from "../../project/lib/record-results";
 
 /** What a widget needs of a result: its id to query, its label to show. */
 type ResultRef = Pick<InspectResult, "id" | "label">;

@@ -66,15 +66,34 @@ COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
 SEG_730_COUNTRIES_AND_GROUPS = {"snapshot": "seg_730", **COUNTRIES_AND_GROUPS}
 HIGHS = {"solver_name": "highs"}
 EXPANSION_MODES = ["overnight", "myopic", "perfect"]
+HIPO = {"solver_options": {"solver": "hipo"}}
+IPX = {"solver_options": {"solver": "ipx", "run_crossover": "on"}}
+SIMPLEX = {"solver_options": {"solver": "simplex"}}
+EXPANSION_SOLVERS = {"overnight": HIPO, "myopic": IPX, "perfect": HIPO}
 
 
 @pytest.mark.parametrize(
     ("name", "default_settings"),
     [
-        ("capacity-expansion", {}),
+        (
+            "capacity-expansion",
+            {
+                "expansion_overnight": {"optimize_config": HIPO},
+                "expansion_myopic": {"optimize_config": IPX},
+                "expansion_perfect": {"optimize_config": HIPO},
+            },
+        ),
         (
             "capacity-expansion-plus-dispatch",
-            {"dispatch": {"load_shedding": {}, "optimize_config": {"horizon": 168, "overlap": 24}}},
+            {
+                "expansion_overnight": {"optimize_config": HIPO},
+                "expansion_myopic": {"optimize_config": IPX},
+                "expansion_perfect": {"optimize_config": HIPO},
+                "dispatch": {
+                    "load_shedding": {},
+                    "optimize_config": {"horizon": 168, "overlap": 24, **SIMPLEX},
+                },
+            },
         ),
     ],
 )
@@ -116,7 +135,10 @@ def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_tec
     playbook = as_the_backend_sees_it("capacity-expansion")
     assert planned_settings(playbook, {"expansion_mode": mode}) == {
         "cluster": SEG_730,
-        f"expansion_{mode}": {"aggregation": SEG_730_COUNTRIES_AND_GROUPS},
+        f"expansion_{mode}": {
+            "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
+            "optimize_config": EXPANSION_SOLVERS[mode],
+        },
     }
 
 
@@ -130,14 +152,14 @@ def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expa
         "cluster": SEG_730,
         f"expansion_{mode}": {
             "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
-            "optimize_config": HIGHS,
+            "optimize_config": {**HIGHS, **EXPANSION_SOLVERS[mode]},
             **({"period": period} if mode == "overnight" else {}),
         },
         "dispatch": {
             "periods": [period],
             "aggregation": COUNTRIES_AND_GROUPS,
             "load_shedding": {},
-            "optimize_config": {**HIGHS, "horizon": 168, "overlap": 24},
+            "optimize_config": {**HIGHS, "horizon": 168, "overlap": 24, **SIMPLEX},
         },
     }
 

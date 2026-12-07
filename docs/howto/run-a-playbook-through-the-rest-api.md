@@ -96,12 +96,13 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    The first request returns the run's overall `status`, and the `inputs`, `settings`, and `data_record` it was started with.
    The `inputs` and `settings` are as the request gave them, so you can post them again to start the same run.
    The second returns each step's `status`: `SKIPPED` when the run's inputs turn the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
-   The third returns the run's logs:
+   The third returns the playbook's own logs, and the fourth those of one step, such as its solver log:
 
    ```bash
    curl -s http://localhost:8000/v1/runs/RUN_UUID -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/steps -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/logs -H "Authorization: Bearer $TOKEN"
+   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion_overnight" -H "Authorization: Bearer $TOKEN"
    ```
 
    Repeat them until the run's `status` is `COMPLETED`.
