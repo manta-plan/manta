@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { showToast } from "../../../utils/toasts";
+
 /** The class on the page while a dashboard prints; index.css prints only the dashboard under it. */
 export const PRINTING_CLASS = "printing-dashboard";
 
@@ -16,8 +18,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Opens the browser's print dialog for the dashboard's tabs, which `.dashboard-print-root` lays
  * out one after another, where "Save as PDF" makes the file. The page is landscape, as the grid
  * is wider than tall. Waits for every widget to load first, and resolves once the dialog closes.
+ * Aborting `signal` ends it without printing; so does a widget still loading after `GIVE_UP_MS`.
  */
-export async function printDashboard(): Promise<void> {
+export async function printDashboard(signal: AbortSignal): Promise<void> {
   const page = document.createElement("style");
   page.textContent = "@page { size: A4 landscape; margin: 10mm }";
   document.head.append(page);
@@ -30,11 +33,17 @@ export async function printDashboard(): Promise<void> {
     await sleep(POLL_MS);
     // A loading widget shows a skeleton, or a thin bar while it refreshes; both are status regions.
     while (
-      Date.now() - started < GIVE_UP_MS &&
+      !signal.aborted &&
       document.querySelector('.dashboard-print-root [role="status"]:not([data-settled])')
-    )
+    ) {
+      if (Date.now() - started >= GIVE_UP_MS) {
+        showToast({ title: "Export cancelled: a widget is still loading. Try again in a moment." });
+        return;
+      }
       await sleep(POLL_MS);
+    }
     await sleep(SETTLE_MS);
+    if (signal.aborted) return;
     window.print();
     await closed;
   } finally {

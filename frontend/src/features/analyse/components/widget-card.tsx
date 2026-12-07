@@ -82,8 +82,8 @@ export function WidgetCard({
           <div className="flex shrink-0 items-center gap-2">
             <WidgetRunPickers />
             <FilterNote filteredBy={filteredBy} />
-            {action}
             <div data-print="hide" className="contents">
+              {action}
               {widgetItem?.onEditCopy && (
                 <WidgetIconButton
                   icon={LuPencilLine}
