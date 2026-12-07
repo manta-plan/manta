@@ -32,4 +32,4 @@ The table below shows the current functionality for each stage and lists the mil
 - [Users and scope](scope.md) describes Manta's target users and target deployments, and how they influence its design.
 - [Concepts](concepts.md) defines each term this guide uses.
 - [Playbooks and blocks](playbooks.md) explains what a playbook is made of and how Manta runs one.
-- [Start and follow a run](run.md) shows how to start a run in the web app.
+- [Start and follow a run](../howto/start-and-follow-a-run.md) shows how to start a run in the web app.

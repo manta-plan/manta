@@ -29,6 +29,7 @@ python = ">=3.12,<3.15"
 playbook = { path = "../playbook", editable = true }
 playbook-library = { path = ".", editable = true }
 
+# --8<-- [start:docs-deps]
 [feature.pypsa.dependencies]
 # The solver stack, from conda-forge.
 pypsa = ">=1.4,<2"
@@ -39,6 +40,7 @@ pyarrow = ">=25"
 
 [feature.pypsa.pypi-dependencies]
 datarecord = { version = "==0.1.0a3", extras = ["remote", "pypsa"] }
+# --8<-- [end:docs-deps]
 
 [feature.dev.dependencies]
 pytest = ">=8"

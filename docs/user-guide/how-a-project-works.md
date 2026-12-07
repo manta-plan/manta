@@ -185,7 +185,7 @@ Exporting a dashboard as a PDF is not available yet.
 
 !!! info "See also"
 
-    To start a run in the web app today, see [Start and follow a run](run.md).
+    To start a run in the web app today, see [Start and follow a run](../howto/start-and-follow-a-run.md).
 
 ## Tracing a result
 
