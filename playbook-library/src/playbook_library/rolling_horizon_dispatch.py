@@ -3,12 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
-import threading
 
 import pandas as pd
 import pypsa
 from datarecord import Revision
-from playbook.blocks.core import BlockDims, MantaBlock, SolveError
+from playbook.blocks.core import BlockDims, MantaBlock
 from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
@@ -26,28 +25,11 @@ from playbook_library.pypsa_helpers import (
     unscope_global_constraints,
     write_network,
 )
+from playbook_library.pypsa_rolling_horizon import optimize_rolling_horizon
 from playbook_library.pypsa_spatial_aggregation import STATUS
 from playbook_library.pypsa_time_aggregation import STATES
 
 LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
-
-
-class FailedWindows(logging.Handler):
-    """A log handler that raises `SolveError` at the first window PyPSA could not solve.
-
-    A rolling horizon solves the snapshots one window at a time. PyPSA logs a message for
-    a window that does not solve, and moves on to the next. Only messages logged by the
-    thread that created the handler count.
-    """
-
-    def __init__(self) -> None:
-        super().__init__(logging.WARNING)
-        self.thread = threading.get_ident()
-
-    def emit(self, record: logging.LogRecord) -> None:
-        message = record.getMessage()
-        if record.thread == self.thread and message.startswith("Optimization failed"):
-            raise SolveError(f"PyPSA could not solve a window: {message}")
 
 
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
@@ -219,28 +201,9 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
                 )
 
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
-        """Solve `n` one window at a time, and return it.
-
-        Each result series then spans every snapshot. PyPSA keeps a series it writes whole
-        on each window, such as `Bus.v_ang`, at the last window alone, so the windows before
-        it are missing values. Raises `SolveError` at the first window that does not solve,
-        which PyPSA itself only logs.
-        """
+        """Solve `n` one window at a time without the limits a window would split, and return it."""
         self.drop_split_global_constraints(n)
-        logger = logging.getLogger("pypsa.optimization.abstract")
-        failed = FailedWindows()
-        level = logger.level
-        logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
-        logger.addHandler(failed)
-        try:
-            n.optimize.optimize_with_rolling_horizon(**self.config.optimize_config.model_dump())
-        finally:
-            logger.removeHandler(failed)
-            logger.setLevel(level)
-        for c in n.components:
-            for attr, series in c.dynamic.items():
-                c.dynamic[attr] = series.reindex(n.snapshots)
-        return n
+        return optimize_rolling_horizon(n, self.config.optimize_config)
 
     def run(self, base: Revision) -> Revision:
         periods = self.selected_periods(base)
