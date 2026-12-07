@@ -22,7 +22,8 @@ Running 'capacity-expansion-plus-dispatch' on revision dbabc742-6cd9-45f3-91ef-5
 Done. Final result: revision 9f9cb669-10cc-4e1d-b0fe-0acf6711624a of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
 ```
 
-The `capacity-expansion-plus-dispatch` playbook read the `base` revision of the store, and each of its blocks wrote its result as a new revision in the same store.
+The `capacity-expansion-plus-dispatch` playbook read the `base` revision of the store, and each block that ran wrote its result as a new revision in the same store.
+With the default `overnight` expansion mode, the myopic and perfect foresight expansion steps do not run, so they write no revision.
 
 ## Environments
 

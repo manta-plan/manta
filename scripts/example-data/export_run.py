@@ -7,10 +7,11 @@
 Run inside a deployed backend container, which reaches Prefect and Postgres:
 
     gcp-ssh.sh 'sudo docker exec -i -w /app/backend manta-backend-1 \
-        uv run --no-sync python - <run uuid>' < scripts/example-data/export_run.py
+        uv run --no-sync python - <run uuid> <store>' < scripts/example-data/export_run.py
 
-Store URLs are reduced to revision ids, because each project holds its own copy of
-the store.
+`<store>` is the name of the example store the run's revisions are uploaded in, such
+as `HRV-SVN-full-res-incl-results`. Store URLs are reduced to revision ids, because
+each project holds its own copy of that store.
 """
 
 import json
@@ -49,7 +50,7 @@ def read_log(flow_run_id: UUID) -> list[str]:
     return lines
 
 
-run_uuid = UUID(sys.argv[1])
+run_uuid, store = UUID(sys.argv[1]), sys.argv[2]
 with Session(get_engine()) as db:
     run = db.query(Run).filter(Run.uuid == run_uuid).one()
 
@@ -69,6 +70,7 @@ for step in steps:
 
 json.dump(
     {
+        "store": store,
         "playbook": run.playbook,
         "inputs": run.inputs,
         "settings": run.settings,

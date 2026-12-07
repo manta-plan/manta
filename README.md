@@ -204,7 +204,7 @@ That has consequences for what you see:
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
    Leave the steps at their defaults.
    Click a step to see its configuration in the right sidebar.
-   As a guest or a new account, the list already holds the finished example run with the same settings, so you can compare a step's logs and outputs with it.
+   As a guest or a new account, the list already holds the finished example run with the same settings, so you can compare its steps and their settings with those of your run.
    `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.

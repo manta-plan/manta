@@ -500,7 +500,14 @@ export const useRunsStore = create<RunsState>((set, get) => {
       try {
         const detail = await getPlaybook(name);
 
-        set((state) => ({ playbookDetails: { ...state.playbookDetails, [name]: detail } }));
+        set((state) => {
+          const { [name]: _found, ...missingPlaybooks } = state.missingPlaybooks;
+
+          return {
+            playbookDetails: { ...state.playbookDetails, [name]: detail },
+            missingPlaybooks,
+          };
+        });
       } catch (error) {
         const isMissing = error instanceof ApiError && error.status === 404;
 

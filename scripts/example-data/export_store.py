@@ -35,6 +35,12 @@ def lineage(revision: str) -> list[str]:
 
 
 layers = {ancestor for revision in revisions for ancestor in lineage(revision)}
+references = json.loads(read("store.json"))["references"]
+dangling = {
+    name: ref["revision"] for name, ref in references.items() if ref["revision"] not in layers
+}
+if dangling:
+    sys.exit(f"store.json references revisions the export leaves out: {dangling}. Pass them too.")
 keys = ["store.json"] + [
     obj["Key"].removeprefix(prefix)
     for layer in sorted(layers)

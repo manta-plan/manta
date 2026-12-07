@@ -90,6 +90,8 @@ It also leaves out `HRV-SVN-full-res-weather-years`, for its size.
 `HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
 The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
 To replace it, export a finished run with `scripts/example-data/export_run.py` and its store with `scripts/example-data/export_store.py`, mark the result revisions with `manta.kind: result` and add them as references, then upload the store.
+A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
+So after replacing a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or start it with its data reset, before the next start downloads the store again.
 The integration tests download only `HRV-SVN-aggregated`.
 
 Keycloak only imports the realm into a fresh database.
