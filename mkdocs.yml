@@ -173,5 +173,5 @@ nav:
       - Architecture decisions:
           - contributing/decisions/index.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
-          - "ADR N: Arrange the technical docs by part of Manta": contributing/decisions/NNNN-technical-docs-by-part.md
-          - "Plan for ADR N": contributing/decisions/NNNN-technical-docs-by-part/plan.md
+          - "ADR 621: Arrange the technical docs by part of Manta": contributing/decisions/0621-technical-docs-by-part.md
+          - "Plan for ADR 621": contributing/decisions/0621-technical-docs-by-part/plan.md
