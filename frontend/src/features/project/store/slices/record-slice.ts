@@ -39,9 +39,13 @@ async function withRevisionOpen(
   const revision = info.revisions.find((item) => item.name === name);
   if (!revision || revision.open) return info;
   await recordHandle.withRevision(revision.id).register();
+  return withOpen(info, revision.name);
+}
+
+function withOpen(info: RecordInfo, name: string): RecordInfo {
   return {
     ...info,
-    revisions: info.revisions.map((item) => (item === revision ? { ...item, open: true } : item)),
+    revisions: info.revisions.map((item) => (item.name === name ? { ...item, open: true } : item)),
   };
 }
 
@@ -201,9 +205,14 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           signal.throwIfAborted();
           const parts = await fetchScenario(reads, info, name);
           signal.throwIfAborted();
-          writeScenarioToUrl(info, name);
+          const latest = get().record!;
+          const shown = withOpen(latest.info, name);
+          writeScenarioToUrl(shown, name);
           const handle = record.handle.withRevision(parts.handle.revision);
-          set({ record: { ...record, info, ...parts, handle }, switchingScenario: null });
+          set({
+            record: { ...latest, info: shown, ...parts, handle },
+            switchingScenario: null,
+          });
         })
         .catch((error: unknown) => {
           if (signal.aborted) return;

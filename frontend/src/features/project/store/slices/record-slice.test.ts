@@ -117,6 +117,44 @@ describe("the record slice", () => {
     ).toEqual([]);
   });
 
+  it("keeps the revisions a refresh found while a scenario switch was under way", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    const held = deferred<void>();
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (name === viewRegistrationName("p1-x")) await held.promise;
+        return registration(name, request);
+      },
+    );
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({ id: "p1-run", parent: "p1-root", status: "committed", kind: null });
+      found.references.push({
+        name: "run",
+        kind: "result",
+        revision: "p1-run",
+        base: "root",
+        label: "run",
+        description: null,
+      });
+      return found;
+    });
+
+    get().showScenario("x");
+    await get().refreshRevisions();
+    held.resolve();
+    await until(() => get().record?.scenario === "x", "x is shown");
+
+    const revisions = get().record!.info.revisions;
+    expect(
+      revisions.map((revision) => revision.name),
+      "the refresh's run stays",
+    ).toContain("run");
+    expect(revisions.find((revision) => revision.name === "x")?.open).toBe(true);
+  });
+
   it("keeps the record asked for last when an earlier load answers late", async () => {
     const error = vi.spyOn(console, "error");
     const get = createStore();
