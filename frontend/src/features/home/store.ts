@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { create } from "zustand";
-import { removeProjectDashboards } from "../analyse/lib/project-dashboards";
 import { removeProjectRuns } from "../project/lib/project-runs";
 import { removeProjectScenarios } from "../project/lib/project-scenarios";
 
@@ -166,7 +165,6 @@ export const useAppStore = create<HomeState>((set, get) => ({
     // What the project workspace saved under this project goes with it.
     removeProjectScenarios(id);
     removeProjectRuns(id);
-    removeProjectDashboards(id);
     const projects = get().projects.filter((project) => project.id !== id);
     persistProjects(projects);
     set({ projects });

@@ -19,13 +19,13 @@ export function startAnalyseWorkspaceTour(onStarted?: () => void) {
         "Pages of charts and tables. Pick a run in the top bar, or use Compare with to view a second run alongside it.",
       ),
       tourStep(
-        "widgets-panel",
-        "Widgets",
-        "Add charts, notes and filters to a dashboard from the widget library.",
+        "elements-panel",
+        "Elements",
+        "Add charts, notes and filters to a dashboard from the element library.",
       ),
       tourStep(
-        "widgets-panel",
-        "Widgets",
+        "elements-panel",
+        "Elements",
         "Send questions or ideas with the Feedback button, top right.",
       ),
     ],
