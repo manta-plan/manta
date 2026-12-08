@@ -242,6 +242,22 @@ function GridCell({
       {children}
       {isEditing && (
         <>
+          <button
+            type="button"
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", label);
+              if (cellRef.current) event.dataTransfer.setDragImage(cellRef.current, 16, 16);
+              drag.onStart(item.id);
+            }}
+            onDragEnd={drag.onEnd}
+            aria-label={`Drag ${label}. Use the move buttons from the keyboard`}
+            title="Drag to move, onto a tab to move it there"
+            className="border-accent-500 bg-surface-800 text-accent-300 hover:bg-accent-600 absolute -top-3 -left-3 z-20 flex h-6 w-6 cursor-grab items-center justify-center rounded-full border outline-none hover:text-white focus-visible:ring-1 active:cursor-grabbing"
+          >
+            <LuGripVertical size={13} />
+          </button>
           <InsertMenu
             title={`Insert before “${label}”`}
             onAdd={onInsert}
@@ -251,29 +267,13 @@ function GridCell({
                 type="button"
                 aria-label={`Insert before “${label}”`}
                 title={`Insert before “${label}”`}
-                className="border-accent-500 bg-surface-800 text-accent-300 hover:bg-accent-600 absolute -top-3 -left-3 z-20 flex h-6 w-6 items-center justify-center rounded-full border outline-none hover:text-white focus-visible:ring-1"
+                className="border-accent-500 bg-surface-800 text-accent-300 hover:bg-accent-600 absolute -top-3 left-1/2 z-20 flex h-6 w-9 -translate-x-1/2 items-center justify-center rounded border outline-none hover:text-white focus-visible:ring-1"
               >
                 <LuPlus size={13} />
               </button>
             }
           />
           <div className="absolute top-1.5 right-1.5 z-20 flex items-center gap-1">
-            <button
-              type="button"
-              draggable
-              onDragStart={(event) => {
-                event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData("text/plain", label);
-                if (cellRef.current) event.dataTransfer.setDragImage(cellRef.current, 16, 16);
-                drag.onStart(item.id);
-              }}
-              onDragEnd={drag.onEnd}
-              aria-label={`Drag ${label}. Use the move buttons from the keyboard`}
-              title="Drag to move, onto a tab to move it there"
-              className={`${controlClassName} w-6 cursor-grab px-0 active:cursor-grabbing`}
-            >
-              <LuGripVertical size={13} />
-            </button>
             <button
               type="button"
               disabled={isFirst}
