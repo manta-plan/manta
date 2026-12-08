@@ -80,9 +80,12 @@ plugins:
   - search
   - tags:
       tags_allowed:
+        - Everyone
         - App users
         - Modelling tool developers
+        - Data engineers
         - Manta developers
+        - Operators
   - autorefs
   - mkdocstrings:
       handlers:
@@ -119,6 +122,8 @@ extra:
 
 extra_javascript:
   - static/filter-table.js
+  - static/panzoom.min.js
+  - static/diagram-zoom.js
 
 extra_css:
   - static/extras.css
@@ -147,6 +152,7 @@ nav:
       - Frontend: installation/frontend.md
   - Architecture and design:
       - explanation/index.md
+      - The parts of Manta: explanation/parts.md
       - Architecture: explanation/architecture.md
       - Orchestration with Prefect: explanation/orchestration.md
       - Blocks, playbooks and the catalogue: explanation/blocks-and-playbooks.md

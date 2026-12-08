@@ -6,9 +6,15 @@ SPDX-License-Identifier: CC-BY-4.0
 # Architecture and design
 
 These pages explain why we have built Manta in the way we have.
-They are aimed at a developer who wants to understand the system before changing it.
+Most of them are aimed at a developer who wants to understand the system before changing it.
 For exact interfaces, see the [reference pages](../reference/index.md).
 To learn more about Manta's target users and the use-cases it aims to serve, see [Users and scope](../user-guide/scope.md).
+
+## Start here
+
+This page is for every reader, and it requires no knowledge of code.
+
+- [The parts of Manta](parts.md): open it to see what Manta is made of, where the code of each part is, and what is built today.
 
 ## How Manta works
 

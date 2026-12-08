@@ -258,8 +258,8 @@ Manta is not launched, and an old link in a pull request leads to a page that is
 The pull request that moves a page updates every link to it in the repository, and the strict build fails on one it misses.
 
 A draw.io file does not follow the rules for a hand-written figure, such as `currentColor` for its lines.
-Its colours for the dark theme come from draw.io.
-The first diagram has to be checked against the site's theme switch before the others are drawn.
+It is saved in its light form, and the dark theme shows it on a white panel.
+A check on 8 December 2026 found that the engine of Safari takes the light or dark form of an image from the browser's setting, and not from the site's theme switch.
 An image inside a diagram is saved into the file, so a diagram with many icons is a large file.
 
 The chat's index needs a change to read the two labels, and the chat is not on `main` yet.

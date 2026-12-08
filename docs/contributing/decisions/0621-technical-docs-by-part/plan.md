@@ -207,15 +207,16 @@ The colours are from the Okabe-Ito palette that the docs-writing skill sets.
 
 | In a diagram                      | Meaning                                                                                          |
 | --------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Blue, `#0072B2`                   | A part of the platform: the web app, the backend, the runner, the datarecord session.            |
-| Bluish green, `#009E73`           | What the modelling community contributes: a block, a playbook, a block library, an environment.  |
+| Blue, `#0072B2`                   | A part of the platform: the web app, the backend, the runner, the datarecord session, the deployment files. |
+| Bluish green, `#009E73`           | What modelling tool developers write: a block, a playbook, a block library, an environment, and the `playbook` package they build on. |
 | Orange, `#E69F00`                 | Data: a data record, a revision, a schema.                                                       |
-| Reddish purple, `#CC79A7`         | A service Manta uses and does not build: Prefect, Keycloak, PostgreSQL, the object store.        |
+| Reddish purple, `#CC79A7`         | An open-source project or a service that Manta uses: Prefect, Keycloak, PostgreSQL, the object store, datarecord, PyPSA. |
 | Sky blue, `#56B4E9`               | A person or an organisation.                                                                     |
 | A dashed outline with no fill     | A part that is planned and not built.                                                            |
 | A labelled outline round a group  | A trust boundary, on diagram 20 only.                                                            |
 
-Each box also has a text label for its kind, and each diagram shows the part of the legend it uses, so nothing is told by colour alone.
+Each diagram shows the part of the legend it uses.
+A heading, a shape, or a label also states the kind of each box, so nothing is told by colour alone.
 
 ## Diagram files
 
@@ -223,26 +224,28 @@ A draw.io diagram is one file, `docs/static/diagrams/<page>-<diagram>.drawio.svg
 The file is an SVG that also contains the diagram, so draw.io opens it for editing and a browser shows it as an image.
 The draw.io desktop app and the draw.io extension for VS Code both save this format.
 
-Five rules apply to a draw.io file:
+Seven rules apply to a draw.io file, and `project.md` of the docs-writing skill has them in full:
 
-- Save it with adaptive colours, so that it has a light and a dark form.
-  In the VS Code extension, that is the setting `hediet.vscode-drawio.svgAppearance` with the value `auto`.
+- Save it in its light form, with no adaptive colours.
 - Use the colours in [Legend](#legend), and shapes in place of icon images.
   An export of the draft of diagram 2 with draw.io 32.8.0 is 1.7 MB, because it contains 112 embedded images.
+- Use plain text labels, because draw.io saves a formatted or wrapped label as HTML with a PNG copy of it.
+- Draw it at most 690 pixels wide, because the page shrinks a wider diagram to fit the text column.
 - Show it with a Markdown image and the class `diagram`, and give the image a text alternative that describes what the diagram shows.
 - State its licence in `REUSE.toml`, because draw.io rewrites the whole file on every save and does not keep a comment.
 - Draw one diagram in one file, with one page.
 
 A script, `docs/static/diagram-zoom.js`, adds pan and zoom to every image with the class `diagram`.
 It uses the [Panzoom](https://github.com/timmywil/panzoom) library, which has an MIT licence and is kept in `docs/static/`.
-A reader zooms with the wheel or two fingers and drags to pan.
-The script also adds buttons to zoom in, zoom out, and reset, which a keyboard reaches, and a link that opens the file alone.
+The script adds buttons to zoom in, zoom out, and reset, which a keyboard reaches, and a link that opens the file alone.
+A reader also zooms with a pinch on a trackpad, or with the wheel while holding Ctrl, and drags a zoomed diagram to pan.
+A plain turn of the wheel scrolls the page, so a diagram never stops a reader who scrolls past it.
 
-Step 1 checks one thing before any other diagram is drawn.
-A draw.io SVG that is shown as an image takes its light or dark form from the browser.
-The site's theme switch can differ from the browser.
-If the two disagree in Chrome, Firefox, or Safari, the files are saved in their light form only.
-The dark theme then puts a white panel behind each figure.
+Step 1 checked how a draw.io SVG with adaptive colours takes its light or dark form when it is shown as an image.
+The check ran on 8 December 2026, with the site's theme switch set against the browser's setting.
+Chrome 158 and Firefox 159 followed the site's theme switch.
+WebKit 27.2, the engine of Safari, followed the browser's setting, and showed white text on a white page.
+So the files are saved in their light form only, and the site shows each diagram on a white panel in both themes.
 
 ## Issues to open
 
