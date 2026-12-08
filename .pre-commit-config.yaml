@@ -23,7 +23,7 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=3000", "--enforce-all"]
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.0
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         args: [--fix]
@@ -31,11 +31,11 @@ repos:
       - id: ruff-format
         files: ^(backend|datarecord-session|playbook|playbook-library)/
   - repo: https://github.com/fsfe/reuse-tool
-    rev: v6.2.0
+    rev: v6.3.0
     hooks:
       - id: reuse-lint-file
   - repo: https://github.com/betterleaks/betterleaks
-    rev: v1.10.1
+    rev: v2.0.0-rc.18
     hooks:
       - id: betterleaks
       - id: betterleaks
