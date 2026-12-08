@@ -184,6 +184,7 @@ jobs:
           rows=$(GOOGLE_APPLICATION_CREDENTIALS="$SHEET_CREDENTIALS" \
             uv run --project tools/user-sync --no-sync python tools/user-sync/read_sheet.py)
 
+          echo "Connecting to $VM_NAME"
           # printf is a shell builtin, so the rows are on no command line.
           script=/opt/manta/tools/user-sync/apply-on-vm.sh
           printf '%s' "$rows" | bash scripts/deploy/gcp-ssh.sh \
