@@ -255,7 +255,7 @@ function GridCell({
             onDragEnd={drag.onEnd}
             aria-label={`Drag ${label}. Use the move buttons from the keyboard`}
             title="Drag to move, onto a tab to move it there"
-            className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 absolute top-0 left-0 z-20 flex h-4 w-7 cursor-grab items-center justify-center rounded-br outline-none active:cursor-grabbing"
+            className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 absolute top-0 left-0 z-20 flex h-4 cursor-grab items-center justify-center rounded-br outline-none active:cursor-grabbing"
           >
             <RxDragHandleHorizontal size={14} />
           </button>
