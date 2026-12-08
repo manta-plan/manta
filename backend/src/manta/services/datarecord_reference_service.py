@@ -10,16 +10,16 @@ from fastapi import Depends, HTTPException
 from mypy_boto3_s3.client import S3Client
 
 from manta.config.s3_config import get_s3_client, s3_bucket_name
-from manta.routes.v1.requests.datarecord_reference_request import (
-    CreateDatarecordReferenceRequest,
-    UpdateDatarecordReferenceRequest,
-)
-from manta.services.datarecord_store_file import (
+from manta.entities.datarecord_store_file import (
     ROOT_REFERENCE,
     STORE_FILE,
     StoreFile,
     StoreReference,
     store_file_key,
+)
+from manta.routes.v1.requests.datarecord_reference_request import (
+    CreateDatarecordReferenceRequest,
+    UpdateDatarecordReferenceRequest,
 )
 from manta.services.errors import StoreNotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult

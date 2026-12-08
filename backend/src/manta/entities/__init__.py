@@ -8,6 +8,7 @@ from manta.entities.datarecord_session import (
     DatarecordSessionRegistration,
     DatarecordSessionStatus,
 )
+from manta.entities.datarecord_store_file import StoreFile, StoreReference
 from manta.entities.doc_chunk import DocChunk
 from manta.entities.project import Project
 from manta.entities.run import Run
@@ -21,6 +22,8 @@ __all__ = [
     "DocChunk",
     "Project",
     "Run",
+    "StoreFile",
+    "StoreReference",
     "User",
     "VectorBase",
 ]
