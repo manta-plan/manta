@@ -126,6 +126,20 @@ describe("chart SQL", () => {
     ).toContain("b.location = 'A'");
   });
 
+  it("takes no bus for a selected line, not its end buses", () => {
+    const at = { ...scope, level: { kind: "location" as const, location: "A" } };
+    const lineOnly = levelBusesSql({ ...at, lines: ["AC 0"] }, false);
+    expect(lineOnly, "the line's end buses stay out").not.toContain("manta.branches");
+    expect(lineOnly, "no bus at all").toContain("AND false");
+    expect(lineOnly, "a selected line replaces the level's location").not.toContain(
+      "b.location = 'A'",
+    );
+    expect(
+      levelBusesSql({ ...at, locations: ["B"], lines: ["AC 0"] }, false),
+      "the selected locations' buses only",
+    ).toContain("AND b.location IN ('B')");
+  });
+
   it("quotes names into the optimised mix query", async () => {
     await loadOptimisedMix(
       { ...scope, level: { kind: "bus", bus: "it's", location: null } },

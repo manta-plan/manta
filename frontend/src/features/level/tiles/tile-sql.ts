@@ -62,9 +62,12 @@ export function inputParts(level: Level, results: boolean): InputParts {
   }
 }
 
-/** The level's entities whether active in the period or not (for "not active"), at the selected locations. */
+/** The level's entities whether active in the period or not (for "not active"), in the map's selection. */
 function levelAllSql(scope: LevelQueryScope): string {
-  const conditions = ["true", ...levelConditions(scope.level, scope.locations, scope.filter)];
+  const conditions = [
+    "true",
+    ...levelConditions(scope.level, scope.locations, scope.filter, scope.lines),
+  ];
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 

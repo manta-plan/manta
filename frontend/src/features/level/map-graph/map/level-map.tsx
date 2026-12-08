@@ -43,21 +43,30 @@ import { useProjectStore } from "../../../project/store/project-store";
 import type { BasemapId, ToolId } from "../../../project/store/types";
 import { levelPageId } from "../../level";
 import { useLevelPage } from "../../level-page-context";
-import { useLevelStore } from "../../level-store";
+import { NO_SELECTION, useLevelStore } from "../../level-store";
 import {
   lineEndsOf,
   useAreaName,
   useBranches,
   useBuses,
   useFocusTarget,
+  levelOnlyScope,
   useHighlight,
   useRegions,
   useRoutes,
   useSites,
   type RegionRow,
 } from "../map-graph-data";
-import { locationClick } from "./location-click";
-import { boundsOf, locationPoints, padBounds, type Bounds, type LngLat } from "./map-geo";
+import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-click";
+import {
+  LEVEL_PADDING,
+  boundsOf,
+  locationPoints,
+  padBounds,
+  selectionBounds,
+  type Bounds,
+  type LngLat,
+} from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
 import { MapLegend, type LegendSpec } from "./map-legends";
 import { needsResults, rampColor, regionShadingLabel, useMapLayerStore } from "./map-layer-store";
@@ -69,8 +78,10 @@ import { useBoxSelect } from "./use-box-select";
 // fainter), location points, lines between locations and located entities,
 // over a CARTO or Esri basemap. The level highlights its members' buses and
 // lines (the far ends grey); at a location, bus or entity the map zooms to
-// them. A click opens a location or a line; Shift+drag, "Select locations"
-// and Ctrl/⌘+click select locations for the table.
+// them. A click selects a location or a line (lit like the level, and what
+// the table, tiles and chart show), Ctrl/⌘+click adds or removes one, a
+// click on a site opens it and one on empty map clears the selection;
+// Shift+drag and "Select locations" select locations by box.
 
 const LAYER = {
   regionFill: "level-regions-fill",
@@ -79,6 +90,7 @@ const LAYER = {
   branches: "level-branches",
   branchHit: "level-branches-hit",
   branchHover: "level-branches-hover",
+  branchSelected: "level-branches-selected",
   routeHalo: "level-route-halo",
   routeStroke: "level-route-stroke",
   siteLinks: "level-site-links",
@@ -89,8 +101,13 @@ const LAYER = {
 };
 const NO_REGIONS: RegionRow[] = [];
 const PULSE_SOURCE = "level-pulse-source";
-const LEVEL_PADDING = 0.18;
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
+const CLICK_LAYERS: ClickLayer[] = [
+  { id: LAYER.sites, kind: "entity", property: "entity" },
+  { id: LAYER.points, kind: "location", property: "location" },
+  { id: LAYER.branchHit, kind: "line", property: "entity" },
+  { id: LAYER.regionFill, kind: "location", property: "location" },
+];
 
 const MEASURE_OPTIONS: ToolbarModeOption<ToolId>[] = [
   { value: "select", label: "Off", icon: LuBan },
@@ -136,7 +153,8 @@ export function LevelMap() {
   const setActiveTool = useProjectStore((s) => s.setActiveTool);
   const appFocus = useProjectStore((s) => s.mapFocus);
   const selectedLocations = useLevelStore((s) => s.selectedLocations);
-  const setSelectedLocations = useLevelStore((s) => s.setSelectedLocations);
+  const selectedLines = useLevelStore((s) => s.selectedLines);
+  const setSelection = useLevelStore((s) => s.setSelection);
   const mapFocus = useLevelStore((s) => s.mapFocus);
   const setMapFocus = useLevelStore((s) => s.setMapFocus);
   const layers = useMapLayerStore();
@@ -153,6 +171,7 @@ export function LevelMap() {
   // A zoom or pan by hand since the last fit.
   const [isManual, setIsManual] = useState(false);
   const [refit, setRefit] = useState(0);
+  const [flyToSelection, setFlyToSelection] = useState(0);
 
   const pageId = levelPageId(level);
   const zoomable = ZOOMABLE.has(level.kind);
@@ -189,6 +208,10 @@ export function LevelMap() {
   const sitesData = useSites(scope);
   const sites = sitesData.status === "ready" ? sitesData.data : null;
   const highlight = useHighlight(level, scope, buses, branches);
+  const levelScope = scope && levelOnlyScope(scope);
+  const levelHighlight = useHighlight(level, levelScope, buses, branches);
+  const levelSitesData = useSites(levelScope);
+  const levelSites = levelSitesData.status === "ready" ? levelSitesData.data : null;
   const areaName = useAreaName();
 
   const focusEntity = mapFocus?.entity ?? (level.kind === "entity" ? level.entity : null);
@@ -209,7 +232,6 @@ export function LevelMap() {
   const colouring = colouringOn && colouringData.status === "ready" ? colouringData.data : null;
 
   const points = useMemo(() => locationPoints(buses ?? []), [buses]);
-  const selected = useMemo(() => new Set(selectedLocations), [selectedLocations]);
   const carrierColor = useCallback(
     (carrier: string | null) => (carrier && record?.carriers[carrier]?.color) || COLORS.accentLight,
     [record],
@@ -235,23 +257,21 @@ export function LevelMap() {
         regions.map((region) => {
           const location = region.location ?? "";
           const offshore = region.component === "offshore";
-          const on = Boolean(highlight && (highlight.all || highlight.locations.has(location)));
+          const on = Boolean(
+            highlight &&
+            (highlight.all ||
+              highlight.locations.has(location) ||
+              highlight.lineEndLocations.has(location)),
+          );
           let fill = on ? COLORS.accent : COLORS.muted;
           let fillOpacity = on ? 0.22 : 0.07;
-          let stroke = on ? COLORS.accentLight : COLORS.muted;
-          let strokeOpacity = on ? 0.9 : 0.45;
-          let width = on ? 1.2 : 0.6;
+          const stroke = on ? COLORS.accentLight : COLORS.muted;
+          const strokeOpacity = on ? 0.9 : 0.45;
+          const width = on ? 1.2 : 0.6;
           const value = shading?.values.get(location);
           if (shading) {
             fill = value === undefined ? COLORS.muted : rampColor(shadeScale.at(value));
             fillOpacity = value === undefined ? 0.06 : 0.62;
-          }
-          if (selected.has(location)) {
-            fill = COLORS.halo;
-            fillOpacity = 0.38;
-            stroke = COLORS.halo;
-            strokeOpacity = 1;
-            width = 1.8;
           }
           // Offshore regions: fainter.
           if (offshore) fillOpacity *= 0.7;
@@ -262,7 +282,7 @@ export function LevelMap() {
           };
         }),
       ),
-    [regions, highlight, shading, shadeScale, selected],
+    [regions, highlight, shading, shadeScale],
   );
 
   const lineScale = useMemo(() => scaleOf(colouring), [colouring]);
@@ -308,7 +328,9 @@ export function LevelMap() {
       collection(
         [...points].map(([location, coordinates]) => {
           const state =
-            highlight?.all || highlight?.locations.has(location)
+            highlight?.all ||
+            highlight?.locations.has(location) ||
+            highlight?.lineEndLocations.has(location)
               ? "on"
               : ends.has(location)
                 ? "end"
@@ -426,16 +448,16 @@ export function LevelMap() {
   }, [points]);
 
   const levelBounds = useMemo((): Bounds | null => {
-    if (!zoomable || !highlight) return null;
+    if (!zoomable || !levelHighlight) return null;
     const lit: LngLat[] = [];
-    for (const location of [...highlight.locations, ...ends]) {
+    for (const location of [...levelHighlight.locations, ...lineEndsOf(levelHighlight, lines)]) {
       const at = points.get(location);
       if (at) lit.push(at);
     }
-    for (const site of sites ?? []) lit.push([site.lon, site.lat]);
+    for (const site of levelSites ?? []) lit.push([site.lon, site.lat]);
     const found = boundsOf(lit);
     return found && padBounds(found, LEVEL_PADDING);
-  }, [zoomable, highlight, ends, points, sites]);
+  }, [zoomable, levelHighlight, lines, points, levelSites]);
 
   const focusBounds = useMemo((): Bounds | null => {
     if (!mapFocus || !target) return null;
@@ -467,6 +489,20 @@ export function LevelMap() {
     map.fitBounds(wanted, { padding: 16, duration: 600, maxZoom: 12 });
     // wanted is rebuilt each render; wantedKey says when it changed.
   }, [isLoaded, wantedKey, refit]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const bounds = selectionBounds(
+      { locations: selectedLocations, lines: selectedLines },
+      points,
+      branches,
+      routes,
+    );
+    if (flyToSelection === 0 || !map || !bounds) return;
+    setIsManual(false);
+    map.fitBounds(bounds, { padding: 16, duration: 600, maxZoom: 12 });
+    // Only on a click's request: a selection changed elsewhere, or data arriving, never moves the camera.
+  }, [flyToSelection]);
 
   // "Zoom to Area of Interest" (View menu): the whole record.
   const lastAppFocus = useRef(appFocus?.at);
@@ -509,24 +545,20 @@ export function LevelMap() {
     isSelecting: layers.isSelecting,
     points,
     selected: selectedLocations,
-    onSelect: setSelectedLocations,
+    onSelect: (locations, add) => setSelection({ locations, lines: add ? selectedLines : [] }),
   });
 
   const onClick = (event: MapLayerMouseEvent) => {
     if (measureMode) return;
-    const feature = event.features?.[0];
-    if (!feature) return;
-    const layerId = feature.layer.id;
-    const properties = feature.properties as Record<string, unknown>;
-    if (layerId === LAYER.points || layerId === LAYER.regionFill) {
-      const location = String(properties.location ?? "");
-      if (!location) return;
+    const click = mapClick(event.features ?? [], CLICK_LAYERS);
+    if (click.kind === "none") setSelection(NO_SELECTION);
+    else if (click.kind === "entity") openLevel({ kind: "entity", entity: click.name });
+    else {
       const multi = event.originalEvent.ctrlKey || event.originalEvent.metaKey;
-      const click = locationClick(level, selectedLocations, location, multi);
-      if (click.kind === "select") setSelectedLocations(click.locations);
-      else openLevel(click.level);
-    } else if (layerId === LAYER.branchHit || layerId === LAYER.sites) {
-      openLevel({ kind: "entity", entity: String(properties.entity) });
+      const selection = { locations: selectedLocations, lines: selectedLines };
+      const next = selectionClick(level, selection, click, multi);
+      setSelection(next);
+      if (fliesTo(next)) setFlyToSelection((n) => n + 1);
     }
   };
 
@@ -678,6 +710,21 @@ export function LevelMap() {
             }}
           />
           <Layer
+            id={LAYER.branchSelected}
+            type="line"
+            filter={["in", ["get", "entity"], ["literal", selectedLines]]}
+            layout={{
+              "line-cap": "round",
+              "line-join": "round",
+              visibility: showLines && selectedLines.length > 0 ? "visible" : "none",
+            }}
+            paint={{
+              "line-color": COLORS.halo,
+              "line-width": ["+", ["get", "width"], 2],
+              "line-opacity": 0.9,
+            }}
+          />
+          <Layer
             id={LAYER.branchHover}
             type="line"
             filter={["==", ["get", "entity"], hovered ?? ""]}
@@ -692,7 +739,8 @@ export function LevelMap() {
               "line-opacity": 0.9,
             }}
           />
-          {/* Transparent but still hit by queries: MapLibre tests a line against its width, not its opacity. */}
+          {/* Transparent but still hit by queries: MapLibre tests a line against its width, not its opacity.
+              A few px wider than the drawn line, so a click beside a line reaches the polygon under it. */}
           <Layer
             id={LAYER.branchHit}
             type="line"
@@ -701,7 +749,7 @@ export function LevelMap() {
               "line-join": "round",
               visibility: showLines ? "visible" : "none",
             }}
-            paint={{ "line-width": 14, "line-opacity": 0 }}
+            paint={{ "line-width": ["+", ["get", "width"], 4], "line-opacity": 0 }}
           />
         </Source>
 
@@ -886,8 +934,8 @@ export function LevelMap() {
           icon={LuSquareDashedMousePointer}
           label={
             layers.isSelecting
-              ? "Select locations: on (drag a box; Shift+drag adds, Ctrl/⌘+click toggles one)"
-              : "Select locations (Shift+drag adds, Ctrl/⌘+click toggles one)"
+              ? "Select locations: on (drag a box). Click selects one, Ctrl/⌘+click adds or removes, Shift+drag adds"
+              : "Select locations. Click selects one, Ctrl/⌘+click adds or removes, Shift+drag adds"
           }
           active={layers.isSelecting}
           onClick={() => layers.setSelecting(!layers.isSelecting)}

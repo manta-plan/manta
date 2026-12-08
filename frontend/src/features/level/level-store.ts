@@ -43,6 +43,16 @@ export interface PickedSeries {
   unit: string | null;
 }
 
+/** What is selected on the map: locations and lines (or links), by name. */
+export interface Selection {
+  locations: readonly string[];
+  lines: readonly string[];
+}
+
+export const NO_SELECTION: Selection = { locations: [], lines: [] };
+
+const sortedSet = (names: readonly string[]) => [...new Set(names)].sort();
+
 export type MapGraphTab = "map" | "graph";
 
 export type MapFocus = { kind: "entity"; entity: string } | { kind: "route"; entity: string };
@@ -79,10 +89,12 @@ interface LevelState {
   splitRatio: number;
   setSplitRatio: (ratio: number) => void;
 
-  /** Locations selected on the map: the table shows only entities there (a line if either end is). Kept across levels. */
+  /** Locations selected on the map (a click selects one, Ctrl/⌘+click adds or removes, a box adds many), lit there and marked in the tree: the table, tiles, chart and map show only entities there (a line if either end is), or one of `selectedLines`. Kept across levels; opening a level from the tree clears it. */
   selectedLocations: string[];
-  setSelectedLocations: (locations: string[]) => void;
-  toggleSelectedLocation: (location: string) => void;
+  /** Lines and links selected on the map, the other half of the selection. */
+  selectedLines: string[];
+  /** Sets both halves of the selection, each sorted and de-duplicated. */
+  setSelection: (selection: Selection) => void;
 
   /** A pick from the other tree that narrows the level whose page id is `context` (level-pick). Cleared on navigation. */
   crossFilter: { context: string | null; filter: CrossFilter } | null;
@@ -144,14 +156,9 @@ export const useLevelStore = create<LevelState>((set) => ({
     set({ splitRatio: Math.min(SPLIT_RATIO_MAX, Math.max(SPLIT_RATIO_MIN, ratio)) }),
 
   selectedLocations: [],
-  setSelectedLocations: (selectedLocations) =>
-    set({ selectedLocations: [...new Set(selectedLocations)].sort() }),
-  toggleSelectedLocation: (location) =>
-    set((state) => ({
-      selectedLocations: state.selectedLocations.includes(location)
-        ? state.selectedLocations.filter((item) => item !== location)
-        : [...state.selectedLocations, location].sort(),
-    })),
+  selectedLines: [],
+  setSelection: ({ locations, lines }) =>
+    set({ selectedLocations: sortedSet(locations), selectedLines: sortedSet(lines) }),
 
   crossFilter: null,
   setCrossFilter: (context, filter) => set({ crossFilter: filter && { context, filter } }),
@@ -208,6 +215,7 @@ export const useLevelStore = create<LevelState>((set) => ({
       period: null,
       timeWindow: null,
       selectedLocations: [],
+      selectedLines: [],
       crossFilter: null,
       columnFilters: {},
       columnSort: null,

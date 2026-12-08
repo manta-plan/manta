@@ -7,7 +7,14 @@ import { setRecordCatalog } from "../../../project/lib/record-server/client";
 import { ALL_ENTITIES } from "../../level";
 import { busCarrierOrder } from "../graph/graph-data";
 import { shortId } from "../graph/graph-look";
-import { boundsOf, locationPoints, padBounds } from "../map/map-geo";
+import {
+  LEVEL_PADDING,
+  boundsOf,
+  locationPoints,
+  padBounds,
+  selectionBounds,
+  type LngLat,
+} from "../map/map-geo";
 import {
   LINE_COLOURING_OPTIONS,
   REGION_SHADING_ROWS,
@@ -99,6 +106,115 @@ describe("map geometry", () => {
   });
 });
 
+describe("the box a click flies to", () => {
+  const points = new Map<string, LngLat>([
+    ["A", [4, 50]],
+    ["B", [5, 51]],
+    ["C", [6, 50]],
+    ["D", [8, 52]],
+  ]);
+  const branch = (
+    entity: string,
+    location0: string,
+    location1: string,
+    ctype = "Line",
+  ): BranchRow => ({
+    entity,
+    ctype,
+    carrier: "AC",
+    bus0: location0,
+    bus1: location1,
+    location0,
+    location1,
+    capacity: null,
+    capacity_opt: null,
+  });
+  const branches = [branch("AB", "A", "B"), branch("CD", "C", "D"), branch("K", "A", "D", "Link")];
+  const routes = new Map<string, LngLat[]>([
+    [
+      "CD",
+      [
+        [6, 50],
+        [7, 49],
+        [8, 52],
+      ],
+    ],
+  ]);
+  const bounds = (locations: string[], lines: string[]) =>
+    selectionBounds({ locations, lines }, points, branches, routes);
+
+  it("is null for an empty selection, or one with no place", () => {
+    expect(bounds([], [])).toBeNull();
+    expect(bounds(["nowhere"], [])).toBeNull();
+  });
+
+  it("frames one location with the far ends of its Lines, as its level did, not its Links", () => {
+    expect(bounds(["A"], [])).toEqual(
+      padBounds(
+        [
+          [4, 50],
+          [5, 51],
+        ],
+        LEVEL_PADDING,
+      ),
+    );
+    const alone = selectionBounds({ locations: ["A"], lines: [] }, points, [], null);
+    const [[west], [east]] = alone!;
+    expect(east - west, "a lone point still gets a size").toBeGreaterThan(0);
+  });
+
+  it("frames two locations together", () => {
+    expect(bounds(["A", "C"], [])).toEqual(
+      padBounds(
+        [
+          [4, 50],
+          [8, 52],
+        ],
+        LEVEL_PADDING,
+      ),
+    );
+  });
+
+  it("frames a line by its ends, padded like a focused line", () => {
+    expect(bounds([], ["AB"])).toEqual(
+      padBounds(
+        [
+          [4, 50],
+          [5, 51],
+        ],
+        0.35,
+        0.05,
+      ),
+    );
+  });
+
+  it("frames a line along its route", () => {
+    expect(bounds([], ["CD"])).toEqual(
+      padBounds(
+        [
+          [6, 49],
+          [8, 52],
+        ],
+        0.35,
+        0.05,
+      ),
+    );
+  });
+
+  it("frames a location and a line together, padded like a line", () => {
+    expect(bounds(["B"], ["CD"])).toEqual(
+      padBounds(
+        [
+          [4, 49],
+          [8, 52],
+        ],
+        0.35,
+        0.05,
+      ),
+    );
+  });
+});
+
 describe("graph helpers", () => {
   it("orders bus carriers by own-named buses first, then by count", () => {
     expect(busCarrierOrder(buses)).toEqual(["AC", "H2"]);
@@ -147,6 +263,76 @@ describe("what the level highlights", () => {
     expect(h.buses.has("BE0 2")).toBe(true);
   });
 
+  it("lights only the selected locations, their buses and the members' lines, whatever the level", () => {
+    const selectionRow = { locations: ["BE0 2"], buses: ["BE0 2"], lines: ["L1"], members: 5 };
+    for (const level of [ALL_ENTITIES, { kind: "location", location: "BE0 1" } as const]) {
+      const h = highlightOf(level, selectionRow, buses, branches, {
+        locations: ["BE0 1", "BE0 2"],
+        lines: [],
+      });
+      expect(h.all, "a selection never lights everything").toBe(false);
+      expect([...h.locations].sort()).toEqual(["BE0 1", "BE0 2"]);
+      expect([...h.buses].sort()).toEqual(["BE0 1", "BE0 1 H2", "BE0 2"]);
+      expect([...h.lines]).toEqual(["L1"]);
+      expect(h.members).toBe(5);
+    }
+    expect(
+      highlightOf(ALL_ENTITIES, row, buses, branches, { locations: [], lines: [] }).all,
+      "an empty selection is the level's highlight",
+    ).toBe(true);
+  });
+
+  it("lights a selected line's end locations for the map, not as selected locations", () => {
+    const lineRow = { locations: ["BE0 1"], buses: ["BE0 1", "BE0 2"], lines: ["L1"], members: 1 };
+    const h = highlightOf(ALL_ENTITIES, lineRow, buses, branches, { locations: [], lines: ["L1"] });
+    expect([...h.lines]).toEqual(["L1"]);
+    expect([...h.lineEndLocations].sort(), "both ends lit on the map").toEqual(["BE0 1", "BE0 2"]);
+    expect(h.locations.size, "the ends are not selected").toBe(0);
+    expect(h.buses.size).toBe(0);
+  });
+
+  it("lights a selected Link's end locations too", () => {
+    const link: BranchRow = { ...branches[0], entity: "K1", ctype: "Link", location1: "BE0 3" };
+    const linkRow = { locations: ["BE0 1"], buses: ["BE0 1"], lines: [], members: 1 };
+    const h = highlightOf(ALL_ENTITIES, linkRow, buses, [...branches, link], {
+      locations: [],
+      lines: ["K1"],
+    });
+    expect([...h.lineEndLocations].sort()).toEqual(["BE0 1", "BE0 3"]);
+    expect(h.locations.size).toBe(0);
+  });
+
+  it("lights no line ends without a selected line", () => {
+    expect(highlightOf(ALL_ENTITIES, row, buses, branches).lineEndLocations.size).toBe(0);
+    expect(
+      highlightOf(ALL_ENTITIES, row, buses, branches, { locations: ["BE0 2"], lines: [] })
+        .lineEndLocations.size,
+      "a selected location lights no line's ends",
+    ).toBe(0);
+  });
+
+  it("lights a selected line and a selected location together", () => {
+    const both = highlightOf({ kind: "location", location: "BE0 2" }, row, buses, branches, {
+      locations: ["BE0 2"],
+      lines: ["L1"],
+    });
+    expect([...both.locations]).toEqual(["BE0 2"]);
+    expect([...both.lines]).toEqual(["L1"]);
+    expect([...both.buses]).toEqual(["BE0 2"]);
+  });
+
+  it("drops the selection, locations and lines, for what the map frames", () => {
+    const scope = {
+      level: ALL_ENTITIES,
+      period: "2030",
+      timeWindow: null,
+      locations: ["A"],
+      lines: ["L1"],
+    };
+    expect(levelOnlyScope(scope)).toMatchObject({ locations: [], lines: [] });
+    expect(baseScope(scope)).toMatchObject({ locations: [], lines: [] });
+  });
+
   it("drops the level's filters for what the whole map reads", () => {
     const scope = {
       level: { kind: "location" as const, location: "BE0 1" },
@@ -160,6 +346,7 @@ describe("what the level highlights", () => {
       period: "2030",
       timeWindow: null,
       locations: [],
+      lines: [],
       filter: null,
     });
     expect(levelOnlyScope(scope).locations).toEqual([]);
@@ -282,6 +469,7 @@ describe("map summary", () => {
     locations: new Set(locations),
     buses: new Set(locations),
     lines: new Set(lines),
+    lineEndLocations: new Set(),
     members,
   });
 
@@ -315,6 +503,17 @@ describe("map summary", () => {
     expect(mapSummaryText(summary, true)).toBe(
       "1 of 4 buses, 1 line ends · 1 of 2 lines · 0 of 202 entities have their own location",
     );
+  });
+
+  it("counts only the selection when only a line is selected, not its lit end locations", () => {
+    const lineRow = { locations: ["BE0 1"], buses: ["BE0 1", "BE0 2"], lines: ["L1"], members: 1 };
+    const h = highlightOf(ALL_ENTITIES, lineRow, buses, branches, { locations: [], lines: ["L1"] });
+    expect(mapSummaryOf(ALL_ENTITIES, h, buses, branches, null)).toMatchObject({
+      buses: 0,
+      lines: 1,
+      lineEnds: 2,
+      members: 1,
+    });
   });
 
   it("counts every line for All entities, one member for an entity, no siting without geometry", () => {

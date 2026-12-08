@@ -12,6 +12,7 @@ import {
   levelCtes,
   membersSql,
   scopeKey,
+  selectionCondition,
   spanCondition,
   spanSql,
   timestepSql,
@@ -45,6 +46,33 @@ describe("level SQL", () => {
       conditions.some((condition) => condition.includes("'A'")),
       "entities at B need not touch A",
     ).toBe(false);
+  });
+
+  it("narrows by the selection as a union of its parts that are set", () => {
+    expect(selectionCondition(["A"], []), "locations only").toBe("list_has_any(locations, ['A'])");
+    expect(selectionCondition([], ["AC 0", "it's"]), "lines only").toBe(
+      "entity IN ('AC 0', 'it''s')",
+    );
+    expect(selectionCondition(["A", "B"], ["AC 0"]), "both").toBe(
+      "(list_has_any(locations, ['A', 'B']) OR entity IN ('AC 0'))",
+    );
+    expect(selectionCondition([], []), "no selection, no condition").toBeNull();
+    expect(levelConditions(ALL_ENTITIES), "nothing changes without a selection").toEqual([]);
+  });
+
+  it("lets selected lines replace a location level's location too", () => {
+    expect(levelConditions({ kind: "location", location: "A" }, [], null, ["AC 0"])).toEqual([
+      "entity IN ('AC 0')",
+    ]);
+    expect(levelConditions({ kind: "component", ctype: "Line" }, ["B"], null, ["AC 0"])).toEqual([
+      "ctype = 'Line'",
+      "(list_has_any(locations, ['B']) OR entity IN ('AC 0'))",
+    ]);
+  });
+
+  it("keys a scope by its selected lines as well as its locations", () => {
+    const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null, locations: ["A"] };
+    expect(scopeKey({ ...scope, lines: ["AC 0"] })).not.toBe(scopeKey(scope));
   });
 
   it("keeps non-location narrowing when locations are selected", () => {
