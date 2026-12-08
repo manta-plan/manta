@@ -33,6 +33,7 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { COMING_SOON_HINT } from "./dialog-parts";
 import { beforeAfter, useDraftFigures } from "./use-draft-figures";
 import { useRecordDrafts, useShownDraft } from "../../project/lib/use-shown-draft";
 import { useOpenRecordPage } from "../../project/lib/use-record-page";
