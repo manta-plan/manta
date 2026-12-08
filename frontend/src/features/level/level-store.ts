@@ -90,6 +90,8 @@ interface LevelState {
 
   /** The table's column filters, by column key, and its sort. Cleared on navigation. */
   columnFilters: Record<string, ColumnFilter>;
+  graphFilterPage: string | null;
+  setGraphGroup: (level: Level, entities: string[]) => void;
   setColumnFilter: (column: string, filter: ColumnFilter | null) => void;
   columnSort: ColumnSort | null;
   setColumnSort: (sort: ColumnSort | null) => void;
@@ -113,7 +115,7 @@ interface LevelState {
   setChartAggregation: (aggregation: string | null) => void;
 
   /** On opening another level: what belongs to the last one goes. */
-  resetForLevel: () => void;
+  resetForLevel: (page: string | null) => void;
   /** On opening another project: the period, window and selection belong to the last one. */
   resetForProject: () => void;
 }
@@ -157,6 +159,13 @@ export const useLevelStore = create<LevelState>((set) => ({
   setCrossFilter: (context, filter) => set({ crossFilter: filter && { context, filter } }),
 
   columnFilters: {},
+  graphFilterPage: null,
+  setGraphGroup: (level, entities) =>
+    set({
+      graphFilterPage: levelPageId(level),
+      columnFilters: { entity: { kind: "values", values: entities } },
+      crossFilter: null,
+    }),
   setColumnFilter: (column, filter) =>
     set((state) => {
       const { [column]: _dropped, ...rest } = state.columnFilters;
@@ -194,17 +203,19 @@ export const useLevelStore = create<LevelState>((set) => ({
   chartAggregation: null,
   setChartAggregation: (chartAggregation) => set({ chartAggregation, pickedSeries: [] }),
 
-  resetForLevel: () =>
-    set({
+  resetForLevel: (page) =>
+    set(({ graphFilterPage, columnFilters }) => ({
       crossFilter: null,
-      columnFilters: {},
+      columnFilters: page !== null && graphFilterPage === page ? columnFilters : {},
+      graphFilterPage: graphFilterPage === page ? page : null,
       columnSort: null,
       mapFocus: null,
       pickedSeries: [],
       expandedBlock: null,
-    }),
+    })),
   resetForProject: () =>
     set({
+      graphFilterPage: null,
       period: null,
       timeWindow: null,
       selectedLocations: [],

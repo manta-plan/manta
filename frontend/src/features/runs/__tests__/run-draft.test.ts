@@ -9,6 +9,7 @@ import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
   describeStepErrors,
   getActiveSteps,
+  getRunLogStepNames,
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
   getStepErrors,
@@ -63,6 +64,20 @@ describe("skipped steps", () => {
 
     expect(getSkippedRunStepIds(steps)).toEqual(["expansion_myopic"]);
     expect(getSkippedRunStepIds(null)).toEqual([]);
+  });
+});
+
+describe("getRunLogStepNames", () => {
+  it("lists the steps that run a block, without the skipped ones", () => {
+    const steps = [
+      runStep("cluster", "COMPLETED"),
+      runStep("expansion_myopic", "SKIPPED"),
+      { ...runStep("nested", "UNKNOWN"), block: null },
+      runStep("dispatch", "NOT_STARTED"),
+    ];
+
+    expect(getRunLogStepNames(steps)).toEqual(["cluster", "dispatch"]);
+    expect(getRunLogStepNames(null)).toEqual([]);
   });
 });
 
