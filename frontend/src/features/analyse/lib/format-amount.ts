@@ -2,17 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { NEGLIGIBLE, NEGLIGIBLE_TEXT } from "../../project/lib/negligible";
 import { formatValue } from "../../project/lib/use-widget-chart";
 
 // How an amount reads in legends, deltas, labels and tables: one formatter, so the same
 // number prints the same everywhere.
 
 const MINUS = "−";
-
-/** Below this size an amount reads as nothing: solver noise, not a quantity. */
-export const NEGLIGIBLE = 0.001;
-
-export const NEGLIGIBLE_TEXT = "≈0";
 
 /** An amount to a few significant digits; a nonzero one below NEGLIGIBLE reads "≈0". */
 export function formatAmount(value: number) {
