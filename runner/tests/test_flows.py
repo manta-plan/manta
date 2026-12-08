@@ -10,6 +10,7 @@ flow through its undecorated function, the runner with `run_deployment` stubbed.
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -25,6 +26,11 @@ from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
 from playbook.blocks.registry import BlockDescription, BlockSpec, register
 from playbook.blocks.tests.fakes import commit_root, commit_step, steps
 from playbook.playbooks import BlockStepDoc, PlaybookDoc
+from prefect.settings import (
+    PREFECT_LOGGING_EXTRA_LOGGERS,
+    PREFECT_LOGGING_LEVEL,
+    temporary_settings,
+)
 
 from runner import flows
 from runner.config import UnknownEnvironmentError
@@ -215,6 +221,19 @@ def test_the_block_flow_imports_the_job_containers_block_library_before_looking_
     )
 
     load_sources.assert_called_once_with()
+
+
+def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set(
+    root: dict,
+) -> None:
+    unset, own = logging.getLogger(f"block-{uuid4()}"), logging.getLogger(f"block-{uuid4()}")
+    own.setLevel(logging.ERROR)
+    extra = f"{unset.name},{own.name}"
+
+    with temporary_settings({PREFECT_LOGGING_LEVEL: "DEBUG", PREFECT_LOGGING_EXTRA_LOGGERS: extra}):
+        flows.run_block.fn(block="runtime_fake", step_name="cluster", config={}, revision=root)
+
+    assert (unset.level, own.level) == (logging.DEBUG, logging.ERROR)
 
 
 def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
