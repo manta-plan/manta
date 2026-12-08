@@ -45,7 +45,7 @@ export function InsertMenu({
             </Menu.Item>
             <Menu.Item onClick={() => onAdd(blankCustomItem())} className={itemClassName}>
               <LuSlidersHorizontal size={13} className="shrink-0" />
-              New widget
+              Widget
             </Menu.Item>
             <Menu.Separator className="bg-surface-600 my-1 h-px" />
             <Menu.Item onClick={onChooseFromLibrary} className={itemClassName}>

@@ -30,6 +30,14 @@ import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
 import { FROZEN_STORED_NOTE } from "../lib/freeze";
+import {
+  isLibraryDrag,
+  itemOfLibraryRef,
+  libraryRefOf,
+  setLibraryDragging,
+  useLibraryDragging,
+  type LibraryRef,
+} from "../lib/library-drag";
 import { printDashboard } from "../lib/print-dashboard";
 import { FreezeDialog } from "./freeze-dialog";
 import {
@@ -39,7 +47,7 @@ import {
   FrozenTabRuns,
   UnavailableRun,
 } from "./frozen-view";
-import { DashboardGrid, type ResizePatch } from "./dashboard-grid";
+import { DashboardGrid, type ResizePatch, type WidgetDrag } from "./dashboard-grid";
 import { FilterWidget } from "./filter-widget";
 import { InsertMenu } from "./insert-menu";
 import { DATA_DRAWER_DEFAULT_HEIGHT, WidgetDataDrawer } from "./widget-data-drawer";
@@ -47,7 +55,7 @@ import { PRESET_WIDGETS } from "./inspect-widget-registry";
 import { CustomWidget } from "./custom-widget";
 import { NoteWidget } from "./note-widget";
 import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
-import { moveItem, snapHeight } from "../lib/dashboard-layout";
+import { moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
 import { copyWidgetItem, newCustomItem, type WidgetSetItem } from "../lib/widget-sets";
@@ -101,11 +109,16 @@ function TabBar({
   dashboard,
   activeTabId,
   isEditing,
+  isDragging,
+  onDropOnTab,
   setRef,
 }: {
   dashboard: Dashboard;
   activeTabId: string;
   isEditing: boolean;
+  /** A widget is being dragged, so the other tabs take it. */
+  isDragging: boolean;
+  onDropOnTab: (tabId: string, data: DataTransfer) => void;
   setRef: (scope: RefScope, field: RefField, value: string | null | undefined) => void;
 }) {
   const setActiveTab = useProjectStore((s) => s.setActiveTab);
@@ -113,6 +126,9 @@ function TabBar({
   const removeTab = useProjectStore((s) => s.removeTab);
   const addTab = useProjectStore((s) => s.addTab);
   const activeTab = dashboard.tabs.find((tab) => tab.id === activeTabId);
+  const isLibraryDragging = useLibraryDragging();
+  const isDropTarget = isEditing && (isDragging || isLibraryDragging);
+  const [overTabId, setOverTabId] = useState<string | null>(null);
   const [toRemove, setToRemove] = useState<{ id: string; label: string; widgets: number } | null>(
     null,
   );
@@ -164,11 +180,32 @@ function TabBar({
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(dashboard.id, tab.id)}
+              onDragOver={
+                isDropTarget && !isActive
+                  ? (event) => {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer)
+                        ? "copy"
+                        : "move";
+                      setOverTabId(tab.id);
+                    }
+                  : undefined
+              }
+              onDragLeave={() => setOverTabId(null)}
+              onDrop={
+                isDropTarget && !isActive
+                  ? (event) => {
+                      event.preventDefault();
+                      setOverTabId(null);
+                      onDropOnTab(tab.id, event.dataTransfer);
+                    }
+                  : undefined
+              }
               className={`focus-visible:bg-surface-800 flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-[12px] font-medium outline-none ${
                 isActive
                   ? "border-accent-500 text-surface-50"
                   : "text-surface-400 hover:text-surface-100 border-transparent"
-              }`}
+              } ${isDropTarget && !isActive ? "outline-surface-500 outline-1 outline-dashed" : ""} ${overTabId === tab.id ? "bg-accent-600/25 text-surface-50" : ""}`}
             >
               {tab.label || "Untitled tab"}
               {setsOwn(tab) && (
@@ -233,6 +270,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const store = useProjectStore.getState;
   const addWidget = useAddWidget();
   const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const [isPrinting, setPrinting] = useState(false);
   useEffect(() => {
     if (!isPrinting) return;
@@ -380,6 +418,31 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     });
     store().setFreshItemId(copy.id);
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
+  };
+  const widgetDrag: WidgetDrag = {
+    draggingId,
+    onStart: setDraggingId,
+    onEnd: () => setDraggingId(null),
+    onDrop: (beforeId) => {
+      if (draggingId) updateItems((list) => placeItem(list, draggingId, beforeId), "Move widget");
+      setDraggingId(null);
+    },
+    onDropLibrary: (ref, beforeId) => addFromLibrary(ref, tab, beforeId),
+  };
+  const addFromLibrary = (ref: LibraryRef, into: DashboardTab, beforeId: string | null) => {
+    setLibraryDragging(false);
+    const item = itemOfLibraryRef(ref, store().myWidgets);
+    if (!item) return;
+    if (item.kind === "custom" || item.kind === "note") store().setFreshItemId(item.id);
+    store().addItem(dashboardId, into.id, item, beforeId);
+    showToast({ title: `Added “${itemLabel(item)}” to ${into.label}` });
+  };
+  const dropOnTab = (toTabId: string, data: DataTransfer) => {
+    const ref = isLibraryDrag(data) ? libraryRefOf(data) : null;
+    const target = dashboard.tabs.find((candidate) => candidate.id === toTabId);
+    if (ref && target) addFromLibrary(ref, target, null);
+    else if (draggingId) store().moveItemToTab(dashboardId, tab.id, toTabId, draggingId);
+    setDraggingId(null);
   };
   const insertBefore = (beforeId: string, item: WidgetSetItem) => {
     store().setInsertTarget({ dashboardId, tabId: tab.id, beforeItemId: beforeId });
@@ -653,7 +716,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
         </>
       )}
       <div data-print="hide" className="contents">
-        <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} setRef={setRef} />
+        <TabBar
+          dashboard={dashboard}
+          activeTabId={tab.id}
+          isEditing={isEditing}
+          isDragging={draggingId !== null}
+          onDropOnTab={dropOnTab}
+          setRef={setRef}
+        />
       </div>
 
       <InspectFilterContext.Provider value={filterContext}>
@@ -670,6 +740,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               }
               onMove={(id, step) => updateItems((list) => moveItem(list, id, step), "Move widget")}
               onInsert={insertBefore}
+              drag={widgetDrag}
               onChooseFromLibrary={chooseFromLibrary}
             >
               {items.length === 0 && (
@@ -784,7 +855,7 @@ function PageMessage({
 // before anything on it can draw.
 // `pageId` is a dashboard.
 const LAYOUT_HINT =
-  "Use + to insert before a widget · drag its edges to resize · × removes it · rename or add tabs above";
+  "Use + to insert before a widget · drag its edges to resize · drag the grip to move it, onto a tab to send it there · × removes it · rename or add tabs above";
 
 export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   const catalogueState = useLoadResultCatalogue();

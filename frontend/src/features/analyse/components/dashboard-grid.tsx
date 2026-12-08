@@ -4,12 +4,15 @@
 
 import {
   useRef,
+  useState,
   type CSSProperties,
+  type DragEvent,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
 import { LuArrowDown, LuArrowUp, LuPlus, LuX } from "react-icons/lu";
+import { RxDragHandleHorizontal } from "react-icons/rx";
 import {
   GRID_COLUMNS,
   GRID_GAP_PX,
@@ -23,9 +26,34 @@ import {
   nextWidth,
   snapHeight,
 } from "../lib/dashboard-layout";
+import {
+  isLibraryDrag,
+  libraryRefOf,
+  useLibraryDragging,
+  type LibraryRef,
+} from "../lib/library-drag";
 import { itemLabel } from "../lib/widget-library";
 import type { WidgetSetItem } from "../lib/widget-sets";
 import { InsertMenu } from "./insert-menu";
+
+/** What a drag of a widget needs from the page: which one is held, and where it may land. */
+export interface WidgetDrag {
+  draggingId: string | null;
+  onStart: (id: string) => void;
+  onEnd: () => void;
+  /** Drops the held widget before `beforeId`, or last. */
+  onDrop: (beforeId: string | null) => void;
+  /** Drops a widget from the library before `beforeId`, or last. */
+  onDropLibrary: (ref: LibraryRef, beforeId: string | null) => void;
+}
+
+const NO_DRAG: WidgetDrag = {
+  draggingId: null,
+  onStart: () => {},
+  onEnd: () => {},
+  onDrop: () => {},
+  onDropLibrary: () => {},
+};
 
 export interface ResizePatch {
   cols?: number;
@@ -168,6 +196,7 @@ function GridCell({
   onInsert,
   onChooseFromLibrary,
   isInsertTarget,
+  drag,
 }: {
   item: WidgetSetItem;
   isEditing: boolean;
@@ -181,8 +210,12 @@ function GridCell({
   onInsert: (added: WidgetSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
+  drag: WidgetDrag;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
+  const [isOver, setOver] = useState(false);
+  const accepts = (data: DataTransfer) =>
+    isLibraryDrag(data) || (drag.draggingId !== null && drag.draggingId !== item.id);
   const columns = itemColumns(item);
   const height = itemHeight(item);
   const label = itemLabel(item);
@@ -191,16 +224,53 @@ function GridCell({
       ref={cellRef}
       role="listitem"
       data-item-id={item.id}
+      onDragOver={
+        isEditing
+          ? (event: DragEvent) => {
+              if (!accepts(event.dataTransfer)) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer) ? "copy" : "move";
+              setOver(true);
+            }
+          : undefined
+      }
+      onDragLeave={isEditing ? () => setOver(false) : undefined}
+      onDrop={
+        isEditing
+          ? (event: DragEvent) => {
+              if (!accepts(event.dataTransfer)) return;
+              event.preventDefault();
+              setOver(false);
+              dropOn(event.dataTransfer, drag, item.id);
+            }
+          : undefined
+      }
       style={height === null ? undefined : ({ "--cell-height": `${height}px` } as CSSProperties)}
       className={`relative min-w-0 break-inside-avoid ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
         isEditing
-          ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget ? "outline-accent-500" : "outline-surface-500"}`
+          ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      }`}
+      } ${drag.draggingId === item.id ? "opacity-40" : ""}`}
     >
       {children}
       {isEditing && (
         <>
+          <button
+            type="button"
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", label);
+              if (cellRef.current) event.dataTransfer.setDragImage(cellRef.current, 16, 16);
+              drag.onStart(item.id);
+            }}
+            onDragEnd={drag.onEnd}
+            aria-label={`Drag ${label}. Use the move buttons from the keyboard`}
+            title="Drag to move, onto a tab to move it there"
+            className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 absolute top-0 left-[3px] z-20 flex h-4 cursor-grab items-center justify-center rounded-br outline-none active:cursor-grabbing"
+          >
+            <RxDragHandleHorizontal size={14} />
+          </button>
           <InsertMenu
             title={`Insert before “${label}”`}
             onAdd={onInsert}
@@ -210,9 +280,9 @@ function GridCell({
                 type="button"
                 aria-label={`Insert before “${label}”`}
                 title={`Insert before “${label}”`}
-                className="border-accent-500 bg-surface-800 text-accent-300 hover:bg-accent-600 absolute -top-3 -left-3 z-20 flex h-6 w-6 items-center justify-center rounded-full border outline-none hover:text-white focus-visible:ring-1"
+                className="border-surface-600 bg-surface-800 text-surface-400 hover:border-accent-500 hover:text-accent-300 focus-visible:border-accent-500 absolute -top-2 left-1/2 z-20 flex h-4 w-7 -translate-x-1/2 items-center justify-center rounded border outline-none"
               >
-                <LuPlus size={13} />
+                <LuPlus size={11} />
               </button>
             }
           />
@@ -263,6 +333,36 @@ function GridCell({
   );
 }
 
+// A drop of a library widget or of a widget on the page, before `beforeId` or last.
+function dropOn(data: DataTransfer, drag: WidgetDrag, beforeId: string | null) {
+  const ref = isLibraryDrag(data) ? libraryRefOf(data) : null;
+  if (ref) drag.onDropLibrary(ref, beforeId);
+  else drag.onDrop(beforeId);
+}
+
+// After the last widget, where a dragged one is dropped to go last.
+function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
+  const [isOver, setOver] = useState(false);
+  return (
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer) ? "copy" : "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setOver(false);
+        onDrop(event.dataTransfer);
+      }}
+      className={`text-surface-400 col-span-full flex h-10 items-center justify-center rounded border border-dashed text-[11px] ${isOver ? "border-accent-500 text-accent-300" : "border-surface-600"}`}
+    >
+      Drop here to place last
+    </div>
+  );
+}
+
 /** A tab's widgets on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
 export function DashboardGrid({
   items,
@@ -274,6 +374,7 @@ export function DashboardGrid({
   onMove,
   onInsert,
   onChooseFromLibrary,
+  drag = NO_DRAG,
   children,
 }: {
   items: WidgetSetItem[];
@@ -285,9 +386,11 @@ export function DashboardGrid({
   onMove: (id: string, step: -1 | 1) => void;
   onInsert: (beforeId: string, item: WidgetSetItem) => void;
   onChooseFromLibrary: (beforeId: string) => void;
+  drag?: WidgetDrag;
   children?: ReactNode;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const isLibraryDragging = useLibraryDragging();
   return (
     <div
       ref={gridRef}
@@ -306,6 +409,7 @@ export function DashboardGrid({
           isEditing={isEditing}
           gridRef={gridRef}
           isInsertTarget={insertBeforeId === item.id}
+          drag={drag}
           onResize={(patch) => onResize(item.id, patch)}
           onRemove={() => onRemove(item.id)}
           onInsert={(added) => onInsert(item.id, added)}
@@ -314,6 +418,9 @@ export function DashboardGrid({
           {renderItem(item)}
         </GridCell>
       ))}
+      {isEditing && (drag.draggingId !== null || isLibraryDragging) && (
+        <EndDropZone onDrop={(data) => dropOn(data, drag, null)} />
+      )}
       {children}
     </div>
   );
