@@ -286,7 +286,7 @@ def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
                 "overlap": 24,
                 "solver_options": {"solver": "simplex"},
             },
-            "load_shedding": {},
+            "preparation": {"load_shedding": {}},
         },
     }
 

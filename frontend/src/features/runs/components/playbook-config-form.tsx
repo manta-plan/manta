@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from "react";
+import { InfoTooltip } from "../../../components/info-tooltip";
+import { plainText, withInlineCode } from "../../../components/inline-code";
 import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiveSettings";
 import {
   applySettings,
@@ -14,6 +16,7 @@ import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   collectGroups,
   groupLabel,
+  humanize,
   isConstant,
   resolveSchema,
   seedDefaults,
@@ -85,9 +88,8 @@ export function PlaybookConfigForm({
         <GroupSection
           context={context}
           group={group}
-          groups={groups}
           key={group.path.join(".")}
-          onChange={(next) => onChange(setIn(value, group.path, next))}
+          onChange={onChange}
           root={value}
         />
       ))}
@@ -132,11 +134,14 @@ function ObjectFields({
         const written = writtenAt(context.written, fieldPath);
 
         if (written !== undefined) {
+          const { label, description } = resolveSchema(key, property, context.defs);
+
           return (
             <FixedField
+              description={description ?? undefined}
               id={id}
               key={key}
-              label={resolveSchema(key, property, context.defs).label}
+              label={label}
               resolved={getIn(context.resolved, fieldPath)}
               written={written}
             />
@@ -146,9 +151,10 @@ function ObjectFields({
         if (isConstant(property)) {
           return (
             <ReadOnlyField
+              description={property.description}
               id={id}
               key={key}
-              label={property.title ?? key}
+              label={property.title ?? humanize(key)}
               value={String(property.const)}
             />
           );
@@ -174,12 +180,15 @@ function ObjectFields({
 }
 
 /** A value shown under its label that cannot be edited, with an optional note below it. */
-export function ReadOnlyField({ id, label, value, title, note }: ReadOnlyFieldProps) {
+export function ReadOnlyField({ id, label, value, title, note, description }: ReadOnlyFieldProps) {
   return (
     <div className="grid gap-1">
-      <span className="text-sm font-semibold" id={id}>
-        {label}
-      </span>
+      <div className="flex items-center gap-1.5">
+        <span className="text-sm font-semibold" id={id}>
+          {withInlineCode(label)}
+        </span>
+        {description === undefined ? null : <InfoTooltip name={label} text={description} />}
+      </div>
       <span aria-labelledby={id} className={readOnlyClassName} title={title}>
         {value}
       </span>
@@ -188,9 +197,10 @@ export function ReadOnlyField({ id, label, value, title, note }: ReadOnlyFieldPr
   );
 }
 
-function FixedField({ id, label, written, resolved }: FixedFieldProps) {
+function FixedField({ id, label, written, resolved, description }: FixedFieldProps) {
   return (
     <ReadOnlyField
+      description={description}
       id={id}
       label={label}
       note={describeOverride(written)}
@@ -221,12 +231,15 @@ function Field({
 
   const heading = (
     <div className="flex items-center justify-between gap-2">
-      <label className="cursor-pointer text-sm font-semibold" htmlFor={id}>
-        {label}
-        <span className="text-surface-400 ml-2 text-xs font-normal">
-          {nullable ? " optional" : isRequired && !resolved.hasDefault ? "required" : ""}
-        </span>
-      </label>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <label className="cursor-pointer text-sm font-semibold" htmlFor={id}>
+          {withInlineCode(label)}
+          <span className="text-surface-400 ml-2 text-xs font-normal">
+            {nullable ? " optional" : isRequired && !resolved.hasDefault ? "required" : ""}
+          </span>
+        </label>
+        {description === null ? null : <InfoTooltip name={label} text={description} />}
+      </div>
       <div className="flex items-center gap-3">
         {nullable ? (
           <label
@@ -257,7 +270,6 @@ function Field({
   );
   const footer = (
     <>
-      {description === null ? null : <p className="text-surface-400 text-xs">{description}</p>}
       {isBlocked ? (
         <p className="text-surface-400 text-xs">
           Unavailable while the other option is set. Reset it first.
@@ -410,7 +422,7 @@ function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
         <div className="flex items-center gap-2" key={index}>
           {item.kind === "boolean" ? (
             <input
-              aria-label={`${item.label} ${index + 1}`}
+              aria-label={`${plainText(item.label)} ${index + 1}`}
               checked={entry === true}
               id={index === 0 ? id : undefined}
               onChange={(event) =>
@@ -420,7 +432,7 @@ function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
             />
           ) : (
             <input
-              aria-label={`${item.label} ${index + 1}`}
+              aria-label={`${plainText(item.label)} ${index + 1}`}
               className={inputClassName}
               id={index === 0 ? id : undefined}
               onChange={(event) => {
@@ -434,7 +446,7 @@ function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
             />
           )}
           <button
-            aria-label={`Remove ${item.label} ${index + 1}`}
+            aria-label={`Remove ${plainText(item.label)} ${index + 1}`}
             className="text-surface-400 hover:text-surface-50 text-sm"
             onClick={() => onChange(value.filter((_, i) => i !== index))}
             type="button"
@@ -448,43 +460,41 @@ function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
         onClick={() => onChange([...value, empty])}
         type="button"
       >
-        Add {item.label}
+        Add {withInlineCode(item.label)}
       </button>
     </div>
   );
 }
 
-// One dropdown per schema def. A nullable group has an on/off switch: off sends null, on
-// seeds the group from its own defaults. A group that the playbook sets cannot be switched,
-// and one it sets to a value that is no mapping is shown as that value.
-// Its own nested groups are separate siblings.
-function GroupSection({ context, group, groups, root, onChange }: GroupSectionProps) {
-  const { resolved, path, properties, required } = group;
+// One dropdown per schema def, with its nested groups inside it. A nullable group has an
+// on/off switch: off sends null, on seeds the group from its own defaults. A group that the
+// playbook sets cannot be switched, and one it sets to a value that is no mapping is shown
+// as that value.
+function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
+  const { resolved, path, properties, required, children } = group;
   const id = `${context.idPrefix}.${path.join(".")}`;
   const label = groupLabel(resolved);
   const value = getIn(root, path);
   const isEnabled = isObject(getIn(context.settings, path));
   const { nullable } = resolved;
-  const parent = groups.find(
-    (other) =>
-      other.path.length === path.length - 1 && other.path.every((key, i) => key === path[i]),
-  );
-  const parentValue = parent === undefined ? undefined : getIn(context.settings, parent.path);
-  const blocked =
-    parent !== undefined &&
-    (parentValue === null || (parent.resolved.nullable && !isObject(parentValue)));
   const written = writtenAt(context.written, path);
+  const setValue = (next: unknown) => onChange(setIn(root, path, next));
 
   return (
     <details
       className="border-surface-600 bg-surface-900 rounded-md border p-3"
       open={isEnabled && !nullable}
     >
-      <summary className="cursor-pointer text-sm font-semibold">{label}</summary>
+      <summary className="cursor-pointer text-sm font-semibold">
+        <span className="inline-flex items-center gap-1.5">
+          {withInlineCode(label)}
+          {resolved.description === null ? null : (
+            <InfoTooltip name={label} text={resolved.description} />
+          )}
+        </span>
+      </summary>
       <div className="mt-3 grid gap-4">
-        {blocked ? (
-          <p className="text-surface-400 text-xs">Enable {groupLabel(parent.resolved)} first.</p>
-        ) : written !== undefined && !isObject(written) ? (
+        {written !== undefined && !isObject(written) ? (
           <FixedField
             id={id}
             label={label}
@@ -501,23 +511,34 @@ function GroupSection({ context, group, groups, root, onChange }: GroupSectionPr
                   disabled={written !== undefined}
                   id={`${id}.enabled`}
                   onChange={(event) =>
-                    onChange(event.target.checked ? seedDefaults(properties, context.defs) : null)
+                    setValue(event.target.checked ? seedDefaults(properties, context.defs) : null)
                   }
                   type="checkbox"
                 />
-                Enable {label}
+                Enable {withInlineCode(label)}
               </label>
             ) : null}
             {isEnabled || !nullable ? (
-              <ObjectFields
-                context={context}
-                flat
-                onChange={onChange}
-                path={path}
-                properties={properties}
-                required={required}
-                value={isObject(value) ? value : {}}
-              />
+              <>
+                <ObjectFields
+                  context={context}
+                  flat
+                  onChange={setValue}
+                  path={path}
+                  properties={properties}
+                  required={required}
+                  value={isObject(value) ? value : {}}
+                />
+                {children.map((child) => (
+                  <GroupSection
+                    context={context}
+                    group={child}
+                    key={child.key}
+                    onChange={onChange}
+                    root={root}
+                  />
+                ))}
+              </>
             ) : null}
           </>
         )}

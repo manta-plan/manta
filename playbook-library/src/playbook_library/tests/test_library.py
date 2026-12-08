@@ -23,14 +23,17 @@ from pydantic import ValidationError
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
+from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
     nominal_attr,
+    prepare_network,
     remove_unbuilt_cohorts,
     to_network,
     write_network,
 )
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
+from playbook_library.tests.networks import new_zoned_network
 from playbook_library.time_partition import TimePartition
 
 pytestmark = pytest.mark.pypsa
@@ -520,7 +523,7 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
     with pytest.raises(SolveError, match="could not solve a window"):
         _dispatch(rev, **config)
 
-    result = _dispatch(rev, load_shedding={}, **config)
+    result = _dispatch(rev, preparation={"load_shedding": {}}, **config)
 
     p = _stored(result, "p").query("entity == 'bus load shedding'")
     assert p["value"].sum() * 1e-3 == pytest.approx(shed)
@@ -582,6 +585,21 @@ def test_dispatch_by_a_time_aggregation_refuses_storage_each_window_cycles(
         _run(RollingHorizonDispatch, config, rev)
 
 
+@pytest.mark.parametrize(
+    ("optimize_config", "lossy"), [({}, False), ({"transmission_losses": {"segments": 5}}, True)]
+)
+def test_transmission_losses_take_power_from_the_lines_that_carry_it(
+    optimize_config, lossy, store_revision
+):
+    rev = store_revision(new_zoned_network(), "zoned")
+    result = _run(OvernightCapacityExpansion, {"optimize_config": optimize_config}, rev)
+
+    lines = to_network(result).lines_t
+    losses = (lines.p0 + lines.p1).to_numpy()
+    assert losses.min() > -1e-6
+    assert (losses.sum() > 1e-3) == lossy, "only a solve with losses loses power on lines"
+
+
 def test_a_rolling_horizon_must_move_forward():
     with pytest.raises(Exception, match="overlap"):
         RollingHorizonDispatch({"optimize_config": {"horizon": 4, "overlap": 4}})
@@ -594,16 +612,14 @@ def test_a_rolling_horizon_must_move_forward():
         ("optimize_config.solver_options.dual_feasibility_tolerance", 1e-12),
         ("optimize_config.solver_options.random_seed", -1),
         ("optimize_config.solver_options.random_seed", 2**31),
-        ("optimize_config.transmission_losses.atol", 0.0),
-        ("optimize_config.transmission_losses.rtol", -0.1),
-        ("optimize_config.transmission_losses.max_segments", 0),
         ("optimize_config.transmission_losses.segments", 0),
-        ("optimize_config.committable_big_m", 0.0),
+        ("optimize_config.transmission_losses.mode", "secants"),
         ("optimize_config.horizon", 0),
         ("optimize_config.overlap", -1),
-        ("load_shedding.marginal_cost", -1.0),
-        ("load_shedding.p_nom", -1.0),
-        ("load_shedding.sign", 0.0),
+        ("preparation.load_shedding.marginal_cost", -1.0),
+        ("preparation.load_shedding.p_nom", -1.0),
+        ("preparation.load_shedding.sign", 0.0),
+        ("preparation.clip_p_max_pu", -0.01),
     ],
 )
 def test_a_setting_the_solve_would_refuse_is_refused_as_config(setting, value):
@@ -614,21 +630,56 @@ def test_a_setting_the_solve_would_refuse_is_refused_as_config(setting, value):
         RollingHorizonDispatch(config)
 
 
-@pytest.mark.parametrize(
-    "block_cls",
-    [
-        OvernightCapacityExpansion,
-        MyopicCapacityExpansion,
-        PerfectCapacityExpansion,
-        RollingHorizonDispatch,
-    ],
-)
-def test_a_time_aggregation_is_not_combined_with_chosen_snapshots(block_cls):
-    config = {"aggregation": {"snapshot": "agg"}, "optimize_config": {"snapshots": [0]}}
-    with pytest.raises(Exception, match="snapshots"):
-        block_cls(config)
-
-
 def test_dispatch_refuses_an_empty_list_of_periods():
     with pytest.raises(Exception, match="periods"):
         RollingHorizonDispatch({"periods": []})
+
+
+def _clipped_network() -> pypsa.Network:
+    """Give the zoned network a static `p_max_pu` of 0.1 at `hydro_a`, and the solar profile
+    of `solar_a` as the inflow of `bat_a` and, negated, as the `p_min_pu` of link `dc`."""
+    n = new_zoned_network()
+    profile = n.generators_t.p_max_pu["solar_a"]
+    n.generators.loc["hydro_a", "p_max_pu"] = 0.1
+    n.storage_units_t.inflow["bat_a"] = profile
+    n.links_t.p_min_pu["dc"] = -profile
+    return n
+
+
+@pytest.mark.parametrize("bus", [None, "zone"])
+@pytest.mark.parametrize(
+    ("threshold", "expected"),
+    [
+        pytest.param(None, [0.0, 0.5, 1.0, 0.5, 0.0, 0.2], id="unset"),
+        pytest.param(0.2, [0.0, 0.5, 1.0, 0.5, 0.0, 0.0], id="at-threshold"),
+        pytest.param(0.5, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0], id="above-threshold"),
+    ],
+)
+def test_clipping_sets_small_time_varying_limits_to_zero(bus, threshold, expected, store_revision):
+    rev = store_revision(_clipped_network(), "clipped")
+    n = to_network(rev)
+    config = PyPSAOptimizeBlockConfig(
+        aggregation={"bus": bus}, preparation={"clip_p_max_pu": threshold}
+    )
+    prepared = prepare_network(n, rev, config)
+
+    np.testing.assert_allclose(prepared.generators_t.p_max_pu["solar_a"], expected)
+    np.testing.assert_allclose(prepared.storage_units_t.inflow["bat_a"], expected)
+    np.testing.assert_allclose(prepared.links_t.p_min_pu["dc"], np.negative(expected))
+    assert prepared.generators.loc["hydro_a", "p_max_pu"] == 0.1
+    np.testing.assert_allclose(n.generators_t.p_max_pu["solar_a"], [0.0, 0.5, 1.0, 0.5, 0.0, 0.2])
+
+
+def test_clipping_applies_to_the_profiles_a_time_aggregation_averages(store_revision):
+    """Averaged over 3 hours, the profile of `solar_a` is 0.5 and 0.23, below 0.3."""
+    rev = _run(
+        TimePartition, {"name": "agg", "n_hours": 3}, store_revision(_clipped_network(), "c")
+    )
+    config = PyPSAOptimizeBlockConfig(
+        aggregation={"snapshot": "agg"}, preparation={"clip_p_max_pu": 0.3}
+    )
+    prepared = prepare_network(to_network(rev), rev, config)
+
+    np.testing.assert_allclose(prepared.generators_t.p_max_pu["solar_a"], [0.5, 0.0])
+    np.testing.assert_allclose(prepared.storage_units_t.inflow["bat_a"], [0.5, 0.0])
+    np.testing.assert_allclose(prepared.links_t.p_min_pu["dc"], [-0.5, 0.0])

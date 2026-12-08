@@ -46,7 +46,7 @@ CHAINED_BLOCKS = {
 TINY_NETWORK_SETTINGS = {
     "cluster": {"name": "agg_3h", "n_hours": 3},
     "expansion": {"aggregation": {"snapshot": "agg_3h"}},
-    "dispatch": {"load_shedding": {}, "optimize_config": {"horizon": 4}},
+    "dispatch": {"preparation": {"load_shedding": {}}, "optimize_config": {"horizon": 4}},
 }
 ZONES_AND_CARRIERS = {"bus": "zone", "entity": "carrier"}
 ZONED_TINY_NETWORK_SETTINGS = {
@@ -54,7 +54,7 @@ ZONED_TINY_NETWORK_SETTINGS = {
     "expansion": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
     "dispatch": {
         "aggregation": ZONES_AND_CARRIERS,
-        "load_shedding": {},
+        "preparation": {"load_shedding": {}},
         "optimize_config": {"horizon": 4},
     },
 }
