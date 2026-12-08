@@ -6,7 +6,8 @@
 
 This is the end-to-end check: a network revision goes in, each block writes a new
 revision into the same store, and the last revision holds the finished result. The
-playbooks are the ones this library ships.
+shipped playbooks fix an aggregation that only a real model fits, so the tiny networks
+run a playbook of the same blocks whose settings are left free.
 """
 
 import pytest
@@ -16,7 +17,9 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 from datarecord import Revision
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.run import open_revision
+from playbook.playbooks import Playbook, apply_settings, parse_doc, playbook_from_doc
 
+from playbook_library import library_catalogue
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
@@ -31,17 +34,24 @@ def network(store_revision, new_single_period_network) -> Revision:
     return store_revision(new_single_period_network(), "start")
 
 
+CHAINED_BLOCKS = {
+    "name": "chained-blocks",
+    "initial_data": {"dims": ["snapshot"]},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {"id": "expansion", "block": "overnight_capacity_expansion"},
+        {"id": "dispatch", "block": "rolling_horizon_dispatch"},
+    ],
+}
 TINY_NETWORK_SETTINGS = {
-    "cluster": {"name": "agg_3h", "n_hours": 3, "segments": None},
-    "expansion_overnight": {"aggregation": {"snapshot": "agg_3h"}},
-    "expansion_myopic": {"aggregation": {"snapshot": "agg_3h"}},
-    "dispatch": {"aggregation": {}, "optimize_config": {"horizon": 4}},
+    "cluster": {"name": "agg_3h", "n_hours": 3},
+    "expansion": {"aggregation": {"snapshot": "agg_3h"}},
+    "dispatch": {"load_shedding": {}, "optimize_config": {"horizon": 4}},
 }
 ZONES_AND_CARRIERS = {"bus": "zone", "entity": "carrier"}
 ZONED_TINY_NETWORK_SETTINGS = {
     **TINY_NETWORK_SETTINGS,
-    "expansion_overnight": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
-    "expansion_myopic": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
+    "expansion": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
     "dispatch": {
         "aggregation": ZONES_AND_CARRIERS,
         "load_shedding": {},
@@ -50,23 +60,29 @@ ZONED_TINY_NETWORK_SETTINGS = {
 }
 
 
-def test_the_expand_playbook_runs_from_one_network_to_another(network, workspace, tuned_playbook):
-    ref = tuned_playbook("expand").run(RevisionRef.from_revision(network), {})
+def chained_blocks(settings: dict[str, dict]) -> Playbook:
+    playbook = playbook_from_doc(parse_doc(CHAINED_BLOCKS), catalogue=library_catalogue())
+    return apply_settings(playbook, settings)
+
+
+def test_the_capacity_expansion_playbook_optimises_a_real_network_by_country_and_technology_group(
+    hrv_svn_aggregated, workspace, tuned_playbook
+):
+    start = hrv_svn_aggregated
+    ref = tuned_playbook("capacity-expansion").run(RevisionRef.from_revision(start), {})
     result = open_revision(workspace, ref)
 
-    assert result.store is network.store
-    assert result.ancestry() == [network.id, result.id]
-    n = to_network(result)
-    assert len(n.snapshots) == 24
-    assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
+    assert result.store is start.store
+    root, _cluster, expansion = result.ancestry()
+    assert (root, expansion) == (start.id, result.id)
+    n = to_network(result, select={"period": [2050]})
+    assert len(n.snapshots) == 730, "results are spread back over every snapshot of the period"
+    assert n.generators.p_nom_opt[n.generators.p_nom_extendable].notna().all()
+    assert n.generators_t.p.notna().all().all()
 
 
-def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
-    network, workspace, tuned_playbook
-):
-    ref = tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(network), {}
-    )
+def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(network, workspace):
+    ref = chained_blocks(TINY_NETWORK_SETTINGS).run(RevisionRef.from_revision(network), {})
     result = open_revision(workspace, ref)
 
     assert result.store is network.store
@@ -79,13 +95,9 @@ def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
     assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
 
 
-def test_a_playbook_of_chained_blocks_solves_merged_buses_and_assets(
-    store_revision, workspace, tuned_playbook
-):
+def test_a_playbook_of_chained_blocks_solves_merged_buses_and_assets(store_revision, workspace):
     rev = store_revision(new_zoned_network(), "zoned")
-    ref = tuned_playbook("cluster-expand-dispatch", ZONED_TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(rev), {}
-    )
+    ref = chained_blocks(ZONED_TINY_NETWORK_SETTINGS).run(RevisionRef.from_revision(rev), {})
 
     n = to_network(open_revision(workspace, ref))
     assert list(n.buses.index) == ["a", "b", "c", "d"]
@@ -93,10 +105,8 @@ def test_a_playbook_of_chained_blocks_solves_merged_buses_and_assets(
     assert n.generators_t.p.notna().all().all()
 
 
-def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_playbook):
-    tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(network), {}
-    )
+def test_the_network_the_playbook_started_from_is_left_alone(network):
+    chained_blocks(TINY_NETWORK_SETTINGS).run(RevisionRef.from_revision(network), {})
     n = to_network(network)
     assert len(n.snapshots) == 24
     assert n.generators.p_nom_extendable["gen"]

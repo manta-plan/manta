@@ -426,6 +426,24 @@ def test_dispatch_runs_the_period_overnight_expansion_built_for(period, multi_pe
     assert n.generators_t.p.sum(axis=1).to_numpy() == pytest.approx(n.loads_t.p.sum(axis=1))
 
 
+@pytest.mark.parametrize(
+    "block_cls",
+    [OvernightCapacityExpansion, MyopicCapacityExpansion, PerfectCapacityExpansion],
+)
+def test_dispatch_of_the_last_period_keeps_the_capacities_each_expansion_mode_optimised(
+    block_cls, multi_period
+):
+    expanded = _run(block_cls, {}, multi_period)
+
+    result = _dispatch(expanded, periods=[2050])
+
+    before, after = (to_network(r, select={"period": [2050]}) for r in (expanded, result))
+    assert after.generators.p_nom_opt.to_dict() == pytest.approx(
+        before.generators.p_nom_opt.to_dict()
+    )
+    assert after.generators_t.p.sum(axis=1).to_numpy() == pytest.approx(after.loads_t.p.sum(axis=1))
+
+
 @pytest.mark.parametrize(("horizon", "left_out"), [(2, True), (4, False)])
 def test_dispatch_of_one_period_leaves_out_a_limit_over_time_only_over_several_windows(
     store_revision, multi_period_network, caplog, horizon, left_out

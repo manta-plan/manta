@@ -36,6 +36,39 @@ export function getSkippedRunStepIds(steps: RunStep[] | null): string[] {
   return (steps ?? []).filter((step) => step.status === "SKIPPED").map((step) => step.name);
 }
 
+/**
+ * The steps of a started run that have a log of their own, in step order: the ones that run a
+ * block. A skipped step never runs, and a nested playbook's blocks log under no step.
+ */
+export function getRunLogStepNames(steps: RunStep[] | null): string[] {
+  return (steps ?? [])
+    .filter((step) => step.block !== null && step.status !== "SKIPPED")
+    .map((step) => step.name);
+}
+
+/**
+ * The lines read so far of a step's log, or undefined when its log was never read. Only an own
+ * entry counts: a step may be named `constructor`, which every object inherits.
+ */
+export function getStepLogLines(
+  stepLogs: Record<string, string[]>,
+  step: string,
+): string[] | undefined {
+  return Object.hasOwn(stepLogs, step) ? stepLogs[step] : undefined;
+}
+
+/**
+ * A log with the lines read from `offset` added. When the log has grown past `offset`, another
+ * read added lines while this one was under way: only the lines this read has beyond the end of
+ * the log are added, and none when the log covers them all. A log that ends before `offset` is
+ * returned as it is, as the lines in between are missing.
+ */
+export function appendLogLines(lines: string[], offset: number, newLines: string[]): string[] {
+  const seen = lines.length - offset;
+
+  return seen < 0 || seen >= newLines.length ? lines : [...lines, ...newLines.slice(seen)];
+}
+
 /** Ajv errors of the active steps, by step id. A step without errors has no entry. */
 export function getStepErrors(
   detail: PlaybookDetail,
