@@ -15,6 +15,7 @@ export function ChangeDialogShell({
   description,
   children,
   footer,
+  notice,
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,6 +23,7 @@ export function ChangeDialogShell({
   description?: ReactNode;
   children: ReactNode;
   footer: ReactNode;
+  notice?: ReactNode;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -39,6 +41,7 @@ export function ChangeDialogShell({
             )}
           </div>
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">{children}</div>
+          {notice}
           <div className="border-surface-700 flex items-center gap-2 border-t px-5 py-3">
             {footer}
           </div>

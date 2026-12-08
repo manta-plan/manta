@@ -175,7 +175,9 @@ That has consequences for what you see:
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
-- Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
+- Creating scenarios, changes and entities is switched off for the MVP: the dialogs open as a preview, with their create button disabled and a note that it is coming soon.
+  Only "Set" is offered as a change operation.
+  Drafts already kept in your browser's local storage can still be edited and removed, because there is no backend endpoint for them yet.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
   Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
@@ -185,8 +187,9 @@ That has consequences for what you see:
 2. **Open the existing project**, "Example project", from the Projects page.
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
-4. **Draft a scenario.** In the Scenarios panel, create a scenario and add a change to it.
-   It appears as a draft and stays one.
+4. **Check that scenario creation is off.** In the Scenarios panel, click **+** to open **New scenario**, and on a level page click **Change…** in the toolbar.
+   Both dialogs show a note that it is coming soon and a disabled create button.
+   In the change dialog, only **Set** can be chosen, and the toolbar's **Add an entity** button is disabled.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
    - Playbook: `capacity-expansion-plus-dispatch`
@@ -222,7 +225,7 @@ That has consequences for what you see:
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
 | Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
 | Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results` | Any other record, which has no results, and the result of your own run |
-| Scenarios | Drafting and editing in the browser | Saving them, and running on them |
+| Scenarios | Viewing the scenario, and editing or removing drafts already in the browser | Creating scenarios, changes and entities (coming soon), saving them, and running on them |
 | Login | Username and password, and guest | |
 
 If you check another playbook, record or mode, add what you found to this table in your PR.
@@ -379,6 +382,121 @@ A push runs the workflow file of the pushed branch, so create `app` from a `main
 Deployments to one VM queue rather than overlap.
 
 Pushing to `app` releases to the live instance, so restrict who can push to it in the branch settings.
+
+### Monitoring
+
+A new VM sends its logs and metrics to Google Cloud, where you read them in **Logs Explorer** and **Metrics Explorer** of the hosting project.
+The deployment sets this up on the VM, so a new instance needs no further step.
+The table below shows what a VM sends and where to find it.
+
+| What                                               | Collected by                                         | Where to find it                                           |
+| -------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
+| CPU, memory, disk, and processes of the VM         | the Ops Agent                                        | the VM's **Observability** tab, and Metrics Explorer       |
+| Memory and CPU of each container                   | cAdvisor, which the Ops Agent reads every 10 seconds | Metrics Explorer, as PromQL                                |
+| The output of each container, and the VM's journal | Docker's `journald` log driver, and the Ops Agent    | Logs Explorer, and `journalctl` or `docker logs` on the VM |
+
+Each service of the stack is a container, and so is each user's datarecord session and each block of a playbook run.
+A playbook run has no container of its own: the process that runs its steps one after the other is part of `playbook-worker`.
+
+#### Prepare a project
+
+A VM sends logs and metrics as a service account of its hosting project, `manta-vm-monitoring`, which may write logs and metrics and nothing else.
+Every project that hosts a VM needs that service account once, before the first deployment that creates a VM there.
+The Deploy workflow may not create service accounts or grant roles, so someone who administers IAM in the project runs these commands, with their own `gcloud` login:
+
+```bash
+project=<project>
+deployer=<deploy identity>
+account="manta-vm-monitoring@$project.iam.gserviceaccount.com"
+
+gcloud iam service-accounts create manta-vm-monitoring --project "$project" \
+  --display-name "Manta VM logs and metrics"
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/logging.logWriter
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/monitoring.metricWriter
+gcloud iam service-accounts add-iam-policy-binding "$account" --project "$project" \
+  --member "serviceAccount:$deployer" --role roles/iam.serviceAccountUser
+```
+
+`<project>` is the ID of the hosting project, the `gcp_project` of a deployment.
+`<deploy identity>` is the service account the workflow runs as, the value of the repository variable `GCP_SERVICE_ACCOUNT`.
+It can belong to another project than the one it deploys to.
+
+The first command creates the service account.
+The next two let it write logs and metrics in the project.
+The last one lets the deploy identity create VMs that run as it, and gives the deploy identity no other right.
+If a grant answers that the service account does not exist, Google Cloud has not finished creating it: run the grant again after a few seconds.
+The three grants are safe to repeat, and the first command only reports that the service account already exists.
+
+Until a project is prepared, the preflight of a deployment that creates a VM there fails with a message that points to this section.
+
+#### Open the logs and metrics
+
+The three pages below are in the Google Cloud console, at these addresses with `<project>`, `<zone>`, and `<vm_name>` replaced:
+
+- Logs Explorer contains the logs of every VM in the project: `https://console.cloud.google.com/logs/query?project=<project>`
+- Metrics Explorer contains the metrics of every VM and of every container: `https://console.cloud.google.com/monitoring/metrics-explorer?project=<project>`
+- The **Observability** tab of a VM has charts of its CPU, memory, and disk: `https://console.cloud.google.com/compute/instancesDetail/zones/<zone>/instances/<vm_name>?project=<project>&tab=monitoring`
+
+Your Google account needs the roles `roles/logging.viewer` and `roles/monitoring.viewer` in the project, or a role that includes them.
+
+On the VM itself, the journal has the same logs, also when Google Cloud is out of reach:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "10 minutes ago"
+```
+
+#### Find a container
+
+A container is identified by its name and its labels, in metrics and in logs alike.
+The table below shows them for each kind of container.
+
+| Container            | Name                                | Labels of a metric                                                            | Fields of a log entry                                                     |
+| -------------------- | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| A service            | `manta-<service>-1`                 | `container_label_com_docker_compose_service`                                  | `jsonPayload.COM_DOCKER_COMPOSE_SERVICE`                                  |
+| A datarecord session | `datarecord-session-<uuid>`         | `container_label_manta_datarecord_session_user`, `…_project`, and `…_session` | `jsonPayload.MANTA_DATARECORD_SESSION_USER`, `…_PROJECT`, and `…_SESSION` |
+| A block              | the name of its flow run in Prefect | `container_label_io_prefect_flow_run_id` and `…_name`                         | `jsonPayload.IO_PREFECT_FLOW_RUN_ID` and `…_NAME`                         |
+
+In Metrics Explorer, switch to PromQL.
+This query gives the highest memory each datarecord session used in the last hour:
+
+```promql
+max by (name) (max_over_time(container_memory_working_set_bytes{name=~"datarecord-session-.+"}[1h]))
+```
+
+Replace the filter with `container_label_io_prefect_flow_run_id!=""` for the blocks, or with `container_label_com_docker_compose_service!=""` for the services.
+`container_memory_working_set_bytes` is a container's memory use minus the file cache it has not read recently, which the kernel frees first.
+It is the best estimate of the memory a container needs, and the number to compare with a memory limit.
+The other metrics are `container_memory_rss`, `container_memory_cache`, `container_memory_max_usage_bytes`, `container_spec_memory_limit_bytes`, `container_cpu_usage_seconds_total`, `container_oom_events_total`, `container_start_time_seconds`, and `container_last_seen`.
+The last two bracket how long a block's container lived; the duration of the playbook run itself is in Prefect.
+
+In Logs Explorer, a container's entries have its name in `jsonPayload.CONTAINER_NAME` and the line it printed in `jsonPayload.MESSAGE`:
+
+```text
+jsonPayload.CONTAINER_NAME="manta-backend-1"
+```
+
+The logs of a block outlive its container, which Docker removes when the block ends.
+Do not filter a container's entries by severity: Docker marks every line a container prints to stderr as an error, and the Python services print their whole log there.
+The kernel reports a container it killed for running out of memory in the same journal, under `jsonPayload._TRANSPORT="kernel"`.
+
+Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
+
+#### Add monitoring to an existing VM
+
+A VM created before the monitoring setup has no service account, so a deployment sets up no monitoring on it, and the workflow shows a warning.
+To add it, stop the VM, give it the service account, start it, and deploy again:
+
+```bash
+gcloud compute instances stop <vm_name> --zone <zone> --project <project>
+gcloud compute instances set-service-account <vm_name> --zone <zone> --project <project> \
+  --service-account manta-vm-monitoring@<project>.iam.gserviceaccount.com \
+  --scopes logging-write,monitoring-write
+gcloud compute instances start <vm_name> --zone <zone> --project <project>
+```
+
+The instance is down while the VM is stopped, and its address and data stay as they are.
 
 ### Summary
 
