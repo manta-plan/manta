@@ -267,7 +267,7 @@ function GridCell({
                 type="button"
                 aria-label={`Insert before “${label}”`}
                 title={`Insert before “${label}”`}
-                className="border-accent-500 bg-surface-800 text-accent-300 hover:bg-accent-600 absolute top-0 left-1/2 z-20 flex h-4 w-7 -translate-x-1/2 items-center justify-center rounded border outline-none hover:text-white focus-visible:ring-1"
+                className="border-surface-600 bg-surface-800 text-surface-400 hover:border-accent-500 hover:text-accent-300 focus-visible:border-accent-500 absolute -top-2 left-1/2 z-20 flex h-4 w-7 -translate-x-1/2 items-center justify-center rounded border outline-none"
               >
                 <LuPlus size={11} />
               </button>
