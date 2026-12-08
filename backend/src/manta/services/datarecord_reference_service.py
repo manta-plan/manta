@@ -20,8 +20,8 @@ from manta.services.datarecord_store_file import (
     StoreFile,
     StoreReference,
     store_file_key,
-    store_not_found,
 )
+from manta.services.errors import StoreNotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import StoreReferenceResult
 from manta.services.user_service import UserService
@@ -151,7 +151,7 @@ class StoreReferences:
         try:
             response = self.client.get_object(Bucket=self.bucket, Key=key)
         except self.client.exceptions.NoSuchKey:
-            raise store_not_found(project_uuid, store) from None
+            raise StoreNotFoundError(project_uuid, store) from None
         return StoreFile.model_validate_json(response["Body"].read()), response["ETag"]
 
     def _write(self, key: str, file: StoreFile, etag: str) -> bool:
