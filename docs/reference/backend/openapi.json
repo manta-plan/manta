@@ -1017,7 +1017,7 @@
             "description": "The reference moved or is not an edited scenario, see the reference page Datarecord session errors"
           },
           "413": {
-            "description": "Split the changeset into commits"
+            "description": "The reverse proxy refuses a body over 10 MB, so split the changeset into commits"
           },
           "422": {
             "description": "The changeset is refused, `detail.code` says why"

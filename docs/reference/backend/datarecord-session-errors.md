@@ -121,7 +121,7 @@ The rows below apply before the session commits.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| Request body over 10,000,000 bytes | 413 `The request body exceeds 10000000 bytes, split the changeset into several commits` | Split the changeset into several commits. |
+| Request body over 10,000,000 bytes | 413 from Caddy, empty body | Split the changeset into several commits. |
 | Reference name that does not match its pattern, `expected_revision` that is no UUID, a `format` other than 1, or no operations | 422, a list | Fix the request. |
 | The store has no `store.json` | 404 `Store '<store>' not found in project <uuid>, list its stores at /v1/projects/<uuid>/datarecord-stores` | List the stores again. |
 | No reference of that name | 404 `Reference '<name>' not found in store '<store>'` | List the references again. |

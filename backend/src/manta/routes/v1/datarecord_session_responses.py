@@ -40,7 +40,10 @@ COMMIT_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_409_CONFLICT: {
         "description": f"The reference moved or is not an edited scenario, {_COMMIT_ERRORS}"
     },
-    status.HTTP_413_CONTENT_TOO_LARGE: {"description": "Split the changeset into commits"},
+    status.HTTP_413_CONTENT_TOO_LARGE: {
+        "description": "The reverse proxy refuses a body over 10 MB, so split the changeset "
+        "into commits"
+    },
     status.HTTP_422_UNPROCESSABLE_CONTENT: {
         "description": "The changeset is refused, `detail.code` says why"
     },

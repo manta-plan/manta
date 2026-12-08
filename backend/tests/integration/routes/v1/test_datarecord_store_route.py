@@ -25,7 +25,6 @@ from sqlalchemy.orm import Session
 
 from manta.config.s3_config import S3Credential
 from manta.entities import User
-from manta.routes.v1.datarecord_store_route import MAX_COMMIT_BODY_BYTES
 from manta.routes.v1.requests.datarecord_reference_request import UpdateDatarecordReferenceRequest
 from manta.services import datarecord_commit_service
 from manta.services.datarecord_reference_service import DatarecordReferenceService
@@ -993,31 +992,3 @@ def test_commit_datarecord_revision_conflicts_when_the_reference_moved_meanwhile
     assert str(elsewhere) in detail
     assert str(new) in detail, "the conflict names the committed revision no reference reaches"
     assert _store_file(s3_client, project_uuid)["references"]["draft"]["revision"] == str(elsewhere)
-
-
-@pytest.mark.parametrize("chunked", [False, True], ids=["content_length", "without_content_length"])
-def test_commit_datarecord_revision_refuses_an_oversize_body(
-    chunked: bool,
-    datarecord_api: TestClient,
-    app_server: str,
-    headers: dict[str, str],
-    project_with_draft: tuple[str, UUID],
-) -> None:
-    # Given a commit whose body exceeds the limit
-    project_uuid, base = project_with_draft
-    before = _listing(app_server, headers, project_uuid)
-    operation = _set("p_nom", "x" * MAX_COMMIT_BODY_BYTES)
-    body = json.dumps(_commit_body(base, operation)).encode()
-
-    # When
-    response = datarecord_api.post(
-        f"/v1/projects/{project_uuid}/datarecord-stores/store/datarecord-revisions",
-        content=iter([body]) if chunked else body,
-        headers={**headers, "Content-Type": "application/json"},
-    )
-
-    # Then
-    assert response.status_code == 413
-    assert _listing(app_server, headers, project_uuid).revisions == before.revisions, (
-        "the refusal comes before any claim"
-    )

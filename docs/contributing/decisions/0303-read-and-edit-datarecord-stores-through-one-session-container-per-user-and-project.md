@@ -142,6 +142,7 @@ A commit makes a new revision from a scenario's current revision and moves the s
 
 1. The frontend posts the reference, the revision it expects there, and a changeset to `POST .../datarecord-stores/{store}/datarecord-revisions`.
    A changeset is an ordered list of operations in a JSON body of at most 10 MB.
+   Caddy refuses a longer body with 413.
    The MVP has only `set`; table payloads in a multipart body, `add`, and `remove` come later.
 2. The backend checks that the user owns the project, and that the reference is not `base` and still points to the expected revision.
    This is the compare half of a compare-and-swap, and it fails before any work starts.
