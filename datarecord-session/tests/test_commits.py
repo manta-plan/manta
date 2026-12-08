@@ -197,8 +197,6 @@ def test_the_manifest_is_the_claims(commit: Commit, claim: Claim, revisions: Rev
         (set_("p_nom", at={"entity": "wind"}, value="1.0"), "ValueError"),
         (set_("p_nom", at={"entity": "wind"}, value=True), "ValueError"),
         (set_("p_nom", at={"entity": "wind"}, value=float("nan")), "ValueError"),
-        (set_("p_nom", at={"entity": "wind"}, value=2**53), "ValueError"),
-        (set_("p_nom", at={"entity": "wind"}, value=10**400), "ValueError"),
         (set_("p_nom", at={"entity": "wind"}, value=None), "ValueError"),
         (set_("p_nom_extendable", at={"entity": "wind"}, value=1), "ValueError"),
         (set_("busmap_1", at={"bus": "DE0"}, value=1.5), "ValueError"),
@@ -223,8 +221,6 @@ def test_the_manifest_is_the_claims(commit: Commit, claim: Claim, revisions: Rev
         "string-for-float",
         "bool-for-float",
         "nan",
-        "huge-int-for-float",
-        "overflowing-int-for-float",
         "null-for-attribute",
         "int-for-bool",
         "float-for-str",
@@ -253,6 +249,19 @@ def test_a_refused_operation_names_its_index(
     assert register("refused", claimed["id"]).status_code == 404, (
         "a refused changeset commits nothing"
     )
+
+
+@pytest.mark.parametrize("value", [2**53, 10**400], ids=["huge", "overflowing"])
+def test_an_integer_beyond_json_precision_is_refused_with_the_limit(
+    commit: Commit, claim: Claim, value: int
+) -> None:
+    response = commit(claim(), set_("p_nom", at={"entity": "wind"}, value=value))
+
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert (detail["code"], detail["exception"]) == ("operation_refused", "ValueError")
+    assert "is an integer beyond ±9007199254740991" in detail["message"]
+    assert "a float literal such as 1.0e16" in detail["message"], "the message names the fix"
 
 
 @pytest.mark.parametrize(

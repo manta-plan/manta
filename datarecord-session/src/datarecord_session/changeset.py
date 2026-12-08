@@ -102,7 +102,11 @@ def _typed(dtype: str, value: Any, what: str) -> Any:
         case _, bool():
             pass
         case _, int() if abs(value) > _SAFE_INT:
-            pass
+            raise ValueError(
+                f"{what} is an integer beyond ±{_SAFE_INT}, the range a JSON number keeps "
+                "exactly; send an integer within it, or, for a float column, a float literal "
+                "such as 1.0e16"
+            )
         case "float", "inf" | "-inf":
             return float(value)
         case "float", int() | float() if not math.isnan(value):
