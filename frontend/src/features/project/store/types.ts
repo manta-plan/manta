@@ -294,6 +294,8 @@ export interface ProjectState {
     item: WidgetSetItem,
     beforeItemId?: string | null,
   ) => void;
+  /** Moves a widget to the end of another tab, as one undo step. */
+  moveItemToTab: (dashboardId: string, fromTabId: string, toTabId: string, itemId: string) => void;
   addTab: (dashboardId: string) => string;
   renameTab: (dashboardId: string, tabId: string, label: string) => void;
   removeTab: (dashboardId: string, tabId: string) => void;
