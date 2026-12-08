@@ -12,6 +12,7 @@ import type {
   GetRunStepsResponse,
   GetRunSummaryResponse,
   ListRunsResponse,
+  PublishRunResultsResponse,
   RunStatus,
 } from "./types";
 
@@ -108,6 +109,14 @@ export async function getProjectRun(projectUuid: string, runId: string) {
 
 export function getRun(runId: string) {
   return getJson<GetRunResponse>(`/v1/runs/${runId}`);
+}
+
+/** Has the backend list a finished run's result steps as references of the project's store. */
+export function publishRunResults(projectUuid: string, runId: string) {
+  return postJson<PublishRunResultsResponse>(
+    `/v1/projects/${projectUuid}/runs/${runId}/results`,
+    {},
+  );
 }
 
 export function getRunSteps(runId: string) {

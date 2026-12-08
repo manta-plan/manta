@@ -6,6 +6,7 @@ import json
 import logging
 from contextlib import suppress
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
@@ -46,7 +47,12 @@ from sqlalchemy.orm import Session
 from manta.config.database_config import get_db_session
 from manta.config.run_limit_config import max_concurrent_runs_per_user
 from manta.entities import Project, Run
-from manta.services.errors import AuthorizationError
+from manta.entities.datarecord_store_file import (
+    ROOT_REFERENCE,
+    StoreFile,
+    StoreReference,
+)
+from manta.services.errors import AuthorizationError, StoreNotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
@@ -58,11 +64,17 @@ from manta.services.results.run_result import (
     GetRunSummaryResult,
     ListRunsResult,
     ListUserRunsResult,
+    PublishedRunResult,
+    PublishRunResultsResult,
     RunStepResult,
     UserRunResult,
 )
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
+
+if TYPE_CHECKING:
+    from manta.services.datarecord_reference_service import DatarecordReferenceService
+    from manta.services.datarecord_store_service import DatarecordStoreService
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +95,24 @@ _RUN_LIMIT_LOCK_CLASS = 1
 """The first key of the advisory lock that admits one of a user's run requests at a time;
 the second is the user's id. Any other advisory lock in the backend needs a first key of
 its own."""
+
+
+RESULT_BLOCKS = frozenset(
+    {
+        "overnight_capacity_expansion",
+        "myopic_capacity_expansion",
+        "perfect_capacity_expansion",
+        "rolling_horizon_dispatch",
+    }
+)
+"""The blocks whose output revision is a result of a run, which `publish_results` adds to
+the store as a reference."""
+
+RESULT_KIND = "result"
+"""The `kind` a published result reference carries."""
+
+RUN_ID_LENGTH = 8
+"""How many hex digits of a run's uuid a published reference's name and label carry."""
 
 
 class PrefectUnavailableError(Exception):
@@ -151,6 +181,15 @@ def _read_flow_run_logs(flow_run_id: UUID, offset: int) -> list[str]:
         return [log.message for log in logs]
 
 
+def _read_block_runs(client, flow_run_id: UUID) -> list[FlowRun]:
+    """The flow run of every block a playbook's flow run has dispatched so far."""
+    return client.read_flow_runs(
+        flow_run_filter=FlowRunFilter(
+            parent_flow_run_id=FlowRunFilterParentFlowRunId(any_=[flow_run_id])
+        )
+    )
+
+
 def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[FlowRun]]:
     """A playbook's flow run, plus the flow run of every block it has dispatched so far.
 
@@ -160,12 +199,7 @@ def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[Flo
     """
     with get_client(sync_client=True) as client:
         flow_run = client.read_flow_run(flow_run_id)
-        block_runs = client.read_flow_runs(
-            flow_run_filter=FlowRunFilter(
-                parent_flow_run_id=FlowRunFilterParentFlowRunId(any_=[flow_run_id])
-            )
-        )
-        return flow_run, block_runs
+        return flow_run, _read_block_runs(client, flow_run_id)
 
 
 def _latest_block_runs_by_step_name(block_runs: list[FlowRun]) -> dict[str, FlowRun]:
@@ -344,6 +378,56 @@ def _build_run_step_result(
     )
 
 
+def _block_title(block: str) -> str:
+    """A block's name as a title: `rolling_horizon_dispatch` is `Rolling horizon dispatch`."""
+    return block.replace("_", " ").capitalize()
+
+
+def _scenario_reference(
+    kinds: dict[str, str | None], revision: UUID, file: StoreFile
+) -> str | None:
+    """The name of the scenario reference of `file` that points to `revision`, or None.
+
+    A reference is a scenario unless its effective kind is `result`: its own `kind`, else
+    the `manta.kind` of its revision, as `kinds` gives them by name. A run does not record
+    the scenario it started from, so when several scenarios share the revision the root
+    `base` is chosen, then the alphabetically first name."""
+    candidates = [
+        name
+        for name, reference in file.references.items()
+        if reference.revision == revision and kinds.get(name) != RESULT_KIND
+    ]
+    return min(candidates, key=lambda name: (name != ROOT_REFERENCE, name), default=None)
+
+
+def _read_publishable_flow_run(run: Run) -> FlowRun:
+    """The completed flow run of `run`: a 404 when Prefect has none, a 409 when it has not
+    completed."""
+    try:
+        flow_run = _read_flow_runs([run.prefect_flow_run_id])[run.prefect_flow_run_id]
+    except ObjectNotFound as error:
+        raise HTTPException(
+            status_code=404, detail=f"Run {run.uuid} has no flow run in Prefect"
+        ) from error
+    if _flow_run_status(flow_run) != "COMPLETED":
+        raise HTTPException(
+            status_code=409, detail=f"Run {run.uuid} is not completed, so it has no results"
+        )
+    return flow_run
+
+
+def _published_result(name: str, reference: StoreReference) -> PublishedRunResult:
+    return PublishedRunResult(
+        name=name,
+        revision=reference.revision,
+        label=reference.label,
+        base=reference.base,
+        kind=reference.kind,
+        run=reference.run,
+        step=reference.step,
+    )
+
+
 def _normalize_status_filters(status_filters: list[str] | None) -> set[str] | None:
     if status_filters is None:
         return None
@@ -444,7 +528,18 @@ class RunService:
     def _raise_for_record_issues(
         self, project: Project, store_url: str, revision_uuid: UUID
     ) -> None:
-        # The run writes its revisions into this store, so it must be the project's own.
+        store = self._project_store_name(project, store_url)
+        if not self.storage.file_exists(
+            project.uuid, f"{store}/layers/{revision_uuid}/manifest.json"
+        ):
+            raise HTTPException(
+                status_code=404,
+                detail=f"Revision {revision_uuid} not found in {store_url!r}",
+            )
+
+    def _project_store_name(self, project: Project, store_url: str) -> str:
+        """The name of the store at `store_url`. A run writes its revisions into it, so it
+        must be one of the project's own."""
         url = urlparse(store_url)
         project_prefix = f"/{project.uuid}/"
         if (
@@ -453,15 +548,7 @@ class RunService:
             or not url.path.startswith(project_prefix)
         ):
             raise AuthorizationError(detail="data record store is not in the project's storage")
-
-        store = url.path.removeprefix(project_prefix).rstrip("/")
-        if not self.storage.file_exists(
-            project.uuid, f"{store}/layers/{revision_uuid}/manifest.json"
-        ):
-            raise HTTPException(
-                status_code=404,
-                detail=f"Revision {revision_uuid} not found in {store_url!r}",
-            )
+        return url.path.removeprefix(project_prefix).rstrip("/")
 
     def _raise_if_at_run_limit(self, user: AuthenticatedUserResult) -> None:
         """Raises a 429 while the user has as many active runs as
@@ -746,3 +833,105 @@ class RunService:
             logs = _read_flow_run_logs(block_run.id, offset) if block_run is not None else []
 
         return GetRunLogsResult(uuid=run.uuid, logs=logs, run_status=_flow_run_status(flow_run))
+
+    def publish_results(
+        self,
+        project_uuid: UUID,
+        run_uuid: UUID,
+        user: AuthenticatedUserResult,
+        references: DatarecordReferenceService,
+        stores: DatarecordStoreService,
+    ) -> PublishRunResultsResult:
+        """Add the output revision of each completed result step of a run to its store as
+        a reference, and return every result reference of that run.
+
+        The references of one run go in one write, and a run whose results the store
+        already holds is not read from Prefect again, so calling it twice changes nothing.
+        Results are added when the store holds none with the run's uuid: deleting all of a
+        run's results makes the next call add them again, and deleting only some leaves the
+        rest as they are. An output outside the run's input store, or whose revision the
+        store does not hold, is left out. A snapshot run has none to add: its results are in
+        its store already. The reference and store services are passed in, not injected:
+        the reference service imports the routes, which import this module."""
+        run, project = self._get_run_with_project(run_uuid, user)
+        if project.uuid != project_uuid:
+            raise HTTPException(status_code=404, detail=f"Run {run_uuid} not found")
+        if run.snapshot is not None:
+            return PublishRunResultsResult(results=[])
+
+        flow_run = _read_publishable_flow_run(run)
+        record = _flow_run_data_record(flow_run)
+        store = self._project_store_name(project, record.store_url)
+        file = stores.store_file(project.uuid, store)
+        if file is None:
+            raise StoreNotFoundError(project.uuid, store)
+
+        published = {
+            name: reference
+            for name, reference in file.references.items()
+            if reference.run == run_uuid
+        }
+        if not published:
+            kinds = {
+                reference.name: reference.kind
+                for reference in stores.list_revisions(project.uuid, store, user).references
+            }
+            base = _scenario_reference(kinds, record.revision_uuid, file)
+            if base is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Revision {record.revision_uuid} the run started from is not a "
+                    f"scenario reference of store {store!r}",
+                )
+            new = self._result_references(
+                run, flow_run, project, store, base, file.references[base].label
+            )
+            added = references.add_references(project.uuid, store, new) if new else {}
+            published = {
+                name: reference for name, reference in added.items() if reference.run == run_uuid
+            }
+
+        return PublishRunResultsResult(
+            results=[_published_result(name, reference) for name, reference in published.items()]
+        )
+
+    def _result_references(
+        self, run: Run, flow_run: FlowRun, project: Project, store: str, base: str, base_label: str
+    ) -> dict[str, StoreReference]:
+        """The references for the completed result steps of the run, by name."""
+        with get_client(sync_client=True) as client:
+            block_runs = _read_block_runs(client, run.prefect_flow_run_id)
+        block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
+        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        short_id = run.uuid.hex[:RUN_ID_LENGTH]
+        references = {}
+        for step in _flow_run_playbook(flow_run).steps:
+            if not isinstance(step, BlockStep) or step.block.name not in RESULT_BLOCKS:
+                continue
+            block_run = block_runs_by_step_name.get(step.id)
+            if block_run is None or _flow_run_status(block_run) != "COMPLETED":
+                continue
+            output = outputs.get(block_run.id)
+            if output is None or not self._is_in_store(project, store, output):
+                continue
+            references[f"{base}/{step.id}-{short_id}"] = StoreReference(
+                revision=output.revision_uuid,
+                base=base,
+                label=f"{base_label}: {_block_title(step.block.name)} (run {short_id})",
+                description="",
+                kind=RESULT_KIND,
+                run=run.uuid,
+                step=step.id,
+            )
+        return references
+
+    def _is_in_store(self, project: Project, store: str, output: DataRecordResult) -> bool:
+        """Whether the output revision is committed in `store`: a reference to a missing
+        revision would make the store unreadable."""
+        try:
+            output_store = self._project_store_name(project, output.store_url)
+        except AuthorizationError:
+            return False
+        return output_store == store and self.storage.file_exists(
+            project.uuid, f"{store}/layers/{output.revision_uuid}/manifest.json"
+        )

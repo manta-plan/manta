@@ -10,6 +10,8 @@ from fastapi import APIRouter, Depends, Query, Security, status
 from manta.routes.v1.requests.list_runs_request import ListRunsRequest
 from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
 from manta.services.auth_service import authenticated_user
+from manta.services.datarecord_reference_service import DatarecordReferenceService
+from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
     CreateRunResult,
@@ -18,10 +20,12 @@ from manta.services.results.run_result import (
     GetRunStepsResult,
     GetRunSummaryResult,
     ListRunsResult,
+    PublishRunResultsResult,
 )
 from manta.services.run_service import RunService
 
 router = APIRouter(prefix="/runs", tags=["runs"])
+project_runs_router = APIRouter(prefix="/projects", tags=["runs"])
 
 
 @router.post("", response_model=CreateRunResult, status_code=status.HTTP_201_CREATED)
@@ -91,3 +95,19 @@ def get_run_logs(
     service: RunService = Depends(),
 ) -> GetRunLogsResult:
     return service.get_run_logs(run_uuid, user=user, step=request.step, offset=request.offset)
+
+
+@project_runs_router.post(
+    "/{project_uuid}/runs/{run_uuid}/results", response_model=PublishRunResultsResult
+)
+def publish_run_results(
+    project_uuid: UUID,
+    run_uuid: UUID,
+    user: AuthenticatedUserResult = Security(authenticated_user),
+    service: RunService = Depends(),
+    references: DatarecordReferenceService = Depends(),
+    stores: DatarecordStoreService = Depends(),
+) -> PublishRunResultsResult:
+    return service.publish_results(
+        project_uuid, run_uuid, user=user, references=references, stores=stores
+    )

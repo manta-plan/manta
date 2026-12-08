@@ -33,6 +33,7 @@ import {
   toPlanIssues,
   toSkippedStepIds,
 } from "../run-draft";
+import { publishCompletedRuns } from "../publish-run-results";
 import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import type {
@@ -760,5 +761,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
 useRunsStore.subscribe((state, previous) => {
   if (state.drafts !== previous.drafts) {
     saveDrafts(state.drafts);
+  }
+});
+
+useRunsStore.subscribe((state, previous) => {
+  if (state.runs !== previous.runs && state.projectId !== null) {
+    publishCompletedRuns(state.projectId, state.runs);
   }
 });

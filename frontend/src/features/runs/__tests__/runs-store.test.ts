@@ -21,6 +21,7 @@ vi.mock("../api", () => ({
   getRunSteps: vi.fn(),
   getRunSummary: vi.fn(),
   listRuns: vi.fn(),
+  publishRunResults: vi.fn(),
 }));
 vi.mock("../../playbooks/api", () => ({
   getPlaybook: vi.fn(),
@@ -95,6 +96,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   useRunsStore.setState({ ...initialState, projectId: project }, true);
   vi.mocked(runsApi.getRunSummary).mockResolvedValue({ total: 0, statuses: {} });
+  vi.mocked(runsApi.publishRunResults).mockResolvedValue({ results: [] });
 });
 
 describe("loading runs", () => {
@@ -726,5 +728,16 @@ describe("prepareNewRun", () => {
     const second = useRunsStore.getState();
     expect([second.selectedScenario, second.selectedPlaybook]).toEqual([null, null]);
     expect(second.newRunSession).toBe(first.newRunSession + 1);
+  });
+});
+
+describe("publishing results of completed runs", () => {
+  it("posts for a run first seen as completed in a loaded page", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("done"), run("busy", "RUNNING")]));
+
+    await useRunsStore.getState().refresh();
+
+    expect(runsApi.publishRunResults).toHaveBeenCalledWith(project, "done");
+    expect(runsApi.publishRunResults).not.toHaveBeenCalledWith(project, "busy");
   });
 });

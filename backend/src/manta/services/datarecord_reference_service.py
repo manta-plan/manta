@@ -146,12 +146,40 @@ class DatarecordReferenceService:
 
         return self._change(project_uuid, store, change)
 
-    def _change[T](self, project_uuid: UUID, store: str, change: Callable[[StoreFile], T]) -> T:
+    def add_references(
+        self, project_uuid: UUID, store: str, references: dict[str, StoreReference]
+    ) -> dict[str, StoreReference]:
+        """Add each of `references` whose name the store does not have yet, in one write.
+
+        A name the store already has keeps its reference. The result holds, for every
+        requested name, the reference the store has afterwards. When no name is new the
+        file is not written. It does not check the ownership of the project, which the
+        caller has checked before.
+        """
+        for name in references:
+            _refuse_root(name, store, "which is not added to")
+
+        def change(file: StoreFile) -> tuple[dict[str, StoreReference], bool]:
+            added = {name: ref for name, ref in references.items() if name not in file.references}
+            file.references.update(added)
+            return {name: file.references[name] for name in references}, bool(added)
+
+        return self._change(project_uuid, store, change, changed=lambda result: result[1])[0]
+
+    def _change[T](
+        self,
+        project_uuid: UUID,
+        store: str,
+        change: Callable[[StoreFile], T],
+        changed: Callable[[T], bool] = lambda _: True,
+    ) -> T:
+        """Run `change` on a fresh read until its write succeeds; `changed` tells from the
+        result whether the file changed at all, and an unchanged file is not written."""
         key = store_file_key(project_uuid, store)
         for _ in range(WRITE_ATTEMPTS):
             file, etag = self._read(key, project_uuid, store)
             result = change(file)
-            if self._write(key, file, etag):
+            if not changed(result) or self._write(key, file, etag):
                 return result
         raise HTTPException(
             status_code=503,

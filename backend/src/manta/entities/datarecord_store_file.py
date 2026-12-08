@@ -18,6 +18,9 @@ class StoreReference(BaseModel):
     label: str
     base: str | None = None
     description: str | None = None
+    kind: str | None = None
+    run: UUID | None = None
+    step: str | None = None
 
 
 class StoreFile(BaseModel):

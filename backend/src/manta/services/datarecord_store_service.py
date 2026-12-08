@@ -45,7 +45,7 @@ class DatarecordStoreService:
         prefix = f"{self.root}/{project_uuid}"
         files = self.workspace.files(prefix)
         found = {
-            name: self._store_file(project_uuid, name)
+            name: self.store_file(project_uuid, name)
             for name in files.list(f"{prefix}/")
             if STORE_NAME.fullmatch(name)
         }
@@ -61,7 +61,7 @@ class DatarecordStoreService:
         self, project_uuid: UUID, store: str, user: AuthenticatedUserResult
     ) -> ListDatarecordRevisionsResult:
         self.user_service.get_owned_project(project_uuid, user)
-        file = self._store_file(project_uuid, store)
+        file = self.store_file(project_uuid, store)
         if file is None:
             raise StoreNotFoundError(project_uuid, store)
         dr_store = self.workspace.store(f"{self.root}/{project_uuid}/{store}")
@@ -89,13 +89,18 @@ class DatarecordStoreService:
             revisions=revisions,
             references=[
                 DatarecordReferenceResult.model_validate(
-                    {**reference.model_dump(), "name": name, "kind": kinds[reference.revision]}
+                    {
+                        **reference.model_dump(),
+                        "name": name,
+                        "kind": reference.kind or kinds[reference.revision],
+                    }
                 )
                 for name, reference in file.references.items()
             ],
         )
 
-    def _store_file(self, project_uuid: UUID, store: str) -> StoreFile | None:
+    def store_file(self, project_uuid: UUID, store: str) -> StoreFile | None:
+        """The `store.json` of a store, or None when it has none."""
         uri = f"{self.root}/{store_file_key(project_uuid, store)}"
         text = self.workspace.files(uri).read_text(uri)
         return None if text is None else StoreFile.model_validate_json(text)

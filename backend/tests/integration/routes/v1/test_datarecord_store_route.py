@@ -20,8 +20,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
 from manta.entities import User
+from manta.entities.datarecord_store_file import StoreReference
 from manta.routes.v1.requests.datarecord_reference_request import UpdateDatarecordReferenceRequest
 from manta.services.datarecord_reference_service import DatarecordReferenceService
+from manta.services.errors import StoreNotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import ListDatarecordRevisionsResult
 from manta.services.user_service import UserService
@@ -664,3 +666,180 @@ def test_move_reference_refuses(
     # Then
     assert excinfo.value.status_code == 409
     assert _store_file(s3_client, project_uuid) == before
+
+
+@contextmanager
+def _conditional_writes(s3_client: S3Client) -> Iterator[list[str]]:
+    """The keys of the conditional writes made inside the block."""
+    keys: list[str] = []
+
+    def record(params: dict[str, Any], **_: Any) -> None:
+        if "IfMatch" in params:
+            keys.append(params["Key"])
+
+    s3_client.meta.events.register("before-parameter-build.s3.PutObject", record)
+    try:
+        yield keys
+    finally:
+        s3_client.meta.events.unregister("before-parameter-build.s3.PutObject", record)
+
+
+def _result_reference(revision: UUID, run: UUID, step: str = "solve") -> StoreReference:
+    return StoreReference(
+        revision=revision,
+        base="base",
+        label=f"Base case: {step}",
+        kind="result",
+        run=run,
+        step=step,
+    )
+
+
+def test_add_references_adds_the_new_ones_in_one_write(
+    s3_client: S3Client, reference_service: DatarecordReferenceService, project_with_store
+) -> None:
+    # Given
+    project_uuid, _ = project_with_store
+    run = uuid4()
+    new = {f"base/{step}-1": _result_reference(uuid4(), run, step) for step in ("first", "second")}
+
+    # When
+    with _conditional_writes(s3_client) as writes:
+        stored = reference_service.add_references(UUID(project_uuid), "store", new)
+
+    # Then
+    assert stored == new
+    assert len(writes) == 1, "one write for the whole batch"
+    references = _store_file(s3_client, project_uuid)["references"]
+    for name, reference in new.items():
+        assert references[name] == {
+            "revision": str(reference.revision),
+            "base": "base",
+            "label": reference.label,
+            "kind": "result",
+            "run": str(run),
+            "step": reference.step,
+        }, "run, step and kind persist in store.json"
+
+
+def test_add_references_leaves_an_existing_name_untouched(
+    s3_client: S3Client, reference_service: DatarecordReferenceService, project_with_store
+) -> None:
+    # Given
+    project_uuid, expected = project_with_store
+    solved = expected.references[1]
+    taken = _result_reference(uuid4(), uuid4())
+    fresh = _result_reference(uuid4(), uuid4(), "fresh")
+
+    # When
+    stored = reference_service.add_references(
+        UUID(project_uuid), "store", {"solved": taken, "fresh": fresh}
+    )
+
+    # Then
+    assert stored["fresh"] == fresh
+    assert stored["solved"].revision == solved.revision, "the stored reference is returned"
+    references = _store_file(s3_client, project_uuid)["references"]
+    assert references["solved"]["revision"] == str(solved.revision)
+    assert references["fresh"]["revision"] == str(fresh.revision)
+
+
+@pytest.mark.parametrize("batch", ["empty", "no_new_name"])
+def test_add_references_without_a_new_name_does_not_write(
+    batch: str,
+    s3_client: S3Client,
+    reference_service: DatarecordReferenceService,
+    project_with_store,
+) -> None:
+    # Given
+    project_uuid, _ = project_with_store
+    before = _store_file(s3_client, project_uuid)
+    references = {} if batch == "empty" else {"solved": _result_reference(uuid4(), uuid4())}
+
+    # When
+    with _conditional_writes(s3_client) as writes:
+        stored = reference_service.add_references(UUID(project_uuid), "store", references)
+
+    # Then
+    assert writes == [], "nothing new, so no write"
+    assert list(stored) == list(references)
+    assert _store_file(s3_client, project_uuid) == before
+
+
+def test_add_references_twice_is_a_no_op(
+    s3_client: S3Client, reference_service: DatarecordReferenceService, project_with_store
+) -> None:
+    # Given
+    project_uuid, _ = project_with_store
+    new = {"base/solve-1": _result_reference(uuid4(), uuid4())}
+    reference_service.add_references(UUID(project_uuid), "store", new)
+
+    # When
+    with _conditional_writes(s3_client) as writes:
+        stored = reference_service.add_references(UUID(project_uuid), "store", new)
+
+    # Then
+    assert stored == new
+    assert writes == []
+
+
+@pytest.mark.parametrize(
+    ("times", "adds"),
+    [(1, True), (5, False)],
+    ids=["retries_after_a_foreign_change", "gives_up_after_repeated_foreign_changes"],
+)
+def test_add_references_retries_after_a_foreign_change(
+    times: int,
+    adds: bool,
+    s3_client: S3Client,
+    reference_service: DatarecordReferenceService,
+    project_with_store,
+) -> None:
+    # Given
+    project_uuid, _ = project_with_store
+    new = {"base/solve-1": _result_reference(uuid4(), uuid4())}
+
+    # When
+    with (
+        _foreign_writes(s3_client, project_uuid, _relabel_base, times=times),
+        nullcontext() if adds else pytest.raises(HTTPException, match="^503: "),
+    ):
+        reference_service.add_references(UUID(project_uuid), "store", new)
+
+    # Then
+    references = _store_file(s3_client, project_uuid)["references"]
+    assert ("base/solve-1" in references) == adds
+    assert references["base"]["label"].startswith("Relabelled elsewhere"), (
+        "the other change survives"
+    )
+
+
+def test_add_references_refuses_the_root(
+    s3_client: S3Client, reference_service: DatarecordReferenceService, project_with_store
+) -> None:
+    # Given
+    project_uuid, _ = project_with_store
+    before = _store_file(s3_client, project_uuid)
+
+    # When
+    with pytest.raises(HTTPException) as excinfo:
+        reference_service.add_references(
+            UUID(project_uuid), "store", {"base": _result_reference(uuid4(), uuid4())}
+        )
+
+    # Then
+    assert excinfo.value.status_code == 409
+    assert _store_file(s3_client, project_uuid) == before
+
+
+def test_add_references_to_an_unknown_store_is_not_found(
+    reference_service: DatarecordReferenceService, project_with_store
+) -> None:
+    # Given
+    project_uuid, _ = project_with_store
+
+    # When / Then
+    with pytest.raises(StoreNotFoundError):
+        reference_service.add_references(
+            UUID(project_uuid), "missing", {"x": _result_reference(uuid4(), uuid4())}
+        )
