@@ -87,6 +87,7 @@ export function LevelPage({
           <DrawerHandle />
           <BlockFullscreenDialog />
           <section
+            data-tour="charts"
             aria-label="Chart"
             className="border-surface-700 bg-surface-900 min-h-[18rem] shrink-0 border border-b-0"
           >
@@ -227,6 +228,7 @@ function Breadcrumb() {
   // between the root pages and the ones under them.
   return (
     <nav
+      data-tour="breadcrumb"
       aria-label="Breadcrumb"
       className="text-surface-400 flex h-4 min-w-0 items-center gap-1 text-[11px]"
     >
@@ -416,6 +418,7 @@ function Split() {
       style={{ height: `var(--split-height, ${height}px)` }}
     >
       <section
+        data-tour="table"
         aria-label="Members"
         className="border-surface-700 bg-surface-900 min-w-0 overflow-hidden border max-[860px]:h-[340px]"
         style={{ flex: isSideOpen ? `0 0 ${ratio * 100}%` : "1 1 auto" }}
@@ -439,6 +442,7 @@ function Split() {
             <span className="bg-surface-700 group-hover:bg-accent-500 group-focus-visible:bg-accent-500 absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-colors" />
           </div>
           <section
+            data-tour="map"
             aria-label="Map and graph"
             className="border-surface-700 bg-surface-900 min-w-0 flex-1 overflow-hidden border max-[860px]:h-[320px]"
           >
