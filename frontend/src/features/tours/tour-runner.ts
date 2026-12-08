@@ -48,7 +48,7 @@ export function startTour(page: TourPage, steps: DriveStep[], onStarted?: () => 
     const tour = driver({
       animate: true,
       overlayColor: "#05070b",
-      overlayOpacity: 0.7,
+      overlayOpacity: 0.25,
       stagePadding: 6,
       stageRadius: 4,
       showProgress: true,
