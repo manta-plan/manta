@@ -636,6 +636,32 @@ describe("run details", () => {
         "the older answer started from the same offset, so its lines are in the log already",
       ).toEqual(["line 1", "line 2", "line 3"]);
     });
+
+    it("adds the lines a newer refresh has beyond an older one that answered first", async () => {
+      const answers: ((lines: string[]) => void)[] = [];
+      vi.mocked(runsApi.getRunLogs).mockImplementation(
+        (_runId, { step }) =>
+          new Promise((resolve) => {
+            if (step === null) {
+              resolve(logs([]));
+            } else {
+              answers.push((lines) => resolve(logs(lines)));
+            }
+          }),
+      );
+
+      const older = useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      const newer = useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      answers[0](["line 1", "line 2"]);
+      await older;
+      answers[1](["line 1", "line 2", "line 3"]);
+      await newer;
+
+      expect(
+        useRunsStore.getState().expandedRuns.a.stepLogs.dispatch,
+        "both answers started from the same offset, so only the third line is new",
+      ).toEqual(["line 1", "line 2", "line 3"]);
+    });
   });
 });
 

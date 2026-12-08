@@ -58,12 +58,15 @@ export function getStepLogLines(
 }
 
 /**
- * A log with the lines read from `offset` added. When the log no longer ends at `offset`, another
- * read added its lines while this one was under way, so the log is returned as it is: a log only
- * grows, and the lines of the slower read are in it already or come with the next one.
+ * A log with the lines read from `offset` added. When the log has grown past `offset`, another
+ * read added lines while this one was under way: only the lines this read has beyond the end of
+ * the log are added, and none when the log covers them all. A log that ends before `offset` is
+ * returned as it is, as the lines in between are missing.
  */
 export function appendLogLines(lines: string[], offset: number, newLines: string[]): string[] {
-  return lines.length === offset ? [...lines, ...newLines] : lines;
+  const seen = lines.length - offset;
+
+  return seen < 0 || seen >= newLines.length ? lines : [...lines, ...newLines.slice(seen)];
 }
 
 /** Ajv errors of the active steps, by step id. A step without errors has no entry. */
