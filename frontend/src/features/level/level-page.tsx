@@ -36,7 +36,9 @@ import { TimeWindowButton } from "./time-window-button";
 // One page per level, the same at every level: the page head (investment
 // period, breadcrumb and title, count, source, time window), the stat tiles,
 // then the split — the members table beside the map or graph, one height —
-// and the chart drawer under it, whose handle drags the split's height.
+// and the chart drawer under it, whose handle drags the split's height. The
+// drawer takes the rest of the window and scrolls itself; the page scrolls
+// only below 860px wide, where the table and map stack.
 
 export function LevelPage({
   level,
@@ -80,7 +82,7 @@ export function LevelPage({
         className="bg-surface-900 flex h-full min-w-0 flex-col overflow-hidden"
       >
         <PageHead />
-        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3">
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-4 pt-3 max-[860px]:overflow-y-auto">
           <PeriodsError />
           <LevelTiles />
           <Split />
@@ -89,7 +91,7 @@ export function LevelPage({
           <section
             data-tour="charts"
             aria-label="Chart"
-            className="border-surface-700 bg-surface-900 min-h-[18rem] shrink-0 border border-b-0"
+            className="border-surface-700 bg-surface-900 flex min-h-[260px] flex-1 basis-0 flex-col border border-b-0 max-[860px]:flex-none"
           >
             <BlockSlot block="chart" />
           </section>
@@ -414,7 +416,7 @@ function Split() {
   return (
     <div
       ref={ref}
-      className="flex shrink-0 max-[860px]:flex-col max-[860px]:gap-3"
+      className="flex min-h-[200px] shrink max-[860px]:shrink-0 max-[860px]:flex-col max-[860px]:gap-3"
       style={{ height: `var(--split-height, ${height}px)` }}
     >
       <section
