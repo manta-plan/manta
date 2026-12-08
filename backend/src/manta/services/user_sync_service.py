@@ -86,15 +86,19 @@ def parse_rows(values: list[list[str]]) -> list[Row]:
 
 
 def _fault(username: str, password: str, status: str) -> str | None:
-    """What is wrong with a row, as the rest of a sentence that starts 'row N: ', or None."""
+    """What is wrong with a row, as the rest of a sentence that starts 'row N: ', or None.
+
+    It never quotes a cell that failed its check: a password pasted into the wrong column
+    would otherwise reach the log.
+    """
     if not (_USERNAME.fullmatch(username) and 3 <= len(username) <= _USERNAME_MAX_LENGTH):
         return (
-            f"username is '{username}'. Write 3 to {_USERNAME_MAX_LENGTH} characters from a-z, "
-            "0-9, '.', '_' and '-', starting with a letter or a digit, with no '.' at the end "
-            "or next to another '.'."
+            f"the username is not one the sync accepts. Write 3 to {_USERNAME_MAX_LENGTH} "
+            "characters from a-z, 0-9, '.', '_' and '-', starting with a letter or a digit, "
+            "with no '.' at the end or next to another '.'."
         )
     if status not in STATUSES:
-        return f"status of '{username}' is '{status}'. Write {ACTIVE}, {DISABLED}, or {RESET}."
+        return f"the status of '{username}' is not {ACTIVE}, {DISABLED}, or {RESET}. Write one."
     if status != DISABLED and not password:
         return f"'{username}' has no password. Write one, or set its status to {DISABLED}."
     return None

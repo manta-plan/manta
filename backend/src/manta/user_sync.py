@@ -6,9 +6,14 @@
 --once, otherwise again every 15 minutes. The work is in `manta.services.user_sync_service`."""
 
 import argparse
+import fcntl
 import logging
 import sys
+import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 from keycloak.exceptions import KeycloakError
 
@@ -27,11 +32,30 @@ from manta.services.user_sync_service import (
 logger = logging.getLogger(__name__)
 
 _INTERVAL_SECONDS = 900
+_LOCK_FILE = Path(tempfile.gettempdir()) / "manta-user-sync.lock"
+
+
+@contextmanager
+def _one_run_at_a_time() -> Iterator[None]:
+    """Waits until no other process is in a run, then holds that place.
+
+    A run by hand (`docker exec … --once`) can start while the timer's run is between reading
+    the sheet and applying it. Without the wait, the older reading could be applied last and
+    undo a password that the newer one set.
+    """
+    with _LOCK_FILE.open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def run_once(args: argparse.Namespace) -> int:
     """One run, from reading the users to the exit code. A sheet or a Keycloak that cannot be
     used is logged and ends the run, so that the next run of a loop can succeed."""
+    with _one_run_at_a_time():
+        return _run(args)
+
+
+def _run(args: argparse.Namespace) -> int:
     try:
         url = user_sync_script_url()
         if url is None:

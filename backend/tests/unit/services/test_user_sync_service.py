@@ -2,8 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import fcntl
 import json
 import logging
+import threading
 from unittest.mock import MagicMock
 
 import httpx2
@@ -68,14 +70,20 @@ def test_a_password_is_not_in_the_repr():
     [
         ([], "the sheet is empty"),
         ([["username", "status"]], "no password column"),
-        ([HEADER, ["1", "ab", "pw", "active"]], "row 2: username is 'ab'"),
-        ([HEADER, ["1", "beta 1", "pw", "active"]], "row 2: username is 'beta 1'"),
-        ([HEADER, ["1", "abc.", "pw", "active"]], "row 2: username is 'abc.'"),
-        ([HEADER, ["1", "a..b", "pw", "active"]], "row 2: username is 'a..b'"),
-        ([HEADER, ["1", "a" * 65, "pw", "active"]], "row 2: username is 'a{65}'"),
-        ([HEADER, ["1", "beta-0001", "pw", "actve"]], "row 2: status of 'beta-0001' is 'actve'"),
+        ([HEADER, ["1", "ab", "pw", "active"]], "row 2: the username is not one the sync accepts"),
+        (
+            [HEADER, ["1", "beta 1", "pw", "active"]],
+            "row 2: the username is not one the sync accepts",
+        ),
+        ([HEADER, ["1", "abc.", "pw", "active"]], "row 2: the username is not"),
+        ([HEADER, ["1", "a..b", "pw", "active"]], "row 2: the username is not"),
+        ([HEADER, ["1", "a" * 65, "pw", "active"]], "row 2: the username is not"),
+        (
+            [HEADER, ["1", "beta-0001", "pw", "actve"]],
+            "row 2: the status of 'beta-0001' is not active",
+        ),
         ([HEADER, ["1", "beta-0001", "", "active"]], "row 2: 'beta-0001' has no password"),
-        ([HEADER, ["1", "beta-0001", "pw", ""]], "row 2: status of 'beta-0001' is ''"),
+        ([HEADER, ["1", "beta-0001", "pw", ""]], "row 2: the status of 'beta-0001' is not active"),
         (
             [HEADER, ["1", "beta-0001", "pw", "active"], [], ["2", "BETA-0001", "pw", "active"]],
             "row 4: username 'beta-0001' is also in row 2",
@@ -85,6 +93,14 @@ def test_a_password_is_not_in_the_repr():
 def test_a_faulty_sheet_is_refused(cells, message):
     with pytest.raises(SheetError, match=message):
         parse_rows(cells)
+
+
+def test_a_fault_never_quotes_the_cell_that_is_wrong():
+    cells = [HEADER, ["1", "Hunter2!x", "pw", "active"], ["2", "beta-0002", "pw", "Tr0ub4dor&3"]]
+    with pytest.raises(SheetError) as error:
+        parse_rows(cells)
+    assert "hunter2" not in str(error.value).lower(), "a password in the username column"
+    assert "tr0ub4dor" not in str(error.value).lower(), "a password in the status column"
 
 
 def test_every_faulty_row_is_reported_at_once():
@@ -392,7 +408,7 @@ def test_main_once_without_a_script_address_changes_nothing(monkeypatch, directo
 def test_main_once_refuses_a_faulty_sheet(directory, script, caplog):
     script["cells"].append(["beta-0001", "first", "actve"])
     assert main(["--once"]) == EXIT_REFUSED
-    assert "row 2: status of 'beta-0001' is 'actve'" in caplog.text
+    assert "row 2: the status of 'beta-0001' is not active" in caplog.text
     assert directory.accounts == {}
 
 
@@ -404,3 +420,17 @@ def test_a_keycloak_error_ends_the_run_and_not_the_process(directory, script, mo
 
     monkeypatch.setattr(directory, "create", fail)
     assert main(["--once"]) == EXIT_INCOMPLETE
+
+
+def test_a_run_waits_for_a_run_in_another_process(directory, script, tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "_LOCK_FILE", tmp_path / "lock")
+    script["cells"].append(["beta-0001", "first", "active"])
+    # A second open file holds the lock as another process would.
+    with (tmp_path / "lock").open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        run = threading.Thread(target=main, args=(["--once"],))
+        run.start()
+        run.join(timeout=0.3)
+        assert script["calls"] == [], "the sheet is not read while another run holds the lock"
+    run.join(timeout=5)
+    assert directory.enabled() == {"beta-0001"}

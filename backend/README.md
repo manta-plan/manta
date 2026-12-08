@@ -268,7 +268,8 @@ The table below shows what a run does for each status.
 | `reset-password` | The run creates the account with the password in the row. | The run sets the password in the row, on every run, and enables the account. |
 
 A run sets a password only when it creates an account or when the status is `reset-password`.
-So an edit to the password of an `active` row changes nothing, which protects every account from a typo or a sort that moves the password column.
+So an edit to the password of an `active` row changes nothing, which protects an existing account from a typo or a sort that moves the password column.
+A new account and an account with the status `reset-password` take whatever password their row has at the time of the run.
 To change a password, write the new one, set the status to `reset-password`, wait for a run, and set the status back to `active`.
 
 Keycloak requires an email for every user, so each account gets `<username>@beta.manta.invalid`.
@@ -287,16 +288,18 @@ When a managed account has no row, the run logs an error and leaves the account 
 Put the row back, with the status `disabled` if the account should be off.
 
 A run that would disable more than 5 accounts and more than a tenth of the enabled managed accounts changes nothing.
-A sheet that lost its status column or was sorted wrongly looks like that.
+A sheet whose status column was sorted or filled with `disabled` by mistake looks like that.
 When the sheet is right, apply it once by hand with `--allow-mass-disable` (see below).
 
 A run also changes nothing when a row breaks one of the rules of the sheet.
 The error lists every such row by its number in the sheet.
-The sync logs usernames and never a password.
+The sync logs usernames and never the contents of the password column.
+An error about a row gives its number and never quotes the cell that is wrong.
 
 ### Running it by hand
 
-The service runs once when it starts, so every deployment brings the accounts in step, including one that deleted the instance's data.
+The service runs once when it starts, so every deployment starts a run, including one that deleted the instance's data.
+A deployment does not wait for that run or check its result, so read the service's log (`docker logs manta-user-sync-1`) to see what it changed.
 To run it at another time, start a single run in the service's container:
 
 ```bash
