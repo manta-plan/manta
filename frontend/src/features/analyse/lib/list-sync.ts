@@ -29,7 +29,7 @@ export interface ListSync<T extends { id: string }> {
 
 /**
  * Keeps the backend's copy of a list of items in step with the list in the app. An item that
- * changed is saved after it rests for `debounceMs`, one request at a time per item, so a burst of
+ * changed is saved after it rests for `debounceMs`, one request at a time per item, queued in order, so a burst of
  * edits makes one save; an item that went is deleted. Items are told apart by object identity,
  * as an edit makes a new object.
  */
@@ -40,36 +40,43 @@ export function createListSync<T extends { id: string }>(options: ListSyncOption
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const running = new Map<string, Promise<void>>();
 
-  const save = async (forProject: string, id: string) => {
-    timers.delete(id);
-    await running.get(id);
+  const attemptSave = async (forProject: string, id: string) => {
     const item = latest.find((candidate) => candidate.id === id);
     if (!item || known.get(id) === item) return;
-    const attempt = (async () => {
-      try {
-        await options.put(forProject, item);
-        if (projectId === forProject) known.set(id, item);
-      } catch (error) {
-        if (error instanceof ConflictError) await options.onConflict(forProject, id);
-        else options.onFailure("save", item, error);
-      }
-    })();
-    running.set(id, attempt);
-    await attempt;
-    running.delete(id);
+    try {
+      await options.put(forProject, item);
+      if (projectId === forProject) known.set(id, item);
+    } catch (error) {
+      if (error instanceof ConflictError) await options.onConflict(forProject, id);
+      else options.onFailure("save", item, error);
+    }
     if (projectId !== forProject) return;
     const after = latest.find((candidate) => candidate.id === id);
-    if (!after && known.delete(id)) await removeItem(forProject, id);
-    else if (after && known.get(id) !== after && !timers.has(id)) schedule(forProject, id);
+    if (!after && known.delete(id)) await deleteRemote(forProject, id);
+    else if (after && after !== item && known.get(id) !== after && !timers.has(id)) {
+      schedule(forProject, id);
+    }
   };
 
-  const removeItem = async (forProject: string, id: string) => {
-    await running.get(id);
+  const save = async (forProject: string, id: string) => {
+    timers.delete(id);
+    const attempt = (running.get(id) ?? Promise.resolve()).then(() => attemptSave(forProject, id));
+    running.set(id, attempt);
+    await attempt;
+    if (running.get(id) === attempt) running.delete(id);
+  };
+
+  const deleteRemote = async (forProject: string, id: string) => {
     try {
       await options.remove(forProject, id);
     } catch (error) {
       options.onFailure("delete", null, error);
     }
+  };
+
+  const removeItem = async (forProject: string, id: string) => {
+    await running.get(id);
+    await deleteRemote(forProject, id);
   };
 
   const schedule = (forProject: string, id: string) => {
@@ -105,7 +112,8 @@ export function createListSync<T extends { id: string }>(options: ListSyncOption
       }
     },
     flush: async () => {
-      const pending = [...timers.keys()];
+      const unsaved = latest.filter((item) => known.get(item.id) !== item).map((item) => item.id);
+      const pending = new Set([...timers.keys(), ...unsaved]);
       for (const id of pending) {
         clearTimeout(timers.get(id));
         if (projectId) await save(projectId, id);

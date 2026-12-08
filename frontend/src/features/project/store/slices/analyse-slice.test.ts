@@ -4,7 +4,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "zustand";
-import { BUILT_IN_DASHBOARDS, newDashboard } from "../../../analyse/data/dashboards";
+import {
+  BUILT_IN_DASHBOARDS,
+  MAX_NAME_LENGTH,
+  newDashboard,
+} from "../../../analyse/data/dashboards";
 import { listDashboards, listSavedWidgets } from "../../../analyse/lib/dashboards-api";
 import type { Run } from "../../../analyse/lib/run-source";
 import { itemOfSaved } from "../../../analyse/lib/widget-library";
@@ -356,6 +360,7 @@ describe("loading a project", () => {
       new Promise((resolve) => (answerFirst = resolve)),
     );
     const first = store.getState().loadProjectDashboards("project-1");
+    await new Promise((resolve) => setTimeout(resolve, 0));
     vi.mocked(listDashboards).mockResolvedValueOnce([saved("d2", "Second project")]);
     await store.getState().loadProjectDashboards("project-2");
 
@@ -434,6 +439,16 @@ describe("freezing a dashboard", () => {
     store.getState().addTab(frozen.id);
 
     expect(JSON.stringify(stored(frozen.id)), "a frozen dashboard never changes").toBe(before);
+  });
+
+  it("keeps a copy's name within the length the backend accepts", () => {
+    const { dashboard } = created();
+    store.getState().renameDashboard(dashboard.id, "n".repeat(MAX_NAME_LENGTH));
+
+    const copy = store.getState().duplicateDashboard(dashboard.id);
+
+    expect(copy?.name.length).toBe(MAX_NAME_LENGTH);
+    expect(copy?.name.endsWith(" (copy)")).toBe(true);
   });
 
   it("duplicates as a live dashboard named after the parent, runs still locked", () => {

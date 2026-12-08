@@ -70,6 +70,7 @@ class _MockSession:
         self.add = MagicMock(side_effect=self._assign_generated_fields)
         self.commit = MagicMock()
         self.flush = MagicMock()
+        self.refresh = MagicMock()
         self.delete = MagicMock()
 
     def query(self, model: type) -> _FakeQuery:

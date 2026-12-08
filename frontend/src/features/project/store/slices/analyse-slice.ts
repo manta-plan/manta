@@ -9,7 +9,7 @@ import {
   type Dashboard,
   type DashboardTab,
 } from "../../../analyse/data/dashboards";
-import { builtInDashboardById } from "../../../analyse/data/dashboards";
+import { MAX_NAME_LENGTH, builtInDashboardById } from "../../../analyse/data/dashboards";
 import {
   forgetHistory,
   recordEdit,
@@ -43,8 +43,9 @@ function copyOf(dashboard: Dashboard, name: string): Dashboard {
 }
 
 function copyName(name: string, taken: Set<string>): string {
-  let candidate = `${name} (copy)`;
-  for (let n = 2; taken.has(candidate); n++) candidate = `${name} (copy ${n})`;
+  const named = (suffix: string) => `${name.slice(0, MAX_NAME_LENGTH - suffix.length)}${suffix}`;
+  let candidate = named(" (copy)");
+  for (let n = 2; taken.has(candidate); n++) candidate = named(` (copy ${n})`);
   return candidate;
 }
 
@@ -128,7 +129,6 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     // Dashboards and My widgets come from the backend; saving what changed is dashboard-sync's job.
     loadProjectDashboards: async (projectId: string) => {
       const load = ++currentLoad;
-      void flushPendingSaves();
       set({
         dashboards: [],
         dashboardsProjectId: null,
@@ -142,6 +142,8 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         dashboardHistory: {},
       });
       try {
+        await flushPendingSaves();
+        if (load !== currentLoad) return;
         const [loaded, myWidgets] = await Promise.all([
           listDashboards(projectId),
           listSavedWidgets(projectId),

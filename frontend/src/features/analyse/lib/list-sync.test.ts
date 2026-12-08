@@ -155,6 +155,54 @@ describe("a save that goes wrong", () => {
   });
 });
 
+describe("a save that keeps failing", () => {
+  it("is not tried again until the item changes or a flush asks", async () => {
+    const { sync, put } = setup();
+    put.mockRejectedValue(new Error("rejected"));
+    sync.adopt("p", [item("a")]);
+
+    sync.update([item("a", "b")], "p");
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(put, "one attempt, not a loop").toHaveBeenCalledTimes(1);
+
+    await sync.flush();
+
+    expect(put, "a flush tries it once more").toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("saves of one item", () => {
+  it("run one after the other even when several wait on the one running", async () => {
+    const { sync, put } = setup();
+    const finishes: (() => void)[] = [];
+    put.mockImplementation(() => new Promise<void>((resolve) => finishes.push(resolve)));
+    sync.adopt("p", [item("a")]);
+
+    sync.update([item("a", "1")], "p");
+    await vi.advanceTimersByTimeAsync(800);
+    sync.update([item("a", "2")], "p");
+    await vi.advanceTimersByTimeAsync(800);
+    sync.update([item("a", "3")], "p");
+    await vi.advanceTimersByTimeAsync(800);
+
+    expect(put).toHaveBeenCalledTimes(1);
+
+    finishes[0]();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(put, "the next save starts alone").toHaveBeenCalledTimes(2);
+
+    finishes[1]();
+    await vi.advanceTimersByTimeAsync(0);
+    finishes[2]?.();
+    await vi.advanceTimersByTimeAsync(800);
+
+    expect(put.mock.calls.map(([, saved]) => saved.text).at(-1)).toBe("3");
+    expect(put.mock.calls.length, "no save is sent twice").toBeLessThanOrEqual(3);
+  });
+});
+
 describe("flushing", () => {
   it("saves what is waiting without waiting out the delay", async () => {
     const { sync, put } = setup();

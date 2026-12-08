@@ -83,16 +83,16 @@ class DashboardService:
             dashboard.name = name
             dashboard.content = content
             dashboard.version += 1
+        self.db.flush()
+        self.db.refresh(dashboard)
+        saved = _to_result(dashboard)
         self.db.commit()
 
         logger.info(
-            "Saved dashboard %r (uuid=%s, version=%d)",
-            dashboard.name,
-            dashboard_uuid,
-            dashboard.version,
+            "Saved dashboard %r (uuid=%s, version=%d)", saved.name, dashboard_uuid, saved.version
         )
 
-        return SaveDashboardResult(dashboard=_to_result(dashboard), created=created)
+        return SaveDashboardResult(dashboard=saved, created=created)
 
     def delete_dashboard(
         self, project_uuid: UUID, dashboard_uuid: UUID, user: AuthenticatedUserResult

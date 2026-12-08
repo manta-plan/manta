@@ -42,8 +42,12 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     setReloadedHandler(({ dashboard }) => useProjectStore.getState().replaceDashboard(dashboard));
     const unsubscribe = useProjectStore.subscribe((state) => {
-      dashboardSync.update(state.dashboards, state.currentProjectId);
-      widgetSync.update(state.myWidgets, state.currentProjectId);
+      const syncedProjectId =
+        state.dashboardsStatus === "ready" && state.dashboardsProjectId === state.currentProjectId
+          ? state.currentProjectId
+          : null;
+      dashboardSync.update(state.dashboards, syncedProjectId);
+      widgetSync.update(state.myWidgets, syncedProjectId);
     });
     const onHide = () => {
       if (document.visibilityState === "hidden") void flushPendingSaves();

@@ -117,3 +117,14 @@ def test_save_saved_widget_request_rejects_content_over_1_mib() -> None:
     # When/Then
     with pytest.raises(ValidationError, match="over the limit"):
         SaveSavedWidgetRequest(title="Load curve", content={"b": "x" * MAX_DOCUMENT_BYTES})
+
+
+@pytest.mark.parametrize(
+    "content",
+    [{"note": "a\x00b"}, {"a\x00b": 1}, {"tabs": [{"items": ["\x00"]}]}],
+    ids=["string", "key", "nested_in_list"],
+)
+def test_save_dashboard_request_rejects_a_nul_character_anywhere_in_the_content(content) -> None:
+    # When/Then
+    with pytest.raises(ValidationError, match="U\\+0000"):
+        SaveDashboardRequest(name="Overview", content=content)

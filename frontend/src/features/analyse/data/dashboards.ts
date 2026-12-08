@@ -139,6 +139,9 @@ export function newTabId(): string {
   return `tab-${crypto.randomUUID()}`;
 }
 
+/** The longest name the backend keeps for a dashboard or a saved widget. */
+export const MAX_NAME_LENGTH = 256;
+
 /** A dashboard id; the backend keeps a dashboard under the id it was made with, so it is a UUID. */
 export function newDashboardId(): string {
   return crypto.randomUUID();
