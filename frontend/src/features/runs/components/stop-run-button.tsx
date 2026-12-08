@@ -25,13 +25,16 @@ export function StopRunButton({ runId, runName, status, className = "" }: StopRu
   const isStopping = useRunsStore((s) => s.stoppingRunIds[runId] === true);
   const stopRun = useRunsStore((s) => s.stopRun);
 
+  // Closes the dialog when the request ends: stopRun itself resolves only after the reads that
+  // follow, and until then "Stop run" would be clickable again.
+  useEffect(() => {
+    if (!isStopping) {
+      setIsConfirmOpen(false);
+    }
+  }, [isStopping]);
+
   if (!isRunStoppable(status) && !isStopping && !isConfirmOpen) {
     return null;
-  }
-
-  async function handleConfirm() {
-    await stopRun(runId);
-    setIsConfirmOpen(false);
   }
 
   return (
@@ -51,7 +54,7 @@ export function StopRunButton({ runId, runName, status, className = "" }: StopRu
         confirmingLabel="Stopping..."
         description={`Stop ${runName}? It ends without a result and cannot be resumed.`}
         isConfirming={isStopping}
-        onConfirm={() => void handleConfirm()}
+        onConfirm={() => void stopRun(runId)}
         onOpenChange={(open) => !open && !isStopping && setIsConfirmOpen(false)}
         open={isConfirmOpen}
         title="Stop Run"

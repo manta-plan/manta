@@ -61,7 +61,7 @@ export function isRunFinished(status: string) {
  * cancelled, and not one whose status is unknown.
  */
 export function isRunStoppable(status: string) {
-  return ["SCHEDULED", "PENDING", "RUNNING", "PAUSED"].includes(normalizeRunStatus(status));
+  return ["SCHEDULED", "PENDING", "RUNNING"].includes(normalizeRunStatus(status));
 }
 
 /** A run or step that ended in failure: its message says why. */

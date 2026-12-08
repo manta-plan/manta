@@ -111,8 +111,9 @@ describe("isRunStoppable", () => {
     }
   });
 
-  it("is false for a run that is being cancelled, has finished or has an unknown status", () => {
+  it("is false for a run that is paused, being cancelled, finished or of unknown status", () => {
     for (const status of [
+      "PAUSED",
       "CANCELLING",
       "CANCELLED",
       "COMPLETED",
