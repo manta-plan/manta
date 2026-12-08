@@ -20,6 +20,7 @@ class _FakeQuery:
         self.order_by_args: tuple = ()
         self.offset_value: int | None = None
         self.limit_value: int | None = None
+        self.locked = False
 
     def filter(self, *args, **_kwargs):
         self.filters.extend(args)
@@ -38,6 +39,10 @@ class _FakeQuery:
         return self
 
     def join(self, *_args, **_kwargs):
+        return self
+
+    def with_for_update(self, *_args, **_kwargs):
+        self.locked = True
         return self
 
     def one_or_none(self):
@@ -65,6 +70,7 @@ class _MockSession:
         self.add = MagicMock(side_effect=self._assign_generated_fields)
         self.commit = MagicMock()
         self.flush = MagicMock()
+        self.refresh = MagicMock()
         self.delete = MagicMock()
 
     def query(self, model: type) -> _FakeQuery:

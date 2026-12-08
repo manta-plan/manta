@@ -16,12 +16,12 @@ import { SidebarPanel } from "../../project/components/sidebar-panel";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { DashboardsPanel } from "./dashboards-panel";
-import { useWidgetsTarget } from "../lib/use-widgets-target";
-import { WidgetsPanel } from "./widgets-panel";
+import { useElementsTarget } from "../lib/use-elements-target";
+import { ElementsPanel } from "./elements-panel";
 
-// Dashboards at 42% of the height, Widgets below.
+// Dashboards at 42% of the height, Elements below.
 const DEFAULT_TOP_SHARE = 42;
-const MINIMUM_WIDGETS_HEIGHT = 160;
+const MINIMUM_ELEMENTS_HEIGHT = 160;
 const MINIMUM_TOP_HEIGHT = 96;
 const SEPARATOR_HEIGHT = 4;
 const COLLAPSED_HEIGHT = 30;
@@ -110,24 +110,24 @@ function useDivider(
   };
 }
 
-// The Analyse tab: Dashboards (pages of tabs of widgets) and the Widgets that
-// go into them. The tables the widgets chart are in the table registry, opened
-// from the custom widget's SQL editor.
+// The Analyse tab: Dashboards (pages of tabs of elements) and the Elements that
+// go into them. The tables the elements chart are in the table registry, opened
+// from the custom element's SQL editor.
 export function AnalyseSidebar() {
   const { projectId } = useParams<{ projectId: string }>();
   const [, navigate] = useLocation();
   const sidebarRef = useRef<HTMLElement>(null);
-  const isWidgetsOpen = useProjectStore((s) => s.isWidgetsPanelOpen);
-  const setWidgetsOpen = useProjectStore((s) => s.setWidgetsPanelOpen);
+  const isElementsOpen = useProjectStore((s) => s.isElementsPanelOpen);
+  const setElementsOpen = useProjectStore((s) => s.setElementsPanelOpen);
   const createDashboard = useProjectStore((s) => s.createDashboard);
-  const { tabLabel } = useWidgetsTarget();
+  const { tabLabel } = useElementsTarget();
   const primary = useDivider(
     sidebarRef,
     MINIMUM_TOP_HEIGHT,
-    MINIMUM_WIDGETS_HEIGHT + SEPARATOR_HEIGHT,
+    MINIMUM_ELEMENTS_HEIGHT + SEPARATOR_HEIGHT,
     DEFAULT_TOP_SHARE / 100,
   );
-  const isSplit = isWidgetsOpen;
+  const isSplit = isElementsOpen;
 
   const toggle = (isOpen: boolean, onToggle: (isOpen: boolean) => void, name: string) => (
     <HeaderButton
@@ -154,7 +154,7 @@ export function AnalyseSidebar() {
         style={
           isSplit
             ? {
-                height: `clamp(${MINIMUM_TOP_HEIGHT}px, ${primary.height === null ? `${DEFAULT_TOP_SHARE}%` : `${primary.height}px`}, calc(100% - ${MINIMUM_WIDGETS_HEIGHT + SEPARATOR_HEIGHT}px))`,
+                height: `clamp(${MINIMUM_TOP_HEIGHT}px, ${primary.height === null ? `${DEFAULT_TOP_SHARE}%` : `${primary.height}px`}, calc(100% - ${MINIMUM_ELEMENTS_HEIGHT + SEPARATOR_HEIGHT}px))`,
               }
             : undefined
         }
@@ -189,17 +189,17 @@ export function AnalyseSidebar() {
         />
       )}
       <div
-        data-tour="widgets-panel"
-        className={`overflow-hidden ${isWidgetsOpen ? "min-h-0 flex-1" : "shrink-0"}`}
-        style={isWidgetsOpen ? undefined : { height: COLLAPSED_HEIGHT }}
+        data-tour="elements-panel"
+        className={`overflow-hidden ${isElementsOpen ? "min-h-0 flex-1" : "shrink-0"}`}
+        style={isElementsOpen ? undefined : { height: COLLAPSED_HEIGHT }}
       >
         <SidebarPanel
           icon={LuLibrary}
-          label="Widgets"
+          label="Elements"
           qualifier={tabLabel === null ? "open a dashboard" : `add to ${tabLabel}`}
-          action={toggle(isWidgetsOpen, setWidgetsOpen, "Widgets")}
+          action={toggle(isElementsOpen, setElementsOpen, "Elements")}
         >
-          {isWidgetsOpen && <WidgetsPanel />}
+          {isElementsOpen && <ElementsPanel />}
         </SidebarPanel>
       </div>
     </aside>

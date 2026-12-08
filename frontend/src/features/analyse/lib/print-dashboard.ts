@@ -17,8 +17,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * Opens the browser's print dialog for the dashboard's tabs, which `.dashboard-print-root` lays
  * out one after another, where "Save as PDF" makes the file. The page is landscape, as the grid
- * is wider than tall. Waits for every widget to load first, and resolves once the dialog closes.
- * Aborting `signal` ends it without printing; so does a widget still loading after `GIVE_UP_MS`.
+ * is wider than tall. Waits for every element to load first, and resolves once the dialog closes.
+ * Aborting `signal` ends it without printing; so does an element still loading after `GIVE_UP_MS`.
  */
 export async function printDashboard(signal: AbortSignal): Promise<void> {
   const page = document.createElement("style");
@@ -31,13 +31,15 @@ export async function printDashboard(signal: AbortSignal): Promise<void> {
   try {
     const started = Date.now();
     await sleep(POLL_MS);
-    // A loading widget shows a skeleton, or a thin bar while it refreshes; both are status regions.
+    // A loading element shows a skeleton, or a thin bar while it refreshes; both are status regions.
     while (
       !signal.aborted &&
       document.querySelector('.dashboard-print-root [role="status"]:not([data-settled])')
     ) {
       if (Date.now() - started >= GIVE_UP_MS) {
-        showToast({ title: "Export cancelled: a widget is still loading. Try again in a moment." });
+        showToast({
+          title: "Export cancelled: an element is still loading. Try again in a moment.",
+        });
         return;
       }
       await sleep(POLL_MS);

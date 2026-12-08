@@ -214,8 +214,8 @@ That has consequences for what you see:
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
 7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
    It does not show the result of your own run, which is not a reference of the store yet.
-8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
-   The widgets show the same two results.
+8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
+   The charts show the same two results.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
