@@ -6,7 +6,12 @@ import { useMemo, type ReactNode } from "react";
 import { useLevelPage } from "../../level-page-context";
 import { useLevelStore } from "../../level-store";
 import { useBuses, type BusRow } from "../map-graph-data";
-import { busCarrierOrder, useSchematic, type SchematicEntity } from "./graph-data";
+import {
+  busCarrierOrder,
+  schematicGroupLevel,
+  useSchematic,
+  type SchematicEntity,
+} from "./graph-data";
 import { shortId, useCarrierLook } from "./graph-look";
 import { EntityShape, FOCUS, HALO, Hit, LINE } from "./graph-parts";
 import { ZoomPanSvg } from "./zoom-pan-svg";
@@ -17,8 +22,7 @@ import { ZoomPanSvg } from "./zoom-pan-svg";
 // the left, the last's on the right, any middle one's above it. Links
 // between the buses curve between them; lines and links to other locations
 // run to their far buses along the bottom. Outside the focus (a bus or an
-// entity) things fade. A group of one opens its entity; a larger one sets
-// the table's Carrier filter.
+// entity) things fade.
 
 const W = 660;
 const H = 400;
@@ -64,8 +68,8 @@ export function BusSchematic({
   focusBus: string | null;
   focusEntity: string | null;
 }) {
-  const { scope, openLevel } = useLevelPage();
-  const setColumnFilter = useLevelStore((s) => s.setColumnFilter);
+  const { level, scope, openLevel } = useLevelPage();
+  const setGraphGroup = useLevelStore((s) => s.setGraphGroup);
   const look = useCarrierLook();
   const busesData = useBuses();
   const allBuses = busesData.status === "ready" ? busesData.data : NO_BUSES;
@@ -140,9 +144,14 @@ export function BusSchematic({
     Boolean(focusEntity && group.items.some((item) => item.entity === focusEntity));
 
   const activate = (group: Group) => {
-    if (group.items.length === 1) openLevel({ kind: "entity", entity: group.items[0].entity });
-    else if (group.carrier !== null)
-      setColumnFilter("carrier", { kind: "values", values: [group.carrier] });
+    if (group.items.length === 1) {
+      openLevel({ kind: "entity", entity: group.items[0].entity });
+      return;
+    }
+    const entities = group.items.map((item) => item.entity);
+    const target = schematicGroupLevel(level, location, group.bus, group.bus1);
+    setGraphGroup(target, entities);
+    if (target !== level) openLevel(target);
   };
   const groupLabel = (group: Group) =>
     group.items.length === 1

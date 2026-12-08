@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
 
-_PLAYBOOK = {"name": "expand"}
+_PLAYBOOK = {"name": "capacity-expansion"}
 _DATA_RECORD = {
     "store_url": "s3://bucket/store",
     "revision_uuid": UUID("3de02051-8918-45ab-a61b-980b3da170c4"),
@@ -33,9 +33,9 @@ def test_create_run_request_rejects_an_invalid_project_uuid() -> None:
     [
         None,
         {},
-        {"name": "expand", "inputs": "not-a-mapping"},
-        {"name": "expand", "settings": {"dispatch": "not-a-mapping"}},
-        {"name": "expand", "config": {"inputs": {"expansion_mode": "overnight"}}},
+        {"name": "capacity-expansion", "inputs": "not-a-mapping"},
+        {"name": "capacity-expansion", "settings": {"cluster": "not-a-mapping"}},
+        {"name": "capacity-expansion", "config": {"inputs": {"expansion_mode": "overnight"}}},
     ],
     ids=["no_playbook", "no_name", "invalid_inputs", "invalid_settings", "old_config_key"],
 )
@@ -72,7 +72,7 @@ def test_create_run_request_accepts_the_required_fields() -> None:
 
     # Then
     assert request.project_uuid == project_uuid
-    assert request.playbook.name == "expand"
+    assert request.playbook.name == "capacity-expansion"
     assert request.data_record.store_url == _DATA_RECORD["store_url"]
     assert request.data_record.revision_uuid == _DATA_RECORD["revision_uuid"]
 

@@ -82,7 +82,7 @@ export function RecentRuns() {
           <RunsTable
             expandedRunId={expandedRunId}
             expandedRuns={expandedRuns}
-            onRefreshRunDetails={(runId) => void refreshRunDetails(runId)}
+            onRefreshRunDetails={(runId, step) => void refreshRunDetails(runId, step)}
             onToggleRunDetails={(runId) => void toggleRunDetails(runId)}
             runs={runs}
           />
