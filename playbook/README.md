@@ -213,7 +213,7 @@ An `if` is one whole expression, and `playbook` refuses an `if` with text around
 ### Settings with `with`
 
 `with` sets a block's settings.
-Each value, at any depth, is either written in place or an expression:
+Each value, at any depth, is written in place, is an expression, or is text that contains expressions:
 
 ```yaml
   - id: dispatch

@@ -172,7 +172,7 @@ Each declaration has a `type`, and optionally a `description`, `required`, and a
 | `type` | Value | Other keys |
 | --- | --- | --- |
 | `string` | Text. | |
-| `number` | An integer or a float. `true` and `false` are not numbers. | |
+| `number` | An integer or a float that is not NaN. `true` and `false` are not numbers. | |
 | `boolean` | `true` or `false`. | |
 | `choice` | One of `options`. | `options`, a list of one or more texts or numbers. A `default` other than `null` must be one of them. |
 

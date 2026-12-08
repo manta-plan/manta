@@ -86,6 +86,7 @@ def test_an_optional_input_left_out_takes_its_default_or_null(given, changed):
     [
         ({"count": None}, ("count",)),
         ({"count": True}, ("count",)),
+        ({"count": float("nan")}, ("count",)),
         ({"flag": None}, ("flag",)),
         ({"flag": "yes"}, ("flag",)),
         ({"level": True}, ("level",)),
