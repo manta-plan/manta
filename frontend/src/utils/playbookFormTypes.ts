@@ -21,9 +21,10 @@ export type FormContext = {
   written: JsonObject;
   /**
    * The settings the step receives as the backend's check resolved them: block defaults, the
-   * playbook's default settings and `with`, expressions evaluated. Empty while no check gave it.
+   * playbook's default settings and `with`, expressions evaluated. undefined while no check
+   * gave it.
    */
-  resolved: JsonObject;
+  resolved: JsonObject | undefined;
   /** The settings the step receives: the form's value merged into `written`. */
   settings: JsonObject;
 };

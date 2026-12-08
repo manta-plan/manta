@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from "react";
-import { blockedSettings } from "../../playbook-config/exclusiveSettings";
+import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiveSettings";
 import {
   applySettings,
   describeOverride,
@@ -51,7 +51,7 @@ export function PlaybookConfigForm({
   errors = [],
   exclusive = [],
   written = {},
-  resolved = {},
+  resolved,
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
@@ -116,8 +116,13 @@ function ObjectFields({
   }
 
   // Only the step's own top-level settings can exclude each other.
-  const blocked =
-    path.length === 0 ? blockedSettings(context.exclusive, context.settings) : new Set<string>();
+  const exclusive = checkableGroups(
+    path.length === 0 ? context.exclusive : [],
+    context.written,
+    context.settings,
+    context.resolved,
+  );
+  const blocked = blockedSettings(exclusive.groups, exclusive.settings);
 
   return (
     <div className="grid gap-4">

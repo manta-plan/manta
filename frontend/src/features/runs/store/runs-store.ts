@@ -672,6 +672,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
+      // Deleted, or its inputs changed while it was checked: the answer is not this draft's.
+      const isStale = () => get().drafts.find((item) => item.id === id)?.inputs !== draft.inputs;
+
       try {
         // Which steps run follows from the inputs alone, so the settings are left out: an
         // issue in them would cost the answer its plan.
@@ -679,11 +682,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
           inputs: draft.inputs,
           settings: {},
         });
-        const current = get().drafts.find((item) => item.id === id);
         const skippedSteps = result.skipped_steps;
 
-        // Deleted, or its inputs changed while it was checked: that plan is not this draft's.
-        if (current === undefined || current.inputs !== draft.inputs) {
+        if (isStale()) {
           return;
         }
 
@@ -704,6 +705,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
           },
         }));
       } catch {
+        if (isStale()) {
+          return;
+        }
+
         // The check itself failed: the flow keeps its plan, and Start checks the draft again.
         set((state) => {
           const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
@@ -733,7 +738,12 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
 
       const stepError = describeStepErrors(
-        getStepErrors(detail, draft.settings, get().draftSkippedSteps[id] ?? []),
+        getStepErrors(
+          detail,
+          draft.settings,
+          get().draftSkippedSteps[id] ?? [],
+          get().draftResolvedSettings[id],
+        ),
       );
 
       if (stepError !== null) {

@@ -128,6 +128,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
+  const draftResolvedSettings = useRunsStore((s) => s.draftResolvedSettings[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
@@ -263,7 +264,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const stepErrors =
     draft !== null && playbook !== undefined
-      ? getStepErrors(playbook, draft.settings, skippedStepIds)
+      ? getStepErrors(playbook, draft.settings, skippedStepIds, draftResolvedSettings)
       : null;
   const inputIssues =
     draft !== null && playbook !== undefined

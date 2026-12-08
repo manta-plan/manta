@@ -4,7 +4,7 @@
 
 import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
 import type { BlockConfigSchema, StepSettings } from "../../utils/playbookTypes";
-import { exactlyOneErrors, exactlyOneOf } from "./exclusiveSettings";
+import { checkableGroups, exactlyOneErrors, exactlyOneOf } from "./exclusiveSettings";
 import { applySettings, isSetByExpression } from "./overrides";
 import type { PlaybookStep } from "./steps";
 
@@ -42,10 +42,15 @@ function toFieldError(error: ErrorObject): FieldError {
  * they are valid or the step has no schema.
  *
  * A value that `with` sets through an expression is checked by the backend, which evaluates it.
- * A schema error on such a value, or on a mapping that holds one, is left out. Such a value
- * counts as set for the settings of which exactly one must be set, which only this check knows.
+ * A schema error on such a value, or on a mapping that holds one, is left out. Only this check
+ * knows the settings of which exactly one must be set. For these, such a value is read from
+ * `resolved`, the settings of the step as the backend resolved them (see `checkableGroups`).
  */
-export function validateStep(step: PlaybookStep, value: StepSettings): FieldError[] {
+export function validateStep(
+  step: PlaybookStep,
+  value: StepSettings,
+  resolved?: StepSettings,
+): FieldError[] {
   if (step.configSchema === null) {
     return [];
   }
@@ -57,6 +62,7 @@ export function validateStep(step: PlaybookStep, value: StepSettings): FieldErro
     (error) => !isSetByExpression(step.with, error.path.split("/").filter(Boolean)),
   );
   const groups = step.block === null ? [] : (exactlyOneOf[step.block] ?? []);
+  const exclusive = checkableGroups(groups, step.with, settings, resolved);
 
-  return [...checked, ...exactlyOneErrors(groups, settings)];
+  return [...checked, ...exactlyOneErrors(exclusive.groups, exclusive.settings)];
 }

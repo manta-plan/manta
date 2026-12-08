@@ -155,10 +155,21 @@ describe("validation", () => {
     const [cluster] = getPlaybookSteps(withClusterWith(written));
 
     expect(validateStep(cluster, {}), "the text of an expression is no integer").toEqual([]);
-    expect(
-      validateStep(cluster, { n_hours: 3 }).map((e) => e.message),
-      "a value that follows an input counts as set",
-    ).toEqual(["Set exactly one of segments or n_hours"]);
+  });
+
+  it.each<[string, Record<string, unknown> | undefined, string[]]>([
+    [
+      "counts an expression that gives a value as set",
+      { segments: 12 },
+      ["Set exactly one of segments or n_hours"],
+    ],
+    ["counts an expression that gives null as not set", { segments: null }, []],
+    ["waits for the backend to evaluate an expression", undefined, []],
+  ])("%s", (_case, resolved, messages) => {
+    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
+    const [cluster] = getPlaybookSteps(withClusterWith(written));
+
+    expect(validateStep(cluster, { n_hours: 3 }, resolved).map((e) => e.message)).toEqual(messages);
   });
 });
 

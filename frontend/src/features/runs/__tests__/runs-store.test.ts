@@ -349,6 +349,25 @@ describe("planDraft", () => {
     ).toBeUndefined();
   });
 
+  it("keeps the resolved settings when a check of earlier inputs fails", async () => {
+    const draft = newDraft();
+    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
+    let failEarlier = () => {};
+    vi.mocked(playbooksApi.validatePlaybookConfig)
+      .mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (failEarlier = () => reject(new Error("offline")))),
+      )
+      .mockResolvedValueOnce({ ...validPlan, resolved_settings: resolved });
+
+    const earlier = useRunsStore.getState().planDraft(draft.id);
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "overnight" });
+    await useRunsStore.getState().planDraft(draft.id);
+    failEarlier();
+    await earlier;
+
+    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
+  });
+
   it("ignores the plan of a draft that was deleted while it was checked", async () => {
     const draft = newDraft();
     vi.mocked(playbooksApi.validatePlaybookConfig).mockImplementation(async () => {

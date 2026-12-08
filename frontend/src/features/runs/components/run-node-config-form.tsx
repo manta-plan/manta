@@ -6,7 +6,7 @@ import { useParams } from "wouter";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
-import { describeOverride, formatValue } from "../../playbook-config/overrides";
+import { describeOverride, formatValue, withoutFixed } from "../../playbook-config/overrides";
 import { getPlaybookSteps, type PlaybookStep } from "../../playbook-config/steps";
 import { useProjectStore } from "../../project/store/project-store";
 import { getStepErrors } from "../run-draft";
@@ -107,7 +107,13 @@ export function RunNodeConfigForm() {
   const errors =
     draft === null
       ? undefined
-      : getStepErrors(playbook, draft.settings, skippedStepIds ?? []).get(step.id);
+      : getStepErrors(playbook, draft.settings, skippedStepIds ?? [], resolvedSettings).get(
+          step.id,
+        );
+  // The backend lets a run replace a value that `with` writes out. A started run that did so
+  // shows that value as its own, so `with` is passed on without it.
+  const written =
+    draft === null && isObject(stepValue) ? withoutFixed(stepValue, step.with) : step.with;
 
   return (
     <div className="text-surface-100 flex min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 py-3">
@@ -144,7 +150,7 @@ export function RunNodeConfigForm() {
             resolved={resolvedSettings?.[step.id]}
             schema={step.configSchema}
             value={isObject(stepValue) ? stepValue : {}}
-            written={step.with}
+            written={written}
           />
         </fieldset>
       )}
