@@ -13,9 +13,12 @@ const nodeSpacing = 300;
 const nodeTypes: NodeTypes = { "run-step": RunFlowNode };
 
 type RunFlowSnapshotProps = {
-  /** The steps that run, in step order. */
+  /** The steps shown, in step order. */
   steps: PlaybookStep[];
+  /** The state of a step that `stepStatuses` does not name. */
   status: RunFlowNodeStatus;
+  /** The state of each step by its name, once the run's steps are loaded. */
+  stepStatuses?: Record<string, RunFlowNodeStatus>;
   /** The step whose settings are open. */
   selectedStepName: string | null;
   onSelectStep: (stepName: string) => void;
@@ -26,6 +29,7 @@ type RunFlowSnapshotProps = {
 export function RunFlowSnapshot({
   steps,
   status,
+  stepStatuses,
   selectedStepName,
   onSelectStep,
 }: RunFlowSnapshotProps) {
@@ -40,7 +44,7 @@ export function RunFlowSnapshot({
       title: step.id,
       category: step.block ?? "Nested playbook",
       subtitle: step.summary ?? "",
-      status,
+      status: stepStatuses?.[step.id] ?? status,
     },
   }));
   const edges: Edge[] = steps.slice(1).map((step, index) => ({

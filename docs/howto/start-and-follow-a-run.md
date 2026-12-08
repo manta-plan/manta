@@ -20,7 +20,7 @@ You need a Manta account, the web address of your Manta app, and a project with 
     Manta refuses a run on a data record that the project has no copy of.
     Manta can create an **Example project** for you when you first sign in, with a copy of each example data record.
     A project you create in the web app has no copies.
-    The web app shows the status and the log of the whole run, not of each block, and does not show the models a run produced.
+    The web app shows the status of the whole run, not of each block, and does not show the models a run produced.
 
 ## Sign in
 
@@ -86,6 +86,9 @@ A crashed run no longer counts toward your limit, so you can start it again.
 1. In the **Recent runs** table, select the arrow in the **Actions** column of the run.
    Its details open below it.
 2. Read the run UUID, the project UUID, the status, and the log of the run.
-3. To fetch the latest log, select **Refresh** in the details.
+   The **Playbook** tab is open first, and it shows the messages of the playbook itself, without the messages of its blocks.
+3. To read the log of one block, such as a solver log or the traceback of a failed block, select the tab with the name of its step.
+   A skipped step and a step that runs a nested playbook have no tab.
+4. To fetch the latest lines of the log you have open, select **Refresh** in the details.
 
-The log lists the messages of the whole run in the order the run wrote them.
+Each log lists its messages in the order the run wrote them.

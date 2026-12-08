@@ -35,6 +35,8 @@ services:
       APP_PORT: 8000
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      VECTOR_POSTGRES_HOST: vector-postgres
+      VECTOR_POSTGRES_PORT: 5432
       S3_HOST: seaweedfs
       S3_PORT: 8333
       KEYCLOAK_HOST: keycloak
@@ -48,6 +50,8 @@ services:
       # Set to false by scripts/deploy/vm-deploy.sh --no-guest-login. The
       # frontend asks the backend (GET /v1/auth/config), so it needs no setting.
       GUEST_LOGIN_ENABLED: ${GUEST_LOGIN_ENABLED:-true}
+      # Only from the shell (`op run` fills it from 1Password), so no key sits in a file.
+      CHAT_API_KEY: ${CHAT_API_KEY:-}
     ports:
       - "${APP_PORT}:8000"
     volumes:
@@ -73,6 +77,8 @@ services:
       start_period: 300s
     depends_on:
       postgres:
+        condition: service_healthy
+      vector-postgres:
         condition: service_healthy
       seaweedfs:
         condition: service_healthy

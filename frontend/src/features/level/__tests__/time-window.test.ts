@@ -51,12 +51,17 @@ describe("level store", () => {
     expect(useLevelStore.getState().timeWindow).toBeNull();
   });
 
-  it("forgets the period, window and locations when another project opens", () => {
+  it("forgets the period, window and selection when another project opens", () => {
     const store = useLevelStore.getState();
     store.setPeriod("2030");
-    store.setSelectedLocations(["BE0 0"]);
+    store.setSelection({ locations: ["BE0 0"], lines: ["AC 0"] });
     store.resetForProject();
     const after = useLevelStore.getState();
-    expect([after.period, after.timeWindow, after.selectedLocations]).toEqual([null, null, []]);
+    expect([after.period, after.timeWindow, after.selectedLocations, after.selectedLines]).toEqual([
+      null,
+      null,
+      [],
+      [],
+    ]);
   });
 });

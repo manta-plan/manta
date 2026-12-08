@@ -152,7 +152,15 @@ describe("init for another project", () => {
       activeSearchRunId: "x",
       expandedRunId: "r1",
       expandedRuns: {
-        r1: { isLoading: false, error: null, detail: null, logs: null, steps: null },
+        r1: {
+          isLoading: false,
+          error: null,
+          detail: null,
+          logs: null,
+          stepLogs: {},
+          steps: null,
+          stepsError: null,
+        },
       },
     });
 

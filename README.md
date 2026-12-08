@@ -164,12 +164,20 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
+- A project shows `HRV-SVN-full-res-incl-results` when it names no store, else its first, which the backend copied into the project when it was created.
+  That store holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references Inspect and Analyse show.
+- The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
+  The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
+- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
+  Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
+  The run form still lets you change these values, and the backend accepts a run that changes them.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
-- Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
+- Creating scenarios, changes and entities is switched off for the MVP: the dialogs open as a preview, with their create button disabled and a note that it is coming soon.
+  Only "Set" is offered as a change operation.
+  Drafts already kept in your browser's local storage can still be edited and removed, because there is no backend endpoint for them yet.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
   Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
@@ -179,38 +187,45 @@ That has consequences for what you see:
 2. **Open the existing project**, "Example project", from the Projects page.
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
-4. **Draft a scenario.** In the Scenarios panel, create a scenario and add a change to it.
-   It appears as a draft and stays one.
+4. **Check that scenario creation is off.** In the Scenarios panel, click **+** to open **New scenario**, and on a level page click **Change…** in the toolbar.
+   Both dialogs show a note that it is coming soon and a disabled create button.
+   In the change dialog, only **Set** can be chosen, and the toolbar's **Add an entity** button is disabled.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `cluster-expand-dispatch`
+   - Playbook: `capacity-expansion-plus-dispatch`
    - Expansion mode: `overnight`
+   - Dispatch period: `2050`
 
    The form has no data record field.
-   The run uses the data record the project shows, `BEL-pre-aggregated-incl-patches-incl-results` on the Example project.
+   The run uses the data record the project shows, `HRV-SVN-full-res-incl-results` on the Example project.
    Then click **Create Run**.
-   This opens a draft run with its three steps (blocks).
+   This opens a draft run with its steps (blocks).
+   With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   Click the `cluster` step and set **Segments** to `10`.
-   Its default, 730, is more than the 10 time steps `ac-dc-meshed` has, so the run would fail at that step with `Cannot provide more clusters than samples`.
-   Leave **Name** as `seg_730`, because the other steps refer to it.
-   Leave the other steps at their defaults.
-   Click a step to change its configuration in the right sidebar.
+   The playbook fixes its aggregation: the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
+   That gives two regions, Croatia and Slovenia.
+   The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
+   Leave the steps at their defaults.
+   Click a step to see its configuration in the right sidebar.
+   As a guest or a new account, the list already holds the finished example run with the same settings, so you can compare its steps and their settings with those of your run.
+   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
-7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
+7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
+   It does not show the result of your own run, which is not a reference of the store yet.
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add widgets to it from the Widgets panel.
+   The widgets show the same two results.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, `HRV-SVN-full-res` and the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
-| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
-| Scenarios | Drafting and editing in the browser | Saving them, and running on them |
+| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
+| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
+| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results` | Any other record, which has no results, and the result of your own run |
+| Scenarios | Viewing the scenario, and editing or removing drafts already in the browser | Creating scenarios, changes and entities (coming soon), saving them, and running on them |
 | Login | Username and password, and guest | |
 
 If you check another playbook, record or mode, add what you found to this table in your PR.
@@ -397,6 +412,121 @@ A push runs the workflow file of the pushed branch, so create `app` from a `main
 Deployments to one VM queue rather than overlap.
 
 Pushing to `app` releases to the live instance, so restrict who can push to it in the branch settings.
+
+### Monitoring
+
+A new VM sends its logs and metrics to Google Cloud, where you read them in **Logs Explorer** and **Metrics Explorer** of the hosting project.
+The deployment sets this up on the VM, so a new instance needs no further step.
+The table below shows what a VM sends and where to find it.
+
+| What                                               | Collected by                                         | Where to find it                                           |
+| -------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
+| CPU, memory, disk, and processes of the VM         | the Ops Agent                                        | the VM's **Observability** tab, and Metrics Explorer       |
+| Memory and CPU of each container                   | cAdvisor, which the Ops Agent reads every 10 seconds | Metrics Explorer, as PromQL                                |
+| The output of each container, and the VM's journal | Docker's `journald` log driver, and the Ops Agent    | Logs Explorer, and `journalctl` or `docker logs` on the VM |
+
+Each service of the stack is a container, and so is each user's datarecord session and each block of a playbook run.
+A playbook run has no container of its own: the process that runs its steps one after the other is part of `playbook-worker`.
+
+#### Prepare a project
+
+A VM sends logs and metrics as a service account of its hosting project, `manta-vm-monitoring`, which may write logs and metrics and nothing else.
+Every project that hosts a VM needs that service account once, before the first deployment that creates a VM there.
+The Deploy workflow may not create service accounts or grant roles, so someone who administers IAM in the project runs these commands, with their own `gcloud` login:
+
+```bash
+project=<project>
+deployer=<deploy identity>
+account="manta-vm-monitoring@$project.iam.gserviceaccount.com"
+
+gcloud iam service-accounts create manta-vm-monitoring --project "$project" \
+  --display-name "Manta VM logs and metrics"
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/logging.logWriter
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/monitoring.metricWriter
+gcloud iam service-accounts add-iam-policy-binding "$account" --project "$project" \
+  --member "serviceAccount:$deployer" --role roles/iam.serviceAccountUser
+```
+
+`<project>` is the ID of the hosting project, the `gcp_project` of a deployment.
+`<deploy identity>` is the service account the workflow runs as, the value of the repository variable `GCP_SERVICE_ACCOUNT`.
+It can belong to another project than the one it deploys to.
+
+The first command creates the service account.
+The next two let it write logs and metrics in the project.
+The last one lets the deploy identity create VMs that run as it, and gives the deploy identity no other right.
+If a grant answers that the service account does not exist, Google Cloud has not finished creating it: run the grant again after a few seconds.
+The three grants are safe to repeat, and the first command only reports that the service account already exists.
+
+Until a project is prepared, the preflight of a deployment that creates a VM there fails with a message that points to this section.
+
+#### Open the logs and metrics
+
+The three pages below are in the Google Cloud console, at these addresses with `<project>`, `<zone>`, and `<vm_name>` replaced:
+
+- Logs Explorer contains the logs of every VM in the project: `https://console.cloud.google.com/logs/query?project=<project>`
+- Metrics Explorer contains the metrics of every VM and of every container: `https://console.cloud.google.com/monitoring/metrics-explorer?project=<project>`
+- The **Observability** tab of a VM has charts of its CPU, memory, and disk: `https://console.cloud.google.com/compute/instancesDetail/zones/<zone>/instances/<vm_name>?project=<project>&tab=monitoring`
+
+Your Google account needs the roles `roles/logging.viewer` and `roles/monitoring.viewer` in the project, or a role that includes them.
+
+On the VM itself, the journal has the same logs, also when Google Cloud is out of reach:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "10 minutes ago"
+```
+
+#### Find a container
+
+A container is identified by its name and its labels, in metrics and in logs alike.
+The table below shows them for each kind of container.
+
+| Container            | Name                                | Labels of a metric                                                            | Fields of a log entry                                                     |
+| -------------------- | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| A service            | `manta-<service>-1`                 | `container_label_com_docker_compose_service`                                  | `jsonPayload.COM_DOCKER_COMPOSE_SERVICE`                                  |
+| A datarecord session | `datarecord-session-<uuid>`         | `container_label_manta_datarecord_session_user`, `…_project`, and `…_session` | `jsonPayload.MANTA_DATARECORD_SESSION_USER`, `…_PROJECT`, and `…_SESSION` |
+| A block              | the name of its flow run in Prefect | `container_label_io_prefect_flow_run_id` and `…_name`                         | `jsonPayload.IO_PREFECT_FLOW_RUN_ID` and `…_NAME`                         |
+
+In Metrics Explorer, switch to PromQL.
+This query gives the highest memory each datarecord session used in the last hour:
+
+```promql
+max by (name) (max_over_time(container_memory_working_set_bytes{name=~"datarecord-session-.+"}[1h]))
+```
+
+Replace the filter with `container_label_io_prefect_flow_run_id!=""` for the blocks, or with `container_label_com_docker_compose_service!=""` for the services.
+`container_memory_working_set_bytes` is a container's memory use minus the file cache it has not read recently, which the kernel frees first.
+It is the best estimate of the memory a container needs, and the number to compare with a memory limit.
+The other metrics are `container_memory_rss`, `container_memory_cache`, `container_memory_max_usage_bytes`, `container_spec_memory_limit_bytes`, `container_cpu_usage_seconds_total`, `container_oom_events_total`, `container_start_time_seconds`, and `container_last_seen`.
+The last two bracket how long a block's container lived; the duration of the playbook run itself is in Prefect.
+
+In Logs Explorer, a container's entries have its name in `jsonPayload.CONTAINER_NAME` and the line it printed in `jsonPayload.MESSAGE`:
+
+```text
+jsonPayload.CONTAINER_NAME="manta-backend-1"
+```
+
+The logs of a block outlive its container, which Docker removes when the block ends.
+Do not filter a container's entries by severity: Docker marks every line a container prints to stderr as an error, and the Python services print their whole log there.
+The kernel reports a container it killed for running out of memory in the same journal, under `jsonPayload._TRANSPORT="kernel"`.
+
+Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
+
+#### Add monitoring to an existing VM
+
+A VM created before the monitoring setup has no service account, so a deployment sets up no monitoring on it, and the workflow shows a warning.
+To add it, stop the VM, give it the service account, start it, and deploy again:
+
+```bash
+gcloud compute instances stop <vm_name> --zone <zone> --project <project>
+gcloud compute instances set-service-account <vm_name> --zone <zone> --project <project> \
+  --service-account manta-vm-monitoring@<project>.iam.gserviceaccount.com \
+  --scopes logging-write,monitoring-write
+gcloud compute instances start <vm_name> --zone <zone> --project <project>
+```
+
+The instance is down while the VM is stopped, and its address and data stay as they are.
 
 ### Summary
 

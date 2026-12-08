@@ -2,12 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { BusRow } from "../map-graph-data";
+import type { Selection } from "../../level-store";
+import type { BranchRow, BusRow } from "../map-graph-data";
 
 // Points and boxes for the map, in lon/lat.
 
 export type LngLat = [number, number];
 export type Bounds = [LngLat, LngLat];
+
+/** How much a level's frame (and a selection of locations) is padded, as a share of its larger side. */
+export const LEVEL_PADDING = 0.18;
 
 /** Each location's point: its own bus (named after it), else its first. */
 export function locationPoints(buses: BusRow[]): Map<string, LngLat> {
@@ -54,4 +58,52 @@ export function padBounds(
     [cx - width / 2 - pad, cy - height / 2 - pad],
     [cx + width / 2 + pad, cy + height / 2 + pad],
   ];
+}
+
+/** The far ends of the Lines at a location, which frame it as its level did. */
+function neighboursOf(location: string, branches: readonly BranchRow[]): string[] {
+  return branches.flatMap((branch) =>
+    branch.ctype !== "Line"
+      ? []
+      : branch.location0 === location
+        ? [branch.location1]
+        : branch.location1 === location
+          ? [branch.location0]
+          : [],
+  );
+}
+
+/**
+ * The box a click on the map flies to: each selected location with the far
+ * ends of its Lines (as a location level framed it), padded like a level;
+ * each selected line's ends and route, padded like a focused line. Null when
+ * nothing selected has a place.
+ */
+export function selectionBounds(
+  selection: Selection,
+  points: ReadonlyMap<string, LngLat>,
+  branches: readonly BranchRow[] | null,
+  routes: ReadonlyMap<string, LngLat[]> | null,
+): Bounds | null {
+  const at: LngLat[] = [];
+  const add = (location: string) => {
+    const point = points.get(location);
+    if (point) at.push(point);
+  };
+  for (const location of selection.locations) {
+    add(location);
+    for (const end of neighboursOf(location, branches ?? [])) add(end);
+  }
+  const lines = new Set(selection.lines);
+  for (const branch of branches ?? []) {
+    if (!lines.has(branch.entity)) continue;
+    add(branch.location0);
+    add(branch.location1);
+    at.push(...(routes?.get(branch.entity) ?? []));
+  }
+  const found = boundsOf(at);
+  if (!found) return null;
+  return selection.lines.length > 0
+    ? padBounds(found, 0.35, 0.05)
+    : padBounds(found, LEVEL_PADDING);
 }
