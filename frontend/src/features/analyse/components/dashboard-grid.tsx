@@ -26,6 +26,12 @@ import {
   nextWidth,
   snapHeight,
 } from "../lib/dashboard-layout";
+import {
+  isLibraryDrag,
+  libraryRefOf,
+  useLibraryDragging,
+  type LibraryRef,
+} from "../lib/library-drag";
 import { itemLabel } from "../lib/widget-library";
 import type { WidgetSetItem } from "../lib/widget-sets";
 import { InsertMenu } from "./insert-menu";
@@ -37,6 +43,8 @@ export interface WidgetDrag {
   onEnd: () => void;
   /** Drops the held widget before `beforeId`, or last. */
   onDrop: (beforeId: string | null) => void;
+  /** Drops a widget from the library before `beforeId`, or last. */
+  onDropLibrary: (ref: LibraryRef, beforeId: string | null) => void;
 }
 
 const NO_DRAG: WidgetDrag = {
@@ -44,6 +52,7 @@ const NO_DRAG: WidgetDrag = {
   onStart: () => {},
   onEnd: () => {},
   onDrop: () => {},
+  onDropLibrary: () => {},
 };
 
 export interface ResizePatch {
@@ -205,7 +214,8 @@ function GridCell({
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
   const [isOver, setOver] = useState(false);
-  const canDrop = drag.draggingId !== null && drag.draggingId !== item.id;
+  const accepts = (data: DataTransfer) =>
+    isLibraryDrag(data) || (drag.draggingId !== null && drag.draggingId !== item.id);
   const columns = itemColumns(item);
   const height = itemHeight(item);
   const label = itemLabel(item);
@@ -215,28 +225,30 @@ function GridCell({
       role="listitem"
       data-item-id={item.id}
       onDragOver={
-        canDrop
+        isEditing
           ? (event: DragEvent) => {
+              if (!accepts(event.dataTransfer)) return;
               event.preventDefault();
-              event.dataTransfer.dropEffect = "move";
+              event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer) ? "copy" : "move";
               setOver(true);
             }
           : undefined
       }
-      onDragLeave={canDrop ? () => setOver(false) : undefined}
+      onDragLeave={isEditing ? () => setOver(false) : undefined}
       onDrop={
-        canDrop
+        isEditing
           ? (event: DragEvent) => {
+              if (!accepts(event.dataTransfer)) return;
               event.preventDefault();
               setOver(false);
-              drag.onDrop(item.id);
+              dropOn(event.dataTransfer, drag, item.id);
             }
           : undefined
       }
       style={height === null ? undefined : ({ "--cell-height": `${height}px` } as CSSProperties)}
       className={`relative min-w-0 break-inside-avoid ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
         isEditing
-          ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || (canDrop && isOver) ? "outline-accent-500" : "outline-surface-500"}`
+          ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
       } ${drag.draggingId === item.id ? "opacity-40" : ""}`}
     >
@@ -321,8 +333,15 @@ function GridCell({
   );
 }
 
+// A drop of a library widget or of a widget on the page, before `beforeId` or last.
+function dropOn(data: DataTransfer, drag: WidgetDrag, beforeId: string | null) {
+  const ref = isLibraryDrag(data) ? libraryRefOf(data) : null;
+  if (ref) drag.onDropLibrary(ref, beforeId);
+  else drag.onDrop(beforeId);
+}
+
 // After the last widget, where a dragged one is dropped to go last.
-function EndDropZone({ onDrop }: { onDrop: () => void }) {
+function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
   const [isOver, setOver] = useState(false);
   return (
     <div
@@ -335,7 +354,7 @@ function EndDropZone({ onDrop }: { onDrop: () => void }) {
       onDrop={(event) => {
         event.preventDefault();
         setOver(false);
-        onDrop();
+        onDrop(event.dataTransfer);
       }}
       className={`text-surface-400 col-span-full flex h-10 items-center justify-center rounded border border-dashed text-[11px] ${isOver ? "border-accent-500 text-accent-300" : "border-surface-600"}`}
     >
@@ -371,6 +390,7 @@ export function DashboardGrid({
   children?: ReactNode;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const isLibraryDragging = useLibraryDragging();
   return (
     <div
       ref={gridRef}
@@ -398,7 +418,9 @@ export function DashboardGrid({
           {renderItem(item)}
         </GridCell>
       ))}
-      {isEditing && drag.draggingId !== null && <EndDropZone onDrop={() => drag.onDrop(null)} />}
+      {isEditing && (drag.draggingId !== null || isLibraryDragging) && (
+        <EndDropZone onDrop={(data) => dropOn(data, drag, null)} />
+      )}
       {children}
     </div>
   );

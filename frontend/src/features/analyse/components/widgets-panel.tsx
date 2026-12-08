@@ -16,6 +16,7 @@ import {
   LuTrash2,
 } from "react-icons/lu";
 import { blankCustomItem } from "../lib/blank-inspection";
+import { setLibraryDragging, startLibraryDrag, type LibraryRef } from "../lib/library-drag";
 import { useAddWidget } from "../lib/use-add-widget";
 import { LIBRARY_FOLDERS, itemOfSaved, libraryItem, type SavedWidget } from "../lib/widget-library";
 import { newFilterItem, newNoteItem, type WidgetSetItem } from "../lib/widget-sets";
@@ -89,6 +90,7 @@ function LibraryRow({
   title,
   hint,
   disabled,
+  dragRef,
   onAdd,
   onDelete,
   onShare,
@@ -96,6 +98,8 @@ function LibraryRow({
   title: string;
   hint: string;
   disabled: boolean;
+  /** What a drag of this row carries onto the dashboard. */
+  dragRef: LibraryRef;
   onAdd: () => void;
   onDelete?: () => void;
   onShare?: () => void;
@@ -106,6 +110,9 @@ function LibraryRow({
         type="button"
         disabled={disabled}
         aria-label={`Add ${title}`}
+        draggable={!disabled}
+        onDragStart={(event) => startLibraryDrag(event, dragRef)}
+        onDragEnd={() => setLibraryDragging(false)}
         onClick={onAdd}
         className="hover:bg-surface-700/60 focus-visible:bg-surface-700/60 flex w-full items-center gap-2 py-1.5 pr-3 pl-9 text-left outline-none disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
       >
@@ -228,6 +235,7 @@ export function WidgetsPanel() {
               title={entry.title}
               hint={entry.hint}
               disabled={isDisabled || !entry.widgetId}
+              dragRef={{ source: "library", id: entry.id }}
               onAdd={() => add(libraryItem(entry))}
             />
           ))}
@@ -240,6 +248,7 @@ export function WidgetsPanel() {
             title={saved.title}
             hint={savedHint(saved)}
             disabled={isDisabled}
+            dragRef={{ source: "saved", id: saved.id }}
             onAdd={() => add(itemOfSaved(saved))}
             onDelete={() => removeMyWidget(saved.id)}
             onShare={saved.item.kind === "custom" ? () => setSharing(saved) : undefined}
