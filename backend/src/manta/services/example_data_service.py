@@ -38,6 +38,7 @@ from manta.config.example_data_config import (
 )
 from manta.config.s3_config import get_s3_client, s3_bucket_name
 from manta.entities import Project, Run, User
+from manta.services.datarecord_store_file import ROOT_REFERENCE
 from manta.services.results.run_result import DataRecordResult
 
 logger = logging.getLogger(__name__)
@@ -228,9 +229,10 @@ class ExampleDataService:
         revision its `store.json` references."""
         prefix = f"{project_uuid}/{store}"
         content = self.client.get_object(Bucket=self.bucket, Key=f"{prefix}/{_MARKER}")
+        references = json.loads(content["Body"].read())["references"]
         return DataRecordResult(
             store_url=f"s3://{self.bucket}/{prefix}",
-            revision_uuid=json.loads(content["Body"].read())["references"]["base"]["revision"],
+            revision_uuid=references[ROOT_REFERENCE]["revision"],
         )
 
     def _fill_project(self, project_uuid: UUID) -> list[str]:
