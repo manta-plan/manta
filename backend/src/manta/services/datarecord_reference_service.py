@@ -29,13 +29,12 @@ from manta.services.user_service import UserService
 WRITE_ATTEMPTS = 5
 
 
-class StoreReferences:
+class DatarecordReferenceService:
     """The references in the `store.json` of a project's stores, which only the BE writes.
 
     Each change reads the file with its ETag, checks and changes it, and writes it back with
     `If-Match`. A 412 means another writer changed the file since the read, maybe on another
     reference, so the change runs again on a fresh read: only its check decides a conflict.
-    Nothing here checks the ownership of the project.
 
     The reference named `ROOT_REFERENCE` is the root scenario: it is neither created,
     renamed, deleted nor moved here, and no other reference takes its name.
@@ -45,13 +44,20 @@ class StoreReferences:
         self,
         client: S3Client = Depends(get_s3_client),
         bucket: str = Depends(s3_bucket_name),
+        user_service: UserService = Depends(),
     ) -> None:
         self.client = client
         self.bucket = bucket
+        self.user_service = user_service
 
-    def create(
-        self, project_uuid: UUID, store: str, request: CreateDatarecordReferenceRequest
+    def create_reference(
+        self,
+        project_uuid: UUID,
+        store: str,
+        request: CreateDatarecordReferenceRequest,
+        user: AuthenticatedUserResult,
     ) -> StoreReferenceResult:
+        self.user_service.get_owned_project(project_uuid, user)
         _refuse_root(request.name, store, "pick another name for the new reference")
 
         def change(file: StoreFile) -> StoreReferenceResult:
@@ -74,13 +80,15 @@ class StoreReferences:
 
         return self._change(project_uuid, store, change)
 
-    def update(
+    def update_reference(
         self,
         project_uuid: UUID,
         store: str,
         name: str,
         request: UpdateDatarecordReferenceRequest,
+        user: AuthenticatedUserResult,
     ) -> StoreReferenceResult:
+        self.user_service.get_owned_project(project_uuid, user)
         new = request.name or name
         renamed = new != name
         if renamed:
@@ -101,9 +109,12 @@ class StoreReferences:
 
         return self._change(project_uuid, store, change)
 
-    def delete(self, project_uuid: UUID, store: str, name: str) -> None:
+    def delete_reference(
+        self, project_uuid: UUID, store: str, name: str, user: AuthenticatedUserResult
+    ) -> None:
         """Delete reference `name`; the references made from it then count as made from
         the one it was made from."""
+        self.user_service.get_owned_project(project_uuid, user)
         _refuse_root(name, store, "which is not deleted")
 
         def change(file: StoreFile) -> None:
@@ -112,7 +123,7 @@ class StoreReferences:
 
         self._change(project_uuid, store, change)
 
-    def move(
+    def move_reference(
         self, project_uuid: UUID, store: str, name: str, expected: UUID, revision: UUID
     ) -> StoreReferenceResult:
         """Move reference `name` from revision `expected` to `revision`: the compare-and-swap
@@ -120,7 +131,8 @@ class StoreReferences:
 
         It refuses the root scenario and a reference that no longer points to `expected`. It
         does not compare the kinds of the two revisions: a kind is fixed at the claim, so the
-        caller checks it once, before.
+        caller checks it once, before. It does not check the ownership of the project either,
+        which the caller has checked before the commit.
         """
         _refuse_root(
             name, store, "which is not edited; create a reference on it and commit to that one"
@@ -168,43 +180,6 @@ class StoreReferences:
                 raise
             return False
         return True
-
-
-class DatarecordReferenceService:
-    def __init__(
-        self,
-        references: StoreReferences = Depends(),
-        user_service: UserService = Depends(),
-    ) -> None:
-        self.references = references
-        self.user_service = user_service
-
-    def create_reference(
-        self,
-        project_uuid: UUID,
-        store: str,
-        request: CreateDatarecordReferenceRequest,
-        user: AuthenticatedUserResult,
-    ) -> StoreReferenceResult:
-        self.user_service.get_owned_project(project_uuid, user)
-        return self.references.create(project_uuid, store, request)
-
-    def update_reference(
-        self,
-        project_uuid: UUID,
-        store: str,
-        name: str,
-        request: UpdateDatarecordReferenceRequest,
-        user: AuthenticatedUserResult,
-    ) -> StoreReferenceResult:
-        self.user_service.get_owned_project(project_uuid, user)
-        return self.references.update(project_uuid, store, name, request)
-
-    def delete_reference(
-        self, project_uuid: UUID, store: str, name: str, user: AuthenticatedUserResult
-    ) -> None:
-        self.user_service.get_owned_project(project_uuid, user)
-        self.references.delete(project_uuid, store, name)
 
 
 def _reference(file: StoreFile, name: str, store: str) -> StoreReference:
