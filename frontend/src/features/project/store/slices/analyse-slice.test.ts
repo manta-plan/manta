@@ -15,6 +15,7 @@ import {
 } from "../../../analyse/lib/widget-share";
 import {
   newCustomItem,
+  newFilterItem,
   newNoteItem,
   presetItem,
   type CustomItem,
@@ -173,6 +174,21 @@ describe("moving a widget to another tab", () => {
       "undone in one step",
     ).toEqual([a.id, b.id]);
     expect(itemsOf(dashboard.id, second).map((item) => item.id)).toEqual([c.id]);
+  });
+
+  it("puts a moved filter after the destination's widgets", () => {
+    const { dashboard, tabId } = created();
+    const second = store.getState().addTab(dashboard.id);
+    const [filter, note] = [newFilterItem(), newNoteItem()];
+    store.getState().addItem(dashboard.id, tabId, filter);
+    store.getState().addItem(dashboard.id, second, note);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, second, filter.id);
+
+    expect(
+      itemsOf(dashboard.id, second).map((item) => item.id),
+      "a move goes last, filters included",
+    ).toEqual([note.id, filter.id]);
   });
 
   it("does nothing for the same tab or an unknown widget", () => {

@@ -127,7 +127,7 @@ function TabBar({
   const addTab = useProjectStore((s) => s.addTab);
   const activeTab = dashboard.tabs.find((tab) => tab.id === activeTabId);
   const isLibraryDragging = useLibraryDragging();
-  const isDropTarget = isDragging || isLibraryDragging;
+  const isDropTarget = isEditing && (isDragging || isLibraryDragging);
   const [overTabId, setOverTabId] = useState<string | null>(null);
   const [toRemove, setToRemove] = useState<{ id: string; label: string; widgets: number } | null>(
     null,

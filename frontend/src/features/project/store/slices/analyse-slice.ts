@@ -282,7 +282,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           ...dashboard,
           tabs: dashboard.tabs.map((tab) => {
             if (tab === from) return { ...tab, items: tab.items.filter((i) => i.id !== itemId) };
-            if (tab === to) return { ...tab, items: insertItem(tab.items, item, null) };
+            if (tab === to) return { ...tab, items: [...tab.items, item] };
             return tab;
           }),
         };

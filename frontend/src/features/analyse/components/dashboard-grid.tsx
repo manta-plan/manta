@@ -347,7 +347,7 @@ function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
     <div
       onDragOver={(event) => {
         event.preventDefault();
-        event.dataTransfer.dropEffect = "move";
+        event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer) ? "copy" : "move";
         setOver(true);
       }}
       onDragLeave={() => setOver(false)}
