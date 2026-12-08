@@ -10,7 +10,8 @@ import { RunStepsSection, RunStepsWarning } from "./run-steps";
 
 type RunDetailsPanelProps = {
   state: ExpandedRunState | undefined;
-  onRefresh: () => void;
+  /** Reads the run again, with the log of `step` when one is open. */
+  onRefresh: (step: string | null) => void;
 };
 
 export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
@@ -23,7 +24,7 @@ export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
     );
   }
 
-  if (state.error !== null) {
+  if (state.error !== null && (state.detail === null || state.logs === null)) {
     return (
       <div className="flex items-center justify-between gap-3">
         <div className="text-[12px] text-red-300" role="alert">
@@ -32,7 +33,7 @@ export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
         <Button
           aria-label="Retry run details refresh"
           className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2"
-          onClick={onRefresh}
+          onClick={() => onRefresh(null)}
         >
           <FiRefreshCw className="size-3" aria-hidden="true" />
           Retry

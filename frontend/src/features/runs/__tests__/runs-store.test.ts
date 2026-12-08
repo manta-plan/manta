@@ -567,6 +567,102 @@ describe("run details", () => {
 
     expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
   });
+
+  describe("logs", () => {
+    const logs = (lines: string[]) => ({ uuid: "a", logs: lines, run_status: "RUNNING" });
+
+    beforeEach(() => {
+      vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "RUNNING"));
+      vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+    });
+
+    it("adds the new lines of the playbook's log and of the step's log to the ones it has", async () => {
+      vi.mocked(runsApi.getRunLogs).mockImplementation(async (_runId, { step, offset }) =>
+        logs([`${step ?? "playbook"} line ${offset + 1}`]),
+      );
+
+      await useRunsStore.getState().refreshRunDetails("a");
+      await useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      await useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      await useRunsStore.getState().refreshRunDetails("a", "cluster");
+
+      const expanded = useRunsStore.getState().expandedRuns.a;
+      expect(expanded.logs?.logs).toEqual([
+        "playbook line 1",
+        "playbook line 2",
+        "playbook line 3",
+        "playbook line 4",
+      ]);
+      expect(expanded.stepLogs).toEqual({
+        dispatch: ["dispatch line 1", "dispatch line 2"],
+        cluster: ["cluster line 1"],
+      });
+    });
+
+    it("reads the log of a step named like a property every object inherits", async () => {
+      vi.mocked(runsApi.getRunLogs).mockImplementation(async (_runId, { step, offset }) =>
+        logs([`${step ?? "playbook"} line ${offset + 1}`]),
+      );
+
+      await useRunsStore.getState().refreshRunDetails("a", "constructor");
+
+      const expanded = useRunsStore.getState().expandedRuns.a;
+      expect(expanded.error, "the first read starts from an empty log").toBeNull();
+      expect(expanded.stepLogs).toEqual({ constructor: ["constructor line 1"] });
+    });
+
+    it("keeps the lines of a newer refresh when an older one answers last", async () => {
+      const answers: ((lines: string[]) => void)[] = [];
+      vi.mocked(runsApi.getRunLogs).mockImplementation(
+        (_runId, { step }) =>
+          new Promise((resolve) => {
+            if (step === null) {
+              resolve(logs([]));
+            } else {
+              answers.push((lines) => resolve(logs(lines)));
+            }
+          }),
+      );
+
+      const older = useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      const newer = useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      answers[1](["line 1", "line 2", "line 3"]);
+      await newer;
+      answers[0](["line 1", "line 2"]);
+      await older;
+
+      expect(
+        useRunsStore.getState().expandedRuns.a.stepLogs.dispatch,
+        "the older answer started from the same offset, so its lines are in the log already",
+      ).toEqual(["line 1", "line 2", "line 3"]);
+    });
+
+    it("adds the lines a newer refresh has beyond an older one that answered first", async () => {
+      const answers: ((lines: string[]) => void)[] = [];
+      vi.mocked(runsApi.getRunLogs).mockImplementation(
+        (_runId, { step }) =>
+          new Promise((resolve) => {
+            if (step === null) {
+              resolve(logs([]));
+            } else {
+              answers.push((lines) => resolve(logs(lines)));
+            }
+          }),
+      );
+
+      const older = useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      const newer = useRunsStore.getState().refreshRunDetails("a", "dispatch");
+      answers[0](["line 1", "line 2"]);
+      await older;
+      answers[1](["line 1", "line 2", "line 3"]);
+      await newer;
+
+      expect(
+        useRunsStore.getState().expandedRuns.a.stepLogs.dispatch,
+        "both answers started from the same offset, so only the third line is new",
+      ).toEqual(["line 1", "line 2", "line 3"]);
+    });
+  });
 });
 
 describe("playbooks", () => {

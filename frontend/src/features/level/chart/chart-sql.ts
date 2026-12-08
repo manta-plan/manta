@@ -114,22 +114,38 @@ function attributeValuesSql(
     SELECT x.key, t.snapshot, a.value FROM ${from} CROSS JOIN span t WHERE a.snapshot IS NULL`;
 }
 
-/** The location or bus the scope is at: its level's, else its cross-tree filter's (Generators at a location). */
+/**
+ * The location or bus the scope is at: its level's, else its cross-tree filter's
+ * (Generators at a location). A selection (locations or lines) replaces a
+ * location, as in narrowingFilters, so a location counts only without one.
+ */
 function placeOf(scope: LevelQueryScope) {
+  const selecting = (scope.locations?.length ?? 0) > 0 || (scope.lines?.length ?? 0) > 0;
   for (const level of [scope.level, scope.filter])
-    if (level?.kind === "location" || level?.kind === "bus") return level;
+    if (level?.kind === "bus" || (level?.kind === "location" && !selecting)) return level;
   return null;
 }
 
-/** The level's buses: every real one, those at the location (or the selected ones), or the bus itself. */
+/**
+ * The selection as a condition on bus rows `b`: at a selected location; no
+ * bus when only lines are selected, since a line's end buses are not in the
+ * selection; null for no selection.
+ */
+function selectedBusesCondition(scope: LevelQueryScope): string | null {
+  const locations = scope.locations ?? [];
+  if (locations.length > 0) return `b.location IN (${locations.map(sqlString).join(", ")})`;
+  return (scope.lines?.length ?? 0) > 0 ? "false" : null;
+}
+
+/** The level's buses: every real one, those at the location (or in the selection), or the bus itself. */
 export function levelBusesSql({ handle, scope }: QueryContext, acOnly: boolean): string {
   const conditions = ["NOT b.virtual"];
   if (acOnly) conditions.push("b.carrier = 'AC'");
   const place = placeOf(scope);
   if (place?.kind === "location") conditions.push(`b.location = ${sqlString(place.location)}`);
   if (place?.kind === "bus") return `SELECT ${sqlString(place.bus)} AS bus`;
-  if (scope.locations && scope.locations.length > 0)
-    conditions.push(`b.location IN (${scope.locations.map(sqlString).join(", ")})`);
+  const selected = selectedBusesCondition(scope);
+  if (selected) conditions.push(selected);
   return `SELECT b.bus FROM ${handle.name("manta.bus_location")} b WHERE ${conditions.join(" AND ")}`;
 }
 

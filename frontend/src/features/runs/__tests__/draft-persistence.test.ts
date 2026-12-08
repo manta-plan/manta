@@ -157,6 +157,7 @@ describe("init for another project", () => {
           error: null,
           detail: null,
           logs: null,
+          stepLogs: {},
           steps: null,
           stepsError: null,
         },

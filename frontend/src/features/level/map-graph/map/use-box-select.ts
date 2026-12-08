@@ -7,7 +7,8 @@ import type { MapRef } from "react-map-gl/maplibre";
 import type { LngLat } from "./map-geo";
 
 // Box selection: Shift+drag adds every location whose point falls in the
-// box; with "Select locations" on, a plain drag replaces the selection.
+// box (`add`); with "Select locations" on, a plain drag replaces the
+// selected locations.
 
 export interface SelectBox {
   left: number;
@@ -29,7 +30,7 @@ export function useBoxSelect({
   isSelecting: boolean;
   points: Map<string, LngLat>;
   selected: string[];
-  onSelect: (locations: string[]) => void;
+  onSelect: (locations: string[], add: boolean) => void;
 }): SelectBox | null {
   const [box, setBox] = useState<SelectBox | null>(null);
   // The latest values for the native listeners.
@@ -79,7 +80,7 @@ export function useBoxSelect({
         )
           inside.push(location);
       }
-      latest.current.onSelect(add ? [...latest.current.selected, ...inside] : inside);
+      latest.current.onSelect(add ? [...latest.current.selected, ...inside] : inside, add);
     };
     const onDown = (event: MouseEvent) => {
       if (event.button !== 0 || !(event.shiftKey || latest.current.isSelecting)) return;

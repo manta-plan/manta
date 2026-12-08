@@ -13,7 +13,8 @@ import {
   locationNodeId,
   type TreeNode,
 } from "../tree-nodes";
-import { revealStep, shownRowOf } from "../tree-reveal";
+import { NO_SELECTION } from "../../level-store";
+import { isMarkedRow, revealStep, shownRowOf } from "../tree-reveal";
 
 const record = { carriers: {}, locations: [], zones: [] } as unknown as LoadedRecord;
 const counts = [
@@ -154,5 +155,56 @@ describe("shownRowOf", () => {
   it("skips 'more' rows and levels not shown", () => {
     expect(shownRowOf(rows, levelPageId({ kind: "component", ctype: "Line" }))).toBeNull();
     expect(shownRowOf(rows, levelPageId({ kind: "entity", entity: "Line 1" }))).toBeNull();
+  });
+});
+
+describe("isMarkedRow", () => {
+  const location = (name: string): TreeNode => ({
+    id: locationNodeId(name),
+    name,
+    kind: "location",
+    level: { kind: "location", location: name },
+  });
+  const rows = ["BE0 0", "BE0 1", "BE0 2"].map(location);
+
+  it("marks every location row selected on the map, and only those", () => {
+    const marked = rows.filter((row) =>
+      isMarkedRow(row, null, { locations: ["BE0 0", "BE0 2"], lines: [] }),
+    );
+    expect(
+      marked.map((row) => row.name),
+      "two selected locations mark two rows",
+    ).toEqual(["BE0 0", "BE0 2"]);
+  });
+
+  it("marks the open level's row, with or without a selection", () => {
+    const pageId = levelPageId({ kind: "location", location: "BE0 1" });
+    expect(isMarkedRow(rows[1], pageId, NO_SELECTION)).toBe(true);
+    expect(isMarkedRow(rows[1], pageId, { locations: ["BE0 0"], lines: [] })).toBe(true);
+    expect(isMarkedRow(rows[0], pageId, NO_SELECTION)).toBe(false);
+  });
+
+  it("marks a selected line's entity row, wherever it sits, and no other entity row", () => {
+    const selection = { locations: [], lines: ["AC 0"] };
+    expect(isMarkedRow(entity(lineFolder, "AC 0"), null, selection)).toBe(true);
+    expect(isMarkedRow(entity(busNodeId("B1", "BE0 0"), "AC 0"), null, selection)).toBe(true);
+    expect(isMarkedRow(entity(lineFolder, "AC 1"), null, selection)).toBe(false);
+    expect(isMarkedRow(rows[0], null, selection), "a line marks no location row").toBe(false);
+  });
+
+  it("does not mark a bus row at a selected location, or a row without a level", () => {
+    const bus: TreeNode = {
+      id: busNodeId("B1", "BE0 0"),
+      name: "B1",
+      kind: "bus",
+      level: { kind: "bus", bus: "B1", location: "BE0 0" },
+    };
+    expect(isMarkedRow(bus, null, { locations: ["BE0 0"], lines: [] })).toBe(false);
+    expect(
+      isMarkedRow({ id: "x", name: "x", kind: "category" }, null, {
+        locations: ["x"],
+        lines: ["x"],
+      }),
+    ).toBe(false);
   });
 });

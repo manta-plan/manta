@@ -13,6 +13,24 @@ export const PRIMARY_BUTTON_CLASS =
 export const SECONDARY_BUTTON_CLASS =
   "h-8 rounded px-3 text-[12px] font-medium text-surface-300 outline-none hover:bg-surface-700 hover:text-surface-50";
 
+export const SCENARIO_CREATION_NOTICE =
+  "Creating scenarios is coming soon. For now, this form is a preview and can't be submitted.";
+export const CHANGE_CREATION_NOTICE =
+  "Adding changes is coming soon. For now, this form is a preview and can't be submitted.";
+export const COMING_SOON_HINT = "Coming soon";
+
+/** Sits above a dialog's footer where its create action is switched off for the MVP. */
+export function ComingSoonNotice({ children }: { children: ReactNode }) {
+  return (
+    <p
+      role="note"
+      className="border-surface-700 text-surface-400 border-t px-5 py-2.5 text-[11px] leading-4"
+    >
+      {children}
+    </p>
+  );
+}
+
 export function DialogShell({
   open,
   onClose,
@@ -20,6 +38,7 @@ export function DialogShell({
   description,
   children,
   footer,
+  notice,
 }: {
   open: boolean;
   onClose: () => void;
@@ -27,6 +46,7 @@ export function DialogShell({
   description?: ReactNode;
   children: ReactNode;
   footer: ReactNode;
+  notice?: ReactNode;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -44,6 +64,7 @@ export function DialogShell({
             )}
           </div>
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">{children}</div>
+          {notice}
           <div className="border-surface-700 flex items-center gap-2 border-t px-5 py-3">
             {footer}
           </div>
