@@ -71,10 +71,6 @@ services:
       <<: *env-images
       DATARECORD_SESSION_IMAGE: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
 
-  user-sync:
-    image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
-    restart: unless-stopped
-
   datarecord-session-image-builder:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
 

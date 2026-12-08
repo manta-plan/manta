@@ -20,9 +20,3 @@ GUEST_LOGIN_ENABLED
 # the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
-# The address and the secret of the Apps Script that returns the users in a
-# Google Sheet (tools/user-sync-apps-script). Set, the instance creates and
-# disables accounts as the sheet lists them. Unset, it takes no accounts from a
-# sheet. Set the secret as a secret.
-USER_SYNC_SCRIPT_URL
-USER_SYNC_SCRIPT_SECRET
