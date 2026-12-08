@@ -2,19 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation, useParams } from "wouter";
 import { FaFly } from "react-icons/fa";
-import { LuBoxes, LuHistory } from "react-icons/lu";
+import { LuBoxes, LuChartColumn, LuHistory, LuSearch } from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { useAppStore } from "../../home/store";
+import { markTourSeen, useTourUserId } from "../../tours/first-use";
 import { useProjectStore } from "../store/project-store";
 import { projectTabHref } from "../lib/project-route";
-import { startBuildWorkspaceTour } from "../lib/workspace-tours";
-import { isWelcomeDialogDisabled, setWelcomeDialogDisabled } from "../lib/welcome-preference";
+import { startProjectTour } from "../lib/workspace-tours";
 
-// Same icons as the Sidebar panels, so the overview maps onto what the user sees.
+// Same order as the header tabs, so the overview maps onto what the user sees.
 const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
   {
     label: "Build",
@@ -26,6 +25,16 @@ const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
     description: "Execute a playbook against a scenario and track its progress.",
     icon: LuHistory,
   },
+  {
+    label: "Inspect",
+    description: "Browse the results of the runs by level.",
+    icon: LuSearch,
+  },
+  {
+    label: "Analyse",
+    description: "Compare runs in dashboards and explore their widgets.",
+    icon: LuChartColumn,
+  },
 ];
 
 // Gives the dialog's close transition and the tab switch a moment to settle
@@ -35,30 +44,29 @@ const TOUR_START_DELAY_MS = 150;
 export function WelcomeDialog() {
   const [, setLocation] = useLocation();
   const { projectId } = useParams<{ projectId: string }>();
+  const userId = useTourUserId();
   const isOpen = useProjectStore((s) => s.isWelcomeDialogOpen);
   const closeWelcomeDialog = useProjectStore((s) => s.closeWelcomeDialog);
-  const dismissProjectWelcome = useAppStore((s) => s.dismissProjectWelcome);
   const projectName = useAppStore(
     (s) => s.projects.find((project) => project.id === projectId)?.name,
   );
-  const [dontShowAgain, setDontShowAgain] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) setDontShowAgain(isWelcomeDialogDisabled());
-  }, [isOpen]);
-
-  // Every way out (Close, Start tour, Escape, backdrop) counts as seen for
-  // this project, and saves the checkbox as the global preference.
+  // Every way out (Close, Start tour, Escape, backdrop) counts as seen for this user.
   const dismiss = () => {
-    dismissProjectWelcome(projectId);
-    setWelcomeDialogDisabled(dontShowAgain);
+    if (userId) markTourSeen(userId, "project");
     closeWelcomeDialog();
   };
 
   const startTour = () => {
     dismiss();
     setLocation(projectTabHref(projectId, "build"));
-    window.setTimeout(startBuildWorkspaceTour, TOUR_START_DELAY_MS);
+    window.setTimeout(
+      () =>
+        startProjectTour(() => {
+          if (userId) markTourSeen(userId, "build");
+        }),
+      TOUR_START_DELAY_MS,
+    );
   };
 
   return (
@@ -70,7 +78,8 @@ export function WelcomeDialog() {
             Welcome to {projectName ?? "your project"}
           </Dialog.Title>
           <Dialog.Description className="text-surface-400 mt-1.5 text-[12px] leading-5">
-            A project has two workspaces so far: Build and its runs. Inspect and Analyse follow.
+            A project has four workspaces, one per tab. Each has a short tour, under the tour button
+            in the header.
           </Dialog.Description>
 
           <ol className="mt-4 flex flex-col gap-3">
@@ -89,16 +98,7 @@ export function WelcomeDialog() {
             ))}
           </ol>
 
-          <div className="mt-5 flex items-center gap-3">
-            <label className="text-surface-300 mr-auto flex cursor-pointer items-center gap-2 text-[12px] select-none">
-              <input
-                type="checkbox"
-                checked={dontShowAgain}
-                onChange={(event) => setDontShowAgain(event.target.checked)}
-                className="accent-accent-500 h-3.5 w-3.5"
-              />
-              Don't show this again
-            </label>
+          <div className="mt-5 flex items-center justify-end gap-3">
             <button
               type="button"
               onClick={dismiss}

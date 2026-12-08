@@ -144,6 +144,9 @@ export function ProjectsSection() {
         <div className={projectsGrid}>
           {projects.data.map((project) => (
             <div
+              data-tour={
+                project.name.toLowerCase() === "example project" ? "example-project" : undefined
+              }
               key={project.uuid}
               className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
             >

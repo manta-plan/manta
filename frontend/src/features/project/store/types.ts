@@ -217,11 +217,6 @@ export interface ProjectState {
   /** Project whose runs are in `runs`; null until the first load. */
   runsProjectId: string | null;
   loadProjectRuns: (projectId: string) => void;
-  // Shows a non-interactive example row in RunsPanel so the Run tour has
-  // something to highlight when the project genuinely has zero runs — see
-  // src/lib/workspaceTours.ts's startRunWorkspaceTour.
-  isRunTourPlaceholderVisible: boolean;
-  setRunTourPlaceholderVisible: (visible: boolean) => void;
   isNewRunDrawerOpen: boolean;
   editingRunId: string | null;
   openNewRunDrawer: () => void;

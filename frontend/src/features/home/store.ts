@@ -17,9 +17,6 @@ export type Project = {
   // The store of the project's data the project shows; the first one when unset.
   recordId?: string;
   lastModified: string;
-  // Set on creation and cleared once the welcome dialog is dismissed. Absent on
-  // projects made before it existed, so they never show it.
-  showWelcome?: boolean;
 };
 
 export type BackendProject = {
@@ -37,7 +34,7 @@ export function withoutLocalProjects(projects: Project[]): Project[] {
   return projects.filter((project) => !project.id.startsWith(localProjectIdPrefix));
 }
 
-// The backend's projects, keeping the browser-only fields (record, welcome flag) of the
+// The backend's projects, keeping the browser-only field (record) of the
 // ones it already knew. Anything not in the backend list is dropped.
 export function mergeBackendProjects(
   current: Project[],
@@ -52,7 +49,6 @@ export function mergeBackendProjects(
       ...(backendProject.description ? { description: backendProject.description } : {}),
       ...(local?.recordId ? { recordId: local.recordId } : {}),
       lastModified: new Date(backendProject.updated_at).toLocaleString(),
-      ...(local?.showWelcome ? { showWelcome: true } : {}),
     };
   });
 }
@@ -69,7 +65,6 @@ type HomeState = {
   ) => Project;
   syncProjects: (backendProjects: BackendProject[]) => void;
   renameProject: (id: string, name: string, description?: string) => void;
-  dismissProjectWelcome: (id: string) => void;
   removeProject: (id: string) => Promise<void>;
 
   statusMessage: string | null;
@@ -117,7 +112,7 @@ function persistProjects(projects: Project[]) {
 }
 
 // The projects come from the backend (`syncProjects`); the browser keeps a copy to show
-// before it answers, plus the record and welcome flag the backend does not store.
+// before it answers, plus the record the backend does not store.
 export const useAppStore = create<HomeState>((set, get) => ({
   theme: readInitialTheme(),
   toggleTheme: () =>
@@ -139,7 +134,6 @@ export const useAppStore = create<HomeState>((set, get) => ({
       ...(backend.description ? { description: backend.description } : {}),
       ...(recordId ? { recordId } : {}),
       lastModified: "Just now",
-      showWelcome: true,
     };
     const projects = [project, ...get().projects];
     persistProjects(projects);
@@ -165,13 +159,6 @@ export const useAppStore = create<HomeState>((set, get) => ({
         ...(nextDescription ? { description: nextDescription } : {}),
       };
     });
-    persistProjects(projects);
-    set({ projects });
-  },
-  dismissProjectWelcome: (id) => {
-    const projects = get().projects.map((project) =>
-      project.id === id ? { ...project, showWelcome: false } : project,
-    );
     persistProjects(projects);
     set({ projects });
   },
