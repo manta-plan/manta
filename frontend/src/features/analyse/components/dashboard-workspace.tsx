@@ -30,6 +30,7 @@ import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { BuiltInWidget } from "./built-in-widget";
 import { FROZEN_STORED_NOTE } from "../lib/freeze";
+import { printDashboard } from "../lib/print-dashboard";
 import { FreezeDialog } from "./freeze-dialog";
 import {
   FrozenBanner,
@@ -232,6 +233,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const store = useProjectStore.getState;
   const addWidget = useAddWidget();
   const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
+  const [isPrinting, setPrinting] = useState(false);
+  useEffect(() => {
+    if (!isPrinting) return;
+    const controller = new AbortController();
+    void printDashboard(controller.signal).finally(() => setPrinting(false));
+    return () => controller.abort();
+  }, [isPrinting]);
   const [isFreezeOpen, setFreezeOpen] = useState(false);
   const [dataItemId, setDataItemId] = useState<string | null>(null);
   const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
@@ -382,7 +390,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     store().setWidgetsPanelOpen(true);
   };
 
-  const renderItem = (item: WidgetSetItem) => {
+  const renderItemIn = (tab: DashboardTab, items: WidgetSetItem[]) => (item: WidgetSetItem) => {
     const inherited = {
       result: resolveRef("result", dashboard, tab).ref,
       comparison: resolveRef("comparison", dashboard, tab).ref,
@@ -488,6 +496,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     );
   };
 
+  const renderItem = renderItemIn(tab, items);
+
   const isDataOpen = dataItemId !== null && items.some((item) => item.id === dataItemId);
   const dataDrawer: WidgetDataDrawerValue = {
     openItemId: isDataOpen ? dataItemId : null,
@@ -504,6 +514,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       <header className="shrink-0 px-5 pt-3 pb-2">
         <nav
           aria-label="Breadcrumb"
+          data-print="hide"
           className="text-surface-400 flex items-center gap-1 text-[11px]"
         >
           <Link
@@ -551,7 +562,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               Live
             </span>
           )}
-          <div className={`flex items-center gap-2 ${isEditing ? "" : "ml-auto"}`}>
+          <div
+            data-print="hide"
+            className={`flex items-center gap-2 ${isEditing ? "" : "ml-auto"}`}
+          >
             {isEditing && (
               <>
                 <button
@@ -580,8 +594,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               <>
                 <button
                   type="button"
-                  disabled
-                  title="Exporting a frozen dashboard as a PDF is not available yet"
+                  onClick={() => setPrinting(true)}
+                  title="Print every tab, or save them as a PDF from the print dialog"
                   className={buttonClassName}
                 >
                   <LuFileDown size={13} />
@@ -638,7 +652,9 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           <NewerRunBanner dashboard={dashboard} setRef={setRef} />
         </>
       )}
-      <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} setRef={setRef} />
+      <div data-print="hide" className="contents">
+        <TabBar dashboard={dashboard} activeTabId={tab.id} isEditing={isEditing} setRef={setRef} />
+      </div>
 
       <InspectFilterContext.Provider value={filterContext}>
         <WidgetDataDrawerContext.Provider value={dataDrawer}>
@@ -690,6 +706,40 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               </div>
             )}
           </main>
+          {isPrinting && (
+            <WidgetDataDrawerContext.Provider value={null}>
+              <div className="dashboard-print-root">
+                {dashboard.tabs.map((printTab) => {
+                  const printItems = printTab.items.filter(
+                    (item) => item.kind !== "preset" || PRESET_WIDGETS[item.widgetId],
+                  );
+                  return (
+                    <section key={printTab.id} className="dashboard-print-tab">
+                      <h2 className="text-surface-50 px-4 pt-3 text-[14px] font-semibold">
+                        {printTab.label}
+                      </h2>
+                      {frozen && <FrozenTabRuns tab={printTab} frozen={frozen} />}
+                      <InspectFilterContext.Provider
+                        value={{ filters: tabFilters(printItems, filterPicks), allBuses }}
+                      >
+                        <DashboardGrid
+                          items={printItems}
+                          isEditing={false}
+                          insertBeforeId={null}
+                          renderItem={renderItemIn(printTab, printItems)}
+                          onResize={() => {}}
+                          onRemove={() => {}}
+                          onMove={() => {}}
+                          onInsert={() => {}}
+                          onChooseFromLibrary={() => {}}
+                        />
+                      </InspectFilterContext.Provider>
+                    </section>
+                  );
+                })}
+              </div>
+            </WidgetDataDrawerContext.Provider>
+          )}
         </WidgetDataDrawerContext.Provider>
       </InspectFilterContext.Provider>
       {!frozen && (
@@ -700,12 +750,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           onFreeze={freeze}
         />
       )}
-      <WidgetDataDrawer
-        isOpen={isDataOpen}
-        height={dataDrawerHeight}
-        onHeightChange={setDataDrawerHeight}
-        onBodyRef={setDataDrawerBody}
-      />
+      <div data-print="hide" className="contents">
+        <WidgetDataDrawer
+          isOpen={isDataOpen}
+          height={dataDrawerHeight}
+          onHeightChange={setDataDrawerHeight}
+          onBodyRef={setDataDrawerBody}
+        />
+      </div>
     </div>
   );
 }
