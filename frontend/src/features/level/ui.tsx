@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ReactNode } from "react";
-import { SkeletonBlock } from "../../components/widget-states";
+import { SkeletonBlock } from "../../components/element-states";
 
 // The level page's building blocks: a figure (tile), a titled panel, and the
 // page's shape while it loads.

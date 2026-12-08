@@ -4,5 +4,5 @@
 
 import { createContext } from "react";
 
-/** The id of the result a widget draws (a revision name); every page sets it. */
+/** The id of the result an element draws (a revision name); every page sets it. */
 export const ResultContext = createContext<string>("");

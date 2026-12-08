@@ -16,7 +16,7 @@ import {
   runName,
 } from "../lib/run-refs";
 import type { Run } from "../lib/run-source";
-import { WidgetTooltipPopup } from "./widget-icon-button";
+import { ElementTooltipPopup } from "./element-icon-button";
 
 const itemClassName =
   "flex cursor-pointer items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:bg-accent-600 data-[highlighted]:text-white data-[disabled]:cursor-default data-[disabled]:opacity-50 data-[disabled]:data-[highlighted]:bg-transparent";
@@ -215,7 +215,7 @@ export function RunLockButton({
           />
         )}
       </Tooltip.Trigger>
-      <WidgetTooltipPopup label={text} />
+      <ElementTooltipPopup label={text} />
     </Tooltip.Root>
   );
 }

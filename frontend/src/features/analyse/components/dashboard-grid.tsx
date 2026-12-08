@@ -32,22 +32,22 @@ import {
   useLibraryDragging,
   type LibraryRef,
 } from "../lib/library-drag";
-import { itemLabel } from "../lib/widget-library";
-import type { WidgetSetItem } from "../lib/widget-sets";
+import { itemLabel } from "../lib/element-library";
+import type { ElementSetItem } from "../lib/element-sets";
 import { InsertMenu } from "./insert-menu";
 
-/** What a drag of a widget needs from the page: which one is held, and where it may land. */
-export interface WidgetDrag {
+/** What a drag of an element needs from the page: which one is held, and where it may land. */
+export interface ElementDrag {
   draggingId: string | null;
   onStart: (id: string) => void;
   onEnd: () => void;
-  /** Drops the held widget before `beforeId`, or last. */
+  /** Drops the held element before `beforeId`, or last. */
   onDrop: (beforeId: string | null) => void;
-  /** Drops a widget from the library before `beforeId`, or last. */
+  /** Drops an element from the library before `beforeId`, or last. */
   onDropLibrary: (ref: LibraryRef, beforeId: string | null) => void;
 }
 
-const NO_DRAG: WidgetDrag = {
+const NO_DRAG: ElementDrag = {
   draggingId: null,
   onStart: () => {},
   onEnd: () => {},
@@ -84,7 +84,7 @@ function ResizeHandles({
   gridRef,
   onResize,
 }: {
-  item: WidgetSetItem;
+  item: ElementSetItem;
   cellRef: React.RefObject<HTMLDivElement | null>;
   gridRef: React.RefObject<HTMLDivElement | null>;
   onResize: (patch: ResizePatch) => void;
@@ -198,7 +198,7 @@ function GridCell({
   isInsertTarget,
   drag,
 }: {
-  item: WidgetSetItem;
+  item: ElementSetItem;
   isEditing: boolean;
   gridRef: React.RefObject<HTMLDivElement | null>;
   children: ReactNode;
@@ -207,10 +207,10 @@ function GridCell({
   onMove: (step: -1 | 1) => void;
   isFirst: boolean;
   isLast: boolean;
-  onInsert: (added: WidgetSetItem) => void;
+  onInsert: (added: ElementSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
-  drag: WidgetDrag;
+  drag: ElementDrag;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
   const [isOver, setOver] = useState(false);
@@ -320,7 +320,7 @@ function GridCell({
               type="button"
               onClick={onRemove}
               aria-label={`Remove ${label}`}
-              title="Remove widget"
+              title="Remove element"
               className={`${controlClassName} hover:border-danger-500 hover:text-danger-400 w-6 px-0`}
             >
               <LuX size={13} />
@@ -333,14 +333,14 @@ function GridCell({
   );
 }
 
-// A drop of a library widget or of a widget on the page, before `beforeId` or last.
-function dropOn(data: DataTransfer, drag: WidgetDrag, beforeId: string | null) {
+// A drop of a library element or of an element on the page, before `beforeId` or last.
+function dropOn(data: DataTransfer, drag: ElementDrag, beforeId: string | null) {
   const ref = isLibraryDrag(data) ? libraryRefOf(data) : null;
   if (ref) drag.onDropLibrary(ref, beforeId);
   else drag.onDrop(beforeId);
 }
 
-// After the last widget, where a dragged one is dropped to go last.
+// After the last element, where a dragged one is dropped to go last.
 function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
   const [isOver, setOver] = useState(false);
   return (
@@ -363,7 +363,7 @@ function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
   );
 }
 
-/** A tab's widgets on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
+/** A tab's elements on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
 export function DashboardGrid({
   items,
   isEditing,
@@ -377,16 +377,16 @@ export function DashboardGrid({
   drag = NO_DRAG,
   children,
 }: {
-  items: WidgetSetItem[];
+  items: ElementSetItem[];
   isEditing: boolean;
   insertBeforeId: string | null;
-  renderItem: (item: WidgetSetItem) => ReactNode;
+  renderItem: (item: ElementSetItem) => ReactNode;
   onResize: (id: string, patch: ResizePatch) => void;
   onRemove: (id: string) => void;
   onMove: (id: string, step: -1 | 1) => void;
-  onInsert: (beforeId: string, item: WidgetSetItem) => void;
+  onInsert: (beforeId: string, item: ElementSetItem) => void;
   onChooseFromLibrary: (beforeId: string) => void;
-  drag?: WidgetDrag;
+  drag?: ElementDrag;
   children?: ReactNode;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
@@ -395,7 +395,7 @@ export function DashboardGrid({
     <div
       ref={gridRef}
       role="list"
-      aria-label="Widgets"
+      aria-label="Elements"
       style={{ gap: GRID_GAP_PX }}
       className="grid shrink-0 grid-cols-12 content-start p-4"
     >

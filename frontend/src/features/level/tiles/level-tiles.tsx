@@ -29,6 +29,7 @@ export function LevelTiles() {
   });
   return (
     <section
+      data-tour="summary"
       aria-label="Figures"
       className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2"
     >
