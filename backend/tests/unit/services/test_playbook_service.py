@@ -14,7 +14,12 @@ from manta.services.results.playbook_result import (
     ValidatePlaybookConfigResult,
 )
 
-_LIBRARY_PLAYBOOK = "expand"
+_LIBRARY_PLAYBOOK = "capacity-expansion"
+_CLUSTER = {"name": "seg_730", "segments": 730}
+_COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
+_SEG_730_AGGREGATION = {"snapshot": "seg_730", **_COUNTRIES_AND_GROUPS}
+_HIPO = {"solver": "hipo"}
+_IPX = {"solver": "ipx", "run_crossover": "on"}
 
 
 def _library_service() -> PlaybookService:
@@ -39,6 +44,7 @@ def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
     assert [item.name for item in result.items] == list(library_playbooks())
     playbook = next(item for item in result.items if item.name == _LIBRARY_PLAYBOOK)
     assert [(step.id, step.kind, step.block) for step in playbook.steps] == [
+        ("cluster", "block", "time_partition"),
         ("expansion_overnight", "block", "overnight_capacity_expansion"),
         ("expansion_myopic", "block", "myopic_capacity_expansion"),
         ("expansion_perfect", "block", "perfect_capacity_expansion"),
@@ -65,17 +71,24 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         "required": False,
         "description": "How to optimise capacities over the investment periods.",
     }
-    assert result.default_settings == {}
+    assert result.default_settings == {
+        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
+        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
+        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
+    }
 
     # ...the document has each step as the playbook writes it...
     assert result.doc == library_doc
     written = result.doc.model_dump(mode="json", by_alias=True)["steps"]
-    assert written[0] == {
-        "id": "expansion_overnight",
-        "block": "overnight_capacity_expansion",
-        "if": "${{ inputs.expansion_mode == 'overnight' }}",
-        "with": {},
-    }
+    assert written[:2] == [
+        {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
+        {
+            "id": "expansion_overnight",
+            "block": "overnight_capacity_expansion",
+            "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "with": {"aggregation": _SEG_730_AGGREGATION},
+        },
+    ]
 
     # ...and every block a step runs carries its description and settings schema
     # straight from the catalogue.
@@ -90,23 +103,28 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     service = _library_service()
 
     # When
-    result = service.get_playbook("cluster-expand-dispatch")
+    result = service.get_playbook("capacity-expansion-plus-dispatch")
 
     # Then
-    zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
-    seg_730_zones_and_groups = {"snapshot": "seg_730", **zones_and_groups}
     assert result.default_settings == {
-        "cluster": {"name": "seg_730", "segments": 730},
-        "expansion_overnight": {"aggregation": seg_730_zones_and_groups},
-        "expansion_myopic": {"aggregation": seg_730_zones_and_groups},
+        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
+        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
+        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
         "dispatch": {
-            "aggregation": zones_and_groups,
             "load_shedding": {},
-            "optimize_config": {"horizon": 168, "overlap": 24},
+            "optimize_config": {
+                "horizon": 168,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
         },
     }
     dispatch = result.doc.steps[-1]
-    assert dispatch.with_ == {"optimize_config": {"solver_name": "${{ inputs.solver_name }}"}}
+    assert dispatch.with_ == {
+        "periods": ["${{ inputs.dispatch_period }}"],
+        "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
+        "aggregation": _COUNTRIES_AND_GROUPS,
+    }
 
 
 @pytest.mark.parametrize(
@@ -439,7 +457,7 @@ def test_find_config_issues_answers_settings_that_cannot_apply_with_issues(
 
     # When
     result = service.validate_playbook_config(
-        "cluster-expand-dispatch", inputs={}, settings=settings
+        "capacity-expansion-plus-dispatch", inputs={}, settings=settings
     )
 
     # Then
@@ -502,7 +520,8 @@ def test_raise_for_config_issues_refuses_with_422_listing_every_issue() -> None:
                 "kind": "config",
                 "message": (
                     "there is no block step with the path 'not_a_step'. Use one of "
-                    "['expansion_overnight', 'expansion_myopic', 'expansion_perfect']"
+                    "['cluster', 'expansion_overnight', 'expansion_myopic', "
+                    "'expansion_perfect']"
                 ),
                 "step_path": [],
                 "input_path": None,
@@ -524,7 +543,13 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         valid=True,
         issues=[],
         skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
-        resolved_settings={"expansion_overnight": {}},
+        resolved_settings={
+            "cluster": _CLUSTER,
+            "expansion_overnight": {
+                "aggregation": _SEG_730_AGGREGATION,
+                "optimize_config": {"solver_options": _HIPO},
+            },
+        },
     )
 
 
@@ -536,21 +561,27 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
 
     # When
     result = service.validate_playbook_config(
-        "cluster-expand-dispatch", inputs={}, settings=settings
+        "capacity-expansion-plus-dispatch", inputs={}, settings=settings
     )
 
     # Then
-    assert result.skipped_steps == [["expansion_myopic"]]
-    zones_and_groups = {"bus": "busmap_5", "entity": "technology_group"}
+    assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
     assert result.resolved_settings == {
-        "cluster": {"name": "seg_730", "segments": 730},
+        "cluster": _CLUSTER,
         "expansion_overnight": {
-            "optimize_config": {"solver_name": "highs"},
-            "aggregation": {"snapshot": "seg_730", **zones_and_groups},
+            "period": 2050,
+            "optimize_config": {"solver_name": "highs", "solver_options": _HIPO},
+            "aggregation": _SEG_730_AGGREGATION,
         },
         "dispatch": {
-            "optimize_config": {"solver_name": "highs", "horizon": 48, "overlap": 24},
-            "aggregation": zones_and_groups,
+            "periods": [2050],
+            "optimize_config": {
+                "solver_name": "highs",
+                "horizon": 48,
+                "overlap": 24,
+                "solver_options": {"solver": "simplex"},
+            },
+            "aggregation": _COUNTRIES_AND_GROUPS,
             "load_shedding": {},
         },
     }
@@ -612,20 +643,18 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
 
 
 @pytest.mark.parametrize(
-    ("mode", "issues"),
+    ("inputs", "issues"),
     [
-        ("myopic", [("dims", ["expansion_myopic"], None, None)]),
-        ("greenfield", [("inputs", [], ["expansion_mode"], None)]),
+        ({"expansion_mode": "greenfield"}, [("inputs", [], ["expansion_mode"], None)]),
+        ({"expansion_period": 2050}, [("inputs", [], ["expansion_period"], None)]),
     ],
-    ids=["myopic-needs-a-period", "not-offered"],
+    ids=["not-offered", "unknown"],
 )
 def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
-    mode, issues
+    inputs, issues
 ) -> None:
-    # Given the playbook switched to its myopic branch, which needs a period dimension
-    # the playbook's data does not have, or to a mode it does not offer
+    # Given a mode the playbook does not offer, or an input it does not have
     service = _library_service()
-    inputs = {"expansion_mode": mode}
 
     # When
     result = service.validate_playbook_config(_LIBRARY_PLAYBOOK, inputs=inputs, settings={})

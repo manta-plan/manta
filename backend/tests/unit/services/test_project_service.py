@@ -313,7 +313,10 @@ def test_update_project_of_another_owner_is_a_403(mock_db_class) -> None:
 def test_delete_project(mock_db_class) -> None:
     # Given a project with two runs
     project = _project()
-    runs = [Run(project_id=10, prefect_flow_run_id=uuid4(), playbook="expand") for _ in range(2)]
+    runs = [
+        Run(project_id=10, prefect_flow_run_id=uuid4(), playbook="capacity-expansion")
+        for _ in range(2)
+    ]
     db = mock_db_class({Project: project, Run: runs})
     storage = MagicMock()
     run_service = MagicMock()

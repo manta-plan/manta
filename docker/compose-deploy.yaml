@@ -53,6 +53,10 @@ services:
     restart: unless-stopped
     ports: !reset []
 
+  vector-postgres:
+    restart: unless-stopped
+    ports: !reset []
+
   backend:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
     restart: unless-stopped

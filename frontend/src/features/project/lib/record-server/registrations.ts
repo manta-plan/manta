@@ -4,7 +4,7 @@
 
 import { putRegistration } from "./api";
 import type { Registration } from "./api";
-import { onSessionRestarted, recordProject } from "./client";
+import { onSessionRestarted } from "./client";
 
 // A registration exposes one revision of a store, or the changes between two,
 // to SQL under a name. The names derive from the revisions, so a reference
@@ -19,6 +19,11 @@ export function viewRegistrationName(revision: string): string {
   return `v${compact(revision, 32)}`;
 }
 
+/** The SQL prefix of a revision's view registration. */
+export function registrationPrefix(revision: string): string {
+  return `manta."${viewRegistrationName(revision)}"`;
+}
+
 export function diffRegistrationName(after: string, before: string): string {
   return `d${compact(after, 20)}-${compact(before, 20)}`;
 }
@@ -28,12 +33,14 @@ export function diffRegistrationName(after: string, before: string): string {
 // forgotten so the next reader retries.
 const registered = new Map<string, Promise<Registration>>();
 
+const keyOf = (project: string, name: string) => `${project}\n${name}`;
+
 function register(
+  project: string,
   name: string,
   request: Parameters<typeof putRegistration>[2],
 ): Promise<Registration> {
-  const project = recordProject();
-  const key = `${project}\n${name}`;
+  const key = keyOf(project, name);
   let found = registered.get(key);
   if (!found) {
     found = putRegistration(project, name, request).catch((error: unknown) => {
@@ -45,22 +52,35 @@ function register(
   return found;
 }
 
-export function registerView(store: string, revision: string): Promise<Registration> {
-  return register(viewRegistrationName(revision), { kind: "view", store, revision, packs: PACKS });
+export function registerView(
+  project: string,
+  store: string,
+  revision: string,
+): Promise<Registration> {
+  return register(project, viewRegistrationName(revision), {
+    kind: "view",
+    store,
+    revision,
+    packs: PACKS,
+  });
 }
 
-export function registerDiff(store: string, after: string, before: string): Promise<Registration> {
-  return register(diffRegistrationName(after, before), { kind: "diff", store, after, before });
-}
-
-// Whether a revision was registered in this page load.
-export function isRegistered(revision: string): boolean {
-  return registered.has(`${recordProject()}\n${viewRegistrationName(revision)}`);
+export function registerDiff(
+  project: string,
+  store: string,
+  after: string,
+  before: string,
+): Promise<Registration> {
+  return register(project, diffRegistrationName(after, before), {
+    kind: "diff",
+    store,
+    after,
+    before,
+  });
 }
 
 // A session that started again replays its registrations; those it skipped are
 // registered again on their next use.
-onSessionRestarted((skipped) => {
-  const project = recordProject();
-  for (const name of skipped) registered.delete(`${project}\n${name}`);
+onSessionRestarted((project, skipped) => {
+  for (const name of skipped) registered.delete(keyOf(project, name));
 });

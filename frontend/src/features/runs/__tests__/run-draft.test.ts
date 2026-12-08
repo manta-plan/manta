@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import fixture from "../../playbook-config/__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
 import { getInitialSettings } from "../../playbook-config/steps";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
@@ -21,7 +21,15 @@ const playbook = fixture as unknown as PlaybookDetail;
 const settings = getInitialSettings(playbook);
 
 function runStep(name: string, status: string): RunStep {
-  return { name, block: "b", status, start_time: null, end_time: null, message: null };
+  return {
+    name,
+    block: "b",
+    status,
+    start_time: null,
+    end_time: null,
+    message: null,
+    output: null,
+  };
 }
 
 describe("getActiveSteps", () => {

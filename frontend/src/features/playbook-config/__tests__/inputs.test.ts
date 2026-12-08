@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { PlaybookDetail, PlaybookIssue } from "../../../utils/playbookTypes";
-import fixture from "../__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../__fixtures__/playbook-detail.json";
 import { getInitialInputs, splitInputIssues } from "../inputs";
 
 const playbook = fixture as unknown as PlaybookDetail;

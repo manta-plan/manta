@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import fixture from "../../playbook-config/__fixtures__/cluster-expand-dispatch.json";
+import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
 import { getInitialSettings } from "../../playbook-config/steps";
 import type {
   PlaybookDetail,
@@ -28,6 +28,7 @@ vi.mock("../../playbooks/api", () => ({
   validatePlaybookConfig: vi.fn(),
 }));
 
+import { ApiError } from "../../../api/manta";
 import * as runsApi from "../api";
 import * as playbooksApi from "../../playbooks/api";
 import { runsPageSize, useRunsStore } from "../store/runs-store";
@@ -54,7 +55,7 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
   return {
     uuid,
     project_uuid: project,
-    playbook: "cluster-expand-dispatch",
+    playbook: playbook.name,
     status,
     created_at: "2026-11-01T10:00:00Z",
     inputs: {},
@@ -350,39 +351,6 @@ describe("planDraft", () => {
   });
 });
 
-describe("run details", () => {
-  it("loads the steps of a run once, with its record and logs", async () => {
-    const steps = [
-      {
-        name: "expansion_myopic",
-        block: "myopic_capacity_expansion",
-        status: "SKIPPED",
-        start_time: null,
-        end_time: null,
-        message: null,
-      },
-    ];
-    vi.mocked(runsApi.getRun).mockResolvedValue(run("run-1", "RUNNING"));
-    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
-      uuid: "run-1",
-      logs: [],
-      run_status: "RUNNING",
-    });
-    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
-      uuid: "run-1",
-      steps,
-      run_status: "RUNNING",
-    });
-
-    await useRunsStore.getState().refreshRunDetails("run-1");
-    await useRunsStore.getState().refreshRunDetails("run-1");
-
-    expect(useRunsStore.getState().expandedRuns["run-1"].steps).toEqual(steps);
-    expect(runsApi.getRunSteps).toHaveBeenCalledTimes(1);
-    expect(runsApi.getRunLogs).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe("startDraft", () => {
   function ready() {
     useRunsStore.setState({ playbookDetails: { [playbook.name]: playbook } });
@@ -493,6 +461,114 @@ describe("startDraft", () => {
   });
 });
 
+describe("run details", () => {
+  const steps = {
+    uuid: "a",
+    run_status: "FAILED",
+    steps: [
+      {
+        name: "cluster",
+        block: "cluster_network",
+        status: "FAILED",
+        start_time: "2026-11-01T10:00:00Z",
+        end_time: "2026-11-01T10:01:00Z",
+        message: "ValueError: no buses",
+        output: null,
+      },
+      {
+        name: "expand",
+        block: "expand_capacity",
+        status: "SKIPPED",
+        start_time: null,
+        end_time: null,
+        message: null,
+        output: null,
+      },
+    ],
+  };
+
+  it("loads a run's steps with its logs", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "FAILED" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const expanded = useRunsStore.getState().expandedRuns.a;
+    expect(expanded.error).toBeNull();
+    expect(expanded.steps).toEqual(steps.steps);
+  });
+
+  it("asks for the steps again on every refresh, as their states change", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "RUNNING" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+
+    await useRunsStore.getState().refreshRunDetails("a");
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    expect(runsApi.getRunSteps).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the steps it had when a refresh fails", async () => {
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "FAILED" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValueOnce(steps);
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    vi.mocked(runsApi.getRunLogs).mockRejectedValueOnce(new Error("backend is down"));
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const expanded = useRunsStore.getState().expandedRuns.a;
+    expect(expanded.error).toBe("Backend is down");
+    expect(expanded.steps).toEqual(steps.steps);
+  });
+
+  it("stores the detail and logs when only the steps fail on the first load", async () => {
+    const logs = { uuid: "a", logs: [], run_status: "FAILED" };
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue(logs);
+    vi.mocked(runsApi.getRunSteps).mockRejectedValue(new Error("backend is down"));
+
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const expanded = useRunsStore.getState().expandedRuns.a;
+    expect(expanded.error).toBeNull();
+    expect(expanded.logs).toEqual(logs);
+    expect(expanded.detail).not.toBeNull();
+    expect(expanded.steps).toBeNull();
+    expect(expanded.stepsError).toBe("Backend is down");
+  });
+
+  it("stores the new logs and keeps the earlier steps when only the steps fail", async () => {
+    const newLogs = { uuid: "a", logs: [], run_status: "COMPLETED" };
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValueOnce({
+      uuid: "a",
+      logs: [],
+      run_status: "RUNNING",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValueOnce(steps);
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    vi.mocked(runsApi.getRunLogs).mockResolvedValueOnce(newLogs);
+    vi.mocked(runsApi.getRunSteps).mockRejectedValueOnce(new Error("backend is down"));
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const failed = useRunsStore.getState().expandedRuns.a;
+    expect(failed.error).toBeNull();
+    expect(failed.logs).toEqual(newLogs);
+    expect(failed.steps).toEqual(steps.steps);
+    expect(failed.stepsError).toBe("Backend is down");
+
+    vi.mocked(runsApi.getRunLogs).mockResolvedValueOnce(newLogs);
+    vi.mocked(runsApi.getRunSteps).mockResolvedValueOnce(steps);
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
+  });
+});
+
 describe("playbooks", () => {
   it("loads the list once", async () => {
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
@@ -529,6 +605,18 @@ describe("playbooks", () => {
 
     expect(playbooksApi.getPlaybook).toHaveBeenCalledTimes(1);
     expect(useRunsStore.getState().playbookDetails[playbook.name]).toBe(playbook);
+  });
+
+  it.each([
+    [new ApiError(404, "Playbook 'expand' not found"), { expand: true }],
+    [new ApiError(500, "Internal error"), {}],
+  ])("marks a playbook the library no longer has as missing", async (error, missing) => {
+    vi.mocked(playbooksApi.getPlaybook).mockRejectedValueOnce(error);
+
+    await useRunsStore.getState().loadPlaybookDetail("expand");
+
+    expect(useRunsStore.getState().missingPlaybooks).toEqual(missing);
+    expect(useRunsStore.getState().playbookDetailErrors.expand).toBe(error.message);
   });
 });
 

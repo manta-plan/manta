@@ -9,6 +9,7 @@ import type { Run as ListedRun } from "../../analyse/lib/run-source";
 import type { SavedWidget } from "../../analyse/lib/widget-library";
 import type { WidgetSetItem } from "../../analyse/lib/widget-sets";
 import type { ConnectionStatus } from "../lib/record-server/client";
+import type { RecordHandle } from "../lib/record-server/handle";
 import type {
   Carrier,
   EntityCount,
@@ -47,6 +48,8 @@ export type BasemapId = "vector-dark" | "vector-light" | "satellite";
 // an item's attributes are fetched on demand instead.
 export interface LoadedRecord {
   info: RecordInfo;
+  // What every read of the shown scenario goes through: its project, store and registration.
+  handle: RecordHandle;
   carriers: Record<string, Carrier>;
   entityCounts: EntityCount[];
   locations: Location[];
@@ -55,12 +58,20 @@ export interface LoadedRecord {
   scenarioChanges: ScenarioChangeSummary[];
   // The scenario shown (a revision name; null for a plain record), and the
   // values it changes against its parent, by changeKey. Everything above but
-  // info and scenarioChanges is this scenario's.
+  // info and scenarioChanges is this scenario's, handle included.
   scenario: string | null;
   changes: Map<string, ScenarioChangeValue>;
 }
 
 export type UtilityDrawerFlow = "ai-chat" | "share";
+
+/** A run the chat is asked about, and the question to start with. */
+export interface AiChatRequest {
+  /** Counts the requests, so that each one starts a new conversation. */
+  id: number;
+  run: { id: string; name: string };
+  question: string;
+}
 
 export interface ScenarioSelection {
   scenarioId: string;
@@ -132,6 +143,10 @@ export interface ProjectState {
   utilityDrawerFlow: UtilityDrawerFlow | null;
   toggleUtilityDrawer: (flow: UtilityDrawerFlow) => void;
   closeUtilityDrawer: () => void;
+  /** What the chat was opened with; null when it was opened from the header, or is closed. */
+  aiChatRequest: AiChatRequest | null;
+  /** Opens the chat on a new conversation about `run`, with `question` ready to send. */
+  openAiChat: (request: Omit<AiChatRequest, "id">) => void;
 
   /** Closes the tab-specific drawers (the scenario change table, the inner right stack) on project tab changes. */
   closePageDrawers: () => void;

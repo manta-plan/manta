@@ -12,7 +12,7 @@ backend does. The few that need the blocks themselves carry the pypsa marker.
 
 import pytest
 from playbook.blocks import BlockSpec
-from playbook.playbooks import Playbook, plan
+from playbook.playbooks import Playbook, PlaybookHasIssuesError, plan
 from playbook.playbooks.planner import PlannedBlock, walk_planned
 
 from playbook_library import library_catalogue
@@ -50,40 +50,48 @@ def as_the_backend_sees_it(tuned_playbook):
     return build
 
 
-@pytest.mark.parametrize(
-    ("name", "steps"),
-    [
-        ("expand", ["expansion_overnight", "expansion_myopic", "expansion_perfect"]),
-        (
-            "cluster-expand-dispatch",
-            ["cluster", "expansion_overnight", "expansion_myopic", "dispatch"],
-        ),
-    ],
-)
-def test_the_library_ships_the_playbook(name, steps):
-    playbooks = library_playbooks()
-    assert name in playbooks
-    assert [step.id for step in playbooks[name].doc.steps] == steps
+EXPANSIONS = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 
 
-ZONES_AND_GROUPS = {"bus": "busmap_5", "entity": "technology_group"}
-SEG_730_ZONES_AND_GROUPS = {"snapshot": "seg_730", **ZONES_AND_GROUPS}
+def test_the_library_ships_two_playbooks_that_start_by_clustering():
+    steps = {name: [step.id for step in p.doc.steps] for name, p in library_playbooks().items()}
+    assert steps == {
+        "capacity-expansion": ["cluster", *EXPANSIONS],
+        "capacity-expansion-plus-dispatch": ["cluster", *EXPANSIONS, "dispatch"],
+    }
+
+
+SEG_730 = {"name": "seg_730", "segments": 730}
+COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
+SEG_730_COUNTRIES_AND_GROUPS = {"snapshot": "seg_730", **COUNTRIES_AND_GROUPS}
+HIGHS = {"solver_name": "highs"}
+EXPANSION_MODES = ["overnight", "myopic", "perfect"]
+HIPO = {"solver_options": {"solver": "hipo"}}
+IPX = {"solver_options": {"solver": "ipx", "run_crossover": "on"}}
+SIMPLEX = {"solver_options": {"solver": "simplex"}}
+EXPANSION_SOLVERS = {"overnight": HIPO, "myopic": IPX, "perfect": HIPO}
 
 
 @pytest.mark.parametrize(
     ("name", "default_settings"),
     [
-        ("expand", {}),
         (
-            "cluster-expand-dispatch",
+            "capacity-expansion",
             {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_overnight": {"aggregation": SEG_730_ZONES_AND_GROUPS},
-                "expansion_myopic": {"aggregation": SEG_730_ZONES_AND_GROUPS},
+                "expansion_overnight": {"optimize_config": HIPO},
+                "expansion_myopic": {"optimize_config": IPX},
+                "expansion_perfect": {"optimize_config": HIPO},
+            },
+        ),
+        (
+            "capacity-expansion-plus-dispatch",
+            {
+                "expansion_overnight": {"optimize_config": HIPO},
+                "expansion_myopic": {"optimize_config": IPX},
+                "expansion_perfect": {"optimize_config": HIPO},
                 "dispatch": {
-                    "aggregation": ZONES_AND_GROUPS,
                     "load_shedding": {},
-                    "optimize_config": {"horizon": 168, "overlap": 24},
+                    "optimize_config": {"horizon": 168, "overlap": 24, **SIMPLEX},
                 },
             },
         ),
@@ -112,65 +120,92 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
     assert playbook.find_issues({}) == []
 
 
-@pytest.mark.parametrize(
-    ("mode", "settings"),
-    [
-        (
-            "overnight",
-            {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_overnight": {
-                    "aggregation": SEG_730_ZONES_AND_GROUPS,
-                    "optimize_config": {"solver_name": "highs"},
-                },
-                "dispatch": {
-                    "aggregation": ZONES_AND_GROUPS,
-                    "load_shedding": {},
-                    "optimize_config": {"solver_name": "highs", "horizon": 168, "overlap": 24},
-                },
-            },
-        ),
-        (
-            "myopic",
-            {
-                "cluster": {"name": "seg_730", "segments": 730},
-                "expansion_myopic": {
-                    "aggregation": SEG_730_ZONES_AND_GROUPS,
-                    "optimize_config": {"solver_name": "highs"},
-                },
-            },
-        ),
-    ],
-)
-def test_cluster_expand_dispatch_plans_its_default_settings_and_the_solver(
-    as_the_backend_sees_it, mode, settings
+def planned_settings(playbook: Playbook, inputs: dict[str, object]) -> dict[str, dict]:
+    """The settings of each block that runs with `inputs`, by step id."""
+    blocks = [
+        step for step in walk_planned(plan(playbook, inputs)) if isinstance(step, PlannedBlock)
+    ]
+    return {step.path[-1]: step.settings for step in blocks}
+
+
+@pytest.mark.parametrize("mode", EXPANSION_MODES)
+def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_technology_groups(
+    as_the_backend_sees_it, mode
 ):
-    planned = plan(as_the_backend_sees_it("cluster-expand-dispatch"), {"expansion_mode": mode})
-    blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
-    assert {step.path[-1]: step.settings for step in blocks} == settings
+    playbook = as_the_backend_sees_it("capacity-expansion")
+    assert planned_settings(playbook, {"expansion_mode": mode}) == {
+        "cluster": SEG_730,
+        f"expansion_{mode}": {
+            "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
+            "optimize_config": EXPANSION_SOLVERS[mode],
+        },
+    }
 
 
-@pytest.mark.parametrize("name", ["expand", "cluster-expand-dispatch"])
-def test_the_myopic_branch_is_reported_as_missing_the_period(as_the_backend_sees_it, name):
-    # Myopic expansion works one investment period at a time, so it needs that
-    # dimension, but this playbook's data starts with `snapshot` alone and no step
-    # before it adds one. Run anyway, the branch would quietly do nothing.
-    issues = as_the_backend_sees_it(name).find_issues({"expansion_mode": "myopic"})
-    assert [(i.kind, i.step_path) for i in issues] == [("dims", ("expansion_myopic",))]
-    assert "needs the 'period' dimension" in issues[0].message
+@pytest.mark.parametrize("mode", EXPANSION_MODES)
+@pytest.mark.parametrize(("inputs", "period"), [({}, 2050), ({"dispatch_period": 2040}, 2040)])
+def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expansion_mode(
+    as_the_backend_sees_it, mode, inputs, period
+):
+    playbook = as_the_backend_sees_it("capacity-expansion-plus-dispatch")
+    assert planned_settings(playbook, {"expansion_mode": mode, **inputs}) == {
+        "cluster": SEG_730,
+        f"expansion_{mode}": {
+            "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
+            "optimize_config": {**HIGHS, **EXPANSION_SOLVERS[mode]},
+            **({"period": period} if mode == "overnight" else {}),
+        },
+        "dispatch": {
+            "periods": [period],
+            "aggregation": COUNTRIES_AND_GROUPS,
+            "load_shedding": {},
+            "optimize_config": {**HIGHS, "horizon": 168, "overlap": 24, **SIMPLEX},
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("settings", "setting_path"),
+    [
+        ({"expansion_overnight": {"period": 2030}}, ("period",)),
+        (
+            {"expansion_myopic": {"optimize_config": {"solver_name": "x"}}},
+            ("optimize_config", "solver_name"),
+        ),
+        ({"dispatch": {"periods": [2030]}}, ("periods",)),
+    ],
+    ids=["period", "solver", "periods"],
+)
+def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(
+    tuned_playbook, settings, setting_path
+):
+    with pytest.raises(PlaybookHasIssuesError) as raised:
+        tuned_playbook("capacity-expansion-plus-dispatch", settings)
+    step = next(iter(settings))
+    assert [(i.kind, i.step_path, i.setting_path) for i in raised.value.issues] == [
+        ("config", (step,), setting_path)
+    ]
+
+
+@pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
+@pytest.mark.parametrize("mode", ["myopic", "perfect"])
+def test_a_playbook_over_investment_periods_runs_any_expansion_mode(
+    as_the_backend_sees_it, name, mode
+):
+    assert as_the_backend_sees_it(name).find_issues({"expansion_mode": mode}) == []
 
 
 @pytest.mark.parametrize(
     ("inputs", "input_path"),
     [
-        ({"expansion_mode": "perfect"}, ("expansion_mode",)),
+        ({"expansion_mode": "greedy"}, ("expansion_mode",)),
         ({"solver_name": "cplex"}, ("solver_name",)),
     ],
 )
 def test_an_input_value_the_playbook_does_not_offer_is_reported(
     as_the_backend_sees_it, inputs, input_path
 ):
-    issues = as_the_backend_sees_it("cluster-expand-dispatch").find_issues(inputs)
+    issues = as_the_backend_sees_it("capacity-expansion-plus-dispatch").find_issues(inputs)
     assert [(i.kind, i.input_path) for i in issues] == [("inputs", input_path)]
 
 
@@ -178,9 +213,10 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 def test_a_rule_a_block_writes_in_code_is_only_checked_where_the_block_imports(tuned_playbook):
     # `time_partition` needs exactly one of `n_hours` and `segments`: a rule written in
     # Python, which its JSON schema cannot carry. So the backend, knowing the block
-    # only from the catalogue, lets this through; the block refuses it when it runs.
+    # only from the catalogue, lets `n_hours` through beside the fixed `segments`; the
+    # block refuses it when it runs.
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    tuned = tuned_playbook("cluster-expand-dispatch", {"cluster": {"segments": None}})
+    tuned = tuned_playbook("capacity-expansion-plus-dispatch", {"cluster": {"n_hours": 3}})
 
     assert described_only(tuned).find_issues({}) == []
 
