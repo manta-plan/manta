@@ -122,9 +122,12 @@ The user sets every other setting for one run.
 - A value in `with` is written out in place, or contains `${{ }}` expressions that refer to inputs, such as `seg_${{ inputs.segments }}`.
 - A run gives `inputs` and `settings` as two mappings, in `playbook`, the REST API, and the frontend.
   `settings` is by step path, for any setting that the block describes in the catalogue.
-- A run can replace a value that `with` writes out, but not a value that `with` sets through an expression.
-  Such a value follows an input.
-  A step that replaced it would disagree with the other steps that read the same input.
+- A run cannot replace a value that `with` sets, whether `with` writes the value out or sets it through an expression.
+  A playbook can depend on a written-out value, such as `n_hours: null` beside `segments` on a `time_partition` step.
+  A value set through an expression follows an input, and a step that replaced it would disagree with the other steps that read the same input.
+- A flag for advanced users will unlock the written-out values of a run, so that they can change them.
+  Manta does not have this flag yet.
+  The flag does not unlock a value that `with` sets through an expression.
 - A playbook has no file of default settings.
   A value that fits every model is a default of the block.
   A value that fits one model is an input or a setting of the run.
@@ -397,7 +400,8 @@ The Inspect tab opens the output of a run, with the intermediate results of its 
 A playbook author can combine inputs in any condition.
 One input can set the same value on several steps.
 Because only `playbook` evaluates expressions, a new operator or function needs no change in the frontend.
-A user can change any value that the playbook writes out, such as a solver option, without the author declaring an input for it.
+A user changes the inputs and the settings that `with` does not set.
+To let users change a value that the playbook writes out, such as a solver option, the author declares an input for it.
 To repeat a run, a caller posts its stored inputs and settings again.
 
 ### One block serves models with and without investment periods

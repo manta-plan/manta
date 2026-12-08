@@ -137,11 +137,11 @@ Each step also names what to see in the Run tab against a local stack.
    Check: after a change of the `period` input, both nodes of `cluster-expand-dispatch-period` show the new period.
 9. Show the values that `with` sets.
    Files: a new `features/playbook-config/overrides.ts`, `features/runs/components/playbook-config-form.tsx`, `features/runs/components/run-node-config-form.tsx`, `features/playbook-config/buildSettings.ts`, `features/playbook-config/steps.ts`, `features/playbook-config/validation.ts`.
-   A value that `with` sets through an expression is read-only, and shows its resolved value and the input that sets it.
-   A value that `with` writes out is the starting value of its field.
-   The user can change it, as the ADR allows.
-   A draft stores only the values that differ from the starting values; `buildSettings` sends those.
-   This step closes manta-plan/manta#487 and manta-plan/manta#382, whose text predates the rule that a run can replace a written-out value.
+   Every value that `with` sets is read-only.
+   A value set through an expression shows its resolved value and the input that sets it, and a written-out value shows as written.
+   `buildSettings` sends no value that `with` sets.
+   The flag for advanced users that unlocks written-out values is not part of this step.
+   This step closes manta-plan/manta#487, and closes manta-plan/manta#382 apart from the advanced override that #382 mentions.
    Check: the `optimize_config.solver_name` field of an expansion step is read-only and names `solver_name`.
 10. Follow the removal of period settings and of default settings.
     Files: `features/playbook-config/steps.ts` (`getInitialSettings`), `features/playbook-config/buildSettings.ts`, `features/runs/components/run-node-config-form.tsx`, `features/runs/draft-storage.ts`, `utils/playbookTypes.ts`.
@@ -184,8 +184,8 @@ Each step also names what to see in the Run tab against a local stack.
   It does not catch a field that the backend renamed, so each step is also checked against a local stack.
 - Step 5 replaces `getPlaybookSteps`, `getActiveSteps`, and `toSkippedStepIds`, which the store and three components use.
   Step 5 removes them in one PR, with the tests of `run-draft.test.ts` moved to the new module.
-- Step 9 changes what a stored draft means, from all settings to changed settings.
-  `draft-storage.ts` converts a stored draft once, by comparing it with the starting values.
+- After step 9, a stored draft can hold a value that `with` sets, from before the lock.
+  `buildSettings` leaves that value out, so the run receives the value that `with` sets; the draft is not converted.
 - The check of a draft needs a request for every pause in typing.
   Step 2 aborts stale requests.
   The backend keeps the record contents by revision, so a check does not read the store again.

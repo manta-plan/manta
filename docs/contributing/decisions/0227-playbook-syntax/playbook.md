@@ -116,6 +116,11 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Files: `playbooks/syntax.py`, `playbooks/playbook.py`, `playbooks/yaml_io.py`.
    An issue names a step by its path of ids, and never by its `name`.
    Check: a document with `name` on a step loads and saves unchanged.
+9. Refuse a run setting that replaces a written-out `with` value.
+   Files: `playbooks/settings.py`, `playbooks/tests/test_settings.py`.
+   `apply_settings` refuses a run setting at any path that `with` sets, as it already refuses one that replaces a value set through an expression.
+   The flag for advanced users that unlocks written-out values is not part of this step.
+   Check: a run that sets `cluster.n_hours` on `capacity-expansion-plus-dispatch` gets a `config` issue at `cluster` and `n_hours`.
 
 ## Risks
 
