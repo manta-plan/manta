@@ -257,7 +257,8 @@ manta/
 ├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak) — see docker/README.md
 ├── docs/              # the documentation site, built with MkDocs
 ├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
-└── tools/docs/        # helpers that generate parts of the docs site
+├── tools/docs/        # helpers that generate parts of the docs site
+└── tools/user-sync/   # creates user accounts from a Google Sheet — see tools/user-sync/README.md
 ```
 
 `playbook/` and `playbook-library/` are standalone Python packages that know nothing about the Manta app: the first defines what a block and a playbook are, the second is the modelling content built on them.
