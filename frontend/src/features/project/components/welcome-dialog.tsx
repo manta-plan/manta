@@ -32,7 +32,7 @@ const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
   },
   {
     label: "Analyse",
-    description: "Compare runs in dashboards and explore their widgets.",
+    description: "Compare runs in dashboards and explore their charts.",
     icon: LuChartColumn,
   },
 ];
