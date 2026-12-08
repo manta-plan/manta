@@ -43,6 +43,8 @@ journal() {
   fi
 }
 
+echo "Starting the sync in a container from $image on the network $network"
+
 # The settings go through a pipe that only docker reads, never on a command
 # line, where `ps` on the VM would show the admin password.
 #

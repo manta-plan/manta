@@ -50,6 +50,8 @@ _PAGE = 100
 #: takes fewer calls.
 _LOOKUP_LIMIT = 25
 _REASON_MAX_LENGTH = 300
+#: For one call to Keycloak, so that a Keycloak that does not answer ends the run.
+_TIMEOUT_SECONDS = 30
 
 _SETTINGS = (
     "KEYCLOAK_HOST",
@@ -158,6 +160,11 @@ def sync(
     """Brings the accounts in step with the rows, and returns the exit code of the run."""
     accounts = _accounts(rows, directory)
     plan = make_plan(rows, accounts)
+    logger.info(
+        "The sheet has %d rows, and Keycloak has %d managed accounts",
+        len(rows),
+        sum(1 for account in accounts.values() if account.managed),
+    )
 
     if not allow_mass_disable and disables_too_many(plan, accounts):
         logger.error(
@@ -309,6 +316,7 @@ def keycloak_admin() -> KeycloakAdmin:
             user_realm_name="master",
             username=os.environ["KEYCLOAK_ADMIN_USERNAME"],
             password=os.environ["KEYCLOAK_ADMIN_PASSWORD"],
+            timeout=_TIMEOUT_SECONDS,
         )
     )
 
@@ -338,6 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     try:
+        logger.info("Started on the VM, and reading the rows from stdin")
         rows = read_rows(sys.stdin.read())
         directory = KeycloakDirectory(keycloak_admin())
     except (SheetError, SettingsError) as error:
