@@ -4,7 +4,6 @@
 
 from uuid import UUID
 
-from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict
 
 STORE_FILE = "store.json"
@@ -31,11 +30,3 @@ class StoreFile(BaseModel):
 
 def store_file_key(project_uuid: UUID, store: str) -> str:
     return f"{project_uuid}/{store}/{STORE_FILE}"
-
-
-def store_not_found(project_uuid: UUID, store: str) -> HTTPException:
-    return HTTPException(
-        status_code=404,
-        detail=f"Store {store!r} not found in project {project_uuid}, list its stores "
-        f"at /v1/projects/{project_uuid}/datarecord-stores",
-    )

@@ -12,8 +12,8 @@ from datarecord import Store, Workspace
 from fastapi import Depends
 
 from manta.config.datarecord_config import datarecord_root, get_datarecord_workspace
-from manta.services.datarecord_store_file import StoreFile, store_file_key, store_not_found
-from manta.services.errors import BackendError
+from manta.services.datarecord_store_file import StoreFile, store_file_key
+from manta.services.errors import BackendError, StoreNotFoundError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import (
     DatarecordReferenceResult,
@@ -63,7 +63,7 @@ class DatarecordStoreService:
         self.user_service.get_owned_project(project_uuid, user)
         file = self._store_file(project_uuid, store)
         if file is None:
-            raise store_not_found(project_uuid, store)
+            raise StoreNotFoundError(project_uuid, store)
         dr_store = self.workspace.store(f"{self.root}/{project_uuid}/{store}")
         claims = dr_store.claims()
         committed = [
