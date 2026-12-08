@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import json
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +29,7 @@ from manta.entities import (
 from manta.routes.v1.requests.datarecord_session_request import PutDatarecordSessionViewRequest
 from manta.services.datarecord_session_service import DatarecordSessionService, idle_cutoff
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
+from manta.services.results.datarecord_session_result import CommitDatarecordSessionResult
 from manta.services.user_service import UserService
 
 BUCKET = dotenv_values(Path(__file__).resolve().parents[3] / ".env")["S3_BUCKET"]
@@ -330,15 +330,16 @@ def test_an_open_does_not_wait_for_a_slow_commit(
     launcher = datarecord_session_launcher
     project, owner = project_and_owner
     committing, released = Event(), Event()
+    manifest = {"id": str(uuid4()), "parent": None, "meta": {}}
 
     def slow_commit(request: httpx2.Request) -> httpx2.Response:
         committing.set()
         assert released.wait(timeout=10)
-        return httpx2.Response(201, json={"manifest": {"id": "committed"}})
+        return httpx2.Response(201, json={"manifest": manifest})
 
     launcher.answers["/commits"] = slow_commit
 
-    def commit() -> str:
+    def commit() -> CommitDatarecordSessionResult:
         with _service(db_engine, launcher) as service:
             return service.commit(service.running(project, owner), {"claim": {"id": "claimed"}})
 
@@ -354,5 +355,5 @@ def test_an_open_does_not_wait_for_a_slow_commit(
 
     # Then the open answered before the commit, on the same instance
     assert generation == 1
-    assert json.loads(committed.result()) == {"manifest": {"id": "committed"}}
+    assert committed.result().manifest.model_dump(mode="json") == manifest
     assert len(launcher.started) == 1

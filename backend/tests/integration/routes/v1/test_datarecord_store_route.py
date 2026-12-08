@@ -799,7 +799,9 @@ def test_commit_datarecord_revision_refuses(
 
     # Then
     assert response.status_code == status_code
-    assert says in str(response.json()["detail"])
+    detail = str(response.json()["detail"])
+    assert says in detail
+    assert "unreferenced" not in detail, "a refusal comes before any commit"
     after = _listing(app_server, headers, project_uuid)
     assert after.references == before.references
     assert len(after.revisions) == len(before.revisions) + claims, (
@@ -841,16 +843,21 @@ def _answering(status_code: int, body: JsonValue) -> Callable[[httpx2.Request], 
 
 
 @pytest.mark.parametrize(
-    ("fault", "status_code", "says"),
+    ("fault", "status_code", "says", "unreferenced"),
     [
-        (_raising(httpx2.ReadTimeout), 504, "may still be committed"),
-        (_raising(httpx2.ConnectError), 502, "may still be committed"),
-        (_answering(404, {"detail": "no such parent"}), 502, "answered 404"),
-        (_answering(422, {"detail": [{"msg": "field required"}]}), 502, "answered 422"),
-        (lambda request: httpx2.Response(422, text="Not JSON"), 502, "answered 422: Not JSON"),
-        (_answering(201, {"manifest": {"id": "?"}}), 502, "committed, unreferenced"),
-        (_answering(201, {}), 502, "cannot read"),
-        (lambda request: httpx2.Response(201, text="Not JSON"), 502, "cannot read"),
+        (_raising(httpx2.ReadTimeout), 504, "may still be committed", False),
+        (_raising(httpx2.ConnectError), 502, "may still be committed", False),
+        (_answering(404, {"detail": "no such parent"}), 502, "answered 404", False),
+        (_answering(422, {"detail": [{"msg": "field required"}]}), 502, "answered 422", False),
+        (
+            lambda request: httpx2.Response(422, text="Not JSON"),
+            502,
+            "answered 422: Not JSON",
+            False,
+        ),
+        (_answering(201, {"manifest": {"id": "?"}}), 502, "cannot read", True),
+        (_answering(201, {}), 502, "cannot read", True),
+        (lambda request: httpx2.Response(201, text="Not JSON"), 502, "cannot read", True),
     ],
     ids=[
         "timeout",
@@ -867,6 +874,7 @@ def test_commit_datarecord_revision_fails_on_a_session_fault(
     fault: Callable[[httpx2.Request], httpx2.Response],
     status_code: int,
     says: str,
+    unreferenced: bool,
     datarecord_api: TestClient,
     session_faults: SessionFaults,
     app_server: str,
@@ -889,6 +897,9 @@ def test_commit_datarecord_revision_fails_on_a_session_fault(
     detail = response.json()["detail"]
     assert says in detail
     assert str(claim.id) in detail
+    assert ("committed, unreferenced" in detail) == unreferenced, (
+        "only a failure after the session committed names the revision as unreferenced"
+    )
     assert after.references == before.references
 
 

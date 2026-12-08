@@ -10,14 +10,14 @@ from uuid import UUID
 from botocore.exceptions import BotoCoreError, ClientError
 from datarecord import Claim, Revision, Store, Workspace
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from manta.config.datarecord_config import datarecord_root, get_datarecord_workspace
 from manta.config.s3_config import layer_write_credential
 from manta.routes.v1.requests.datarecord_revision_request import CommitDatarecordRevisionRequest
 from manta.services.datarecord_session_service import DatarecordSessionService
 from manta.services.datarecord_store_file_service import STORE_FILE, DatarecordStoreFileService
-from manta.services.errors import BackendError
+from manta.services.errors import BackendError, UnreadableSessionAnswerError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import (
     COMMITTED_AT,
@@ -74,16 +74,17 @@ class DatarecordCommitService:
             )
         api = self.sessions.running(project, user)
         claim = dr_store.claim(parent=parent, meta={KIND: SCENARIO, CREATED_BY: str(user.uuid)})
-        committed = self.sessions.commit(
-            api,
-            {
-                "claim": {**claim.model_dump(mode="json"), "store": store},
-                "credentials": asdict(layer_write_credential(project_uuid, store, claim.id)),
-                "changeset": request.changeset.model_dump(mode="json"),
-            },
-        )
+        with _unreferenced(claim.id, UnreadableSessionAnswerError):
+            manifest = self.sessions.commit(
+                api,
+                {
+                    "claim": {**claim.model_dump(mode="json"), "store": store},
+                    "credentials": asdict(layer_write_credential(project_uuid, store, claim.id)),
+                    "changeset": request.changeset.model_dump(mode="json"),
+                },
+            ).manifest
         with _unreferenced(claim.id):
-            manifest = _manifest(committed, claim)
+            _check_manifest(manifest, claim)
             reference = self.store_files.move_reference(
                 project_uuid, store, name, expected, claim.id
             )
@@ -94,13 +95,13 @@ class DatarecordCommitService:
 
 
 @contextmanager
-def _unreferenced(revision: UUID) -> Iterator[None]:
-    """Name `revision` in each failure inside: the session committed it, and no reference
-    points to it."""
+def _unreferenced(revision: UUID, named: type[HTTPException] = HTTPException) -> Iterator[None]:
+    """Name `revision` in each failure of type `named` inside: the session committed it, and
+    no reference points to it."""
     suffix = f"; committed, unreferenced: {revision}"
     try:
         yield
-    except HTTPException as error:
+    except named as error:
         error.detail = f"{error.detail}{suffix}"
         raise
     except (BotoCoreError, ClientError, ValidationError) as error:
@@ -119,23 +120,6 @@ def _referenced(dr_store: Store, name: str, store: str, revision: UUID) -> Revis
             detail=f"Reference {name!r} of store {store!r} points to revision {revision}, "
             "which the store does not hold",
         ) from None
-
-
-class _Committed(BaseModel):
-    manifest: ManifestSummary
-
-
-def _manifest(body: str, claim: Claim) -> ManifestSummary:
-    """The manifest in the session's answer `body` to the commit of `claim`."""
-    try:
-        manifest = _Committed.model_validate_json(body).manifest
-    except ValidationError as error:
-        raise BackendError(
-            status_code=502,
-            detail=f"The datarecord session answered a manifest the backend cannot read: {error}",
-        ) from error
-    _check_manifest(manifest, claim)
-    return manifest
 
 
 def _check_manifest(manifest: ManifestSummary, claim: Claim) -> None:

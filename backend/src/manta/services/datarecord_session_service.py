@@ -6,14 +6,13 @@ import asyncio
 import logging
 import secrets
 import time
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import httpx2
 from fastapi import Depends, HTTPException
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -41,9 +40,11 @@ from manta.services.datarecord_session_launcher import (
     DatarecordSessionLauncher,
     DatarecordSessionSpec,
 )
-from manta.services.errors import BackendError
+from manta.services.errors import BackendError, UnreadableSessionAnswerError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_session_result import (
+    CommitDatarecordSessionResult,
+    DatarecordSessionApiResult,
     DatarecordSessionRegistrationResult,
     OpenDatarecordSessionResult,
     QuackConnectionResult,
@@ -60,17 +61,6 @@ _PASSED_THROUGH_STATUS_CODES = (404, 422)
 SWEEP_INTERVAL = 60.0
 QUACK_TOUCH_INTERVAL = timedelta(minutes=1)
 _STARTING_LOCK = 4_172_903_516
-
-
-@dataclass(frozen=True)
-class DatarecordSessionApi:
-    """The API of a running session, read while its row was locked. A call to it holds no
-    lock, so another request may stop the session meanwhile, and the call then fails as a
-    transport error."""
-
-    session: UUID
-    url: str
-    secret: str
 
 
 class DatarecordSessionService:
@@ -201,7 +191,9 @@ class DatarecordSessionService:
                     raise
         self.db.commit()
 
-    def running(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSessionApi:
+    def running(
+        self, project: Project, user: AuthenticatedUserResult
+    ) -> DatarecordSessionApiResult:
         """The API of the session of `project`, started if need be and marked used, with its
         row released: the calls to it that follow hold no lock."""
         session, _ = self._ensure(project, user)
@@ -209,8 +201,10 @@ class DatarecordSessionService:
         self.db.commit()
         return api
 
-    def commit(self, api: DatarecordSessionApi, request: dict[str, Any]) -> str:
-        """Send a commit to the session at `api`, and answer the body of its success.
+    def commit(
+        self, api: DatarecordSessionApiResult, request: dict[str, Any]
+    ) -> CommitDatarecordSessionResult:
+        """Send a commit to the session at `api`, and answer the manifest of its success.
 
         Only a refusal of the changeset, a 422 with a `code`, passes on. Any other error
         answer is the backend's or datarecord's fault and answers 502: datarecord's own
@@ -235,7 +229,10 @@ class DatarecordSessionService:
                 detail=f"The datarecord session {api.session} failed to commit claim {claim}, "
                 f"it answered {response.status_code}: {response.text}",
             )
-        return response.text
+        try:
+            return CommitDatarecordSessionResult.model_validate_json(response.text)
+        except ValidationError as error:
+            raise UnreadableSessionAnswerError(error) from error
 
     def sweep(self, unused_since: datetime) -> None:
         self._stop_unused(unused_since)
@@ -435,7 +432,7 @@ class DatarecordSessionService:
         return response
 
     def _send(
-        self, api: DatarecordSessionApi, method: str, path: str, json: Any = None
+        self, api: DatarecordSessionApiResult, method: str, path: str, json: Any = None
     ) -> httpx2.Response:
         return self.http.request(
             method,
@@ -495,9 +492,9 @@ def _instance(session: DatarecordSession) -> tuple[str, str]:
     return session.instance_ref, session.endpoint
 
 
-def _api(session: DatarecordSession) -> DatarecordSessionApi:
+def _api(session: DatarecordSession) -> DatarecordSessionApiResult:
     _, endpoint = _instance(session)
-    return DatarecordSessionApi(
+    return DatarecordSessionApiResult(
         session=session.uuid,
         url=f"http://{endpoint}:{DATARECORD_SESSION_API_PORT}",
         secret=session.api_secret,
