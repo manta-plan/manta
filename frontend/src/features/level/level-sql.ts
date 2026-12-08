@@ -4,7 +4,7 @@
 
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
-import { levelFilter, type Level } from "./level";
+import { levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
 
@@ -16,7 +16,9 @@ import type { TimeWindow } from "./level-store";
 //                the period (build_year ≤ Y < build_year + lifetime; without
 //                both it always is)
 //   members      the active entities at the level, narrowed by the
-//                cross-tree filter and the selected locations, if any
+//                cross-tree filter and the map's selection (locations and
+//                lines), if any (a selection replaces a location, see
+//                narrowingFilters)
 //   span         the period's snapshots inside the time window
 //
 // Every relation is in the revision a RecordHandle names (handle.name). Values are written in
@@ -39,8 +41,10 @@ export interface LevelQueryScope {
   period: string;
   /** The time window; null is the period's full span. */
   timeWindow: TimeWindow | null;
-  /** Locations selected on the map; empty is all. */
+  /** Locations selected on the map; empty (with no `lines`) is all. */
   locations?: readonly string[];
+  /** Lines and links selected on the map; empty (with no `locations`) is all. */
+  lines?: readonly string[];
   /** A level of the other tree that narrows this one (see level-pick); null or absent is none. */
   filter?: CrossFilter | null;
 }
@@ -101,22 +105,57 @@ export function entitiesSql(handle: RecordHandle, period: string): string {
     ) s USING (entity)`;
 }
 
-/** Conditions on `entities` rows: the level's, the cross-tree filter's and the selected locations'. */
+/**
+ * What the level and the cross-tree filter narrow by. A selection (of
+ * locations or lines) replaces their location rather than adding to it: on
+ * location A, selecting B shows the entities at B, not only the lines from A
+ * to B. The rest (type, carrier, bus, entity) still applies.
+ */
+export function narrowingFilters(
+  level: Level,
+  locations: readonly string[] = [],
+  filter: CrossFilter | null = null,
+  lines: readonly string[] = [],
+): LevelFilter[] {
+  const filters = [levelFilter(level), ...(filter ? [levelFilter(filter)] : [])];
+  return locations.length > 0 || lines.length > 0
+    ? filters.map((f) => ({ ...f, location: null }))
+    : filters;
+}
+
+/**
+ * The selection as one condition on `entities` rows: at a selected location
+ * or a selected line, only the parts that are set; null for no selection.
+ */
+export function selectionCondition(
+  locations: readonly string[],
+  lines: readonly string[],
+): string | null {
+  const parts: string[] = [];
+  if (locations.length > 0)
+    parts.push(`list_has_any(locations, [${locations.map(sqlString).join(", ")}])`);
+  if (lines.length > 0) parts.push(`entity IN (${lines.map(sqlString).join(", ")})`);
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? parts[0] : `(${parts.join(" OR ")})`;
+}
+
+/** Conditions on `entities` rows: the level's, the cross-tree filter's and the selection's. */
 export function levelConditions(
   level: Level,
   locations: readonly string[] = [],
   filter: CrossFilter | null = null,
+  lines: readonly string[] = [],
 ): string[] {
   const conditions: string[] = [];
-  for (const f of [levelFilter(level), ...(filter ? [levelFilter(filter)] : [])]) {
+  for (const f of narrowingFilters(level, locations, filter, lines)) {
     if (f.ctype !== null) conditions.push(`ctype = ${literal(f.ctype)}`);
     if (f.carrier !== null) conditions.push(`carrier IS NOT DISTINCT FROM ${literal(f.carrier)}`);
     if (f.location !== null) conditions.push(`list_contains(locations, ${literal(f.location)})`);
     if (f.bus !== null) conditions.push(`list_contains(buses, ${literal(f.bus)})`);
     if (f.entity !== null) conditions.push(`entity = ${literal(f.entity)}`);
   }
-  if (locations.length > 0)
-    conditions.push(`list_has_any(locations, [${locations.map(sqlString).join(", ")}])`);
+  const selection = selectionCondition(locations, lines);
+  if (selection) conditions.push(selection);
   return conditions;
 }
 
@@ -125,8 +164,9 @@ export function membersSql(
   level: Level,
   locations: readonly string[] = [],
   filter: CrossFilter | null = null,
+  lines: readonly string[] = [],
 ): string {
-  const conditions = ["in_period", ...levelConditions(level, locations, filter)];
+  const conditions = ["in_period", ...levelConditions(level, locations, filter, lines)];
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 
@@ -166,7 +206,7 @@ export function spanSql(
 export function levelCtes({ handle, scope }: QueryContext): string {
   return [
     `entities AS (${entitiesSql(handle, scope.period)})`,
-    `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null)})`,
+    `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null, scope.lines)})`,
     `span AS (${spanSql(handle, scope.period, scope.timeWindow)})`,
   ].join(",\n");
 }
@@ -187,6 +227,7 @@ export function scopeKey(scope: LevelQueryScope): string {
     scope.period,
     ...windowKey(scope.timeWindow),
     scope.locations ?? [],
+    scope.lines ?? [],
     scope.filter ?? null,
   ]);
 }

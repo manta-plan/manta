@@ -14,8 +14,9 @@ worth it. The resulting duplication of key building and error handling is accept
 
 import json
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from uuid import UUID
 
 import httpx2
@@ -32,9 +33,11 @@ from manta.config.example_data_config import (
     ADMIN_USERNAME,
     EXAMPLE_DATA_PREFIX,
     EXAMPLE_PROJECT_NAME,
+    EXAMPLE_RUN,
+    EXAMPLE_RUN_SNAPSHOT,
 )
 from manta.config.s3_config import get_s3_client, s3_bucket_name
-from manta.entities import Project, User
+from manta.entities import Project, Run, User
 from manta.services.results.run_result import DataRecordResult
 
 logger = logging.getLogger(__name__)
@@ -43,7 +46,7 @@ PUBLIC_OBJECTS_URL = "https://storage.googleapis.com/storage/v1/b/manta-public-t
 """The public bucket of example datarecord stores (the same ones playbook-library's
 own tests run on), listed through Google Cloud Storage's JSON API."""
 
-PUBLIC_DATA_VERSION = "2026-12-01"
+PUBLIC_DATA_VERSION = "2026-12-08"
 """The bucket folder holding the stores written with the pinned datarecord version."""
 
 _PUBLIC_PREFIX = f"{PUBLIC_DATA_VERSION}/"
@@ -142,11 +145,66 @@ class ExampleDataService:
         self.db.commit()
         logger.info("Created project %r (uuid=%s)", project.name, project.uuid)
 
-        self._fill_project(project.uuid)
+        if EXAMPLE_RUN["store"] not in self._fill_project(project.uuid):
+            logger.warning(
+                "Example store %r was not copied into project %s, so it gets no example run",
+                EXAMPLE_RUN["store"],
+                project.uuid,
+            )
+            return
+        try:
+            missing = self._missing_revisions(project.uuid)
+        except _S3_ERRORS:
+            logger.warning(
+                "Failed to check the example run's revisions in project %s, so it gets no "
+                "example run",
+                project.uuid,
+                exc_info=True,
+            )
+            return
+        if missing:
+            logger.warning(
+                "Project %s's copy of example store %r lacks revisions %s, so it gets no "
+                "example run",
+                project.uuid,
+                EXAMPLE_RUN["store"],
+                ", ".join(missing),
+            )
+            return
+        self._add_example_run(project)
 
-    def copy_to_project(self, project_uuid: UUID, stores: Collection[str] = ()) -> None:
+    def _missing_revisions(self, project_uuid: UUID) -> list[str]:
+        """The revisions the example run names, the one it started from and each step's
+        output, that have no manifest in the project's copy of its store."""
+        named = {EXAMPLE_RUN["revision"]} | {
+            step["output"] for step in EXAMPLE_RUN["steps"] if step["output"] is not None
+        }
+        layers = f"{project_uuid}/{EXAMPLE_RUN['store']}/layers"
+        return sorted(
+            revision for revision in named if not self._exists(f"{layers}/{revision}/manifest.json")
+        )
+
+    def _add_example_run(self, project: Project) -> None:
+        self.db.add(
+            Run(
+                project_id=project.id,
+                playbook=EXAMPLE_RUN["playbook"],
+                inputs=EXAMPLE_RUN["inputs"],
+                settings=EXAMPLE_RUN["settings"],
+                created_at=datetime.fromisoformat(EXAMPLE_RUN["created_at"]),
+                snapshot=EXAMPLE_RUN_SNAPSHOT,
+            )
+        )
+        self.db.commit()
+        logger.info("Added the example run to project %s", project.uuid)
+
+    def copy_to_project(self, project_uuid: UUID, stores: Collection[str] = ()) -> list[str]:
         """Copies the given stores (all downloaded ones when none are given), skipping those
-        already in the project."""
+        already in the project. Returns the stores it copied."""
+        return list(self._copy_stores(project_uuid, stores))
+
+    def _copy_stores(self, project_uuid: UUID, stores: Collection[str] = ()) -> Iterator[str]:
+        """Copies stores as copy_to_project() does, yielding each once it is copied."""
         for store, names in self._downloaded_stores().items():
             # Without a store.json, its download was cut short (see _copy_store()).
             if (stores and store not in stores) or f"{store}/{_MARKER}" not in names:
@@ -163,6 +221,7 @@ class ExampleDataService:
                     CopySource={"Bucket": self.bucket, "Key": f"{EXAMPLE_DATA_PREFIX}/{name}"},
                 ),
             )
+            yield store
 
     def data_record(self, project_uuid: UUID, store: str) -> DataRecordResult:
         """The record a run on one of the project's copied stores starts from: the `base`
@@ -174,14 +233,19 @@ class ExampleDataService:
             revision_uuid=json.loads(content["Body"].read())["references"]["base"]["revision"],
         )
 
-    def _fill_project(self, project_uuid: UUID) -> None:
+    def _fill_project(self, project_uuid: UUID) -> list[str]:
+        """Copies every downloaded store into the project, and returns those it copied, up
+        to the first that fails."""
+        copied: list[str] = []
         # The project is usable without it, just empty, so this must not fail its creation.
         try:
-            self.copy_to_project(project_uuid)
+            for store in self._copy_stores(project_uuid):
+                copied.append(store)
         except _S3_ERRORS:
             logger.warning(
                 "Failed to copy example data into project %s", project_uuid, exc_info=True
             )
+        return copied
 
     def _exists(self, key: str) -> bool:
         return self.client.list_objects_v2(Bucket=self.bucket, Prefix=key)["KeyCount"] > 0

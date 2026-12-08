@@ -26,6 +26,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = [
     "frontend/package.json",
+    "backend/src/manta/config/example_run.json",
     "docs/reference/backend/openapi.json",
     "playbook/src/playbook/playbooks/playbook.schema.json",
     "playbook-library/src/playbook_library/catalogue.json",

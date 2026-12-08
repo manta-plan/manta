@@ -28,7 +28,15 @@ import { opWords, plural } from "./change-wording";
 import { ChangeDialogShell } from "./change-dialog-shell";
 import { DEFAULT_CTYPE, levelFilterTarget } from "./level-target";
 import { FormSelect } from "../../../components/form-select";
-import { Field, INPUT_CLASS, PRIMARY_BUTTON_CLASS, SECONDARY_BUTTON_CLASS } from "./dialog-parts";
+import {
+  CHANGE_CREATION_NOTICE,
+  COMING_SOON_HINT,
+  ComingSoonNotice,
+  Field,
+  INPUT_CLASS,
+  PRIMARY_BUTTON_CLASS,
+  SECONDARY_BUTTON_CLASS,
+} from "./dialog-parts";
 
 // One change of a draft scenario: an attribute, for one entity or every
 // entity of a type (narrowed by carrier and location), set to a value or
@@ -73,7 +81,7 @@ export function DraftChangeDialog() {
   const [carrier, setCarrier] = useState(ANY);
   const [location, setLocation] = useState(ANY);
   const [attribute, setAttribute] = useState("");
-  const [op, setOp] = useState<DraftChangeOp>("multiply");
+  const [op, setOp] = useState<DraftChangeOp>("set");
   const [value, setValue] = useState("");
 
   const recordId = record?.info.id ?? "";
@@ -114,7 +122,7 @@ export function DraftChangeDialog() {
     setCarrier(target?.carrier ?? ANY);
     setLocation(target?.location ?? ANY);
     setAttribute(seed.change?.attribute ?? seed.attribute ?? "");
-    setOp(seed.change?.op ?? (seed.attribute ? "set" : "multiply"));
+    setOp(seed.change?.op ?? "set");
     setValue(seed.change ? String(seed.change.value) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
@@ -239,7 +247,7 @@ export function DraftChangeDialog() {
   );
 
   const save = () => {
-    if (!canSave || !record || !target) return;
+    if (!canSave || !isEditing || !record || !target) return;
     const id =
       draftId === NEW_DRAFT
         ? createDraft({ recordId, parent: record.scenario ?? "", name: newName, description: "" })
@@ -263,6 +271,7 @@ export function DraftChangeDialog() {
       onClose={close}
       title={isEditing ? "Edit change" : "Add a change"}
       description="The change is added to a draft scenario, kept in this browser until scenarios can be saved to the record."
+      notice={!isEditing && <ComingSoonNotice>{CHANGE_CREATION_NOTICE}</ComingSoonNotice>}
       footer={
         <>
           {isEditing && seed?.draftId && seed.change && (
@@ -280,7 +289,13 @@ export function DraftChangeDialog() {
           <button type="button" onClick={close} className={`${SECONDARY_BUTTON_CLASS} ml-auto`}>
             Cancel
           </button>
-          <button type="button" onClick={save} disabled={!canSave} className={PRIMARY_BUTTON_CLASS}>
+          <button
+            type="button"
+            onClick={save}
+            disabled={!canSave || !isEditing}
+            title={isEditing ? undefined : COMING_SOON_HINT}
+            className={PRIMARY_BUTTON_CLASS}
+          >
             {isEditing ? "Save" : "Add change"}
           </button>
         </>
@@ -398,7 +413,15 @@ export function DraftChangeDialog() {
             ariaLabel="Operation"
             value={op}
             onChange={setOp}
-            options={OPS.map((item) => ({ value: item.value, label: item.label }))}
+            options={OPS.map((item) => {
+              const comingSoon = item.value !== "set" && item.value !== seed?.change?.op;
+              return {
+                value: item.value,
+                label: item.label,
+                disabled: comingSoon,
+                title: comingSoon ? COMING_SOON_HINT : undefined,
+              };
+            })}
             className="shrink-0"
           />
           <input

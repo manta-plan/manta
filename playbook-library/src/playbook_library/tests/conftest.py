@@ -183,6 +183,12 @@ def bel_hourly(public_revision) -> "Revision":
 
 
 @pytest.fixture
+def hrv_svn_aggregated(public_revision) -> "Revision":
+    """Copy Croatia and Slovenia in 730 segments a period, over three investment periods."""
+    return public_revision("HRV-SVN-aggregated")
+
+
+@pytest.fixture
 def model_energy(public_revision) -> "Revision":
     """Copy PyPSA's model-energy example, a year at 3-hourly resolution."""
     return public_revision("model-energy")

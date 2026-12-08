@@ -114,6 +114,38 @@ export function getRunSteps(runId: string) {
   return getJson<GetRunStepsResponse>(`/v1/runs/${runId}/steps`);
 }
 
-export function getRunLogs(runId: string) {
-  return getJson<GetRunLogsResponse>(`/v1/runs/${runId}/logs`);
+type RunLogsParams = {
+  /** A step's name, for the log of its block; null for the log of the playbook's own run. */
+  step: string | null;
+  /** How many lines the caller already has; the lines after them are returned. */
+  offset: number;
+};
+
+/**
+ * Every line of a log after the first `offset`. The backend returns a log one page at a time,
+ * and an empty page says there are no more lines so far.
+ */
+export async function getRunLogs(
+  runId: string,
+  { step, offset }: RunLogsParams,
+): Promise<GetRunLogsResponse> {
+  const lines: string[] = [];
+
+  for (;;) {
+    const searchParams = new URLSearchParams({ offset: String(offset + lines.length) });
+
+    if (step !== null) {
+      searchParams.set("step", step);
+    }
+
+    const page = await getJson<GetRunLogsResponse>(
+      `/v1/runs/${runId}/logs?${searchParams.toString()}`,
+    );
+
+    if (page.logs.length === 0) {
+      return { ...page, logs: lines };
+    }
+
+    lines.push(...page.logs);
+  }
 }

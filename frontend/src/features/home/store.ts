@@ -72,7 +72,7 @@ type HomeState = {
   dismissProjectWelcome: (id: string) => void;
   removeProject: (id: string) => Promise<void>;
 
-  statusMessage: string;
+  statusMessage: string | null;
   setStatusMessage: (message: string) => void;
 
   isNewProjectDrawerOpen: boolean;
@@ -185,7 +185,7 @@ export const useAppStore = create<HomeState>((set, get) => ({
     set({ projects });
   },
 
-  statusMessage: "Ready",
+  statusMessage: null,
   setStatusMessage: (message) => set({ statusMessage: message }),
 
   isNewProjectDrawerOpen: false,

@@ -18,11 +18,12 @@ The first command installs the environment it names, which takes a few minutes.
 The example run logs each solver call, then ends with two lines like these:
 
 ```text
-Running 'expand' on revision 74848185-ed25-4323-829a-bc7d70d08bc0 of /var/folders/.../playbook-example-9pybfz6e
-Done. Final result: revision 9f9cb669-10cc-4e1d-b0fe-0acf6711624a of /var/folders/.../playbook-example-9pybfz6e
+Running 'capacity-expansion-plus-dispatch' on revision dbabc742-6cd9-45f3-91ef-53f6d5ebebf0 of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
+Done. Final result: revision 9f9cb669-10cc-4e1d-b0fe-0acf6711624a of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
 ```
 
-The `expand` playbook read the first revision of the store and wrote its result as a new revision in the same store.
+The `capacity-expansion-plus-dispatch` playbook read the `base` revision of the store, and each block that ran wrote its result as a new revision in the same store.
+With the default `overnight` expansion mode, the myopic and perfect foresight expansion steps do not run, so they write no revision.
 
 ## Environments
 

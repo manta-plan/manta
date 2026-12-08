@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useShownData } from "../../../project/lib/record-data";
+import type { Level } from "../../level";
 import type { QueryContext, LevelQueryScope } from "../../level-sql";
 import { levelCtes, scopeKey } from "../../level-sql";
 import { baseScope, type BusRow } from "../map-graph-data";
@@ -42,6 +43,20 @@ export interface SchematicEntity {
   bus1: string | null;
   location: string | null;
   location1: string | null;
+}
+
+export function schematicGroupLevel(
+  current: Level,
+  location: string,
+  bus: string,
+  bus1: string | null,
+): Level {
+  if (
+    current.kind === "location" ||
+    (current.kind === "bus" && (current.bus === bus || current.bus === bus1))
+  )
+    return current;
+  return { kind: "bus", bus, location };
 }
 
 function loadSchematic(context: QueryContext): Promise<SchematicEntity[]> {

@@ -16,6 +16,7 @@ import {
   loadOptimisedMix,
   loadPicked,
   loadPower,
+  levelBusesSql,
 } from "../chart/chart-sql";
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
@@ -105,6 +106,39 @@ describe("chart SQL", () => {
     await loadPicked(query, [{ attribute: "p", dim: "connection", subject: "G 1", bus: null }]);
     expect(queries[0]).toContain("c.connection.port = 0");
     expect(queries[0]).toContain("'G 1'");
+  });
+
+  it("lets selected locations replace a location level's own location for its buses", () => {
+    const sql = levelBusesSql(
+      {
+        handle,
+        scope: { ...scope, level: { kind: "location", location: "A" }, locations: ["A", "B"] },
+      },
+      false,
+    );
+    expect(sql, "buses at A and B, from the selection").toContain("b.location IN ('A', 'B')");
+    expect(sql, "the level's location is not ANDed on top").not.toContain("b.location = 'A'");
+    expect(
+      levelBusesSql(
+        { handle, scope: { ...scope, level: { kind: "location", location: "A" } } },
+        false,
+      ),
+      "without a selection the level's location applies",
+    ).toContain("b.location = 'A'");
+  });
+
+  it("takes no bus for a selected line, not its end buses", () => {
+    const at = { ...scope, level: { kind: "location" as const, location: "A" } };
+    const lineOnly = levelBusesSql({ handle, scope: { ...at, lines: ["AC 0"] } }, false);
+    expect(lineOnly, "the line's end buses stay out").not.toContain("manta.branches");
+    expect(lineOnly, "no bus at all").toContain("AND false");
+    expect(lineOnly, "a selected line replaces the level's location").not.toContain(
+      "b.location = 'A'",
+    );
+    expect(
+      levelBusesSql({ handle, scope: { ...at, locations: ["B"], lines: ["AC 0"] } }, false),
+      "the selected locations' buses only",
+    ).toContain("AND b.location IN ('B')");
   });
 
   it("quotes names into the optimised mix query", async () => {

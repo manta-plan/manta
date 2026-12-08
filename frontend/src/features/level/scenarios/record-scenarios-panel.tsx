@@ -33,6 +33,7 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { COMING_SOON_HINT } from "./dialog-parts";
 import { beforeAfter, useDraftFigures } from "./use-draft-figures";
 import { useRecordDrafts, useShownDraft } from "../../project/lib/use-shown-draft";
 import { useOpenRecordPage } from "../../project/lib/use-record-page";
@@ -315,21 +316,21 @@ function DraftRows({
   const deleteDraft = useProjectStore((s) => s.deleteDraft);
   const openScenarioDialog = useProjectStore((s) => s.openScenarioDialog);
   const openChangeDialog = useProjectStore((s) => s.openChangeDialog);
-  const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
   const [isOpen, setIsOpen] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
   const count = draft.changes.length;
-  const action = (label: string, Icon: typeof LuPlus, onClick: () => void) => (
+  const action = (label: string, Icon: typeof LuPlus, onClick?: () => void) => (
     <button
       type="button"
-      aria-label={label}
-      title={label}
+      aria-label={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      aria-disabled={!onClick || undefined}
+      title={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
       onClick={(event) => {
         event.stopPropagation();
-        onClick();
+        onClick?.();
       }}
-      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 rounded p-0.5 outline-none"
+      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 aria-disabled:hover:text-surface-400 rounded p-0.5 outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
     >
       <Icon size={12} />
     </button>
@@ -365,7 +366,7 @@ function DraftRows({
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
           {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
-          {action("Add an entity", LuPackagePlus, () => openEntityDialog({ draftId: draft.id }))}
+          {action("Add an entity", LuPackagePlus)}
           {action("Rename or describe", LuPencil, () =>
             openScenarioDialog({ mode: "edit", draftId: draft.id }),
           )}

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Tree, type NodeRendererProps, type RowRendererProps, type TreeApi } from "react-arborist";
 import { LuBoxes, LuCircleDot, LuFolder, LuFolderOpen, LuMapPin, LuTag } from "react-icons/lu";
 import {
@@ -16,7 +16,8 @@ import { useElementSize } from "../../project/lib/use-element-size";
 import { useProjectStore } from "../../project/store/project-store";
 import { isDropped, readShown, useShownData, useShownHandle } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
-import { isLevelOfPageId, levelOfPageId, levelPageId, type Level } from "../level";
+import { levelOfPageId, levelPageId, type Level } from "../level";
+import { NO_SELECTION, useLevelStore } from "../level-store";
 import { usePeriods } from "../periods";
 import { treeCounts, treeLocations } from "./tree-queries";
 import { useLastReady } from "./use-last-ready";
@@ -29,14 +30,21 @@ import {
 } from "./record-tree-skeleton";
 import { TreeToggle } from "./tree-toggle";
 import { activateTreeRow } from "./tree-actions";
-import { revealStep, shownRowOf, type EntityPlace, type RevealStep } from "./tree-reveal";
+import {
+  isMarkedRow,
+  revealStep,
+  shownRowOf,
+  type EntityPlace,
+  type RevealStep,
+} from "./tree-reveal";
 import { loadEntityPlace } from "../scenarios/change-sql";
 
 // The record's tree beside its pages (Build and Inspect): Entities › type ›
 // carrier › entity, and Locations › location › bus › entity, built by
 // recordTree.ts, with the "Showing" line and search. Every row is a level:
-// a click (or Enter) opens it and unfolds the row; the chevron folds. The
-// open level's row stays marked. Counts and lists are of the entities
+// a click (or Enter) opens it, clears the map's location selection and
+// unfolds the row; the chevron folds. The open level's row stays marked, and
+// so does each location selected on the map. Counts and lists are of the entities
 // active in the shown investment period.
 
 const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, typeof LuBoxes> = {
@@ -51,16 +59,25 @@ const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, t
 const BASE_LEFT_PADDING = 12;
 const INITIAL_OPEN_STATE = { entities: true, locations: false };
 
-/** Opens a level on the current tab. */
+/** Opens a level on the current tab, in place of the map's selection. */
 function useOpenLevel() {
   const openRecordPage = useOpenRecordPage();
-  return useCallback((level: Level) => openRecordPage(levelPageId(level)), [openRecordPage]);
+  const setSelection = useLevelStore((s) => s.setSelection);
+  return useCallback(
+    (level: Level) => {
+      setSelection(NO_SELECTION);
+      openRecordPage(levelPageId(level));
+    },
+    [openRecordPage, setSelection],
+  );
 }
 
 function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
   const { kind, color, level, pill } = node.data;
   const openLevel = useOpenLevel();
   const openPageId = useOpenRecordPageId();
+  const selectedLocations = useLevelStore((s) => s.selectedLocations);
+  const selectedLines = useLevelStore((s) => s.selectedLines);
   const paddingLeft = (style.paddingLeft as number) + BASE_LEFT_PADDING;
 
   if (kind === "placeholder")
@@ -83,14 +100,16 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
 
   const isCategory = kind === "category";
   const Icon = isCategory ? (node.isOpen ? LuFolderOpen : LuFolder) : ICON[kind];
-  // The row of the open level stays marked.
-  const isOpenLevel = level !== undefined && isLevelOfPageId(level, openPageId);
+  const isMarked = isMarkedRow(node.data, openPageId, {
+    locations: selectedLocations,
+    lines: selectedLines,
+  });
   return (
     <div
       title={node.data.title}
       style={{ ...style, paddingLeft }}
       onClick={() => activateTreeRow(node, open)}
-      className={`group flex h-full cursor-pointer items-center gap-1 pr-2 text-[12px] ${isOpenLevel ? "bg-accent-600/25 text-surface-50" : node.isFocused ? "bg-surface-700/40 text-surface-100" : "text-surface-200 hover:bg-surface-700/60"}`}
+      className={`group flex h-full cursor-pointer items-center gap-1 pr-2 text-[12px] ${isMarked ? "bg-accent-600/25 text-surface-50" : node.isFocused ? "bg-surface-700/40 text-surface-100" : "text-surface-200 hover:bg-surface-700/60"}`}
     >
       <TreeToggle node={node} />
       {color ? (
@@ -101,7 +120,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
       ) : (
         <Icon
           size={13}
-          className={`shrink-0 ${isCategory ? "text-surface-300" : isOpenLevel ? "text-surface-50" : "text-accent-400"}`}
+          className={`shrink-0 ${isCategory ? "text-surface-300" : isMarked ? "text-surface-50" : "text-accent-400"}`}
         />
       )}
       <span
@@ -116,14 +135,14 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
       {pill && (
         <span
           title={`Region ${pill}`}
-          className={`max-w-20 shrink-0 truncate rounded-full border px-1.5 text-[10px] leading-4 ${isOpenLevel ? "border-surface-300 text-surface-50" : "border-surface-600 text-surface-400"}`}
+          className={`max-w-20 shrink-0 truncate rounded-full border px-1.5 text-[10px] leading-4 ${isMarked ? "border-surface-300 text-surface-50" : "border-surface-600 text-surface-400"}`}
         >
           {pill}
         </span>
       )}
       {node.data.detail && (
         <span
-          className={`ml-auto shrink-0 text-[10px] tabular-nums ${isOpenLevel ? "text-surface-50" : "text-surface-500"}`}
+          className={`ml-auto shrink-0 text-[10px] tabular-nums ${isMarked ? "text-surface-50" : "text-surface-500"}`}
         >
           {node.data.detail}
         </span>
@@ -146,6 +165,65 @@ function TruncatingRow({ node, attrs, innerRef, children }: RowRendererProps<Tre
       {children}
     </div>
   );
+}
+
+interface RevealTree {
+  treeRef: RefObject<TreeApi<TreeNode> | null>;
+  treeData: TreeNode[] | null;
+  loaded: Record<string, TreeNode[]>;
+  height: number;
+  ensureLoaded: (id: string) => void;
+}
+
+/**
+ * Unfolds the tree to the level of `pageId` and scrolls its row into view;
+ * undefined is nothing to show. Once per level, so later loads don't reopen
+ * folders closed since; only folders on the way are opened, none closed. An
+ * entity waits for its type and carrier (the same read as the change
+ * dialogs'), then for its folder's list; a bus for its location's buses.
+ */
+function useRevealRow(
+  pageId: string | null | undefined,
+  { treeRef, treeData, loaded, height, ensureLoaded }: RevealTree,
+) {
+  const level = pageId === undefined ? null : levelOfPageId(pageId);
+  const placeEntity = level?.kind === "entity" ? level.entity : null;
+  const placeData = useShownData(
+    "change-entity-place",
+    placeEntity === null ? null : [placeEntity],
+    (handle) => loadEntityPlace(handle, placeEntity!),
+  );
+  const place: EntityPlace | null | undefined =
+    placeData.status === "ready" ? placeData.data : placeData.status === "error" ? null : undefined;
+  const revealed = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const api = treeRef.current;
+    if (pageId === undefined) revealed.current = undefined;
+    if (pageId === undefined || !api || !treeData || revealed.current === pageId) return;
+    const shown = shownRowOf(api.visibleNodes, pageId);
+    const step: RevealStep = shown
+      ? { kind: "reveal", id: shown }
+      : revealStep(levelOfPageId(pageId), treeData, loaded, place);
+    if (step.kind === "wait") return;
+    if (step.kind === "load") {
+      // Its children arrive with a new treeData, which runs this again.
+      ensureLoaded(step.id);
+      return;
+    }
+    revealed.current = pageId;
+    if (step.kind !== "reveal") return;
+    api.openParents(step.id);
+    void api.scrollTo(step.id);
+  }, [ensureLoaded, height, loaded, pageId, place, treeData, treeRef]);
+}
+
+/** The page id of what the tree reveals for the map's selection: its first location, else its first line; undefined for none. */
+function useSelectionPageId(): string | undefined {
+  const location = useLevelStore((s) => s.selectedLocations[0]);
+  const line = useLevelStore((s) => s.selectedLines[0]);
+  if (location !== undefined) return levelPageId({ kind: "location", location }) ?? undefined;
+  if (line !== undefined) return levelPageId({ kind: "entity", entity: line }) ?? undefined;
+  return undefined;
 }
 
 function orNone(id: string, children: TreeNode[]): TreeNode[] {
@@ -238,40 +316,13 @@ export function RecordTree() {
   }, [handle, period]);
 
   // The open level's row is unfolded to and scrolled into view, whether
-  // it was picked here, in search, in the table or on the map. Once per
-  // level, so later loads don't reopen folders closed since; only folders
-  // on the way are opened, none closed. An entity waits for its type and
-  // carrier (the same read as the change dialogs'), then for its folder's
-  // list; a bus for its location's buses.
+  // it was picked here, in search, in the table or on the map; so is the
+  // map selection's first location or line.
+  const revealTree = { treeRef, treeData, loaded, height: size.height, ensureLoaded };
   const openPageId = useOpenRecordPageId();
-  const openLevelNow = levelOfPageId(openPageId);
-  const placeEntity = openLevelNow?.kind === "entity" ? openLevelNow.entity : null;
-  const placeData = useShownData(
-    "change-entity-place",
-    placeEntity === null ? null : [placeEntity],
-    (handle) => loadEntityPlace(handle, placeEntity!),
-  );
-  const place: EntityPlace | null | undefined =
-    placeData.status === "ready" ? placeData.data : placeData.status === "error" ? null : undefined;
-  const revealed = useRef<string | null | undefined>(undefined);
-  useEffect(() => {
-    const api = treeRef.current;
-    if (!api || !treeData || revealed.current === openPageId) return;
-    const shown = shownRowOf(api.visibleNodes, openPageId);
-    const step: RevealStep = shown
-      ? { kind: "reveal", id: shown }
-      : revealStep(levelOfPageId(openPageId), treeData, loaded, place);
-    if (step.kind === "wait") return;
-    if (step.kind === "load") {
-      // Its children arrive with a new treeData, which runs this again.
-      ensureLoaded(step.id);
-      return;
-    }
-    revealed.current = openPageId;
-    if (step.kind !== "reveal") return;
-    api.openParents(step.id);
-    void api.scrollTo(step.id);
-  }, [ensureLoaded, loaded, openPageId, place, size.height, treeData]);
+  const selectionPageId = useSelectionPageId();
+  useRevealRow(openPageId, revealTree);
+  useRevealRow(selectionPageId, revealTree);
 
   return (
     <div className="flex h-full flex-col overflow-hidden">

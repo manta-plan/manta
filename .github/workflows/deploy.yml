@@ -15,6 +15,12 @@ name: Deploy
 # The VM serves HTTPS itself: a Cloud DNS record points the subdomain at the
 # VM, and the frontend's Caddy gets a Let's Encrypt certificate for it.
 #
+# A new VM sends its logs and metrics, and the metrics of each container, to
+# Cloud Logging and Cloud Monitoring of its project. It does so as a service
+# account that someone who administers IAM in the project creates once, by
+# hand: the preflight fails while that is missing. The commands and the usage
+# are in the README, under "Monitoring".
+#
 # Two refs are involved. The workflow and scripts/deploy/ come from the branch
 # picked under "Use workflow from"; the `ref` input is what gets deployed.
 #

@@ -4,11 +4,11 @@
 
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
-import { LuCheck, LuCircleX, LuLoaderCircle, LuWorkflow } from "react-icons/lu";
+import { LuCheck, LuCircleX, LuLoaderCircle, LuSkipForward, LuWorkflow } from "react-icons/lu";
 
-// "planned": the run has not started, so no block has a state. The others are the run's
-// state: the backend gives no state per block, so every block shows that of the run.
-export type RunFlowNodeStatus = "planned" | "running" | "done" | "failed" | "idle";
+// "planned": the run has not started, so no block has a state. The others are the state of
+// the block's step, or that of the run until its steps are loaded.
+export type RunFlowNodeStatus = "planned" | "running" | "done" | "failed" | "skipped" | "idle";
 
 export type RunFlowNodeData = {
   /** The step's name. */
@@ -27,6 +27,7 @@ const statusLabels: Partial<Record<RunFlowNodeStatus, string>> = {
   running: "Running",
   done: "Done",
   failed: "Failed",
+  skipped: "Skipped",
 };
 
 export function RunFlowNode({ data, selected }: NodeProps<RunFlowNodeType>) {
@@ -36,6 +37,7 @@ export function RunFlowNode({ data, selected }: NodeProps<RunFlowNodeType>) {
     <div
       className={clsx(
         "bg-surface-800 border-surface-600 w-56 cursor-pointer overflow-hidden rounded-lg border shadow-md transition-all duration-150",
+        data.status === "skipped" && "border-dashed opacity-60",
         selected &&
           "ring-accent-400 ring-offset-surface-900 shadow-accent-600/25 scale-[1.02] shadow-xl ring-2 ring-offset-2",
       )}
@@ -58,6 +60,8 @@ export function RunFlowNode({ data, selected }: NodeProps<RunFlowNodeType>) {
               <LuCheck className="text-ok-500" size={13} aria-hidden="true" />
             ) : data.status === "failed" ? (
               <LuCircleX className="text-danger-500" size={13} aria-hidden="true" />
+            ) : data.status === "skipped" ? (
+              <LuSkipForward className="text-surface-400" size={13} aria-hidden="true" />
             ) : (
               <LuLoaderCircle
                 className="text-accent-400 animate-spin"

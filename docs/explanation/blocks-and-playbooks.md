@@ -97,12 +97,12 @@ Every step gets the record of the step above it that ran.
 
 ```mermaid
 flowchart LR
-    initial(["Input record<br/>dims: snapshot"]) --> cluster["cluster<br/>(time_partition)"]
+    initial(["Input record<br/>dims: period, snapshot"]) --> cluster["cluster<br/>(time_partition)"]
     cluster --> expansion["expansion_overnight<br/>(overnight_capacity_expansion)"]
     expansion --> dispatch["dispatch<br/>(rolling_horizon_dispatch)"]
 ```
 
-The diagram shows the steps of the `cluster-expand-dispatch` playbook that run when `expansion_mode` is `overnight`, with each step's id above its block.
+The diagram shows the steps of the `capacity-expansion-plus-dispatch` playbook that run when `expansion_mode` is `overnight`, with each step's id above its block.
 `dispatch` gets the record that `expansion_overnight` returned, which contains the optimised capacities to dispatch against.
 
 A playbook has no other way to pass a result between steps.
@@ -133,12 +133,12 @@ An input is a value that a user sets once for a whole run, with a type and an op
 A step's `with` and `if` refer to an input through a `${{ inputs.<name> }}` expression.
 So one input can switch steps on and off, which is the scenario analysis that Manta exists for.
 One input can also set the same value on several steps.
-In `cluster-expand-dispatch`, the input `solver_name` sets the solver of every optimisation step.
+In `capacity-expansion-plus-dispatch`, the input `solver_name` sets the solver of every optimisation step.
 
 The alternative we rejected is to let a run reach a block only through inputs.
 The author would then have to declare an input for every setting that any user might want to change.
 A block already describes all its settings in the catalogue, so declaring them again as inputs adds nothing for the user.
-Instead, the author decides only what cannot change, and a user keeps access to every other setting of a block.
+Instead, the author writes in `with` only the values the playbook needs, and a user keeps access to every other setting of a block.
 
 Each step has its own id, so one block can appear twice with different settings.
 `expansion_2030` and `expansion_2040` can be two steps of one block.

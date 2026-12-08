@@ -192,7 +192,7 @@ function GridCell({
       role="listitem"
       data-item-id={item.id}
       style={height === null ? undefined : ({ "--cell-height": `${height}px` } as CSSProperties)}
-      className={`relative min-w-0 ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
+      className={`relative min-w-0 break-inside-avoid ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget ? "outline-accent-500" : "outline-surface-500"}`
           : ""

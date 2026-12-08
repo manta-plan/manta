@@ -54,19 +54,19 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
-   curl -s http://localhost:8000/v1/playbooks/expand -H "Authorization: Bearer $TOKEN"
+   curl -s http://localhost:8000/v1/playbooks/capacity-expansion -H "Authorization: Bearer $TOKEN"
    ```
 
 5. Check the inputs and settings of a run before you start it.
    The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.
-   These inputs switch the playbook to its myopic branch, which needs a `period` dimension the playbook's data does not have.
-   The answer has `"valid": false` and one `dims` issue on `expansion_myopic`:
+   These inputs ask for an expansion mode that the playbook does not offer.
+   The answer has `"valid": false` and one `inputs` issue at the input `expansion_mode`:
 
    ```bash
-   curl -s -X POST http://localhost:8000/v1/playbooks/expand/validate \
+   curl -s -X POST http://localhost:8000/v1/playbooks/capacity-expansion/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"inputs": {"expansion_mode": "myopic"}}'
+     -d '{"inputs": {"expansion_mode": "greenfield"}}'
    ```
 
    Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
@@ -75,7 +75,9 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Do not send `resolved_settings` back as the `settings` of a run.
    It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
 
-6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `BEL-pre-aggregated` store.
+6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
+   `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
+   `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
    `playbook.settings` has the settings of a step under its step path, such as `expansion_overnight`, and they are merged over the `default_settings`.
@@ -85,7 +87,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s -X POST http://localhost:8000/v1/runs \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "expand"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/BEL-pre-aggregated", "revision_uuid": "8ff7a95a-8aed-42a3-9acb-a2e36906685f"}}'
+     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "3a8848c2-8c11-42f7-8eb7-3d966dfeb853"}}'
    ```
 
    Copy the returned `uuid` as `RUN_UUID`.
@@ -106,7 +108,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat them until the run's `status` is `COMPLETED`.
    The Prefect dashboard shows the same run as it goes, as a `run-playbook` flow run with a `run-block` flow run for each step.
 
-8. Each step that ran wrote a new revision into the project's store, under `33b9abe3-2f25-4824-89e2-5a3d93671b6c/BEL-pre-aggregated/layers/`, which you can browse in the SeaweedFS dashboard.
+8. Each step that ran wrote a new revision into the project's store, under `33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated/layers/`, which you can browse in the SeaweedFS dashboard.
    The steps response names it as the step's `output` (`store_url` and `revision_uuid`).
    The last step that ran holds the run's final record.
 

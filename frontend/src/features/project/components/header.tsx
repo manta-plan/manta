@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DOCUMENTATION_URL, DocumentationLink } from "../../../components/documentation-link";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { Menubar } from "@base-ui/react/menubar";
@@ -121,6 +122,10 @@ export function Header() {
     {
       label: "Help",
       items: [
+        {
+          label: "Documentation",
+          onSelect: () => window.open(DOCUMENTATION_URL, "_blank", "noopener,noreferrer"),
+        },
         { label: "Welcome…", onSelect: openWelcomeDialog },
         {
           label: "Keyboard Shortcuts",
@@ -218,6 +223,7 @@ export function Header() {
 
           {/* Project-wide actions */}
           <Toolbar.Group className="flex items-center gap-0.5">
+            <DocumentationLink inToolbar />
             <ToolbarIconButton
               icon={FaFly}
               label="Start tour"

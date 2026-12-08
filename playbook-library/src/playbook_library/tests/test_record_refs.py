@@ -23,7 +23,7 @@ def test_aggregation_names_are_checked_against_the_record_and_the_time_partition
     record = record_contents(store_revision(new_zoned_network(), "zoned"), [])
     aggregation = {"bus": bus, "entity": "carrier"}
     tuned = tuned_playbook(
-        "cluster-expand-dispatch",
+        "capacity-expansion-plus-dispatch",
         {
             "expansion_overnight": {"aggregation": {**aggregation, "snapshot": "seg_730"}},
             "dispatch": {"aggregation": aggregation},

@@ -49,7 +49,7 @@ But they shape the architecture more than any other security question, and answe
 
 ### Should Manta store a run's final record, and what writes it? {#storing-a-runs-final-record}
 
-Run state and logs stay in Prefect.
+Run state and logs stay in Prefect, except for the example run, whose row holds a snapshot of them.
 A finished run also produces a record, and that record is arguably part of the user's work rather than a detail of the run.
 Prefect's retention eventually removes the flow run that knows about it, while the user expects the result to stay.
 

@@ -15,7 +15,7 @@ except ImportError as err:
     ) from err
 
 PUBLIC_BUCKET = "manta-public-test-data"
-PUBLIC_DATA_VERSION = "2026-12-01"
+PUBLIC_DATA_VERSION = "2026-12-08"
 
 
 def download_public_store(name: str, store_dir: Path) -> Path:
@@ -23,6 +23,8 @@ def download_public_store(name: str, store_dir: Path) -> Path:
     prefix = f"{PUBLIC_DATA_VERSION}/{name}/"
     bucket = Client.create_anonymous_client().bucket(PUBLIC_BUCKET)
     names = [blob.name.removeprefix(prefix) for blob in bucket.list_blobs(prefix=prefix)]
+    if not names:
+        raise FileNotFoundError(f"The bucket {PUBLIC_BUCKET!r} has no store under {prefix!r}.")
     transfer_manager.download_many_to_path(
         bucket,
         names,

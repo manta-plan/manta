@@ -353,7 +353,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
 
     steps:
       - id: plan
-        playbook: expand.yaml
+        playbook: expansion.yaml
         inputs: inherit
 
       - id: dispatch
@@ -361,8 +361,8 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
         if: ${{ inputs.expansion_mode == 'overnight' }}
     ```
 
-    ```yaml title="expand.yaml"
-    name: expand
+    ```yaml title="expansion.yaml"
+    name: expansion
 
     initial_data:
       dims: [snapshot]
@@ -394,8 +394,8 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     from playbook.playbooks.syntax import ChoiceInput, InitialDataDoc
     from playbook_library import library_catalogue
 
-    expand = PlaybookDoc(
-        name="expand",
+    expansion = PlaybookDoc(
+        name="expansion",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         inputs={
             "expansion_mode": ChoiceInput(
@@ -424,7 +424,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
         name="expand_and_dispatch",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
-            PlaybookStepDoc(id="plan", playbook=expand, inputs="inherit"),
+            PlaybookStepDoc(id="plan", playbook=expansion, inputs="inherit"),
             BlockStepDoc(
                 id="dispatch",
                 block="rolling_horizon_dispatch",
@@ -488,7 +488,7 @@ A JSON schema cannot state a rule that a block states in code.
 
 `if` is an [expression](#expressions).
 When it is false, the step does not run, and the next step receives the revision that the skipped step would have received.
-The [`expand` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
+The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
 For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
@@ -597,7 +597,7 @@ from playbook.playbooks import find_playbook_issues, playbook_from_doc
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
-playbook = playbook_from_doc(library_playbooks()["expand"].doc, catalogue=library_catalogue())
+playbook = playbook_from_doc(library_playbooks()["capacity-expansion"].doc, catalogue=library_catalogue())
 for issue in find_playbook_issues(playbook, {"expansion_mode": "greenfield"}):
     print(issue)
 ```
@@ -703,46 +703,49 @@ For a playbook without such a file, `default_settings` is empty.
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `expand` | [`expand.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/expand.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Optimises capacities with one capacity expansion block, chosen by `expansion_mode`. It has no time aggregation step, so it is for small models only. |
-| `cluster-expand-dispatch` | [`cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml) | `expansion_mode`: `overnight` or `myopic`, with `overnight` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, then optimises capacities. With `overnight`, a rolling horizon dispatch follows. |
+| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. |
+| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a number, with `2050` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, optimises capacities with the block that `expansion_mode` picks, then runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
-The `with` of each optimisation step in `cluster-expand-dispatch` sets `optimize_config.solver_name` to the `solver_name` input.
-Its default settings, in [`configs/cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch.yaml), are:
+Both playbooks set their aggregation in `with`.
+`time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`.
+Each capacity expansion block solves by `seg_730`, with the buses merged by `country` and the assets by `technology_group`.
+In `capacity-expansion-plus-dispatch`, the `with` of each optimisation step also sets `optimize_config.solver_name` to the `solver_name` input.
+Its rolling horizon dispatch merges buses and assets the same way, but solves every hour of the one investment period that its `periods` lists:
 
 ```yaml
-cluster:
-  name: seg_730
-  segments: 730
-
-expansion_overnight:
-  aggregation:
-    snapshot: seg_730
-    bus: busmap_5
-    entity: technology_group
-
-expansion_myopic:
-  aggregation:
-    snapshot: seg_730
-    bus: busmap_5
-    entity: technology_group
-
-dispatch:
-  aggregation:
-    bus: busmap_5
-    entity: technology_group
-  load_shedding: {}
-  optimize_config:
-    horizon: 168
-    overlap: 24
+- id: dispatch
+  block: rolling_horizon_dispatch
+  with:
+    periods:
+      - ${{ inputs.dispatch_period }}
+    optimize_config:
+      solver_name: ${{ inputs.solver_name }}
+    aggregation:
+      bus: country
+      entity: technology_group
 ```
 
-With these settings, `time_partition` aggregates the time series into 730 segments and keeps the result as the time aggregation `seg_730`.
-The expansion step that runs then solves by `seg_730`.
-The rolling horizon dispatch then runs in windows of 168 hours that overlap by 24 hours.
-
+An expression in a list is evaluated like one in a mapping, so `periods` is `[2050]` with the default inputs.
+The overnight expansion step sets its `period` to `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
 `rolling_horizon_dispatch` fixes each capacity that has such a value in the revision it receives.
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
+
+The default settings of `capacity-expansion-plus-dispatch`, in [`configs/capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/capacity_expansion_plus_dispatch.yaml), are:
+
+```yaml
+dispatch:
+  optimize_config:
+    horizon: 168
+    overlap: 24
+  load_shedding: {}
+```
+
+With these settings, the rolling horizon dispatch runs in windows of 168 hours that overlap by 24 hours, and adds load shedding.
+`capacity-expansion` has no default settings.
+
+The `initial_data` of both playbooks lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
+So both playbooks need a model with investment periods, a `country` bus property and a `technology_group` asset property, such as `HRV-SVN-full-res`.
 
 !!! info "See also"
 

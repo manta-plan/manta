@@ -71,12 +71,13 @@ export function usePeriods(): {
   };
 }
 
-/** What a level's queries read: the level, the period and window, the map's location selection. Null until the periods are read. */
+/** What a level's queries read: the level, the period and window, the map's selection. Null until the periods are read. */
 export function useLevelScope(level: Level): LevelQueryScope | null {
   const { period } = usePeriods();
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const locations = useLevelStore((s) => s.selectedLocations);
+  const lines = useLevelStore((s) => s.selectedLines);
   const filter = useCrossFilter(level);
   if (period === null) return null;
-  return { level, period, timeWindow, locations, filter };
+  return { level, period, timeWindow, locations, lines, filter };
 }

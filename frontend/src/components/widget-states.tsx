@@ -143,6 +143,7 @@ export function WidgetNoMap({ reason, hint }: { reason: string; hint?: string })
   return (
     <div
       role="status"
+      data-settled=""
       className="bg-surface-900 absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center"
     >
       <LuMapPinOff size={20} className="text-surface-400" />

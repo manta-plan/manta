@@ -7,7 +7,9 @@ import {
   formatRunStatus,
   getRunStatusHint,
   hasUnfinishedRun,
+  isRunFailed,
   isRunFinished,
+  isStepSkipped,
   statusOptions,
 } from "../status";
 
@@ -73,5 +75,22 @@ describe("hasUnfinishedRun", () => {
       ]),
     ).toBe(false);
     expect(hasUnfinishedRun([])).toBe(false);
+  });
+});
+
+describe("step statuses", () => {
+  it("tells a failed step from one that did not run", () => {
+    expect(isRunFailed("FAILED")).toBe(true);
+    expect(isRunFailed("crashed")).toBe(true);
+    expect(isRunFailed("TIMED_OUT")).toBe(true);
+    expect(isRunFailed("NOT_STARTED")).toBe(false);
+    expect(isRunFailed("SKIPPED")).toBe(false);
+  });
+
+  it("marks a skipped step and says why it did not run", () => {
+    expect(isStepSkipped("skipped")).toBe(true);
+    expect(isStepSkipped("NOT_STARTED")).toBe(false);
+    expect(formatRunStatus("SKIPPED")).toBe("Skipped");
+    expect(getRunStatusHint("SKIPPED")).toContain("condition is false");
   });
 });

@@ -48,6 +48,7 @@ export function UnavailableRun({ names }: { names: string[] }) {
   return (
     <div
       role="status"
+      data-settled=""
       className="border-warn-500/40 bg-warn-500/10 text-surface-200 flex h-full min-h-[120px] flex-col items-center justify-center gap-1 rounded border px-4 py-6 text-center text-[12px]"
     >
       <span className="font-medium">Saved run unavailable</span>

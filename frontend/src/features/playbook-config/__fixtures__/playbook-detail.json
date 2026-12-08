@@ -1,5 +1,5 @@
 {
-  "name": "cluster-expand-dispatch",
+  "name": "test-playbook",
   "inputs": {
     "expansion_mode": {
       "description": "How to optimise capacities. Only overnight expansion is dispatched.",
@@ -36,7 +36,7 @@
     }
   },
   "doc": {
-    "name": "cluster-expand-dispatch",
+    "name": "test-playbook",
     "initial_data": {
       "dims": ["snapshot"]
     },
