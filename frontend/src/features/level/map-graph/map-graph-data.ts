@@ -9,6 +9,7 @@ import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { parseWktLineString, parseWktPolygonal, type WktPolygonal } from "../../project/lib/wkt";
 import { ALL_ENTITIES, levelPageId, type Level } from "../level";
 import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
+import { NO_SELECTION, type Selection } from "../level-store";
 
 // What the map and the graph read: the record's places (buses, regions,
 // branches between locations, active in the period), what the level
@@ -50,13 +51,14 @@ export function baseScope(scope: LevelQueryScope): LevelQueryScope {
     period: scope.period,
     timeWindow: scope.timeWindow,
     locations: [],
+    lines: [],
     filter: null,
   };
 }
 
-/** The level without the map's location selection: what the map highlights. */
+/** The level without the map's location selection: what the map frames, so a selection never moves it. */
 export function levelOnlyScope(scope: LevelQueryScope): LevelQueryScope {
-  return { ...scope, locations: [] };
+  return { ...scope, locations: [], lines: [] };
 }
 
 const num = (value: unknown) => (value === null || value === undefined ? null : Number(value));
@@ -133,12 +135,14 @@ export function useBranches(scope: LevelQueryScope | null) {
 export interface Highlight {
   /** Everything is highlighted (All entities, All locations). */
   all: boolean;
-  /** Highlighted locations (the members' own, or the level's). */
+  /** Highlighted locations (the selected ones, the members' own, or the level's). */
   locations: Set<string>;
   /** Highlighted real buses. */
   buses: Set<string>;
   /** Lines that are members. */
   lines: Set<string>;
+  /** The end locations of the selected lines and links: lit on the map like `locations`, but not part of the selection, so nothing else counts them. */
+  lineEndLocations: Set<string>;
   /** Members at the level. */
   members: number;
 }
@@ -164,27 +168,61 @@ function loadHighlight(context: QueryContext): Promise<HighlightRow> {
     .then((rows) => rows[0] ?? { locations: [], buses: [], lines: [], members: 0 });
 }
 
-/** What the level highlights on the map: its members' buses and lines (the level's own location or bus in location mode). */
+const NONE: readonly string[] = [];
+
+/**
+ * What the map highlights: the scope's selection (locations and lines) when
+ * it has one, else the level's members' buses and lines (the level's own
+ * location or bus in location mode).
+ */
 export function useHighlight(
   level: Level,
   scope: LevelQueryScope | null,
   buses: BusRow[] | null,
   branches: BranchRow[] | null,
 ): Highlight | null {
-  const own = scope && levelOnlyScope(scope);
-  const data = useShownData("side-highlight", own ? [scopeKey(own)] : null, (handle) =>
-    loadHighlight({ handle, scope: own! }),
+  const data = useShownData("side-highlight", scope ? [scopeKey(scope)] : null, (handle) =>
+    loadHighlight({ handle, scope: scope! }),
   );
   const row = data.status === "ready" ? data.data : null;
   const key = levelPageId(level);
+  const locations = scope?.locations ?? NONE;
+  const lines = scope?.lines ?? NONE;
   // One object while nothing changed: the map rebuilds its features from it.
   return useMemo(
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    () => (row && buses ? highlightOf(level, row, buses, branches) : null),
+    () => (row && buses ? highlightOf(level, row, buses, branches, { locations, lines }) : null),
     // level is new each render; its page id says when it changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, row, buses, branches],
+    [key, row, buses, branches, locations, lines],
   );
+}
+
+/**
+ * Whatever the level, a selection lights its own locations, their buses and
+ * the members' lines there, and the selected lines themselves with the
+ * locations at their ends (`lineEndLocations`, for the map's look only).
+ */
+function selectionHighlight(
+  row: HighlightRow,
+  buses: BusRow[],
+  branches: BranchRow[] | null,
+  selection: Selection,
+): Highlight {
+  const locations = new Set(selection.locations);
+  const selectedLines = new Set(selection.lines);
+  return {
+    all: false,
+    locations,
+    buses: new Set(buses.filter((bus) => locations.has(bus.location)).map((bus) => bus.bus)),
+    lines: new Set([...(row.lines ?? []), ...selection.lines]),
+    lineEndLocations: new Set(
+      (branches ?? [])
+        .filter((branch) => selectedLines.has(branch.entity))
+        .flatMap((branch) => [branch.location0, branch.location1]),
+    ),
+    members: row.members,
+  };
 }
 
 export function highlightOf(
@@ -192,7 +230,10 @@ export function highlightOf(
   row: HighlightRow,
   buses: BusRow[],
   branches: BranchRow[] | null,
+  selection: Selection = NO_SELECTION,
 ): Highlight {
+  if (selection.locations.length > 0 || selection.lines.length > 0)
+    return selectionHighlight(row, buses, branches, selection);
   const all = level.kind === "all-entities" || level.kind === "all-locations";
   if (all)
     return {
@@ -200,6 +241,7 @@ export function highlightOf(
       locations: new Set(buses.map((bus) => bus.location)),
       buses: new Set(buses.map((bus) => bus.bus)),
       lines: new Set(branches?.filter((b) => b.ctype === "Line").map((b) => b.entity)),
+      lineEndLocations: new Set(),
       members: row.members,
     };
   const real = new Set(buses.map((bus) => bus.location));
@@ -224,7 +266,14 @@ export function highlightOf(
       busSet.add(line.bus1);
     }
   }
-  return { all, locations, buses: busSet, lines: new Set(row.lines ?? []), members: row.members };
+  return {
+    all,
+    locations,
+    buses: busSet,
+    lines: new Set(row.lines ?? []),
+    lineEndLocations: new Set(),
+    members: row.members,
+  };
 }
 
 // ------------------------------------------------------------ Entity geometry
@@ -279,11 +328,10 @@ function loadSites(context: QueryContext): Promise<SiteRow[] | null> {
   );
 }
 
-/** The level's entities with a location of their own; null when the record has none to give. */
+/** The scope's entities with a location of their own; null when the record has none to give. */
 export function useSites(scope: LevelQueryScope | null) {
-  const own = scope && levelOnlyScope(scope);
-  return useShownData("side-sites", own ? [scopeKey(own)] : null, (handle) =>
-    loadSites({ handle, scope: own! }),
+  return useShownData("side-sites", scope ? [scopeKey(scope)] : null, (handle) =>
+    loadSites({ handle, scope: scope! }),
   );
 }
 
