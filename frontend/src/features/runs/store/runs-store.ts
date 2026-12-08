@@ -15,6 +15,7 @@ import type {
   StepSettings,
 } from "../../../utils/playbookTypes";
 import {
+  cancelRun,
   createRun,
   getProjectRun,
   getRun,
@@ -108,6 +109,11 @@ export type RunsState = {
   /** Moves on each time the panel opens, so its form starts again. */
   newRunSession: number;
 
+  /** The runs a request to stop is in flight for, by run id. */
+  stoppingRunIds: Record<string, true>;
+  /** Why the last request to stop a run failed; null once it is dismissed or another is made. */
+  stopError: { runId: string; message: string } | null;
+
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
   startError: string | null;
@@ -137,6 +143,9 @@ export type RunsState = {
   deleteDraft: (id: string) => void;
   startDraft: (id: string) => Promise<string | null>;
   clearStartError: () => void;
+  /** Asks the backend to stop a run, then reads the run and the list again. */
+  stopRun: (runId: string) => Promise<void>;
+  clearStopError: () => void;
 };
 
 type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
@@ -163,6 +172,34 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     durationSeconds: null,
     trigger: "Manual",
     owner,
+  };
+}
+
+/**
+ * The parts of the state that hold the status of the run `runId`, with `status` in each. The
+ * table, the sidebar and the run page read different ones.
+ */
+function withRunStatus(state: RunsState, runId: string, status: RunStatus): Partial<RunsState> {
+  const expanded = state.expandedRuns[runId];
+  const lookedUp = state.lookedUpRun;
+
+  return {
+    runs: state.runs.map((run) => (run.id === runId ? { ...run, status } : run)),
+    lookedUpRun:
+      lookedUp !== null && lookedUp.id === runId && lookedUp.run !== null
+        ? { ...lookedUp, run: { ...lookedUp.run, status } }
+        : lookedUp,
+    expandedRuns:
+      expanded === undefined
+        ? state.expandedRuns
+        : {
+            ...state.expandedRuns,
+            [runId]: {
+              ...expanded,
+              detail: expanded.detail === null ? null : { ...expanded.detail, status },
+              logs: expanded.logs === null ? null : { ...expanded.logs, run_status: status },
+            },
+          },
   };
 }
 
@@ -278,6 +315,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
     selectedPlaybook: null,
     newRunSession: 0,
 
+    stoppingRunIds: {},
+    stopError: null,
+
     startingDraftId: null,
     startPhase: null,
     startError: null,
@@ -297,6 +337,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           expandedRunId: null,
           expandedRuns: {},
           lookedUpRun: null,
+          stopError: null,
         });
       } else {
         set({ owner });
@@ -753,6 +794,40 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     clearStartError: () => set({ startError: null, startIssues: [] }),
+
+    stopRun: async (runId) => {
+      if (get().stoppingRunIds[runId] === true) {
+        return;
+      }
+
+      set((state) => ({
+        stoppingRunIds: { ...state.stoppingRunIds, [runId]: true },
+        stopError: null,
+      }));
+
+      try {
+        const run = await cancelRun(runId);
+
+        // Shown at once: the reads below take a moment, and the button must not come back.
+        set((state) => withRunStatus(state, runId, normalizeRunStatus(run.status)));
+      } catch (error) {
+        set({ stopError: { runId, message: toMessage(error, "Failed to stop the run.") } });
+      } finally {
+        set((state) => {
+          const { [runId]: _stopped, ...stoppingRunIds } = state.stoppingRunIds;
+
+          return { stoppingRunIds };
+        });
+      }
+
+      // Also after a refusal: a run that finished meanwhile then shows as finished.
+      await Promise.all([
+        get().refresh(),
+        get().expandedRuns[runId] === undefined ? null : get().refreshRunDetails(runId),
+      ]);
+    },
+
+    clearStopError: () => set({ stopError: null }),
   };
 });
 

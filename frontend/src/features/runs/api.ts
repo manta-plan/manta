@@ -110,6 +110,14 @@ export function getRun(runId: string) {
   return getJson<GetRunResponse>(`/v1/runs/${runId}`);
 }
 
+/**
+ * Asks the backend to stop a run that has not finished. Returns the run as it is then:
+ * cancelled if it was still queued, and else cancelling until its step has been stopped.
+ */
+export function cancelRun(runId: string) {
+  return postJson<GetRunResponse>(`/v1/runs/${runId}/cancel`, {});
+}
+
 export function getRunSteps(runId: string) {
   return getJson<GetRunStepsResponse>(`/v1/runs/${runId}/steps`);
 }

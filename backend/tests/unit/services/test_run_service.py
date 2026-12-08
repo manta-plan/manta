@@ -14,7 +14,16 @@ from botocore.exceptions import ClientError
 from fastapi import HTTPException
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
-from prefect.states import Failed
+from prefect.states import (
+    Cancelled,
+    Cancelling,
+    Completed,
+    Failed,
+    Pending,
+    Running,
+    Scheduled,
+    State,
+)
 from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
 
 from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
@@ -1853,3 +1862,153 @@ def test_list_runs_mixes_snapshot_runs_with_runs_read_from_prefect(
     ]
     assert result.summary.statuses == {"COMPLETED": 1, "RUNNING": 1}
     client.read_flow_run.assert_called_once_with(prefect_run.prefect_flow_run_id)
+
+
+def _flow_run_with(state: State):
+    """A fake playbook flow run in a real Prefect state, as `cancel_run` reads its type."""
+    flow_run = _fake_flow_run(state.type.value)
+    flow_run.state = state
+    return flow_run
+
+
+def _cancelling_service(monkeypatch: pytest.MonkeyPatch, mock_db_class, *states: State):
+    """A service, one of its user's runs and the fake Prefect client. Each read of the
+    run's flow run finds it in the next of `states`."""
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    client = MagicMock()
+    client.read_flow_run.side_effect = [_flow_run_with(state) for state in states]
+    _patch_get_client(monkeypatch, client)
+    return RunService(db=db, user_service=UserService(db)), run, client
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        (Running(), Cancelling(), "CANCELLING"),
+        (Pending(), Cancelling(), "CANCELLING"),
+        (Scheduled(), Cancelled(), "CANCELLED"),
+    ],
+    ids=["running", "claimed", "queued"],
+)
+def test_cancel_run_asks_prefect_to_cancel_an_active_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, before, after, expected
+) -> None:
+    # Given
+    service, run, client = _cancelling_service(monkeypatch, mock_db_class, before, after)
+
+    # When
+    result = service.cancel_run(run.uuid, _existing_user())
+
+    # Then
+    [call] = client.set_flow_run_state.call_args_list
+    flow_run_id, state = call.args
+    assert flow_run_id == run.prefect_flow_run_id
+    assert state.type.value == "CANCELLING", "the worker ends the run, not the backend"
+    assert call.kwargs == {}, "the state is not forced past Prefect's own rules"
+    assert result.uuid == run.uuid
+    assert result.status == expected
+
+
+def test_cancel_run_leaves_a_run_that_is_already_cancelling(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, run, client = _cancelling_service(monkeypatch, mock_db_class, Cancelling())
+
+    # When
+    result = service.cancel_run(run.uuid, _existing_user())
+
+    # Then
+    client.set_flow_run_state.assert_not_called()
+    assert result.status == "CANCELLING"
+
+
+@pytest.mark.parametrize(
+    ("state", "status"),
+    [
+        (Completed(), "COMPLETED"),
+        (Cancelled(), "CANCELLED"),
+        (Failed(name=TIMED_OUT_STATE_NAME), "TIMED_OUT"),
+    ],
+    ids=["completed", "cancelled", "timed_out"],
+)
+def test_cancel_run_refuses_a_finished_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, state, status
+) -> None:
+    # Given
+    service, run, client = _cancelling_service(monkeypatch, mock_db_class, state)
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        service.cancel_run(run.uuid, _existing_user())
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == (
+        f"The run has already finished ({status}), so it cannot be stopped"
+    )
+    client.set_flow_run_state.assert_not_called()
+
+
+def test_cancel_run_refuses_a_run_that_finishes_before_prefect_cancels_it(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run that completes between the read of its state and the request
+    service, run, _client = _cancelling_service(monkeypatch, mock_db_class, Running(), Completed())
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        service.cancel_run(run.uuid, _existing_user())
+    assert exc_info.value.status_code == 409
+
+
+def test_cancel_run_reports_a_run_prefect_did_not_cancel(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, run, _client = _cancelling_service(monkeypatch, mock_db_class, Running(), Running())
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        service.cancel_run(run.uuid, _existing_user())
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.detail == "Prefect did not cancel the run, which is still RUNNING"
+
+
+def test_cancel_run_refuses_a_snapshot_run_without_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        _snapshot_service(db).cancel_run(run.uuid, _existing_user())
+    assert exc_info.value.status_code == 409
+
+
+def test_cancel_run_rejects_non_owner(monkeypatch: pytest.MonkeyPatch, mock_db_class) -> None:
+    # Given a run in a project owned by someone other than the requesting user
+    project = _existing_project(owner_id=1)
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+
+    # When/Then nothing is touched in Prefect
+    with pytest.raises(AuthorizationError):
+        RunService(db=db, user_service=UserService(db)).cancel_run(
+            run.uuid, _existing_user(user_id=2)
+        )
+
+
+def test_cancel_run_with_unknown_run_raises_404(mock_db_class) -> None:
+    # Given
+    db = mock_db_class(query_results={Run: None})
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        RunService(db=db, user_service=UserService(db)).cancel_run(uuid4(), _existing_user())
+    assert exc_info.value.status_code == 404

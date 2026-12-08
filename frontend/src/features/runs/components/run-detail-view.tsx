@@ -29,6 +29,7 @@ import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepsSection, RunStepsWarning } from "./run-steps";
+import { StopRunButton, StopRunError } from "./stop-run-button";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
@@ -309,7 +310,17 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             Why did this fail?
           </button>
         ) : null}
+        {selected.kind === "run" && runStatus !== null ? (
+          <StopRunButton
+            className="ml-auto"
+            runId={selected.run.id}
+            runName={selected.run.name}
+            status={runStatus}
+          />
+        ) : null}
       </div>
+
+      <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
       <div className="border-surface-600 shrink-0 border-b p-3">
         {draft !== null ? (

@@ -14,6 +14,7 @@ import type {
 import type { GetRunResponse, ListRunsResponse } from "../types";
 
 vi.mock("../api", () => ({
+  cancelRun: vi.fn(),
   createRun: vi.fn(),
   getProjectRun: vi.fn(),
   getRun: vi.fn(),
@@ -662,6 +663,84 @@ describe("run details", () => {
         "both answers started from the same offset, so only the third line is new",
       ).toEqual(["line 1", "line 2", "line 3"]);
     });
+  });
+});
+
+describe("stopRun", () => {
+  async function listed(...items: GetRunResponse[]) {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page(items));
+    await useRunsStore.getState().init(project, "ada");
+  }
+
+  it("shows the status the backend answers with, then reads the list again", async () => {
+    await listed(run("a", "RUNNING"));
+    vi.mocked(runsApi.cancelRun).mockResolvedValue(run("a", "CANCELLING"));
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "CANCELLED")]));
+    let statusAfterAnswer: string | undefined;
+    vi.mocked(runsApi.listRuns).mockImplementationOnce(async () => {
+      statusAfterAnswer = useRunsStore.getState().runs[0].status;
+      return page([run("a", "CANCELLED")]);
+    });
+
+    await useRunsStore.getState().stopRun("a");
+
+    expect(runsApi.cancelRun).toHaveBeenCalledWith("a");
+    expect(statusAfterAnswer, "the answer shows before the list is read again").toBe("CANCELLING");
+    expect(useRunsStore.getState().runs[0].status).toBe("CANCELLED");
+    expect(useRunsStore.getState().stoppingRunIds).toEqual({});
+    expect(useRunsStore.getState().stopError).toBeNull();
+  });
+
+  it("shows the new status on the open run page as well", async () => {
+    await listed(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "RUNNING" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "RUNNING",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+    vi.mocked(runsApi.cancelRun).mockResolvedValue(run("a", "CANCELLING"));
+    // The reads after the stop fail, so what shows is what the stop itself stored.
+    vi.mocked(runsApi.getRun).mockRejectedValue(new Error("backend down"));
+
+    await useRunsStore.getState().stopRun("a");
+
+    const expanded = useRunsStore.getState().expandedRuns.a;
+    expect(expanded.detail?.status).toBe("CANCELLING");
+    expect(expanded.logs?.run_status).toBe("CANCELLING");
+  });
+
+  it("reports a refusal, and still reads the list again for the run's real status", async () => {
+    await listed(run("a", "RUNNING"));
+    vi.mocked(runsApi.cancelRun).mockRejectedValue(
+      new ApiError(409, "The run has already finished (COMPLETED), so it cannot be stopped"),
+    );
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "COMPLETED")]));
+
+    await useRunsStore.getState().stopRun("a");
+
+    expect(useRunsStore.getState().stopError).toEqual({
+      runId: "a",
+      message: "The run has already finished (COMPLETED), so it cannot be stopped",
+    });
+    expect(useRunsStore.getState().runs[0].status).toBe("COMPLETED");
+    expect(useRunsStore.getState().stoppingRunIds).toEqual({});
+  });
+
+  it("sends one request for a run that is already being stopped", async () => {
+    await listed(run("a", "RUNNING"));
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.cancelRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const first = useRunsStore.getState().stopRun("a");
+    expect(useRunsStore.getState().stoppingRunIds).toEqual({ a: true });
+    await useRunsStore.getState().stopRun("a");
+    answer(run("a", "CANCELLING"));
+    await first;
+
+    expect(runsApi.cancelRun).toHaveBeenCalledTimes(1);
   });
 });
 
