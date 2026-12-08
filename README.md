@@ -175,7 +175,9 @@ That has consequences for what you see:
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
 - A run does not take a scenario yet: the scenario you pick is only a label.
-- Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
+- Creating scenarios, changes and entities is switched off for the MVP: the dialogs open as a preview, with their create button disabled and a note that it is coming soon.
+  Only "Set" is offered as a change operation.
+  Drafts already kept in your browser's local storage can still be edited and removed, because there is no backend endpoint for them yet.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
   Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
@@ -185,8 +187,9 @@ That has consequences for what you see:
 2. **Open the existing project**, "Example project", from the Projects page.
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
-4. **Draft a scenario.** In the Scenarios panel, create a scenario and add a change to it.
-   It appears as a draft and stays one.
+4. **Check that scenario creation is off.** In the Scenarios panel, click **+** to open **New scenario**, and on a level page click **Change…** in the toolbar.
+   Both dialogs show a note that it is coming soon and a disabled create button.
+   In the change dialog, only **Set** can be chosen, and the toolbar's **Add an entity** button is disabled.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
    - Playbook: `capacity-expansion-plus-dispatch`
@@ -222,7 +225,7 @@ That has consequences for what you see:
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
 | Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
 | Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results` | Any other record, which has no results, and the result of your own run |
-| Scenarios | Drafting and editing in the browser | Saving them, and running on them |
+| Scenarios | Viewing the scenario, and editing or removing drafts already in the browser | Creating scenarios, changes and entities (coming soon), saving them, and running on them |
 | Login | Username and password, and guest | |
 
 If you check another playbook, record or mode, add what you found to this table in your PR.
