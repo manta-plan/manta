@@ -16,7 +16,7 @@ import {
   LuTrash2,
   LuX,
 } from "react-icons/lu";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { formatRatio } from "../../project/lib/record-format";
 import type { Revision } from "../../project/lib/record-server/types";
 import { isRunResult, runResultsOf, shortLabel } from "../../project/lib/record-scenarios";

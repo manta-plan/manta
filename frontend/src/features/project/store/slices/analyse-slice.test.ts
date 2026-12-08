@@ -4,29 +4,38 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "zustand";
-import { BUILT_IN_DASHBOARDS } from "../../../analyse/data/dashboards";
-import { PROJECT_DASHBOARDS_STORAGE_KEY } from "../../../analyse/lib/project-dashboards";
-import type { Run } from "../../../analyse/lib/run-source";
-import { itemOfSaved } from "../../../analyse/lib/widget-library";
 import {
-  encodeWidget,
+  BUILT_IN_DASHBOARDS,
+  MAX_NAME_LENGTH,
+  newDashboard,
+} from "../../../analyse/data/dashboards";
+import { listDashboards, listSavedElements } from "../../../analyse/lib/dashboards-api";
+import type { Run } from "../../../analyse/lib/run-source";
+import { itemOfSaved } from "../../../analyse/lib/element-library";
+import {
+  encodeElement,
   EMPTY_IMPORT_ERROR,
   UNREADABLE_IMPORT_ERROR,
-} from "../../../analyse/lib/widget-share";
+} from "../../../analyse/lib/element-share";
 import {
   newCustomItem,
+  newFilterItem,
   newNoteItem,
   presetItem,
   type CustomItem,
-} from "../../../analyse/lib/widget-sets";
+} from "../../../analyse/lib/element-sets";
 import type { ProjectState } from "../types";
 import { createAnalyseSlice } from "./analyse-slice";
 
-const memory = new Map<string, string>();
-const storage = {
-  getItem: (key: string) => memory.get(key) ?? null,
-  setItem: (key: string, value: string) => void memory.set(key, value),
-};
+vi.mock("../../../analyse/lib/dashboards-api", () => ({
+  listDashboards: vi.fn(),
+  listSavedElements: vi.fn(),
+  getDashboard: vi.fn(),
+  putDashboard: vi.fn(),
+  deleteDashboard: vi.fn(),
+  putSavedElement: vi.fn(),
+  deleteSavedElement: vi.fn(),
+}));
 
 function makeStore() {
   return create<ProjectState>(
@@ -40,11 +49,11 @@ function makeStore() {
 
 let store: ReturnType<typeof makeStore>;
 
-beforeEach(() => {
-  memory.clear();
-  vi.stubGlobal("localStorage", storage);
+beforeEach(async () => {
+  vi.mocked(listDashboards).mockResolvedValue([]);
+  vi.mocked(listSavedElements).mockResolvedValue([]);
   store = makeStore();
-  store.getState().loadProjectDashboards("project-1");
+  await store.getState().loadProjectDashboards("project-1");
 });
 
 function created() {
@@ -71,11 +80,10 @@ describe("creating a dashboard", () => {
     expect(store.getState().isEditingLayout, "a new dashboard opens in edit mode").toBe(true);
   });
 
-  it("saves to the project's storage", () => {
+  it("gets a UUID for an id, which the backend keeps it under", () => {
     const { dashboard } = created();
 
-    const stored = JSON.parse(memory.get(PROJECT_DASHBOARDS_STORAGE_KEY) ?? "{}");
-    expect(stored["project-1"].map((item: { id: string }) => item.id)).toEqual([dashboard.id]);
+    expect(dashboard.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 });
 
@@ -130,8 +138,8 @@ describe("tabs", () => {
   });
 });
 
-describe("widgets", () => {
-  it("are added at the end, or before another widget", () => {
+describe("elements", () => {
+  it("are added at the end, or before another element", () => {
     const { dashboard, tabId } = created();
     const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
     store.getState().addItem(dashboard.id, tabId, a);
@@ -142,7 +150,7 @@ describe("widgets", () => {
     expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([a.id, c.id, b.id]);
   });
 
-  it("go to the end when the widget to insert before is gone", () => {
+  it("go to the end when the element to insert before is gone", () => {
     const { dashboard, tabId } = created();
     const [a, b] = [presetItem("load"), presetItem("curtailment")];
     store.getState().addItem(dashboard.id, tabId, a);
@@ -150,6 +158,55 @@ describe("widgets", () => {
     store.getState().addItem(dashboard.id, tabId, b, "missing");
 
     expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([a.id, b.id]);
+  });
+});
+
+describe("moving an element to another tab", () => {
+  it("takes it from one tab to the end of the other, as one undo step", () => {
+    const { dashboard, tabId } = created();
+    const second = store.getState().addTab(dashboard.id);
+    const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
+    for (const item of [a, b]) store.getState().addItem(dashboard.id, tabId, item);
+    store.getState().addItem(dashboard.id, second, c);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, second, a.id);
+
+    expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([b.id]);
+    expect(itemsOf(dashboard.id, second).map((item) => item.id)).toEqual([c.id, a.id]);
+
+    store.getState().undoDashboard(dashboard.id);
+
+    expect(
+      itemsOf(dashboard.id, tabId).map((item) => item.id),
+      "undone in one step",
+    ).toEqual([a.id, b.id]);
+    expect(itemsOf(dashboard.id, second).map((item) => item.id)).toEqual([c.id]);
+  });
+
+  it("puts a moved filter after the destination's elements", () => {
+    const { dashboard, tabId } = created();
+    const second = store.getState().addTab(dashboard.id);
+    const [filter, note] = [newFilterItem(), newNoteItem()];
+    store.getState().addItem(dashboard.id, tabId, filter);
+    store.getState().addItem(dashboard.id, second, note);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, second, filter.id);
+
+    expect(
+      itemsOf(dashboard.id, second).map((item) => item.id),
+      "a move goes last, filters included",
+    ).toEqual([note.id, filter.id]);
+  });
+
+  it("does nothing for the same tab or an unknown element", () => {
+    const { dashboard, tabId } = created();
+    const item = presetItem("load");
+    store.getState().addItem(dashboard.id, tabId, item);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, tabId, item.id);
+    store.getState().moveItemToTab(dashboard.id, tabId, "missing", item.id);
+
+    expect(itemsOf(dashboard.id, tabId).map((i) => i.id)).toEqual([item.id]);
   });
 });
 
@@ -169,7 +226,7 @@ describe("undo and redo", () => {
     expect(itemsOf(dashboard.id, tabId)[0].cols, "undo restores the width").toBeUndefined();
 
     store.getState().undoDashboard(dashboard.id);
-    expect(itemsOf(dashboard.id, tabId), "undo removes the added widget").toHaveLength(0);
+    expect(itemsOf(dashboard.id, tabId), "undo removes the added element").toHaveLength(0);
 
     store.getState().redoDashboard(dashboard.id);
     store.getState().redoDashboard(dashboard.id);
@@ -183,7 +240,7 @@ describe("undo and redo", () => {
       store
         .getState()
         .updateTabItems(dashboard.id, tabId, (items) => items.map((item) => ({ ...item, cols })), {
-          label: "Resize widget",
+          label: "Resize element",
           mergeKey: "resize",
         });
     }
@@ -206,17 +263,17 @@ describe("deleting", () => {
   });
 });
 
-describe("My widgets", () => {
-  it("keep a widget's query and chart under its title, and not notes", () => {
-    const saved = store.getState().saveToMyWidgets(presetItem("load"), "Load");
+describe("My elements", () => {
+  it("keep an element's query and chart under its title, and not notes", () => {
+    const saved = store.getState().saveToMyElements(presetItem("load"), "Load");
 
     expect(saved?.item.kind).toBe("preset");
-    expect(store.getState().saveToMyWidgets(newNoteItem(), "Note")).toBeNull();
-    expect(store.getState().myWidgets.map((widget) => widget.title)).toEqual(["Load"]);
+    expect(store.getState().saveToMyElements(newNoteItem(), "Note")).toBeNull();
+    expect(store.getState().myElements.map((element) => element.title)).toEqual(["Load"]);
   });
 });
 
-describe("importing a widget", () => {
+describe("importing an element", () => {
   const custom = () =>
     newCustomItem({
       title: "Supply by bus",
@@ -233,62 +290,96 @@ describe("importing a widget", () => {
       mapViewState: { longitude: 1, latitude: 2, zoom: 3, bearing: 0, pitch: 0 },
     });
 
-  it("gives a shared widget back in My widgets, and keeps it after a reload", () => {
+  it("gives a shared element back in My elements", () => {
     const original = custom();
-    store.getState().saveToMyWidgets(original, original.title);
-    const shared = store.getState().myWidgets[0];
-    const text = encodeWidget(shared.item as CustomItem);
+    store.getState().saveToMyElements(original, original.title);
+    const shared = store.getState().myElements[0];
+    const text = encodeElement(shared.item as CustomItem);
 
-    expect(store.getState().importMyWidget(text)).toBeNull();
+    expect(store.getState().importMyElement(text)).toBeNull();
 
-    const [imported] = store.getState().myWidgets;
+    const [imported] = store.getState().myElements;
     expect(imported.id).not.toBe(shared.id);
     expect(imported.title).toBe("Supply by bus");
     expect(imported.item).toEqual(shared.item);
     expect(itemOfSaved(imported)).toMatchObject({ kind: "custom", chart: "line" });
-
-    const reloaded = makeStore();
-    reloaded.getState().loadProjectDashboards("project-1");
-    expect(reloaded.getState().myWidgets.map((widget) => widget.title)).toEqual([
-      "Supply by bus",
-      "Supply by bus",
-    ]);
   });
 
-  it("adds a SQL query as a custom widget in SQL mode", () => {
+  it("adds a SQL query as a custom element in SQL mode", () => {
     expect(
-      store.getState().importMyWidget("SELECT sum(value) FROM supply GROUP BY bus"),
+      store.getState().importMyElement("SELECT sum(value) FROM supply GROUP BY bus"),
     ).toBeNull();
 
-    const [saved] = store.getState().myWidgets;
+    const [saved] = store.getState().myElements;
     expect(saved.item).toMatchObject({ kind: "custom", mode: "sql" });
   });
 
   it("refuses empty and unreadable text and adds nothing", () => {
-    expect(store.getState().importMyWidget("  ")).toBe(EMPTY_IMPORT_ERROR);
-    expect(store.getState().importMyWidget("hello")).toBe(UNREADABLE_IMPORT_ERROR);
-    expect(store.getState().myWidgets).toEqual([]);
+    expect(store.getState().importMyElement("  ")).toBe(EMPTY_IMPORT_ERROR);
+    expect(store.getState().importMyElement("hello")).toBe(UNREADABLE_IMPORT_ERROR);
+    expect(store.getState().myElements).toEqual([]);
   });
 });
 
 describe("loading a project", () => {
-  it("turns saved views into dashboards of one tab, once", () => {
-    memory.set(
-      "manta-project-inspections-v1",
-      JSON.stringify({
-        "project-1": [{ id: "view-1", name: "My view", items: [presetItem("load")] }],
-      }),
+  const saved = (id: string, name: string) => ({
+    dashboard: { ...newDashboard(name), id },
+    version: 3,
+  });
+
+  it("shows the dashboards and elements the backend holds, once they arrive", async () => {
+    vi.mocked(listDashboards).mockResolvedValue([saved("d1", "Board")]);
+    const loading = store.getState().loadProjectDashboards("project-1");
+
+    expect(store.getState().dashboardsStatus).toBe("loading");
+    expect(store.getState().dashboards, "nothing from the project before").toEqual([]);
+
+    await loading;
+
+    expect(store.getState().dashboardsStatus).toBe("ready");
+    expect(store.getState().dashboards.map((dashboard) => dashboard.name)).toEqual(["Board"]);
+    expect(store.getState().dashboardsProjectId).toBe("project-1");
+  });
+
+  it("says why it failed, and loads again when asked", async () => {
+    vi.mocked(listDashboards).mockRejectedValueOnce(new Error("Backend down"));
+
+    await store.getState().loadProjectDashboards("project-1");
+
+    expect(store.getState().dashboardsStatus).toBe("error");
+    expect(store.getState().dashboardsError).toBe("Backend down");
+
+    await store.getState().loadProjectDashboards("project-1");
+
+    expect(store.getState().dashboardsStatus).toBe("ready");
+  });
+
+  it("drops the answer of a load that a newer one replaced", async () => {
+    let answerFirst: (dashboards: ReturnType<typeof saved>[]) => void = () => {};
+    vi.mocked(listDashboards).mockReturnValueOnce(
+      new Promise((resolve) => (answerFirst = resolve)),
     );
+    const first = store.getState().loadProjectDashboards("project-1");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    vi.mocked(listDashboards).mockResolvedValueOnce([saved("d2", "Second project")]);
+    await store.getState().loadProjectDashboards("project-2");
 
-    store.getState().loadProjectDashboards("project-1");
+    answerFirst([saved("d1", "First project")]);
+    await first;
 
-    const [dashboard] = store.getState().dashboards;
-    expect(dashboard.name).toBe("My view");
-    expect(dashboard.tabs.map((tab) => tab.label)).toEqual(["Overview"]);
-    expect(dashboard.tabs[0].items).toHaveLength(1);
+    expect(store.getState().dashboards.map((dashboard) => dashboard.name)).toEqual([
+      "Second project",
+    ]);
+  });
 
-    store.getState().loadProjectDashboards("project-1");
-    expect(store.getState().dashboards, "a second load doesn't migrate again").toHaveLength(1);
+  it("puts the backend's copy in place of a dashboard, and forgets its undo steps", () => {
+    const { dashboard } = created();
+    store.getState().renameDashboard(dashboard.id, "Renamed");
+
+    store.getState().replaceDashboard({ ...dashboard, name: "From the backend" });
+
+    expect(store.getState().dashboards[0].name).toBe("From the backend");
+    expect(store.getState().dashboardHistory[dashboard.id]).toBeUndefined();
   });
 });
 
@@ -311,7 +402,7 @@ describe("freezing a dashboard", () => {
 
   const stored = (id: string) => store.getState().dashboards.find((item) => item.id === id);
 
-  it("saves the copy next to its parent, opens it and persists it", () => {
+  it("saves the copy next to its parent and opens it", () => {
     const { dashboard } = created();
     const frozen = frozenOf(dashboard.id);
 
@@ -319,7 +410,6 @@ describe("freezing a dashboard", () => {
     expect(frozen.result).toBe("base/r2");
     expect(frozen.frozen?.parentId).toBe(dashboard.id);
     expect(store.getState().selectedDashboardId).toBe(frozen.id);
-    expect(memory.get(PROJECT_DASHBOARDS_STORAGE_KEY)).toContain(frozen.id);
   });
 
   it("freezes a built-in dashboard without copying it to the user's own", () => {
@@ -349,6 +439,16 @@ describe("freezing a dashboard", () => {
     store.getState().addTab(frozen.id);
 
     expect(JSON.stringify(stored(frozen.id)), "a frozen dashboard never changes").toBe(before);
+  });
+
+  it("keeps a copy's name within the length the backend accepts", () => {
+    const { dashboard } = created();
+    store.getState().renameDashboard(dashboard.id, "n".repeat(MAX_NAME_LENGTH));
+
+    const copy = store.getState().duplicateDashboard(dashboard.id);
+
+    expect(copy?.name.length).toBe(MAX_NAME_LENGTH);
+    expect(copy?.name.endsWith(" (copy)")).toBe(true);
   });
 
   it("duplicates as a live dashboard named after the parent, runs still locked", () => {
