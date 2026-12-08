@@ -859,7 +859,29 @@ const LAYOUT_HINT =
 
 export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   const catalogueState = useLoadResultCatalogue();
+  const dashboardsStatus = useProjectStore((s) => s.dashboardsStatus);
+  const dashboardsError = useProjectStore((s) => s.dashboardsError);
+  const { projectId } = useParams<{ projectId: string }>();
   if (!pageId) return null;
+  if (dashboardsStatus === "loading") return <PageSkeleton label="Loading the dashboards" />;
+  if (dashboardsStatus === "error") {
+    return (
+      <PageMessage
+        title="Couldn't load the dashboards"
+        detail={dashboardsError ?? "Something went wrong."}
+        action={
+          <button
+            type="button"
+            onClick={() => void useProjectStore.getState().loadProjectDashboards(projectId)}
+            className={`${buttonClassName} mt-2`}
+          >
+            <LuRotateCcw size={12} />
+            Try again
+          </button>
+        }
+      />
+    );
+  }
   if (catalogueState.status === "loading") return <PageSkeleton label="Loading the dashboard" />;
   if (catalogueState.status === "error") {
     return (

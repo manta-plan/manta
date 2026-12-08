@@ -104,7 +104,7 @@ export function savedWidgetOf(item: WidgetSetItem, title: string): SavedWidget |
   if (item.kind === "note" || item.kind === "filter") return null;
   const { id: _id, cols: _cols, height: _height, ...rest } = item;
   return {
-    id: `saved-${crypto.randomUUID()}`,
+    id: crypto.randomUUID(),
     title: title.trim() || "Untitled widget",
     item: { ...rest, id: "" } as SavedWidget["item"],
   };

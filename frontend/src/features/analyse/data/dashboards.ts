@@ -139,9 +139,14 @@ export function newTabId(): string {
   return `tab-${crypto.randomUUID()}`;
 }
 
+/** A dashboard id; the backend keeps a dashboard under the id it was made with, so it is a UUID. */
+export function newDashboardId(): string {
+  return crypto.randomUUID();
+}
+
 export function newDashboard(name = "Untitled dashboard"): Dashboard {
   return {
-    id: `dashboard-${crypto.randomUUID()}`,
+    id: newDashboardId(),
     name,
     result: DEFAULT_RESULT_REF,
     comparison: null,

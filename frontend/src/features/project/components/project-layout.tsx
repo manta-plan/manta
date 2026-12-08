@@ -15,9 +15,11 @@ import { RightDrawer } from "./right-drawer";
 import { Sidebar } from "./sidebar";
 import { AnalyseSidebar } from "../../analyse/components/analyse-sidebar";
 import {
-  PROJECT_DASHBOARDS_STORAGE_KEY,
-  PROJECT_MY_WIDGETS_STORAGE_KEY,
-} from "../../analyse/lib/project-dashboards";
+  dashboardSync,
+  flushPendingSaves,
+  setReloadedHandler,
+  widgetSync,
+} from "../../analyse/lib/dashboard-sync";
 
 // The frame of a project: header, sidebar, the active tab in the middle, the
 // scenario change drawer that opens over it, and the footer.
@@ -37,17 +39,21 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
     useLevelStore.getState().resetForProject();
   }, [projectId, setCurrentProjectId, loadProjectDrafts, loadProjectDashboards]);
 
-  // Another tab of the app saved this project's dashboards or widgets: show them here too.
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (
-        event.key === PROJECT_DASHBOARDS_STORAGE_KEY ||
-        event.key === PROJECT_MY_WIDGETS_STORAGE_KEY
-      )
-        useProjectStore.getState().refreshFromStorage();
+    setReloadedHandler(({ dashboard }) => useProjectStore.getState().replaceDashboard(dashboard));
+    const unsubscribe = useProjectStore.subscribe((state) => {
+      dashboardSync.update(state.dashboards, state.currentProjectId);
+      widgetSync.update(state.myWidgets, state.currentProjectId);
+    });
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void flushPendingSaves();
     };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onHide);
+      void flushPendingSaves();
+    };
   }, []);
 
   // The scenario change table belongs to the tab that opened it; leaving the tab (or project) shouldn't carry it along.

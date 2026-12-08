@@ -4,6 +4,7 @@
 
 import {
   newDashboard,
+  newDashboardId,
   newTabId,
   type Dashboard,
   type DashboardTab,
@@ -18,30 +19,24 @@ import {
   type EditOptions,
 } from "../../../analyse/lib/dashboard-history";
 import { duplicateAsLive, freezeDashboard } from "../../../analyse/lib/freeze";
-import {
-  loadProjectDashboards,
-  loadProjectMyWidgets,
-  saveProjectDashboards,
-  saveProjectMyWidgets,
-} from "../../../analyse/lib/project-dashboards";
+import { listDashboards, listSavedWidgets } from "../../../analyse/lib/dashboards-api";
+import { adoptLoadedDashboards, flushPendingSaves } from "../../../analyse/lib/dashboard-sync";
+import { widgetSync } from "../../../analyse/lib/dashboard-sync";
 import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-refs";
 import type { Run } from "../../../analyse/lib/run-source";
-import { markDeleted } from "../../../analyse/lib/stored-lists";
 import { savedWidgetOf, type SavedWidget } from "../../../analyse/lib/widget-library";
 import { parseImport } from "../../../analyse/lib/widget-share";
 import { copyWidgetItem, type WidgetSetItem } from "../../../analyse/lib/widget-sets";
 import type { InsertTarget, ProjectStoreGet, ProjectStoreSet } from "../types";
 
-function persistedDashboards(projectId: string | null, dashboards: Dashboard[]): Dashboard[] {
-  saveProjectDashboards(projectId, dashboards);
-  return dashboards;
-}
+// The load that is current; a slower, older one finds it changed and drops its result.
+let currentLoad = 0;
 
 /** The dashboard as a copy of its own: new id, new item ids, the same tab ids. */
 function copyOf(dashboard: Dashboard, name: string): Dashboard {
   return {
     ...dashboard,
-    id: `dashboard-${crypto.randomUUID()}`,
+    id: newDashboardId(),
     name,
     tabs: dashboard.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyWidgetItem) })),
   };
@@ -83,10 +78,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       const next = dashboard && apply(dashboard);
       if (!dashboard || dashboard.frozen || !next || next === dashboard) return {};
       return {
-        dashboards: persistedDashboards(
-          state.currentProjectId,
-          state.dashboards.map((item) => (item.id === dashboardId ? next : item)),
-        ),
+        dashboards: state.dashboards.map((item) => (item.id === dashboardId ? next : item)),
         dashboardHistory: recordEdit(
           state.dashboardHistory,
           dashboard,
@@ -116,35 +108,67 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       const stepped = dashboard && step(state.dashboardHistory, dashboard);
       if (!dashboard || !stepped) return {};
       return {
-        dashboards: persistedDashboards(
-          state.currentProjectId,
-          state.dashboards.map((item) =>
-            item.id === dashboardId ? { ...item, ...stepped.snapshot } : item,
-          ),
+        dashboards: state.dashboards.map((item) =>
+          item.id === dashboardId ? { ...item, ...stepped.snapshot } : item,
         ),
         dashboardHistory: stepped.histories,
       };
     });
   const addCopy = (copy: Dashboard) =>
     set((state) => ({
-      dashboards: persistedDashboards(state.currentProjectId, [copy, ...state.dashboards]),
+      dashboards: [copy, ...state.dashboards],
     }));
 
   return {
     dashboards: [] as Dashboard[],
     dashboardsProjectId: null as string | null,
     myWidgets: [] as SavedWidget[],
-    loadProjectDashboards: (projectId: string) =>
+    dashboardsStatus: "loading" as "loading" | "ready" | "error",
+    dashboardsError: null as string | null,
+    // Dashboards and My widgets come from the backend; saving what changed is dashboard-sync's job.
+    loadProjectDashboards: async (projectId: string) => {
+      const load = ++currentLoad;
+      void flushPendingSaves();
       set({
-        dashboards: loadProjectDashboards(projectId),
-        dashboardsProjectId: projectId,
-        myWidgets: loadProjectMyWidgets(projectId),
+        dashboards: [],
+        dashboardsProjectId: null,
+        myWidgets: [],
+        dashboardsStatus: "loading",
+        dashboardsError: null,
         selectedDashboardId: null,
         activeTabIds: {},
         isEditingLayout: false,
         insertTarget: null,
         dashboardHistory: {},
-      }),
+      });
+      try {
+        const [loaded, myWidgets] = await Promise.all([
+          listDashboards(projectId),
+          listSavedWidgets(projectId),
+        ]);
+        if (load !== currentLoad) return;
+        adoptLoadedDashboards(projectId, loaded);
+        widgetSync.adopt(projectId, myWidgets);
+        set({
+          dashboards: loaded.map(({ dashboard }) => dashboard),
+          dashboardsProjectId: projectId,
+          myWidgets,
+          dashboardsStatus: "ready",
+        });
+      } catch (error) {
+        if (load !== currentLoad) return;
+        set({
+          dashboardsStatus: "error",
+          dashboardsError: error instanceof Error ? error.message : "Something went wrong",
+        });
+      }
+    },
+    /** Puts the backend's copy of a dashboard in place of the app's, after a save conflicted. */
+    replaceDashboard: (dashboard: Dashboard) =>
+      set((state) => ({
+        dashboards: state.dashboards.map((item) => (item.id === dashboard.id ? dashboard : item)),
+        dashboardHistory: forgetHistory(state.dashboardHistory, dashboard.id),
+      })),
     selectedDashboardId: null as string | null,
     selectDashboard: (id: string | null) =>
       set((state) =>
@@ -174,7 +198,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     createDashboard: () => {
       const dashboard = newDashboard();
       set((state) => ({
-        dashboards: persistedDashboards(state.currentProjectId, [dashboard, ...state.dashboards]),
+        dashboards: [dashboard, ...state.dashboards],
         selectedDashboardId: dashboard.id,
         isEditingLayout: true,
         insertTarget: null,
@@ -226,12 +250,8 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     },
     deleteDashboard: (id: string) =>
       set((state) => {
-        markDeleted(id);
         return {
-          dashboards: persistedDashboards(
-            state.currentProjectId,
-            state.dashboards.filter((dashboard) => dashboard.id !== id),
-          ),
+          dashboards: state.dashboards.filter((dashboard) => dashboard.id !== id),
           dashboardHistory: forgetHistory(state.dashboardHistory, id),
           ...(state.selectedDashboardId === id
             ? { selectedDashboardId: null, isEditingLayout: false, insertTarget: null }
@@ -322,11 +342,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     saveToMyWidgets: (item: WidgetSetItem, title: string) => {
       const saved = savedWidgetOf(item, title);
       if (!saved) return null;
-      set((state) => {
-        const myWidgets = [saved, ...state.myWidgets];
-        saveProjectMyWidgets(state.currentProjectId, myWidgets);
-        return { myWidgets };
-      });
+      set((state) => ({ myWidgets: [saved, ...state.myWidgets] }));
       return saved;
     },
     /** Adds what the Import dialog was given to My widgets; returns why it was refused, or null. */
@@ -337,35 +353,6 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       return null;
     },
     removeMyWidget: (id: string) =>
-      set((state) => {
-        markDeleted(id);
-        const myWidgets = state.myWidgets.filter((widget) => widget.id !== id);
-        saveProjectMyWidgets(state.currentProjectId, myWidgets);
-        return { myWidgets };
-      }),
-
-    // Another tab saved dashboards or widgets: take the stored lists (they include this tab's saved changes).
-    refreshFromStorage: () =>
-      set((state) => {
-        const projectId = state.currentProjectId;
-        if (!projectId) return {};
-        const dashboards =
-          state.dashboardsProjectId === projectId ? loadProjectDashboards(projectId) : null;
-        return {
-          myWidgets: loadProjectMyWidgets(projectId),
-          ...(dashboards
-            ? {
-                dashboards,
-                // Undo restores whole dashboards, which would overwrite what the other tab changed.
-                dashboardHistory: dashboards.reduce((histories, dashboard) => {
-                  const mine = state.dashboards.find((item) => item.id === dashboard.id);
-                  return mine && JSON.stringify(mine) !== JSON.stringify(dashboard)
-                    ? forgetHistory(histories, dashboard.id)
-                    : histories;
-                }, state.dashboardHistory),
-              }
-            : {}),
-        };
-      }),
+      set((state) => ({ myWidgets: state.myWidgets.filter((widget) => widget.id !== id) })),
   };
 }

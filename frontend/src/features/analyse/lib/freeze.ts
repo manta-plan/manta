@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Dashboard, FrozenInfo } from "../data/dashboards";
+import { newDashboardId, type Dashboard, type FrozenInfo } from "../data/dashboards";
 import { formatRunDate, isLatestRef, resolveRun, runName } from "./run-refs";
 import type { Run, RunRefs } from "./run-source";
 import { copyWidgetItem, type WidgetSetItem } from "./widget-sets";
@@ -93,7 +93,7 @@ export function freezeDashboard(
   return {
     ...pinned,
     result: pinned.result ?? dashboard.result,
-    id: `dashboard-${crypto.randomUUID()}`,
+    id: newDashboardId(),
     name: name.trim() || dashboard.name,
     tabs: dashboard.tabs.map((tab) => ({
       ...pinRefs(tab, runs, runLabels),
@@ -113,7 +113,7 @@ export function duplicateAsLive(frozen: Dashboard, name: string): Dashboard {
   const { frozen: _frozen, ...live } = frozen;
   return {
     ...live,
-    id: `dashboard-${crypto.randomUUID()}`,
+    id: newDashboardId(),
     name,
     tabs: frozen.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyWidgetItem) })),
   };

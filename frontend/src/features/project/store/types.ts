@@ -236,7 +236,11 @@ export interface ProjectState {
   /** Project whose dashboards are in `dashboards`; null until the first load. */
   dashboardsProjectId: string | null;
   myWidgets: SavedWidget[];
-  loadProjectDashboards: (projectId: string) => void;
+  /** Whether the dashboards and widgets of `dashboardsProjectId` are loading, loaded, or failed to load. */
+  dashboardsStatus: "loading" | "ready" | "error";
+  dashboardsError: string | null;
+  loadProjectDashboards: (projectId: string) => Promise<void>;
+  replaceDashboard: (dashboard: Dashboard) => void;
   /** The dashboard open on the Analyse tab: a built-in one or one of `dashboards`. (selectedInspectionId is only a type or entity page on Inspect.) */
   selectedDashboardId: string | null;
   selectDashboard: (id: string | null) => void;
@@ -301,8 +305,6 @@ export interface ProjectState {
   saveToMyWidgets: (item: WidgetSetItem, title: string) => SavedWidget | null;
   importMyWidget: (text: string) => string | null;
   removeMyWidget: (id: string) => void;
-  /** Takes the dashboards and widgets another tab saved. */
-  refreshFromStorage: () => void;
 
   viewState: ViewState;
   setViewState: (v: ViewState) => void;
