@@ -214,16 +214,14 @@ def test_expansion_of_a_real_network_matches_the_pypsa_eur_reference(
             return solved
 
     result = Recorded(config).run(bel)
-    root, *revisions = result.ancestry()
 
     assert result.store is bel.store
-    assert root == bel.id
-    assert revisions[-1] == result.id
+    assert result.ancestry() == [bel.id, result.id]
     expected = [PYPSA_EUR_OBJECTIVE[mode, period] for period in periods]
     assert objectives == pytest.approx(expected, rel=1e-5)
-    for revision_id, period in zip(revisions, periods, strict=True):
+    for period in periods:
         select = None if period is None else {"period": [period]}
-        n = to_network(result.store.revision(revision_id), select=select)
+        n = to_network(result, select=select)
         built = dict(zip(BUILT_CARRIERS, PYPSA_EUR_BUILT[mode, period], strict=True))
         assert _built(n) == pytest.approx(built, rel=1e-3, abs=1.0)
 

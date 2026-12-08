@@ -397,7 +397,7 @@ def _constraint_map(n: pypsa.Network, buses: pd.Series) -> pd.Series:
         types = static.loc[unknown, "type"]
         kinds = {kind: names.tolist() for kind, names in unknown.groupby(types).items()}
         raise NotImplementedError(f"No rule merges global constraints at buses of types {kinds}")
-    keys = _mapped(static, buses, ["bus"]).drop(columns=["constant", *_outputs(c)])
+    keys = _mapped(static, buses, ["bus"]).drop(columns=["constant", *output_attrs(c)])
     first = _representatives(keys)
     at = static.loc[first.to_numpy(), "bus"]
     names = [_renamed(name, bus, buses[bus]) for name, bus in zip(first, at, strict=True)]
@@ -504,6 +504,12 @@ def _unbound(n: pypsa.Network, dropped: pd.Index) -> pd.Index:
     return unbound
 
 
+def remove_unbound_limits(n: pypsa.Network) -> None:
+    """Remove the land-use limits of `n` at a bus without an extendable asset they bound,
+    which PyPSA could not select."""
+    n.remove("GlobalConstraint", _unbound(n, NO_ASSETS))
+
+
 def _loose(static: pd.DataFrame) -> pd.Index:
     """Return the land-use limits of `static` that another of their bus, carrier, sense and
     period is tighter than, which PyPSA applies alongside it."""
@@ -583,7 +589,7 @@ def _grid(n: pypsa.Network) -> pypsa.Network:
     grid.c.buses.static = n.c.buses.static
     grid.c.lines.static = n.c.lines.static
     grid.c.carriers.static = n.c.carriers.static
-    for attr in n.c.lines.dynamic.keys() - set(_outputs(n.components["Line"])):
+    for attr in n.c.lines.dynamic.keys() - set(output_attrs(n.components["Line"])):
         grid.c.lines.dynamic[attr] = n.c.lines.dynamic[attr]
     return grid
 
@@ -674,7 +680,8 @@ def _shares(
     return _sizes(static, ctype, existing).groupby(groups).transform(_split)
 
 
-def _is_result(attr: str) -> bool:
+def is_result(attr: str) -> bool:
+    """Whether the output `attr` of a component's static data is a result of a solve."""
     return attr.endswith("_opt") or attr.startswith("mu")
 
 
@@ -682,7 +689,8 @@ def _is_held(attr: str) -> bool:
     return attr.startswith("mu") or attr in HELD
 
 
-def _outputs(c: pypsa.Components) -> pd.Index:
+def output_attrs(c: pypsa.Components) -> pd.Index:
+    """The attributes of `c` that PyPSA outputs."""
     return c.defaults.index[c.defaults.status.astype(str).str.startswith("Output")]
 
 
@@ -740,7 +748,7 @@ def _aggregated(
     gives the impedances combined in parallel. A custom attribute is the representative's,
     but a line's is unset if text or a flag.
     """
-    outputs = _outputs(c)
+    outputs = output_attrs(c)
     held = [attr for attr, df in c.dynamic.items() if df.columns.isin(static.index).any()]
     series = [attr for attr in held if attr not in outputs]
     static = static.loc[groups.index]
@@ -861,8 +869,8 @@ def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation)
     """Return `n`, built from `rev`, merged by `aggregation`: buses, then assets, then time.
 
     Without a bus aggregation, parallel lines merge by the entity aggregation. After the
-    assets merge, the land-use limits `_unbound` names are dropped. Without any
-    aggregation, `n` is returned as it is.
+    assets merge, `remove_unbound_limits` drops the land-use limits left unbound. Without
+    any aggregation, `n` is returned as it is.
     """
     clustered = n
     if aggregation.bus is not None or aggregation.entity is not None:
@@ -873,7 +881,7 @@ def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation)
             clustered = n.copy()
             aggregate_lines(clustered, n, maps.lines)
         aggregate_entities(clustered, n, maps)
-        clustered.remove("GlobalConstraint", _unbound(clustered, pd.Index([])))
+        remove_unbound_limits(clustered)
     if aggregation.snapshot is not None:
         clustered = cluster_network(clustered, rev, aggregation.snapshot)
     return clustered
@@ -917,7 +925,7 @@ def _energy_shares(static: pd.DataFrame, groups: pd.Series, shares: pd.Series) -
 
 def _expand_buses(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) -> None:
     for attr, frame in n_c.c.buses.dynamic.items():
-        if attr in _outputs(n_c.components["Bus"]) and not frame.empty:
+        if attr in output_attrs(n_c.components["Bus"]) and not frame.empty:
             n_t.c.buses.dynamic[attr] = _at(frame, maps.buses)
 
 
@@ -927,11 +935,11 @@ def _expand_branches(
     source, target = n_c.components[ctype], n_t.components[ctype]
     shares = _shares(target.static.loc[branches.index], ctype, branches)
     target.static["s_nom_opt"] = target.static["s_nom"]
-    for attr in source.static.columns.intersection(_outputs(source)):
-        if _is_result(attr):
+    for attr in source.static.columns.intersection(output_attrs(source)):
+        if is_result(attr):
             target.static.loc[shares.index, attr] = _at(source.static[attr], branches) * shares
     for attr, frame in source.dynamic.items():
-        if attr not in _outputs(source) or (frame.empty and attr not in LINE_FLOWS):
+        if attr not in output_attrs(source) or (frame.empty and attr not in LINE_FLOWS):
             continue
         ahead = _at(frame, branches)
         behind = _at(source.dynamic[SWAPPED[attr]], branches).reindex(columns=ahead.columns)
@@ -946,15 +954,15 @@ def _expand_entities(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) 
         if (
             target.name in {"Bus", "SubNetwork", "GlobalConstraint", *BRANCHES}
             or target.static.empty
-            or _outputs(target).empty
+            or output_attrs(target).empty
         ):
             continue
         source = n_c.components[target.name]
         index = target.static.index.drop(maps.dropped, errors="ignore")
         groups = maps.entities.reindex(index).combine_first(_identity(index))
         shares = _shares(target.static.loc[index], target.name, groups, maps.horizons.index)
-        for attr in source.static.columns.intersection(_outputs(source)):
-            if _is_result(attr):
+        for attr in source.static.columns.intersection(output_attrs(source)):
+            if is_result(attr):
                 held = _at(source.static[attr], groups)
                 target.static[attr] = held if _is_held(attr) else held * shares
         fractions = _fractions(n_t, target, groups, shares)
@@ -962,7 +970,7 @@ def _expand_entities(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) 
         if target.name == "StorageUnit":
             stored = _fractions(n_t, target, groups, _energy_shares(target.static, groups, shares))
         for attr, frame in source.dynamic.items():
-            if attr in _outputs(source) and not frame.empty:
+            if attr in output_attrs(source) and not frame.empty:
                 held = _at(frame, groups)
                 if target.name == "Load":
                     own = n_t.get_switchable_as_dense("Load", f"{attr}_set", inds=held.columns)
@@ -977,7 +985,7 @@ def _expand_constraints(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMap
     """Give each global constraint the duals of the one it merged into, or 0 where that was
     dropped."""
     source, target = n_c.c.global_constraints, n_t.c.global_constraints
-    for attr in source.static.columns.intersection(_outputs(source)):
+    for attr in source.static.columns.intersection(output_attrs(source)):
         held = source.static[attr].reindex(maps.constraints.to_numpy(), fill_value=0.0)
         target.static[attr] = held.set_axis(maps.constraints.index)
 
@@ -990,7 +998,7 @@ def _expand_dropped(target: pypsa.Components, dropped: pd.Index) -> None:
         target.static.loc[dropped, f"{nominal}_opt"] = target.static.loc[dropped, nominal]
     solved = SOLVED.get(target.name, ["p"])
     for attr, frame in target.dynamic.items():
-        if attr in _outputs(target) and (attr in solved or not frame.empty):
+        if attr in output_attrs(target) and (attr in solved or not frame.empty):
             frame[dropped] = 0.0
 
 
