@@ -81,6 +81,18 @@ export type GetRunLogsResponse = {
   run_status: string;
 };
 
+export type RunResult = {
+  name: string;
+  revision: string;
+  label: string;
+  base: string;
+  kind: string;
+  run: string;
+  step: string;
+};
+
+export type PublishRunResultsResponse = { results: RunResult[] };
+
 export type RunListItem = {
   id: string;
   name: string;
