@@ -15,6 +15,8 @@ export const SECONDARY_BUTTON_CLASS =
 
 export const SCENARIO_CREATION_NOTICE =
   "Creating scenarios is coming soon. For now, this form is a preview and can't be submitted.";
+export const CHANGE_CREATION_NOTICE =
+  "Adding changes is coming soon. For now, this form is a preview and can't be submitted.";
 export const COMING_SOON_HINT = "Coming soon";
 
 /** Sits above a dialog's footer where its create action is switched off for the MVP. */

@@ -29,12 +29,12 @@ import { ChangeDialogShell } from "./change-dialog-shell";
 import { DEFAULT_CTYPE, levelFilterTarget } from "./level-target";
 import { FormSelect } from "../../../components/form-select";
 import {
+  CHANGE_CREATION_NOTICE,
   COMING_SOON_HINT,
   ComingSoonNotice,
   Field,
   INPUT_CLASS,
   PRIMARY_BUTTON_CLASS,
-  SCENARIO_CREATION_NOTICE,
   SECONDARY_BUTTON_CLASS,
 } from "./dialog-parts";
 
@@ -271,7 +271,7 @@ export function DraftChangeDialog() {
       onClose={close}
       title={isEditing ? "Edit change" : "Add a change"}
       description="The change is added to a draft scenario, kept in this browser until scenarios can be saved to the record."
-      notice={!isEditing && <ComingSoonNotice>{SCENARIO_CREATION_NOTICE}</ComingSoonNotice>}
+      notice={!isEditing && <ComingSoonNotice>{CHANGE_CREATION_NOTICE}</ComingSoonNotice>}
       footer={
         <>
           {isEditing && seed?.draftId && seed.change && (

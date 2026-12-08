@@ -322,14 +322,14 @@ function DraftRows({
   const action = (label: string, Icon: typeof LuPlus, onClick?: () => void) => (
     <button
       type="button"
-      aria-label={label}
-      title={onClick ? label : `${label} (coming soon)`}
-      disabled={!onClick}
+      aria-label={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      aria-disabled={!onClick || undefined}
+      title={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
       onClick={(event) => {
         event.stopPropagation();
         onClick?.();
       }}
-      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 rounded p-0.5 outline-none disabled:pointer-events-none disabled:opacity-40"
+      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 aria-disabled:hover:text-surface-400 rounded p-0.5 outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
     >
       <Icon size={12} />
     </button>
