@@ -15,13 +15,10 @@ import { createScenarioRunReportSlice } from "./slices/scenario-run-report-slice
 
 export type {
   BasemapId,
-  CreateInspectionInput,
-  CreateReportInput,
   CreateRunInput,
   CreateScenarioInput,
   CreateScenarioMutationInput,
   CreateScenarioDirectMutationInput,
-  NewInspectionInput,
   ProjectState,
   ScenarioSelection,
   ToolId,

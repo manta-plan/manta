@@ -329,7 +329,7 @@ In an issue, a step is written as its path of ids from the outermost playbook in
 ### `block`
 
 `block` is the registered name of the block that the step runs, such as `time_partition`.
-The [`with`](#with) of the step sets the settings of the block that a run cannot change.
+The [`with`](#with) of the step sets settings of the block, and a run can give the others.
 
 ### `playbook`
 
@@ -353,7 +353,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
 
     steps:
       - id: plan
-        playbook: expand.yaml
+        playbook: expansion.yaml
         inputs: inherit
 
       - id: dispatch
@@ -361,8 +361,8 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
         if: ${{ inputs.expansion_mode == 'overnight' }}
     ```
 
-    ```yaml title="expand.yaml"
-    name: expand
+    ```yaml title="expansion.yaml"
+    name: expansion
 
     initial_data:
       dims: [snapshot]
@@ -394,8 +394,8 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     from playbook.playbooks.syntax import ChoiceInput, InitialDataDoc
     from playbook_library import library_catalogue
 
-    expand = PlaybookDoc(
-        name="expand",
+    expansion = PlaybookDoc(
+        name="expansion",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         inputs={
             "expansion_mode": ChoiceInput(
@@ -424,7 +424,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
         name="expand_and_dispatch",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
-            PlaybookStepDoc(id="plan", playbook=expand, inputs="inherit"),
+            PlaybookStepDoc(id="plan", playbook=expansion, inputs="inherit"),
             BlockStepDoc(
                 id="dispatch",
                 block="rolling_horizon_dispatch",
@@ -472,8 +472,9 @@ On both kinds of step, `parse_doc` refuses a single expression in place of the m
 
 Each value in `with` is written out in place, or is an [expression](#expressions), at any depth of the mapping.
 In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping, and the one for `horizon` is inside `optimize_config`.
-A setting in `with` is fixed by the author of the playbook, as a value or through an expression.
-A run can give every other setting of the block, which [`apply_settings`](#settings-of-a-run) merges into `with`.
+A run can give every other setting of the block, and can replace a value that is written out in place.
+A value that `with` sets through an expression follows an input, so a run sets that input instead.
+[`apply_settings`](#settings-of-a-run) merges the settings of a run into `with`.
 
 Where the block can be imported, `find_playbook_issues` checks `with` against the settings model of the block.
 Where the block cannot be imported, `find_playbook_issues` checks `with` against the JSON schema of the block in the catalogue.
@@ -487,7 +488,7 @@ A JSON schema cannot state a rule that a block states in code.
 
 `if` is an [expression](#expressions).
 When it is false, the step does not run, and the next step receives the revision that the skipped step would have received.
-The [`expand` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
+The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
 For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
@@ -539,6 +540,7 @@ The message lists the inputs that the playbook has.
 `apply_settings(playbook, settings)` returns a copy of `playbook` with the settings of one run merged into the `with` of its steps.
 `settings` is a mapping from step id to the settings of that step.
 `apply_settings` merges nested mappings key by key, so a run can add a setting inside a mapping that `with` already has.
+A setting of the run replaces a value that is written out in place in `with`.
 For a `playbook` step, the entry contains the settings of the nested playbook, by its own step ids.
 `apply_settings` changes neither `playbook` nor `settings`.
 
@@ -567,22 +569,23 @@ print(applied.steps[1].with_)
 {'optimize_config': {'horizon': '${{ inputs.horizon }}', 'overlap': 24, 'solver_name': 'highs'}}
 ```
 
-`solver_name` sits beside the two settings that `with` fixes, and the expression for `horizon` is left for the run to evaluate.
+`solver_name` is beside the two settings that `with` sets, and the expression for `horizon` is left for the run to evaluate.
 
 `apply_settings` raises `PlaybookHasIssuesError`, with one `config` issue for each of these:
 
 - a step id that the playbook does not have
 - settings of a step that are not a mapping
-- a setting that `with` sets
+- a setting that `with` sets through an expression
 - a value that contains `${{`
 
-For the settings `{"dispatch": {"optimize_config": {"overlap": 48}}}`, the issue is:
+For the settings `{"dispatch": {"optimize_config": {"horizon": 48}}}`, the issue is:
 
 ```text
-[config] step 'dispatch', setting 'optimize_config.overlap': the playbook sets this to 24, so a run cannot set it. Leave it out of the settings
+[config] step 'dispatch', setting 'optimize_config.horizon': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
 ```
 
-The issue gives the path to `overlap` within the `with` of `dispatch`, where the playbook fixes it at `24`.
+The issue gives the path to `horizon` within the `with` of `dispatch`, and names the input that sets it.
+The settings `{"dispatch": {"optimize_config": {"overlap": 48}}}` raise no issue, because `overlap` is written out in place as `24`.
 
 ## Checking a playbook
 
@@ -594,7 +597,7 @@ from playbook.playbooks import find_playbook_issues, playbook_from_doc
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
-playbook = playbook_from_doc(library_playbooks()["expand"].doc, catalogue=library_catalogue())
+playbook = playbook_from_doc(library_playbooks()["capacity-expansion"].doc, catalogue=library_catalogue())
 for issue in find_playbook_issues(playbook, {"expansion_mode": "greenfield"}):
     print(issue)
 ```
@@ -700,46 +703,49 @@ For a playbook without such a file, `default_settings` is empty.
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `expand` | [`expand.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/expand.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Optimises capacities with one capacity expansion block, chosen by `expansion_mode`. It has no time aggregation step, so it is for small models only. |
-| `cluster-expand-dispatch` | [`cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/cluster_expand_dispatch.yaml) | `expansion_mode`: `overnight` or `myopic`, with `overnight` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, then optimises capacities. With `overnight`, a rolling horizon dispatch follows. |
+| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. |
+| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a number, with `2050` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, optimises capacities with the block that `expansion_mode` picks, then runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
-The `with` of each optimisation step in `cluster-expand-dispatch` sets `optimize_config.solver_name` to the `solver_name` input.
-Its default settings, in [`configs/cluster_expand_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/cluster_expand_dispatch.yaml), are:
+Both playbooks set their aggregation in `with`.
+`time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`.
+Each capacity expansion block solves by `seg_730`, with the buses merged by `country` and the assets by `technology_group`.
+In `capacity-expansion-plus-dispatch`, the `with` of each optimisation step also sets `optimize_config.solver_name` to the `solver_name` input.
+Its rolling horizon dispatch merges buses and assets the same way, but solves every hour of the one investment period that its `periods` lists:
 
 ```yaml
-cluster:
-  name: seg_730
-  segments: 730
-
-expansion_overnight:
-  aggregation:
-    snapshot: seg_730
-    bus: busmap_5
-    entity: technology_group
-
-expansion_myopic:
-  aggregation:
-    snapshot: seg_730
-    bus: busmap_5
-    entity: technology_group
-
-dispatch:
-  aggregation:
-    bus: busmap_5
-    entity: technology_group
-  load_shedding: {}
-  optimize_config:
-    horizon: 168
-    overlap: 24
+- id: dispatch
+  block: rolling_horizon_dispatch
+  with:
+    periods:
+      - ${{ inputs.dispatch_period }}
+    optimize_config:
+      solver_name: ${{ inputs.solver_name }}
+    aggregation:
+      bus: country
+      entity: technology_group
 ```
 
-With these settings, `time_partition` aggregates the time series into 730 segments and keeps the result as the time aggregation `seg_730`.
-The expansion step that runs then solves by `seg_730`.
-The rolling horizon dispatch then runs in windows of 168 hours that overlap by 24 hours.
-
+An expression in a list is evaluated like one in a mapping, so `periods` is `[2050]` with the default inputs.
+The overnight expansion step sets its `period` to `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
 `rolling_horizon_dispatch` fixes each capacity that has such a value in the revision it receives.
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
+
+The default settings of `capacity-expansion-plus-dispatch`, in [`configs/capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/configs/capacity_expansion_plus_dispatch.yaml), are:
+
+```yaml
+dispatch:
+  optimize_config:
+    horizon: 168
+    overlap: 24
+  load_shedding: {}
+```
+
+With these settings, the rolling horizon dispatch runs in windows of 168 hours that overlap by 24 hours, and adds load shedding.
+`capacity-expansion` has no default settings.
+
+The `initial_data` of both playbooks lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
+So both playbooks need a model with investment periods, a `country` bus property and a `technology_group` asset property, such as `HRV-SVN-full-res`.
 
 !!! info "See also"
 

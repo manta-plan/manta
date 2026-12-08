@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from manta.entities import DatarecordSession, Project
 from manta.services import datarecord_session_service
 
-STORE = "ac-dc-meshed"
+STORE = "HRV-SVN-aggregated"
 REGISTRATION = {"kind": "view", "store": STORE, "revision": str(uuid4()), "packs": ["pypsa-eur"]}
 
 

@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Security, status
 
 from manta.routes.v1.requests.list_runs_request import ListRunsRequest
-from manta.routes.v1.requests.run_request import CreateRunRequest
+from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
 from manta.services.auth_service import authenticated_user
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
@@ -33,7 +33,8 @@ def create_run(
     return service.create_run(
         project_uuid=request.project_uuid,
         playbook=request.playbook.name,
-        config=request.playbook.config,
+        inputs=request.playbook.inputs,
+        settings=request.playbook.settings,
         store_url=request.data_record.store_url,
         revision_uuid=request.data_record.revision_uuid,
         user=user,
@@ -85,7 +86,8 @@ def get_run_steps(
 @router.get("/{run_uuid}/logs", response_model=GetRunLogsResult)
 def get_run_logs(
     run_uuid: UUID,
+    request: Annotated[GetRunLogsRequest, Query()],
     user: AuthenticatedUserResult = Security(authenticated_user),
     service: RunService = Depends(),
 ) -> GetRunLogsResult:
-    return service.get_run_logs(run_uuid, user=user)
+    return service.get_run_logs(run_uuid, user=user, step=request.step, offset=request.offset)

@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, describe, expect, it } from "vitest";
-import { setRecordCatalog } from "../../../project/lib/record-server/client";
+import { describe, expect, it } from "vitest";
+import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
 import { busCarrierOrder } from "../graph/graph-data";
 import { shortId } from "../graph/graph-look";
@@ -38,7 +38,7 @@ import {
 } from "../map-graph-data";
 import { mapSummaryText } from "../map/map-summary";
 
-afterEach(() => setRecordCatalog(null));
+const handle = new RecordHandle("project", "store", "rec", new Map());
 
 const bus = (name: string, location: string, x: number, y: number, carrier = "AC"): BusRow => ({
   bus: name,
@@ -357,35 +357,36 @@ describe("what the level highlights", () => {
 });
 
 describe("layer shading", () => {
-  it("has a query for every region shading and line colouring, in the shown catalog", () => {
-    setRecordCatalog("rec");
+  it("has a query for every region shading and line colouring, in the handle's revision", () => {
     for (const { options } of REGION_SHADING_ROWS) {
       for (const option of options) {
         for (const withResults of [false, true]) {
-          const { sql } = regionSql(option.id, withResults);
+          const { sql } = regionSql(handle, option.id, withResults);
           expect(sql.length).toBeGreaterThan(0);
           // Every relation is qualified; none is bare.
-          expect(sql).not.toMatch(/FROM (attributes|properties|manta)\./);
+          expect(sql.replaceAll(handle.prefix, "rec")).not.toMatch(
+            /FROM (attributes|properties|manta)\./,
+          );
         }
       }
     }
     for (const option of LINE_COLOURING_OPTIONS)
-      expect(lineSql(option.id, true).sql).toContain("e.entity AS key");
+      expect(lineSql(handle, option.id, true).sql).toContain("e.entity AS key");
   });
 
   it("reads the optimised capacity only with results", () => {
-    setRecordCatalog("rec");
-    expect(regionSql("generator-capacity", false).sql).not.toContain("capacity_opt");
-    expect(regionSql("generator-capacity", true).sql).toContain(
+    expect(regionSql(handle, "generator-capacity", false).sql).not.toContain("capacity_opt");
+    expect(regionSql(handle, "generator-capacity", true).sql).toContain(
       "coalesce(e.capacity_opt, e.capacity)",
     );
-    expect(regionSql("generator-capacity", true).unit).toBe("MW, optimised");
-    expect(lineSql("capacity", false).unit).toBe("MVA");
+    expect(regionSql(handle, "generator-capacity", true).unit).toBe("MW, optimised");
+    expect(lineSql(handle, "capacity", false).unit).toBe("MVA");
   });
 
   it("reads storage volume from max_hours through the attribute summary", () => {
-    setRecordCatalog("rec");
-    expect(regionSql("storage-volume", false).sql).toContain("rec.attribute_summary");
+    expect(regionSql(handle, "storage-volume", false).sql).toContain(
+      `${handle.prefix}.attribute_summary`,
+    );
   });
 
   it("marks the shadings that need run results", () => {

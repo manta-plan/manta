@@ -61,12 +61,12 @@ A project has four tabs, switched from the header or with the keys `1` to `4` (`
 | Build   | `/project/:id/build[/:pageId]`     | The record and its scenarios: the level pages, plus drafting scenario changes |
 | Run     | `/project/:id/run[/:runId]`        | Runs and playbooks                                                            |
 | Inspect | `/project/:id/inspect[/:pageId]`   | The same level pages over a run result                                        |
-| Analyse | `/project/:id/analyse[/:reportId]` | Inspections, data pages and reports over the record and its run results       |
+| Analyse | `/project/:id/analyse[/:reportId]` | Dashboards of widgets over the record and its run results                     |
 
 `/project/:id` opens Build.
 On Build and Inspect the sidebar holds the Scenarios panel over the Record tree, and the main area is a **level page** (`src/features/level/`): the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.
 Clicking a row of the Record tree, a tile or a table cell opens the page of that level; each of the table, the Map & graph and the chart drawer opens full screen.
-Every read of the record goes through `src/features/project/lib/record-server/` (`serverName()` names the relations) and the SQL modules next to each block (`level-sql.ts`, `tiles/tile-sql.ts`, `table/table-queries.ts`, `chart/chart-sql.ts`, `map-graph/map/map-shading.ts`, `scenarios/change-sql.ts`).
+Every read of the record goes through `src/features/project/lib/record-server/` (`RecordHandle.name()` names the relations) and the SQL modules next to each block (`level-sql.ts`, `tiles/tile-sql.ts`, `table/table-queries.ts`, `chart/chart-sql.ts`, `map-graph/map/map-shading.ts`, `scenarios/change-sql.ts`).
 
 <!-- --8<-- [start:docs-dev] -->
 
@@ -133,11 +133,11 @@ Set these up first, in order.
    - The "Example project" already has copies of every record (step 1).
    - Every newly registered user also gets an "Example project" of their own, when `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default).
    - For any other project, create the path `s3://manta/<project_uuid>/` and copy the records into it, following the same layout as the backend.
-     For example, `s3://manta/example-data/BEL-pre-aggregated` goes to `s3://manta/<project_uuid>/BEL-pre-aggregated`.
+     For example, `s3://manta/example-data/HRV-SVN-aggregated` goes to `s3://manta/<project_uuid>/HRV-SVN-aggregated`.
      You can browse and upload in the SeaweedFS dashboard at <http://localhost:23646>.
 
 4. **Check in the app.** With the records in the project's S3 path, the data catalogue lists the project's stores.
-   The project opens the store it names, else `BEL-pre-aggregated-incl-patches-incl-results`, else its first.
+   The project opens the store it names, else `HRV-SVN-full-res-incl-results`, else its first.
    Create a run, pick a playbook, and run it.
    The run uses the data record the project opens.
    If the app shows a data error, the datarecord session did not start, or `/quack` does not reach the frontend's Caddy.

@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { serverName, sqlString } from "../project/lib/record-server/client";
+import { sqlString } from "../project/lib/record-server/client";
+import type { RecordHandle } from "../project/lib/record-server/handle";
 import { levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
@@ -20,7 +21,7 @@ import type { TimeWindow } from "./level-store";
 //                narrowingFilters)
 //   span         the period's snapshots inside the time window
 //
-// Every relation is in the shown catalog (serverName). Values are written in
+// Every relation is in the revision a RecordHandle names (handle.name). Values are written in
 // with sqlString / numbers, never interpolated raw.
 
 /**
@@ -48,6 +49,12 @@ export interface LevelQueryScope {
   filter?: CrossFilter | null;
 }
 
+/** The context of a level read: what to read (scope) and the revision to read it in (handle). */
+export interface QueryContext {
+  handle: RecordHandle;
+  scope: LevelQueryScope;
+}
+
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
 
 /** The period as a number for build_year arithmetic; a period that isn't one (a label) makes every entity active. */
@@ -58,7 +65,7 @@ function periodNumber(period: string): string {
 }
 
 /** The `entities` CTE body. */
-export function entitiesSql(period: string): string {
+export function entitiesSql(handle: RecordHandle, period: string): string {
   const y = periodNumber(period);
   return `
     SELECT e.entity, e.ctype, e.carrier,
@@ -75,14 +82,14 @@ export function entitiesSql(period: string): string {
            coalesce(s.lifetime, 'inf'::DOUBLE) AS lifetime,
            coalesce(${y} IS NULL OR (coalesce(s.build_year, 0) <= ${y} AND ${y} < coalesce(s.build_year, 0) + coalesce(s.lifetime, 'inf'::DOUBLE)), true)
              AND coalesce(s.active, true) AS in_period
-    FROM ${serverName("properties.entity")} e
-    LEFT JOIN ${serverName("manta.attached")} a USING (entity)
+    FROM ${handle.name("properties.entity")} e
+    LEFT JOIN ${handle.name("manta.attached")} a USING (entity)
     LEFT JOIN (
         SELECT entity, any_value(bus0) AS bus0, any_value(location0) AS location0,
                min(bus1) AS bus1, min(location1) AS location1,
                list(DISTINCT bus1 ORDER BY bus1) AS outputs,
                list(DISTINCT location1 ORDER BY location1) AS output_locations
-        FROM ${serverName("manta.branches")} GROUP BY entity
+        FROM ${handle.name("manta.branches")} GROUP BY entity
     ) b USING (entity)
     LEFT JOIN (
         SELECT label AS entity,
@@ -91,7 +98,7 @@ export function entitiesSql(period: string): string {
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute = 'build_year') AS build_year,
                max(TRY_CAST(constant AS DOUBLE)) FILTER (WHERE attribute = 'lifetime') AS lifetime,
                bool_and(TRY_CAST(constant AS BOOLEAN)) FILTER (WHERE attribute = 'active') AS active
-        FROM ${serverName("manta.attribute_summary")}
+        FROM ${handle.name("manta.attribute_summary")}
         WHERE dim = 'entity' AND bus IS NULL
           AND attribute IN ('p_nom', 's_nom', 'e_nom', 'p_nom_opt', 's_nom_opt', 'e_nom_opt', 'build_year', 'lifetime', 'active')
         GROUP BY label
@@ -187,16 +194,20 @@ export function spanCondition(
 }
 
 /** The `span` CTE body: the period's snapshots in the window. */
-export function spanSql(period: string, timeWindow: TimeWindow | null): string {
-  return `SELECT snapshot FROM ${serverName("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
+export function spanSql(
+  handle: RecordHandle,
+  period: string,
+  timeWindow: TimeWindow | null,
+): string {
+  return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
 }
 
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
-export function levelCtes(scope: LevelQueryScope): string {
+export function levelCtes({ handle, scope }: QueryContext): string {
   return [
-    `entities AS (${entitiesSql(scope.period)})`,
+    `entities AS (${entitiesSql(handle, scope.period)})`,
     `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null, scope.lines)})`,
-    `span AS (${spanSql(scope.period, scope.timeWindow)})`,
+    `span AS (${spanSql(handle, scope.period, scope.timeWindow)})`,
   ].join(",\n");
 }
 

@@ -17,8 +17,10 @@ function isDraft(value: unknown): value is RunDraft {
     typeof draft.projectId === "string" &&
     typeof draft.playbook === "string" &&
     typeof draft.createdAt === "string" &&
-    typeof draft.config === "object" &&
-    draft.config !== null &&
+    typeof draft.inputs === "object" &&
+    draft.inputs !== null &&
+    typeof draft.settings === "object" &&
+    draft.settings !== null &&
     typeof draft.dataRecord === "object" &&
     draft.dataRecord !== null
   );
@@ -30,7 +32,8 @@ export function loadDrafts(): RunDraft[] {
 
     if (typeof stored !== "object" || stored === null) return [];
 
-    // Entries that are not drafts (an older or edited store) are dropped, not trusted.
+    // Entries that are not drafts (an edited store, or a draft saved with one `config` in
+    // place of inputs and settings) are dropped, not trusted.
     return Object.values(stored).flatMap((list) =>
       Array.isArray(list) ? list.filter(isDraft) : [],
     );

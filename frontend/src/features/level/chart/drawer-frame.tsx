@@ -102,7 +102,7 @@ function PeriodNote() {
           }),
         ]
       : null,
-    () => loadAxis(scope!),
+    (handle) => loadAxis({ handle, scope: scope! }),
   );
   if (!scope) return null;
   const hourly = axis.status === "ready" && axis.data.weights.every((weight) => weight === 1);

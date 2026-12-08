@@ -251,6 +251,7 @@ def segment_starts(rev: Revision, n_segments: int) -> DuckDBPyRelation:
     return rev.store.workspace.con.from_df(pd.DataFrame({"_position": positions}))
 
 
+# --8<-- [start:docs-block]
 class TimePartitionConfig(ConfigSchema):
     model_config = ConfigDict(title="Time Partitioning")
 
@@ -296,3 +297,6 @@ class TimePartition(MantaBlock[TimePartitionConfig]):
         else:
             starts = resample_starts(base, self.config.n_hours)
         return add_time_aggregation(base, self.config.name, starts)
+
+
+# --8<-- [end:docs-block]

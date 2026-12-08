@@ -47,6 +47,11 @@ uv run alembic downgrade -1   # roll back one revision
 uv run alembic current        # show the currently applied revision
 ```
 
+The chat's docs index (`doc_chunks`, an entity on `VectorBase`) lives in a separate pgvector database, with its own revisions in `src/manta/migrations_vector/`.
+Startup migrates only the app database, so the app starts while the vector database is down.
+`manta-ingest-docs` migrates the vector database before it reads or writes the docs index.
+Run the commands above against the vector database with `--name vector`, for example `uv run alembic --name vector revision --autogenerate -m "describe the change"`.
+
 ## File storage
 
 Files are stored in S3-compatible object storage — [SeaweedFS](https://github.com/seaweedfs/seaweedfs) locally (see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#services)), via [`S3FileStorageService`](https://github.com/manta-plan/manta/blob/main/backend/src/manta/services/s3_file_storage_service.py) (boto3 under the hood).
@@ -57,7 +62,7 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-01` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-08` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
@@ -77,14 +82,33 @@ The stores, sizes and `base` revisions:
 | `BEL-pre-aggregated` | 0.5 MB | `34329fae-7b73-47ad-9d75-c272402d9bef` |
 | `BEL-pre-aggregated-hourly` | 2.5 MB | `e2644490-52cc-4cb9-8b0a-b61676a3c193` |
 | `BEL-pre-aggregated-incl-patches-incl-results` | 13.3 MB | `ae494e77-68a6-4a05-87bd-ca2229eec703` |
+| `HRV-SVN-aggregated` | 0.7 MB | `3a8848c2-8c11-42f7-8eb7-3d966dfeb853` |
 | `HRV-SVN-full-res` | 16.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
 | `BEL-full-res` | 25.9 MB | `71869ed7-15b8-458f-ba56-2f7ce0249e5e` |
+| `HRV-SVN-full-res-incl-results` | 53.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
 | `HRV-SVN-full-res-weather-years` | 116.4 MB | `7629601e-e454-4986-b857-fe14493144fa` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`HRV-SVN-full-res-weather-years` is left out of `EXAMPLE_DATA_STORES` by default for its size.
-The integration tests download only `ac-dc-meshed`.
+`backend/.env` leaves the Belgian stores out of `EXAMPLE_DATA_STORES`, because the app offers the Croatian-Slovenian model and each store is copied into every new account's project.
+It also leaves out `HRV-SVN-full-res-weather-years`, for its size.
+`HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
+The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
+To replace the run, on a deployment where it ran:
+
+1. Export its store with `scripts/example-data/export_store.py`, passing the revisions of the steps you want to show.
+   The script stops if `store.json` names a revision it would leave out.
+2. In each result revision's `manifest.json`, set `meta` to `manta.kind: result`, and add the revision to `references` in `store.json`.
+3. Upload the store to a new dated folder of the public bucket, and set `PUBLIC_DATA_VERSION` to that folder, both in `services/example_data_service.py` and in `playbook-library/src/playbook_library/public_data.py`.
+4. Export the run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
+   Save its output as `config/example_run.json`.
+   The backend checks at each signup that every revision the file names is in the copied store, and adds no run if one is missing.
+
+A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
+So after replacing a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or start it with its data reset, before the next start downloads the store again.
+Accounts that already exist keep their own copies and get no example run, because the backend only copies stores and adds the run when an account is created.
+So to give every account the new stores and the example run, deploy with `--reset-data`, which deletes all users, projects and runs.
+The integration tests download only `HRV-SVN-aggregated`.
 
 Keycloak only imports the realm into a fresh database.
 If your Keycloak volume predates the pinned `manta-admin` id, recreate it once with `docker compose --env-file ../backend/.env -f compose-dev-services.yaml down -v` (from `docker/`), or `manta-admin` won't own its example project.
@@ -102,6 +126,30 @@ uv run ruff format .    # format
 
 A [pre-commit](https://pre-commit.com/) hook runs Ruff automatically before each commit and auto-fixes what it can.
 For the one-time setup, see [Pre-commit hooks](https://github.com/manta-plan/manta/blob/main/CONTRIBUTING.md#pre-commit-hooks) in `CONTRIBUTING.md`.
+
+### Fake secrets in tests
+
+Tests hold no value that looks like a secret, not even a fake one.
+The [Betterleaks](https://github.com/betterleaks/betterleaks) secret scan cannot tell a fake secret from a real one, so a fake one fails the scan on every commit that touches it.
+
+Three tests on the chat branch held fake secrets, and were removed for now:
+
+| Removed test | What it checked |
+| --- | --- |
+| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before Claude reads them. |
+| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to Claude. |
+| `test_the_vector_engine_gives_up_connecting_within_seconds` in `tests/unit/config/test_vector_database_config.py` | The vector database URL is built from the `VECTOR_POSTGRES_*` environment variables, with a connect timeout. |
+
+The chat sends what its tools return to Claude, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
+Until they come back, check that behaviour by hand when you change the redaction or a run tool.
+
+The fake values are still in the branch's history, in the commits that added these tests.
+[`.betterleaksignore`](https://github.com/manta-plan/manta/blob/main/.betterleaksignore) at the repo root lists those findings so the history scan passes.
+Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
+Never add a line for a new finding; remove the secret instead.
+
+The only real secret the backend needs is the Claude API key for the chat.
+It goes in your 1password secret manager, never in git.
 
 ## Testing
 
@@ -191,4 +239,4 @@ Without a URL the endpoint returns `503`.
 
 ## Manually testing a run
 
-To run a playbook on real model data through the REST API, follow [Run a playbook through the REST API](../docs/contributing/manual-run.md).
+To run a playbook on real model data through the REST API, follow [Run a playbook through the REST API](../docs/howto/run-a-playbook-through-the-rest-api.md).

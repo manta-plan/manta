@@ -31,6 +31,8 @@ So the backend process stays small and installs no solver and no modelling frame
 
 The `runs` table links a project to a Prefect flow run and has no status, progress or log column.
 State kept in two places drifts apart, so the backend reads it from Prefect on every request.
+The one exception is the example run that the backend adds to a new account's Example project.
+That run never ran in the deployment's Prefect, so its row holds a `snapshot` of its state, steps and logs instead of a flow run id.
 
 
 3. The environment is the unit of isolation.
@@ -277,7 +279,7 @@ Each kind of data has one home, and Prefect holds pointers to model data but nev
 
 | Store              | What it contains                                                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres           | The backend's `users`, `projects` and `runs` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name and the Prefect flow run id. |
+| Postgres           | The backend's `users`, `projects` and `runs` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. An example run has a `snapshot` of its state, steps and logs instead of a flow run id. |
 | Object store       | The versioned stores of model data (datarecord stores), where every block writes a new revision of the model. Prefect's result storage, under `prefect-results/`. The folder `<project uuid>/runs/<run uuid>/output/`, where the backend lists a run's output files. |
 | Prefect            | Each flow run's parameters, state, and logs. The parameters of a `run-playbook` flow run are the playbook document, the input values, the starting record, and the catalogue. |
 
@@ -287,8 +289,8 @@ Model data never passes through Prefect or the workers, because only records cro
 
 No block writes to a run's output folder, so the models a run produces are found only as revisions in the datarecord store.
 
-The `runs` table does not contain a run's settings or status.
-The backend reads both back from the Prefect flow run each time a client asks for a run.
+The `runs` table has the inputs and settings a run was created with, and does not contain the run's status.
+The backend reads the status back from the Prefect flow run each time a client asks for a run.
 [Orchestration with Prefect](orchestration.md#the-runs-table) gives the reasons.
 
 ## Technologies

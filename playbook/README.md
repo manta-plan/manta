@@ -130,7 +130,7 @@ Rather than design a new YAML syntax, we loosely follow the [workflow syntax of 
 This playbook has one step for each of three ways to optimise capacities, and the `expansion_mode` input sets which one runs:
 
 ```yaml
-name: expand
+name: expansion
 
 initial_data:
   dims: [snapshot]
@@ -216,16 +216,16 @@ Each value, at any depth, is either written in place or an expression:
 
 Here `horizon` takes the value of the `horizon` input, and `overlap` is always 24.
 
-A setting in `with` is fixed by the author of the playbook.
-A run gives every other setting of a block by step id, and `apply_settings(playbook, settings)` merges these into the `with` of a copy of the playbook.
-It refuses a setting that `with` already sets.
-For the step above, the settings `{"dispatch": {"optimize_config": {"overlap": 48}}}` are refused with:
+A run gives settings of a block by step id, and `apply_settings(playbook, settings)` merges these into the `with` of a copy of the playbook.
+A setting of the run replaces a value that is written in place, so `{"dispatch": {"optimize_config": {"overlap": 48}}}` sets `overlap` to 48.
+`apply_settings` refuses a setting that `with` sets through an expression.
+For the step above, the settings `{"dispatch": {"optimize_config": {"horizon": 48}}}` are refused with:
 
 ```text
-[config] step 'dispatch', setting 'optimize_config.overlap': the playbook sets this to 24, so a run cannot set it. Leave it out of the settings
+[config] step 'dispatch', setting 'optimize_config.horizon': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
 ```
 
-A run can still give `optimize_config.solver_name`, which `with` does not set.
+A run can also give `optimize_config.solver_name`, which `with` does not set.
 To let one value reach several steps, declare an input and read it in `with`.
 
 Each step has its own `id`, so `overnight_capacity_expansion` can appear as both `expansion_2030` and `expansion_2040`, each with its own settings.
@@ -253,7 +253,7 @@ initial_data:
 
 steps:
   - id: plan
-    playbook: expand.yaml
+    playbook: expansion.yaml
     inputs: inherit
 
   - id: dispatch
@@ -261,7 +261,7 @@ steps:
     if: ${{ inputs.expansion_mode == 'overnight' }}
 ```
 
-So `expand_and_dispatch` takes the `expansion_mode` input of `expand.yaml`, and the `if` of `dispatch` can refer to it.
+So `expand_and_dispatch` takes the `expansion_mode` input of `expansion.yaml`, and the `if` of `dispatch` can refer to it.
 If the outer playbook already has an input of the same name as an inherited one, the check reports a `structure` issue.
 `load_playbook` raises `PlaybookLoadError` for a playbook document that nests itself, directly or through another playbook.
 
@@ -277,7 +277,7 @@ for issue in find_playbook_issues(playbook, inputs):
     print(issue)
 ```
 
-For the shipped `expand` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
+For the shipped `capacity-expansion` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
 
 ```text
 [inputs] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']

@@ -14,7 +14,7 @@ import {
 } from "./tree-nodes";
 import { useElementSize } from "../../project/lib/use-element-size";
 import { useProjectStore } from "../../project/store/project-store";
-import { isDropped, readShown, useShownCatalog, useShownData } from "../../project/lib/record-data";
+import { isDropped, readShown, useShownData, useShownHandle } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { levelOfPageId, levelPageId, type Level } from "../level";
 import { NO_SELECTION, useLevelStore } from "../level-store";
@@ -191,7 +191,7 @@ function useRevealRow(
   const placeData = useShownData(
     "change-entity-place",
     placeEntity === null ? null : [placeEntity],
-    () => loadEntityPlace(placeEntity!),
+    (handle) => loadEntityPlace(handle, placeEntity!),
   );
   const place: EntityPlace | null | undefined =
     placeData.status === "ready" ? placeData.data : placeData.status === "error" ? null : undefined;
@@ -238,17 +238,21 @@ export function RecordTree() {
   const reconnect = useProjectStore((s) => s.reconnect);
   const { period } = usePeriods();
   const counts = useLastReady(
-    useShownData("tree-counts", period === null ? null : [period], () => treeCounts(period!)),
+    useShownData("tree-counts", period === null ? null : [period], (handle) =>
+      treeCounts(handle, period!),
+    ),
   );
   const locations = useLastReady(
-    useShownData("tree-locations", period === null ? null : [period], () => treeLocations(period!)),
+    useShownData("tree-locations", period === null ? null : [period], (handle) =>
+      treeLocations(handle, period!),
+    ),
   );
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Record<string, TreeNode[]>>({});
   const [search, setSearch] = useState("");
   const treeRef = useRef<TreeApi<TreeNode> | null>(null);
   const openLevel = useOpenLevel();
-  const { catalog } = useShownCatalog();
+  const { handle } = useShownHandle();
   // Folders asked for: loaded, loading, or waiting out a scenario switch.
   const wanted = useRef(new Set<string>());
   const loading = useRef(new Set<string>());
@@ -261,17 +265,17 @@ export function RecordTree() {
   const treeDataRef = useRef(treeData);
   treeDataRef.current = treeData;
 
-  // One folder's children in the shown catalog and period: from the cache
+  // One folder's children in the shown handle and period: from the cache
   // at once if read before, else read. Until then the folder shows what it
-  // had, or skeleton rows. During a switch (no catalog) it waits; the
+  // had, or skeleton rows. During a switch (no handle) it waits; the
   // switch's end loads it.
   const fetchChildren = useCallback(
     (id: string, force: boolean) => {
       wanted.current.add(id);
-      const key = `${catalog}\n${period}\n${id}`;
+      const key = `${handle?.project}\n${handle?.prefix}\n${period}\n${id}`;
       if (
         !record ||
-        !catalog ||
+        !handle ||
         period === null ||
         (!force && loaded[id]) ||
         loading.current.has(key)
@@ -279,8 +283,8 @@ export function RecordTree() {
         return;
       const lazy = findTreeNode(treeDataRef.current ?? [], id)?.lazy;
       if (!lazy) return;
-      const { cached, read } = readShown("tree-children", catalog, [id, period], () =>
-        loadChildren(lazy, id, record, period),
+      const { cached, read } = readShown("tree-children", handle, [id, period], (handle) =>
+        loadChildren(handle, lazy, id, record, period),
       );
       if (cached) {
         setLoaded((current) => ({ ...current, [id]: orNone(id, cached) }));
@@ -299,7 +303,7 @@ export function RecordTree() {
         })
         .finally(() => loading.current.delete(key));
     },
-    [catalog, loaded, period, record],
+    [handle, loaded, period, record],
   );
   const ensureLoaded = useCallback((id: string) => fetchChildren(id, false), [fetchChildren]);
 
@@ -307,9 +311,9 @@ export function RecordTree() {
   // The previous lists stay until each arrives.
   useEffect(() => {
     for (const id of wanted.current) fetchChildren(id, true);
-    // Only when the catalog or period changes.
+    // Only when the handle or period changes.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog, period]);
+  }, [handle, period]);
 
   // The open level's row is unfolded to and scrolled into view, whether
   // it was picked here, in search, in the table or on the map; so is the

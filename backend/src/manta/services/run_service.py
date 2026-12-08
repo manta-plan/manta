@@ -5,6 +5,7 @@
 import json
 import logging
 from contextlib import suppress
+from dataclasses import dataclass
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
@@ -46,7 +47,7 @@ from manta.config.database_config import get_db_session
 from manta.config.run_limit_config import max_concurrent_runs_per_user
 from manta.entities import Project, Run
 from manta.services.errors import AuthorizationError
-from manta.services.playbook_service import PlaybookService, config_of_run, run_inputs
+from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
     CreateRunResult,
@@ -56,16 +57,27 @@ from manta.services.results.run_result import (
     GetRunStepsResult,
     GetRunSummaryResult,
     ListRunsResult,
+    ListUserRunsResult,
     RunStepResult,
+    UserRunResult,
 )
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
 
 logger = logging.getLogger(__name__)
 
+_USER_RUNS_STATUS_SCAN = 50
+"""How many of a user's newest runs list_user_runs() looks through for a status. A
+run's status is only known to Prefect, one request per run."""
+
 
 TIMED_OUT_STATUS = "TIMED_OUT"
 """The status of a run, or of one of its steps, that exceeded its timeout."""
+
+RUN_LOG_PAGE_SIZE = 200
+"""The most log lines one read of a run's logs returns. It is also the most Prefect
+returns for a read that names no limit, and it is named here so that a change to the
+Prefect server's settings cannot change what the endpoint returns."""
 
 _RUN_LIMIT_LOCK_CLASS = 1
 """The first key of the advisory lock that admits one of a user's run requests at a time;
@@ -87,12 +99,9 @@ def ensure_prefect_ready() -> None:
         raise PrefectUnavailableError(f"Prefect API is not reachable: {error}") from error
 
 
-def _read_flow_run(flow_run_id: UUID) -> FlowRun:
-    with get_client(sync_client=True) as client:
-        return client.read_flow_run(flow_run_id)
-
-
 def _read_flow_runs(flow_run_ids: list[UUID]) -> dict[UUID, FlowRun]:
+    if not flow_run_ids:
+        return {}
     with get_client(sync_client=True) as client:
         flow_runs = {}
         for flow_run_id in flow_run_ids:
@@ -103,6 +112,8 @@ def _read_flow_runs(flow_run_ids: list[UUID]) -> dict[UUID, FlowRun]:
 def _read_existing_flow_runs(flow_run_ids: list[UUID]) -> dict[UUID, FlowRun]:
     """Like `_read_flow_runs`, but leaves out a flow run Prefect no longer has. For the
     deletion preflight only: an earlier, partly failed delete may have removed some."""
+    if not flow_run_ids:
+        return {}
     with get_client(sync_client=True) as client:
         flow_runs = {}
         for flow_run_id in flow_run_ids:
@@ -127,13 +138,17 @@ def _count_active_flow_runs(flow_run_ids: list[UUID]) -> int:
         )
 
 
-def _read_flow_run_logs(flow_run_id: UUID) -> tuple[FlowRun, list[str]]:
+def _read_flow_run_logs(flow_run_id: UUID, offset: int) -> list[str]:
+    """The messages of one flow run's own log, oldest first: at most RUN_LOG_PAGE_SIZE
+    of them, starting after the first `offset`. The log of a child flow run is not part
+    of it."""
     with get_client(sync_client=True) as client:
-        flow_run = client.read_flow_run(flow_run_id)
         logs = client.read_logs(
-            log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id]))
+            log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id])),
+            limit=RUN_LOG_PAGE_SIZE,
+            offset=offset,
         )
-        return flow_run, [log.message for log in logs]
+        return [log.message for log in logs]
 
 
 def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[FlowRun]]:
@@ -153,6 +168,31 @@ def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[Flo
         return flow_run, block_runs
 
 
+def _latest_block_runs_by_step_name(block_runs: list[FlowRun]) -> dict[str, FlowRun]:
+    """Each step's block run, by the step name it was dispatched with. Should a step
+    ever have more than one (the playbook run was retried), the latest wins."""
+    return {
+        block_run.parameters["step_name"]: block_run
+        for block_run in sorted(block_runs, key=lambda block_run: block_run.created)
+    }
+
+
+def _step_not_found(step_name: str) -> HTTPException:
+    """The 404 for a step name the run's playbook has no step of."""
+    return HTTPException(
+        status_code=404, detail=f"Step {step_name} not found in the run's playbook"
+    )
+
+
+def _step_block_run(flow_run: FlowRun, block_runs: list[FlowRun], step_name: str) -> FlowRun | None:
+    """The block run of the step `step_name` of a playbook's flow run, or None for a
+    step with no block run: one that has not started, is skipped, or runs a nested
+    playbook. A name the playbook has no step of is a 404."""
+    if step_name not in {step.id for step in _flow_run_playbook(flow_run).steps}:
+        raise _step_not_found(step_name)
+    return _latest_block_runs_by_step_name(block_runs).get(step_name)
+
+
 def _flow_run_status(flow_run: FlowRun) -> str:
     """A flow run's status: the type of its Prefect state, except for a timeout.
 
@@ -168,18 +208,11 @@ def _flow_run_status(flow_run: FlowRun) -> str:
     return state.type.value
 
 
-def _flow_run_config(flow_run: FlowRun) -> dict:
-    # TODO(post-MVP): a shortcut for the MVP — the config a run was started with is
-    # read back from the parameters Prefect stored on its flow run, since Manta
-    # doesn't persist it itself. It belongs to the run, not to a playbook, so when
-    # the playbook entity is defined (see the TODOs on Run.playbook and
-    # CreateRunRequest.config), store it on Run itself and read it from there.
-    return config_of_run(_flow_run_playbook(flow_run), flow_run.parameters["inputs"])
-
-
 def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
-    # TODO(post-MVP): the same shortcut as _flow_run_config. Store the revision a run
-    # started from on Run itself once data records are tracked in Manta's database.
+    # TODO(post-MVP): a shortcut for the MVP — the revision a run started from is read
+    # back from the parameters Prefect stored on its flow run, since Manta doesn't
+    # persist it itself. Store it on Run itself once data records are tracked in
+    # Manta's database.
     return _data_record_result(flow_run.parameters["revision"])
 
 
@@ -189,8 +222,59 @@ def _data_record_result(data: dict) -> DataRecordResult:
     return DataRecordResult(store_url=ref.store, revision_uuid=ref.id)
 
 
+def _flow_run_ids(runs: list[Run]) -> list[UUID]:
+    """The Prefect flow run of each run that has one, which every run but a snapshot does."""
+    return [run.prefect_flow_run_id for run in runs if run.prefect_flow_run_id is not None]
+
+
+def _run_status(run: Run, flow_runs: dict[UUID, FlowRun]) -> str:
+    """A snapshot run's recorded status, or else its Prefect flow run's."""
+    if run.snapshot is not None:
+        return run.snapshot["status"]
+    return _flow_run_status(flow_runs[run.prefect_flow_run_id])
+
+
+@dataclass(frozen=True)
+class _Snapshot:
+    """A run served as recorded in Run.snapshot, rather than read from Prefect. Its
+    revisions are in the project's own copy of the store it ran on, at `store_url`."""
+
+    data: dict
+    store_url: str
+
+    @property
+    def status(self) -> str:
+        return self.data["status"]
+
+    def record(self, revision: str) -> DataRecordResult:
+        return DataRecordResult(store_url=self.store_url, revision_uuid=UUID(revision))
+
+    def steps(self) -> list[RunStepResult]:
+        return [
+            RunStepResult.model_validate(
+                {
+                    **{key: value for key, value in step.items() if key != "logs"},
+                    "output": None if step["output"] is None else self.record(step["output"]),
+                }
+            )
+            for step in self.data["steps"]
+        ]
+
+    def logs(self, step_name: str | None, offset: int) -> list[str]:
+        """One page of the recorded log of the playbook's own flow run, or of `step_name`'s
+        block run, as `_read_flow_run_logs` pages a log in Prefect."""
+        if step_name is None:
+            lines = self.data["logs"]
+        else:
+            steps = {step["name"]: step for step in self.data["steps"]}
+            if step_name not in steps:
+                raise _step_not_found(step_name)
+            lines = steps[step_name]["logs"]
+        return lines[offset : offset + RUN_LOG_PAGE_SIZE]
+
+
 def _flow_run_playbook(flow_run: FlowRun) -> Playbook:
-    # TODO(post-MVP): the same shortcut as _flow_run_config — the playbook a run
+    # TODO(post-MVP): the same shortcut as _flow_run_data_record — the playbook a run
     # was started with is rebuilt from its flow run's parameters (the document and
     # catalogue it was dispatched with), rather than looked up live in the library
     # by Run.playbook, which may have changed since. Read it from the playbook
@@ -295,27 +379,24 @@ class RunService:
         self,
         project_uuid: UUID,
         playbook: str,
-        config: dict | None,
+        inputs: dict,
+        settings: dict[str, dict],
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
     ) -> CreateRunResult:
         project = self.user_service.get_owned_project(project_uuid, user)
 
-        run_config = (
-            config if config is not None else self.playbook_service.default_config(playbook)
-        )
-
-        # Before a run is minted or anything is dispatched, so a config that cannot
-        # work is refused here with every reason, rather than failing minutes later
-        # inside a block's container.
-        self.playbook_service.raise_for_config_issues(playbook, run_config)
+        # Before a run is minted or anything is dispatched, so inputs and settings that
+        # cannot work are refused here with every reason, rather than failing minutes
+        # later inside a block's container.
+        self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
         self._raise_for_record_issues(project, store_url, revision_uuid)
 
         self._raise_if_at_run_limit(user)
 
         run_uuid = uuid4()
-        run_playbook = self.playbook_service.run_playbook(playbook, run_config)
+        run_playbook = self.playbook_service.run_playbook(playbook, settings)
         run_document = run_playbook.to_doc().model_dump(
             mode="json", by_alias=True, exclude_unset=True
         )
@@ -324,7 +405,7 @@ class RunService:
             PLAYBOOK_DEPLOYMENT,
             parameters={
                 "playbook": run_document,
-                "inputs": run_inputs(run_config),
+                "inputs": inputs,
                 "revision": RevisionRef(store=store_url, id=revision_uuid).to_dict(),
                 "catalogue": catalogue_parameter(library_catalogue()),
             },
@@ -336,6 +417,8 @@ class RunService:
             project_id=project.id,
             prefect_flow_run_id=flow_run.id,
             playbook=playbook,
+            inputs=inputs,
+            settings=settings,
         )
         self.db.add(run)
         try:
@@ -422,8 +505,7 @@ class RunService:
 
         Which runs are the user's is known to the database alone, and whether a run has
         finished to Prefect alone, so the user's runs are read here and counted there."""
-        runs = self._list_user_runs(user)
-        return _count_active_flow_runs([run.prefect_flow_run_id for run in runs])
+        return _count_active_flow_runs(_flow_run_ids(self._list_user_runs(user)))
 
     def _list_user_runs(self, user: AuthenticatedUserResult) -> list[Run]:
         return (
@@ -463,6 +545,53 @@ class RunService:
             summary=_build_run_summary(run_results),
         )
 
+    def list_user_runs(
+        self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None = None
+    ) -> ListUserRunsResult:
+        """The user's newest runs over all their projects, newest first.
+
+        With `status_filters`, only the newest `_USER_RUNS_STATUS_SCAN` runs are
+        looked through, so an older run with that status is not found."""
+        projects = {
+            project.id: project
+            for project in self.db.query(Project).filter(Project.owner_id == user.id).all()
+        }
+        normalized_status_filters = _normalize_status_filters(status_filters)
+        runs = (
+            self.db.query(Run)
+            .filter(Run.project_id.in_(list(projects)))
+            .order_by(desc(Run.created_at))
+            .limit(limit if normalized_status_filters is None else _USER_RUNS_STATUS_SCAN)
+            .all()
+        )
+        flow_runs = self._read_project_flow_runs(runs)
+
+        items = [
+            UserRunResult(
+                uuid=run.uuid,
+                project_uuid=projects[run.project_id].uuid,
+                project_name=projects[run.project_id].name,
+                playbook=run.playbook,
+                status=_run_status(run, flow_runs),
+                created_at=run.created_at,
+            )
+            for run in runs
+        ]
+        if normalized_status_filters is not None:
+            items = [item for item in items if item.status.upper() in normalized_status_filters]
+        return ListUserRunsResult(items=items[:limit])
+
+    def owns_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> bool:
+        """Whether the run exists and is the user's. Reads the database only, so it
+        answers without Prefect."""
+        try:
+            self._get_run_with_project(run_uuid, user)
+        except HTTPException as error:
+            if error.status_code in (403, 404):
+                return False
+            raise
+        return True
+
     def get_run_summary(
         self, project_uuid: UUID, user: AuthenticatedUserResult
     ) -> GetRunSummaryResult:
@@ -480,7 +609,7 @@ class RunService:
         self.user_service.ensure_project_owner(project, user)
 
         runs = self._list_project_runs(project.id)
-        flow_runs = _read_existing_flow_runs([run.prefect_flow_run_id for run in runs])
+        flow_runs = _read_existing_flow_runs(_flow_run_ids(runs))
         if any(
             flow_run.state is None or not flow_run.state.is_final()
             for flow_run in flow_runs.values()
@@ -496,7 +625,9 @@ class RunService:
         so a retry after a partial failure picks up where it stopped."""
         self.user_service.ensure_project_owner(project, user)
 
-        flow_run_ids = [run.prefect_flow_run_id for run in self._list_project_runs(project.id)]
+        flow_run_ids = _flow_run_ids(self._list_project_runs(project.id))
+        if not flow_run_ids:
+            return
         with get_client(sync_client=True) as client:
             for flow_run_id in flow_run_ids:
                 block_runs = client.read_flow_runs(
@@ -517,23 +648,38 @@ class RunService:
         )
 
     def _read_project_flow_runs(self, runs: list[Run]) -> dict[UUID, FlowRun]:
-        return _read_flow_runs([run.prefect_flow_run_id for run in runs])
+        return _read_flow_runs(_flow_run_ids(runs))
+
+    def _snapshot(self, run: Run, project_uuid: UUID) -> _Snapshot | None:
+        if run.snapshot is None:
+            return None
+        store_url = f"s3://{self.storage.bucket}/{project_uuid}/{run.snapshot['store']}"
+        return _Snapshot(run.snapshot, store_url)
 
     def _build_run_results(
         self, project_uuid: UUID, runs: list[Run], flow_runs: dict[UUID, FlowRun]
     ) -> list[GetRunResult]:
-        return [
-            GetRunResult(
-                uuid=run.uuid,
-                project_uuid=project_uuid,
-                playbook=run.playbook,
-                config=_flow_run_config(flow_runs[run.prefect_flow_run_id]),
-                data_record=_flow_run_data_record(flow_runs[run.prefect_flow_run_id]),
-                status=_flow_run_status(flow_runs[run.prefect_flow_run_id]),
-                created_at=run.created_at,
-            )
-            for run in runs
-        ]
+        return [self._build_run_result(project_uuid, run, flow_runs) for run in runs]
+
+    def _build_run_result(
+        self, project_uuid: UUID, run: Run, flow_runs: dict[UUID, FlowRun]
+    ) -> GetRunResult:
+        snapshot = self._snapshot(run, project_uuid)
+        if snapshot is None:
+            flow_run = flow_runs[run.prefect_flow_run_id]
+            data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
+        else:
+            data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
+        return GetRunResult(
+            uuid=run.uuid,
+            project_uuid=project_uuid,
+            playbook=run.playbook,
+            inputs=run.inputs,
+            settings=run.settings,
+            data_record=data_record,
+            status=status,
+            created_at=run.created_at,
+        )
 
     def _get_run_with_project(
         self, run_uuid: UUID, user: AuthenticatedUserResult
@@ -551,30 +697,20 @@ class RunService:
 
     def get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
         run, project = self._get_run_with_project(run_uuid, user)
-        flow_run = _read_flow_run(run.prefect_flow_run_id)
-
-        return GetRunResult(
-            uuid=run.uuid,
-            project_uuid=project.uuid,
-            playbook=run.playbook,
-            config=_flow_run_config(flow_run),
-            data_record=_flow_run_data_record(flow_run),
-            status=_flow_run_status(flow_run),
-            created_at=run.created_at,
-        )
+        return self._build_run_result(project.uuid, run, self._read_project_flow_runs([run]))
 
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
-        run, _ = self._get_run_with_project(run_uuid, user)
+        run, project = self._get_run_with_project(run_uuid, user)
+        snapshot = self._snapshot(run, project.uuid)
+        if snapshot is not None:
+            return GetRunStepsResult(
+                uuid=run.uuid, steps=snapshot.steps(), run_status=snapshot.status
+            )
         flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
         playbook = _flow_run_playbook(flow_run)
         planned = plan(playbook, flow_run.parameters["inputs"])
         active_step_names = {step.path[-1] for step in planned.steps}
-        # Matched by the step name each block run was dispatched with. Should a step
-        # ever have more than one (the playbook run was retried), the latest wins.
-        block_runs_by_step_name = {
-            block_run.parameters["step_name"]: block_run
-            for block_run in sorted(block_runs, key=lambda block_run: block_run.created)
-        }
+        block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
         outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
 
         return GetRunStepsResult(
@@ -586,8 +722,27 @@ class RunService:
             run_status=_flow_run_status(flow_run),
         )
 
-    def get_run_logs(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunLogsResult:
-        run, _ = self._get_run_with_project(run_uuid, user)
-        flow_run, logs = _read_flow_run_logs(run.prefect_flow_run_id)
+    def get_run_logs(
+        self,
+        run_uuid: UUID,
+        user: AuthenticatedUserResult,
+        step: str | None = None,
+        offset: int = 0,
+    ) -> GetRunLogsResult:
+        """One page of a run's log: that of the block run of `step`, or without one,
+        that of the playbook's own flow run."""
+        run, project = self._get_run_with_project(run_uuid, user)
+        snapshot = self._snapshot(run, project.uuid)
+        if snapshot is not None:
+            return GetRunLogsResult(
+                uuid=run.uuid, logs=snapshot.logs(step, offset), run_status=snapshot.status
+            )
+        if step is None:
+            flow_run = _read_flow_runs([run.prefect_flow_run_id])[run.prefect_flow_run_id]
+            logs = _read_flow_run_logs(run.prefect_flow_run_id, offset)
+        else:
+            flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
+            block_run = _step_block_run(flow_run, block_runs, step)
+            logs = _read_flow_run_logs(block_run.id, offset) if block_run is not None else []
 
         return GetRunLogsResult(uuid=run.uuid, logs=logs, run_status=_flow_run_status(flow_run))

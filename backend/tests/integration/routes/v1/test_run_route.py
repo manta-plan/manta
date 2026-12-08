@@ -15,27 +15,24 @@ from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
-_LIBRARY_PLAYBOOK = "expand"
-"""Runs expansion_overnight under the library's own default config
-(inputs.expansion_mode: overnight) — one real block, a real PyPSA/HiGHS
-solve, dispatched through the actual docker work pool."""
-_DEFAULT_CONFIG = {
-    "inputs": {"expansion_mode": "overnight"},
-    "expansion_overnight": {},
-    "expansion_myopic": {},
-    "expansion_perfect": {},
-}
-_STEP_NAMES = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
+_LIBRARY_PLAYBOOK = "capacity-expansion"
+"""Runs cluster and expansion_overnight with the library's own default inputs
+(inputs.expansion_mode: overnight) — two real blocks, a real PyPSA/HiGHS solve,
+dispatched through the actual docker work pool."""
+_ONE_PERIOD = {"expansion_overnight": {"period": 2050}}
+"""The settings every run here is started with: an overnight expansion of 2050 alone, so
+a run solves one investment period of the example network instead of all three."""
+_STEP_NAMES = ["cluster", "expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
-and perfect branches, which its default config skips."""
+and perfect branches, which its default inputs skip."""
 
 # The provisioner registers this deployment as part of bringing the stack up
 # (see docker_services in conftest.py, which waits on it via `--wait`), so this
 # is normally instant — a defensive check with a clear failure message rather
 # than a hard requirement.
 _DEPLOYMENT_REGISTRATION_TIMEOUT = 30.0
-# A real playbook run: one block in its own throwaway container (image pull is
-# a no-op — already built locally — but container start/stop and a real
+# A real playbook run: two blocks, each in its own throwaway container (image
+# pull is a no-op — already built locally — but container start/stop and a real
 # PyPSA/HiGHS solve of the example store add up).
 _RUN_COMPLETION_TIMEOUT = 240.0
 # Prefect ships flow-run logs to the API asynchronously in batches
@@ -97,11 +94,16 @@ def _create_run(
     project_uuid: str,
     example_store: Callable[[str], dict[str, dict[str, str]]],
     headers: dict[str, str],
-    config: dict | None = None,
+    inputs: dict | None = None,
+    settings: dict = _ONE_PERIOD,
 ) -> dict:
     payload = {
         "project_uuid": project_uuid,
-        "playbook": {"name": _LIBRARY_PLAYBOOK, "config": config},
+        "playbook": {
+            "name": _LIBRARY_PLAYBOOK,
+            "inputs": inputs or {},
+            "settings": settings,
+        },
         **example_store(project_uuid),
     }
     response = httpx2.post(f"{app_server}/v1/runs", json=payload, headers=headers)
@@ -143,18 +145,24 @@ def _wait_for_logs(
     run_uuid: str,
     headers: dict[str, str],
     timeout: float = _LOGS_AVAILABLE_TIMEOUT,
+    step: str | None = None,
+    min_lines: int = 1,
 ) -> dict:
     deadline = time.monotonic() + timeout
     last_body = None
+    params = {} if step is None else {"step": step}
     while time.monotonic() < deadline:
-        response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}/logs", headers=headers)
+        response = httpx2.get(
+            f"{app_server}/v1/runs/{run_uuid}/logs", params=params, headers=headers
+        )
         assert response.status_code == 200
         last_body = response.json()
-        if last_body["logs"]:
+        if len(last_body["logs"]) >= min_lines:
             return last_body
         time.sleep(0.25)
     raise TimeoutError(
-        f"Run {run_uuid} did not have any logs within {timeout}s (last response: {last_body})"
+        f"Run {run_uuid} did not have {min_lines} log lines within {timeout}s "
+        f"(last response: {last_body})"
     )
 
 
@@ -167,13 +175,11 @@ def _create_completed_runs(
     headers: dict[str, str],
 ) -> list[str]:
     _wait_for_deployment_registered(prefect_service)
-    run_uuids = []
-
-    for _ in range(count):
-        run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    run_uuids = [
+        _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(count)
+    ]
+    for run_uuid in run_uuids:
         assert _wait_for_terminal_status(app_server, run_uuid, headers) == "COMPLETED"
-        run_uuids.append(run_uuid)
-
     return run_uuids
 
 
@@ -202,28 +208,57 @@ def test_create_and_run_a_playbook(
 
     # And its steps are reported straight away, before any has finished: every
     # step of the playbook in order, with the myopic and perfect branches skipped
-    # under the default config (inputs.expansion_mode: overnight)
+    # with the default inputs (inputs.expansion_mode: overnight)
     early_steps = _get_steps(app_server, run_uuid, headers)
     assert [step["name"] for step in early_steps] == _STEP_NAMES
-    assert [step["status"] for step in early_steps[1:]] == ["SKIPPED", "SKIPPED"]
+    assert [step["status"] for step in early_steps[2:]] == ["SKIPPED", "SKIPPED"]
 
     # And it eventually completes: dispatched through a real Prefect server,
     # the playbook worker walking the playbook, and a real
-    # overnight_capacity_expansion block container solving the example network.
+    # time_partition block container clustering the example network and an
+    # overnight_capacity_expansion one solving it.
     status = _wait_for_terminal_status(app_server, run_uuid, headers)
     assert status == "COMPLETED"
 
-    # And the playbook flow run's own logs are reachable (its child steps'
-    # solver output lives on their own flow runs, not this one — there is no
-    # endpoint for those yet).
+    # And the playbook flow run's own logs are reachable
     logs_body = _wait_for_logs(app_server, run_uuid, headers)
     assert logs_body["uuid"] == run_uuid
     assert logs_body["run_status"] == "COMPLETED"
     assert logs_body["logs"]
 
+    # And so are those of the step that ran, which live on its own flow run
+    step_logs_body = _wait_for_logs(app_server, run_uuid, headers, step=_STEP_NAMES[0], min_lines=2)
+    assert step_logs_body["uuid"] == run_uuid
+    assert step_logs_body["run_status"] == "COMPLETED"
+    assert step_logs_body["logs"] != logs_body["logs"], "a step's log is its own block run's"
+
+    # And an offset leaves out the lines a caller already has
+    rest = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/logs",
+        params={"step": _STEP_NAMES[0], "offset": 1},
+        headers=headers,
+    ).json()["logs"]
+    already_read = step_logs_body["logs"]
+    assert already_read[1:] != already_read[:-1], "the lines differ, so a shifted page shows"
+    assert rest[: len(already_read) - 1] == already_read[1:], (
+        "offset counts lines from the start of the log"
+    )
+
+    # And a step that never ran has no lines, while a step the playbook lacks is a 404
+    skipped = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": _STEP_NAMES[2]}, headers=headers
+    )
+    assert skipped.status_code == 200
+    assert skipped.json()["logs"] == []
+    unknown = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/logs", params={"step": "no_such_step"}, headers=headers
+    )
+    assert unknown.status_code == 404
+
     # And each step reports its own block run's outcome, not just the playbook's
     steps = _get_steps(app_server, run_uuid, headers)
     assert [(step["name"], step["block"], step["status"]) for step in steps] == [
+        ("cluster", "time_partition", "COMPLETED"),
         ("expansion_overnight", "overnight_capacity_expansion", "COMPLETED"),
         ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
         ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
@@ -235,17 +270,19 @@ def test_create_and_run_a_playbook(
         assert (step["output"] is not None) == ran
         assert step["message"] is None
 
-    # And the step that ran reports the new revision it wrote into the run's store
+    # And each step that ran reports the new revision it wrote into the run's store
     data_record = example_store(project_uuid)["data_record"]
-    output = steps[0]["output"]
-    assert output["store_url"] == data_record["store_url"]
-    assert output["revision_uuid"] != data_record["revision_uuid"]
+    outputs = [step["output"] for step in steps[:2]]
+    assert {output["store_url"] for output in outputs} == {data_record["store_url"]}
+    revisions = {data_record["revision_uuid"], *(output["revision_uuid"] for output in outputs)}
+    assert len(revisions) == 3
 
-    # And the run reports which playbook it ran, the config it was started with —
-    # the library's own default_config, since none was supplied — and its record
+    # And the run reports which playbook it ran, the inputs and settings it was
+    # started with, and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
     assert run_body["playbook"] == _LIBRARY_PLAYBOOK
-    assert run_body["config"] == _DEFAULT_CONFIG
+    assert run_body["inputs"] == {}
+    assert run_body["settings"] == _ONE_PERIOD
     assert run_body["data_record"] == data_record
 
     # And the Run row is persisted with the right linkage
@@ -348,26 +385,24 @@ def test_create_run_with_unknown_revision_returns_404(
     assert response.status_code == 404, response.text
 
 
-def test_create_run_refuses_a_config_with_issues_with_a_422(
+def test_create_run_refuses_inputs_with_issues_with_a_422(
     app_server: str,
     prefect_service: dict[str, str],
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a project, and the library's config switched to its myopic branch, whose
-    # expansion needs a period dimension the playbook's data does not have
+    # Given a project, and an expansion mode the library playbook does not offer
     headers = _auth_headers(app_server, kc_oidc_client)
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     flow_runs_before = _count_playbook_flow_runs(prefect_service)
-    myopic_config = {**_DEFAULT_CONFIG, "inputs": {"expansion_mode": "myopic"}}
 
     # When a run is requested with it
     response = httpx2.post(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "config": myopic_config},
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "greenfield"}},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -376,10 +411,12 @@ def test_create_run_refuses_a_config_with_issues_with_a_422(
     # Then it is refused, with the issue pointing at the step it is about...
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
-    assert detail["message"] == f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with this config"
+    assert detail["message"] == (
+        f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
+    )
     assert [
-        (issue["kind"], issue["step_path"], issue["config_path"]) for issue in detail["issues"]
-    ] == [("dims", ["expansion_myopic"], None)]
+        (issue["kind"], issue["step_path"], issue["input_path"]) for issue in detail["issues"]
+    ] == [("inputs", [], ["expansion_mode"])]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     assert _count_playbook_flow_runs(prefect_service) == flow_runs_before
     runs_response = httpx2.get(
@@ -404,7 +441,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     payloads = [
         {
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "config": None},
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
             **example_store(project_uuid),
         }
         for project_uuid in projects
@@ -452,20 +489,21 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
-def test_get_run_returns_the_config_it_was_started_with(
+def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     app_server: str,
     prefect_service: dict[str, str],
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a run started with a config changed from the library's defaults
+    # Given a run started with an input and a setting of its own
     headers = _auth_headers(app_server, kc_oidc_client)
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    changed_config = {**_DEFAULT_CONFIG, "expansion_overnight": {"period": 2050}}
-    run_uuid = _create_run(app_server, project_uuid, example_store, headers, config=changed_config)[
-        "uuid"
-    ]
+    inputs = {"expansion_mode": "overnight"}
+    settings = {"expansion_overnight": {"period": 2050}}
+    run_uuid = _create_run(
+        app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
+    )["uuid"]
 
     # When it is fetched, alone and as part of its project's runs
     run_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
@@ -473,11 +511,13 @@ def test_get_run_returns_the_config_it_was_started_with(
         f"{app_server}/v1/runs", params={"project_uuid": project_uuid}, headers=headers
     )
 
-    # Then both report exactly the changed config, not the defaults
+    # Then both report the inputs and settings exactly as they were sent
     assert run_response.status_code == 200
-    assert run_response.json()["config"] == changed_config
+    assert (run_response.json()["inputs"], run_response.json()["settings"]) == (inputs, settings)
     assert list_response.status_code == 200
-    assert [item["config"] for item in list_response.json()["items"]] == [changed_config]
+    assert [(item["inputs"], item["settings"]) for item in list_response.json()["items"]] == [
+        (inputs, settings)
+    ]
 
 
 def test_run_is_cascade_deleted_when_project_is_deleted(

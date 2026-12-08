@@ -4,7 +4,15 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, getJson, postJson } from "../../../api/manta";
-import { createRun, getProjectRun, getRunSummary, listRuns, toFriendlyRunError } from "../api";
+import {
+  createRun,
+  getProjectRun,
+  getRunLogs,
+  getRunSteps,
+  getRunSummary,
+  listRuns,
+  toFriendlyRunError,
+} from "../api";
 
 vi.mock("../../../api/manta", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../api/manta")>()),
@@ -70,17 +78,56 @@ describe("project scoped requests", () => {
     expect(mockedGetJson).toHaveBeenCalledWith("/v1/runs/summary?project_uuid=uuid-a");
   });
 
+  it("reads the steps of a run", async () => {
+    mockedGetJson.mockResolvedValue({ uuid: "run-1", steps: [], run_status: "RUNNING" });
+
+    await getRunSteps("run-1");
+
+    expect(mockedGetJson).toHaveBeenCalledWith("/v1/runs/run-1/steps");
+  });
+
+  it("reads a step's log page by page, from the lines the caller has, until an empty page", async () => {
+    const page = (logs: string[]) => ({ uuid: "run-1", logs, run_status: "RUNNING" });
+    mockedGetJson
+      .mockResolvedValueOnce(page(["c", "d"]))
+      .mockResolvedValueOnce(page(["e"]))
+      .mockResolvedValueOnce(page([]));
+
+    const result = await getRunLogs("run-1", { step: "dispatch", offset: 2 });
+
+    expect(result).toEqual(page(["c", "d", "e"]));
+    expect(mockedGetJson.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/runs/run-1/logs?offset=2&step=dispatch",
+      "/v1/runs/run-1/logs?offset=4&step=dispatch",
+      "/v1/runs/run-1/logs?offset=5&step=dispatch",
+    ]);
+  });
+
+  it("names no step to read the playbook's own log", async () => {
+    mockedGetJson.mockResolvedValue({ uuid: "run-1", logs: [], run_status: "COMPLETED" });
+
+    await getRunLogs("run-1", { step: null, offset: 0 });
+
+    expect(mockedGetJson).toHaveBeenCalledWith("/v1/runs/run-1/logs?offset=0");
+  });
+
   it("creates a run with the project uuid and a store url from the same uuid", async () => {
     mockedPostJson.mockResolvedValue({});
     await createRun("uuid-a", {
       playbook: "pb",
-      config: {} as never,
+      inputs: { expansion_mode: "myopic" },
+      settings: { cluster: { segments: 5 } },
       dataRecord: { name: "ac-dc-meshed", revision_uuid: revision } as never,
     });
 
     const [url, body] = mockedPostJson.mock.calls[0] as [string, Record<string, unknown>];
     expect(url).toBe("/v1/runs");
     expect(body.project_uuid).toBe("uuid-a");
+    expect(body.playbook).toEqual({
+      name: "pb",
+      inputs: { expansion_mode: "myopic" },
+      settings: { cluster: { segments: 5 } },
+    });
     expect(body.data_record).toEqual({
       store_url: "s3://manta/uuid-a/ac-dc-meshed",
       revision_uuid: revision,
@@ -96,7 +143,8 @@ describe("project scoped requests", () => {
     await expect(
       createRun("uuid-a", {
         playbook: "pb",
-        config: {} as never,
+        inputs: {},
+        settings: {},
         dataRecord: { name: "x", revision_uuid: revision } as never,
       }),
     ).rejects.toThrow(/is not available in this project/);
@@ -112,7 +160,8 @@ describe("project scoped requests", () => {
     await expect(
       createRun("uuid-a", {
         playbook: "pb",
-        config: {} as never,
+        inputs: {},
+        settings: {},
         dataRecord: { name: "x", revision_uuid: revision } as never,
       }),
     ).rejects.toBe(refusal);
