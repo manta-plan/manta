@@ -12,7 +12,7 @@ from manta.entities.datarecord_session import (
 from manta.entities.doc_chunk import DocChunk
 from manta.entities.project import Project
 from manta.entities.run import Run
-from manta.entities.saved_widget import SavedWidget
+from manta.entities.saved_element import SavedElement
 from manta.entities.user import User
 
 __all__ = [
@@ -24,7 +24,7 @@ __all__ = [
     "DocChunk",
     "Project",
     "Run",
-    "SavedWidget",
+    "SavedElement",
     "User",
     "VectorBase",
 ]

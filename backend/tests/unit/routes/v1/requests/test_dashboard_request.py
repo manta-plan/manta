@@ -7,16 +7,16 @@ from pydantic import ValidationError
 
 from manta.routes.v1.requests.dashboard_request import SaveDashboardRequest
 from manta.routes.v1.requests.document_request import MAX_DOCUMENT_BYTES
-from manta.routes.v1.requests.saved_widget_request import SaveSavedWidgetRequest
+from manta.routes.v1.requests.saved_element_request import SaveSavedElementRequest
 
 
 def test_save_dashboard_request_accepts_a_name_content_and_no_version() -> None:
     # When
-    request = SaveDashboardRequest(name="Overview", content={"widgets": []})
+    request = SaveDashboardRequest(name="Overview", content={"elements": []})
 
     # Then
     assert request.version is None
-    assert request.content == {"widgets": []}
+    assert request.content == {"elements": []}
 
 
 def test_save_dashboard_request_keeps_the_version() -> None:
@@ -92,31 +92,31 @@ def test_save_dashboard_request_counts_bytes_not_characters() -> None:
 
 
 @pytest.mark.parametrize("title", ["", "a" * 257], ids=["empty", "too_long"])
-def test_save_saved_widget_request_rejects_a_title_out_of_bounds(title) -> None:
+def test_save_saved_element_request_rejects_a_title_out_of_bounds(title) -> None:
     # When/Then
     with pytest.raises(ValidationError):
-        SaveSavedWidgetRequest(title=title, content={})
+        SaveSavedElementRequest(title=title, content={})
 
 
-def test_save_saved_widget_request_accepts_a_title_and_object_content() -> None:
+def test_save_saved_element_request_accepts_a_title_and_object_content() -> None:
     # When
-    request = SaveSavedWidgetRequest(title="Load curve", content={"kind": "chart"})
+    request = SaveSavedElementRequest(title="Load curve", content={"kind": "chart"})
 
     # Then
     assert (request.title, request.content) == ("Load curve", {"kind": "chart"})
 
 
 @pytest.mark.parametrize("content", [[], "text", None], ids=["list", "str", "null"])
-def test_save_saved_widget_request_rejects_content_that_is_not_an_object(content) -> None:
+def test_save_saved_element_request_rejects_content_that_is_not_an_object(content) -> None:
     # When/Then
     with pytest.raises(ValidationError):
-        SaveSavedWidgetRequest(title="Load curve", content=content)
+        SaveSavedElementRequest(title="Load curve", content=content)
 
 
-def test_save_saved_widget_request_rejects_content_over_1_mib() -> None:
+def test_save_saved_element_request_rejects_content_over_1_mib() -> None:
     # When/Then
     with pytest.raises(ValidationError, match="over the limit"):
-        SaveSavedWidgetRequest(title="Load curve", content={"b": "x" * MAX_DOCUMENT_BYTES})
+        SaveSavedElementRequest(title="Load curve", content={"b": "x" * MAX_DOCUMENT_BYTES})
 
 
 @pytest.mark.parametrize(

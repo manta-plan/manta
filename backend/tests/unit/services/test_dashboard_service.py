@@ -14,7 +14,7 @@ from manta.services.errors import AuthorizationError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.user_service import UserService
 
-CONTENT = {"widgets": [{"id": "w1"}]}
+CONTENT = {"elements": [{"id": "w1"}]}
 
 
 def _user(user_id: int = 1) -> AuthenticatedUserResult:

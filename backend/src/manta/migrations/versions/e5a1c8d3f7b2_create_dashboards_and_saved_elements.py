@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""create dashboards and saved widgets tables
+"""create dashboards and saved elements tables
 
 Revision ID: e5a1c8d3f7b2
 Revises: 17c8babcfa5f
@@ -57,7 +57,7 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_dashboards_project_id"), "dashboards", ["project_id"])
     op.create_table(
-        "saved_widgets",
+        "saved_elements",
         sa.Column("project_id", sa.Integer(), nullable=False),
         sa.Column("title", sa.Text(), nullable=False),
         sa.Column("content", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
@@ -66,12 +66,12 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("uuid"),
     )
-    op.create_index(op.f("ix_saved_widgets_project_id"), "saved_widgets", ["project_id"])
+    op.create_index(op.f("ix_saved_elements_project_id"), "saved_elements", ["project_id"])
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_index(op.f("ix_saved_widgets_project_id"), table_name="saved_widgets")
-    op.drop_table("saved_widgets")
+    op.drop_index(op.f("ix_saved_elements_project_id"), table_name="saved_elements")
+    op.drop_table("saved_elements")
     op.drop_index(op.f("ix_dashboards_project_id"), table_name="dashboards")
     op.drop_table("dashboards")

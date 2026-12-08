@@ -7,7 +7,7 @@ from uuid import uuid4
 import httpx2
 import psycopg
 
-CONTENT = {"widgets": [{"id": "w1", "type": "chart"}]}
+CONTENT = {"elements": [{"id": "w1", "type": "chart"}]}
 
 
 def _create_project(app_server: str, headers: dict[str, str]) -> str:
@@ -34,11 +34,11 @@ def _put_dashboard(
     )
 
 
-def _put_widget(
-    app_server: str, headers: dict[str, str], project: str, widget: str, title: str = "Load curve"
+def _put_element(
+    app_server: str, headers: dict[str, str], project: str, element: str, title: str = "Load curve"
 ) -> httpx2.Response:
     return httpx2.put(
-        f"{app_server}/v1/projects/{project}/saved-widgets/{widget}",
+        f"{app_server}/v1/projects/{project}/saved-elements/{element}",
         json={"title": title, "content": CONTENT},
         headers=headers,
     )
@@ -274,15 +274,15 @@ def test_dashboards_require_a_token(app_server: str) -> None:
     assert response.status_code == 401
 
 
-def test_deleting_a_project_deletes_its_dashboards_and_saved_widgets(
+def test_deleting_a_project_deletes_its_dashboards_and_saved_elements(
     app_server: str, db_connection: psycopg.Connection, new_user_headers: dict[str, str]
 ) -> None:
     # Given
     headers = new_user_headers
     project = _create_project(app_server, headers)
-    dashboard, widget = str(uuid4()), str(uuid4())
+    dashboard, element = str(uuid4()), str(uuid4())
     _put_dashboard(app_server, headers, project, dashboard)
-    _put_widget(app_server, headers, project, widget)
+    _put_element(app_server, headers, project, element)
 
     # When
     response = httpx2.delete(f"{app_server}/v1/projects/{project}", headers=headers)
@@ -292,44 +292,44 @@ def test_deleting_a_project_deletes_its_dashboards_and_saved_widgets(
     with db_connection.cursor() as cursor:
         cursor.execute("SELECT count(*) FROM dashboards WHERE uuid = %s", (dashboard,))
         assert cursor.fetchone() == (0,)
-        cursor.execute("SELECT count(*) FROM saved_widgets WHERE uuid = %s", (widget,))
+        cursor.execute("SELECT count(*) FROM saved_elements WHERE uuid = %s", (element,))
         assert cursor.fetchone() == (0,)
 
 
-# --- saved widgets ------------------------------------------------------
+# --- saved elements ------------------------------------------------------
 
 
-def test_put_saved_widget_creates_then_replaces_it(
+def test_put_saved_element_creates_then_replaces_it(
     app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given
     headers = new_user_headers
     project = _create_project(app_server, headers)
-    widget = str(uuid4())
+    element = str(uuid4())
 
     # When
-    created = _put_widget(app_server, headers, project, widget)
-    replaced = _put_widget(app_server, headers, project, widget, title="Renamed")
+    created = _put_element(app_server, headers, project, element)
+    replaced = _put_element(app_server, headers, project, element, title="Renamed")
 
     # Then
     assert (created.status_code, replaced.status_code) == (201, 200)
-    assert created.json()["uuid"] == widget
+    assert created.json()["uuid"] == element
     assert (replaced.json()["title"], replaced.json()["content"]) == ("Renamed", CONTENT)
     assert set(replaced.json()) == {"uuid", "title", "content", "created_at", "updated_at"}
 
 
-def test_list_saved_widgets_is_oldest_first(
+def test_list_saved_elements_is_oldest_first(
     app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given
     headers = new_user_headers
     project = _create_project(app_server, headers)
     first, second = str(uuid4()), str(uuid4())
-    _put_widget(app_server, headers, project, first)
-    _put_widget(app_server, headers, project, second)
+    _put_element(app_server, headers, project, first)
+    _put_element(app_server, headers, project, second)
 
     # When
-    response = httpx2.get(f"{app_server}/v1/projects/{project}/saved-widgets", headers=headers)
+    response = httpx2.get(f"{app_server}/v1/projects/{project}/saved-elements", headers=headers)
 
     # Then
     body = response.json()
@@ -337,13 +337,13 @@ def test_list_saved_widgets_is_oldest_first(
     assert [item["uuid"] for item in body["items"]] == [first, second]
 
 
-def test_put_saved_widget_with_an_invalid_body_is_rejected(
+def test_put_saved_element_with_an_invalid_body_is_rejected(
     app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given
     headers = new_user_headers
     project = _create_project(app_server, headers)
-    url = f"{app_server}/v1/projects/{project}/saved-widgets/{uuid4()}"
+    url = f"{app_server}/v1/projects/{project}/saved-elements/{uuid4()}"
 
     # When
     responses = [
@@ -358,21 +358,21 @@ def test_put_saved_widget_with_an_invalid_body_is_rejected(
     assert [response.status_code for response in responses] == [422, 422, 422]
 
 
-def test_saved_widgets_of_another_users_project_are_refused(
+def test_saved_elements_of_another_users_project_are_refused(
     app_server: str, new_user_headers: dict[str, str], second_user_headers: dict[str, str]
 ) -> None:
     # Given
     headers = new_user_headers
     project = _create_project(app_server, headers)
-    widget = str(uuid4())
-    _put_widget(app_server, headers, project, widget)
-    base = f"{app_server}/v1/projects/{project}/saved-widgets"
+    element = str(uuid4())
+    _put_element(app_server, headers, project, element)
+    base = f"{app_server}/v1/projects/{project}/saved-elements"
 
     # When
     responses = [
         httpx2.get(base, headers=second_user_headers),
-        _put_widget(app_server, second_user_headers, project, widget, title="Hijacked"),
-        httpx2.delete(f"{base}/{widget}", headers=second_user_headers),
+        _put_element(app_server, second_user_headers, project, element, title="Hijacked"),
+        httpx2.delete(f"{base}/{element}", headers=second_user_headers),
     ]
 
     # Then
@@ -380,34 +380,36 @@ def test_saved_widgets_of_another_users_project_are_refused(
     assert httpx2.get(base, headers=headers).json()["items"][0]["title"] == "Load curve"
 
 
-def test_put_saved_widget_with_the_uuid_of_another_projects_widget_is_a_404(
+def test_put_saved_element_with_the_uuid_of_another_projects_element_is_a_404(
     app_server: str, new_user_headers: dict[str, str], second_user_headers: dict[str, str]
 ) -> None:
     # Given
     headers = new_user_headers
     admin_project = _create_project(app_server, headers)
     other_project = _create_project(app_server, second_user_headers)
-    widget = str(uuid4())
-    _put_widget(app_server, headers, admin_project, widget)
+    element = str(uuid4())
+    _put_element(app_server, headers, admin_project, element)
 
     # When
-    response = _put_widget(app_server, second_user_headers, other_project, widget, title="Hijacked")
+    response = _put_element(
+        app_server, second_user_headers, other_project, element, title="Hijacked"
+    )
 
     # Then
     assert response.status_code == 404
     items = httpx2.get(
-        f"{app_server}/v1/projects/{admin_project}/saved-widgets", headers=headers
+        f"{app_server}/v1/projects/{admin_project}/saved-elements", headers=headers
     ).json()["items"]
     assert items[0]["title"] == "Load curve"
 
 
-def test_delete_saved_widget(app_server: str, new_user_headers: dict[str, str]) -> None:
+def test_delete_saved_element(app_server: str, new_user_headers: dict[str, str]) -> None:
     # Given
     headers = new_user_headers
     project = _create_project(app_server, headers)
-    widget = str(uuid4())
-    _put_widget(app_server, headers, project, widget)
-    url = f"{app_server}/v1/projects/{project}/saved-widgets/{widget}"
+    element = str(uuid4())
+    _put_element(app_server, headers, project, element)
+    url = f"{app_server}/v1/projects/{project}/saved-elements/{element}"
 
     # When
     response = httpx2.delete(url, headers=headers)

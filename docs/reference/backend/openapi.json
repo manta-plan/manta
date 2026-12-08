@@ -1867,13 +1867,13 @@
         }
       }
     },
-    "/v1/projects/{project_uuid}/saved-widgets": {
+    "/v1/projects/{project_uuid}/saved-elements": {
       "get": {
         "tags": [
           "dashboards"
         ],
-        "summary": "List Saved Widgets",
-        "operationId": "list_saved_widgets_v1_projects__project_uuid__saved_widgets_get",
+        "summary": "List Saved Elements",
+        "operationId": "list_saved_elements_v1_projects__project_uuid__saved_elements_get",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1897,7 +1897,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ListSavedWidgetsResult"
+                  "$ref": "#/components/schemas/ListSavedElementsResult"
                 }
               }
             }
@@ -1915,13 +1915,13 @@
         }
       }
     },
-    "/v1/projects/{project_uuid}/saved-widgets/{widget_uuid}": {
+    "/v1/projects/{project_uuid}/saved-elements/{element_uuid}": {
       "put": {
         "tags": [
           "dashboards"
         ],
-        "summary": "Save Saved Widget",
-        "operationId": "save_saved_widget_v1_projects__project_uuid__saved_widgets__widget_uuid__put",
+        "summary": "Save Saved Element",
+        "operationId": "save_saved_element_v1_projects__project_uuid__saved_elements__element_uuid__put",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1939,13 +1939,13 @@
             }
           },
           {
-            "name": "widget_uuid",
+            "name": "element_uuid",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Widget Uuid"
+              "title": "Element Uuid"
             }
           }
         ],
@@ -1954,7 +1954,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SaveSavedWidgetRequest"
+                "$ref": "#/components/schemas/SaveSavedElementRequest"
               }
             }
           }
@@ -1965,7 +1965,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavedWidgetResult"
+                  "$ref": "#/components/schemas/SavedElementResult"
                 }
               }
             }
@@ -1974,7 +1974,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavedWidgetResult"
+                  "$ref": "#/components/schemas/SavedElementResult"
                 }
               }
             },
@@ -1996,8 +1996,8 @@
         "tags": [
           "dashboards"
         ],
-        "summary": "Delete Saved Widget",
-        "operationId": "delete_saved_widget_v1_projects__project_uuid__saved_widgets__widget_uuid__delete",
+        "summary": "Delete Saved Element",
+        "operationId": "delete_saved_element_v1_projects__project_uuid__saved_elements__element_uuid__delete",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -2015,13 +2015,13 @@
             }
           },
           {
-            "name": "widget_uuid",
+            "name": "element_uuid",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Widget Uuid"
+              "title": "Element Uuid"
             }
           }
         ],
@@ -3158,11 +3158,11 @@
         ],
         "title": "ListRunsResult"
       },
-      "ListSavedWidgetsResult": {
+      "ListSavedElementsResult": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/SavedWidgetResult"
+              "$ref": "#/components/schemas/SavedElementResult"
             },
             "type": "array",
             "title": "Items"
@@ -3177,7 +3177,7 @@
           "items",
           "total"
         ],
-        "title": "ListSavedWidgetsResult"
+        "title": "ListSavedElementsResult"
       },
       "LoginRequest": {
         "properties": {
@@ -3850,7 +3850,7 @@
         "title": "SaveDashboardRequest",
         "description": "Creates the dashboard when its uuid is new, ignoring `version`. Replaces it\notherwise, when `version` is the stored one."
       },
-      "SaveSavedWidgetRequest": {
+      "SaveSavedElementRequest": {
         "properties": {
           "title": {
             "type": "string",
@@ -3869,9 +3869,9 @@
           "title",
           "content"
         ],
-        "title": "SaveSavedWidgetRequest"
+        "title": "SaveSavedElementRequest"
       },
-      "SavedWidgetResult": {
+      "SavedElementResult": {
         "properties": {
           "uuid": {
             "type": "string",
@@ -3906,7 +3906,7 @@
           "created_at",
           "updated_at"
         ],
-        "title": "SavedWidgetResult"
+        "title": "SavedElementResult"
       },
       "SendChatMessagesRequest": {
         "properties": {

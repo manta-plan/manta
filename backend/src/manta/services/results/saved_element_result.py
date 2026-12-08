@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 
-class SavedWidgetResult(BaseModel):
+class SavedElementResult(BaseModel):
     uuid: UUID
     title: str
     content: dict[str, Any]
@@ -17,13 +17,13 @@ class SavedWidgetResult(BaseModel):
     updated_at: datetime
 
 
-class ListSavedWidgetsResult(BaseModel):
-    items: list[SavedWidgetResult]
+class ListSavedElementsResult(BaseModel):
+    items: list[SavedElementResult]
     total: int
 
 
-class SaveSavedWidgetResult(BaseModel):
-    """The saved widget, and whether the save created it."""
+class SaveSavedElementResult(BaseModel):
+    """The saved element, and whether the save created it."""
 
-    widget: SavedWidgetResult
+    element: SavedElementResult
     created: bool
