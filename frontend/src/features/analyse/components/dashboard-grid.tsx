@@ -11,7 +11,8 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { LuArrowDown, LuArrowUp, LuGripVertical, LuPlus, LuX } from "react-icons/lu";
+import { LuArrowDown, LuArrowUp, LuPlus, LuX } from "react-icons/lu";
+import { RxDragHandleHorizontal } from "react-icons/rx";
 import {
   GRID_COLUMNS,
   GRID_GAP_PX,
@@ -256,7 +257,7 @@ function GridCell({
             title="Drag to move, onto a tab to move it there"
             className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 absolute top-0 left-0 z-20 flex h-4 w-7 cursor-grab items-center justify-center rounded-br outline-none active:cursor-grabbing"
           >
-            <LuGripVertical size={11} />
+            <RxDragHandleHorizontal size={14} />
           </button>
           <InsertMenu
             title={`Insert before “${label}”`}
