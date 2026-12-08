@@ -45,13 +45,20 @@ journal() {
 
 # The settings go through a pipe that only docker reads, never on a command
 # line, where `ps` on the VM would show the admin password.
-code=0
-docker run --rm --interactive \
-  --network "$network" \
-  --env-file <(docker inspect --format '{{ range .Config.Env }}{{ println . }}{{ end }}' "$backend" </dev/null | grep '^KEYCLOAK_') \
-  --volume "$JOB_DIR:/job:ro" \
-  "$image" \
-  uv run --no-sync python /job/apply.py "$@" 2> >(journal) || code=$?
+#
+# stderr goes through a pipe and stdout around it (file descriptor 3), so the
+# script waits until the journal has taken every line before it exits.
+set +e
+{
+  docker run --rm --interactive \
+    --network "$network" \
+    --env-file <(docker inspect --format '{{ range .Config.Env }}{{ println . }}{{ end }}' "$backend" </dev/null | grep '^KEYCLOAK_') \
+    --volume "$JOB_DIR:/job:ro" \
+    "$image" \
+    uv run --no-sync python /job/apply.py "$@" 2>&1 >&3 | journal
+  code=${PIPESTATUS[0]}
+} 3>&1
+set -e
 
 if [ "$code" -ne 0 ]; then
   echo "::error::The sync ended with exit code $code. Its messages are above, and the lines that name a user are in the journal of this VM: sudo journalctl -t manta-user-sync --since '10 minutes ago'"

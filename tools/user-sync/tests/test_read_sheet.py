@@ -62,12 +62,19 @@ def test_a_missing_column_is_refused():
 
 def test_a_spreadsheet_without_a_users_sheet_is_read_from_its_first_sheet():
     http = session(
-        answer(400),
+        answer(400, {"error": {"message": "Unable to parse range: 'Users'"}}),
         answer(body={"sheets": [{"properties": {"title": "Tom's list"}}, {"properties": {}}]}),
         answer(body={"values": [["username", "password", "status"]]}),
     )
     assert read_cells(http, "sheet-id") == [["username", "password", "status"]]
     assert http.get.call_args.args[0].endswith("/values/%27Tom%27%27s%20list%27")
+
+
+def test_another_400_is_reported_and_not_taken_for_a_missing_sheet():
+    http = session(answer(400, {"error": {"message": "Invalid valueRenderOption"}}))
+    with pytest.raises(SheetError, match="answered 400 \\(Invalid valueRenderOption\\)"):
+        read_cells(http, "sheet-id")
+    assert http.get.call_count == 1, "the first sheet is not read in its place"
 
 
 @pytest.mark.parametrize(

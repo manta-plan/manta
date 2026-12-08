@@ -35,8 +35,7 @@ def read_cells(session: requests.Session, spreadsheet_id: str) -> list[list[str]
     """
     try:
         response = _get_values(session, spreadsheet_id, SHEET)
-        # The Sheets API answers 400, not 404, for a range whose sheet does not exist.
-        if response.status_code == requests.codes.bad_request:
+        if _sheet_is_missing(response):
             response = _get_values(session, spreadsheet_id, _first_sheet(session, spreadsheet_id))
         _check(response)
         values = response.json().get("values", [])
@@ -70,6 +69,25 @@ def _first_sheet(session: requests.Session, spreadsheet_id: str) -> str:
     return response.json()["sheets"][0]["properties"]["title"]
 
 
+def _google_message(response: requests.Response) -> str:
+    """Google's own sentence about a refused request, or an empty one. It can quote the range
+    of the request and never a cell."""
+    try:
+        return str(response.json()["error"]["message"])
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
+def _sheet_is_missing(response: requests.Response) -> bool:
+    """Whether the spreadsheet has no sheet of the name in the request.
+
+    The Sheets API answers 400 with this message, not 404. Any other 400 is a fault to report.
+    """
+    return response.status_code == requests.codes.bad_request and _google_message(
+        response
+    ).startswith("Unable to parse range")
+
+
 def _check(response: requests.Response) -> None:
     """Raises `SheetError` with what to do about the status of a refused request."""
     status = response.status_code
@@ -85,7 +103,10 @@ def _check(response: requests.Response) -> None:
             "Google refused to show the sheet (403). Share the sheet with the service account "
             "as Viewer, and enable the Google Sheets API in the project of that account."
         )
-    raise SheetError(f"the Sheets API answered {status}. Run the workflow again.")
+    raise SheetError(
+        f"the Sheets API answered {status} ({_google_message(response) or 'with no reason'}). "
+        "Run the workflow again."
+    )
 
 
 def main() -> int:

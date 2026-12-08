@@ -71,8 +71,9 @@ A run changes only the accounts that the sync created, which are the members of 
 The admin user, guests, and accounts made by hand are outside that group.
 When a row has the username of such an account, the run reports the row in the journal of the VM and applies the other rows.
 
-When a managed account has no row, the run reports the account and leaves it as it is.
-Put the row back, with the status `disabled` if the account should be off.
+Deleting a row from the sheet does not take the account's access away.
+When a managed account has no row, the run reports the account and leaves it enabled or disabled as it was.
+To take access away, keep the row and set its status to `disabled`.
 
 A run that would disable more than 5 accounts and more than a tenth of the enabled managed accounts changes nothing.
 A sheet whose status column was sorted or filled with `disabled` by mistake looks like that.
@@ -150,6 +151,8 @@ The inputs are:
 
 A run by hand uses the `zone` and the `sheet_id` of the instance's entry in `USER_SYNC_INSTANCES`, when the instance has one.
 Two runs for the same VM never overlap: the second waits for the first.
+A run that starts while the instance is being deployed fails, because the stack is down during a deployment.
+It changes nothing, and the next hourly run applies the sheet.
 
 A deployment with `reset_data` deletes the accounts.
 Run the sync by hand after it, and the run creates them again with the passwords in the sheet.
