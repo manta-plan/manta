@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NEGLIGIBLE } from "../../project/lib/negligible";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../level";
 import type { QueryContext, LevelQueryScope } from "../level-sql";
@@ -13,6 +14,7 @@ import {
   loadAttributeOptions,
   loadAvailable,
   loadAxis,
+  loadCapacity,
   loadOptimisedMix,
   loadPicked,
   loadPower,
@@ -148,6 +150,20 @@ describe("chart SQL", () => {
       "bus",
     );
     expect(queries[0]).toContain("'it''s'");
+  });
+
+  it("drops groups whose summed capacity or output is solver noise, not only zero", async () => {
+    await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
+    await loadOptimisedMix(query, "capacity", "ctype");
+    await loadOptimisedMix(query, "output", "bus");
+    for (const sql of queries) {
+      expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
+        `> ${NEGLIGIBLE}`,
+      );
+      expect(sql, "no group filter keeps any sum above exactly zero").not.toMatch(
+        /HAVING sum\(.*\) > 0(?![.\d])/,
+      );
+    }
   });
 
   it("counts power as the table does: a storage unit's discharge, a line's flow in absolute value", async () => {
