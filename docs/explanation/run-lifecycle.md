@@ -196,8 +196,8 @@ The user sees the run at four moments:
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
-The web app today shows the run's state and log only, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
-[Planned changes](planned-changes.md) lists the parts still to come: the log of each step, and the run's result served as a record.
+The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
+[Planned changes](planned-changes.md) lists the parts still to come, such as the run's result served as a record.
 
 From these stages you can judge where a new kind of failure is caught.
 A problem the catalogue can describe is caught before the run starts, and one only the block can see is caught in its container.

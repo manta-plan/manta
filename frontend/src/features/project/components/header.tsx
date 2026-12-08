@@ -2,19 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DOCUMENTATION_URL, DocumentationLink } from "../../../components/documentation-link";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { Menubar } from "@base-ui/react/menubar";
 import { Tabs } from "@base-ui/react/tabs";
 import { Toolbar } from "@base-ui/react/toolbar";
-import {
-  LuBookOpen,
-  LuChevronRight,
-  LuShare2,
-  LuSun,
-  LuMoon,
-  LuMessageSquareText,
-} from "react-icons/lu";
+import { LuChevronRight, LuShare2, LuSun, LuMoon, LuMessageSquareText } from "react-icons/lu";
 import { FaFly } from "react-icons/fa";
 import { MenuDropdown, type MenuAction } from "./menu-dropdown";
 import { ToolbarIconButton } from "./toolbar-icon-button";
@@ -127,6 +121,10 @@ export function Header() {
     {
       label: "Help",
       items: [
+        {
+          label: "Documentation",
+          onSelect: () => window.open(DOCUMENTATION_URL, "_blank", "noopener,noreferrer"),
+        },
         { label: "Welcome…", onSelect: openWelcomeDialog },
         {
           label: "Keyboard Shortcuts",
@@ -228,6 +226,7 @@ export function Header() {
 
           <div data-tour="project-help" className="flex items-center gap-1">
             <Toolbar.Group className="flex items-center gap-0.5">
+              <DocumentationLink inToolbar />
               <ToolbarIconButton
                 icon={FaFly}
                 label="Start tour"
@@ -237,17 +236,6 @@ export function Header() {
                 icon={theme === "dark" ? LuMoon : LuSun}
                 label={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
                 onClick={toggleTheme}
-              />
-              <ToolbarIconButton
-                icon={LuBookOpen}
-                label="Docs"
-                onClick={() =>
-                  window.open(
-                    "https://manta-plan.readthedocs.io/en/latest/",
-                    "_blank",
-                    "noopener,noreferrer",
-                  )
-                }
               />
               <ToolbarIconButton
                 icon={LuMessageSquareText}

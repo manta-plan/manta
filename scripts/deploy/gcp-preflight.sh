@@ -10,10 +10,18 @@
 #
 #   GCP_PROJECT=my-project GCP_DNS_PROJECT=paros-491610 scripts/deploy/gcp-preflight.sh
 #
+# Also checks that the identity may create a VM that runs as the monitoring
+# service account ($VM_SERVICE_ACCOUNT, by default manta-vm-monitoring in the
+# hosting project). With VM_NAME and GCP_ZONE set, as in the Deploy workflow,
+# that check is skipped when the VM already exists: an existing VM keeps the
+# identity it has.
+#
 # The roles that grant these are listed in the comments below.
 set -euo pipefail
 
 : "${GCP_PROJECT:?}" "${GCP_DNS_PROJECT:?}"
+
+VM_SERVICE_ACCOUNT=${VM_SERVICE_ACCOUNT:-manta-vm-monitoring@${GCP_PROJECT}.iam.gserviceaccount.com}
 
 # roles/compute.instanceAdmin.v1, roles/compute.publicIpAdmin,
 # roles/compute.securityAdmin and roles/compute.osAdminLogin.
@@ -28,6 +36,7 @@ HOSTING_PERMISSIONS=(
   compute.instances.setMetadata
   compute.instances.setTags
   compute.instances.setLabels
+  compute.instances.setServiceAccount
   compute.disks.create
   compute.addresses.create
   compute.addresses.get
@@ -89,12 +98,63 @@ check() {
   done
 }
 
+# Granted by roles/iam.serviceAccountUser on the service account itself, one of
+# the grants of the one-time setup in the README, under "Monitoring".
+check_vm_service_account() {
+  local response status
+
+  echo
+  echo "Service account for new VMs, $VM_SERVICE_ACCOUNT:"
+  if [ -n "${VM_NAME:-}" ] && [ -n "${GCP_ZONE:-}" ] &&
+    gcloud --project "$GCP_PROJECT" --quiet compute instances describe "$VM_NAME" \
+      --zone "$GCP_ZONE" --format='value(name)' >/dev/null 2>&1; then
+    echo "  skipped  $VM_NAME already exists and keeps its identity"
+    return 0
+  fi
+
+  if ! response=$(curl -sS -X POST -w '\n%{http_code}' \
+    -H "Authorization: Bearer $token" \
+    -H "Content-Type: application/json" \
+    -d '{"permissions": ["iam.serviceAccounts.actAs"]}' \
+    "https://iam.googleapis.com/v1/projects/${GCP_PROJECT}/serviceAccounts/${VM_SERVICE_ACCOUNT}:testIamPermissions"); then
+    echo "::warning::Could not check $VM_SERVICE_ACCOUNT: the IAM API did not answer."
+    unchecked=1
+    return 0
+  fi
+  status=${response##*$'\n'}
+  response=${response%$'\n'*}
+
+  case "$status" in
+    200)
+      if jq -e '.permissions // [] | index("iam.serviceAccounts.actAs")' <<<"$response" >/dev/null; then
+        echo "  ok       iam.serviceAccounts.actAs"
+      else
+        echo "  MISSING  iam.serviceAccounts.actAs"
+        echo "::error::$account may not create a VM that runs as $VM_SERVICE_ACCOUNT. Someone who administers IAM in $GCP_PROJECT has to prepare the project once, with the commands in the README, under \"Monitoring\" > \"Prepare a project\"."
+        missing=1
+      fi
+      ;;
+    404)
+      echo "  MISSING  the service account itself"
+      echo "::error::$VM_SERVICE_ACCOUNT does not exist, so a new VM would have no identity to send logs and metrics with. Someone who administers IAM in $GCP_PROJECT has to prepare the project once, with the commands in the README, under \"Monitoring\" > \"Prepare a project\"."
+      missing=1
+      ;;
+    *)
+      # Typically the IAM API being disabled in the service account's own
+      # project. Not fatal, for the same reason as in check.
+      echo "::warning::Could not check $VM_SERVICE_ACCOUNT (HTTP $status): $(jq -r '.error.message // .' <<<"$response" 2>/dev/null || echo "$response")"
+      unchecked=1
+      ;;
+  esac
+}
+
 check "$GCP_PROJECT" "${HOSTING_PERMISSIONS[@]}"
 check "$GCP_DNS_PROJECT" "${DNS_PERMISSIONS[@]}"
+check_vm_service_account
 
 echo
 if [ "$missing" -ne 0 ]; then
-  echo "::error::$account is missing permissions (see the list above). The roles to grant are listed in the comments of scripts/deploy/gcp-preflight.sh."
+  echo "::error::$account is missing permissions (see the lists above). The roles to grant are listed in the comments of scripts/deploy/gcp-preflight.sh."
   exit 1
 fi
 if [ "$unchecked" -ne 0 ]; then

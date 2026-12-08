@@ -15,6 +15,7 @@ import {
 } from "../../../analyse/lib/widget-share";
 import {
   newCustomItem,
+  newFilterItem,
   newNoteItem,
   presetItem,
   type CustomItem,
@@ -150,6 +151,55 @@ describe("widgets", () => {
     store.getState().addItem(dashboard.id, tabId, b, "missing");
 
     expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([a.id, b.id]);
+  });
+});
+
+describe("moving a widget to another tab", () => {
+  it("takes it from one tab to the end of the other, as one undo step", () => {
+    const { dashboard, tabId } = created();
+    const second = store.getState().addTab(dashboard.id);
+    const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
+    for (const item of [a, b]) store.getState().addItem(dashboard.id, tabId, item);
+    store.getState().addItem(dashboard.id, second, c);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, second, a.id);
+
+    expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([b.id]);
+    expect(itemsOf(dashboard.id, second).map((item) => item.id)).toEqual([c.id, a.id]);
+
+    store.getState().undoDashboard(dashboard.id);
+
+    expect(
+      itemsOf(dashboard.id, tabId).map((item) => item.id),
+      "undone in one step",
+    ).toEqual([a.id, b.id]);
+    expect(itemsOf(dashboard.id, second).map((item) => item.id)).toEqual([c.id]);
+  });
+
+  it("puts a moved filter after the destination's widgets", () => {
+    const { dashboard, tabId } = created();
+    const second = store.getState().addTab(dashboard.id);
+    const [filter, note] = [newFilterItem(), newNoteItem()];
+    store.getState().addItem(dashboard.id, tabId, filter);
+    store.getState().addItem(dashboard.id, second, note);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, second, filter.id);
+
+    expect(
+      itemsOf(dashboard.id, second).map((item) => item.id),
+      "a move goes last, filters included",
+    ).toEqual([note.id, filter.id]);
+  });
+
+  it("does nothing for the same tab or an unknown widget", () => {
+    const { dashboard, tabId } = created();
+    const item = presetItem("load");
+    store.getState().addItem(dashboard.id, tabId, item);
+
+    store.getState().moveItemToTab(dashboard.id, tabId, tabId, item.id);
+    store.getState().moveItemToTab(dashboard.id, tabId, "missing", item.id);
+
+    expect(itemsOf(dashboard.id, tabId).map((i) => i.id)).toEqual([item.id]);
   });
 });
 

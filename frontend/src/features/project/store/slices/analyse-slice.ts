@@ -272,6 +272,21 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         ...tab,
         items: insertItem(tab.items, item, beforeItemId),
       })),
+    moveItemToTab: (dashboardId: string, fromTabId: string, toTabId: string, itemId: string) =>
+      editDashboard(dashboardId, "Move widget to tab", null, (dashboard) => {
+        const from = dashboard.tabs.find((tab) => tab.id === fromTabId);
+        const to = dashboard.tabs.find((tab) => tab.id === toTabId);
+        const item = from?.items.find((candidate) => candidate.id === itemId);
+        if (!from || !to || !item || from === to) return dashboard;
+        return {
+          ...dashboard,
+          tabs: dashboard.tabs.map((tab) => {
+            if (tab === from) return { ...tab, items: tab.items.filter((i) => i.id !== itemId) };
+            if (tab === to) return { ...tab, items: [...tab.items, item] };
+            return tab;
+          }),
+        };
+      }),
     addTab: (dashboardId: string) => {
       const tabId = newTabId();
       editDashboard(dashboardId, "Add tab", null, (dashboard) => ({

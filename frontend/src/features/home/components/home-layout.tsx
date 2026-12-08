@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DocumentationLink } from "../../../components/documentation-link";
 import { useEffect, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Link, useLocation } from "wouter";
@@ -69,6 +70,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
       <header className="border-surface-600 bg-surface-800 flex h-11 shrink-0 items-center justify-between border-b px-4">
         <MantaLogo />
         <div className="flex items-center gap-1">
+          <DocumentationLink />
           <button
             onClick={() => startHomeTour()}
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 w-7 items-center justify-center rounded"

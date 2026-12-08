@@ -465,11 +465,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           </div>
         ) : (
           <>
-            {expanded.error !== null ? (
-              <p className="mb-2 text-[12px] text-red-300" role="alert">
-                {expanded.error}
-              </p>
-            ) : null}
             {expanded.stepsError === null ? null : (
               <div className="mb-2 font-sans">
                 <RunStepsWarning hasSteps={runSteps !== null} message={expanded.stepsError} />
@@ -481,9 +476,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               </div>
             )}
             <RunLogsSection
+              // Another run starts on the playbook's log again.
+              key={runId}
               autoRefreshMs={runDetailsRefreshMs}
               logClassName="bg-transparent p-0"
-              onRefresh={() => void refreshRunDetails(runId)}
+              onRefresh={(step) => void refreshRunDetails(runId, step)}
               state={expanded}
               status={runStatus ?? undefined}
             />

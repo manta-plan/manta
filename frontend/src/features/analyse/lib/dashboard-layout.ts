@@ -55,3 +55,18 @@ export function moveItem(items: WidgetSetItem[], id: string, step: -1 | 1): Widg
   [moved[index], moved[target]] = [moved[target], moved[index]];
   return moved;
 }
+
+/** The items with `id` placed before `beforeId`, or last when that is null; the same list when nothing changes. */
+export function placeItem(
+  items: WidgetSetItem[],
+  id: string,
+  beforeId: string | null,
+): WidgetSetItem[] {
+  const from = items.findIndex((item) => item.id === id);
+  if (from < 0 || id === beforeId) return items;
+  const rest = items.filter((item) => item.id !== id);
+  const at = beforeId === null ? rest.length : rest.findIndex((item) => item.id === beforeId);
+  if (at < 0) return items;
+  const placed = [...rest.slice(0, at), items[from], ...rest.slice(at)];
+  return placed.every((item, index) => item === items[index]) ? items : placed;
+}
