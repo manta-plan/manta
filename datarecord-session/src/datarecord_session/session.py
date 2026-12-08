@@ -11,20 +11,23 @@ runs on that thread, so calls queue in the order they arrive.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import duckdb
-from datarecord import Revision, Workspace
+from datarecord import Revision, S3Credentials, Store, WorkingRecord, Workspace
 from datarecord.store.manifest import Manifest
-from pydantic import AfterValidator, BaseModel, TypeAdapter
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, JsonValue, TypeAdapter
 
 from datarecord_session import guard
 from datarecord_session.changes import create_changes
+from datarecord_session.changeset import Changeset, RefusedError, stage
 from datarecord_session.config import Settings
 from datarecord_session.packs import Pack, create_pack, quote
 from datarecord_session.static import create_static_views, create_summary
@@ -71,6 +74,28 @@ class DiffRegistration(BaseModel, frozen=True):
 
 
 RegistrationRequest = ViewRegistration | DiffRegistration
+
+
+class ClaimReference(BaseModel, frozen=True):
+    """A claim in datarecord's serialised form, with its store by name rather than location."""
+
+    id: UUID
+    store: StoreName
+    parent: UUID
+    meta: dict[str, JsonValue] = {}
+    created: AwareDatetime
+
+
+class WriteCredential(BaseModel, frozen=True):
+    key_id: str
+    secret: str = Field(repr=False)
+    session_token: str | None = Field(default=None, repr=False)
+
+
+class CommitRequest(BaseModel, frozen=True):
+    claim: ClaimReference
+    credentials: WriteCredential | None = None
+    changeset: Changeset
 
 
 class NotFoundError(Exception):
@@ -140,10 +165,12 @@ class Session:
         self._registrations[name] = registration
         return registration
 
+    def _store(self, name: str) -> Store:
+        return self._workspace.store(self.settings.store_uri(name))
+
     def _revision(self, store: str, revision: UUID) -> Revision:
-        opened = self._workspace.store(self.settings.store_uri(store))
         try:
-            return opened.revision(revision)
+            return self._store(store).revision(revision)
         except KeyError as e:
             raise NotFoundError(f"{store} has no revision {revision}") from e
 
@@ -223,6 +250,33 @@ class Session:
         while chain[-1].manifest.parent is not None:
             chain.append(self._revision(store, chain[-1].manifest.parent))
         return chain
+
+    def commit(self, request: CommitRequest) -> dict[str, Any]:
+        credentials = self._write_credentials(request.credentials)
+        store = self._store(request.claim.store)
+        claim = store.claim_from(
+            json.dumps({**request.claim.model_dump(mode="json"), "store": store.uri})
+        )
+        parent = self._revision(request.claim.store, claim.parent)
+        meta = {"manta.committed_at": datetime.now(UTC).isoformat()}
+        with WorkingRecord(parent.record) as wr:
+            stage(wr, request.changeset.operations)
+            try:
+                revision = claim.commit(wr, meta=meta, credentials=credentials)
+            except ValueError as e:
+                raise RefusedError("commit_refused", e) from e
+        return _MANIFEST.dump_python(revision.manifest, mode="json")
+
+    def _write_credentials(self, given: WriteCredential | None) -> S3Credentials | None:
+        """The key a commit writes its layer with: the given one, at the server of the root."""
+        read = self.settings.credentials
+        if (read is None) != (given is None):
+            error = ValueError(
+                f"a commit into {self.settings.store_root} takes a write credential "
+                f"exactly when the root is an s3:// one"
+            )
+            raise RefusedError("commit_refused", error)
+        return None if read is None or given is None else replace(read, **given.model_dump())
 
     def unregister(self, name: str) -> None:
         registration = self.get(name)

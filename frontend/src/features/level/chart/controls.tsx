@@ -6,7 +6,7 @@ import { useChartHeight } from "./use-chart-height";
 import type { ReactNode } from "react";
 import { Select } from "@base-ui/react/select";
 import { LuChartLine, LuCheck, LuChevronDown, LuDownload } from "react-icons/lu";
-import { SkeletonBlock } from "../../../components/widget-states";
+import { SkeletonBlock } from "../../../components/element-states";
 import { downloadCsv, type ChartSpec } from "./spec";
 
 // The chart drawer's small parts: a compact dropdown whose greyed items say
