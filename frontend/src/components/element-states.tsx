@@ -6,13 +6,13 @@ import type { CSSProperties, ReactNode } from "react";
 import { LuMapPinOff, LuRotateCw, LuTriangleAlert } from "react-icons/lu";
 import { skeletonWidth } from "../features/project/lib/skeleton";
 
-/** How far a widget's data has got. */
+/** How far an element's data has got. */
 export type LoadState =
   | { status: "loading" }
   | { status: "error"; error: string; retry: () => void }
   | { status: "ready"; isRefreshing: boolean };
 
-// What a widget's body shows while its data isn't there: a placeholder
+// What an element's body shows while its data isn't there: a placeholder
 // while it loads, the error with a way to try again, and a thin bar while
 // newer data replaces what's on screen.
 
@@ -80,7 +80,7 @@ export function SkeletonRows({
   );
 }
 
-export function WidgetSkeleton() {
+export function ElementSkeleton() {
   return (
     <div
       role="status"
@@ -98,14 +98,14 @@ export function WidgetSkeleton() {
   );
 }
 
-export function WidgetError({ error, onRetry }: { error: string; onRetry: () => void }) {
+export function ElementError({ error, onRetry }: { error: string; onRetry: () => void }) {
   return (
     <div
       role="alert"
       className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center"
     >
       <LuTriangleAlert size={16} className="text-warn-500" />
-      <div className="text-surface-200 text-[12px] font-medium">Couldn't load this widget</div>
+      <div className="text-surface-200 text-[12px] font-medium">Couldn't load this element</div>
       <div className="text-surface-400 max-w-md text-[11px]">{error}</div>
       <button
         type="button"
@@ -130,7 +130,7 @@ export function RefreshBar({ edge = "top" }: { edge?: "top" | "bottom" }) {
   );
 }
 
-export function WidgetMessage({ children }: { children: string }) {
+export function ElementMessage({ children }: { children: string }) {
   return (
     <div className="text-surface-400 absolute inset-0 flex items-center justify-center px-6 text-center text-[12px]">
       {children}
@@ -139,7 +139,7 @@ export function WidgetMessage({ children }: { children: string }) {
 }
 
 /** In place of a map that would have nothing on it: no basemap, a plain reason. */
-export function WidgetNoMap({ reason, hint }: { reason: string; hint?: string }) {
+export function ElementNoMap({ reason, hint }: { reason: string; hint?: string }) {
   return (
     <div
       role="status"
@@ -154,9 +154,9 @@ export function WidgetNoMap({ reason, hint }: { reason: string; hint?: string })
 }
 
 /** The body for a load state: the children once ready, with the bar while refreshing. */
-export function WidgetBody({ state, children }: { state?: LoadState; children: ReactNode }) {
-  if (state?.status === "loading") return <WidgetSkeleton />;
-  if (state?.status === "error") return <WidgetError error={state.error} onRetry={state.retry} />;
+export function ElementBody({ state, children }: { state?: LoadState; children: ReactNode }) {
+  if (state?.status === "loading") return <ElementSkeleton />;
+  if (state?.status === "error") return <ElementError error={state.error} onRetry={state.retry} />;
   return (
     <>
       {children}
@@ -216,7 +216,7 @@ export function TableSkeleton({
   );
 }
 
-/** A page of widgets while it loads: its header, then `cards` widget cards. */
+/** A page of elements while it loads: its header, then `cards` element cards. */
 export function PageSkeleton({ cards = 2, label = "Loading" }: { cards?: number; label?: string }) {
   return (
     <div
@@ -236,7 +236,7 @@ export function PageSkeleton({ cards = 2, label = "Loading" }: { cards?: number;
           <SkeletonBlock className="h-3.5 w-56" />
           <SkeletonBlock className="mt-1.5 h-3 w-72" />
           <div className="relative mt-2 flex-1">
-            <WidgetSkeleton />
+            <ElementSkeleton />
           </div>
         </div>
       ))}

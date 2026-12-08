@@ -7,25 +7,25 @@ import { querySql, type CustomQuery } from "./custom-query";
 import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
 import type { RunRefs } from "./run-source";
 
-// The widgets on a dashboard tab: each item is one widget and where it sits on the tab's grid.
+// The elements on a dashboard tab: each item is one element and where it sits on the tab's grid.
 
 export type CustomChart = "bar" | "stacked-bar" | "line" | "area" | "table" | "number" | "map";
 
-/** A widget the user builds: a query of a result table and how to draw it. */
-export interface CustomWidgetState {
+/** An element the user builds: a query of a result table and how to draw it. */
+export interface CustomElementState {
   title: string;
   subtitle: string;
   /** Which editor the user last worked in. */
   mode: "builder" | "sql";
   /** The SQL as the user wrote it; the builder rewrites it on every change. */
   sql: string;
-  /** What the widget shows: the builder's query, or the last SQL that ran. */
+  /** What the element shows: the builder's query, or the last SQL that ran. */
   query: CustomQuery;
   chart: CustomChart;
   mapViewState: ViewState;
 }
 
-/** What the author sets on a filter widget; the visitor's choice is not part of it. */
+/** What the author sets on a filter element; the visitor's choice is not part of it. */
 export interface FilterSettings {
   dimension: FilterDimension;
   control: FilterControl;
@@ -43,9 +43,9 @@ export interface ItemLayout {
   height?: number | null;
 }
 
-export type WidgetSetItem = (
-  | { id: string; kind: "preset"; widgetId: string }
-  | ({ id: string; kind: "custom" } & CustomWidgetState)
+export type ElementSetItem = (
+  | { id: string; kind: "preset"; elementId: string }
+  | ({ id: string; kind: "custom" } & CustomElementState)
   // Markdown text the user writes onto the page.
   | { id: string; kind: "note"; text: string }
   // A control that filters its tab: visitors pick values of `dimension`; `selection` is where it starts.
@@ -53,25 +53,25 @@ export type WidgetSetItem = (
 ) &
   ItemLayout &
   RunRefs;
-export type CustomItem = Extract<WidgetSetItem, { kind: "custom" }>;
-export type NoteItem = Extract<WidgetSetItem, { kind: "note" }>;
-export type FilterItem = Extract<WidgetSetItem, { kind: "filter" }>;
+export type CustomItem = Extract<ElementSetItem, { kind: "custom" }>;
+export type NoteItem = Extract<ElementSetItem, { kind: "note" }>;
+export type FilterItem = Extract<ElementSetItem, { kind: "filter" }>;
 
 /** A copy of the item with its own id, for adding it somewhere else. */
-export function copyWidgetItem(item: WidgetSetItem): WidgetSetItem {
+export function copyElementItem(item: ElementSetItem): ElementSetItem {
   return { ...item, id: crypto.randomUUID() };
 }
 
-export function presetItem(widgetId: string): WidgetSetItem {
-  return { id: crypto.randomUUID(), kind: "preset", widgetId };
+export function presetItem(elementId: string): ElementSetItem {
+  return { id: crypto.randomUUID(), kind: "preset", elementId };
 }
 
-export function builtInItems(widgetIds: string[]): WidgetSetItem[] {
-  return widgetIds.map(presetItem);
+export function builtInItems(elementIds: string[]): ElementSetItem[] {
+  return elementIds.map(presetItem);
 }
 
 export function newCustomItem(
-  state: Pick<CustomWidgetState, "title" | "subtitle" | "query" | "chart" | "mapViewState">,
+  state: Pick<CustomElementState, "title" | "subtitle" | "query" | "chart" | "mapViewState">,
 ): CustomItem {
   return {
     id: crypto.randomUUID(),

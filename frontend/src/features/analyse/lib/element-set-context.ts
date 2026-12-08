@@ -4,12 +4,12 @@
 
 import { createContext, useContext, useEffect, type RefObject } from "react";
 import type { RefField } from "./run-refs";
-import type { WidgetSetItem } from "./widget-sets";
+import type { ElementSetItem } from "./element-sets";
 
-// What a widget card needs from the dashboard to offer its own actions: the
-// item it renders and how to rebuild it as a custom widget.
-export interface WidgetRunsValue {
-  /** What the widget's tab and dashboard give it. */
+// What an element card needs from the dashboard to offer its own actions: the
+// item it renders and how to rebuild it as a custom element.
+export interface ElementRunsValue {
+  /** What the element's tab and dashboard give it. */
   inherited: { result: string | null; comparison: string | null };
   canCompare: boolean;
   onChange: (field: RefField, value: string | null | undefined) => void;
@@ -17,41 +17,41 @@ export interface WidgetRunsValue {
   labelOf?: (ref: string) => string;
 }
 
-export interface WidgetItemContextValue {
-  item: WidgetSetItem;
-  /** True on a frozen dashboard: a widget keeps its controls that only look at data and drops the ones that change the layout, runs or its own settings. */
+export interface ElementItemContextValue {
+  item: ElementSetItem;
+  /** True on a frozen dashboard: an element keeps its controls that only look at data and drops the ones that change the layout, runs or its own settings. */
   isFrozen?: boolean;
-  /** The run pickers of the widget's header; absent for widgets that draw no result. */
-  runs?: WidgetRunsValue;
-  /** The widget's name, for saving it to My widgets. */
+  /** The run pickers of the element's header; absent for elements that draw no result. */
+  runs?: ElementRunsValue;
+  /** The element's name, for saving it to My elements. */
   title?: string;
-  /** For built-ins a custom widget can rebuild: replaces it with that copy, open for editing. */
+  /** For built-ins a custom element can rebuild: replaces it with that copy, open for editing. */
   onEditCopy?: () => void;
 }
 
-export const WidgetItemContext = createContext<WidgetItemContextValue | null>(null);
+export const ElementItemContext = createContext<ElementItemContextValue | null>(null);
 
-export function useWidgetItem() {
-  return useContext(WidgetItemContext);
+export function useElementItem() {
+  return useContext(ElementItemContext);
 }
 
-// The dashboard's data drawer: which widget it shows, and the element
-// that widget renders its table into, so the table stays live.
-export interface WidgetDataDrawerValue {
+// The dashboard's data drawer: which element it shows, and the element
+// that element renders its table into, so the table stays live.
+export interface ElementDataDrawerValue {
   openItemId: string | null;
   target: HTMLElement | null;
   toggle: (itemId: string) => void;
   close: () => void;
 }
 
-export const WidgetDataDrawerContext = createContext<WidgetDataDrawerValue | null>(null);
+export const ElementDataDrawerContext = createContext<ElementDataDrawerValue | null>(null);
 
-/** The data drawer as the current widget sees it; null outside a dashboard. */
-export function useWidgetDataDrawer() {
-  const drawer = useContext(WidgetDataDrawerContext);
-  const widgetItem = useContext(WidgetItemContext);
-  if (!drawer || !widgetItem) return null;
-  const itemId = widgetItem.item.id;
+/** The data drawer as the current element sees it; null outside a dashboard. */
+export function useElementDataDrawer() {
+  const drawer = useContext(ElementDataDrawerContext);
+  const elementItem = useContext(ElementItemContext);
+  if (!drawer || !elementItem) return null;
+  const itemId = elementItem.item.id;
   return {
     isOpen: drawer.openItemId === itemId,
     target: drawer.target,
@@ -60,7 +60,7 @@ export function useWidgetDataDrawer() {
   };
 }
 
-// Keeps the widget whose data is open in sight above the drawer.
+// Keeps the element whose data is open in sight above the drawer.
 export function useScrollIntoViewWhen(ref: RefObject<HTMLElement | null>, isActive: boolean) {
   useEffect(() => {
     if (isActive) ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });

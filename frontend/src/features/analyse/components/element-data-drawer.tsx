@@ -15,18 +15,18 @@ import {
   LuTable,
   LuX,
 } from "react-icons/lu";
-import { useWidgetDataDrawer } from "../lib/widget-set-context";
-import { WidgetTooltipPopup } from "./widget-icon-button";
+import { useElementDataDrawer } from "../lib/element-set-context";
+import { ElementTooltipPopup } from "./element-icon-button";
 import {
   dataFileName,
   filterAndSortRows,
   pageOf,
-  widgetDataCsv,
-  widgetDataTsv,
+  elementDataCsv,
+  elementDataTsv,
   type DataSort,
-  type WidgetData,
-  type WidgetDataCell,
-} from "../lib/widget-data";
+  type ElementData,
+  type ElementDataCell,
+} from "../lib/element-data";
 import type { CustomQuery } from "../lib/custom-query";
 import { formatAmount } from "../lib/format-amount";
 import {
@@ -42,22 +42,22 @@ export const DATA_DRAWER_MIN_HEIGHT = 160;
 export const DATA_DRAWER_DEFAULT_HEIGHT = 320;
 const MAX_SHARE_OF_COLUMN = 0.5;
 
-/** What a widget tells the drawer about where its table comes from. */
-export interface WidgetDataSource {
-  /** The widget's own name, without the runs. */
-  widget: string;
+/** What an element tells the drawer about where its table comes from. */
+export interface ElementDataSource {
+  /** The element's own name, without the runs. */
+  element: string;
   run: { id: string; label: string };
   comparison: { id: string; label: string } | null;
-  /** The query behind the table; null for a widget that doesn't query. */
+  /** The query behind the table; null for an element that doesn't query. */
   query: CustomQuery | null;
   filteredBy: FilterDimension[];
 }
 
 // The dashboard's bottom drawer: the last child of the main column, so it
-// takes at most half of that column's height. It's an empty shell; the widget
+// takes at most half of that column's height. It's an empty shell; the element
 // it shows renders its content into `onBodyRef`, so the table follows the
 // result and filters as they change.
-export function WidgetDataDrawer({
+export function ElementDataDrawer({
   isOpen,
   height,
   onHeightChange,
@@ -115,7 +115,7 @@ export function WidgetDataDrawer({
   );
 }
 
-function formatCell(cell: WidgetDataCell) {
+function formatCell(cell: ElementDataCell) {
   if (cell === null) return "—";
   if (typeof cell === "number") return formatAmount(cell);
   return cell;
@@ -174,8 +174,8 @@ function TablePanel({
   page,
   onPage,
 }: {
-  data: WidgetData;
-  rows: WidgetDataCell[][];
+  data: ElementData;
+  rows: ElementDataCell[][];
   sort: DataSort;
   onSort: (column: number) => void;
   filteredBy: FilterDimension[];
@@ -306,11 +306,11 @@ function QueryBlock({ query, run }: { query: CustomQuery; run: { id: string; lab
   );
 }
 
-function QueryPanel({ source }: { source: WidgetDataSource }) {
+function QueryPanel({ source }: { source: ElementDataSource }) {
   return (
     <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
       {source.query === null ? (
-        <div className="text-surface-400 text-[12px]">This widget doesn't run a query.</div>
+        <div className="text-surface-400 text-[12px]">This element doesn't run a query.</div>
       ) : (
         <>
           <div className="text-surface-400 text-[11px]">
@@ -336,8 +336,8 @@ function DataDrawerContent({
   onClose,
 }: {
   title: string;
-  data: WidgetData;
-  source: WidgetDataSource | null;
+  data: ElementData;
+  source: ElementDataSource | null;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("table");
@@ -345,12 +345,12 @@ function DataDrawerContent({
   const [filter, setFilter] = useState("");
   const [page, setPage] = useState(0);
   const rows = useMemo(() => filterAndSortRows(data.rows, filter, sort), [data, filter, sort]);
-  const widget = source?.widget ?? title;
+  const element = source?.element ?? title;
   const sourceLine = source
     ? `Results of ${source.run.label}${source.comparison ? `, compared with ${source.comparison.label}` : ""} · ${data.rows.length.toLocaleString()} rows`
     : `${data.rows.length.toLocaleString()} rows`;
 
-  // Ascending, then descending, then back to the widget's own order.
+  // Ascending, then descending, then back to the element's own order.
   const cycleSort = (column: number) => {
     setPage(0);
     setSort((current) =>
@@ -369,8 +369,8 @@ function DataDrawerContent({
         <div className="min-w-0">
           <div className="text-surface-100 flex items-center gap-1.5 text-[12px] font-medium">
             <LuTable size={12} className="text-surface-300 shrink-0" />
-            <span className="truncate" title={widget}>
-              Data · {widget}
+            <span className="truncate" title={element}>
+              Data · {element}
             </span>
           </div>
           <div className="text-surface-400 truncate text-[11px]" title={sourceLine}>
@@ -382,7 +382,7 @@ function DataDrawerContent({
             <>
               <button
                 type="button"
-                onClick={() => void copy(widgetDataTsv(shownData), "the table")}
+                onClick={() => void copy(elementDataTsv(shownData), "the table")}
                 className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none"
               >
                 <LuCopy size={12} />
@@ -391,7 +391,10 @@ function DataDrawerContent({
               <button
                 type="button"
                 onClick={() =>
-                  download(dataFileName(widget, source?.run.label ?? ""), widgetDataCsv(shownData))
+                  download(
+                    dataFileName(element, source?.run.label ?? ""),
+                    elementDataCsv(shownData),
+                  )
                 }
                 className="text-surface-300 hover:text-surface-50 flex items-center gap-1 text-[11px] outline-none"
               >
@@ -446,18 +449,18 @@ function DataDrawerContent({
   );
 }
 
-// The widget's "Show data" button. While its widget is the one shown, it
+// The element's "Show data" button. While its element is the one shown, it
 // also renders the drawer's content.
-export function WidgetDataButton({
+export function ElementDataButton({
   title,
   data,
   source = null,
 }: {
   title: string;
-  data: WidgetData;
-  source?: WidgetDataSource | null;
+  data: ElementData;
+  source?: ElementDataSource | null;
 }) {
-  const drawer = useWidgetDataDrawer();
+  const drawer = useElementDataDrawer();
   if (!drawer) return null;
 
   return (
@@ -476,7 +479,7 @@ export function WidgetDataButton({
         >
           <LuTable size={14} />
         </Tooltip.Trigger>
-        <WidgetTooltipPopup label={drawer.isOpen ? "Hide data" : "Show data"} />
+        <ElementTooltipPopup label={drawer.isOpen ? "Hide data" : "Show data"} />
       </Tooltip.Root>
       {drawer.isOpen &&
         drawer.target &&

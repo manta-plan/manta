@@ -7,27 +7,27 @@ import { LuBookmarkPlus, LuPencilLine } from "react-icons/lu";
 import type { FilterDimension } from "../lib/inspect-filters";
 import {
   useScrollIntoViewWhen,
-  useWidgetDataDrawer,
-  useWidgetItem,
-} from "../lib/widget-set-context";
+  useElementDataDrawer,
+  useElementItem,
+} from "../lib/element-set-context";
 import { itemHeight } from "../lib/dashboard-layout";
 import { useProjectStore } from "../../project/store/project-store";
 import { showToast } from "../../../utils/toasts";
-import type { WidgetData } from "../lib/widget-data";
-import { WidgetRunPickers } from "./dashboard-runs";
+import type { ElementData } from "../lib/element-data";
+import { ElementRunPickers } from "./dashboard-runs";
 import { FilterNote } from "./filter-note";
-import { WidgetDataButton, type WidgetDataSource } from "./widget-data-drawer";
-import { WidgetIconButton } from "./widget-icon-button";
-import { WidgetBody } from "../../../components/widget-states";
+import { ElementDataButton, type ElementDataSource } from "./element-data-drawer";
+import { ElementIconButton } from "./element-icon-button";
+import { ElementBody } from "../../../components/element-states";
 import type { LoadState } from "../lib/use-result-data";
 
 const SIZE_CLASS_NAMES = { compact: "h-44", regular: "h-[26rem]", tall: "h-[34rem]" };
 
-// Card holding one widget of a dashboard; its cell on the grid sets its width.
-// `filteredBy` lists the shared filters the widget applies to its data, and
+// Card holding one element of a dashboard; its cell on the grid sets its width.
+// `filteredBy` lists the shared filters the element applies to its data, and
 // `data` is the table behind it, for the data drawer. `sidePanel` sits left
-// of the content, for the custom widget's editor; `size` is the card height.
-export function WidgetCard({
+// of the content, for the custom element's editor; `size` is the card height.
+export function ElementCard({
   title,
   subtitle,
   action,
@@ -43,26 +43,27 @@ export function WidgetCard({
   subtitle: string;
   action?: ReactNode;
   filteredBy?: FilterDimension[];
-  data: WidgetData;
+  data: ElementData;
   /** Where `data` comes from, for the data drawer's header and Query tab. */
-  dataSource?: Omit<WidgetDataSource, "filteredBy">;
+  dataSource?: Omit<ElementDataSource, "filteredBy">;
   sidePanel?: ReactNode;
   size?: keyof typeof SIZE_CLASS_NAMES;
-  /** For widgets that query: their body shows loading, errors and refreshing for them. */
+  /** For elements that query: their body shows loading, errors and refreshing for them. */
   loadState?: LoadState;
   children: ReactNode;
 }) {
-  const widgetItem = useWidgetItem();
+  const elementItem = useElementItem();
   const isEditingLayout = useProjectStore((s) => s.isEditingLayout);
-  const saveToMyWidgets = useProjectStore((s) => s.saveToMyWidgets);
-  const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null && !sidePanel;
-  const isDataOpen = useWidgetDataDrawer()?.isOpen ?? false;
+  const saveToMyElements = useProjectStore((s) => s.saveToMyElements);
+  const hasFixedHeight =
+    elementItem !== null && itemHeight(elementItem.item) !== null && !sidePanel;
+  const isDataOpen = useElementDataDrawer()?.isOpen ?? false;
   const ref = useRef<HTMLElement>(null);
   useScrollIntoViewWhen(ref, isDataOpen);
-  const saveWidget = () => {
-    if (!widgetItem) return;
-    const saved = saveToMyWidgets(widgetItem.item, widgetItem.title ?? title);
-    if (saved) showToast({ title: `Saved “${saved.title}” to My widgets` });
+  const saveElement = () => {
+    if (!elementItem) return;
+    const saved = saveToMyElements(elementItem.item, elementItem.title ?? title);
+    if (saved) showToast({ title: `Saved “${saved.title}” to My elements` });
   };
 
   return (
@@ -80,29 +81,29 @@ export function WidgetCard({
         </div>
         {!isEditingLayout && (
           <div className="flex shrink-0 items-center gap-2">
-            <WidgetRunPickers />
+            <ElementRunPickers />
             <FilterNote filteredBy={filteredBy} />
             <div data-print="hide" className="contents">
               {action}
-              {widgetItem?.onEditCopy && (
-                <WidgetIconButton
+              {elementItem?.onEditCopy && (
+                <ElementIconButton
                   icon={LuPencilLine}
                   label="Edit a copy"
                   ariaLabel={`Edit a copy of ${title}`}
-                  onClick={widgetItem.onEditCopy}
+                  onClick={elementItem.onEditCopy}
                 />
               )}
-              <WidgetDataButton
+              <ElementDataButton
                 title={title}
                 data={data}
                 source={dataSource ? { ...dataSource, filteredBy } : null}
               />
-              {widgetItem && (
-                <WidgetIconButton
+              {elementItem && (
+                <ElementIconButton
                   icon={LuBookmarkPlus}
-                  label="Save to My widgets"
-                  ariaLabel={`Save ${title} to My widgets`}
-                  onClick={saveWidget}
+                  label="Save to My elements"
+                  ariaLabel={`Save ${title} to My elements`}
+                  onClick={saveElement}
                 />
               )}
             </div>
@@ -112,7 +113,7 @@ export function WidgetCard({
       <div className="flex min-h-0 flex-1">
         {sidePanel}
         <div className="relative min-w-0 flex-1">
-          <WidgetBody state={loadState}>{children}</WidgetBody>
+          <ElementBody state={loadState}>{children}</ElementBody>
         </div>
       </div>
     </section>

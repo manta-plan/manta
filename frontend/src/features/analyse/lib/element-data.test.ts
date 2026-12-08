@@ -7,12 +7,12 @@ import {
   dataFileName,
   filterAndSortRows,
   pageOf,
-  widgetDataCsv,
-  widgetDataTsv,
-  type WidgetData,
-} from "./widget-data";
+  elementDataCsv,
+  elementDataTsv,
+  type ElementData,
+} from "./element-data";
 
-const data: WidgetData = {
+const data: ElementData = {
   columns: ["Carrier", "Base [MW]"],
   rows: [
     ["wind", 10],
@@ -21,20 +21,20 @@ const data: WidgetData = {
   ],
 };
 
-describe("widgetDataTsv", () => {
+describe("elementDataTsv", () => {
   it("separates cells by tabs and rows by line breaks, with no quoting", () => {
-    expect(widgetDataTsv(data)).toBe('Carrier\tBase [MW]\nwind\t10\ngas "CCGT"\t\nsolar PV\t2.5');
+    expect(elementDataTsv(data)).toBe('Carrier\tBase [MW]\nwind\t10\ngas "CCGT"\t\nsolar PV\t2.5');
   });
 });
 
-describe("widgetDataCsv", () => {
+describe("elementDataCsv", () => {
   it("quotes every cell and doubles quotes inside", () => {
-    expect(widgetDataCsv(data).split("\n")[2]).toBe('"gas ""CCGT""",""');
+    expect(elementDataCsv(data).split("\n")[2]).toBe('"gas ""CCGT""",""');
   });
 });
 
 describe("dataFileName", () => {
-  it("joins the widget and the run with underscores", () => {
+  it("joins the element and the run with underscores", () => {
     expect(dataFileName("Installed capacity by carrier", "Base · #14")).toBe(
       "Installed_capacity_by_carrier_Base_14.csv",
     );

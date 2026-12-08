@@ -4,7 +4,7 @@
 
 import { deleteRequest, getJson, putJson } from "../../../api/manta";
 import type { Dashboard } from "../data/dashboards";
-import type { SavedWidget } from "./widget-library";
+import type { SavedElement } from "./element-library";
 
 interface DashboardRecord {
   uuid: string;
@@ -13,10 +13,10 @@ interface DashboardRecord {
   version: number;
 }
 
-interface SavedWidgetRecord {
+interface SavedElementRecord {
   uuid: string;
   title: string;
-  content: Omit<SavedWidget, "id" | "title">;
+  content: Omit<SavedElement, "id" | "title">;
 }
 
 /** A dashboard as the backend keeps it, with the version the next save has to quote. */
@@ -62,18 +62,18 @@ export function deleteDashboard(projectId: string, id: string): Promise<void> {
   return deleteRequest(`${base(projectId)}/dashboards/${id}`);
 }
 
-export async function listSavedWidgets(projectId: string): Promise<SavedWidget[]> {
-  const { items } = await getJson<{ items: SavedWidgetRecord[] }>(
-    `${base(projectId)}/saved-widgets`,
+export async function listSavedElements(projectId: string): Promise<SavedElement[]> {
+  const { items } = await getJson<{ items: SavedElementRecord[] }>(
+    `${base(projectId)}/saved-elements`,
   );
   return items.map((record) => ({ ...record.content, id: record.uuid, title: record.title }));
 }
 
-export async function putSavedWidget(projectId: string, widget: SavedWidget): Promise<void> {
-  const { id, title, ...content } = widget;
-  await putJson(`${base(projectId)}/saved-widgets/${id}`, { title, content });
+export async function putSavedElement(projectId: string, element: SavedElement): Promise<void> {
+  const { id, title, ...content } = element;
+  await putJson(`${base(projectId)}/saved-elements/${id}`, { title, content });
 }
 
-export function deleteSavedWidget(projectId: string, id: string): Promise<void> {
-  return deleteRequest(`${base(projectId)}/saved-widgets/${id}`);
+export function deleteSavedElement(projectId: string, id: string): Promise<void> {
+  return deleteRequest(`${base(projectId)}/saved-elements/${id}`);
 }

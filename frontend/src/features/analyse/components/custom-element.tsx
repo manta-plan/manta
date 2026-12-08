@@ -15,7 +15,7 @@ import "../../../utils/maplibre-setup";
 import { LuCopy, LuSlidersHorizontal } from "react-icons/lu";
 import type { InspectResult } from "../../project/lib/record-results";
 
-/** What a widget needs of a result: its id to query, its label to show. */
+/** What an element needs of a result: its id to query, its label to show. */
 type ResultRef = Pick<InspectResult, "id" | "label">;
 import {
   AGGREGATE_LABELS,
@@ -32,8 +32,8 @@ import { useResultCatalogue, combineStates, useResultQuery } from "../lib/use-re
 import { CARRIER_GROUPS, carrierGroupOf } from "../lib/inspect-filters";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
-import { BAR_COLOR, CARRIER_COLORS, useChartColors } from "../../project/lib/use-widget-chart";
-import { categoryData, type WidgetData } from "../lib/widget-data";
+import { BAR_COLOR, CARRIER_COLORS, useChartColors } from "../../project/lib/use-element-chart";
+import { categoryData, type ElementData } from "../lib/element-data";
 import { formatAmount, signedAmount } from "../lib/format-amount";
 import {
   alignedPair,
@@ -45,19 +45,19 @@ import {
   unionSeriesNames,
   valueAt,
 } from "../lib/run-difference";
-import type { CustomItem, CustomWidgetState } from "../lib/widget-sets";
-import { useWidgetColorScheme } from "../lib/widget-color-scheme";
+import type { CustomItem, CustomElementState } from "../lib/element-sets";
+import { useElementColorScheme } from "../lib/element-color-scheme";
 import type { ViewState } from "../../project/store/types";
 import { useProjectStore } from "../../project/store/project-store";
-import { CustomWidgetEditor } from "./custom-widget-editor";
+import { CustomElementEditor } from "./custom-element-editor";
 import { effectiveAggregate } from "../lib/record-result-source";
 import { EChart } from "../../project/components/echart";
-import { WidgetCard } from "./widget-card";
-import { WidgetIconButton } from "./widget-icon-button";
-import { WidgetMessage, WidgetNoMap } from "../../../components/widget-states";
+import { ElementCard } from "./element-card";
+import { ElementIconButton } from "./element-icon-button";
+import { ElementMessage, ElementNoMap } from "../../../components/element-states";
 import { VIRIDIS } from "../../../utils/palette";
 
-// A widget the user builds from a query of a result table. It draws bars,
+// An element the user builds from a query of a result table. It draws bars,
 // lines, areas, a table, a single number or a bus map, and with a
 // comparison it draws the compared result alongside.
 
@@ -103,14 +103,17 @@ function useRecordCarrierColors(): Record<string, string> {
   );
 }
 
-/** The title a widget falls back to: "Supply by carrier". */
-function customWidgetTitle(state: Pick<CustomWidgetState, "title" | "query">, valueLabel: string) {
+/** The title an element falls back to: "Supply by carrier". */
+function customElementTitle(
+  state: Pick<CustomElementState, "title" | "query">,
+  valueLabel: string,
+) {
   if (state.title.trim()) return state.title.trim();
   const [x, series] = state.query.groupBy;
   return `${valueLabel}${x ? ` by ${x.replaceAll("_", " ")}` : ""}${series ? ` and ${series.replaceAll("_", " ")}` : ""}`;
 }
 
-/** The periods a widget's values cover, for its subtitle: "2050", "2040 and 2050, a year on average", or every period's average year. */
+/** The periods an element's values cover, for its subtitle: "2050", "2040 and 2050, a year on average", or every period's average year. */
 function periodContext(
   item: CustomItem,
   table: ResultTableInfo,
@@ -206,7 +209,7 @@ const COMPARISON_OPACITY = 0.55;
 
 function useChartOption(
   result: QueryResult,
-  chart: CustomWidgetState["chart"],
+  chart: CustomElementState["chart"],
   range: [number, number],
   comparison: ChartComparison | null,
 ): EChartsOption {
@@ -401,7 +404,7 @@ function ComparisonLegend({
   comparison,
 }: {
   result: QueryResult;
-  chart: CustomWidgetState["chart"];
+  chart: CustomElementState["chart"];
   comparison: ChartComparison;
 }) {
   const recordColors = useRecordCarrierColors();
@@ -464,7 +467,7 @@ function ResultChartPanel({
   comparison,
 }: {
   result: QueryResult;
-  chart: CustomWidgetState["chart"];
+  chart: CustomElementState["chart"];
   range: [number, number];
   comparison: ChartComparison | null;
 }) {
@@ -628,7 +631,7 @@ export function ResultMapPanel({
   /** Colours the values as differences around zero instead of along one scale. */
   diverging?: boolean;
 }) {
-  const theme = useWidgetColorScheme();
+  const theme = useElementColorScheme();
   const regions = useRegionFeatures();
   const [hovered, setHovered] = useState<{ name: string; value: number | null } | null>(null);
   const areaData = useMemo(() => {
@@ -750,13 +753,13 @@ export function ResultMapPanel({
           </div>
         )}
       </div>
-      {areaData.features.length === 0 && <WidgetNoMap reason={NO_REGIONS} />}
+      {areaData.features.length === 0 && <ElementNoMap reason={NO_REGIONS} />}
     </div>
   );
 }
 
 // Why the chart can't draw this query's shape, if it can't.
-function shapeProblem(state: CustomWidgetState): string | null {
+function shapeProblem(state: CustomElementState): string | null {
   const [x, series] = state.query.groupBy;
   if (state.chart === "number" && x)
     return "A single number needs a query without GROUP BY. Remove the X axis, or pick another chart.";
@@ -776,7 +779,7 @@ function ResultView({
   range,
   onMapViewStateChange,
 }: {
-  state: CustomWidgetState;
+  state: CustomElementState;
   result: QueryResult;
   comparison: QueryResult | null;
   runName: string;
@@ -785,7 +788,7 @@ function ResultView({
   onMapViewStateChange: (viewState: ViewState) => void;
 }) {
   if (result.series.length === 0)
-    return <WidgetMessage>No data for the current filters.</WidgetMessage>;
+    return <ElementMessage>No data for the current filters.</ElementMessage>;
   if (state.chart === "table") return <ResultTablePanel result={result} comparison={comparison} />;
   if (state.chart === "number")
     return (
@@ -831,7 +834,7 @@ function comparisonData(
   comparison: QueryResult,
   selectedRun: ResultRef,
   comparisonRun: ResultRef,
-): WidgetData {
+): ElementData {
   const unit = result.table.unit;
   const columns = [
     result.xColumn ?? "Value",
@@ -855,7 +858,7 @@ function comparisonData(
   return { columns, rows };
 }
 
-export function CustomWidget({
+export function CustomElement({
   item,
   onChange,
   onDuplicate,
@@ -865,12 +868,12 @@ export function CustomWidget({
   builtIn = false,
 }: {
   item: CustomItem;
-  onChange: (patch: Partial<CustomWidgetState>) => void;
+  onChange: (patch: Partial<CustomElementState>) => void;
   onDuplicate: () => void;
   selectedRun: ResultRef;
   comparisonRun: ResultRef | null;
   startsEditing: boolean;
-  /** A built-in widget: drawn the same, with its editor read-only (changed through "Edit a copy") and no duplicate. */
+  /** A built-in element: drawn the same, with its editor read-only (changed through "Edit a copy") and no duplicate. */
   builtIn?: boolean;
 }) {
   const { tables, periods } = useResultCatalogue();
@@ -935,20 +938,20 @@ export function CustomWidget({
           : valueRange(results),
     [results, item.chart],
   );
-  const title = customWidgetTitle(item, table?.valueLabel ?? "Custom widget");
+  const title = customElementTitle(item, table?.valueLabel ?? "Custom chart");
 
-  const data = useMemo<WidgetData>(() => {
+  const data = useMemo<ElementData>(() => {
     if (!shown) return { columns: [], rows: [] };
     if (comparison && comparisonRun)
       return comparisonData(shown, comparison, selectedRun, comparisonRun);
     return categoryData(shown.xColumn ?? "Value", shown.xLabels, shown.series, shown.table.unit);
   }, [shown, comparison, selectedRun, comparisonRun]);
 
-  // Only SQL the builder couldn't have written makes it an SQL widget; looking at the SQL tab doesn't.
+  // Only SQL the builder couldn't have written makes it an SQL element; looking at the SQL tab doesn't.
   const isSql = item.sql.trim() !== querySql(item.query).trim();
   const baseSubtitle =
     item.subtitle.trim() ||
-    `${AGGREGATE_LABELS[table ? effectiveAggregate(table.kind, item.query.aggregate) : item.query.aggregate]} of ${table?.valueLabel.toLowerCase() ?? "value"}${table ? ` [${table.unit}]` : ""} · ${isSql ? "SQL" : "custom"} widget`;
+    `${AGGREGATE_LABELS[table ? effectiveAggregate(table.kind, item.query.aggregate) : item.query.aggregate]} of ${table?.valueLabel.toLowerCase() ?? "value"}${table ? ` [${table.unit}]` : ""} · ${isSql ? "SQL" : "custom"} element`;
   const shownPeriod = table ? periodContext(item, table, filters.period, periods) : null;
   const withPeriod = shownPeriod ? `${baseSubtitle} · ${shownPeriod}` : baseSubtitle;
   const subtitle =
@@ -958,13 +961,13 @@ export function CustomWidget({
   const setMapViewState = (mapViewState: ViewState) => onChange({ mapViewState });
 
   return (
-    <WidgetCard
+    <ElementCard
       title={comparisonRun ? title : `${title}: ${selectedRun.label}`}
       subtitle={subtitle}
       filteredBy={queryFilteredBy(item.query)}
       data={data}
       dataSource={{
-        widget: title,
+        element: title,
         run: selectedRun,
         comparison: comparisonRun,
         query,
@@ -974,7 +977,7 @@ export function CustomWidget({
       loadState={loadState}
       sidePanel={
         isEditing ? (
-          <CustomWidgetEditor
+          <CustomElementEditor
             state={item}
             onChange={onChange}
             onClose={() => setEditing(false)}
@@ -984,9 +987,9 @@ export function CustomWidget({
       }
       action={
         <>
-          <WidgetIconButton
+          <ElementIconButton
             icon={LuSlidersHorizontal}
-            label={isEditing ? "Close editor" : builtIn ? "How it’s built" : "Edit widget"}
+            label={isEditing ? "Close editor" : builtIn ? "How it’s built" : "Edit chart"}
             ariaLabel={
               isEditing ? "Close editor" : builtIn ? `How ${title} is built` : `Edit ${title}`
             }
@@ -994,9 +997,9 @@ export function CustomWidget({
             onClick={() => setEditing((editing) => !editing)}
           />
           {!builtIn && (
-            <WidgetIconButton
+            <ElementIconButton
               icon={LuCopy}
-              label="Duplicate widget"
+              label="Duplicate element"
               ariaLabel={`Duplicate ${title}`}
               onClick={onDuplicate}
             />
@@ -1005,12 +1008,12 @@ export function CustomWidget({
       }
     >
       {noMap && table ? (
-        <WidgetNoMap
+        <ElementNoMap
           reason={NO_REGIONS}
           hint="Pick another chart in the editor, such as a bar chart by bus."
         />
       ) : problem ? (
-        <WidgetMessage>{problem}</WidgetMessage>
+        <ElementMessage>{problem}</ElementMessage>
       ) : (
         shown && (
           <div className="absolute inset-0 pt-2">
@@ -1026,6 +1029,6 @@ export function CustomWidget({
           </div>
         )
       )}
-    </WidgetCard>
+    </ElementCard>
   );
 }

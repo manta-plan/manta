@@ -22,7 +22,7 @@ import { useProjectStore } from "../../project/store/project-store";
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
 // changes, so whatever is read from its registration is cached for good, keyed
-// by its revision: a duplicate widget, a built-in and its copy, going back to a
+// by its revision: a duplicate element, a built-in and its copy, going back to a
 // page or flipping back to an earlier filter ask the server nothing.
 
 function errorMessage(error: unknown) {
@@ -62,7 +62,7 @@ const TABLES = BUILT_IN_QUERIES.map(queryTableInfo);
 /**
  * The catalogue: the results of the project's record (loaded for the whole
  * project, see recordSlice), its investment periods, and the computed tables
- * widgets read. The page calls this once and provides it below.
+ * elements read. The page calls this once and provides it below.
  */
 export function useLoadResultCatalogue(): CatalogueState {
   const recordInfo = useProjectStore((s) => s.record?.info ?? null);
@@ -110,9 +110,9 @@ function useCatalogueResult(resultId: string | null): InspectResult | null {
   return catalogue?.results.find((item) => item.id === resultId) ?? null;
 }
 
-// ------------------------------------------------------------ Widget queries
+// ------------------------------------------------------------ Element queries
 
-/** How far a widget's data has got; a QueryState is one. */
+/** How far an element's data has got; a QueryState is one. */
 export type LoadState =
   | { status: "loading" }
   | { status: "error"; error: string; retry: () => void }

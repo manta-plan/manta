@@ -3,27 +3,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createElement, type ComponentType } from "react";
-import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
-import { DIFFERENCE_WIDGET_ID } from "../lib/difference-options";
-import { BuiltInWidget } from "./built-in-widget";
+import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
+import { DIFFERENCE_ELEMENT_ID } from "../lib/difference-options";
+import { BuiltInElement } from "./built-in-element";
 
-export interface PresetWidget {
+export interface PresetElement {
   label: string;
   component: ComponentType<{ resultName: string }>;
 }
 
-const widgetOf = (widgetId: string, label: string): [string, PresetWidget] => [
-  widgetId,
+const elementOf = (elementId: string, label: string): [string, PresetElement] => [
+  elementId,
   {
     label,
-    component: ({ resultName }) => createElement(BuiltInWidget, { widgetId, resultName }),
+    component: ({ resultName }) => createElement(BuiltInElement, { elementId, resultName }),
   },
 ];
 
-// Every built-in widget, by id: its spec drawn by BuiltInWidget, and the difference between runs.
-export const PRESET_WIDGETS: Record<string, PresetWidget> = Object.fromEntries([
-  ...Object.entries(BUILT_IN_WIDGET_SPECS).map(([widgetId, spec]) =>
-    widgetOf(widgetId, spec.label),
+// Every built-in element, by id: its spec drawn by BuiltInElement, and the difference between runs.
+export const PRESET_ELEMENTS: Record<string, PresetElement> = Object.fromEntries([
+  ...Object.entries(BUILT_IN_ELEMENT_SPECS).map(([elementId, spec]) =>
+    elementOf(elementId, spec.label),
   ),
-  widgetOf(DIFFERENCE_WIDGET_ID, "Difference between runs"),
+  elementOf(DIFFERENCE_ELEMENT_ID, "Difference between runs"),
 ]);

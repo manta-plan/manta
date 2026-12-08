@@ -11,17 +11,18 @@ import {
   type Placeholder,
   type QueryCondition,
 } from "./custom-query";
-import { newCustomItem, type CustomChart, type CustomItem } from "./widget-sets";
+import { newCustomItem, type CustomChart, type CustomItem } from "./element-sets";
 
-// A widget travels as text: a prefix naming the format and version, then the
-// base64 of UTF-8 JSON holding the widget's title, kind, settings and query.
+// An element travels as text: a prefix naming the format and version, then the
+// base64 of UTF-8 JSON holding the element's title, kind, settings and query.
 // It carries no results and no ids, so whoever imports it runs it on their own
-// runs and gets a widget with an id of their own.
+// runs and gets an element with an id of their own.
 
-export const WIDGET_STRING_PREFIX = "manta-widget:v1:";
+export const ELEMENT_STRING_PREFIX = "manta-element:v1:";
 
-export const EMPTY_IMPORT_ERROR = "Paste a widget string or a SQL query first.";
-export const UNREADABLE_IMPORT_ERROR = "This isn’t a widget string or a SQL query Manta can read.";
+export const EMPTY_IMPORT_ERROR = "Paste an element string or a SQL query first.";
+export const UNREADABLE_IMPORT_ERROR =
+  "This isn’t an element string or a SQL query Manta can read.";
 
 export type ImportResult = { ok: true; item: CustomItem } | { ok: false; error: string };
 
@@ -36,7 +37,7 @@ const DEFAULT_MAP_VIEW: ViewState = {
   pitch: 0,
 };
 
-interface WidgetPayload {
+interface ElementPayload {
   title: string;
   kind: "custom";
   settings: { subtitle: string; chart: CustomChart; mapViewState: ViewState };
@@ -57,9 +58,9 @@ function fromBase64(encoded: string): string {
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
 
-/** The shareable string for a custom widget: its title, settings and query, no results. */
-export function encodeWidget(item: CustomItem): string {
-  const payload: WidgetPayload = {
+/** The shareable string for a custom element: its title, settings and query, no results. */
+export function encodeElement(item: CustomItem): string {
+  const payload: ElementPayload = {
     title: item.title,
     kind: "custom",
     settings: {
@@ -71,7 +72,7 @@ export function encodeWidget(item: CustomItem): string {
     mode: item.mode,
     sql: item.sql,
   };
-  return WIDGET_STRING_PREFIX + toBase64(JSON.stringify(payload));
+  return ELEMENT_STRING_PREFIX + toBase64(JSON.stringify(payload));
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -127,7 +128,7 @@ function readQuery(value: unknown): CustomQuery | null {
   };
 }
 
-function readPayload(value: unknown): WidgetPayload | null {
+function readPayload(value: unknown): ElementPayload | null {
   if (!isRecord(value) || typeof value.title !== "string" || value.kind !== "custom") return null;
   const settings = value.settings;
   if (!isRecord(settings) || typeof settings.subtitle !== "string") return null;
@@ -148,10 +149,10 @@ function readPayload(value: unknown): WidgetPayload | null {
   };
 }
 
-function importWidgetString(text: string): CustomItem | null {
-  let payload: WidgetPayload | null = null;
+function importElementString(text: string): CustomItem | null {
+  let payload: ElementPayload | null = null;
   try {
-    payload = readPayload(JSON.parse(fromBase64(text.slice(WIDGET_STRING_PREFIX.length).trim())));
+    payload = readPayload(JSON.parse(fromBase64(text.slice(ELEMENT_STRING_PREFIX.length).trim())));
   } catch {
     return null;
   }
@@ -161,7 +162,7 @@ function importWidgetString(text: string): CustomItem | null {
   return { ...item, mode, sql };
 }
 
-/** The table a plain SELECT reads from, to name the widget after it. */
+/** The table a plain SELECT reads from, to name the element after it. */
 function sqlTableName(sql: string): string | null {
   const name = sql.match(/\bFROM\s+(?:results\.)?(\w+)/i)?.[1];
   return name ? name.toLowerCase() : null;
@@ -180,12 +181,12 @@ function importSql(sql: string): CustomItem | null {
   return { ...item, mode: "sql", sql };
 }
 
-/** What the Import dialog does with pasted text: a widget string, a plain SQL query, or an error. */
+/** What the Import dialog does with pasted text: an element string, a plain SQL query, or an error. */
 export function parseImport(text: string): ImportResult {
   const trimmed = text.trim();
   if (!trimmed) return { ok: false, error: EMPTY_IMPORT_ERROR };
-  const item = trimmed.startsWith(WIDGET_STRING_PREFIX)
-    ? importWidgetString(trimmed)
+  const item = trimmed.startsWith(ELEMENT_STRING_PREFIX)
+    ? importElementString(trimmed)
     : importSql(trimmed);
   return item ? { ok: true, item } : { ok: false, error: UNREADABLE_IMPORT_ERROR };
 }

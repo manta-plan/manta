@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ConfirmDialog } from "../../../components/confirm-dialog";
-import { PageSkeleton } from "../../../components/widget-states";
+import { PageSkeleton } from "../../../components/element-states";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   LuChevronRight,
@@ -28,7 +28,7 @@ import {
 } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
-import { BuiltInWidget } from "./built-in-widget";
+import { BuiltInElement } from "./built-in-element";
 import { FROZEN_STORED_NOTE } from "../lib/freeze";
 import {
   isLibraryDrag,
@@ -47,24 +47,24 @@ import {
   FrozenTabRuns,
   UnavailableRun,
 } from "./frozen-view";
-import { DashboardGrid, type ResizePatch, type WidgetDrag } from "./dashboard-grid";
-import { FilterWidget } from "./filter-widget";
+import { DashboardGrid, type ResizePatch, type ElementDrag } from "./dashboard-grid";
+import { FilterElement } from "./filter-element";
 import { InsertMenu } from "./insert-menu";
-import { DATA_DRAWER_DEFAULT_HEIGHT, WidgetDataDrawer } from "./widget-data-drawer";
-import { PRESET_WIDGETS } from "./inspect-widget-registry";
-import { CustomWidget } from "./custom-widget";
-import { NoteWidget } from "./note-widget";
-import { BUILT_IN_WIDGET_SPECS } from "../lib/built-in-widget-specs";
+import { DATA_DRAWER_DEFAULT_HEIGHT, ElementDataDrawer } from "./element-data-drawer";
+import { PRESET_ELEMENTS } from "./inspect-element-registry";
+import { CustomElement } from "./custom-element";
+import { NoteElement } from "./note-element";
+import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { moveItem, placeItem, snapHeight } from "../lib/dashboard-layout";
 import { InspectFilterContext } from "../lib/inspect-filters";
 import { selectionOf, tabFilters, type FilterPicks } from "../lib/tab-filters";
-import { copyWidgetItem, newCustomItem, type WidgetSetItem } from "../lib/widget-sets";
-import { useAddWidget } from "../lib/use-add-widget";
+import { copyElementItem, newCustomItem, type ElementSetItem } from "../lib/element-sets";
+import { useAddElement } from "../lib/use-add-element";
 import {
-  WidgetDataDrawerContext,
-  WidgetItemContext,
-  type WidgetDataDrawerValue,
-} from "../lib/widget-set-context";
+  ElementDataDrawerContext,
+  ElementItemContext,
+  type ElementDataDrawerValue,
+} from "../lib/element-set-context";
 import { ResultContext } from "../lib/result-comparison";
 import {
   resolveRef,
@@ -81,7 +81,7 @@ import {
   useLoadResultCatalogue,
   useResultCatalogue,
 } from "../lib/use-result-data";
-import { itemLabel } from "../lib/widget-library";
+import { itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
 
 const buttonClassName =
@@ -116,7 +116,7 @@ function TabBar({
   dashboard: Dashboard;
   activeTabId: string;
   isEditing: boolean;
-  /** A widget is being dragged, so the other tabs take it. */
+  /** An element is being dragged, so the other tabs take it. */
   isDragging: boolean;
   onDropOnTab: (tabId: string, data: DataTransfer) => void;
   setRef: (scope: RefScope, field: RefField, value: string | null | undefined) => void;
@@ -129,13 +129,13 @@ function TabBar({
   const isLibraryDragging = useLibraryDragging();
   const isDropTarget = isEditing && (isDragging || isLibraryDragging);
   const [overTabId, setOverTabId] = useState<string | null>(null);
-  const [toRemove, setToRemove] = useState<{ id: string; label: string; widgets: number } | null>(
+  const [toRemove, setToRemove] = useState<{ id: string; label: string; elements: number } | null>(
     null,
   );
   const askToRemove = (tab: DashboardTab) =>
     tab.items.length === 0
       ? removeTab(dashboard.id, tab.id)
-      : setToRemove({ id: tab.id, label: tab.label, widgets: tab.items.length });
+      : setToRemove({ id: tab.id, label: tab.label, elements: tab.items.length });
   return (
     <div className="border-surface-700 flex shrink-0 items-end border-b px-4">
       <div
@@ -245,7 +245,7 @@ function TabBar({
         title="Remove tab"
         description={
           toRemove
-            ? `Remove ${toRemove.label || "this tab"}? Its ${toRemove.widgets === 1 ? "widget is" : `${toRemove.widgets} widgets are`} removed too. You can undo this.`
+            ? `Remove ${toRemove.label || "this tab"}? Its ${toRemove.elements === 1 ? "element is" : `${toRemove.elements} elements are`} removed too. You can undo this.`
             : ""
         }
         onConfirm={() => {
@@ -268,7 +268,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const freshItemId = useProjectStore((s) => s.freshItemId);
   const history = useProjectStore((s) => s.dashboardHistory[dashboardId]);
   const store = useProjectStore.getState;
-  const addWidget = useAddWidget();
+  const addElement = useAddElement();
   const [filterPicks, setFilterPicks] = useState<FilterPicks>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [isPrinting, setPrinting] = useState(false);
@@ -353,7 +353,9 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
 
   if (!dashboard) return null;
   const tab = activeTabOf(dashboard, activeTabIds);
-  const items = tab.items.filter((item) => item.kind !== "preset" || PRESET_WIDGETS[item.widgetId]);
+  const items = tab.items.filter(
+    (item) => item.kind !== "preset" || PRESET_ELEMENTS[item.elementId],
+  );
 
   const freeze = (input: { name: string; note: string }) => {
     const copy = store().freezeDashboard(dashboardId, runs, input);
@@ -383,31 +385,36 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     if (ownId !== dashboardId) navigate(projectAnalyseHref(projectId, ownId));
   };
   const updateItems = (
-    update: (list: WidgetSetItem[]) => WidgetSetItem[],
+    update: (list: ElementSetItem[]) => ElementSetItem[],
     label: string,
     mergeKey?: string,
   ) => store().updateTabItems(dashboardId, tab.id, update, { label, mergeKey });
-  const patchItem = (id: string, patch: Partial<WidgetSetItem>, label: string, mergeKey?: string) =>
+  const patchItem = (
+    id: string,
+    patch: Partial<ElementSetItem>,
+    label: string,
+    mergeKey?: string,
+  ) =>
     updateItems(
       (list) =>
-        list.map((item) => (item.id === id ? ({ ...item, ...patch } as WidgetSetItem) : item)),
+        list.map((item) => (item.id === id ? ({ ...item, ...patch } as ElementSetItem) : item)),
       label,
       mergeKey,
     );
   const resizeItem = (id: string, patch: ResizePatch) => {
-    const next: Partial<WidgetSetItem> = {};
+    const next: Partial<ElementSetItem> = {};
     if (patch.cols !== undefined) next.cols = patch.cols;
     if (patch.height !== undefined)
       next.height = patch.height === null ? null : snapHeight(patch.height);
-    patchItem(id, next, "Resize widget", `resize:${id}`);
+    patchItem(id, next, "Resize element", `resize:${id}`);
   };
   const duplicateItem = (id: string) =>
     updateItems(
-      (list) => list.flatMap((item) => (item.id === id ? [item, copyWidgetItem(item)] : [item])),
-      "Duplicate widget",
+      (list) => list.flatMap((item) => (item.id === id ? [item, copyElementItem(item)] : [item])),
+      "Duplicate element",
     );
-  const editCopy = (id: string, widgetId: string) => {
-    const spec = BUILT_IN_WIDGET_SPECS[widgetId];
+  const editCopy = (id: string, elementId: string) => {
+    const spec = BUILT_IN_ELEMENT_SPECS[elementId];
     if (!spec) return;
     const copy = newCustomItem({
       title: spec.label,
@@ -419,19 +426,19 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     store().setFreshItemId(copy.id);
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
   };
-  const widgetDrag: WidgetDrag = {
+  const elementDrag: ElementDrag = {
     draggingId,
     onStart: setDraggingId,
     onEnd: () => setDraggingId(null),
     onDrop: (beforeId) => {
-      if (draggingId) updateItems((list) => placeItem(list, draggingId, beforeId), "Move widget");
+      if (draggingId) updateItems((list) => placeItem(list, draggingId, beforeId), "Move element");
       setDraggingId(null);
     },
     onDropLibrary: (ref, beforeId) => addFromLibrary(ref, tab, beforeId),
   };
   const addFromLibrary = (ref: LibraryRef, into: DashboardTab, beforeId: string | null) => {
     setLibraryDragging(false);
-    const item = itemOfLibraryRef(ref, store().myWidgets);
+    const item = itemOfLibraryRef(ref, store().myElements);
     if (!item) return;
     if (item.kind === "custom" || item.kind === "note") store().setFreshItemId(item.id);
     store().addItem(dashboardId, into.id, item, beforeId);
@@ -444,16 +451,16 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     else if (draggingId) store().moveItemToTab(dashboardId, tab.id, toTabId, draggingId);
     setDraggingId(null);
   };
-  const insertBefore = (beforeId: string, item: WidgetSetItem) => {
+  const insertBefore = (beforeId: string, item: ElementSetItem) => {
     store().setInsertTarget({ dashboardId, tabId: tab.id, beforeItemId: beforeId });
-    addWidget(item);
+    addElement(item);
   };
   const chooseFromLibrary = (beforeId: string | null) => {
     store().setInsertTarget({ dashboardId, tabId: tab.id, beforeItemId: beforeId });
-    store().setWidgetsPanelOpen(true);
+    store().setElementsPanelOpen(true);
   };
 
-  const renderItemIn = (tab: DashboardTab, items: WidgetSetItem[]) => (item: WidgetSetItem) => {
+  const renderItemIn = (tab: DashboardTab, items: ElementSetItem[]) => (item: ElementSetItem) => {
     const inherited = {
       result: resolveRef("result", dashboard, tab).ref,
       comparison: resolveRef("comparison", dashboard, tab).ref,
@@ -464,7 +471,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       resolveRef("result", dashboard, tab, item).ref,
       resolveRef("comparison", dashboard, tab, item).ref,
     );
-    const widgetRuns = {
+    const elementRuns = {
       inherited,
       canCompare: true,
       onChange: (field: RefField, value: string | null | undefined) =>
@@ -480,65 +487,65 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       : [];
     if (unavailable.length > 0 && item.kind !== "note") {
       return (
-        <WidgetItemContext.Provider value={{ item, isFrozen }}>
+        <ElementItemContext.Provider value={{ item, isFrozen }}>
           <UnavailableRun names={unavailable.map(frozenLabelOf)} />
-        </WidgetItemContext.Provider>
+        </ElementItemContext.Provider>
       );
     }
     if (item.kind === "preset") {
       const onEditCopy =
-        !isBuiltIn && !isFrozen && BUILT_IN_WIDGET_SPECS[item.widgetId]
-          ? () => editCopy(item.id, item.widgetId)
+        !isBuiltIn && !isFrozen && BUILT_IN_ELEMENT_SPECS[item.elementId]
+          ? () => editCopy(item.id, item.elementId)
           : undefined;
       return (
-        <WidgetItemContext.Provider
-          value={{ item, isFrozen, title: itemLabel(item), onEditCopy, runs: widgetRuns }}
+        <ElementItemContext.Provider
+          value={{ item, isFrozen, title: itemLabel(item), onEditCopy, runs: elementRuns }}
         >
           <ResultContext.Provider value={selectedRun.id}>
-            <BuiltInWidget
-              widgetId={item.widgetId}
+            <BuiltInElement
+              elementId={item.elementId}
               resultName={selectedRun.label}
               comparison={comparisonRun}
             />
           </ResultContext.Provider>
-        </WidgetItemContext.Provider>
+        </ElementItemContext.Provider>
       );
     }
     if (item.kind === "note") {
       return (
-        <WidgetItemContext.Provider value={{ item, isFrozen }}>
-          <NoteWidget
+        <ElementItemContext.Provider value={{ item, isFrozen }}>
+          <NoteElement
             readOnly={isFrozen}
             item={item}
             onChange={(text) => patchItem(item.id, { text }, "Edit note", `content:${item.id}`)}
             onDuplicate={() => duplicateItem(item.id)}
             startsEditing={item.id === freshItemId}
           />
-        </WidgetItemContext.Provider>
+        </ElementItemContext.Provider>
       );
     }
     if (item.kind === "custom") {
       return (
-        <WidgetItemContext.Provider
-          value={{ item, isFrozen, title: itemLabel(item), runs: widgetRuns }}
+        <ElementItemContext.Provider
+          value={{ item, isFrozen, title: itemLabel(item), runs: elementRuns }}
         >
           <ResultContext.Provider value={selectedRun.id}>
-            <CustomWidget
+            <CustomElement
               builtIn={isFrozen}
               item={item}
-              onChange={(patch) => patchItem(item.id, patch, "Edit widget", `content:${item.id}`)}
+              onChange={(patch) => patchItem(item.id, patch, "Edit element", `content:${item.id}`)}
               onDuplicate={() => duplicateItem(item.id)}
               selectedRun={selectedRun}
               comparisonRun={comparisonRun}
               startsEditing={item.id === freshItemId}
             />
           </ResultContext.Provider>
-        </WidgetItemContext.Provider>
+        </ElementItemContext.Provider>
       );
     }
     return (
-      <WidgetItemContext.Provider value={{ item, isFrozen }}>
-        <FilterWidget
+      <ElementItemContext.Provider value={{ item, isFrozen }}>
+        <FilterElement
           item={item}
           items={items}
           tabLabel={tab.label}
@@ -555,14 +562,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           }
           onChange={(patch) => patchItem(item.id, patch, "Edit filter", `content:${item.id}`)}
         />
-      </WidgetItemContext.Provider>
+      </ElementItemContext.Provider>
     );
   };
 
   const renderItem = renderItemIn(tab, items);
 
   const isDataOpen = dataItemId !== null && items.some((item) => item.id === dataItemId);
-  const dataDrawer: WidgetDataDrawerValue = {
+  const dataDrawer: ElementDataDrawerValue = {
     openItemId: isDataOpen ? dataItemId : null,
     target: dataDrawerBody,
     toggle: (itemId) => setDataItemId((current) => (current === itemId ? null : itemId)),
@@ -727,7 +734,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       </div>
 
       <InspectFilterContext.Provider value={filterContext}>
-        <WidgetDataDrawerContext.Provider value={dataDrawer}>
+        <ElementDataDrawerContext.Provider value={dataDrawer}>
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <DashboardGrid
               items={items}
@@ -736,24 +743,24 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               renderItem={renderItem}
               onResize={resizeItem}
               onRemove={(id) =>
-                updateItems((list) => list.filter((item) => item.id !== id), "Remove widget")
+                updateItems((list) => list.filter((item) => item.id !== id), "Remove element")
               }
-              onMove={(id, step) => updateItems((list) => moveItem(list, id, step), "Move widget")}
+              onMove={(id, step) => updateItems((list) => moveItem(list, id, step), "Move element")}
               onInsert={insertBefore}
-              drag={widgetDrag}
+              drag={elementDrag}
               onChooseFromLibrary={chooseFromLibrary}
             >
               {items.length === 0 && (
                 <div className="border-surface-700 col-span-full flex h-40 flex-col items-center justify-center gap-1 rounded border text-center">
                   <div className="text-surface-200 text-[12px] font-medium">
-                    No widgets on this tab yet
+                    No elements on this tab yet
                   </div>
                   <div className="text-surface-400 text-[11px]">
                     {isEditing
-                      ? "Add one below, or pick from the Widgets panel on the left."
+                      ? "Add one below, or pick from the Elements panel on the left."
                       : frozen
                         ? "A frozen dashboard keeps the layout it was frozen with."
-                        : "Add widgets from the Widgets panel on the left."}
+                        : "Add elements from the Elements panel on the left."}
                   </div>
                 </div>
               )}
@@ -762,7 +769,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               <div className="px-4 pb-4">
                 <InsertMenu
                   title="Add at the end"
-                  onAdd={(item) => addWidget(item)}
+                  onAdd={(item) => addElement(item)}
                   onChooseFromLibrary={() => chooseFromLibrary(null)}
                   trigger={
                     <button
@@ -778,11 +785,11 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
             )}
           </main>
           {isPrinting && (
-            <WidgetDataDrawerContext.Provider value={null}>
+            <ElementDataDrawerContext.Provider value={null}>
               <div className="dashboard-print-root">
                 {dashboard.tabs.map((printTab) => {
                   const printItems = printTab.items.filter(
-                    (item) => item.kind !== "preset" || PRESET_WIDGETS[item.widgetId],
+                    (item) => item.kind !== "preset" || PRESET_ELEMENTS[item.elementId],
                   );
                   return (
                     <section key={printTab.id} className="dashboard-print-tab">
@@ -809,9 +816,9 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                   );
                 })}
               </div>
-            </WidgetDataDrawerContext.Provider>
+            </ElementDataDrawerContext.Provider>
           )}
-        </WidgetDataDrawerContext.Provider>
+        </ElementDataDrawerContext.Provider>
       </InspectFilterContext.Provider>
       {!frozen && (
         <FreezeDialog
@@ -822,7 +829,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
         />
       )}
       <div data-print="hide" className="contents">
-        <WidgetDataDrawer
+        <ElementDataDrawer
           isOpen={isDataOpen}
           height={dataDrawerHeight}
           onHeightChange={setDataDrawerHeight}
@@ -855,7 +862,7 @@ function PageMessage({
 // before anything on it can draw.
 // `pageId` is a dashboard.
 const LAYOUT_HINT =
-  "Use + to insert before a widget · drag its edges to resize · drag the grip to move it, onto a tab to send it there · × removes it · rename or add tabs above";
+  "Use + to insert before an element · drag its edges to resize · drag the grip to move it, onto a tab to send it there · × removes it · rename or add tabs above";
 
 export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   const catalogueState = useLoadResultCatalogue();

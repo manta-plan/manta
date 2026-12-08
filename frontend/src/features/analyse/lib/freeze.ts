@@ -5,7 +5,7 @@
 import { newDashboardId, type Dashboard, type FrozenInfo } from "../data/dashboards";
 import { formatRunDate, isLatestRef, resolveRun, runName } from "./run-refs";
 import type { Run, RunRefs } from "./run-source";
-import { copyWidgetItem, type WidgetSetItem } from "./widget-sets";
+import { copyElementItem, type ElementSetItem } from "./element-sets";
 
 type RefField = "result" | "comparison";
 
@@ -29,8 +29,8 @@ function everyScope(dashboard: Dashboard): RunRefs[] {
 
 export interface FreezeSummary {
   tabs: number;
-  widgets: number;
-  /** The runs the dashboard, its tabs and widgets show, by name, each once. */
+  elements: number;
+  /** The runs the dashboard, its tabs and elements show, by name, each once. */
   results: string[];
   /** The runs they compare with, each once. */
   comparisons: string[];
@@ -54,7 +54,7 @@ export function freezeSummary(runs: Run[], dashboard: Dashboard): FreezeSummary 
     );
   return {
     tabs: dashboard.tabs.length,
-    widgets: dashboard.tabs.reduce((total, tab) => total + tab.items.length, 0),
+    elements: dashboard.tabs.reduce((total, tab) => total + tab.items.length, 0),
     results: named("result"),
     comparisons: named("comparison"),
   };
@@ -62,7 +62,7 @@ export function freezeSummary(runs: Run[], dashboard: Dashboard): FreezeSummary 
 
 /**
  * `values` with its references locked to runs. A `latest:` reference that names no finished run
- * is dropped, so a tab or widget returns to the level above and a comparison becomes none.
+ * is dropped, so a tab or element returns to the level above and a comparison becomes none.
  */
 function pinRefs<T extends RunRefs>(values: T, runs: Run[], labels: Record<string, string>): T {
   const pinned: RunRefs = { ...values };
@@ -80,7 +80,7 @@ function pinRefs<T extends RunRefs>(values: T, runs: Run[], labels: Record<strin
 }
 
 /**
- * A frozen copy of the dashboard, with a new id and its own widget ids: every `latest:` reference
+ * A frozen copy of the dashboard, with a new id and its own element ids: every `latest:` reference
  * replaced by the run it names in `runs`, and the names of those runs kept in `frozen.runLabels`.
  */
 export function freezeDashboard(
@@ -97,7 +97,9 @@ export function freezeDashboard(
     name: name.trim() || dashboard.name,
     tabs: dashboard.tabs.map((tab) => ({
       ...pinRefs(tab, runs, runLabels),
-      items: tab.items.map((item): WidgetSetItem => pinRefs(copyWidgetItem(item), runs, runLabels)),
+      items: tab.items.map((item): ElementSetItem =>
+        pinRefs(copyElementItem(item), runs, runLabels),
+      ),
     })),
     frozen: {
       parentId: dashboard.id,
@@ -115,7 +117,7 @@ export function duplicateAsLive(frozen: Dashboard, name: string): Dashboard {
     ...live,
     id: newDashboardId(),
     name,
-    tabs: frozen.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyWidgetItem) })),
+    tabs: frozen.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyElementItem) })),
   };
 }
 

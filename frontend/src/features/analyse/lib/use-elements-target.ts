@@ -4,10 +4,10 @@
 
 import { useProjectStore } from "../../project/store/project-store";
 import { activeTabOf, builtInDashboardById } from "../data/dashboards";
-import { itemLabel } from "./widget-library";
+import { itemLabel } from "./element-library";
 
-/** What the Widgets panel adds to, for its header: the open tab, or a prompt to open a dashboard. */
-export function useWidgetsTarget(): {
+/** What the Elements panel adds to, for its header: the open tab, or a prompt to open a dashboard. */
+export function useElementsTarget(): {
   tabLabel: string | null;
   insertBefore: string | null;
   isFrozen: boolean;

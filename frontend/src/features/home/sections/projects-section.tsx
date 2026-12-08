@@ -21,7 +21,7 @@ import { useAppStore } from "../store";
 import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 
 // The beta gives every tester one project, with the example data copied in: creating and
 // removing projects is off until a project can choose its data.

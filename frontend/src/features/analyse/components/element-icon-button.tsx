@@ -5,10 +5,10 @@
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { IconType } from "react-icons";
 
-// The icon buttons in a widget's header, each with the same tooltip.
+// The icon buttons in an element's header, each with the same tooltip.
 
-/** The tooltip a widget header button shows; for triggers that aren't a WidgetIconButton, such as a menu. */
-export function WidgetTooltipPopup({ label }: { label: string }) {
+/** The tooltip an element header button shows; for triggers that aren't an ElementIconButton, such as a menu. */
+export function ElementTooltipPopup({ label }: { label: string }) {
   return (
     <Tooltip.Portal>
       <Tooltip.Positioner sideOffset={8}>
@@ -20,8 +20,8 @@ export function WidgetTooltipPopup({ label }: { label: string }) {
   );
 }
 
-/** `label` is the tooltip; `ariaLabel` names the button when it should say more, e.g. which widget. */
-export function WidgetIconButton({
+/** `label` is the tooltip; `ariaLabel` names the button when it should say more, e.g. which element. */
+export function ElementIconButton({
   icon: Icon,
   label,
   ariaLabel,
@@ -49,7 +49,7 @@ export function WidgetIconButton({
       >
         <Icon size={14} />
       </Tooltip.Trigger>
-      <WidgetTooltipPopup label={label} />
+      <ElementTooltipPopup label={label} />
     </Tooltip.Root>
   );
 }

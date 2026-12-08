@@ -43,9 +43,9 @@ const dashboard = (overrides: Partial<Dashboard> = {}): Dashboard => ({
 });
 
 describe("resolveRef", () => {
-  it("uses the widget's own value before its tab's and the dashboard's", () => {
-    const resolved = resolveRef("result", dashboard(), { result: "tab" }, { result: "widget" });
-    expect(resolved).toEqual({ ref: "widget", level: "widget" });
+  it("uses the element's own value before its tab's and the dashboard's", () => {
+    const resolved = resolveRef("result", dashboard(), { result: "tab" }, { result: "element" });
+    expect(resolved).toEqual({ ref: "element", level: "element" });
   });
 
   it("falls back to the tab, then the dashboard", () => {
@@ -133,7 +133,7 @@ describe("withRef", () => {
     expect("result" in cleared.tabs[0]).toBe(false);
   });
 
-  it("sets a widget's own value without touching the tab", () => {
+  it("sets an element's own value without touching the tab", () => {
     const set = withRef(dashboard(), { tabId: "t1", itemId: "w1" }, "comparison", null);
     expect(set.tabs[0].items[0].comparison).toBeNull();
     expect(set.tabs[0].comparison).toBeUndefined();
@@ -141,14 +141,14 @@ describe("withRef", () => {
 });
 
 describe("summary", () => {
-  it("counts the tabs and widgets that set their own", () => {
+  it("counts the tabs and elements that set their own", () => {
     const set = withRef(
       withRef(dashboard(), { tabId: "t1" }, "result", "latest:wind"),
       { tabId: "t1", itemId: "w1" },
       "comparison",
       null,
     );
-    expect(countOverrides(set)).toEqual({ tabs: 1, widgets: 1 });
+    expect(countOverrides(set)).toEqual({ tabs: 1, elements: 1 });
   });
 
   it("describes a followed and a locked reference", () => {
@@ -158,7 +158,7 @@ describe("summary", () => {
     expect(describeRef(RUNS, null)).toBe("nothing");
   });
 
-  it("reads as one line, naming what tabs and widgets set", () => {
+  it("reads as one line, naming what tabs and elements set", () => {
     expect(summaryLine(RUNS, dashboard())).toBe(
       "Latest Base run, now Base #2 · compared with nothing",
     );

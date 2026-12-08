@@ -17,12 +17,17 @@ import {
 } from "react-icons/lu";
 import { blankCustomItem } from "../lib/blank-inspection";
 import { setLibraryDragging, startLibraryDrag, type LibraryRef } from "../lib/library-drag";
-import { useAddWidget } from "../lib/use-add-widget";
-import { LIBRARY_FOLDERS, itemOfSaved, libraryItem, type SavedWidget } from "../lib/widget-library";
-import { newFilterItem, newNoteItem, type WidgetSetItem } from "../lib/widget-sets";
-import { ImportWidgetDialog, ShareWidgetDialog } from "./widget-share-dialogs";
+import { useAddElement } from "../lib/use-add-element";
+import {
+  LIBRARY_FOLDERS,
+  itemOfSaved,
+  libraryItem,
+  type SavedElement,
+} from "../lib/element-library";
+import { newFilterItem, newNoteItem, type ElementSetItem } from "../lib/element-sets";
+import { ImportElementDialog, ShareElementDialog } from "./element-share-dialogs";
 import { useProjectStore } from "../../project/store/project-store";
-import { useWidgetsTarget } from "../lib/use-widgets-target";
+import { useElementsTarget } from "../lib/use-elements-target";
 
 function ActionCard({
   icon: Icon,
@@ -141,8 +146,8 @@ function LibraryRow({
       {onDelete && (
         <button
           type="button"
-          aria-label={`Remove ${title} from My widgets`}
-          title="Remove from My widgets"
+          aria-label={`Remove ${title} from My elements`}
+          title="Remove from My elements"
           onClick={onDelete}
           className="text-surface-400 hover:bg-surface-600 hover:text-danger-400 absolute top-1/2 right-7 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded opacity-0 outline-none group-focus-within:opacity-100 group-hover:opacity-100"
         >
@@ -153,23 +158,23 @@ function LibraryRow({
   );
 }
 
-const savedHint = (saved: SavedWidget) =>
-  saved.item.kind === "preset" ? "Built-in widget" : "Custom widget";
+const savedHint = (saved: SavedElement) =>
+  saved.item.kind === "preset" ? "Built-in chart" : "Custom chart";
 
-// Where widgets come from: a new one, a note or a filter, the built-in
-// library, and the widgets the user saved. A click adds to the open tab.
-export function WidgetsPanel() {
-  const addWidget = useAddWidget();
-  const { tabLabel, insertBefore, isFrozen } = useWidgetsTarget();
-  const myWidgets = useProjectStore((s) => s.myWidgets);
-  const removeMyWidget = useProjectStore((s) => s.removeMyWidget);
+// Where elements come from: a new one, a note or a filter, the built-in
+// library, and the elements the user saved. A click adds to the open tab.
+export function ElementsPanel() {
+  const addElement = useAddElement();
+  const { tabLabel, insertBefore, isFrozen } = useElementsTarget();
+  const myElements = useProjectStore((s) => s.myElements);
+  const removeMyElement = useProjectStore((s) => s.removeMyElement);
   const setInsertTarget = useProjectStore((s) => s.setInsertTarget);
-  const importMyWidget = useProjectStore((s) => s.importMyWidget);
-  const [sharing, setSharing] = useState<SavedWidget | null>(null);
+  const importMyElement = useProjectStore((s) => s.importMyElement);
+  const [sharing, setSharing] = useState<SavedElement | null>(null);
   const [isImporting, setImporting] = useState(false);
   const isDisabled = tabLabel === null;
-  const add = (item: WidgetSetItem | null) => {
-    if (item) addWidget(item);
+  const add = (item: ElementSetItem | null) => {
+    if (item) addElement(item);
   };
 
   return (
@@ -177,8 +182,8 @@ export function WidgetsPanel() {
       {isDisabled && (
         <div className="text-surface-400 px-3 pt-2 text-[11px] leading-4">
           {isFrozen
-            ? "A frozen dashboard keeps the widgets it was frozen with. Duplicate it as a live dashboard to add more."
-            : "Open a dashboard to add widgets to it."}
+            ? "A frozen dashboard keeps the elements it was frozen with. Duplicate it as a live dashboard to add more."
+            : "Open a dashboard to add elements to it."}
         </div>
       )}
       {insertBefore && (
@@ -196,10 +201,10 @@ export function WidgetsPanel() {
       <div className="grid grid-cols-3 gap-1.5 px-3 py-2">
         <ActionCard
           icon={LuSlidersHorizontal}
-          title="New widget"
+          title="New chart"
           hint="Build your own, with the builder or SQL"
           disabled={isDisabled}
-          tourId="new-widget-action"
+          tourId="new-element-action"
           onClick={() => add(blankCustomItem())}
         />
         <ActionCard
@@ -234,15 +239,15 @@ export function WidgetsPanel() {
               key={entry.id}
               title={entry.title}
               hint={entry.hint}
-              disabled={isDisabled || !entry.widgetId}
+              disabled={isDisabled || !entry.elementId}
               dragRef={{ source: "library", id: entry.id }}
               onAdd={() => add(libraryItem(entry))}
             />
           ))}
         </Folder>
       ))}
-      <Folder name="My widgets" count={myWidgets.length} defaultOpen>
-        {myWidgets.map((saved) => (
+      <Folder name="My elements" count={myElements.length} defaultOpen>
+        {myElements.map((saved) => (
           <LibraryRow
             key={saved.id}
             title={saved.title}
@@ -250,28 +255,28 @@ export function WidgetsPanel() {
             disabled={isDisabled}
             dragRef={{ source: "saved", id: saved.id }}
             onAdd={() => add(itemOfSaved(saved))}
-            onDelete={() => removeMyWidget(saved.id)}
+            onDelete={() => removeMyElement(saved.id)}
             onShare={saved.item.kind === "custom" ? () => setSharing(saved) : undefined}
           />
         ))}
-        {myWidgets.length === 0 && (
+        {myElements.length === 0 && (
           <div className="text-surface-400 py-1.5 pr-3 pl-9 text-[11px] leading-4">
-            Nothing saved yet. Use the bookmark in a widget’s header to save it here.
+            Nothing saved yet. Use the bookmark in an element’s header to save it here.
           </div>
         )}
       </Folder>
       {sharing?.item.kind === "custom" && (
-        <ShareWidgetDialog
+        <ShareElementDialog
           item={sharing.item}
           title={sharing.title}
           open
           onOpenChange={(open) => !open && setSharing(null)}
         />
       )}
-      <ImportWidgetDialog
+      <ImportElementDialog
         open={isImporting}
         onOpenChange={setImporting}
-        onImport={importMyWidget}
+        onImport={importMyElement}
       />
     </div>
   );

@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { graphic } from "echarts";
-import { ZOOM_HANDLE_HEIGHT, ZOOM_HANDLE_ICON, timeZoom } from "./use-widget-chart";
+import { ZOOM_HANDLE_HEIGHT, ZOOM_HANDLE_ICON, timeZoom } from "./use-element-chart";
 
 const colors = {
   text: "#a0b6ca",

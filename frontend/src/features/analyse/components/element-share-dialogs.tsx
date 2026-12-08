@@ -4,8 +4,8 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import { useState, type ReactNode } from "react";
-import { encodeWidget } from "../lib/widget-share";
-import type { CustomItem } from "../lib/widget-sets";
+import { encodeElement } from "../lib/element-share";
+import type { CustomItem } from "../lib/element-sets";
 
 const fieldClassName =
   "border-surface-600 bg-surface-950 text-surface-50 placeholder:text-surface-500 focus-visible:border-accent-500 mt-1 w-full resize-none rounded border px-2 py-1.5 font-mono text-[11px] leading-4 break-all outline-none";
@@ -35,7 +35,7 @@ function DialogFrame({
   );
 }
 
-export function ShareWidgetDialog({
+export function ShareElementDialog({
   item,
   title,
   open,
@@ -47,9 +47,9 @@ export function ShareWidgetDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const [isCopied, setCopied] = useState(false);
-  const widgetString = encodeWidget(item);
+  const elementString = encodeElement(item);
   const copy = () => {
-    void navigator.clipboard.writeText(widgetString).then(() => setCopied(true));
+    void navigator.clipboard.writeText(elementString).then(() => setCopied(true));
   };
   return (
     <DialogFrame open={open} onOpenChange={onOpenChange}>
@@ -57,15 +57,15 @@ export function ShareWidgetDialog({
         Share “{title}”
       </Dialog.Title>
       <Dialog.Description className="text-surface-400 mt-2 text-[12px] leading-5">
-        Anyone who pastes this string into Import gets the widget in their own library: its query,
+        Anyone who pastes this string into Import gets the element in their own library: its query,
         chart and title, but no results. They run it against their own runs.
       </Dialog.Description>
       <label className="text-surface-300 mt-4 block text-[11px] font-medium">
-        Widget string
+        Element string
         <textarea
           readOnly
           rows={5}
-          value={widgetString}
+          value={elementString}
           onFocus={(event) => event.currentTarget.select()}
           className={fieldClassName}
         />
@@ -80,7 +80,7 @@ export function ShareWidgetDialog({
   );
 }
 
-export function ImportWidgetDialog({
+export function ImportElementDialog({
   open,
   onOpenChange,
   onImport,
@@ -107,10 +107,10 @@ export function ImportWidgetDialog({
   return (
     <DialogFrame open={open} onOpenChange={close}>
       <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
-        Import a widget
+        Import an element
       </Dialog.Title>
       <label className="text-surface-300 mt-4 block text-[11px] font-medium">
-        Widget string or SQL
+        Element string or SQL
         <textarea
           rows={5}
           value={text}
@@ -130,7 +130,7 @@ export function ImportWidgetDialog({
       <div className="mt-5 flex justify-end gap-2">
         <Dialog.Close className={ghostButtonClassName}>Cancel</Dialog.Close>
         <button type="button" onClick={submit} className={primaryButtonClassName}>
-          Add to My widgets
+          Add to My elements
         </button>
       </div>
     </DialogFrame>

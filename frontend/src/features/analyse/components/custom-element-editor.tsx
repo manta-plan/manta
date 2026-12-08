@@ -40,14 +40,14 @@ import {
 import { useColumnValues, useResultCatalogue } from "../lib/use-result-data";
 import { useShownResult } from "../lib/use-shown-result";
 import { useInspectFilters } from "../lib/inspect-filters";
-import { useWidgetItem } from "../lib/widget-set-context";
+import { useElementItem } from "../lib/element-set-context";
 import { effectiveAggregate } from "../lib/record-result-source";
-import type { CustomChart, CustomWidgetState } from "../lib/widget-sets";
+import type { CustomChart, CustomElementState } from "../lib/element-sets";
 import { useHasMapRegions } from "../lib/map-availability";
 import { FormSelect } from "../../../components/form-select";
 import { TableRegistryDialog } from "./table-registry";
 
-// The custom widget's editor: a builder for the common shapes, and a SQL
+// The custom element's editor: a builder for the common shapes, and a SQL
 // editor for the same query. The builder writes the SQL as it goes; SQL
 // the builder can read switches back to it.
 
@@ -223,7 +223,7 @@ function Builder({
   onQueryChange,
   onChartChange,
 }: {
-  state: CustomWidgetState;
+  state: CustomElementState;
   onQueryChange: (query: CustomQuery, chart?: CustomChart) => void;
   onChartChange: (chart: CustomChart) => void;
 }) {
@@ -231,7 +231,7 @@ function Builder({
   const { allBuses } = useInspectFilters();
   const { tables } = useResultCatalogue();
   const { query } = state;
-  // A saved query may name a table this result doesn't have; the widget says so, and the builder offers the others.
+  // A saved query may name a table this result doesn't have; the element says so, and the builder offers the others.
   const table = tables.find((item) => item.name === query.table) ?? tables[0];
   const [x = null, series = null] = query.groupBy;
   // Prices of several bus carriers averaged together mean little, unless they're split by carrier.
@@ -323,7 +323,7 @@ function Builder({
           </span>
         </div>
       </Field>
-      <Field label="Chart">
+      <Field label="Chart type">
         <div className="border-surface-600 bg-surface-900 flex items-center gap-0.5 rounded border p-0.5">
           {CHARTS.map((chart) => (
             <IconToggle
@@ -517,7 +517,7 @@ function SqlEditor({
   onRun,
   readOnly = false,
 }: {
-  state: CustomWidgetState;
+  state: CustomElementState;
   onRun: (sql: string, query: CustomQuery) => void;
   readOnly?: boolean;
 }) {
@@ -636,18 +636,18 @@ function SqlEditor({
   );
 }
 
-export function CustomWidgetEditor({
+export function CustomElementEditor({
   state,
   onChange,
   onClose,
   readOnly = false,
 }: {
-  state: CustomWidgetState;
-  onChange: (patch: Partial<CustomWidgetState>) => void;
+  state: CustomElementState;
+  onChange: (patch: Partial<CustomElementState>) => void;
   onClose: () => void;
   readOnly?: boolean;
 }) {
-  const widgetItem = useWidgetItem();
+  const elementItem = useElementItem();
   const hasMap = useHasMapRegions();
   const { tables } = useResultCatalogue();
   const [modeError, setModeError] = useState<string | null>(null);
@@ -655,7 +655,7 @@ export function CustomWidgetEditor({
   const changeQuery = (query: CustomQuery, chart?: CustomChart) =>
     onChange({ query, sql: querySql(query), ...(chart ? { chart } : {}) });
 
-  const switchMode = (mode: CustomWidgetState["mode"]) => {
+  const switchMode = (mode: CustomElementState["mode"]) => {
     if (mode === state.mode) return;
     if (mode === "sql") {
       setModeError(null);
@@ -700,11 +700,11 @@ export function CustomWidgetEditor({
       {readOnly && (
         <div className="border-surface-600 bg-surface-800 text-surface-300 mb-2 flex items-center gap-2 rounded border px-2 py-1.5 text-[11px] leading-4">
           <LuLock size={12} className="text-surface-400 shrink-0" />
-          <span className="min-w-0 flex-1">Built-in widget: how it's built, read-only.</span>
-          {widgetItem?.onEditCopy && (
+          <span className="min-w-0 flex-1">Built-in chart: how it's built, read-only.</span>
+          {elementItem?.onEditCopy && (
             <button
               type="button"
-              onClick={widgetItem.onEditCopy}
+              onClick={elementItem.onEditCopy}
               className="border-surface-600 text-surface-100 hover:bg-surface-700 focus-visible:border-accent-500 shrink-0 rounded border px-1.5 py-0.5 text-[11px] font-medium outline-none"
             >
               Edit a copy
@@ -745,7 +745,7 @@ export function CustomWidgetEditor({
           />
         ) : (
           <>
-            <Field label="Chart">
+            <Field label="Chart type">
               <div className="border-surface-600 bg-surface-900 mb-3 flex items-center gap-0.5 rounded border p-0.5">
                 {CHARTS.map((chart) => (
                   <IconToggle

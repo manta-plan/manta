@@ -7,19 +7,19 @@ import { projectAnalyseHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { showToast } from "../../../utils/toasts";
 import { activeTabOf, builtInDashboardById } from "../data/dashboards";
-import { itemLabel } from "./widget-library";
-import type { WidgetSetItem } from "./widget-sets";
+import { itemLabel } from "./element-library";
+import type { ElementSetItem } from "./element-sets";
 
 /**
- * Adds a widget to the open dashboard: before the insert target, or at the end
+ * Adds an element to the open dashboard: before the insert target, or at the end
  * of the open tab. A built-in dashboard is copied first. The dashboard then
- * opens in edit mode, and a toast says where the widget went. Returns false
+ * opens in edit mode, and a toast says where the element went. Returns false
  * when no dashboard is open.
  */
-export function useAddWidget() {
+export function useAddElement() {
   const { projectId } = useParams<{ projectId: string }>();
   const [, navigate] = useLocation();
-  return (item: WidgetSetItem): boolean => {
+  return (item: ElementSetItem): boolean => {
     const state = useProjectStore.getState();
     const openId = state.selectedDashboardId;
     const open = state.dashboards.find((d) => d.id === openId) ?? builtInDashboardById(openId);

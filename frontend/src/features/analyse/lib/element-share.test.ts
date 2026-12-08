@@ -3,12 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { WIDGET_STRING_PREFIX, encodeWidget, parseImport } from "./widget-share";
+import { ELEMENT_STRING_PREFIX, encodeElement, parseImport } from "./element-share";
 import type { CustomQuery } from "./custom-query";
-import { newCustomItem, type CustomItem } from "./widget-sets";
+import { newCustomItem, type CustomItem } from "./element-sets";
 
-const EMPTY_ERROR = "Paste a widget string or a SQL query first.";
-const UNREADABLE_ERROR = "This isn’t a widget string or a SQL query Manta can read.";
+const EMPTY_ERROR = "Paste an element string or a SQL query first.";
+const UNREADABLE_ERROR = "This isn’t an element string or a SQL query Manta can read.";
 
 const query: CustomQuery = {
   table: "supply",
@@ -22,7 +22,7 @@ const query: CustomQuery = {
   limit: 5,
 };
 
-const widget = (title: string): CustomItem =>
+const element = (title: string): CustomItem =>
   newCustomItem({
     title,
     subtitle: "Per carrier",
@@ -33,12 +33,12 @@ const widget = (title: string): CustomItem =>
 
 const withoutId = ({ id: _id, ...rest }: CustomItem) => rest;
 
-const stringFor = (payload: unknown) => WIDGET_STRING_PREFIX + btoa(JSON.stringify(payload));
+const stringFor = (payload: unknown) => ELEMENT_STRING_PREFIX + btoa(JSON.stringify(payload));
 
-describe("encodeWidget and parseImport", () => {
-  it("round-trips a widget apart from its id", () => {
-    const original = widget("Supply by carrier");
-    const parsed = parseImport(encodeWidget(original));
+describe("encodeElement and parseImport", () => {
+  it("round-trips an element apart from its id", () => {
+    const original = element("Supply by carrier");
+    const parsed = parseImport(encodeElement(original));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(withoutId(parsed.item)).toEqual(withoutId(original));
@@ -47,31 +47,31 @@ describe("encodeWidget and parseImport", () => {
 
   it("keeps SQL written in the editor, not the SQL its query would make", () => {
     const sql = "SELECT carrier, SUM(value) AS value\nFROM withdrawal\nGROUP BY carrier";
-    const original = { ...widget("Withdrawal"), mode: "sql" as const, sql };
-    const parsed = parseImport(encodeWidget(original));
+    const original = { ...element("Withdrawal"), mode: "sql" as const, sql };
+    const parsed = parseImport(encodeElement(original));
     expect(parsed.ok && parsed.item.sql).toBe(sql);
     expect(parsed.ok && parsed.item.mode).toBe("sql");
   });
 
   it("starts the string with the versioned prefix and leaves out ids", () => {
-    const original = widget("Supply");
-    const encoded = encodeWidget(original);
-    expect(encoded.startsWith("manta-widget:v1:")).toBe(true);
-    expect(atob(encoded.slice(WIDGET_STRING_PREFIX.length))).not.toContain(original.id);
+    const original = element("Supply");
+    const encoded = encodeElement(original);
+    expect(encoded.startsWith("manta-element:v1:")).toBe(true);
+    expect(atob(encoded.slice(ELEMENT_STRING_PREFIX.length))).not.toContain(original.id);
   });
 
   it.each(["Électricité — 風力 ⚡", "naïve 日本語 😀"])("keeps a unicode title: %s", (title) => {
-    const parsed = parseImport(encodeWidget(widget(title)));
+    const parsed = parseImport(encodeElement(element(title)));
     expect(parsed.ok && parsed.item.title).toBe(title);
   });
 
   it("tolerates whitespace around the string", () => {
-    expect(parseImport(`\n  ${encodeWidget(widget("A"))}  \n`).ok).toBe(true);
+    expect(parseImport(`\n  ${encodeElement(element("A"))}  \n`).ok).toBe(true);
   });
 });
 
 describe("parseImport of SQL", () => {
-  it("makes a custom widget in SQL mode from a plain query", () => {
+  it("makes a custom element in SQL mode from a plain query", () => {
     const sql = "SELECT carrier, SUM(value) AS value\nFROM supply\nGROUP BY carrier";
     const parsed = parseImport(`  ${sql}\n`);
     expect(parsed.ok).toBe(true);
@@ -99,18 +99,18 @@ describe("parseImport errors", () => {
   it.each([
     "hello world",
     "DROP TABLE supply",
-    "manta-widget:v2:abcd",
-    `${WIDGET_STRING_PREFIX}!!!not base64!!!`,
-    `${WIDGET_STRING_PREFIX}${btoa("{not json")}`,
-    `${WIDGET_STRING_PREFIX}${btoa("\xff\xfe")}`,
-    `${WIDGET_STRING_PREFIX}${btoa("[]")}`,
-    `${WIDGET_STRING_PREFIX}x`,
+    "manta-element:v2:abcd",
+    `${ELEMENT_STRING_PREFIX}!!!not base64!!!`,
+    `${ELEMENT_STRING_PREFIX}${btoa("{not json")}`,
+    `${ELEMENT_STRING_PREFIX}${btoa("\xff\xfe")}`,
+    `${ELEMENT_STRING_PREFIX}${btoa("[]")}`,
+    `${ELEMENT_STRING_PREFIX}x`,
   ])("refuses unreadable text: %s", (text) => {
     expect(parseImport(text)).toEqual({ ok: false, error: UNREADABLE_ERROR });
   });
 
   it("refuses a payload whose shape is wrong", () => {
-    const good = JSON.parse(atob(encodeWidget(widget("A")).slice(WIDGET_STRING_PREFIX.length)));
+    const good = JSON.parse(atob(encodeElement(element("A")).slice(ELEMENT_STRING_PREFIX.length)));
     const broken = [
       { ...good, title: 3 },
       { ...good, kind: "note" },

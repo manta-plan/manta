@@ -7,16 +7,16 @@ import { showToast } from "../../../utils/toasts";
 import type { Dashboard } from "../data/dashboards";
 import {
   deleteDashboard,
-  deleteSavedWidget,
+  deleteSavedElement,
   getDashboard,
   putDashboard,
-  putSavedWidget,
+  putSavedElement,
   type LoadedDashboard,
 } from "./dashboards-api";
 import { ConflictError, createListSync } from "./list-sync";
-import type { SavedWidget } from "./widget-library";
+import type { SavedElement } from "./element-library";
 
-// Edits to a dashboard come in bursts, as a widget is resized or a tab renamed.
+// Edits to a dashboard come in bursts, as an element is resized or a tab renamed.
 const DASHBOARD_SAVE_DELAY_MS = 800;
 
 const versions = new Map<string, number>();
@@ -68,18 +68,18 @@ export const dashboardSync = createListSync<Dashboard>({
   onFailure: (action, dashboard, error) => reportFailure(action, dashboard?.name ?? null, error),
 });
 
-export const widgetSync = createListSync<SavedWidget>({
+export const elementSync = createListSync<SavedElement>({
   debounceMs: 0,
-  put: putSavedWidget,
+  put: putSavedElement,
   remove: async (projectId, id) => {
     try {
-      await deleteSavedWidget(projectId, id);
+      await deleteSavedElement(projectId, id);
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) throw error;
     }
   },
   onConflict: async () => {},
-  onFailure: (action, widget, error) => reportFailure(action, widget?.title ?? null, error),
+  onFailure: (action, element, error) => reportFailure(action, element?.title ?? null, error),
 });
 
 function reportFailure(action: "save" | "delete", name: string | null, error: unknown) {
@@ -102,5 +102,5 @@ export function adoptLoadedDashboards(projectId: string, loaded: LoadedDashboard
 
 /** Saves at once what is still waiting, for when the page is hidden or the project changes. */
 export async function flushPendingSaves() {
-  await Promise.all([dashboardSync.flush(), widgetSync.flush()]);
+  await Promise.all([dashboardSync.flush(), elementSync.flush()]);
 }

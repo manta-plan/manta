@@ -9,32 +9,32 @@ import {
   MAX_NAME_LENGTH,
   newDashboard,
 } from "../../../analyse/data/dashboards";
-import { listDashboards, listSavedWidgets } from "../../../analyse/lib/dashboards-api";
+import { listDashboards, listSavedElements } from "../../../analyse/lib/dashboards-api";
 import type { Run } from "../../../analyse/lib/run-source";
-import { itemOfSaved } from "../../../analyse/lib/widget-library";
+import { itemOfSaved } from "../../../analyse/lib/element-library";
 import {
-  encodeWidget,
+  encodeElement,
   EMPTY_IMPORT_ERROR,
   UNREADABLE_IMPORT_ERROR,
-} from "../../../analyse/lib/widget-share";
+} from "../../../analyse/lib/element-share";
 import {
   newCustomItem,
   newFilterItem,
   newNoteItem,
   presetItem,
   type CustomItem,
-} from "../../../analyse/lib/widget-sets";
+} from "../../../analyse/lib/element-sets";
 import type { ProjectState } from "../types";
 import { createAnalyseSlice } from "./analyse-slice";
 
 vi.mock("../../../analyse/lib/dashboards-api", () => ({
   listDashboards: vi.fn(),
-  listSavedWidgets: vi.fn(),
+  listSavedElements: vi.fn(),
   getDashboard: vi.fn(),
   putDashboard: vi.fn(),
   deleteDashboard: vi.fn(),
-  putSavedWidget: vi.fn(),
-  deleteSavedWidget: vi.fn(),
+  putSavedElement: vi.fn(),
+  deleteSavedElement: vi.fn(),
 }));
 
 function makeStore() {
@@ -51,7 +51,7 @@ let store: ReturnType<typeof makeStore>;
 
 beforeEach(async () => {
   vi.mocked(listDashboards).mockResolvedValue([]);
-  vi.mocked(listSavedWidgets).mockResolvedValue([]);
+  vi.mocked(listSavedElements).mockResolvedValue([]);
   store = makeStore();
   await store.getState().loadProjectDashboards("project-1");
 });
@@ -138,8 +138,8 @@ describe("tabs", () => {
   });
 });
 
-describe("widgets", () => {
-  it("are added at the end, or before another widget", () => {
+describe("elements", () => {
+  it("are added at the end, or before another element", () => {
     const { dashboard, tabId } = created();
     const [a, b, c] = [presetItem("load"), presetItem("curtailment"), newNoteItem()];
     store.getState().addItem(dashboard.id, tabId, a);
@@ -150,7 +150,7 @@ describe("widgets", () => {
     expect(itemsOf(dashboard.id, tabId).map((item) => item.id)).toEqual([a.id, c.id, b.id]);
   });
 
-  it("go to the end when the widget to insert before is gone", () => {
+  it("go to the end when the element to insert before is gone", () => {
     const { dashboard, tabId } = created();
     const [a, b] = [presetItem("load"), presetItem("curtailment")];
     store.getState().addItem(dashboard.id, tabId, a);
@@ -161,7 +161,7 @@ describe("widgets", () => {
   });
 });
 
-describe("moving a widget to another tab", () => {
+describe("moving an element to another tab", () => {
   it("takes it from one tab to the end of the other, as one undo step", () => {
     const { dashboard, tabId } = created();
     const second = store.getState().addTab(dashboard.id);
@@ -183,7 +183,7 @@ describe("moving a widget to another tab", () => {
     expect(itemsOf(dashboard.id, second).map((item) => item.id)).toEqual([c.id]);
   });
 
-  it("puts a moved filter after the destination's widgets", () => {
+  it("puts a moved filter after the destination's elements", () => {
     const { dashboard, tabId } = created();
     const second = store.getState().addTab(dashboard.id);
     const [filter, note] = [newFilterItem(), newNoteItem()];
@@ -198,7 +198,7 @@ describe("moving a widget to another tab", () => {
     ).toEqual([note.id, filter.id]);
   });
 
-  it("does nothing for the same tab or an unknown widget", () => {
+  it("does nothing for the same tab or an unknown element", () => {
     const { dashboard, tabId } = created();
     const item = presetItem("load");
     store.getState().addItem(dashboard.id, tabId, item);
@@ -226,7 +226,7 @@ describe("undo and redo", () => {
     expect(itemsOf(dashboard.id, tabId)[0].cols, "undo restores the width").toBeUndefined();
 
     store.getState().undoDashboard(dashboard.id);
-    expect(itemsOf(dashboard.id, tabId), "undo removes the added widget").toHaveLength(0);
+    expect(itemsOf(dashboard.id, tabId), "undo removes the added element").toHaveLength(0);
 
     store.getState().redoDashboard(dashboard.id);
     store.getState().redoDashboard(dashboard.id);
@@ -240,7 +240,7 @@ describe("undo and redo", () => {
       store
         .getState()
         .updateTabItems(dashboard.id, tabId, (items) => items.map((item) => ({ ...item, cols })), {
-          label: "Resize widget",
+          label: "Resize element",
           mergeKey: "resize",
         });
     }
@@ -263,17 +263,17 @@ describe("deleting", () => {
   });
 });
 
-describe("My widgets", () => {
-  it("keep a widget's query and chart under its title, and not notes", () => {
-    const saved = store.getState().saveToMyWidgets(presetItem("load"), "Load");
+describe("My elements", () => {
+  it("keep an element's query and chart under its title, and not notes", () => {
+    const saved = store.getState().saveToMyElements(presetItem("load"), "Load");
 
     expect(saved?.item.kind).toBe("preset");
-    expect(store.getState().saveToMyWidgets(newNoteItem(), "Note")).toBeNull();
-    expect(store.getState().myWidgets.map((widget) => widget.title)).toEqual(["Load"]);
+    expect(store.getState().saveToMyElements(newNoteItem(), "Note")).toBeNull();
+    expect(store.getState().myElements.map((element) => element.title)).toEqual(["Load"]);
   });
 });
 
-describe("importing a widget", () => {
+describe("importing an element", () => {
   const custom = () =>
     newCustomItem({
       title: "Supply by bus",
@@ -290,34 +290,34 @@ describe("importing a widget", () => {
       mapViewState: { longitude: 1, latitude: 2, zoom: 3, bearing: 0, pitch: 0 },
     });
 
-  it("gives a shared widget back in My widgets", () => {
+  it("gives a shared element back in My elements", () => {
     const original = custom();
-    store.getState().saveToMyWidgets(original, original.title);
-    const shared = store.getState().myWidgets[0];
-    const text = encodeWidget(shared.item as CustomItem);
+    store.getState().saveToMyElements(original, original.title);
+    const shared = store.getState().myElements[0];
+    const text = encodeElement(shared.item as CustomItem);
 
-    expect(store.getState().importMyWidget(text)).toBeNull();
+    expect(store.getState().importMyElement(text)).toBeNull();
 
-    const [imported] = store.getState().myWidgets;
+    const [imported] = store.getState().myElements;
     expect(imported.id).not.toBe(shared.id);
     expect(imported.title).toBe("Supply by bus");
     expect(imported.item).toEqual(shared.item);
     expect(itemOfSaved(imported)).toMatchObject({ kind: "custom", chart: "line" });
   });
 
-  it("adds a SQL query as a custom widget in SQL mode", () => {
+  it("adds a SQL query as a custom element in SQL mode", () => {
     expect(
-      store.getState().importMyWidget("SELECT sum(value) FROM supply GROUP BY bus"),
+      store.getState().importMyElement("SELECT sum(value) FROM supply GROUP BY bus"),
     ).toBeNull();
 
-    const [saved] = store.getState().myWidgets;
+    const [saved] = store.getState().myElements;
     expect(saved.item).toMatchObject({ kind: "custom", mode: "sql" });
   });
 
   it("refuses empty and unreadable text and adds nothing", () => {
-    expect(store.getState().importMyWidget("  ")).toBe(EMPTY_IMPORT_ERROR);
-    expect(store.getState().importMyWidget("hello")).toBe(UNREADABLE_IMPORT_ERROR);
-    expect(store.getState().myWidgets).toEqual([]);
+    expect(store.getState().importMyElement("  ")).toBe(EMPTY_IMPORT_ERROR);
+    expect(store.getState().importMyElement("hello")).toBe(UNREADABLE_IMPORT_ERROR);
+    expect(store.getState().myElements).toEqual([]);
   });
 });
 
@@ -327,7 +327,7 @@ describe("loading a project", () => {
     version: 3,
   });
 
-  it("shows the dashboards and widgets the backend holds, once they arrive", async () => {
+  it("shows the dashboards and elements the backend holds, once they arrive", async () => {
     vi.mocked(listDashboards).mockResolvedValue([saved("d1", "Board")]);
     const loading = store.getState().loadProjectDashboards("project-1");
 

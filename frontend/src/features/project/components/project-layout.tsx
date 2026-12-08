@@ -18,7 +18,7 @@ import {
   dashboardSync,
   flushPendingSaves,
   setReloadedHandler,
-  widgetSync,
+  elementSync,
 } from "../../analyse/lib/dashboard-sync";
 
 // The frame of a project: header, sidebar, the active tab in the middle, the
@@ -47,7 +47,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
           ? state.currentProjectId
           : null;
       dashboardSync.update(state.dashboards, syncedProjectId);
-      widgetSync.update(state.myWidgets, syncedProjectId);
+      elementSync.update(state.myElements, syncedProjectId);
     });
     const onHide = () => {
       if (document.visibilityState === "hidden") void flushPendingSaves();

@@ -19,14 +19,14 @@ import {
   type EditOptions,
 } from "../../../analyse/lib/dashboard-history";
 import { duplicateAsLive, freezeDashboard } from "../../../analyse/lib/freeze";
-import { listDashboards, listSavedWidgets } from "../../../analyse/lib/dashboards-api";
+import { listDashboards, listSavedElements } from "../../../analyse/lib/dashboards-api";
 import { adoptLoadedDashboards, flushPendingSaves } from "../../../analyse/lib/dashboard-sync";
-import { widgetSync } from "../../../analyse/lib/dashboard-sync";
+import { elementSync } from "../../../analyse/lib/dashboard-sync";
 import { withRef, type RefField, type RefScope } from "../../../analyse/lib/run-refs";
 import type { Run } from "../../../analyse/lib/run-source";
-import { savedWidgetOf, type SavedWidget } from "../../../analyse/lib/widget-library";
-import { parseImport } from "../../../analyse/lib/widget-share";
-import { copyWidgetItem, type WidgetSetItem } from "../../../analyse/lib/widget-sets";
+import { savedElementOf, type SavedElement } from "../../../analyse/lib/element-library";
+import { parseImport } from "../../../analyse/lib/element-share";
+import { copyElementItem, type ElementSetItem } from "../../../analyse/lib/element-sets";
 import type { InsertTarget, ProjectStoreGet, ProjectStoreSet } from "../types";
 
 // The load that is current; a slower, older one finds it changed and drops its result.
@@ -38,7 +38,7 @@ function copyOf(dashboard: Dashboard, name: string): Dashboard {
     ...dashboard,
     id: newDashboardId(),
     name,
-    tabs: dashboard.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyWidgetItem) })),
+    tabs: dashboard.tabs.map((tab) => ({ ...tab, items: tab.items.map(copyElementItem) })),
   };
 }
 
@@ -51,17 +51,17 @@ function copyName(name: string, taken: Set<string>): string {
 
 /** An item list with `item` added: before `beforeItemId`, or at the end when that is null or not there. */
 function insertItem(
-  items: WidgetSetItem[],
-  item: WidgetSetItem,
+  items: ElementSetItem[],
+  item: ElementSetItem,
   beforeItemId: string | null,
-): WidgetSetItem[] {
+): ElementSetItem[] {
   const index = beforeItemId ? items.findIndex((candidate) => candidate.id === beforeItemId) : -1;
   if (index < 0 && item.kind === "filter") return [item, ...items];
   return index < 0 ? [...items, item] : [...items.slice(0, index), item, ...items.slice(index)];
 }
 
 // What the Analyse tab keeps: the project's dashboards, which of them is open
-// and on which tab, whether its layout is being edited, and the widgets the
+// and on which tab, whether its layout is being edited, and the elements the
 // user saved. Built-in dashboards are not in the list: the first change to one
 // makes the user's own copy of it.
 export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
@@ -123,16 +123,16 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
   return {
     dashboards: [] as Dashboard[],
     dashboardsProjectId: null as string | null,
-    myWidgets: [] as SavedWidget[],
+    myElements: [] as SavedElement[],
     dashboardsStatus: "loading" as "loading" | "ready" | "error",
     dashboardsError: null as string | null,
-    // Dashboards and My widgets come from the backend; saving what changed is dashboard-sync's job.
+    // Dashboards and My elements come from the backend; saving what changed is dashboard-sync's job.
     loadProjectDashboards: async (projectId: string) => {
       const load = ++currentLoad;
       set({
         dashboards: [],
         dashboardsProjectId: null,
-        myWidgets: [],
+        myElements: [],
         dashboardsStatus: "loading",
         dashboardsError: null,
         selectedDashboardId: null,
@@ -144,17 +144,17 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       try {
         await flushPendingSaves();
         if (load !== currentLoad) return;
-        const [loaded, myWidgets] = await Promise.all([
+        const [loaded, myElements] = await Promise.all([
           listDashboards(projectId),
-          listSavedWidgets(projectId),
+          listSavedElements(projectId),
         ]);
         if (load !== currentLoad) return;
         adoptLoadedDashboards(projectId, loaded);
-        widgetSync.adopt(projectId, myWidgets);
+        elementSync.adopt(projectId, myElements);
         set({
           dashboards: loaded.map(({ dashboard }) => dashboard),
           dashboardsProjectId: projectId,
-          myWidgets,
+          myElements,
           dashboardsStatus: "ready",
         });
       } catch (error) {
@@ -189,9 +189,9 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       set(isEditing ? { isEditingLayout: true } : { isEditingLayout: false, insertTarget: null }),
     footerHint: null as string | null,
     setFooterHint: (hint: string | null) => set({ footerHint: hint }),
-    isWidgetsPanelOpen: true,
-    setWidgetsPanelOpen: (isOpen: boolean) => set({ isWidgetsPanelOpen: isOpen }),
-    /** A custom widget or note just added, which opens with its editor. */
+    isElementsPanelOpen: true,
+    setElementsPanelOpen: (isOpen: boolean) => set({ isElementsPanelOpen: isOpen }),
+    /** A custom element or note just added, which opens with its editor. */
     freshItemId: null as string | null,
     setFreshItemId: (id: string | null) => set({ freshItemId: id }),
     insertTarget: null as InsertTarget | null,
@@ -271,7 +271,7 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     updateTabItems: (
       dashboardId: string,
       tabId: string,
-      update: (items: WidgetSetItem[]) => WidgetSetItem[],
+      update: (items: ElementSetItem[]) => ElementSetItem[],
       options?: EditOptions,
     ) =>
       editTab(
@@ -287,15 +287,15 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     addItem: (
       dashboardId: string,
       tabId: string,
-      item: WidgetSetItem,
+      item: ElementSetItem,
       beforeItemId: string | null = null,
     ) =>
-      editTab(dashboardId, tabId, "Add widget", null, (tab) => ({
+      editTab(dashboardId, tabId, "Add element", null, (tab) => ({
         ...tab,
         items: insertItem(tab.items, item, beforeItemId),
       })),
     moveItemToTab: (dashboardId: string, fromTabId: string, toTabId: string, itemId: string) =>
-      editDashboard(dashboardId, "Move widget to tab", null, (dashboard) => {
+      editDashboard(dashboardId, "Move element to tab", null, (dashboard) => {
         const from = dashboard.tabs.find((tab) => tab.id === fromTabId);
         const to = dashboard.tabs.find((tab) => tab.id === toTabId);
         const item = from?.items.find((candidate) => candidate.id === itemId);
@@ -341,20 +341,20 @@ export function createAnalyseSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     redoDashboard: (dashboardId: string) => stepDashboard(dashboardId, stepForward),
     dashboardHistory: {} as DashboardHistories,
 
-    saveToMyWidgets: (item: WidgetSetItem, title: string) => {
-      const saved = savedWidgetOf(item, title);
+    saveToMyElements: (item: ElementSetItem, title: string) => {
+      const saved = savedElementOf(item, title);
       if (!saved) return null;
-      set((state) => ({ myWidgets: [saved, ...state.myWidgets] }));
+      set((state) => ({ myElements: [saved, ...state.myElements] }));
       return saved;
     },
-    /** Adds what the Import dialog was given to My widgets; returns why it was refused, or null. */
-    importMyWidget: (text: string) => {
+    /** Adds what the Import dialog was given to My elements; returns why it was refused, or null. */
+    importMyElement: (text: string) => {
       const parsed = parseImport(text);
       if (!parsed.ok) return parsed.error;
-      get().saveToMyWidgets(parsed.item, parsed.item.title);
+      get().saveToMyElements(parsed.item, parsed.item.title);
       return null;
     },
-    removeMyWidget: (id: string) =>
-      set((state) => ({ myWidgets: state.myWidgets.filter((widget) => widget.id !== id) })),
+    removeMyElement: (id: string) =>
+      set((state) => ({ myElements: state.myElements.filter((element) => element.id !== id) })),
   };
 }

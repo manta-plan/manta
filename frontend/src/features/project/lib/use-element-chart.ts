@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import type { EChartsOption } from "echarts";
 import { useAppStore } from "../../home/store";
 
-// Shared look for the inspection widgets. Literal hex, not CSS vars —
+// Shared look for the inspection elements. Literal hex, not CSS vars —
 // echarts paints to canvas (see ChartCard.tsx).
 
 export const BAR_COLOR = "#5699ff";

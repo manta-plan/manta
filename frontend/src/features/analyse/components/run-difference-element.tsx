@@ -6,9 +6,9 @@ import { useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { Segmented } from "../../../components/segmented";
 import { FormSelect } from "../../../components/form-select";
-import { WidgetMessage, WidgetNoMap } from "../../../components/widget-states";
+import { ElementMessage, ElementNoMap } from "../../../components/element-states";
 import { EChart } from "../../project/components/echart";
-import { useChartColors } from "../../project/lib/use-widget-chart";
+import { useChartColors } from "../../project/lib/use-element-chart";
 import { useProjectStore } from "../../project/store/project-store";
 import type { ViewState } from "../../project/store/types";
 import {
@@ -35,16 +35,16 @@ import {
   unionLabels,
 } from "../lib/run-difference";
 import { combineStates, useResultQuery } from "../lib/use-result-data";
-import { categoryData, type WidgetData } from "../lib/widget-data";
-import { ResultMapPanel } from "./custom-widget";
-import { WidgetCard } from "./widget-card";
+import { categoryData, type ElementData } from "../lib/element-data";
+import { ResultMapPanel } from "./custom-element";
+import { ElementCard } from "./element-card";
 
 interface RunRef {
   id: string;
   label: string;
 }
 
-const NO_DATA: WidgetData = { columns: [], rows: [] };
+const NO_DATA: ElementData = { columns: [], rows: [] };
 
 function DifferenceKey({ runLabel }: { runLabel: string }) {
   return (
@@ -204,8 +204,8 @@ function DifferenceChart({
   );
 }
 
-/** Built-in widget that draws only how the selected run differs from the comparison run. */
-export function RunDifferenceWidget({
+/** Built-in element that draws only how the selected run differs from the comparison run. */
+export function RunDifferenceElement({
   selectedRun,
   comparisonRun,
 }: {
@@ -265,7 +265,7 @@ export function RunDifferenceWidget({
     : 0;
 
   return (
-    <WidgetCard
+    <ElementCard
       title="Difference between runs"
       subtitle={
         comparisonRun
@@ -276,9 +276,9 @@ export function RunDifferenceWidget({
       loadState={loadState}
     >
       {!comparisonRun ? (
-        <WidgetMessage>
+        <ElementMessage>
           Select two runs to compare: a result and a comparison, in the pickers above.
-        </WidgetMessage>
+        </ElementMessage>
       ) : (
         <div className="absolute inset-0 flex flex-col gap-2 pt-2">
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
@@ -305,11 +305,14 @@ export function RunDifferenceWidget({
           </div>
           <div className="relative min-h-0 flex-1">
             {noMap ? (
-              <WidgetNoMap reason={NO_REGIONS} hint="Pick another view, such as bars by carrier." />
+              <ElementNoMap
+                reason={NO_REGIONS}
+                hint="Pick another view, such as bars by carrier."
+              />
             ) : !shown || !difference ? null : difference.series.length === 0 ? (
-              <WidgetMessage>No data for the current filters.</WidgetMessage>
+              <ElementMessage>No data for the current filters.</ElementMessage>
             ) : hasNoDifference(difference) ? (
-              <WidgetMessage>No difference between these runs.</WidgetMessage>
+              <ElementMessage>No difference between these runs.</ElementMessage>
             ) : view === "map" ? (
               <ResultMapPanel
                 result={difference}
@@ -330,6 +333,6 @@ export function RunDifferenceWidget({
           </div>
         </div>
       )}
-    </WidgetCard>
+    </ElementCard>
   );
 }

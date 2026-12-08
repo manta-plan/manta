@@ -205,7 +205,7 @@ export function DashboardsPanel() {
         title="Delete dashboard"
         description={
           toDelete
-            ? `Delete ${toDelete.name}? Its tabs and widgets are removed.${frozenUnder(toDelete.id).length > 0 ? " Its frozen copies are kept." : ""}`
+            ? `Delete ${toDelete.name}? Its tabs and elements are removed.${frozenUnder(toDelete.id).length > 0 ? " Its frozen copies are kept." : ""}`
             : ""
         }
         onConfirm={confirmDelete}

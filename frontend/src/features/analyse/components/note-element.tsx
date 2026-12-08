@@ -7,13 +7,13 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { LuCheck, LuCopy, LuPencilLine, LuStickyNote } from "react-icons/lu";
 import { itemHeight } from "../lib/dashboard-layout";
-import { useWidgetItem } from "../lib/widget-set-context";
-import type { NoteItem } from "../lib/widget-sets";
-import { WidgetIconButton } from "./widget-icon-button";
+import { useElementItem } from "../lib/element-set-context";
+import type { NoteItem } from "../lib/element-sets";
+import { ElementIconButton } from "./element-icon-button";
 
 // Text the user writes onto a dashboard, in Markdown. It shows
 // formatted, and grows with its text rather than taking a chart's height.
-export function NoteWidget({
+export function NoteElement({
   item,
   onChange,
   onDuplicate,
@@ -27,8 +27,8 @@ export function NoteWidget({
   /** A note on a frozen dashboard: shown formatted, with no editor and no duplicate. */
   readOnly?: boolean;
 }) {
-  const widgetItem = useWidgetItem();
-  const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null;
+  const elementItem = useElementItem();
+  const hasFixedHeight = elementItem !== null && itemHeight(elementItem.item) !== null;
   const [isEditing, setEditing] = useState(!readOnly && (startsEditing || item.text.trim() === ""));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -106,14 +106,14 @@ export function NoteWidget({
         </div>
         {!readOnly && (
           <div className="flex shrink-0 items-center gap-2">
-            <WidgetIconButton
+            <ElementIconButton
               icon={isEditing ? LuCheck : LuPencilLine}
               label={isEditing ? "Done" : "Edit note"}
               onClick={() => setEditing((editing) => !editing)}
             />
-            <WidgetIconButton
+            <ElementIconButton
               icon={LuCopy}
-              label="Duplicate widget"
+              label="Duplicate element"
               ariaLabel="Duplicate note"
               onClick={onDuplicate}
             />

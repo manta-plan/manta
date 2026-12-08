@@ -3,15 +3,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { PLACEHOLDER_COLUMNS, type CustomQuery, type Placeholder } from "./custom-query";
-import type { CustomChart } from "./widget-sets";
+import type { CustomChart } from "./element-sets";
 
-// The built-in widgets, as data: each is a custom widget's query and chart,
-// with a title and subtitle. BuiltInWidget draws it with CustomWidget, and
-// "Edit a copy" starts a custom widget from the same spec, so a built-in is
-// always something a user could have built. A widget the custom widget
+// The built-in elements, as data: each is a custom element's query and chart,
+// with a title and subtitle. BuiltInElement draws it with CustomElement, and
+// "Edit a copy" starts a custom element from the same spec, so a built-in is
+// always something a user could have built. An element the custom element
 // can't express doesn't belong here.
 
-export interface BuiltInWidgetSpec {
+export interface BuiltInElementSpec {
   label: string;
   subtitle: string;
   query: CustomQuery;
@@ -28,15 +28,15 @@ const spec = (
   subtitle: string,
   query: Omit<CustomQuery, "orderBy" | "limit"> & Partial<Pick<CustomQuery, "orderBy" | "limit">>,
   chart: CustomChart,
-): BuiltInWidgetSpec => ({
+): BuiltInElementSpec => ({
   label,
   subtitle,
   query: { orderBy: null, limit: null, ...query },
   chart,
 });
 
-// Every widget follows the period filter: energies and costs are a period's.
-export const BUILT_IN_WIDGET_SPECS: Record<string, BuiltInWidgetSpec> = {
+// Every element follows the period filter: energies and costs are a period's.
+export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   // System Overview
   "installed-capacity": spec(
     "Installed capacity by component",

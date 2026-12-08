@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { useRegions, type RegionRow } from "../../level/map-graph/map-graph-data";
 import type { WktPolygonal } from "../../project/lib/wkt";
 
-// GeoJSON for the map widgets, from the record's bus regions.
+// GeoJSON for the map elements, from the record's bus regions.
 
 export interface RegionFeature {
   type: "Feature";

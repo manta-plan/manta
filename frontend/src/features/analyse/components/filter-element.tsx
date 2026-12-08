@@ -21,10 +21,10 @@ import {
   type FilterDimension,
   type FilterSelection,
 } from "../lib/inspect-filters";
-import { widgetsUsing } from "../lib/tab-filters";
+import { elementsUsing } from "../lib/tab-filters";
 import { useCountries, useResultCatalogue } from "../lib/use-result-data";
-import { useWidgetItem } from "../lib/widget-set-context";
-import type { FilterItem, WidgetSetItem } from "../lib/widget-sets";
+import { useElementItem } from "../lib/element-set-context";
+import type { FilterItem, ElementSetItem } from "../lib/element-sets";
 
 interface DimensionOption {
   value: string;
@@ -308,7 +308,7 @@ function summary(item: FilterItem, selection: FilterSelection, options: Dimensio
  * A control that filters its tab. The author sets what it filters by while
  * editing; a visitor picks values, which live in the page's state and are not saved.
  */
-export function FilterWidget({
+export function FilterElement({
   item,
   items,
   tabLabel,
@@ -321,8 +321,8 @@ export function FilterWidget({
   onChange,
 }: {
   item: FilterItem;
-  /** The tab's widgets, to say how many the filter reaches. */
-  items: WidgetSetItem[];
+  /** The tab's elements, to say how many the filter reaches. */
+  items: ElementSetItem[];
   tabLabel: string;
   isEditing: boolean;
   selection: FilterSelection;
@@ -333,16 +333,16 @@ export function FilterWidget({
   onReset: () => void;
   onChange: (patch: Partial<FilterItem>) => void;
 }) {
-  const widgetItem = useWidgetItem();
-  const hasFixedHeight = widgetItem !== null && itemHeight(widgetItem.item) !== null;
+  const elementItem = useElementItem();
+  const hasFixedHeight = elementItem !== null && itemHeight(elementItem.item) !== null;
   const description = FILTER_DIMENSION_DESCRIPTIONS[item.dimension];
   const title = item.label.trim() || description;
   const options = useDimensionOptions(item.dimension, resultId);
-  const count = widgetsUsing(items, item.dimension);
+  const count = elementsUsing(items, item.dimension);
   const applies =
     count === 0
-      ? `No widget on this tab uses ${description} yet`
-      : `Applies to ${count} ${count === 1 ? "widget" : "widgets"} on “${tabLabel}”`;
+      ? `No element on this tab uses ${description} yet`
+      : `Applies to ${count} ${count === 1 ? "element" : "elements"} on “${tabLabel}”`;
 
   return (
     <section
