@@ -53,7 +53,7 @@ export function LevelPage({
   const setCrossFilter = useLevelStore((s) => s.setCrossFilter);
   const pageId = levelPageId(level);
   // What belongs to the last level (filters, sort, focus, picks) goes.
-  useEffect(() => resetForLevel(), [pageId, resetForLevel]);
+  useEffect(() => resetForLevel(pageId), [pageId, resetForLevel]);
 
   const value = useMemo<LevelPageValue>(
     () => ({
