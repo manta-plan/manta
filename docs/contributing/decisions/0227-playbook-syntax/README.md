@@ -46,7 +46,7 @@ The table below shows each element that the ADR decides, the decision as it stan
 | Dimensions and parts of a store in validation | The backend reads them from the manifest of the data record, and `playbook` checks the dimensions of each step against them | Decided 2026-12-07, no PR has it | #269 |
 | Default config files | Removed; values become block defaults or required inputs | Decided, open PR | #547 (#464) |
 | Record references in settings | `x-manta-record` on block settings | Decided, merged 2026-12-04; frontend and backend use not started | #312 (#311), #426 |
-| Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it can replace a written-out `with` value, not one set by an expression; the backend stores both as sent | Decided, merged 2026-12-04 | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
+| Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it cannot replace a value that `with` sets; a flag for advanced users, not built, will unlock written-out values; the backend stores both as sent | Two mappings merged 2026-12-04; the lock on written-out values decided 2026-12-08, and #556 still lets a run replace them | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
 | Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps` and `resolved_settings` | Decided, merged 2026-12-04 | #561 (#481) |
 | Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
 | Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=` | Decided 2026-12-06 | #556, #561 threads, #480 |
