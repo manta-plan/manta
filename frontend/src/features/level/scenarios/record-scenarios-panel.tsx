@@ -315,21 +315,21 @@ function DraftRows({
   const deleteDraft = useProjectStore((s) => s.deleteDraft);
   const openScenarioDialog = useProjectStore((s) => s.openScenarioDialog);
   const openChangeDialog = useProjectStore((s) => s.openChangeDialog);
-  const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
   const [isOpen, setIsOpen] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
   const count = draft.changes.length;
-  const action = (label: string, Icon: typeof LuPlus, onClick: () => void) => (
+  const action = (label: string, Icon: typeof LuPlus, onClick?: () => void) => (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={onClick ? label : `${label} (coming soon)`}
+      disabled={!onClick}
       onClick={(event) => {
         event.stopPropagation();
-        onClick();
+        onClick?.();
       }}
-      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 rounded p-0.5 outline-none"
+      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 rounded p-0.5 outline-none disabled:pointer-events-none disabled:opacity-40"
     >
       <Icon size={12} />
     </button>
@@ -365,7 +365,7 @@ function DraftRows({
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
           {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
-          {action("Add an entity", LuPackagePlus, () => openEntityDialog({ draftId: draft.id }))}
+          {action("Add an entity", LuPackagePlus)}
           {action("Rename or describe", LuPencil, () =>
             openScenarioDialog({ mode: "edit", draftId: draft.id }),
           )}
