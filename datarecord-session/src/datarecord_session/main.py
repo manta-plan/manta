@@ -14,12 +14,15 @@ from uuid import UUID
 
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from datarecord_session.changeset import RefusedError, refusal
 from datarecord_session.config import Settings
 from datarecord_session.packs import Pack
 from datarecord_session.session import (
+    CommitRequest,
     NotFoundError,
     Registration,
     RegistrationName,
@@ -57,8 +60,44 @@ class RegistrationDetail(Registered):
         )
 
 
+class Committed(BaseModel):
+    manifest: dict[str, Any]
+
+
 def not_found(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+
+def refused(request: Request, exc: RefusedError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": exc.detail})
+
+
+def _operation_index(loc: tuple[str | int, ...]) -> int | None:
+    match loc:
+        case ("body", "changeset", "operations", int() as index, *_):
+            return index
+    return None
+
+
+def _invalid_changeset(errors: list[dict[str, Any]]) -> dict[str, Any]:
+    """The refusal of a changeset that does not parse, in the shape of `RefusedError.detail`,
+    with the index of the operation when all errors concern one."""
+    indices = {_operation_index(error["loc"]) for error in errors}
+    message = "; ".join(
+        f"{'.'.join(map(str, error['loc'][1:]))}: {error['msg']}" for error in errors
+    )
+    index = indices.pop() if len(indices) == 1 else None
+    return refusal("invalid_changeset", "ValidationError", message, index)
+
+
+def invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """A coded refusal when only the changeset is invalid, else FastAPI's 422 without the
+    `input` and `ctx` of each error, which may hold a credential."""
+    errors = list(exc.errors())
+    if all(error["loc"][:2] == ("body", "changeset") for error in errors):
+        return JSONResponse(status_code=422, content={"detail": _invalid_changeset(errors)})
+    detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in errors]
+    return JSONResponse(status_code=422, content={"detail": detail})
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -79,6 +118,8 @@ def create_app(settings: Settings) -> FastAPI:
         title="datarecord session", lifespan=lifespan, dependencies=[Depends(require_secret)]
     )
     app.add_exception_handler(NotFoundError, not_found)
+    app.add_exception_handler(RefusedError, refused)
+    app.add_exception_handler(RequestValidationError, invalid)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -100,6 +141,10 @@ def create_app(settings: Settings) -> FastAPI:
     async def unregister(name: RegistrationName) -> Response:
         await session.call(session.unregister, name)
         return Response(status_code=204)
+
+    @app.post("/commits", status_code=201)
+    async def commit(request: CommitRequest) -> Committed:
+        return Committed(manifest=await session.call(session.commit, request))
 
     return app
 
