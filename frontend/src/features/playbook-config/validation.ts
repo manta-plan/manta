@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
-import type { BlockConfigSchema } from "../../utils/playbookTypes";
+import type { BlockConfigSchema, StepSettings } from "../../utils/playbookTypes";
 import { exactlyOneErrors, exactlyOneOf } from "./exclusiveSettings";
+import { applySettings, isSetByExpression } from "./overrides";
 import type { PlaybookStep } from "./steps";
 
 const ajv = new Ajv({ allErrors: true, strict: false });
@@ -36,19 +37,26 @@ function toFieldError(error: ErrorObject): FieldError {
   return { path: path.replace(/^\//, ""), message: error.message ?? "Invalid value" };
 }
 
-/** Errors in one step's settings; [] when it is valid or has no schema. */
-export function validateStep(step: PlaybookStep, value: unknown): FieldError[] {
+/**
+ * Errors in the settings a step receives: `value` merged into the `with` of the step. [] when
+ * they are valid or the step has no schema.
+ *
+ * A value that `with` sets through an expression is checked by the backend, which evaluates it.
+ * A schema error on such a value, or on a mapping that holds one, is left out. Such a value
+ * counts as set for the settings of which exactly one must be set, which only this check knows.
+ */
+export function validateStep(step: PlaybookStep, value: StepSettings): FieldError[] {
   if (step.configSchema === null) {
     return [];
   }
 
+  const settings = applySettings(step.with, value);
   const validate = validatorFor(step.configSchema);
-  const schemaErrors = validate(value) ? [] : (validate.errors ?? []).map(toFieldError);
-  const groups = step.block === null ? undefined : exactlyOneOf[step.block];
+  const schemaErrors = validate(settings) ? [] : (validate.errors ?? []).map(toFieldError);
+  const checked = schemaErrors.filter(
+    (error) => !isSetByExpression(step.with, error.path.split("/").filter(Boolean)),
+  );
+  const groups = step.block === null ? [] : (exactlyOneOf[step.block] ?? []);
 
-  if (groups === undefined || typeof value !== "object" || value === null) {
-    return schemaErrors;
-  }
-
-  return [...schemaErrors, ...exactlyOneErrors(groups, value as Record<string, unknown>)];
+  return [...checked, ...exactlyOneErrors(groups, settings)];
 }

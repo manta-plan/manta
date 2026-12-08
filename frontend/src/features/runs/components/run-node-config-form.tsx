@@ -6,14 +6,39 @@ import { useParams } from "wouter";
 import { isObject } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
-import { getPlaybookSteps } from "../../playbook-config/steps";
+import { describeOverride, formatValue } from "../../playbook-config/overrides";
+import { getPlaybookSteps, type PlaybookStep } from "../../playbook-config/steps";
 import { useProjectStore } from "../../project/store/project-store";
 import { getStepErrors } from "../run-draft";
 import { useRunsStore } from "../store/runs-store";
 import { useSelectedRun } from "../use-selected-run";
-import { PlaybookConfigForm } from "./playbook-config-form";
+import { PlaybookConfigForm, ReadOnlyField } from "./playbook-config-form";
 
 const noteClassName = "text-surface-400 text-[12px]";
+
+// The values the playbook passes to the inputs of a nested playbook, as written. A run sets
+// none of them: one that follows an input of the run names that input.
+function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
+  const names = Object.keys(step.with);
+
+  if (names.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="grid gap-3">
+      {names.map((name) => (
+        <ReadOnlyField
+          id={`${step.id}.${name}`}
+          key={name}
+          label={humanize(name)}
+          note={describeOverride(step.with[name])}
+          value={formatValue(step.with[name])}
+        />
+      ))}
+    </div>
+  );
+}
 
 // The settings of one block of the open run, in the right drawer. A draft can be edited here
 // (what Start will send); a run that has started shows what it was started with, read-only.
@@ -24,6 +49,9 @@ export function RunNodeConfigForm() {
   const setDraftStepSettings = useRunsStore((s) => s.setDraftStepSettings);
   const skippedStepIds = useRunsStore((s) =>
     detailId === undefined ? undefined : s.draftSkippedSteps[detailId],
+  );
+  const resolvedSettings = useRunsStore((s) =>
+    detailId === undefined ? undefined : s.draftResolvedSettings[detailId],
   );
 
   const playbookName =
@@ -94,9 +122,12 @@ export function RunNodeConfigForm() {
       </div>
 
       {step.configSchema === null ? (
-        <p className={noteClassName}>
-          This step runs a nested playbook and has no settings of its own.
-        </p>
+        <>
+          <p className={noteClassName}>
+            This step runs a nested playbook and has no settings of its own.
+          </p>
+          <NestedPlaybookInputs step={step} />
+        </>
       ) : settings === null ? (
         <p className={noteClassName}>Loading the settings of this run...</p>
       ) : (
@@ -110,8 +141,10 @@ export function RunNodeConfigForm() {
             // A fresh form per step, so inputs with local state don't carry over.
             key={step.id}
             onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
+            resolved={resolvedSettings?.[step.id]}
             schema={step.configSchema}
             value={isObject(stepValue) ? stepValue : {}}
+            written={step.with}
           />
         </fieldset>
       )}

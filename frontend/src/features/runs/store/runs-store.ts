@@ -103,6 +103,13 @@ export type RunsState = {
   draftSkippedSteps: Record<string, string[]>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
+  /**
+   * The settings each block step of a draft receives before the draft's own settings, by draft
+   * id and step path, as the backend's check resolved them: block defaults, the playbook's
+   * default settings and `with`, expressions evaluated. No entry until checked or when the check
+   * failed, and none of the steps when the check gave no plan.
+   */
+  draftResolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
@@ -311,6 +318,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     drafts: loadDrafts(),
     draftSkippedSteps: {},
     draftPlanIssues: {},
+    draftResolvedSettings: {},
     selectedScenario: null,
     selectedPlaybook: null,
     newRunSession: 0,
@@ -690,9 +698,17 @@ export const useRunsStore = create<RunsState>((set, get) => {
             ...state.draftPlanIssues,
             [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
           },
+          draftResolvedSettings: {
+            ...state.draftResolvedSettings,
+            [id]: result.resolved_settings ?? {},
+          },
         }));
       } catch {
-        // The check itself failed: the flow keeps what it shows, and Start checks the draft again.
+        // The check itself failed: the flow keeps its plan, and Start checks the draft again.
+        set((state) => {
+          const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+          return { draftResolvedSettings };
+        });
       }
     },
 

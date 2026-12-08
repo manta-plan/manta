@@ -295,8 +295,13 @@ describe("planDraft", () => {
 
   it("drops the last plan when the answer has issues, and keeps the issues about the draft", async () => {
     const draft = newDraft();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_settings: resolved,
+    });
     await useRunsStore.getState().planDraft(draft.id);
+    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
 
     const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
     const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
@@ -311,6 +316,7 @@ describe("planDraft", () => {
 
     const state = useRunsStore.getState();
     expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
+    expect(state.draftResolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
       "a config issue is about the settings the check leaves out",
@@ -337,6 +343,10 @@ describe("planDraft", () => {
     await useRunsStore.getState().planDraft(draft.id);
 
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+    expect(
+      useRunsStore.getState().draftResolvedSettings[draft.id],
+      "no setting is resolved for the current inputs",
+    ).toBeUndefined();
   });
 
   it("ignores the plan of a draft that was deleted while it was checked", async () => {
