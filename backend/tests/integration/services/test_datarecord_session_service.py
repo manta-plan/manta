@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -337,7 +338,7 @@ def test_an_open_does_not_wait_for_a_slow_commit(
 
     launcher.answers["/commits"] = slow_commit
 
-    def commit() -> dict:
+    def commit() -> str:
         with _service(db_engine, launcher) as service:
             return service.commit(service.running(project, owner), {"claim": {"id": "claimed"}})
 
@@ -353,5 +354,5 @@ def test_an_open_does_not_wait_for_a_slow_commit(
 
     # Then the open answered before the commit, on the same instance
     assert generation == 1
-    assert committed.result() == {"id": "committed"}
+    assert json.loads(committed.result()) == {"manifest": {"id": "committed"}}
     assert len(launcher.started) == 1
