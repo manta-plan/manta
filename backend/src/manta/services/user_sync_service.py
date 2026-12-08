@@ -133,9 +133,18 @@ def read_script(url: str, secret: str) -> list[list[str]]:
             "Check that USER_SYNC_SCRIPT_SECRET is the SECRET property of the script."
         )
     values = result.get("values")
-    if not isinstance(values, list):
+    if not _is_table(values):
         raise SheetError("the Apps Script answered without the cells of the sheet.")
     return [[str(cell) for cell in row] for row in values]
+
+
+def _is_table(values: object) -> bool:
+    """Whether `values` is a list of rows that all have as many cells as the first."""
+    return (
+        isinstance(values, list)
+        and all(isinstance(row, list) for row in values)
+        and len({len(row) for row in values}) <= 1
+    )
 
 
 #: The share of the enabled managed accounts that one run may disable.
@@ -226,28 +235,30 @@ _PAGE = 100
 class KeycloakDirectory:
     """The accounts of one realm.
 
-    A managed account is a member of the group `GROUP`, which the first run creates. Nothing
-    else puts an account in that group, so the admin user, guests and accounts made by hand are
-    never managed.
+    A managed account is a member of the group `GROUP`, which `create` makes before the first
+    account, so a run that changes nothing writes nothing. Nothing else puts an account in
+    that group, so the admin user, guests and accounts made by hand are never managed.
     """
 
     def __init__(self, admin: KeycloakAdmin) -> None:
         self._admin = admin
-        self._group_id = self._ensure_group()
+        self._group_id: str | None = None
 
-    def _ensure_group(self) -> str:
-        """The id of the top-level group, created when the realm has none of that name."""
-        for group in self._admin.get_groups({"search": GROUP, "exact": "true"}):
-            if group["name"] == GROUP:
-                return group["id"]
-        return self._admin.create_group({"name": GROUP})
+    def _find_group(self) -> str | None:
+        """The id of the top-level group, or None while the realm has none of that name."""
+        if self._group_id is None:
+            for group in self._admin.get_groups({"search": GROUP, "exact": "true"}):
+                if group["name"] == GROUP:
+                    self._group_id = group["id"]
+        return self._group_id
 
     def managed_accounts(self) -> list[Account]:
+        group_id = self._find_group()
+        if group_id is None:
+            return []
         accounts: list[Account] = []
         while True:
-            page = self._admin.get_group_members(
-                self._group_id, {"first": len(accounts), "max": _PAGE}
-            )
+            page = self._admin.get_group_members(group_id, {"first": len(accounts), "max": _PAGE})
             accounts += [_account(user, managed=True) for user in page]
             if len(page) < _PAGE:
                 return accounts
@@ -259,6 +270,8 @@ class KeycloakDirectory:
         return _account(users[0], managed=False) if users else None
 
     def create(self, row: Row) -> None:
+        if self._find_group() is None:
+            self._group_id = self._admin.create_group({"name": GROUP})
         self._admin.create_user(
             {
                 "username": row.username,

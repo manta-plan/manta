@@ -196,7 +196,7 @@ A run that finds no difference changes nothing.
 
 A deployed instance gets `USER_SYNC_SCRIPT_URL` and `USER_SYNC_SCRIPT_SECRET` from GitHub, as described in the README under "Internal test deployment".
 For local work, set them in `backend/.env` and do not commit them.
-Without a URL the service exits when it starts, and the instance takes no accounts from a sheet.
+Without a URL the service idles, and the instance takes no accounts from a sheet.
 
 ### The sheet
 
@@ -249,10 +249,10 @@ The sync logs usernames and never a password.
 ### Running it by hand
 
 The service runs once when it starts, so every deployment brings the accounts in step, including one that deleted the instance's data.
-To run it at another time, start a single run in the service's container, from the directory of the compose files:
+To run it at another time, start a single run in the service's container:
 
 ```bash
-docker compose exec user-sync uv run --no-sync python -m manta.user_sync --once
+docker exec manta-user-sync-1 uv run --no-sync python -m manta.user_sync --once
 ```
 
 Add `--dry-run` to log the number of changes without making them, and `--allow-mass-disable` to apply a sheet that disables many accounts.

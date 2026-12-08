@@ -16,7 +16,6 @@ from manta.config.keycloak_config import get_keycloak_admin
 from manta.config.user_sync_config import user_sync_script_secret, user_sync_script_url
 from manta.services.user_sync_service import (
     EXIT_INCOMPLETE,
-    EXIT_OK,
     EXIT_REFUSED,
     KeycloakDirectory,
     SheetError,
@@ -73,13 +72,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.once:
         return run_once(args)
-    if user_sync_script_url() is None:
+    configured = user_sync_script_url() is not None
+    if not configured:
         logger.info(
             "USER_SYNC_SCRIPT_URL is not set, so this instance takes no accounts from a sheet"
         )
-        return EXIT_OK
+    # Without a script the process idles instead of exiting: the deployed service restarts
+    # whenever it exits, so that it also comes back after the VM reboots.
     while True:
-        run_once(args)
+        if configured:
+            run_once(args)
         time.sleep(_INTERVAL_SECONDS)
 
 

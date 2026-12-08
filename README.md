@@ -355,23 +355,29 @@ To rotate the login, set both secrets again and deploy with `reset_data` again.
 On an instance without guest logins, people sign in with accounts that you create.
 An instance can take them from a Google Sheet with one row per user.
 
+<!-- prettier-ignore -->
 1. Create the sheet, with the columns `username`, `password`, and `status` (see [User accounts from a Google Sheet](https://github.com/manta-plan/manta/blob/main/backend/README.md#user-accounts-from-a-google-sheet)).
-2. Add [`tools/user-sync-apps-script/Code.gs`](https://github.com/manta-plan/manta/blob/main/tools/user-sync-apps-script/Code.gs) to the sheet under **Extensions > Apps Script**, set its script properties, and deploy it as a web app, as the comment at the top of the file describes.
-3. Set the web app's `/exec` address and the secret on the environment of the VM that takes the accounts.
+2. Generate the secret that the script and the instance share, and keep it for the next two steps:
+
+    ```bash
+    secret="$(openssl rand -base64 32 | tr '+/' '-_')"
+    echo "$secret"
+    ```
+
+3. Add [`tools/user-sync-apps-script/Code.gs`](https://github.com/manta-plan/manta/blob/main/tools/user-sync-apps-script/Code.gs) to the sheet under **Extensions > Apps Script**, set its script properties, with the secret as `SECRET`, and deploy it as a web app, as the comment at the top of the file describes.
+4. Set the web app's `/exec` address and the secret on the environment of the VM that takes the accounts.
    Set `vm_name` to the name of that VM, which is also the name of its environment:
 
-   ```bash
-   vm_name=app
-   secret="$(openssl rand -base64 32 | tr '+/' '-_')"
-   echo "$secret"
-   gh variable set USER_SYNC_SCRIPT_URL --env "$vm_name" --body "https://script.google.com/macros/s/<id>/exec"
-   printf %s "$secret" | gh secret set USER_SYNC_SCRIPT_SECRET --env "$vm_name"
-   ```
+    ```bash
+    vm_name=app
+    gh variable set USER_SYNC_SCRIPT_URL --env "$vm_name" --body "https://script.google.com/macros/s/<id>/exec"
+    printf %s "$secret" | gh secret set USER_SYNC_SCRIPT_SECRET --env "$vm_name"
+    ```
 
-   The printed secret is also the value of the script property `SECRET`.
-4. Deploy that VM.
+5. Deploy that VM.
 
 The instance then creates, disables, and enables accounts as the sheet lists them, within 15 minutes of an edit.
+An edit that disables more than 5 accounts and more than a tenth of them is not applied until you run the sync by hand (see [What a run leaves alone](https://github.com/manta-plan/manta/blob/main/backend/README.md#what-a-run-leaves-alone)).
 A deployment with `reset_data` deletes the accounts, and the first run after it creates them again with the passwords in the sheet.
 
 ### Deploying the `app` branch

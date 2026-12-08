@@ -122,6 +122,8 @@ def test_read_script_sends_the_secret_and_returns_the_cells(http):
         ({"ok": False, "error": "Forbidden"}, "refused the request \\(Forbidden\\)"),
         (["not", "an", "object"], "refused the request"),
         ({"ok": True}, "without the cells"),
+        ({"ok": True, "values": [None]}, "without the cells"),
+        ({"ok": True, "values": [["username", "password", "status"], ["beta-0001"]]}, "without"),
     ],
 )
 def test_read_script_refuses_an_answer_without_the_sheet(http, answer, message):
@@ -344,12 +346,35 @@ def script(monkeypatch):
     return script
 
 
-def test_main_without_a_script_address_exits_and_syncs_nothing(monkeypatch, caplog, directory):
+class _TimerStoppedError(Exception):
+    """Ends the timer of `main` at its first pause."""
+
+
+@pytest.fixture
+def one_pass(monkeypatch):
+    def stop(_seconds):
+        raise _TimerStoppedError
+
+    monkeypatch.setattr(cli.time, "sleep", stop)
+
+
+def test_main_without_a_script_address_idles_and_syncs_nothing(
+    monkeypatch, caplog, directory, one_pass
+):
     caplog.set_level(logging.INFO)
-    monkeypatch.delenv("USER_SYNC_SCRIPT_URL", raising=False)
-    assert main([]) == EXIT_OK, "an instance without a sheet runs no timer"
+    monkeypatch.setenv("USER_SYNC_SCRIPT_URL", "")
+    monkeypatch.setattr(cli, "read_script", lambda url, secret: pytest.fail("no sheet is read"))
+    with pytest.raises(_TimerStoppedError):
+        main([])
     assert "USER_SYNC_SCRIPT_URL is not set" in caplog.text
     assert directory.accounts == {}
+
+
+def test_main_on_the_timer_runs_before_its_first_pause(directory, script, one_pass):
+    script["cells"].append(["beta-0001", "first", "active"])
+    with pytest.raises(_TimerStoppedError):
+        main([])
+    assert directory.enabled() == {"beta-0001"}
 
 
 def test_main_once_applies_the_users_of_the_script(directory, script):
@@ -360,7 +385,7 @@ def test_main_once_applies_the_users_of_the_script(directory, script):
 
 
 def test_main_once_without_a_script_address_changes_nothing(monkeypatch, directory):
-    monkeypatch.delenv("USER_SYNC_SCRIPT_URL", raising=False)
+    monkeypatch.setenv("USER_SYNC_SCRIPT_URL", "")
     assert main(["--once"]) == EXIT_REFUSED
 
 

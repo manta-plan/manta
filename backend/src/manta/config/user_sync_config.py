@@ -16,6 +16,6 @@ def user_sync_script_url() -> str | None:
 
 def user_sync_script_secret() -> str:
     """The secret the script checks before it returns the users. Comes from the environment,
-    never the repo."""
+    never the repo. Unset, it is empty, and the script refuses it."""
     load_dotenv()
-    return os.environ["USER_SYNC_SCRIPT_SECRET"]
+    return os.environ.get("USER_SYNC_SCRIPT_SECRET", "")

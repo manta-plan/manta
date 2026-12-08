@@ -91,8 +91,8 @@ services:
 
   # Brings Keycloak's accounts in step with the users in a Google Sheet, every
   # 15 minutes (backend/src/manta/services/user_sync_service.py). It runs from the
-  # backend's image. Without USER_SYNC_SCRIPT_URL, the default, it exits at once
-  # and the instance takes no accounts from a sheet.
+  # backend's image. Without USER_SYNC_SCRIPT_URL, the default, it idles and
+  # the instance takes no accounts from a sheet.
   user-sync:
     image: ${MANTA_BACKEND_IMAGE:-manta-backend}:${IMAGE_TAG:-latest}
     build: *backend-build
