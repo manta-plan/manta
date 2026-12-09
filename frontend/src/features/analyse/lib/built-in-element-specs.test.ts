@@ -60,4 +60,17 @@ describe("the built-in elements", () => {
     expect(chart).toBe("violin");
     expect(query.groupBy).toEqual(["snapshot", "bus"]);
   });
+
+  it("counts run of river, hydro, nuclear and coal in the 2050 capacity totals", () => {
+    const carriersOf = (id: string) =>
+      BUILT_IN_ELEMENT_SPECS[id].query.where.flatMap((condition) =>
+        "values" in condition && condition.column === "carrier" ? condition.values : [],
+      );
+    expect(carriersOf("installed-renewables-2050")).toEqual(
+      expect.arrayContaining(["ror", "hydro", "solar rooftop"]),
+    );
+    expect(carriersOf("generation-capacity-2050")).toEqual(
+      expect.arrayContaining(["nuclear", "coal", "hydro"]),
+    );
+  });
 });

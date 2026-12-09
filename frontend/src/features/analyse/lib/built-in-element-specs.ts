@@ -36,7 +36,10 @@ const RENEWABLE_CARRIERS = [
   "offwind-float",
   "solar",
   "solar-hsat",
+  "solar rooftop",
   "onwind",
+  "ror",
+  "hydro",
 ];
 
 const GENERATION_CARRIERS = [
@@ -51,7 +54,15 @@ const GENERATION_CARRIERS = [
   "onwind",
   "solar",
   "solar-hsat",
+  "solar rooftop",
   "waste",
+  "coal",
+  "lignite",
+  "nuclear",
+  "geothermal",
+  "hydro",
+  "ror",
+  "PHS",
 ];
 
 const largestFirst = { orderBy: { by: "value", direction: "desc" } } as const;
