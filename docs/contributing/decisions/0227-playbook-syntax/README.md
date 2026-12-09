@@ -82,10 +82,11 @@ A stage may add syntax to `playbook` that the backend and the frontend do not su
    The run form cannot enter a `coordinate`, `list`, or `dict` input yet.
    The shipped `cluster-expand-dispatch-period` gives its `coordinate` input a default, so it runs; the backend answers 501 for a playbook with a required input of those types.
 2. Early checks, errors, and the web app for that syntax.
-   `playbook` steps 5 to 12, `playbook-library` steps 4 to 7, runner steps 2 to 4, backend steps 2 to 10 and 12 to 14, and frontend steps 1 to 8 and 11 to 15.
+   `playbook` steps 5 to 13, `playbook-library` steps 4 to 8, runner steps 2 to 4, backend steps 2 to 10 and 12 to 15, and frontend steps 1 to 8 and 11 to 16.
    A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
    After this stage, a user starts `cluster-expand-dispatch-period` with a period from the project's record, and sees every problem on its field while they edit.
    A playbook can name a list or a range of labels wherever it names one label.
+   The run form hides an input whose `if` is false.
    A failed run shows which step failed, why, and its log.
    A user can cancel a run, repeat it, and open its output and intermediate results in the Inspect tab.
 
