@@ -525,7 +525,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
+            "playbook": {"name": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         },
         headers=headers,
