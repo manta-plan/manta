@@ -237,7 +237,7 @@ def update_constraints(
     A group over snapshots matches `full` term by term, and its first snapshot takes the
     state carried over from the window before by `CARRIED_OVER`. Returns False, with
     `model` unchanged, if the groups do not match in shape, mask or the variables of their
-    terms.
+    terms, or if the first snapshot of a group not in `CARRIED_OVER` differs.
     """
     if list(model.constraints) != list(full.constraints):
         return False
@@ -270,10 +270,7 @@ def update_constraints(
         coeffs = np.where(differ, own_coeffs, full_coeffs)
         if differ[0].any():
             if name not in CARRIED_OVER:
-                raise NotImplementedError(
-                    f"Rolling horizon dispatch of the constraints {name}: their first "
-                    "snapshot differs from a window to the next in a way it does not carry over"
-                )
+                return False
             names = con.labels.coords["name"].values
             row = Row(rhs[0], coeffs[0], own_coeffs[0], differ[0], names)
             rhs[0] = CARRIED_OVER[name](n, name, row, n.snapshots[start - 1])
