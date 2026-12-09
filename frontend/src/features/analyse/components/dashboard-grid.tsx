@@ -4,12 +4,15 @@
 
 import {
   useRef,
+  useState,
   type CSSProperties,
+  type DragEvent,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
 import { LuArrowDown, LuArrowUp, LuPlus, LuX } from "react-icons/lu";
+import { RxDragHandleHorizontal } from "react-icons/rx";
 import {
   GRID_COLUMNS,
   GRID_GAP_PX,
@@ -23,9 +26,34 @@ import {
   nextWidth,
   snapHeight,
 } from "../lib/dashboard-layout";
-import { itemLabel } from "../lib/widget-library";
-import type { WidgetSetItem } from "../lib/widget-sets";
+import {
+  isLibraryDrag,
+  libraryRefOf,
+  useLibraryDragging,
+  type LibraryRef,
+} from "../lib/library-drag";
+import { itemLabel } from "../lib/element-library";
+import type { ElementSetItem } from "../lib/element-sets";
 import { InsertMenu } from "./insert-menu";
+
+/** What a drag of an element needs from the page: which one is held, and where it may land. */
+export interface ElementDrag {
+  draggingId: string | null;
+  onStart: (id: string) => void;
+  onEnd: () => void;
+  /** Drops the held element before `beforeId`, or last. */
+  onDrop: (beforeId: string | null) => void;
+  /** Drops an element from the library before `beforeId`, or last. */
+  onDropLibrary: (ref: LibraryRef, beforeId: string | null) => void;
+}
+
+const NO_DRAG: ElementDrag = {
+  draggingId: null,
+  onStart: () => {},
+  onEnd: () => {},
+  onDrop: () => {},
+  onDropLibrary: () => {},
+};
 
 export interface ResizePatch {
   cols?: number;
@@ -56,7 +84,7 @@ function ResizeHandles({
   gridRef,
   onResize,
 }: {
-  item: WidgetSetItem;
+  item: ElementSetItem;
   cellRef: React.RefObject<HTMLDivElement | null>;
   gridRef: React.RefObject<HTMLDivElement | null>;
   onResize: (patch: ResizePatch) => void;
@@ -168,8 +196,9 @@ function GridCell({
   onInsert,
   onChooseFromLibrary,
   isInsertTarget,
+  drag,
 }: {
-  item: WidgetSetItem;
+  item: ElementSetItem;
   isEditing: boolean;
   gridRef: React.RefObject<HTMLDivElement | null>;
   children: ReactNode;
@@ -178,11 +207,15 @@ function GridCell({
   onMove: (step: -1 | 1) => void;
   isFirst: boolean;
   isLast: boolean;
-  onInsert: (added: WidgetSetItem) => void;
+  onInsert: (added: ElementSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
+  drag: ElementDrag;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
+  const [isOver, setOver] = useState(false);
+  const accepts = (data: DataTransfer) =>
+    isLibraryDrag(data) || (drag.draggingId !== null && drag.draggingId !== item.id);
   const columns = itemColumns(item);
   const height = itemHeight(item);
   const label = itemLabel(item);
@@ -191,16 +224,53 @@ function GridCell({
       ref={cellRef}
       role="listitem"
       data-item-id={item.id}
+      onDragOver={
+        isEditing
+          ? (event: DragEvent) => {
+              if (!accepts(event.dataTransfer)) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer) ? "copy" : "move";
+              setOver(true);
+            }
+          : undefined
+      }
+      onDragLeave={isEditing ? () => setOver(false) : undefined}
+      onDrop={
+        isEditing
+          ? (event: DragEvent) => {
+              if (!accepts(event.dataTransfer)) return;
+              event.preventDefault();
+              setOver(false);
+              dropOn(event.dataTransfer, drag, item.id);
+            }
+          : undefined
+      }
       style={height === null ? undefined : ({ "--cell-height": `${height}px` } as CSSProperties)}
       className={`relative min-w-0 break-inside-avoid ${COLUMN_SPAN_CLASS[columns]} has-[[data-editing]]:col-span-full ${height === null ? "" : "h-[var(--cell-height)] has-[[data-editing]]:h-auto"} ${
         isEditing
-          ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget ? "outline-accent-500" : "outline-surface-500"}`
+          ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      }`}
+      } ${drag.draggingId === item.id ? "opacity-40" : ""}`}
     >
       {children}
       {isEditing && (
         <>
+          <button
+            type="button"
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", label);
+              if (cellRef.current) event.dataTransfer.setDragImage(cellRef.current, 16, 16);
+              drag.onStart(item.id);
+            }}
+            onDragEnd={drag.onEnd}
+            aria-label={`Drag ${label}. Use the move buttons from the keyboard`}
+            title="Drag to move, onto a tab to move it there"
+            className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 absolute top-0 left-[3px] z-20 flex h-4 cursor-grab items-center justify-center rounded-br outline-none active:cursor-grabbing"
+          >
+            <RxDragHandleHorizontal size={14} />
+          </button>
           <InsertMenu
             title={`Insert before “${label}”`}
             onAdd={onInsert}
@@ -210,9 +280,9 @@ function GridCell({
                 type="button"
                 aria-label={`Insert before “${label}”`}
                 title={`Insert before “${label}”`}
-                className="border-accent-500 bg-surface-800 text-accent-300 hover:bg-accent-600 absolute -top-3 -left-3 z-20 flex h-6 w-6 items-center justify-center rounded-full border outline-none hover:text-white focus-visible:ring-1"
+                className="border-surface-600 bg-surface-800 text-surface-400 hover:border-accent-500 hover:text-accent-300 focus-visible:border-accent-500 absolute -top-2 left-1/2 z-20 flex h-4 w-7 -translate-x-1/2 items-center justify-center rounded border outline-none"
               >
-                <LuPlus size={13} />
+                <LuPlus size={11} />
               </button>
             }
           />
@@ -250,7 +320,7 @@ function GridCell({
               type="button"
               onClick={onRemove}
               aria-label={`Remove ${label}`}
-              title="Remove widget"
+              title="Remove element"
               className={`${controlClassName} hover:border-danger-500 hover:text-danger-400 w-6 px-0`}
             >
               <LuX size={13} />
@@ -263,7 +333,37 @@ function GridCell({
   );
 }
 
-/** A tab's widgets on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
+// A drop of a library element or of an element on the page, before `beforeId` or last.
+function dropOn(data: DataTransfer, drag: ElementDrag, beforeId: string | null) {
+  const ref = isLibraryDrag(data) ? libraryRefOf(data) : null;
+  if (ref) drag.onDropLibrary(ref, beforeId);
+  else drag.onDrop(beforeId);
+}
+
+// After the last element, where a dragged one is dropped to go last.
+function EndDropZone({ onDrop }: { onDrop: (data: DataTransfer) => void }) {
+  const [isOver, setOver] = useState(false);
+  return (
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = isLibraryDrag(event.dataTransfer) ? "copy" : "move";
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setOver(false);
+        onDrop(event.dataTransfer);
+      }}
+      className={`text-surface-400 col-span-full flex h-10 items-center justify-center rounded border border-dashed text-[11px] ${isOver ? "border-accent-500 text-accent-300" : "border-surface-600"}`}
+    >
+      Drop here to place last
+    </div>
+  );
+}
+
+/** A tab's elements on a 12-column grid, flowing in order. In edit mode each one carries its layout controls. */
 export function DashboardGrid({
   items,
   isEditing,
@@ -274,25 +374,28 @@ export function DashboardGrid({
   onMove,
   onInsert,
   onChooseFromLibrary,
+  drag = NO_DRAG,
   children,
 }: {
-  items: WidgetSetItem[];
+  items: ElementSetItem[];
   isEditing: boolean;
   insertBeforeId: string | null;
-  renderItem: (item: WidgetSetItem) => ReactNode;
+  renderItem: (item: ElementSetItem) => ReactNode;
   onResize: (id: string, patch: ResizePatch) => void;
   onRemove: (id: string) => void;
   onMove: (id: string, step: -1 | 1) => void;
-  onInsert: (beforeId: string, item: WidgetSetItem) => void;
+  onInsert: (beforeId: string, item: ElementSetItem) => void;
   onChooseFromLibrary: (beforeId: string) => void;
+  drag?: ElementDrag;
   children?: ReactNode;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const isLibraryDragging = useLibraryDragging();
   return (
     <div
       ref={gridRef}
       role="list"
-      aria-label="Widgets"
+      aria-label="Elements"
       style={{ gap: GRID_GAP_PX }}
       className="grid shrink-0 grid-cols-12 content-start p-4"
     >
@@ -306,6 +409,7 @@ export function DashboardGrid({
           isEditing={isEditing}
           gridRef={gridRef}
           isInsertTarget={insertBeforeId === item.id}
+          drag={drag}
           onResize={(patch) => onResize(item.id, patch)}
           onRemove={() => onRemove(item.id)}
           onInsert={(added) => onInsert(item.id, added)}
@@ -314,6 +418,9 @@ export function DashboardGrid({
           {renderItem(item)}
         </GridCell>
       ))}
+      {isEditing && (drag.draggingId !== null || isLibraryDragging) && (
+        <EndDropZone onDrop={(data) => dropOn(data, drag, null)} />
+      )}
       {children}
     </div>
   );

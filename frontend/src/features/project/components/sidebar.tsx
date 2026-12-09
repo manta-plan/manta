@@ -91,7 +91,7 @@ export function Sidebar() {
       className="border-surface-600 bg-surface-800 flex h-full w-72 shrink-0 flex-col border-r"
     >
       <div
-        data-tour={isRunTab ? undefined : "scenarios-panel"}
+        data-tour={isRunTab ? "runs-panel" : "scenarios-panel"}
         className="min-h-40 shrink-0 overflow-hidden"
         style={{
           height:
@@ -135,7 +135,10 @@ export function Sidebar() {
         onKeyDown={resizeFromKeyboard}
         className="before:bg-surface-600 hover:before:bg-accent-500 focus-visible:before:bg-accent-500 relative h-1 shrink-0 cursor-row-resize touch-none outline-none before:absolute before:top-0 before:right-0 before:left-0 before:h-px before:transition-colors"
       />
-      <div data-tour="record-tree-panel" className="min-h-40 flex-1 overflow-hidden">
+      <div
+        data-tour={isRunTab ? "playbooks-panel" : "record-tree-panel"}
+        className="min-h-40 flex-1 overflow-hidden"
+      >
         <SidebarPanel
           icon={isRunTab ? LuLayers : LuBoxes}
           label={isRunTab ? "Playbooks by Scenario" : (record?.info.label ?? "Record")}

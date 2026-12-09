@@ -13,8 +13,8 @@ import {
   fittingControl,
 } from "./inspect-filters";
 import { busConditions } from "./record-result-source";
-import { filterItems, itemFilteredBy, tabFilters, widgetsUsing } from "./tab-filters";
-import { newFilterItem, presetItem, type FilterItem, type WidgetSetItem } from "./widget-sets";
+import { filterItems, itemFilteredBy, tabFilters, elementsUsing } from "./tab-filters";
+import { newFilterItem, presetItem, type FilterItem, type ElementSetItem } from "./element-sets";
 
 const filterItem = (patch: Partial<FilterItem>): FilterItem => ({ ...newFilterItem(), ...patch });
 
@@ -124,14 +124,14 @@ describe("busConditions", () => {
   });
 });
 
-describe("what a widget follows", () => {
+describe("what an element follows", () => {
   it("lists the dimensions its placeholders read, the buses' country with the buses", () => {
     expect(queryFilteredBy(query(["period", "carriers"]))).toEqual(["period", "carrier"]);
     expect(queryFilteredBy(query(["buses"]))).toEqual(["bus", "country"]);
     expect(queryFilteredBy(query([]))).toEqual([]);
   });
 
-  const custom = (placeholders: Followed[]): WidgetSetItem => ({
+  const custom = (placeholders: Followed[]): ElementSetItem => ({
     id: crypto.randomUUID(),
     kind: "custom",
     mode: "builder",
@@ -143,18 +143,18 @@ describe("what a widget follows", () => {
     mapViewState: {} as never,
   });
 
-  it("counts the widgets of a tab that use a dimension", () => {
+  it("counts the elements of a tab that use a dimension", () => {
     const items = [custom(["carriers"]), custom(["period"]), custom(["buses", "carriers"])];
-    expect(widgetsUsing(items, "carrier")).toBe(2);
-    expect(widgetsUsing(items, "country")).toBe(1);
-    expect(widgetsUsing(items, "period")).toBe(1);
+    expect(elementsUsing(items, "carrier")).toBe(2);
+    expect(elementsUsing(items, "country")).toBe(1);
+    expect(elementsUsing(items, "period")).toBe(1);
   });
 
   it("leaves notes, filters and unknown built-ins out", () => {
-    const items: WidgetSetItem[] = [
+    const items: ElementSetItem[] = [
       { id: "n", kind: "note", text: "" },
       filterItem({}),
-      presetItem("not-a-widget"),
+      presetItem("not-a-element"),
     ];
     expect(items.map(itemFilteredBy)).toEqual([[], [], []]);
   });
@@ -163,7 +163,7 @@ describe("what a widget follows", () => {
 describe("tabFilters", () => {
   const carrier = filterItem({ dimension: "carrier", selection: ["solar"] });
   const country = filterItem({ dimension: "country", selection: null });
-  const items: WidgetSetItem[] = [carrier, country, { id: "n", kind: "note", text: "" }];
+  const items: ElementSetItem[] = [carrier, country, { id: "n", kind: "note", text: "" }];
 
   it("starts from each filter's default", () => {
     expect(tabFilters(items, {}).carriers).toEqual(["solar"]);
@@ -176,7 +176,7 @@ describe("tabFilters", () => {
     expect(tabFilters(items, { [country.id]: ["DE"] }).countries).toEqual(["DE"]);
   });
 
-  it("finds the filter widgets of a tab", () => {
+  it("finds the filter elements of a tab", () => {
     expect(filterItems(items)).toEqual([carrier, country]);
   });
 });

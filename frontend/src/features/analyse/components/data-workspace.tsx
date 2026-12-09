@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState, type ReactNode } from "react";
-import { LinesSkeleton, PageSkeleton, TableSkeleton } from "../../../components/widget-states";
+import { LinesSkeleton, PageSkeleton, TableSkeleton } from "../../../components/element-states";
 import { Link, useLocation, useParams } from "wouter";
 import {
   LuCheck,
@@ -76,7 +76,7 @@ export function DataWorkspace({
     return (
       <Message
         title="No such table"
-        detail="Open one from the table registry in a custom widget's SQL editor."
+        detail="Open one from the table registry in a custom element's SQL editor."
       />
     );
   if (catalogueState.status === "loading")
@@ -403,7 +403,7 @@ function ComputedPage({
           <div className="flex min-w-0 flex-col gap-3">
             <Section
               title="SQL"
-              detail="Computed by Manta from the result's raw tables, each time a widget asks."
+              detail="Computed by Manta from the result's raw tables, each time an element asks."
               action={<CopyButton text={query.sql} />}
             >
               <pre className="border-surface-600 bg-surface-900 text-surface-200 max-h-[32rem] overflow-auto rounded border p-2 font-mono text-[12px] leading-5 whitespace-pre select-text">
@@ -470,13 +470,13 @@ function ComputedPage({
               title="Used by"
               detail={
                 uses.length === 0
-                  ? "No widget reads it yet"
-                  : `${uses.reduce((sum, use) => sum + use.widgets, 0)} widget(s)`
+                  ? "No element reads it yet"
+                  : `${uses.reduce((sum, use) => sum + use.elements, 0)} element(s)`
               }
             >
               {uses.length === 0 ? (
                 <div className="text-surface-400 text-[12px] leading-5">
-                  Add a custom widget to a dashboard and pick this table.
+                  Add a custom element to a dashboard and pick this table.
                 </div>
               ) : (
                 <LinkList
@@ -484,7 +484,7 @@ function ComputedPage({
                     key: use.id,
                     ...(onOpenPage ? {} : { href: projectAnalyseHref(projectId, use.id) }),
                     label: use.name,
-                    detail: `${use.widgets} widget(s)`,
+                    detail: `${use.elements} element(s)`,
                   }))}
                 />
               )}
@@ -541,7 +541,7 @@ function RawPage({
           title={attribute}
           badge="Raw"
           name={`attributes.${attribute}`}
-          description={`${isResult ? "Produced by the solve" : "An input the result was solved from"}, as the record stores it${ctypes.length > 0 ? `, for ${ctypes.join(", ")}` : ""}. Browse-only: widgets read computed tables.`}
+          description={`${isResult ? "Produced by the solve" : "An input the result was solved from"}, as the record stores it${ctypes.length > 0 ? `, for ${ctypes.join(", ")}` : ""}. Browse-only: elements read computed tables.`}
         />
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="flex min-w-0 flex-col gap-3">
