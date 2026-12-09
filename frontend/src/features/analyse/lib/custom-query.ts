@@ -58,6 +58,17 @@ export const AGGREGATE_LABELS: Record<Aggregate, string> = {
   min: "Minimum",
 };
 
+/**
+ * The value of a period condition that names the record's last investment period, whichever
+ * year that is: a record without periods has the one empty period, which it then names too.
+ */
+export const LATEST_PERIOD = "latest period";
+
+/** The period a period condition's value names, `periods` being the record's, in order. */
+export function resolvePeriod(value: string, periods: string[]): string {
+  return value === LATEST_PERIOD ? (periods[periods.length - 1] ?? "") : value;
+}
+
 /** Each placeholder fills in one page filter, and belongs to one column. */
 export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
   period: "period",

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
+import { LATEST_PERIOD } from "./custom-query";
 import {
   activeOptions,
   alignedTo,
@@ -133,7 +134,7 @@ describe("the second queries of the options", () => {
     expect(averagePrice?.where).toEqual([
       { column: "period", placeholder: "period" },
       { column: "bus", placeholder: "buses" },
-      { column: "period", values: ["2050"] },
+      { column: "period", values: [LATEST_PERIOD] },
       { column: "bus_carrier", values: ["AC"] },
     ]);
   });

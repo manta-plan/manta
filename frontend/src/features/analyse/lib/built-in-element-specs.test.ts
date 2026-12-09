@@ -74,3 +74,14 @@ describe("the built-in elements", () => {
     );
   });
 });
+
+describe("the elements of the last period", () => {
+  it("name no year in their titles", () => {
+    for (const [id, spec] of Object.entries(BUILT_IN_ELEMENT_SPECS)) {
+      if (!id.endsWith("-2050")) continue;
+      expect(JSON.stringify(spec), `${id} follows the record's last period`).not.toMatch(
+        /\b2050\b/,
+      );
+    }
+  });
+});

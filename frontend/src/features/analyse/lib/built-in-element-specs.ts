@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ChartOptions } from "./chart-options";
-import { PLACEHOLDER_COLUMNS, type CustomQuery, type Placeholder } from "./custom-query";
+import {
+  LATEST_PERIOD,
+  PLACEHOLDER_COLUMNS,
+  type CustomQuery,
+  type Placeholder,
+} from "./custom-query";
 import type { CustomChart } from "./element-sets";
 import type { MapScale } from "./map-lines";
 
@@ -27,7 +32,8 @@ export interface BuiltInElementSpec {
 export const follow = (...placeholders: Placeholder[]) =>
   placeholders.map((placeholder) => ({ column: PLACEHOLDER_COLUMNS[placeholder], placeholder }));
 
-const IN_2050 = { column: "period", values: ["2050"] };
+/** The record's last investment period, whichever year that is. */
+const IN_LATEST = { column: "period", values: [LATEST_PERIOD] };
 
 const RENEWABLE_CARRIERS = [
   "offwind-ac",
@@ -157,13 +163,13 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   // Energy balance
   "balance-by-bus-carrier-2050": spec(
-    "Energy balance by bus carrier in 2050",
+    "Energy balance by bus carrier in the last period",
     "Supply above zero, consumption below",
     {
       table: "energy_balance",
       aggregate: "sum",
       groupBy: ["bus_carrier", "carrier"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "stacked-bar",
   ),
@@ -179,7 +185,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "stacked-bar",
   ),
   "electricity-balance-by-location-2050": spec(
-    "Electricity balance by location in 2050",
+    "Electricity balance by location in the last period",
     "Supply above zero, consumption below, at the AC buses",
     {
       table: "energy_balance",
@@ -187,14 +193,14 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: ["bus", "carrier"],
       where: [
         ...follow("period", "buses", "carriers"),
-        IN_2050,
+        IN_LATEST,
         { column: "bus_carrier", values: ["AC"] },
       ],
     },
     "stacked-bar",
   ),
   "net-imports-by-location-2050": spec(
-    "Net electricity imports by location in 2050",
+    "Net electricity imports by location in the last period",
     "Energy entering each location through its lines and DC links, TWh · negative is an export",
     {
       table: "energy_balance",
@@ -202,7 +208,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: ["bus"],
       where: [
         ...follow("period", "buses"),
-        IN_2050,
+        IN_LATEST,
         { column: "bus_carrier", values: ["AC"] },
         { column: "component", values: ["Line", "Link"] },
         { column: "carrier", values: ["AC", "DC"] },
@@ -212,7 +218,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   "net-imports-and-flows-2050": {
     ...spec(
-      "Net electricity imports and flows in 2050",
+      "Net electricity imports and flows in the last period",
       "Locations coloured by what they import (negative: export), lines by the energy they carry, with an arrow along the flow, TWh",
       {
         table: "energy_balance",
@@ -220,7 +226,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
         groupBy: ["bus"],
         where: [
           ...follow("period", "buses"),
-          IN_2050,
+          IN_LATEST,
           { column: "bus_carrier", values: ["AC"] },
           { column: "component", values: ["Line", "Link"] },
           { column: "carrier", values: ["AC", "DC"] },
@@ -232,42 +238,42 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       table: "branch_flow",
       aggregate: "sum",
       groupBy: ["bus0", "bus1"],
-      where: [...follow("period"), IN_2050, { column: "carrier", values: ["AC", "DC"] }],
+      where: [...follow("period"), IN_LATEST, { column: "carrier", values: ["AC", "DC"] }],
       orderBy: null,
       limit: null,
     },
     mapScale: { diverging: true, domain: null },
   },
   "branch-flows-2050": spec(
-    "Net flow on lines and DC links in 2050",
+    "Net flow on lines and DC links in the last period",
     "TWh from the first location to the second; negative flows the other way",
     {
       table: "branch_flow",
       aggregate: "sum",
       groupBy: ["bus0", "bus1"],
-      where: [...follow("period"), IN_2050, { column: "carrier", values: ["AC", "DC"] }],
+      where: [...follow("period"), IN_LATEST, { column: "carrier", values: ["AC", "DC"] }],
     },
     "table",
   ),
   "renewable-share-2050": spec(
-    "Renewable share of generator supply in 2050",
+    "Renewable share of generator supply in the last period",
     "Wind, solar, run of river, hydro and biomass, of the electricity generated at the AC buses",
     {
       table: "electricity_shares",
       aggregate: "avg",
       groupBy: [],
-      where: [...follow("period"), IN_2050, { column: "measure", values: ["Renewable share"] }],
+      where: [...follow("period"), IN_LATEST, { column: "measure", values: ["Renewable share"] }],
     },
     "number",
   ),
   "storage-reliance-2050": spec(
-    "Reliance on storage for flexibility in 2050",
+    "Reliance on storage for flexibility in the last period",
     "Electricity delivered from storage as a share of generation",
     {
       table: "electricity_shares",
       aggregate: "avg",
       groupBy: [],
-      where: [...follow("period"), IN_2050, { column: "measure", values: ["Storage reliance"] }],
+      where: [...follow("period"), IN_LATEST, { column: "measure", values: ["Storage reliance"] }],
     },
     "number",
   ),
@@ -508,60 +514,60 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     { average: true, demandWeightedAverage: true },
   ),
   "price-violin-2050": spec(
-    "Price distribution by bus in 2050",
+    "Price distribution by bus in the last period",
     "Distribution of hourly prices at each bus: median, middle half, and the mean of all buses",
     {
       table: "prices",
       aggregate: "avg",
       groupBy: ["snapshot", "bus"],
-      where: [...follow("period", "buses", "bus_carriers"), IN_2050],
+      where: [...follow("period", "buses", "bus_carriers"), IN_LATEST],
     },
     "violin",
   ),
   "merit-order-2050": spec(
-    "Merit order of electricity supply and demand in 2050",
+    "Merit order of electricity supply and demand in the last period",
     "Available and generated output by marginal cost against demand bids, averaged over the selected days",
     {
       table: "merit_order",
       aggregate: "avg",
       groupBy: ["carrier", "quantity"],
-      where: [...follow("period", "time_range", "buses", "bus_carriers"), IN_2050],
+      where: [...follow("period", "time_range", "buses", "bus_carriers"), IN_LATEST],
     },
     "merit-order",
   ),
   "capture-price-2050": spec(
-    "Capture price by carrier in 2050",
+    "Capture price by carrier in the last period",
     "Price earned per MWh delivered, at the AC buses; the percentage is the capture rate against the average price",
     {
       table: "capture_price",
       aggregate: "avg",
       groupBy: ["carrier"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
       ...largestFirst,
     },
     "bar",
     { captureRate: true },
   ),
   "revenue-by-carrier-2050": spec(
-    "Revenue by carrier in 2050",
+    "Revenue by carrier in the last period",
     "Output times capture price, before costs",
     {
       table: "revenue",
       aggregate: "sum",
       groupBy: ["carrier"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
       ...largestFirst,
     },
     "bar",
   ),
   "lcoe-2050": spec(
-    "Levelised cost of electricity in 2050",
+    "Levelised cost of electricity in the last period",
     "Annualised capex and opex per MWh delivered, by generator carrier; the red marker is the capture price",
     {
       table: "lcoe",
       aggregate: "sum",
       groupBy: ["carrier", "cost_type"],
-      where: [...follow("period", "carriers"), IN_2050],
+      where: [...follow("period", "carriers"), IN_LATEST],
     },
     "stacked-bar",
     { capturePriceMarkers: true },
@@ -579,13 +585,13 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "line",
   ),
   "price-map-2050": spec(
-    "Average price by location in 2050",
+    "Average price by location in the last period",
     "Time-weighted average price",
     {
       table: "prices",
       aggregate: "avg",
       groupBy: ["bus"],
-      where: [...follow("period", "buses", "bus_carriers"), IN_2050],
+      where: [...follow("period", "buses", "bus_carriers"), IN_LATEST],
     },
     "map",
   ),
@@ -717,7 +723,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   // Emissions & Policy
   // Investment decisions
   "installed-renewables-2050": spec(
-    "Installed renewables in 2050",
+    "Installed renewables in the last period",
     "Including biomass",
     {
       table: "capacity",
@@ -725,14 +731,14 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: [],
       where: [
         ...follow("period", "buses", "carriers"),
-        IN_2050,
+        IN_LATEST,
         { column: "carrier", values: RENEWABLE_CARRIERS },
       ],
     },
     "number",
   ),
   "generation-capacity-2050": spec(
-    "Total generation capacity in 2050",
+    "Total generation capacity in the last period",
     "Optimised power capacity",
     {
       table: "capacity",
@@ -740,7 +746,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: [],
       where: [
         ...follow("period", "buses", "carriers"),
-        IN_2050,
+        IN_LATEST,
         { column: "carrier", values: GENERATION_CARRIERS },
       ],
     },
@@ -769,13 +775,13 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "table",
   ),
   "capacity-by-component-2050": spec(
-    "Installed capacity by component in 2050",
+    "Installed capacity by component in the last period",
     "Optimised power capacity per component, stacked by technology group · links at their input",
     {
       table: "capacity",
       aggregate: "sum",
       groupBy: ["component", "carrier"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "stacked-bar",
   ),
@@ -788,14 +794,14 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: ["bus", "carrier"],
       where: [
         ...follow("period", "buses", "carriers"),
-        IN_2050,
+        IN_LATEST,
         { column: "component", values: ["Generator"] },
       ],
     },
     "stacked-bar",
   ),
   "link-capacity-by-location": spec(
-    "Link installed capacities by location in 2050",
+    "Link installed capacities by location in the last period",
     "Stacked by technology group · at the link's input",
     {
       table: "capacity",
@@ -803,14 +809,14 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: ["bus", "carrier"],
       where: [
         ...follow("period", "buses", "carriers"),
-        IN_2050,
+        IN_LATEST,
         { column: "component", values: ["Link"] },
       ],
     },
     "stacked-bar",
   ),
   "storage-power-by-location": spec(
-    "Storage installed (dis)charge capacities by location in 2050",
+    "Storage installed (dis)charge capacities by location in the last period",
     "Stacked by technology group",
     {
       table: "capacity",
@@ -818,20 +824,20 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       groupBy: ["bus", "carrier"],
       where: [
         ...follow("period", "buses", "carriers"),
-        IN_2050,
+        IN_LATEST,
         { column: "component", values: ["StorageUnit"] },
       ],
     },
     "stacked-bar",
   ),
   "storage-energy-by-location": spec(
-    "Storage installed reservoir capacities by location in 2050",
+    "Storage installed reservoir capacities by location in the last period",
     "Stacked by technology group",
     {
       table: "energy_capacity",
       aggregate: "sum",
       groupBy: ["bus", "carrier"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "stacked-bar",
   ),
@@ -878,7 +884,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   // Auxiliary impacts
   "cumulative-emissions": spec(
-    "Cumulative CO2 emissions to 2050",
+    "Cumulative CO2 emissions to the last period",
     "All periods, each counted for the years it stands for",
     {
       table: "cumulative_emissions",
@@ -889,19 +895,19 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "number",
   ),
   "co2-price-2050": spec(
-    "CO2 price in 2050",
+    "CO2 price in the last period",
     "What one more tonne of allowed CO2 saves",
-    { table: "co2_price", aggregate: "avg", groupBy: [], where: [...follow("period"), IN_2050] },
+    { table: "co2_price", aggregate: "avg", groupBy: [], where: [...follow("period"), IN_LATEST] },
     "number",
   ),
   "land-use-binding-2050": spec(
-    "Land use limits binding in 2050",
+    "Land use limits binding in the last period",
     "Technologies at a location that reach their limit",
     {
       table: "land_use_binding",
       aggregate: "sum",
       groupBy: [],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "number",
   ),
@@ -917,13 +923,13 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "stacked-bar",
   ),
   "emissions-map-2050": spec(
-    "CO2 emissions by location in 2050",
+    "CO2 emissions by location in the last period",
     "Generators' fuel use at each location",
     {
       table: "emissions",
       aggregate: "sum",
       groupBy: ["bus"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "map",
   ),
@@ -934,24 +940,24 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "line",
   ),
   "land-use-limited-map-2050": spec(
-    "Technologies limited by land use, by location in 2050",
+    "Technologies limited by land use, by location in the last period",
     "How many reach their limit at each location",
     {
       table: "land_use_binding",
       aggregate: "sum",
       groupBy: ["bus"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "map",
   ),
   "land-use-used-2050": spec(
-    "Share of land use limit used in 2050",
+    "Share of land use limit used in the last period",
     "Installed capacity as a share of each technology's limit, by location",
     {
       table: "land_use_used",
       aggregate: "avg",
       groupBy: ["bus", "carrier"],
-      where: [...follow("period", "buses", "carriers"), IN_2050],
+      where: [...follow("period", "buses", "carriers"), IN_LATEST],
     },
     "heatmap",
   ),

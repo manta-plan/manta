@@ -42,6 +42,7 @@ import {
   type Resolution,
   isPlaceholderCondition,
   queryFilteredBy,
+  resolvePeriod,
   parseQuerySql,
   querySql,
   type QueryResult,
@@ -142,7 +143,9 @@ function periodContext(
     followsFilter && period !== null
       ? [period]
       : picked.length > 0
-        ? picked.reduce((kept, values) => kept.filter((value) => values.includes(value)))
+        ? picked
+            .map((values) => values.map((value) => resolvePeriod(value, periods)))
+            .reduce((kept, values) => kept.filter((value) => values.includes(value)))
         : periods;
   if (shown.length === 1) return shown[0];
   const span =

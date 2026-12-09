@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  LATEST_PERIOD,
   isPlaceholderCondition,
   type Aggregate,
   type QueryResult,
@@ -186,6 +187,13 @@ const DAY_OF_YEAR =
 
 const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+/** A condition's value as SQL: the latest period reads the record's last one, in the same query. */
+function literalSql(value: string): string {
+  return value === LATEST_PERIOD ? LATEST_PERIOD_SQL : sqlString(value);
+}
+
+const LATEST_PERIOD_SQL = "(SELECT max(@period_text(snapshot)) FROM dimensions.snapshot)";
+
 export function conditions(request: QueryRequest): string[] {
   const { query, filters } = request;
   return query.where.flatMap((condition): string[] => {
@@ -194,7 +202,7 @@ export function conditions(request: QueryRequest): string[] {
       return condition.values.length === 0
         ? []
         : [
-            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(sqlString).join(", ")})`,
+            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(literalSql).join(", ")})`,
           ];
     if (condition.placeholder === "buses") return busConditions(filters);
     if (condition.placeholder === "bus_carriers")

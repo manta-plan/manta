@@ -136,3 +136,15 @@ describe("the week and country conditions", () => {
     expect(sql).toContain("\"country\" IN ('DE', 'O''N')");
   });
 });
+
+describe("the latest period condition", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["merit-order-2050"].query;
+
+  it("reads the record's last period in the query, whichever year that is", () => {
+    const sql = conditions({ query, filters: EMPTY_FILTERS }).join(" ");
+    expect(sql).toContain(
+      'CAST("period" AS VARCHAR) IN ((SELECT max(@period_text(snapshot)) FROM dimensions.snapshot))',
+    );
+    expect(sql, "no year is written into the built-in element").not.toContain("2050");
+  });
+});
