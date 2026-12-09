@@ -57,7 +57,15 @@ export function sankeyGraph(edges: SankeyEdge[]): SankeyGraph {
   const roots = [...order.filter((name) => !incoming.has(name)), ...order];
 
   const state = new Map<string, "open" | "done">();
-  const copies = new Set<string>();
+  const copies = new Map<string, string>();
+  const copyId = (name: string) => {
+    const known = copies.get(name);
+    if (known !== undefined) return known;
+    let id = `${name}${RETURN_SUFFIX}`;
+    while (names.has(id) || [...copies.values()].includes(id)) id += RETURN_SUFFIX;
+    copies.set(name, id);
+    return id;
+  };
   const links: SankeyEdge[] = [];
   let loops = 0;
   const visit = (name: string) => {
@@ -67,9 +75,7 @@ export function sankeyGraph(edges: SankeyEdge[]): SankeyGraph {
     );
     for (const edge of edgesOut) {
       if (state.get(edge.target) === "open") {
-        const copy = `${edge.target}${RETURN_SUFFIX}`;
-        copies.add(edge.target);
-        links.push({ ...edge, target: copy });
+        links.push({ ...edge, target: copyId(edge.target) });
         loops++;
       } else {
         links.push(edge);
@@ -82,7 +88,9 @@ export function sankeyGraph(edges: SankeyEdge[]): SankeyGraph {
 
   const nodes: SankeyNode[] = [
     ...order.map((name) => ({ id: name, label: name })),
-    ...[...copies].sort().map((name) => ({ id: `${name}${RETURN_SUFFIX}`, label: name })),
+    ...[...copies]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, id]) => ({ id, label: name })),
   ];
   return { nodes, links, loops };
 }

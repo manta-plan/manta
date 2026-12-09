@@ -78,4 +78,10 @@ describe("edgesOf", () => {
       edge("AC", "H2", 1),
     ]);
   });
+
+  it("gives a copy an id no original node has", () => {
+    const graph = sankeyGraph([edge("A", "B"), edge("B", "A"), edge("x", "A ↩")]);
+    const ids = graph.nodes.map((node) => node.id);
+    expect(new Set(ids).size, "node ids stay unique").toBe(ids.length);
+  });
 });
