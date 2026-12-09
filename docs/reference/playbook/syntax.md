@@ -538,8 +538,9 @@ with:
 ```
 
 With `segments` at `730` and `solver` at `highs`, `name` is `'seg_730'` and `label` is `'highs_730h'`.
-An expression inside text writes `null` as empty text, and `true` and `false` as `true` and `false`.
-An expression whose value is a mapping or a list cannot be written into text, and is an `inputs` issue.
+An expression inside text writes `true` and `false` as `true` and `false`.
+An expression whose value is `null`, a mapping or a list cannot be written into text, and is an `inputs` issue.
+To leave a setting `null` when an input is, write the whole setting with `case`, as in [Expressions](#expressions).
 An expression that cannot be evaluated with the input values, such as one that orders a number against text, is an `inputs` issue.
 `find_playbook_issues` returns the issue, and `execute_playbook` raises `PlaybookHasIssuesError` with it.
 For step `cluster` with `if: ${{ inputs.n_hours > 'a' }}`, and `n_hours` at `3`, the issue is:

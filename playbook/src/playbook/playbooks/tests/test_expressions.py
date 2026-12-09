@@ -66,11 +66,9 @@ SCOPE = {
         ("${{ format('{1}-{0}-{1}', inputs.solver, 2) }}", "2-highs-2"),
         ("${{ format('{{{0}}}', inputs.enabled) }}", "{true}"),
         ("${{ format('no fields') }}", "no fields"),
-        ("${{ format('[{0}]', inputs.bus) }}", "[]"),
         ("seg_${{ inputs.years }}", "seg_3"),
         ("${{ inputs.solver }}_${{ inputs.years }}h", "highs_3h"),
         ("${{ inputs.years }}${{ inputs.target }}", "30.5"),
-        (" at ${{ inputs.bus }} ", " at  "),
         ("${{ inputs.enabled }}: ${{ '}}' }}", "true: }}"),
         ("  ${{ inputs.years }}  ", 3),
         ("${{ true || false && false }}", True),
@@ -167,6 +165,20 @@ def test_a_condition_with_text_around_its_expression_is_refused(text):
 )
 def test_an_expression_that_cannot_be_evaluated_is_refused(text):
     with pytest.raises(ExpressionError):
+        evaluate(parse(text), SCOPE)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "seg_${{ inputs.bus }}",
+        " at ${{ inputs.bus }} ",
+        "${{ format('[{0}]', inputs.bus) }}",
+        "${{ format('seg_{0}', null) }}",
+    ],
+)
+def test_null_written_into_text_is_refused(text):
+    with pytest.raises(ExpressionError, match="null cannot be written into text"):
         evaluate(parse(text), SCOPE)
 
 

@@ -263,7 +263,10 @@ def _compare(op: str, left: object, right: object) -> bool:
 def _text(value: object) -> str:
     match value:
         case None:
-            return ""
+            raise ExpressionError(
+                "null cannot be written into text. Give the value it reads, or write "
+                "`case(<value> != null, <text>, null)` to leave the whole setting null."
+            )
         case bool():
             return str(value).lower()
         case str() | int() | float():
