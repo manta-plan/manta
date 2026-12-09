@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
-import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
+import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
 import { conditions, elementSql, runResultSql } from "./record-result-source";
 import { EMPTY_FILTERS } from "./inspect-filters";
@@ -40,6 +40,26 @@ describe("result reads", () => {
       expect.objectContaining({ kind: "view", store: "store", revision: "solved" }),
     );
     expect(sqls.at(-1)).toContain(`${handle.prefix}.attributes.p`);
+  });
+
+  it("compile under the carrier roles they are given, not the ones saved since", async () => {
+    const handle = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
+    api.putRegistration.mockResolvedValue({
+      name: "n",
+      prefix: handle.prefix,
+      kind: "view",
+      views: {},
+      manifest: { schema: {} },
+    });
+    const sqls: string[] = [];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return [];
+    });
+
+    await runResultSql(handle, "SELECT @shedding_carrier", { variable: [], shedding: "VOLL" });
+
+    expect(sqls.at(-1), "the captured roles reach the SQL").toContain("'VOLL'");
   });
 });
 
@@ -96,7 +116,19 @@ describe("the week and country conditions", () => {
 
   it("keep the days of the picked week, counted from 1 January", () => {
     const sql = conditions({ query, filters: { ...EMPTY_FILTERS, week: 2 } });
-    expect(sql).toContain("(dayofyear(@timestep(snapshot)) - 1) // 7 + 1 = 2");
+    expect(sql.join(" ")).toContain(
+      "(dayofyear(make_date(2000, month(@timestep(snapshot)), day(@timestep(snapshot)))) - 1) // 7 + 1 = 2",
+    );
+  });
+
+  it("count the days of a time range in the leap-year-2000 calendar of the labels", () => {
+    const sql = conditions({
+      query: { ...query, where: follow("time_range") },
+      filters: { ...EMPTY_FILTERS, timeRange: [60, 120] },
+    });
+    expect(sql.join(" "), "a 1 March of any year is day 61").toContain(
+      "dayofyear(make_date(2000, month(@timestep(snapshot)), day(@timestep(snapshot)))) BETWEEN 60 AND 120",
+    );
   });
 
   it("keep the picked countries, quoted", () => {

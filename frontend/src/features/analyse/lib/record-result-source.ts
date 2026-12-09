@@ -8,7 +8,7 @@ import {
   type QueryResult,
   type Resolution,
 } from "./custom-query";
-import { carrierRoles } from "./carrier-roles";
+import { carrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -68,11 +68,15 @@ async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
-export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
+export async function runResultSql<T>(
+  handle: RecordHandle,
+  sql: string,
+  roles: CarrierRoles = carrierRoles(handle.project),
+): Promise<T[]> {
   await handle.register();
   const hasPeriods = await snapshotHasPeriods(handle);
   return handle.serverQuery<T>(
-    compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, carrierRoles(handle.project)),
+    compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles),
   );
 }
 
@@ -173,6 +177,13 @@ export function busConditions(filters: Pick<InspectFilters, "buses" | "countries
   ];
 }
 
+/**
+ * The day of the year of a snapshot in the 366-day calendar the time and week
+ * filters are labelled in (the leap year 2000), whatever year the snapshot is in.
+ */
+const DAY_OF_YEAR =
+  "dayofyear(make_date(2000, month(@timestep(snapshot)), day(@timestep(snapshot))))";
+
 const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 export function conditions(request: QueryRequest): string[] {
@@ -193,12 +204,12 @@ export function conditions(request: QueryRequest): string[] {
     if (condition.placeholder === "time_range")
       return filters.timeRange !== null
         ? [
-            `dayofyear(@timestep(snapshot)) BETWEEN ${Math.trunc(filters.timeRange[0])} AND ${Math.trunc(filters.timeRange[1])}`,
+            `${DAY_OF_YEAR} BETWEEN ${Math.trunc(filters.timeRange[0])} AND ${Math.trunc(filters.timeRange[1])}`,
           ]
         : [];
     if (condition.placeholder === "week")
       return filters.week !== null
-        ? [`(dayofyear(@timestep(snapshot)) - 1) // 7 + 1 = ${Math.trunc(filters.week)}`]
+        ? [`(${DAY_OF_YEAR} - 1) // 7 + 1 = ${Math.trunc(filters.week)}`]
         : [];
     if (condition.placeholder === "countries")
       return filters.countries.length > 0
@@ -317,7 +328,7 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
     handle.prefix,
     BUILT_IN_QUERIES,
     hasPeriods,
-    carrierRoles(handle.project),
+    request.roles ?? carrierRoles(handle.project),
   );
 }
 
@@ -334,7 +345,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     s?: string;
     value: number | null;
     o: number | null;
-  }>(handle, elementSql(source, request));
+  }>(handle, elementSql(source, request), request.roles);
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 
