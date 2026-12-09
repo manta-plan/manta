@@ -13,7 +13,10 @@ from sqlalchemy.orm import Session
 
 from manta.config.app_config import app_host, app_port, forwarded_allow_ips
 from manta.config.database_config import get_engine
-from manta.config.datarecord_session_config import datarecord_session_sweep_enabled
+from manta.config.datarecord_session_config import (
+    datarecord_session_limits,
+    datarecord_session_sweep_enabled,
+)
 from manta.config.example_data_config import example_data_seed_enabled, example_data_stores
 from manta.config.keycloak_config import get_keycloak_openid, well_known
 from manta.config.logging_config import configure_logging
@@ -63,6 +66,7 @@ def create_app() -> FastAPI:
             )
     logger.info("Ensuring Prefect is ready...")
     ensure_prefect_ready()
+    logger.info("Datarecord session limits: %s", datarecord_session_limits())
 
     lifespan = sweep_datarecord_sessions if datarecord_session_sweep_enabled() else None
     app = FastAPI(title="Manta", lifespan=lifespan)

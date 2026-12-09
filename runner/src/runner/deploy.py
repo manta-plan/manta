@@ -112,9 +112,10 @@ PAGE_SIZE = 200
 def docker_job_template() -> dict:
     """A docker work pool's job template: each job is a container running a block.
 
-    The network and environment become defaults for every job the pool runs. The
-    image deliberately does not: it is a property of the *step's* environment, not
-    of the pool, so every run supplies its own (see PrefectBlockRunner).
+    The network, the environment, and the memory and CPU limits become defaults
+    for every job the pool runs. The image deliberately does not: it is a property
+    of the *step's* environment, not of the pool, so every run supplies its own
+    (see PrefectBlockRunner).
     """
     from prefect_docker.worker import DockerWorker
 
@@ -127,6 +128,7 @@ def docker_job_template() -> dict:
         "auto_remove": True,
         "env": config.job_environment(),
         "networks": [config.docker_network()],
+        **config.job_limits(),
     }
     variables = template["variables"]["properties"]
     for key, value in defaults.items():
@@ -365,10 +367,11 @@ def watch_unfinished_runs() -> None:
 
 
 def main() -> None:
-    # Before anything is touched: a deploy with timeouts that cannot work stops
+    # Before anything is touched: a deploy with settings that cannot work stops
     # here, and the workers, which wait for this to succeed, never start.
     config.check_timeouts()
     config.check_heartbeat()
+    config.check_block_limits()
 
     blocks_pool = config.blocks_pool()
     ensure_docker_pool(blocks_pool, docker_job_template())

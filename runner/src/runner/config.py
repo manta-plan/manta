@@ -27,6 +27,10 @@ class InvalidHeartbeatError(Exception):
     """Raised when the heartbeat settings could end a playbook run that is still alive."""
 
 
+class InvalidBlockLimitError(Exception):
+    """Raised when a limit on a block's container is below zero."""
+
+
 MIN_HEARTBEAT_SECONDS = 30
 """The shortest heartbeat interval Prefect accepts: its
 `PREFECT_FLOWS_HEARTBEAT_FREQUENCY` setting refuses anything below it."""
@@ -34,6 +38,12 @@ MIN_HEARTBEAT_SECONDS = 30
 MIN_HEARTBEATS_PER_TIMEOUT = 3
 """How many heartbeat intervals the heartbeat timeout has to span at least, so that
 one late heartbeat does not end a run."""
+
+NO_LIMIT = 0
+"""The value of a limit on a block's container that switches the limit off."""
+
+NANO_CPUS_PER_CPU = 1_000_000_000
+"""Docker takes a CPU limit in billionths of a CPU."""
 
 
 def exec_images() -> dict[str, str]:
@@ -186,6 +196,71 @@ def check_heartbeat() -> None:
         )
 
 
+def block_memory_limit_mb() -> int:
+    """The most memory one block's container may use, in MiB, from
+    `MANTA_BLOCK_MEMORY_LIMIT_MB`. Zero is no limit.
+
+    A block that needs more is killed, not slowed down: its flow run ends as
+    crashed, and the playbook run around it fails.
+    """
+    load_dotenv()
+    return int(os.environ.get("MANTA_BLOCK_MEMORY_LIMIT_MB", str(NO_LIMIT)))
+
+
+def block_cpu_limit() -> float:
+    """How many CPUs one block's container may use, from `MANTA_BLOCK_CPU_LIMIT`.
+    Zero is no limit, and a fraction such as `2.5` is allowed.
+
+    A block that wants more is slowed down, never killed.
+    """
+    load_dotenv()
+    return float(os.environ.get("MANTA_BLOCK_CPU_LIMIT", str(NO_LIMIT)))
+
+
+def check_block_limits() -> None:
+    """Refuse a limit on a block's container that is below zero. Docker would
+    refuse it too, but only when a run starts its first block."""
+    memory, cpus = block_memory_limit_mb(), block_cpu_limit()
+    if memory < 0:
+        raise InvalidBlockLimitError(
+            f"MANTA_BLOCK_MEMORY_LIMIT_MB ({memory}) must not be below zero: {NO_LIMIT} is no limit"
+        )
+    if cpus < 0:
+        raise InvalidBlockLimitError(
+            f"MANTA_BLOCK_CPU_LIMIT ({cpus:g}) must not be below zero: {NO_LIMIT} is no limit"
+        )
+
+
+def block_threads() -> int | None:
+    """How many threads a block should start under its CPU limit: the whole CPUs of
+    the limit, and at least one. None without a limit.
+
+    A thread beyond the limit gains nothing, because the threads of a container
+    share its CPU time, and it costs the switching between them.
+    """
+    cpus = block_cpu_limit()
+    if cpus == NO_LIMIT:
+        return None
+    return max(1, int(cpus))
+
+
+def job_limits() -> dict[str, object]:
+    """The job variables that set the limits of every block container, without
+    the ones of a limit that is off.
+
+    The swap limit equals the memory limit, which leaves the container no swap.
+    Docker would otherwise allow it as much swap as memory, so the same value
+    would allow twice the memory on a host that has swap.
+    """
+    limits: dict[str, object] = {}
+    memory, cpus = block_memory_limit_mb(), block_cpu_limit()
+    if memory != NO_LIMIT:
+        limits["mem_limit"] = limits["memswap_limit"] = f"{memory}m"
+    if cpus != NO_LIMIT:
+        limits["container_create_kwargs"] = {"nano_cpus": round(cpus * NANO_CPUS_PER_CPU)}
+    return limits
+
+
 def docker_network() -> str:
     """The compose network block containers join, so they can reach object storage."""
     load_dotenv()
@@ -249,9 +324,14 @@ def job_environment() -> dict[str, str]:
     runs modelling code —
     eventually third-party code — gets no route to the app database or the
     identity provider.
+
+    Under a CPU limit the environment also has `OMP_NUM_THREADS`, which the
+    numerical libraries read when they size their thread pools (see
+    `block_threads`). They would otherwise count the cores of the host, and a
+    container under a CPU limit still sees all of them.
     """
     access_key, secret_key = s3_credentials()
-    return {
+    environment = {
         "PREFECT_API_URL": prefect_api_url(),
         "PREFECT_LOGGING_EXTRA_LOGGERS": block_loggers(),
         "MANTA_BLOCK_SOURCES": block_sources(),
@@ -260,3 +340,7 @@ def job_environment() -> dict[str, str]:
         "AWS_SECRET_ACCESS_KEY": secret_key,
         "AWS_ENDPOINT_URL": s3_endpoint(),
     }
+    threads = block_threads()
+    if threads is not None:
+        environment["OMP_NUM_THREADS"] = str(threads)
+    return environment

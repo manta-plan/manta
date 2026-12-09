@@ -12,6 +12,7 @@ from dotenv import load_dotenv
 
 from manta.services.datarecord_session_launcher import (
     DatarecordSessionLauncher,
+    DatarecordSessionLimits,
     DockerDatarecordSessionLauncher,
 )
 
@@ -36,6 +37,14 @@ def datarecord_session_max_idle() -> timedelta:
     return timedelta(minutes=int(os.environ.get("DATARECORD_SESSION_MAX_IDLE_MINUTES", "10")))
 
 
+def datarecord_session_limits() -> DatarecordSessionLimits:
+    load_dotenv()
+    return DatarecordSessionLimits(
+        memory_mb=int(os.environ.get("DATARECORD_SESSION_MEMORY_LIMIT_MB", "0")),
+        cpus=float(os.environ.get("DATARECORD_SESSION_CPU_LIMIT", "0")),
+    )
+
+
 def datarecord_session_sweep_enabled() -> bool:
     load_dotenv()
     return os.environ.get("DATARECORD_SESSION_SWEEP", "true").lower() == "true"
@@ -48,6 +57,7 @@ def get_datarecord_session_launcher() -> DatarecordSessionLauncher:
         image=datarecord_session_image(),
         network=datarecord_session_network(),
         s3_endpoint=datarecord_session_s3_endpoint(),
+        limits=datarecord_session_limits(),
     )
 
 

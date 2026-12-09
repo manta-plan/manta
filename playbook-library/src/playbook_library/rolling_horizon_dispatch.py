@@ -24,6 +24,7 @@ from playbook_library.pypsa_helpers import (
     remove_unbuilt_cohorts,
     set_framework_log_levels,
     solve_and_write,
+    solve_settings,
     to_network,
     unscope_global_constraints,
     write_network,
@@ -246,7 +247,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
         logger.addHandler(failed)
         try:
-            n.optimize.optimize_with_rolling_horizon(**self.config.optimize_config.model_dump())
+            n.optimize.optimize_with_rolling_horizon(**solve_settings(self.config.optimize_config))
         finally:
             logger.removeHandler(failed)
             logger.setLevel(level)
