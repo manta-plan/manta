@@ -14,6 +14,16 @@ const playbook = fixture as unknown as PlaybookDetail;
 const steps = getPlaybookSteps(playbook);
 const step = (id: string) => steps.find((item) => item.id === id)!;
 
+/** The playbook with `written` as the `with` of its `cluster` step. */
+function withClusterWith(written: Record<string, unknown>): PlaybookDetail {
+  const [cluster, ...rest] = playbook.doc.steps;
+
+  return { ...playbook, doc: { ...playbook.doc, steps: [{ ...cluster, with: written }, ...rest] } };
+}
+
+const clusterWith = { name: "seg_${{ inputs.segments }}", segments: 12 };
+const clusterStep = getPlaybookSteps(withClusterWith(clusterWith))[0];
+
 describe("steps", () => {
   it("lists the top-level steps with the summary and schema of their block", () => {
     expect(steps.map((item) => [item.id, item.block])).toEqual([
@@ -24,6 +34,7 @@ describe("steps", () => {
     ]);
     expect(step("cluster").summary).toBe(playbook.blocks.time_partition.summary);
     expect(step("cluster").configSchema).toBe(playbook.blocks.time_partition.config_schema);
+    expect(step("dispatch").with).toBe(playbook.doc.steps[3].with);
   });
 
   it("gives a nested playbook step no block and no schema", () => {
@@ -32,7 +43,7 @@ describe("steps", () => {
       doc: {
         ...playbook.doc,
         steps: [
-          { id: "plan", if: null, playbook: playbook.doc, with: {}, inputs: "inherit" },
+          { id: "plan", if: null, playbook: playbook.doc, with: { mode: 1 }, inputs: "inherit" },
           ...playbook.doc.steps,
         ],
       },
@@ -43,6 +54,7 @@ describe("steps", () => {
       block: null,
       summary: null,
       configSchema: null,
+      with: { mode: 1 },
     });
   });
 
@@ -125,6 +137,39 @@ describe("validation", () => {
 
   it("does not require a setting the playbook sets with `with`", () => {
     expect(validateStep(step("dispatch"), {})).toEqual([]);
+    expect(validateStep(clusterStep, {})).toEqual([]);
+  });
+
+  it("checks the settings of a run together with the values that `with` writes out", () => {
+    const errors = validateStep(clusterStep, { n_hours: 3 });
+
+    expect(errors.map((e) => e.message)).toEqual(["Set exactly one of segments or n_hours"]);
+    expect(
+      validateStep(clusterStep, { n_hours: 3, segments: null }).map((e) => e.message),
+      "a run cannot replace a value that `with` writes out",
+    ).toEqual(["Set exactly one of segments or n_hours"]);
+  });
+
+  it("leaves a value that `with` sets through an expression to the backend", () => {
+    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
+    const [cluster] = getPlaybookSteps(withClusterWith(written));
+
+    expect(validateStep(cluster, {}), "the text of an expression is no integer").toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown> | undefined, string[]]>([
+    [
+      "counts an expression that gives a value as set",
+      { segments: 12 },
+      ["Set exactly one of segments or n_hours"],
+    ],
+    ["counts an expression that gives null as not set", { segments: null }, []],
+    ["waits for the backend to evaluate an expression", undefined, []],
+  ])("%s", (_case, resolved, messages) => {
+    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
+    const [cluster] = getPlaybookSteps(withClusterWith(written));
+
+    expect(validateStep(cluster, { n_hours: 3 }, resolved).map((e) => e.message)).toEqual(messages);
   });
 });
 
@@ -182,6 +227,14 @@ describe("buildSettings", () => {
       optimize_config: { overlap: 12, horizon: horizon.default },
       load_shedding: null,
     });
+  });
+
+  it("leaves out the values that `with` sets", () => {
+    const built = buildSettings(withClusterWith({ name: "seg_${{ inputs.segments }}" }), {
+      cluster: { name: "hourly", segments: 24 },
+    });
+
+    expect(built.cluster).toEqual({ segments: 24 });
   });
 
   it("passes on settings for a key that is no block step", () => {

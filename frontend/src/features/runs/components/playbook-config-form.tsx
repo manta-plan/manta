@@ -3,7 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from "react";
-import { blockedSettings } from "../../playbook-config/exclusiveSettings";
+import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiveSettings";
+import {
+  applySettings,
+  describeOverride,
+  formatValue,
+  writtenAt,
+} from "../../playbook-config/overrides";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
 import {
   collectGroups,
@@ -15,6 +21,7 @@ import {
 import type {
   ArrayFieldProps,
   FieldProps,
+  FixedFieldProps,
   FormContext,
   GroupSectionProps,
   JsonFieldProps,
@@ -25,12 +32,15 @@ import type {
 
 const inputClassName =
   "border-surface-600 bg-surface-900 text-surface-50 focus:border-accent-500 focus:ring-accent-500/20 h-8 w-full rounded border px-2 text-[13px] transition outline-none focus:ring-2";
+const readOnlyClassName =
+  "border-surface-600 bg-surface-800 text-surface-400 inline-flex min-h-10 items-center rounded-md border px-3 py-2 text-sm break-all";
 
 /**
  * Renders a form for one step's settings, from its block's JSON schema: what you
  * can edit, and with which kind of input, follows the properties the block declares.
- * A setting has three states: unset (the block's default applies), null (only where
- * the schema allows it) and a value; the reset button returns a setting to unset.
+ * A setting has three states: unset, null (only where the schema allows it) and a value; the
+ * reset button returns a setting to unset, so the block's default applies. A setting that the
+ * `with` of the step sets is shown and cannot be edited, whether written out or an expression.
  */
 export function PlaybookConfigForm({
   schema,
@@ -40,6 +50,8 @@ export function PlaybookConfigForm({
   defaults = {},
   errors = [],
   exclusive = [],
+  written = {},
+  resolved,
 }: PlaybookConfigFormProps) {
   const context: FormContext = {
     defs: schema.$defs ?? {},
@@ -47,6 +59,9 @@ export function PlaybookConfigForm({
     defaults,
     errors,
     exclusive,
+    written,
+    resolved,
+    settings: applySettings(written, value),
   };
   const groups = collectGroups(schema.properties ?? {}, context.defs);
   const properties = schema.properties ?? {};
@@ -101,16 +116,42 @@ function ObjectFields({
   }
 
   // Only the step's own top-level settings can exclude each other.
-  const blocked = path.length === 0 ? blockedSettings(context.exclusive, value) : new Set<string>();
+  const exclusive = checkableGroups(
+    path.length === 0 ? context.exclusive : [],
+    context.written,
+    context.settings,
+    context.resolved,
+  );
+  const blocked = blockedSettings(exclusive.groups, exclusive.settings);
 
   return (
     <div className="grid gap-4">
       {entries.map(([key, property]) => {
         const fieldPath = [...path, key];
         const id = `${context.idPrefix}.${fieldPath.join(".")}`;
+        const written = writtenAt(context.written, fieldPath);
+
+        if (written !== undefined) {
+          return (
+            <FixedField
+              id={id}
+              key={key}
+              label={resolveSchema(key, property, context.defs).label}
+              resolved={getIn(context.resolved, fieldPath)}
+              written={written}
+            />
+          );
+        }
 
         if (isConstant(property)) {
-          return <ReadOnlyField id={id} key={key} name={key} property={property} />;
+          return (
+            <ReadOnlyField
+              id={id}
+              key={key}
+              label={property.title ?? key}
+              value={String(property.const)}
+            />
+          );
         }
 
         return (
@@ -132,21 +173,30 @@ function ObjectFields({
   );
 }
 
-// A fixed value: shown so the setting is visible, but never editable and never part of the
-// settings that are sent.
-function ReadOnlyField({ id, name, property }: ReadOnlyFieldProps) {
+/** A value shown under its label that cannot be edited, with an optional note below it. */
+export function ReadOnlyField({ id, label, value, title, note }: ReadOnlyFieldProps) {
   return (
     <div className="grid gap-1">
       <span className="text-sm font-semibold" id={id}>
-        {property.title ?? name}
+        {label}
       </span>
-      <span
-        aria-labelledby={id}
-        className="border-surface-600 bg-surface-800 text-surface-400 inline-flex h-10 items-center rounded-md border px-3 text-sm"
-      >
-        {String(property.const)}
+      <span aria-labelledby={id} className={readOnlyClassName} title={title}>
+        {value}
       </span>
+      {note === undefined ? null : <p className="text-surface-400 text-xs">{note}</p>}
     </div>
+  );
+}
+
+function FixedField({ id, label, written, resolved }: FixedFieldProps) {
+  return (
+    <ReadOnlyField
+      id={id}
+      label={label}
+      note={describeOverride(written)}
+      title={formatValue(written)}
+      value={formatValue(resolved === undefined ? written : resolved)}
+    />
   );
 }
 
@@ -404,23 +454,26 @@ function ArrayField({ id, item, value, onChange }: ArrayFieldProps) {
   );
 }
 
-// One dropdown per schema def. A nullable group has an on/off switch: off sends null,
-// on seeds the group from its own defaults. Its own nested groups are separate siblings.
+// One dropdown per schema def. A nullable group has an on/off switch: off sends null, on
+// seeds the group from its own defaults. A group that the playbook sets cannot be switched,
+// and one it sets to a value that is no mapping is shown as that value.
+// Its own nested groups are separate siblings.
 function GroupSection({ context, group, groups, root, onChange }: GroupSectionProps) {
   const { resolved, path, properties, required } = group;
   const id = `${context.idPrefix}.${path.join(".")}`;
   const label = groupLabel(resolved);
   const value = getIn(root, path);
-  const isEnabled = isObject(value);
+  const isEnabled = isObject(getIn(context.settings, path));
   const { nullable } = resolved;
   const parent = groups.find(
     (other) =>
       other.path.length === path.length - 1 && other.path.every((key, i) => key === path[i]),
   );
-  const parentValue = parent === undefined ? undefined : getIn(root, parent.path);
+  const parentValue = parent === undefined ? undefined : getIn(context.settings, parent.path);
   const blocked =
     parent !== undefined &&
     (parentValue === null || (parent.resolved.nullable && !isObject(parentValue)));
+  const written = writtenAt(context.written, path);
 
   return (
     <details
@@ -431,6 +484,13 @@ function GroupSection({ context, group, groups, root, onChange }: GroupSectionPr
       <div className="mt-3 grid gap-4">
         {blocked ? (
           <p className="text-surface-400 text-xs">Enable {groupLabel(parent.resolved)} first.</p>
+        ) : written !== undefined && !isObject(written) ? (
+          <FixedField
+            id={id}
+            label={label}
+            resolved={getIn(context.resolved, path)}
+            written={written}
+          />
         ) : (
           <>
             {nullable ? (
@@ -438,6 +498,7 @@ function GroupSection({ context, group, groups, root, onChange }: GroupSectionPr
                 <input
                   checked={isEnabled}
                   className="accent-primary size-4"
+                  disabled={written !== undefined}
                   id={`${id}.enabled`}
                   onChange={(event) =>
                     onChange(event.target.checked ? seedDefaults(properties, context.defs) : null)

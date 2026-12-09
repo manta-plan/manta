@@ -103,6 +103,13 @@ export type RunsState = {
   draftSkippedSteps: Record<string, string[]>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
+  /**
+   * The settings each block step of a draft receives before the draft's own settings, by draft
+   * id and step path, as the backend's check resolved them: block defaults, the playbook's
+   * default settings and `with`, expressions evaluated. No entry until checked or when the check
+   * failed, and none of the steps when the check gave no plan.
+   */
+  draftResolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
@@ -311,6 +318,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     drafts: loadDrafts(),
     draftSkippedSteps: {},
     draftPlanIssues: {},
+    draftResolvedSettings: {},
     selectedScenario: null,
     selectedPlaybook: null,
     newRunSession: 0,
@@ -640,12 +648,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     setDraftInputs: (id, inputs) =>
-      set((state) => ({
-        // The plan and Start compare the inputs object to tell a draft edited meanwhile.
-        drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-        startError: null,
-        startIssues: [],
-      })),
+      set((state) => {
+        // Resolved for the old inputs: the plan of the new inputs resolves them again.
+        const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+
+        return {
+          // The plan and Start compare the inputs object to tell a draft edited meanwhile.
+          drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
+          draftResolvedSettings,
+          startError: null,
+          startIssues: [],
+        };
+      }),
 
     setDraftStepSettings: (id, stepId, value) =>
       set((state) => ({
@@ -664,6 +678,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
+      // Deleted, or its inputs changed while it was checked: the answer is not this draft's.
+      const isStale = () => get().drafts.find((item) => item.id === id)?.inputs !== draft.inputs;
+
       try {
         // Which steps run follows from the inputs alone, so the settings are left out: an
         // issue in them would cost the answer its plan.
@@ -671,11 +688,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
           inputs: draft.inputs,
           settings: {},
         });
-        const current = get().drafts.find((item) => item.id === id);
         const skippedSteps = result.skipped_steps;
 
-        // Deleted, or its inputs changed while it was checked: that plan is not this draft's.
-        if (current === undefined || current.inputs !== draft.inputs) {
+        if (isStale()) {
           return;
         }
 
@@ -690,9 +705,21 @@ export const useRunsStore = create<RunsState>((set, get) => {
             ...state.draftPlanIssues,
             [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
           },
+          draftResolvedSettings: {
+            ...state.draftResolvedSettings,
+            [id]: result.resolved_settings ?? {},
+          },
         }));
       } catch {
-        // The check itself failed: the flow keeps what it shows, and Start checks the draft again.
+        if (isStale()) {
+          return;
+        }
+
+        // The check itself failed: the flow keeps its plan, and Start checks the draft again.
+        set((state) => {
+          const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+          return { draftResolvedSettings };
+        });
       }
     },
 
@@ -716,8 +743,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return null;
       }
 
-      const stepError = describeStepErrors(
-        getStepErrors(detail, draft.settings, get().draftSkippedSteps[id] ?? []),
+      const stepErrorFor = (skippedStepIds: string[], resolved?: RunSettings) =>
+        describeStepErrors(getStepErrors(detail, draft.settings, skippedStepIds, resolved));
+      const stepError = stepErrorFor(
+        get().draftSkippedSteps[id] ?? [],
+        get().draftResolvedSettings[id],
       );
 
       if (stepError !== null) {
@@ -755,6 +785,17 @@ export const useRunsStore = create<RunsState>((set, get) => {
                 "This configuration cannot be run yet. Please resolve the following issues:",
               startIssues: result.issues,
             });
+            return null;
+          }
+
+          // The local check leaves out what an expression sets until it is resolved: it is now.
+          const resolvedError = stepErrorFor(
+            toSkippedStepIds(result.skipped_steps ?? []),
+            result.resolved_settings ?? {},
+          );
+
+          if (resolvedError !== null) {
+            set({ startError: resolvedError, startIssues: [] });
             return null;
           }
         } catch (error) {

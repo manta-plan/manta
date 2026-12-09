@@ -50,6 +50,8 @@ The **Runs** page opens, with the runs of this project.
    Each input starts at the default that the playbook gives it.
    The canvas shows only the steps that run with these values.
 5. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
+   A setting that the playbook sets for the step is greyed out, because a run cannot change it.
+   If a playbook input sets it, the note under the setting names that input, so you can change the input instead.
 6. Select **Create run**.
 
 Manta checks the settings before it starts the run.

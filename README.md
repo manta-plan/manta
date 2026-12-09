@@ -170,7 +170,7 @@ That has consequences for what you see:
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
   Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
-  The run form still lets you change these values, and the backend accepts a run that changes them.
+  The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
   Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.

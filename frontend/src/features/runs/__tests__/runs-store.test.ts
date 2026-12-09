@@ -267,6 +267,15 @@ describe("drafts", () => {
     expect(useRunsStore.getState().startError).toBeNull();
   });
 
+  it("forgets the settings resolved for the old inputs", () => {
+    const draft = newDraft();
+    useRunsStore.setState({ draftResolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
+
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
+
+    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toBeUndefined();
+  });
+
   it("deletes a draft", () => {
     const draft = newDraft();
 
@@ -295,8 +304,13 @@ describe("planDraft", () => {
 
   it("drops the last plan when the answer has issues, and keeps the issues about the draft", async () => {
     const draft = newDraft();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_settings: resolved,
+    });
     await useRunsStore.getState().planDraft(draft.id);
+    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
 
     const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
     const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
@@ -311,6 +325,7 @@ describe("planDraft", () => {
 
     const state = useRunsStore.getState();
     expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
+    expect(state.draftResolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
       "a config issue is about the settings the check leaves out",
@@ -337,6 +352,29 @@ describe("planDraft", () => {
     await useRunsStore.getState().planDraft(draft.id);
 
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+    expect(
+      useRunsStore.getState().draftResolvedSettings[draft.id],
+      "no setting is resolved for the current inputs",
+    ).toBeUndefined();
+  });
+
+  it("keeps the resolved settings when a check of earlier inputs fails", async () => {
+    const draft = newDraft();
+    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
+    let failEarlier = () => {};
+    vi.mocked(playbooksApi.validatePlaybookConfig)
+      .mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (failEarlier = () => reject(new Error("offline")))),
+      )
+      .mockResolvedValueOnce({ ...validPlan, resolved_settings: resolved });
+
+    const earlier = useRunsStore.getState().planDraft(draft.id);
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "overnight" });
+    await useRunsStore.getState().planDraft(draft.id);
+    failEarlier();
+    await earlier;
+
+    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
   });
 
   it("ignores the plan of a draft that was deleted while it was checked", async () => {
@@ -452,6 +490,34 @@ describe("startDraft", () => {
     expect(runsApi.createRun).not.toHaveBeenCalled();
     expect(useRunsStore.getState().startingDraftId).toBeNull();
   });
+
+  it.each([
+    [
+      "neither",
+      { name: "hourly" },
+      null,
+      "Resolve the settings of Cluster before starting the run.",
+    ],
+    ["n_hours", { name: "hourly", n_hours: 3 }, "run-1", null],
+  ])(
+    "checks what an expression resolves to before it creates the run, with %s set",
+    async (_label, cluster, expectedUuid, expectedError) => {
+      ready();
+      const [clusterStep, ...rest] = playbook.doc.steps;
+      const steps = [{ ...clusterStep, with: { segments: "${{ inputs.segments }}" } }, ...rest];
+      useRunsStore.setState({
+        playbookDetails: { [playbook.name]: { ...playbook, doc: { ...playbook.doc, steps } } },
+      });
+      vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+        ...validPlan,
+        resolved_settings: { cluster: { ...cluster, segments: null } },
+      });
+      const draft = newDraft({ ...defaultSettings, cluster });
+
+      expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
+      expect(useRunsStore.getState().startError).toBe(expectedError);
+    },
+  );
 
   it("waits for the playbook", async () => {
     const draft = newDraft();

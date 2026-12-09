@@ -2,7 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { BlockConfigSchema, PlaybookDetail, RunSettings } from "../../utils/playbookTypes";
+import type {
+  BlockConfigSchema,
+  PlaybookDetail,
+  RunSettings,
+  StepSettings,
+} from "../../utils/playbookTypes";
 
 /** A top-level step of a playbook, with the summary and settings schema of the block it runs. */
 export type PlaybookStep = {
@@ -12,6 +17,11 @@ export type PlaybookStep = {
   block: string | null;
   summary: string | null;
   configSchema: BlockConfigSchema | null;
+  /**
+   * What the playbook sets for the step, as written: the settings of its block, or the inputs of
+   * its nested playbook. A value may be an expression.
+   */
+  with: StepSettings;
 };
 
 /** The top-level steps of a playbook, in step order. The steps of a nested playbook are not listed. */
@@ -25,6 +35,7 @@ export function getPlaybookSteps(detail: PlaybookDetail): PlaybookStep[] {
       block,
       summary: described?.summary ?? null,
       configSchema: described?.config_schema ?? null,
+      with: step.with,
     };
   });
 }
