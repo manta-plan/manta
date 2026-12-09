@@ -11,12 +11,12 @@ export function startAnalyseWorkspaceTour(onStarted?: () => void) {
       tourStep(
         document.querySelector('[data-tour="analyse-home"]') ? "analyse-home" : null,
         "Analyse",
-        "Chart results and compare runs in dashboards.",
+        "Chart results, compare runs and build dashboards.",
       ),
       tourStep(
         "dashboards-panel",
         "Dashboards",
-        "Pages of charts and tables. Pick a run in the top bar, or use Compare with to view a second run alongside it.",
+        "Pages of charts and tables. Pick a result in the top bar, or use Compare with to view a second run alongside it.",
       ),
       tourStep(
         "elements-panel",
