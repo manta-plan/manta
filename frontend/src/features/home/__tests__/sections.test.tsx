@@ -65,6 +65,8 @@ describe("ProjectsSection", () => {
 
     expect(html, "the card shows the wait").toContain('role="progressbar"');
     expect(html, "the card is marked busy").toContain('aria-busy="true"');
+    expect(html, "the progress is announced as unknown").not.toContain("aria-valuenow");
+    expect(html, "a stable region announces the state").toContain("Preparing Example project");
     expect(html, "no way into a project that is not prepared").not.toContain(
       'href="/project/uuid-a"',
     );

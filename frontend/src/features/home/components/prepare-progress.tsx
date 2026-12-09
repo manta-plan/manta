@@ -22,9 +22,6 @@ export function PrepareProgress({ label }: { label: string }) {
     <div
       role="progressbar"
       aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
       className="bg-surface-700 h-1 w-full overflow-hidden rounded-full"
     >
       <div

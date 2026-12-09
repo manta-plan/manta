@@ -98,11 +98,19 @@ function ProjectCard({
       </div>
     </>
   );
+  const announcement = {
+    loading: `Preparing ${project.name}`,
+    ready: `${project.name} is ready to open`,
+    error: `Could not prepare ${project.name}. You can retry or open it anyway`,
+  }[readiness.status];
   return (
     <div
       data-tour={project.name.toLowerCase() === "example project" ? "example-project" : undefined}
       className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
     >
+      <span role="status" className="sr-only">
+        {announcement}
+      </span>
       {preparing ? (
         <div aria-busy="true" className={cardBody}>
           {details}
