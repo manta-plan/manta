@@ -22,7 +22,7 @@ The catalogue is the description of every block: its name, its settings as JSON 
 The `playbook` package has two layers.
 `playbook.blocks` defines a block and everything needed to describe one without running it.
 `playbook.playbooks` chains blocks into playbooks, checks them and runs them.
-The block layer never imports the playbook layer, so a block library depends on the block layer alone.
+The block layer never imports the playbook layer, so a playbook library depends on the block layer alone.
 [Architecture](architecture.md#the-packages-and-their-dependencies) lists the test that checks this rule.
 
 ## A block describes itself on its class
@@ -66,7 +66,7 @@ If the playbook lists a dimension that the record does not populate, the problem
 A playbook names its blocks as strings, such as `time_partition`.
 A name is all a playbook needs, because no single Python environment can import every block.
 
-A block library registers each block with `register_lazy`, as a name and the module that holds it.
+A playbook library registers each block with `register_lazy`, as a name and the module that holds it.
 Importing the library then makes every name known without importing a single block module.
 A process learns which libraries to import from the `MANTA_BLOCK_SOURCES` environment variable.
 So `playbook_library` imports in an environment with no PyPSA.

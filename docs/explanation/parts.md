@@ -39,7 +39,7 @@ For the technology behind each part, see [Architecture](architecture.md#technolo
 
 The diagram below shows the parts of Manta in their three areas, and the order in which a study uses them.
 
-![An analyst or modeller works in the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a block library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The block library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other block libraries are planned.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
+![An analyst or modeller works in the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a playbook library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The playbook library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
 
 A run performs its analysis as blocks chained together into something you can run (a [playbook](../user-guide/concepts.md)).
 A block is one unit of work in an energy model workflow, such as optimising future capacities.
@@ -60,11 +60,11 @@ Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
 | ----------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | [Web app](#web-app)                             | `frontend/`                                                              | The web app requires the backend and a datarecord session.              |
 | [Backend](#backend)                             | `backend/`                                                               | The backend requires the runner and the services of a deployment.       |
-| [Runner](#runner)                               | `runner/`                                                                | The runner requires Prefect and the container image of a block library. |
+| [Runner](#runner)                               | `runner/`                                                                | The runner requires Prefect and the container image of a playbook library. |
 | [Datarecord session](#datarecord-session)       | `datarecord-session/`                                                    | A session requires the backend, which starts it and checks its queries. |
 | [The `playbook` package](#the-playbook-package) | `playbook/`                                                              | `playbook` runs a playbook in one Python process, with no other part.   |
-| [Block & playbook library](#block-libraries)             | `playbook-library/`                                                      | A block or library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](TODO) by following this as an example.         |
-| [Data records](#data)                           | The [datarecord repository](https://github.com/energy-models/datarecord) | datarecord reads and writes a data record with no dependency on Manta, and can be [adopted](TODO) by your tool.        |
+| [Playbook library](#playbook-library)           | `playbook-library/`                                                      | A playbook library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](../howto/prepare-for-manta.md#split-your-workflow-into-blocks) by following this as an example.         |
+| [Data records](#data)                           | The [datarecord repository](https://github.com/energy-models/datarecord) | datarecord reads and writes a data record with no dependency on Manta, and can be [adopted](../howto/prepare-for-manta.md#convert-your-model-to-data-records-and-back) by your tool.        |
 | [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment starts the entire system, so depends on the other parts.                             |
 
 ## The platform
@@ -91,7 +91,7 @@ So the backend is modelling tool-agnostic, and a long run continues while the ba
 The runner carries out a run.
 It goes through the playbook in order, and runs each block in an isolated environment with the block's own software (a container).
 This isolation ensures that blocks with conflicting software can run in the same playbook.
-The runner schedules its work with [Prefect](https://www.prefect.io), an open-source orchestration tool, and it is designed to work with any block library.
+The runner schedules its work with [Prefect](https://www.prefect.io), an open-source orchestration tool, and it is designed to work with any playbook library.
 
 ### Datarecord session
 
@@ -112,12 +112,12 @@ It checks a playbook before anything runs, and it can run a whole playbook in on
 The backend checks a run with the same package, so the check is the same on a laptop and in Manta.
 `playbook` contains no block of its own and depends on no other part of Manta.
 
-### Block libraries
+### Playbook library
 
-A block library is a Python package of blocks and playbooks, with the modelling tool that its blocks use.
-`playbook-library` is the block library included in Manta.
+A playbook library is a Python package of blocks and playbooks, with the modelling tool that its blocks use.
+`playbook-library` is the playbook library included in Manta.
 Currently, it has blocks that answer two planning questions with PyPSA: what to build and when (capacity expansion), and how the system runs hour by hour (dispatch).
-[Planned parts](#planned-parts) has the plan for running other block libraries with Manta.
+[Planned parts](#planned-parts) has the plan for running other playbook libraries with Manta.
 
 ## Data
 
@@ -142,10 +142,10 @@ For more detail, see [Deployment topology](deployment.md).
 
 The diagram below shows which part each kind of contributor works in.
 
-![A modelling tool developer changes a block or a playbook in the block library, and what a block or a playbook may declare in the playbook package. A data engineer changes how a data record is stored in datarecord, and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend, and how a run is scheduled in the runner. An operator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
+![A modelling tool developer changes a block or a playbook in the playbook library, and what a block or a playbook may declare in the playbook package. A data engineer changes how a data record is stored in datarecord, and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend, and how a run is scheduled in the runner. An operator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
 
 Each part has its own folder, its own tests, and its own guide, so a contributor to one part doesn't need to understand the others.
-Tests in the repository keep it that way: they fail if `playbook` or a block library imports code of the platform.
+Tests in the repository keep it that way: they fail if `playbook` or a playbook library imports code of the platform.
 [Architecture](architecture.md#the-packages-and-their-dependencies) lists these rules.
 
 The table below shows the guide to read before you change each part.
@@ -167,7 +167,7 @@ The table below shows the guide to read before you change each part.
     This section describes work that is not built yet.
     Our [website](https://manta-plan.org/#roadmap) has our high-level roadmap, [Planned changes](planned-changes.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
 
-- We plan for a block library to live in a repository of its own.
+- We plan for a playbook library to live in a repository of its own.
   A new block or a new modelling tool then requires no change to Manta.
   [Issue #188](https://github.com/manta-plan/manta/issues/188) tracks this work.
 - We plan to publish `playbook` as a package, with a command that runs a playbook from a terminal.

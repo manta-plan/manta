@@ -24,7 +24,7 @@ They are at the root of `docs/explanation/`, beside the landing page of the sect
 | The parts of Manta, `parts.md`              | What is Manta made of, where does each part live, which parts work alone, and what is built?  | New. It starts from the parts list on the [docs home page](../../../index.md) and the package table in [Architecture](../../../explanation/architecture.md).    |
 | Technology choices, `technology-choices.md` | Why this technology, which alternative did it replace, and what does it cost?                 | New. It starts from the Technologies table in Architecture, and the author supplies the reasons.                                                           |
 
-The parts of Manta has one entry for each part: the web app, the backend, `playbook`, the block libraries, the runner, the data record with its session, and the deployment files.
+The parts of Manta has one entry for each part: the web app, the backend, `playbook`, the playbook libraries, the runner, the data record with its session, and the deployment files.
 An entry states what the part does, where it lives, whether it works without the rest of Manta, what is built, and which group to read next.
 The docs home page keeps its diagram and links to this page for the rest.
 
@@ -42,7 +42,7 @@ No page in this group describes the backend.
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Why blocks and playbooks, `playbooks/why.md`                         | Why would I describe my workflow as blocks and a playbook, with or without Manta?         | New. It starts from the last paragraphs of the packages section in [Architecture](../../../explanation/architecture.md#the-packages-and-their-dependencies), `playbook/README.md`, and the table of counterparts in [PR #384](https://github.com/manta-plan/manta/pull/384). |
 | Blocks, playbooks, and the catalogue, `playbooks/blocks-and-playbooks.md` | Why is a block described as data, and how does a playbook chain and check blocks?         | [Blocks, playbooks and the catalogue](../../../explanation/blocks-and-playbooks.md), moved after [PR #523](https://github.com/manta-plan/manta/pull/523) merges.                                                                                                      |
-| Environments and block libraries, `playbooks/environments.md`        | How does a block bring its own dependencies, and how does a block library reach Manta?    | The Environments and Two images sections of [Deployment topology](../../../explanation/deployment.md).                                                                                                                                                               |
+| Environments and playbook libraries, `playbooks/environments.md`        | How does a block bring its own dependencies, and how does a playbook library reach Manta?    | The Environments and Two images sections of [Deployment topology](../../../explanation/deployment.md).                                                                                                                                                               |
 
 Why blocks and playbooks covers four subjects:
 
@@ -143,7 +143,7 @@ Each one is its own piece of work and is not a step of this plan.
 | Write a block and run a playbook on your laptop     | How-to    | Modelling tool developers | No guide exists. `playbook/README.md` and [Blocks and playbooks](../../../installation/blocks-and-playbooks.md) have parts of it.    |
 | Run a block or a playbook from a terminal           | How-to    | Modelling tool developers | No page exists. [Issue #122](https://github.com/manta-plan/manta/issues/122) tracks a command for it.                                |
 | Prepare a modelling framework or workflow for Manta | How-to    | Modelling tool developers | [Prepare a framework or workflow](../../../howto/prepare-for-manta.md) exists.                                                       |
-| Add a block library to Manta                        | How-to    | Modelling tool developers | No page exists, and it needs a change to this repository until [issue #188](https://github.com/manta-plan/manta/issues/188) is done. |
+| Add a playbook library to Manta                        | How-to    | Modelling tool developers | No page exists, and it needs a change to this repository until [issue #188](https://github.com/manta-plan/manta/issues/188) is done. |
 | Deploy Manta on a virtual machine                   | How-to    | Operators                 | `README.md` has a section on test deployments.                                                                                       |
 | Harden a deployment on a client's servers           | How-to    | Operators                 | [Issue #293](https://github.com/manta-plan/manta/issues/293) tracks it.                                                              |
 | The schema of a data record                         | Reference | Data engineers            | No page exists.                                                                                                                      |
@@ -159,7 +159,7 @@ The paths are on the docs home page, `docs/index.md`, in place of its Where to s
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Everyone                         | Manta's purpose, The parts of Manta, Users and scope, What Manta will become, Technology choices                                                                                                                                                        |
 | App users                        | The user guide as it is today, then What Manta will become                                                                                                                                                                                              |
-| Modelling tool developers        | The parts of Manta, Why blocks and playbooks, Write a block and run a playbook on your laptop, Prepare a modelling framework or workflow for Manta, Blocks, playbooks, and the catalogue, Environments and block libraries, then the playbook reference |
+| Modelling tool developers        | The parts of Manta, Why blocks and playbooks, Write a block and run a playbook on your laptop, Prepare a modelling framework or workflow for Manta, Blocks, playbooks, and the catalogue, Environments and playbook libraries, then the playbook reference |
 | Data engineers                   | The parts of Manta, Data records, The data schema, How the web app reads a data record, then the datarecord docs                                                                                                                                        |
 | Manta developers, backend        | The parts of Manta, Architecture, The backend, Orchestration with Prefect, Run lifecycle, Sign-in and access, then the REST API reference                                                                                                               |
 | Manta developers, frontend       | The parts of Manta, Architecture, The web app, How the web app reads a data record, then the REST API reference                                                                                                                                         |
@@ -177,7 +177,7 @@ Eighteen are draw.io files, and five stay in Mermaid.
 | 3   | The services                        | Which processes run, and how do they talk?                                | Manta developers          | draw.io | Architecture                        | Architecture has a flowchart without the session or the proxy, and `docs/manta-v1-architecture-technical.drawio` is a draft. |
 | 4   | Inside the backend                  | Which service of the backend does a request reach?                        | Manta developers          | draw.io | The backend                         | Architecture has a flowchart.                                                      |
 | 5   | Inside the web app                  | Which feature calls which route, and which one reads the data record?     | Manta developers          | draw.io | The web app                         | None.                                                                              |
-| 6   | Inside a block container            | What is in a block's image, and what does it call?                        | Modelling tool developers | draw.io | Environments and block libraries    | Run lifecycle has a flowchart of data between containers.                          |
+| 6   | Inside a block container            | What is in a block's image, and what does it call?                        | Modelling tool developers | draw.io | Environments and playbook libraries    | Run lifecycle has a flowchart of data between containers.                          |
 | 7   | Where a contribution goes           | Which part does a block, a playbook, a page, or a schema change go to?    | Everyone                  | draw.io | The parts of Manta                  | Manta's purpose has a draft image of the community.                                |
 | 8   | A study from model to results       | Which part is behind each stage of a study?                               | App users                 | draw.io | How a project works in Manta        | The page has the stages as an SVG, without the parts.                              |
 | 9   | One run from click to result        | Which service does what, in which order?                                  | Manta developers          | Mermaid | Run lifecycle                       | Architecture has it as a sequence diagram.                                         |
@@ -190,7 +190,7 @@ Eighteen are draw.io files, and five stay in Mermaid.
 | 16  | Manta on a laptop                   | What does the Compose stack start?                                        | Operators                 | draw.io | Deployment                          | None.                                                                              |
 | 17  | Manta on one virtual machine        | What runs where on the hosted instance, and what is open to the internet? | Operators                 | draw.io | Deployment                          | None.                                                                              |
 | 18  | Manta on Kubernetes                 | What runs in which namespace? This diagram is planned.                    | Operators                 | draw.io | What Manta will become              | Deployment topology has a flowchart.                                               |
-| 19  | From code to a running container    | How does a change, or a block library, become an image that runs?         | Operators                 | draw.io | Deployment                          | None.                                                                              |
+| 19  | From code to a running container    | How does a change, or a playbook library, become an image that runs?         | Operators                 | draw.io | Deployment                          | None.                                                                              |
 | 20  | Trust boundaries                    | Whose code runs where, and what crosses each boundary?                    | Operators                 | draw.io | Trust boundaries                    | None.                                                                              |
 | 21  | The import rules                    | Which package may import which?                                           | Manta developers          | Mermaid | Architecture                        | Architecture has it.                                                               |
 | 22  | The interfaces between the parts    | Which document or protocol does each pair of parts share?                 | Manta developers          | draw.io | Architecture                        | None.                                                                              |
@@ -208,7 +208,7 @@ The colours are from the Okabe-Ito palette that the docs-writing skill sets.
 | In a diagram                      | Meaning                                                                                          |
 | --------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Blue, `#0072B2`                   | A part of the platform: the web app, the backend, the runner, the datarecord session, the deployment files. |
-| Bluish green, `#009E73`           | What modelling tool developers write: a block, a playbook, a block library, an environment, and the `playbook` package they build on. |
+| Bluish green, `#009E73`           | What modelling tool developers write: a block, a playbook, a playbook library, an environment, and the `playbook` package they build on. |
 | Orange, `#E69F00`                 | Data: a data record, a revision, a schema.                                                       |
 | Reddish purple, `#CC79A7`         | An open-source project or a service that Manta uses: Prefect, Keycloak, PostgreSQL, the object store, datarecord, PyPSA. |
 | Sky blue, `#56B4E9`               | A person or an organisation.                                                                     |
@@ -264,7 +264,7 @@ The labels are from the existing set.
 | Rearrange the Platform explanation pages                                  | `documentation`, `backend`, `frontend`     | Step 5.                                                                                                                           |
 | Rewrite Deployment for the places Manta runs today                        | `documentation`, `deployment`              | Step 6. Trust boundaries has issue #71.                                                                                           |
 | Write Technology choices                                                  | `documentation`                            | Step 7.                                                                                                                           |
-| How-to: write a block and run a playbook on your laptop                   | `documentation`, `playbooks`               | A guide in `docs/howto/` that needs no part of Manta but `playbook` and a block library.                                          |
+| How-to: write a block and run a playbook on your laptop                   | `documentation`, `playbooks`               | A guide in `docs/howto/` that needs no part of Manta but `playbook` and a playbook library.                                          |
 | How-to: run a block or a playbook from a terminal                         | `documentation`, `playbooks`               | A guide for the calls that exist today, before the command of issue #122.                                                         |
 | How-to: deploy Manta on a virtual machine                                 | `documentation`, `deployment`              | A guide from the test deployment section of `README.md`.                                                                          |
 | Reference: the schema of a data record                                    | `documentation`                            | A page of the dimensions, properties, and attributes of today's schema.                                                           |
@@ -274,7 +274,7 @@ The labels are from the existing set.
 | Resume a run from its last finished step                                  | `backend`, `enhancement`                   | The open question on resuming a run.                                                                                              |
 | Share the block pool between tenants                                      | `deployment`, `needs discussion`           | The open question on tenants and pools.                                                                                           |
 
-The guide for adding a block library waits for issue #188, and the hardening guide has issue #293.
+The guide for adding a playbook library waits for issue #188, and the hardening guide has issue #293.
 
 ## Steps
 
@@ -287,7 +287,7 @@ The pull request that moves a page updates every link to it, and adds no redirec
    Add the three new reader tags, and write the groups, the page rules, and the legend into `project.md` of the docs-writing skill.
 2. Write What Manta will become from Planned changes, after [PR #618](https://github.com/manta-plan/manta/pull/618) merges, and remove Planned changes.
    Give every planned section on the other explanation pages its Planned admonition.
-3. Write Why blocks and playbooks, with diagram 23, and Environments and block libraries.
+3. Write Why blocks and playbooks, with diagram 23, and Environments and playbook libraries.
    Move Blocks, playbooks and the catalogue into the group.
 4. Write the three Data pages, after PR #466 and PR #582 merge.
 5. Move Architecture, Orchestration with Prefect, and Run lifecycle into the Platform group, and split The backend from Architecture.

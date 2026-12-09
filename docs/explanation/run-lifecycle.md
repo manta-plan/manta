@@ -24,12 +24,12 @@ The one-shot `playbooks-provision` service runs `python -m runner.deploy`, which
 The two workers start once it has finished.
 
 The third is the catalogue.
-A block library generates it in the environment that can import its blocks, and `playbook-library` commits it as `catalogue.json`.
+A playbook library generates it in the environment that can import its blocks, and `playbook-library` commits it as `catalogue.json`.
 The backend reads it from the installed `playbook-library`, and passes it to every run.
 
 Adding a block today therefore means a regenerated catalogue, a rebuilt block image and a backend that runs with the new `playbook-library`.
 All three come from the same package in this repository.
-[Planned changes](planned-changes.md#block-libraries-outside-this-repository) describes how that is meant to change.
+[Planned changes](planned-changes.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
 
 ## While a user prepares a run
 
@@ -123,7 +123,7 @@ It checks the settings against the block's settings model, creates a fresh insta
 The block reads its input revision from the store, does its work, and writes its result as a new revision.
 `run-block` then publishes the new record as a table artifact on its flow run, through the Prefect API.
 
-The container gets the Prefect API address, the object store address and credentials, and the block libraries to import.
+The container gets the Prefect API address, the object store address and credentials, and the playbook libraries to import.
 It gets no route to the application database or the identity provider.
 
 ## How data moves between steps
