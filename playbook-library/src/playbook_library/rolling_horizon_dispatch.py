@@ -22,6 +22,7 @@ from playbook_library.pypsa_helpers import (
     investment_periods,
     nominal_attr,
     remove_unbuilt_cohorts,
+    set_framework_log_levels,
     solve_and_write,
     to_network,
     unscope_global_constraints,
@@ -238,6 +239,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         which PyPSA itself only logs.
         """
         self.drop_split_global_constraints(n)
+        set_framework_log_levels()
         logger = logging.getLogger("pypsa.optimization.abstract")
         failed = FailedWindows()
         level = logger.level
