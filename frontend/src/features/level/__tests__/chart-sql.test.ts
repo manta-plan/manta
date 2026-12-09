@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
+import { statisticsFor } from "../chart/statistics";
 import { ALL_ENTITIES } from "../level";
 import type { QueryContext, LevelQueryScope } from "../level-sql";
 import {
@@ -40,6 +41,19 @@ beforeEach(() => {
 });
 
 describe("chart SQL", () => {
+  it.each([
+    ["Starting available generation by carrier", "carrier, capacity AS cap"],
+    ["Actual available generation by carrier", "carrier, coalesce(capacity_opt, capacity) AS cap"],
+  ])("loads %s from its selected capacity in Inspect", async (label, capacity) => {
+    const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
+    await statistic.load({
+      ...query,
+      carrier: () => ({ name: "solar", color: "blue" }),
+      priceUnit: "EUR/MWh",
+    });
+    expect(queries.some((sql) => sql.includes(capacity))).toBe(true);
+  });
+
   it("picks where an attribute sits from the manifest's dims", () => {
     expect(attributeDim(["entity", "connection"])).toBe("connection");
     expect(attributeDim(["bus"])).toBe("bus");
