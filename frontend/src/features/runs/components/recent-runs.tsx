@@ -8,6 +8,7 @@ import { FiChevronLeft, FiChevronRight, FiPlay, FiRefreshCw, FiSearch, FiX } fro
 import { runsPageSize, useRunsStore } from "../store/runs-store";
 import { OverviewSectionHeader } from "./workspace-overview-parts";
 import { RunsTable } from "./runs-table";
+import { StopRunError } from "./stop-run-button";
 
 const secondaryButtonClassName =
   "border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex h-8 items-center gap-1.5 rounded border px-3 text-[12px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
@@ -76,6 +77,8 @@ export function RecentRuns() {
           ) : null}
         </form>
       </OverviewSectionHeader>
+
+      <StopRunError className="border-surface-700 border-b px-5 py-3" />
 
       {shouldShowTableArea ? (
         hasRuns ? (

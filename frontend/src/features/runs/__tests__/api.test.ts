@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, getJson, postJson } from "../../../api/manta";
 import {
+  cancelRun,
   createRun,
   getProjectRun,
   getRunLogs,
@@ -153,7 +154,7 @@ describe("project scoped requests", () => {
   it("passes on the backend's refusal of a run beyond the user's active run limit", async () => {
     const refusal = new ApiError(
       429,
-      "Active run limit reached (2). Wait for one of your runs to finish, then try again.",
+      "Active run limit reached (2). Wait for one of your runs to finish, or stop one, then try again.",
     );
     mockedPostJson.mockRejectedValue(refusal);
 
@@ -165,6 +166,16 @@ describe("project scoped requests", () => {
         dataRecord: { name: "x", revision_uuid: revision } as never,
       }),
     ).rejects.toBe(refusal);
+  });
+});
+
+describe("cancelRun", () => {
+  it("asks the backend to cancel the run and returns the run as it is then", async () => {
+    const cancelling = { uuid: "r1", project_uuid: "uuid-a", status: "CANCELLING" };
+    mockedPostJson.mockResolvedValue(cancelling);
+
+    await expect(cancelRun("r1")).resolves.toBe(cancelling);
+    expect(mockedPostJson).toHaveBeenCalledWith("/v1/runs/r1/cancel", {});
   });
 });
 

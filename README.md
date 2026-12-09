@@ -170,10 +170,10 @@ That has consequences for what you see:
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
   Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
-  The run form still lets you change these values, and the backend accepts a run that changes them.
+  The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
-  Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
+  When the run completes, the frontend asks the backend to publish its results as references of that store, and Inspect and Analyse list them after the next refresh.
 - A run does not take a scenario yet: the scenario you pick is only a label.
 - Creating scenarios, changes and entities is switched off for the MVP: the dialogs open as a preview, with their create button disabled and a note that it is coming soon.
   Only "Set" is offered as a change operation.
@@ -213,9 +213,9 @@ That has consequences for what you see:
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs.
 7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
-   It does not show the result of your own run, which is not a reference of the store yet.
+   Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
-   The charts show the same two results.
+   The charts show the same results.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
@@ -224,7 +224,7 @@ That has consequences for what you see:
 | --- | --- | --- |
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
 | Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
-| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results` | Any other record, which has no results, and the result of your own run |
+| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
 | Scenarios | Viewing the scenario, and editing or removing drafts already in the browser | Creating scenarios, changes and entities (coming soon), saving them, and running on them |
 | Login | Username and password, and guest | |
 
@@ -257,7 +257,8 @@ manta/
 ├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak) — see docker/README.md
 ├── docs/              # the documentation site, built with MkDocs
 ├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
-└── tools/docs/        # helpers that generate parts of the docs site
+├── tools/docs/        # helpers that generate parts of the docs site
+└── tools/user-sync/   # creates user accounts from a Google Sheet — see tools/user-sync/README.md
 ```
 
 `playbook/` and `playbook-library/` are standalone Python packages that know nothing about the Manta app: the first defines what a block and a playbook are, the second is the modelling content built on them.

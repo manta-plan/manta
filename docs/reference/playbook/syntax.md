@@ -738,10 +738,15 @@ dispatch:
   optimize_config:
     horizon: 168
     overlap: 24
-  load_shedding: {}
+  preparation:
+    load_shedding: {}
 ```
 
 With these settings, the rolling horizon dispatch runs in windows of 168 hours that overlap by 24 hours, and adds load shedding.
+The `preparation` of each optimisation step changes the model after aggregation and before the solver runs.
+Its `clip_p_max_pu` sets small time-varying availabilities to 0, as PyPSA-Eur does.
+For the step `dispatch`, `preparation.load_shedding` adds a load-shedding generator at every bus, at the cost and size it sets.
+An empty mapping (`{}`) uses the default cost and size, and a step without `preparation.load_shedding` adds no load shedding.
 `capacity-expansion` has no default settings.
 
 The `initial_data` of both playbooks lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
