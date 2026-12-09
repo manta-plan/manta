@@ -341,20 +341,18 @@ def follow(n: pypsa.Network, model: Model, full: Model, start: int, length: int)
     """Change the data of `model` to the window of `full` from `start`, and return True.
 
     Returns False, with `model` unchanged, if the window does not fit the structure of
-    `model`. Over investment periods, a window with a period starting within it does not,
-    nor does a window limiting ramps that starts a period.
+    `model`, such as a window limiting ramps that starts an investment period.
     """
-    window = SnapshotWindow.build(
-        n, n.snapshots[start : start + length], options.optimization.model_snapshot_index
-    )
-    within = n._multi_invest and window.period_start_mask().values[1:].any()
-    if within or ramps_into_period(n, model, start):
+    if ramps_into_period(n, model, start):
         return False
     labels = variable_map(model, full, start, length)
     if labels is None or not update_constraints(n, model, full, labels, start, length):
         return False
     update_bounds(model, full, start, length)
     update_objective(model, full, labels)
+    window = SnapshotWindow.build(
+        n, n.snapshots[start : start + length], options.optimization.model_snapshot_index
+    )
     relabel(model, window)
     n._optimize_window = window
     n._model = model
@@ -433,8 +431,6 @@ def solve_windows(
                 if cached is not None:
                     cached[1].close()
                 model = build_model(n, snapshots[start : start + length], config)
-                if model.objective.is_quadratic:
-                    raise NotImplementedError("Rolling horizon dispatch of a quadratic objective")
                 solver = solver_for(model, config)
                 models[length] = (model, solver)
             solver.solver_model.clearSolver()
