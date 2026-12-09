@@ -10,11 +10,18 @@ from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
+import pytest
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
+
+pytestmark = pytest.mark.xdist_group("playbook-runs")
+"""Each run solves a PyPSA model in a block container of its own on the shared stack,
+so tests that start runs on several xdist workers at once compete for the CI runner's
+few cores, and a run that waits to finish can outlast _RUN_COMPLETION_TIMEOUT. So they
+run on one xdist worker, one after another."""
 
 _LIBRARY_PLAYBOOK = "capacity-expansion"
 """Runs cluster and expansion_overnight with the library's own default inputs
