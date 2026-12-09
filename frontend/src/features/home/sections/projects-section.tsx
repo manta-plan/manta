@@ -16,8 +16,10 @@ import { Menu } from "@base-ui/react/menu";
 import { Link } from "wouter";
 import { ApiError } from "../../../api/manta";
 import { deleteProject } from "../api";
-import { useProjects, useProjectsCache } from "../lib/home-data";
+import type { ProjectResponse } from "../api";
+import { useProjectReadiness, useProjects, useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
+import { PrepareProgress } from "../components/prepare-progress";
 import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
@@ -67,6 +69,103 @@ function ProjectsError({ error, onRetry }: { error: string; onRetry: () => void 
   );
 }
 
+function ProjectCard({
+  project,
+  removing,
+  onRename,
+  onRemove,
+}: {
+  project: ProjectResponse;
+  removing: boolean;
+  onRename: () => void;
+  onRemove: () => void;
+}) {
+  const readiness = useProjectReadiness(project.uuid);
+  const preparing = readiness.status === "loading";
+  const details = (
+    <>
+      <LuFolder size={22} className="text-accent-400" />
+      <div className="min-w-0">
+        <div className="text-surface-50 truncate pr-7 text-[13px] font-medium">{project.name}</div>
+        <div
+          className="text-surface-400 mt-0.5 truncate text-[11px]"
+          title={new Date(project.updated_at).toLocaleString()}
+        >
+          {preparing
+            ? "Preparing the project's data…"
+            : `Edited ${new Date(project.updated_at).toLocaleString()}`}
+        </div>
+      </div>
+    </>
+  );
+  return (
+    <div
+      data-tour={project.name.toLowerCase() === "example project" ? "example-project" : undefined}
+      className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
+    >
+      {preparing ? (
+        <div aria-busy="true" className={cardBody}>
+          {details}
+          <PrepareProgress label={`Preparing ${project.name}`} />
+        </div>
+      ) : (
+        <>
+          <Link href={`/project/${project.uuid}`} className={cardBody}>
+            {details}
+          </Link>
+          {readiness.status === "error" && (
+            <div className="text-warn-500 flex items-center gap-2 px-4 pb-3 text-[11px]">
+              <LuTriangleAlert size={12} />
+              <span className="min-w-0 flex-1 truncate" title={readiness.error}>
+                Couldn't prepare the data. Opening may take longer.
+              </span>
+              <button
+                type="button"
+                onClick={readiness.retry}
+                className="text-surface-200 hover:text-surface-50 font-medium underline outline-none"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      <Menu.Root>
+        <Menu.Trigger
+          aria-label={`Open actions for ${project.name}`}
+          title="Actions"
+          disabled={removing}
+          className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50"
+        >
+          <LuEllipsis size={16} />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner className="outline-none" sideOffset={4} align="end">
+            <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-[200px] rounded-md border py-1 text-[13px] shadow-2xl shadow-black/50 outline-none">
+              <Menu.Item
+                onClick={onRename}
+                className="data-[highlighted]:bg-accent-600 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
+              >
+                <LuPencil size={14} />
+                <span>Rename</span>
+              </Menu.Item>
+              <Menu.Item
+                onClick={onRemove}
+                disabled
+                title={PROJECTS_LOCKED_REASON}
+                className="text-surface-500 flex cursor-not-allowed items-center gap-2 px-3 py-1.5 outline-none"
+              >
+                <LuTrash2 size={14} />
+                <span>Remove</span>
+              </Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
+  );
+}
+
 export function ProjectsSection() {
   const projects = useProjects();
   const projectsCache = useProjectsCache();
@@ -75,7 +174,10 @@ export function ProjectsSection() {
   const removeProject = useAppStore((s) => s.removeProject);
   const setStatusMessage = useAppStore((s) => s.setStatusMessage);
   const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
-  const [projectToRemove, setProjectToRemove] = useState<{ id: string; name: string } | null>(null);
+  const [projectToRemove, setProjectToRemove] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   const confirmRemoveProject = async () => {
     if (!projectToRemove) return;
@@ -143,66 +245,19 @@ export function ProjectsSection() {
       ) : (
         <div className={projectsGrid}>
           {projects.data.map((project) => (
-            <div
-              data-tour={
-                project.name.toLowerCase() === "example project" ? "example-project" : undefined
-              }
+            <ProjectCard
               key={project.uuid}
-              className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
-            >
-              <Link href={`/project/${project.uuid}`} className={cardBody}>
-                <LuFolder size={22} className="text-accent-400" />
-                <div className="min-w-0">
-                  <div className="text-surface-50 truncate pr-7 text-[13px] font-medium">
-                    {project.name}
-                  </div>
-                  <div
-                    className="text-surface-400 mt-0.5 truncate text-[11px]"
-                    title={new Date(project.updated_at).toLocaleString()}
-                  >
-                    Edited {new Date(project.updated_at).toLocaleString()}
-                  </div>
-                </div>
-              </Link>
-              <Menu.Root>
-                <Menu.Trigger
-                  aria-label={`Open actions for ${project.name}`}
-                  title="Actions"
-                  disabled={removingProjectId === project.uuid}
-                  className="text-surface-400 hover:bg-surface-700 hover:text-surface-50 absolute top-2 right-2 flex h-7 w-7 items-center justify-center rounded opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100 disabled:opacity-50"
-                >
-                  <LuEllipsis size={16} />
-                </Menu.Trigger>
-                <Menu.Portal>
-                  <Menu.Positioner className="outline-none" sideOffset={4} align="end">
-                    <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-[200px] rounded-md border py-1 text-[13px] shadow-2xl shadow-black/50 outline-none">
-                      <Menu.Item
-                        onClick={() =>
-                          openRenameProjectDrawer({
-                            id: project.uuid,
-                            name: project.name,
-                            description: project.description ?? undefined,
-                          })
-                        }
-                        className="data-[highlighted]:bg-accent-600 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
-                      >
-                        <LuPencil size={14} />
-                        <span>Rename</span>
-                      </Menu.Item>
-                      <Menu.Item
-                        onClick={() => setProjectToRemove({ id: project.uuid, name: project.name })}
-                        disabled
-                        title={PROJECTS_LOCKED_REASON}
-                        className="text-surface-500 flex cursor-not-allowed items-center gap-2 px-3 py-1.5 outline-none"
-                      >
-                        <LuTrash2 size={14} />
-                        <span>Remove</span>
-                      </Menu.Item>
-                    </Menu.Popup>
-                  </Menu.Positioner>
-                </Menu.Portal>
-              </Menu.Root>
-            </div>
+              project={project}
+              removing={removingProjectId === project.uuid}
+              onRename={() =>
+                openRenameProjectDrawer({
+                  id: project.uuid,
+                  name: project.name,
+                  description: project.description ?? undefined,
+                })
+              }
+              onRemove={() => setProjectToRemove({ id: project.uuid, name: project.name })}
+            />
           ))}
         </div>
       )}
