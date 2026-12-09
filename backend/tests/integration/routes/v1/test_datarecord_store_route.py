@@ -13,7 +13,7 @@ import httpx2
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from datarecord import Workspace
-from datarecord_session_fake import SessionFaults
+from datarecord_session_fake import DATARECORD_SESSIONS, SessionFaults
 from dotenv import dotenv_values
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -775,6 +775,7 @@ def project_with_draft(
     return project_uuid, base
 
 
+@DATARECORD_SESSIONS
 def test_commit_datarecord_revision(
     datarecord_api: TestClient,
     app_server: str,
@@ -807,6 +808,7 @@ def test_commit_datarecord_revision(
     ] == revision.id
 
 
+@DATARECORD_SESSIONS
 @pytest.mark.parametrize(
     ("reference", "expected", "operation", "status_code", "says", "claims"),
     [
@@ -852,6 +854,7 @@ def test_commit_datarecord_revision_refuses(
     )
 
 
+@DATARECORD_SESSIONS
 def test_commit_datarecord_revision_fails_when_the_session_cannot_write(
     datarecord_api: TestClient,
     app_server: str,
@@ -885,6 +888,7 @@ def _answering(status_code: int, body: JsonValue) -> Callable[[httpx2.Request], 
     return lambda request: httpx2.Response(status_code, json=body)
 
 
+@DATARECORD_SESSIONS
 @pytest.mark.parametrize(
     ("fault", "status_code", "says", "unreferenced"),
     [
@@ -983,6 +987,7 @@ def _failing_put(error: Exception) -> Callable[..., None]:
     return fault
 
 
+@DATARECORD_SESSIONS
 @pytest.mark.parametrize(
     "error",
     [
@@ -1020,6 +1025,7 @@ def test_commit_datarecord_revision_fails_when_the_reference_cannot_move(
     assert _store_file(s3_client, project_uuid)["references"]["draft"]["revision"] == str(base)
 
 
+@DATARECORD_SESSIONS
 def test_commit_datarecord_revision_fails_on_a_reference_to_a_missing_revision(
     datarecord_api: TestClient,
     headers: dict[str, str],
@@ -1050,6 +1056,7 @@ def test_commit_datarecord_revision_fails_on_a_reference_to_a_missing_revision(
     assert {claim.id for claim in store.claims()} == claims, "the failure comes before any claim"
 
 
+@DATARECORD_SESSIONS
 def test_commit_datarecord_revision_conflicts_when_the_reference_moved_meanwhile(
     datarecord_api: TestClient,
     headers: dict[str, str],
