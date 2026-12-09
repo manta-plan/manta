@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { CARRIER_GROUPS, carrierGroupOf } from "./inspect-filters";
 import { BAR_COLOR, CARRIER_COLORS } from "../../project/lib/use-element-chart";
 import { useProjectStore } from "../../project/store/project-store";
+import { SHEDDING_QUANTITIES } from "./result-queries";
 
 const SERIES_PALETTE = [
   "#5699ff",
@@ -17,7 +18,13 @@ const SERIES_PALETTE = [
   "#e45f8c",
   "#9aa5b1",
 ];
-const NAMED_COLORS: Record<string, string> = { Capex: BAR_COLOR, Opex: "#f2a541" };
+const SHED_COLOR = "#e5484d";
+const NAMED_COLORS: Record<string, string> = {
+  Capex: BAR_COLOR,
+  Opex: "#f2a541",
+  [SHEDDING_QUANTITIES.shed]: SHED_COLOR,
+  [SHEDDING_QUANTITIES.firm]: "#8b93a1",
+};
 
 // The record's own carrier colours come first (PyPSA-Eur's tell CCGT from OCGT, solar from solar-hsat).
 export function seriesColor(name: string, index: number, recordColors: Record<string, string>) {
