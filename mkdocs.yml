@@ -115,6 +115,8 @@ watch:
   - CONTRIBUTING.md
 
 extra:
+  status:
+    planned: Planned, and not built yet
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/manta-plan/manta
@@ -162,7 +164,7 @@ nav:
       - Deployment and security:
           - Deployment topology: explanation/deployment/deployment.md
       - Roadmap and open questions:
-          - Planned changes: explanation/planned-changes.md
+          - What Manta will become: explanation/roadmap/what-manta-will-become.md
           - Open questions: explanation/roadmap/open-questions.md
   - Reference:
       - reference/index.md

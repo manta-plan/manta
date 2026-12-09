@@ -66,7 +66,7 @@ Contractions such as "doesn't" are allowed, and so is "e.g." before an example.
   Manta stays the actor for what the software does.
 - **A limit comes with what the reader can do today and with the plan beyond it.**
   State what Manta does "currently", then what that means for the reader, then the plan as "We plan to …" or "Our goal is …".
-  Put the plan in a `note` or `warning` admonition, and link the section of `docs/explanation/planned-changes.md` or the table of stages that tracks it.
+  Put the plan in a `note` or `warning` admonition, and link the section of `docs/explanation/roadmap/what-manta-will-become.md` or the table of stages that tracks it.
   Never write "will support".
   This rule overrides "No history and no promises on a page" in SKILL.md.
 - **State what Manta does and what the reader gains, not what cannot happen.**

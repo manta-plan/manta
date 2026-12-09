@@ -115,6 +115,6 @@ Google Cloud bills each log entry and each metric sample beyond its free allowan
 The severity of a container's log entry is the stream the line went to, stdout or stderr, and not how serious the line is, because the `journald` driver records nothing else.
 
 This decision holds for the current deployment, which is one VM for each instance on Google Cloud.
-Revisit it when the deployment changes, for example to the [Kubernetes target](../../explanation/planned-changes.md#kubernetes).
+Revisit it when the deployment changes, for example to the [Kubernetes target](../../explanation/roadmap/what-manta-will-become.md#kubernetes).
 The agent and its configuration are specific to Google Cloud, so a deployment elsewhere replaces the agent, and keeps the journal and cAdvisor.
 Dashboards and alerts are left for when the measurements show which of them the team needs.

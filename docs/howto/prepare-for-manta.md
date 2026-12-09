@@ -21,7 +21,7 @@ It requires you to understand your framework's data model and how you orchestrat
     To prepare a PyPSA model for use in Manta, see [Prepare a PyPSA model for Manta](prepare-pypsa-model.md).
 
     Our goal is to support as many modelling frameworks as the community is willing and able to contribute,
-    mostly via [Playbook libraries outside this repository](../explanation/planned-changes.md#playbook-libraries-outside-this-repository).
+    mostly via [Playbook libraries outside this repository](../explanation/roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository).
     We hope this guide will support the community to help us achieve our goal.
 
 ## Map your workflow to the parts of Manta

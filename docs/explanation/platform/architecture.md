@@ -79,7 +79,7 @@ Today the only playbook library is `playbook-library`, in this repository, and t
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
-[Planned changes](../planned-changes.md) lists the external systems Manta does not talk to yet, such as a container registry and a solver licence server.
+[What Manta will become](../roadmap/what-manta-will-become.md) describes the external systems Manta does not talk to yet, such as a solver licence server and an organisation's own identity provider.
 
 ## The packages and their dependencies
 
@@ -216,7 +216,7 @@ It then starts the `run-playbook` flow run and records it, and later reads the r
 `AuthService` logs a user in through Keycloak and checks each request's token.
 
 The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
-It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [Planned changes](../planned-changes.md) covers.
+It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [What Manta will become](../roadmap/what-manta-will-become.md) covers.
 
 !!! info "See also"
 
@@ -333,7 +333,7 @@ The other explanation pages go deeper into one part each:
 - [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
 - [Run lifecycle](run-lifecycle.md) explains where a run is checked and what happens when part of it fails.
 - [Deployment topology](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
-- [Planned changes](../planned-changes.md) and [Open questions](../roadmap/open-questions.md) cover what is not built yet.
+- [What Manta will become](../roadmap/what-manta-will-become.md) and [Open questions](../roadmap/open-questions.md) cover what is not built yet.
 
 The reference pages list the interfaces:
 

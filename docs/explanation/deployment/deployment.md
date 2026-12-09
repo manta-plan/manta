@@ -84,7 +84,7 @@ Then the backend and the workers can each restart without the other noticing.
 
     Manta has no Kubernetes deployment yet.
     This section describes the planned production target.
-    [Planned changes](../planned-changes.md#kubernetes) lists the work it needs.
+    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 
 On Kubernetes, each block step runs as a Kubernetes Job.
 The block worker runs no flow itself.
@@ -160,7 +160,7 @@ A running system changes in four ways, and each costs a different amount:
 No change needs a new deployment, because both deployments take the block and the playbook as parameters.
 No change needs a new pool or worker, because one docker pool serves every environment.
 The cost that remains comes from the playbook library sitting in this repository, so the backend and the images change with it.
-[Planned changes](../planned-changes.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
+[What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
 
@@ -214,14 +214,23 @@ A block container gets the Prefect API address, the object store address and cre
 It gets no credentials for the application database or the identity provider.
 Today every block container shares one object store credential for the whole bucket.
 
-The planned rules go further:
+Third-party block code runs inside this tier, so these rules and the planned rules below are what contain it.
+[Open questions](../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
+
+### Planned rules
+
+!!! warning "Planned"
+
+    This section describes work that is not built yet.
+    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
+
+We plan three more rules for a deployment on Kubernetes:
 
 - Block pods run in their own namespace, and a network policy lets them reach only the Prefect API and the object store.
 - Each pod gets credentials scoped to its own run's data, rather than to the whole bucket.
 - Each step has its own pod, so one run cannot read another's memory or scratch disk.
 
-Third-party block code runs inside this tier, so these rules are what contain it.
-[Open questions](../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
+## Reading this page
 
 From this page you can judge which target a change touches.
 A change to a flow or a block reaches every target, and a change to a pool type, an image or a manifest reaches one.

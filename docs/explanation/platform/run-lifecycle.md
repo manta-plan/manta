@@ -34,7 +34,7 @@ The backend reads it from the installed `playbook-library`, and passes it to eve
 
 Adding a block today therefore means a regenerated catalogue, a rebuilt block image and a backend that runs with the new `playbook-library`.
 All three come from the same package in this repository.
-[Planned changes](../planned-changes.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
+[What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
 
 ## While a user prepares a run
 
@@ -202,7 +202,7 @@ The user sees the run at four moments:
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
 The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../../howto/start-and-follow-a-run.md) describes.
-[Planned changes](../planned-changes.md) lists the parts still to come, such as the run's result served as a record.
+[What Manta will become](../roadmap/what-manta-will-become.md) describes the parts still to come.
 
 From these stages you can judge where a new kind of failure is caught.
 A problem the catalogue can describe is caught before the run starts, and one only the block can see is caught in its container.
