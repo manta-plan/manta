@@ -136,7 +136,7 @@ export async function loadCountries(handle: RecordHandle): Promise<string[]> {
 export async function loadBusCarriers(handle: RecordHandle): Promise<string[]> {
   const rows = await runResultSql<{ carrier: string }>(
     handle,
-    "SELECT DISTINCT carrier FROM manta.bus_location WHERE NOT virtual AND carrier IS NOT NULL AND carrier <> '' ORDER BY 1",
+    "SELECT DISTINCT carrier FROM manta.bus_location WHERE carrier IS NOT NULL AND carrier <> '' ORDER BY 1",
   );
   return rows.map((row) => row.carrier);
 }

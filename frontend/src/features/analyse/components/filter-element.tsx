@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import clsx from "clsx";
 import { Popover } from "@base-ui/react/popover";
 import { LuChevronDown, LuListFilter } from "react-icons/lu";
@@ -31,7 +31,12 @@ import {
   type FilterSelection,
 } from "../lib/inspect-filters";
 import { elementsUsing } from "../lib/tab-filters";
-import { useBusCarriers, useCountries, useResultCatalogue } from "../lib/use-result-data";
+import {
+  useBusCarriers,
+  useCountries,
+  useResultCatalogue,
+  type ListState,
+} from "../lib/use-result-data";
 import { useElementItem } from "../lib/element-set-context";
 import type { FilterItem, ElementSetItem } from "../lib/element-sets";
 
@@ -52,33 +57,53 @@ function countryName(code: string) {
   }
 }
 
-/** The values a filter on this dimension can pick, in the order a slider walks them; null while loading. */
-function useDimensionOptions(
-  dimension: FilterDimension,
-  resultId: string,
-): DimensionOption[] | null {
+interface DimensionOptions {
+  /** The values a filter can pick, in the order a slider walks them; null while loading or failed. */
+  options: DimensionOption[] | null;
+  /** Why they could not be read, with a way to ask again. */
+  failure: { error: string; retry: () => void } | null;
+}
+
+const ready = (options: DimensionOption[] | null): DimensionOptions => ({
+  options,
+  failure: null,
+});
+
+function listOptions(
+  state: ListState,
+  option: (value: string) => DimensionOption,
+): DimensionOptions {
+  if (state.status === "error")
+    return { options: null, failure: { error: state.error, retry: state.retry } };
+  return ready(state.status === "ready" ? state.values.map(option) : null);
+}
+
+/** The values a filter on this dimension can pick. */
+function useDimensionOptions(dimension: FilterDimension, resultId: string): DimensionOptions {
   const { periods } = useResultCatalogue();
   const { allBuses } = useInspectFilters();
   const countries = useCountries(resultId, dimension === "country");
   const busCarriers = useBusCarriers(resultId, dimension === "bus_carrier");
   switch (dimension) {
     case "period":
-      return periods.map((period) => ({ value: period, label: period }));
+      return ready(periods.map((period) => ({ value: period, label: period })));
     case "carrier":
-      return CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label }));
+      return ready(CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label })));
     case "bus":
-      return allBuses.map((bus) => ({ value: bus, label: bus }));
+      return ready(allBuses.map((bus) => ({ value: bus, label: bus })));
     case "time":
-      return [];
+      return ready([]);
     case "week":
-      return Array.from({ length: WEEKS_IN_YEAR }, (_, index) => ({
-        value: String(index + 1),
-        label: weekLabel(index + 1),
-      }));
+      return ready(
+        Array.from({ length: WEEKS_IN_YEAR }, (_, index) => ({
+          value: String(index + 1),
+          label: weekLabel(index + 1),
+        })),
+      );
     case "bus_carrier":
-      return busCarriers?.map((carrier) => ({ value: carrier, label: carrier })) ?? null;
+      return listOptions(busCarriers, (carrier) => ({ value: carrier, label: carrier }));
     case "country":
-      return countries?.map((code) => ({ value: code, label: countryName(code) })) ?? null;
+      return listOptions(countries, (code) => ({ value: code, label: countryName(code) }));
   }
 }
 
@@ -295,10 +320,21 @@ function DimensionControl({
   label: string;
   required?: boolean;
 }) {
-  const options = useDimensionOptions(dimension, resultId);
+  const { options, failure } = useDimensionOptions(dimension, resultId);
   const plural = FILTER_DIMENSION_PLURALS[dimension];
   if (control === "range")
     return <RangeControl selection={selection} onChange={onChange} label={label} />;
+  if (failure)
+    return (
+      <div role="alert" className="flex items-center gap-2 text-[12px] text-red-400">
+        <span>
+          Could not load {plural}: {failure.error}
+        </span>
+        <button type="button" onClick={failure.retry} className="text-accent-400 underline">
+          Retry
+        </button>
+      </div>
+    );
   if (options === null)
     return <div className="text-surface-500 text-[12px]">Loading {plural}…</div>;
   if (options.length === 0)
@@ -469,12 +505,19 @@ export function FilterElement({
   const hasFixedHeight = elementItem !== null && itemHeight(elementItem.item) !== null;
   const description = FILTER_DIMENSION_DESCRIPTIONS[item.dimension];
   const title = item.label.trim() || description;
-  const options = useDimensionOptions(item.dimension, resultId);
+  const { options } = useDimensionOptions(item.dimension, resultId);
   const count = elementsUsing(items, item.dimension);
   const applies =
     count === 0
       ? `No element on this tab uses ${description} yet`
       : `Applies to ${count} ${count === 1 ? "element" : "elements"} on “${tabLabel}”`;
+
+  const singleChoice = item.control === "dropdown" || item.control === "slider";
+  const requiredDefault =
+    item.required && singleChoice && options ? (options[0]?.value ?? null) : null;
+  useEffect(() => {
+    if (!isEditing && selection === null && requiredDefault !== null) onSelect([requiredDefault]);
+  }, [isEditing, selection, requiredDefault, onSelect]);
 
   return (
     <section

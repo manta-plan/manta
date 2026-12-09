@@ -233,20 +233,39 @@ export function combineStates(primary: QueryState, compared: QueryState | null):
   };
 }
 
-/** The carriers of the record's buses in a result, read when first asked; null while loading (or if it failed). */
-export function useBusCarriers(resultId: string | null, enabled = true): string[] | null {
-  const catalogue = useContext(ResultCatalogueContext);
-  const result =
-    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("busCarriers", result, enabled ? [] : null, loadBusCarriers);
-  return data ?? null;
+/** A list read from the record for a picker: loading, failed with a way to retry, or ready. */
+export type ListState =
+  | { status: "loading" }
+  | { status: "error"; error: string; retry: () => void }
+  | { status: "ready"; values: string[] };
+
+function listState(read: {
+  data: string[] | undefined;
+  error: unknown;
+  mutate: () => unknown;
+}): ListState {
+  if (read.data) return { status: "ready", values: read.data };
+  if (read.error !== undefined)
+    return {
+      status: "error",
+      error: errorMessage(read.error),
+      retry: () => void read.mutate(),
+    };
+  return { status: "loading" };
 }
 
-/** The countries of the record's buses in a result, read when first asked; null while loading (or if it failed). */
-export function useCountries(resultId: string | null, enabled = true): string[] | null {
+/** The carriers of the record's buses in a result, read when first asked. */
+export function useBusCarriers(resultId: string | null, enabled = true): ListState {
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("countries", result, enabled ? [] : null, loadCountries);
-  return data ?? null;
+  return listState(useResultRead("busCarriers", result, enabled ? [] : null, loadBusCarriers));
+}
+
+/** The countries of the record's buses in a result, read when first asked. */
+export function useCountries(resultId: string | null, enabled = true): ListState {
+  const catalogue = useContext(ResultCatalogueContext);
+  const result =
+    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
+  return listState(useResultRead("countries", result, enabled ? [] : null, loadCountries));
 }
