@@ -7,6 +7,7 @@ import clsx from "clsx";
 import { LuListFilter } from "react-icons/lu";
 import { FormSelect } from "../../../components/form-select";
 import { Segmented } from "../../../components/segmented";
+import { RangeSlider } from "./range-slider";
 import { itemHeight } from "../lib/dashboard-layout";
 import {
   CARRIER_GROUPS,
@@ -185,26 +186,15 @@ function RangeControl({
     onChange(first === 1 && last === DAYS_IN_YEAR ? null : [String(first), String(last)]);
   return (
     <div className="flex items-center gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <input
-          type="range"
-          aria-label={`${label}, first day`}
-          min={1}
-          max={DAYS_IN_YEAR}
-          value={from}
-          onChange={(event) => pick(Math.min(Number(event.target.value), to), to)}
-          className="accent-accent-500"
-        />
-        <input
-          type="range"
-          aria-label={`${label}, last day`}
-          min={1}
-          max={DAYS_IN_YEAR}
-          value={to}
-          onChange={(event) => pick(from, Math.max(Number(event.target.value), from))}
-          className="accent-accent-500"
-        />
-      </div>
+      <RangeSlider
+        value={[from, to]}
+        min={1}
+        max={DAYS_IN_YEAR}
+        pageStep={30}
+        label={label}
+        formatValue={dayLabel}
+        onChange={([first, last]) => pick(first, last)}
+      />
       <span className="text-surface-200 w-28 shrink-0 text-[12px] tabular-nums">
         {selection === null ? "Whole year" : `${dayLabel(from)} – ${dayLabel(to)}`}
       </span>
