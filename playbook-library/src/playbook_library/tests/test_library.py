@@ -887,7 +887,8 @@ def test_transmission_losses_take_power_from_the_lines_that_carry_it(
 def _rolling_network(periods: list[int] | None, **store) -> pypsa.Network:
     """Build a bus with wind, gas dearer by the hour, a peaker, a battery and a hydrogen store.
 
-    Every way to move energy in time costs differently, so each window has one optimum.
+    Gas and the hydrogen links limit their ramps. Every way to move energy in time costs
+    differently, so each window has one optimum.
     """
     n = pypsa.Network()
     hours = pd.date_range("2030-01-01", periods=30 if periods is None else 12, freq="h")
@@ -927,8 +928,27 @@ def _rolling_network(periods: list[int] | None, **store) -> pypsa.Network:
         marginal_cost=0.1,
     )
     electrolysis = pd.Series(0.7 - 0.002 * t, n.snapshots)
-    n.add("Link", "electrolysis", bus0="bus", bus1="h2", p_nom=20.0, efficiency=electrolysis)
-    n.add("Link", "fuel cell", bus0="h2", bus1="bus", p_nom=15.0, efficiency=0.5, marginal_cost=1.0)
+    n.add(
+        "Link",
+        "electrolysis",
+        bus0="bus",
+        bus1="h2",
+        p_nom=20.0,
+        efficiency=electrolysis,
+        ramp_limit_up=0.2,
+        ramp_limit_down=0.2,
+    )
+    n.add(
+        "Link",
+        "fuel cell",
+        bus0="h2",
+        bus1="bus",
+        p_nom=15.0,
+        efficiency=0.5,
+        marginal_cost=1.0,
+        ramp_limit_up=0.2,
+        ramp_limit_down=0.2,
+    )
     n.add("Store", "h2 store", bus="h2", e_nom=100.0, standing_loss=0.005, **store)
     return n
 
@@ -1025,6 +1045,7 @@ def test_a_reused_window_matches_a_fresh_build_of_it(case):
     for attr, value in {**battery, "inflow": 2.0}.items():
         n.c.storage_units.static.loc["battery", attr] = value
     n.c.generators.static.loc["gas", ["ramp_limit_up", "ramp_limit_down"]] = np.nan
+    n.c.links.static[["ramp_limit_up", "ramp_limit_down"]] = np.nan
     multi = periods is not None
     with pypsa.option_context("optimization.model_snapshot_index", "flat"):
         full = n.optimize.create_model(multi_investment_periods=multi)
