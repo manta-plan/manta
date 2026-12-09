@@ -76,6 +76,7 @@ Every figure and every diagram uses one legend.
 | Bluish green, `#009E73` | What modelling tool developers write: a block, a playbook, a block library, an environment, and the `playbook` package they build on. |
 | Orange, `#E69F00` | Data: a data record, a revision, a schema. |
 | Reddish purple, `#CC79A7` | An open-source project or a service that Manta uses: Prefect, Keycloak, PostgreSQL, the object store, datarecord, PyPSA. |
+| Vermillion, `#D55E00` | Software that can be open source or proprietary, such as the solver. |
 | Sky blue, `#56B4E9` | A person or an organisation. |
 | A dashed outline with no fill | A part that is planned and not built. |
 | A labelled outline round a group | A trust boundary, on the diagram of trust boundaries only. |

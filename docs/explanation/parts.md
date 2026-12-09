@@ -10,15 +10,18 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The parts of Manta
 
-Manta is built from parts that each do one job, in three areas: the platform, blocks and playbooks, and data.
-This page describes each part, where its code is, whether it works without the rest of Manta, and what is built today.
+Manta is built from separate parts, each with one job, so that other projects can reuse them.
+For example, another tool can run playbooks with the `playbook` package, or keep its data with datarecord, without the rest of Manta.
+A contributor can also work on the part that matches their expertise, without learning how the whole system works.
+The parts are in three areas: the platform, blocks and playbooks, and data.
+This page describes each part, where its code is, what it depends on, and what is built today.
 It is for everyone who wants to know what Manta is made of, and it requires no knowledge of code.
 
 ## Manta and its surroundings
 
 The diagram below shows who works with Manta, its three areas, and the open-source projects that each area is built on.
 
-![Analysts and modellers run studies in a browser, operators deploy and run an instance, and modelling tool developers write blocks and playbooks. Manta has three areas: the platform, data, and blocks and playbooks. The platform is built on Prefect, Keycloak, PostgreSQL, and SeaweedFS. Data is built on datarecord and DuckDB. Blocks and playbooks are built on PyPSA and HiGHS. Docker runs the parts of Manta, and each block, in containers.](../static/diagrams/parts-neighbours.drawio.svg){ .diagram }
+![Analysts and modellers run studies in a browser, operators deploy and run an instance, and modelling tool developers write blocks and playbooks. Manta has three areas: the platform, data, and blocks and playbooks. The platform is built on Prefect, Keycloak, PostgreSQL, and SeaweedFS. Data is built on datarecord and DuckDB. Blocks and playbooks are built on a modelling framework, such as PyPSA, and a solver, such as HiGHS or a proprietary solver. Docker runs the parts of Manta, and each block, in containers, and Kubernetes is planned to run them.](../static/diagrams/parts-neighbours.drawio.svg){ .diagram }
 
 Three groups of people work with Manta.
 Analysts and modellers run studies in a browser.
