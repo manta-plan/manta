@@ -95,33 +95,18 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
       ["Auxiliary impacts", ["emissions-by-carrier", "curtailment"]],
     ],
   ),
-  builtInDashboard(
-    "system-overview",
-    "System Overview",
-    "Capacity, supply, withdrawal and prices across the system",
-    [
-      [
-        "Overview",
-        [
-          "installed-capacity",
-          "energy-capacity",
-          "generator-supply",
-          "withdrawal",
-          "bus-price-map",
-        ],
-      ],
-    ],
-  ),
-  builtInDashboard("system-costs", "System Costs", "Where the money goes: capex and opex", [
-    ["Overview", ["cost-by-component", "cost-by-carrier"]],
-  ]),
-  builtInDashboard("power-dispatch", "Power Dispatch", "Dispatch, demand and curtailment", [
-    ["Overview", ["dispatch-stack", "load", "curtailment"]],
-  ]),
-  builtInDashboard("emissions", "Emissions & Policy", "CO2 by carrier", [
-    ["Overview", ["emissions-by-carrier"]],
-  ]),
 ];
+
+/** Built-in dashboards that were removed; a link to one goes to the pre-built dashboard instead. */
+const RETIRED_BUILT_IN_DASHBOARD_IDS = [
+  "system-overview",
+  "system-costs",
+  "power-dispatch",
+  "emissions",
+];
+
+export const isRetiredBuiltInDashboard = (id: string | null) =>
+  id !== null && RETIRED_BUILT_IN_DASHBOARD_IDS.includes(id);
 
 export function builtInDashboardById(id: string | null) {
   return BUILT_IN_DASHBOARDS.find((dashboard) => dashboard.id === id) ?? null;
