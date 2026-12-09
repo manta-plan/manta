@@ -11,22 +11,23 @@ import httpx2
 from dotenv import load_dotenv
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 
 
 def chat_embed_base_url() -> str:
-    """An OpenAI-compatible API base, by default the local Ollama of
-    docker/compose-dev-chat.yaml."""
+    """An OpenAI-compatible API base, by default Google's, which serves Gemini.
+    Another provider is a change of this value."""
     load_dotenv()
-    return os.environ.get("CHAT_EMBED_BASE_URL", "http://localhost:11434/v1").rstrip("/")
+    return os.environ.get("CHAT_EMBED_BASE_URL", _GEMINI_BASE_URL).rstrip("/")
 
 
 def chat_embed_model() -> str:
     load_dotenv()
-    return os.environ.get("CHAT_EMBED_MODEL", "bge-m3")
+    return os.environ.get("CHAT_EMBED_MODEL", "gemini-embedding-2")
 
 
 def chat_embed_api_key() -> str | None:
-    """Unset for Ollama, which takes no key."""
+    """Injected by `op run` from 1Password; never written to a file."""
     load_dotenv()
     return os.environ.get("CHAT_EMBED_API_KEY") or None
 
@@ -65,15 +66,15 @@ def chat_enabled() -> bool:
 
 
 def chat_base_url() -> str:
-    """An OpenAI-compatible API base, by default Anthropic's, which serves Claude.
+    """An OpenAI-compatible API base, by default Google's, which serves Gemini.
     Another provider is a change of this value."""
     load_dotenv()
-    return os.environ.get("CHAT_BASE_URL", "https://api.anthropic.com/v1").rstrip("/")
+    return os.environ.get("CHAT_BASE_URL", _GEMINI_BASE_URL).rstrip("/")
 
 
 def chat_model() -> str:
     load_dotenv()
-    return os.environ.get("CHAT_MODEL", "claude-haiku-5-5")
+    return os.environ.get("CHAT_MODEL", "gemini-3.5-flash-lite")
 
 
 def chat_api_key() -> str | None:
@@ -102,8 +103,8 @@ def chat_max_message_chars() -> int:
 def chat_max_history_chars() -> int:
     """The most characters all messages of one request may have together. The client
     leaves out its oldest turns to fit; a request over the limit is refused. Sized
-    for the 8192-token context of the local model the chat first ran on; Claude
-    Haiku's context is far larger."""
+    for the 8192-token context of the local model the chat first ran on; Gemini
+    Flash-Lite's context is far larger."""
     load_dotenv()
     return int(os.environ.get("CHAT_MAX_HISTORY_CHARS", "6000"))
 

@@ -234,7 +234,11 @@ class DocIngestService:
             try:
                 response = self.client.post(
                     f"{self.base_url}/embeddings",
-                    json={"model": self.model, "input": batch},
+                    json={
+                        "model": self.model,
+                        "input": batch,
+                        "dimensions": EMBEDDING_DIMENSIONS,
+                    },
                     headers=headers,
                 )
                 response.raise_for_status()
