@@ -149,6 +149,25 @@ def test_embed_returns_vectors_in_input_order_across_batches() -> None:
     assert json.loads(requests[0].content)["model"] == "bge-m3"
 
 
+def test_embed_asks_for_the_stored_vector_size() -> None:
+    # Given
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return _embeddings(request)
+
+    # When
+    _service(handler).embed(["a"])
+
+    # Then
+    assert json.loads(requests[0].content) == {
+        "model": "bge-m3",
+        "input": ["a"],
+        "dimensions": 1024,
+    }, "the request names the size the doc_chunks column stores"
+
+
 def test_embed_sends_the_api_key_only_when_one_is_set() -> None:
     seen: list[str | None] = []
 
