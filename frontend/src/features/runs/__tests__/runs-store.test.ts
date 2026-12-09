@@ -21,6 +21,7 @@ vi.mock("../api", () => ({
   getRunLogs: vi.fn(),
   getRunSteps: vi.fn(),
   getRunSummary: vi.fn(),
+  listRunStepDebugFiles: vi.fn(),
   listRuns: vi.fn(),
   publishRunResults: vi.fn(),
 }));
@@ -53,7 +54,7 @@ const noPlanIssue: PlaybookIssue = {
 const project = "project-1";
 const dataRecord = { name: "ac-dc-meshed", revision_uuid: "rev-1" };
 
-function run(uuid: string, status = "COMPLETED"): GetRunResponse {
+function run(uuid: string, status = "COMPLETED", debug = false): GetRunResponse {
   return {
     uuid,
     project_uuid: project,
@@ -62,6 +63,7 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
     created_at: "2026-11-01T10:00:00Z",
     inputs: {},
     settings: {},
+    debug,
   };
 }
 
@@ -81,7 +83,7 @@ function page(
 
 const initialState = useRunsStore.getState();
 
-function newDraft(settings = defaultSettings, inputs: RunInputs = {}) {
+function newDraft(settings = defaultSettings, inputs: RunInputs = {}, debug = false) {
   return useRunsStore.getState().createDraft({
     projectId: project,
     playbook: playbook.name,
@@ -90,6 +92,7 @@ function newDraft(settings = defaultSettings, inputs: RunInputs = {}) {
     scenarioLabel: "Scenario A",
     inputs,
     settings,
+    debug,
   });
 }
 
@@ -407,7 +410,7 @@ describe("startDraft", () => {
   it("sends the inputs and settings it checked, removes the draft and refreshes the list", async () => {
     ready();
     const inputs = { expansion_mode: "overnight" };
-    const draft = newDraft(defaultSettings, inputs);
+    const draft = newDraft(defaultSettings, inputs, true);
 
     const uuid = await useRunsStore.getState().startDraft(draft.id);
 
@@ -421,6 +424,7 @@ describe("startDraft", () => {
       inputs,
       settings: playbook.default_settings,
       dataRecord,
+      debug: true,
     });
     expect(useRunsStore.getState().drafts).toEqual([]);
     expect(useRunsStore.getState().runs.map((item) => item.id)).toEqual(["run-1"]);
@@ -543,6 +547,7 @@ describe("run details", () => {
         end_time: "2026-11-01T10:01:00Z",
         message: "ValueError: no buses",
         output: null,
+        debug: true,
       },
       {
         name: "expand",
@@ -552,6 +557,7 @@ describe("run details", () => {
         end_time: null,
         message: null,
         output: null,
+        debug: false,
       },
     ],
   };
@@ -635,6 +641,87 @@ describe("run details", () => {
     await useRunsStore.getState().refreshRunDetails("a");
 
     expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
+  });
+
+  describe("debug files", () => {
+    const files = [
+      { name: "model.lp.gz", size: 2048 },
+      { name: "model.log.gz", size: 512 },
+    ];
+
+    const listed = (kept: typeof files) => ({ uuid: "a", step: "cluster", files: kept });
+
+    function answer(debug = true) {
+      vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED", !debug));
+      vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+        uuid: "a",
+        logs: [],
+        run_status: "FAILED",
+      });
+      vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+        ...steps,
+        steps: steps.steps.map((step) => ({ ...step, debug: step.debug && debug })),
+      });
+      vi.mocked(runsApi.listRunStepDebugFiles).mockResolvedValue(listed(files));
+    }
+
+    it("lists the files of each ended step once, without a log open", async () => {
+      answer();
+
+      await useRunsStore.getState().refreshRunDetails("a");
+      await useRunsStore.getState().refreshRunDetails("a", "cluster");
+
+      expect(runsApi.listRunStepDebugFiles).toHaveBeenCalledExactlyOnceWith("a", "cluster");
+      expect(useRunsStore.getState().expandedRuns.a.debugFiles).toEqual({
+        cluster: { files, error: null },
+      });
+    });
+
+    it("lists none for a step not in debug, even in a run created in debug", async () => {
+      answer(false);
+
+      await useRunsStore.getState().refreshRunDetails("a");
+
+      expect(runsApi.listRunStepDebugFiles).not.toHaveBeenCalled();
+      expect(useRunsStore.getState().expandedRuns.a.debugFiles).toEqual({});
+    });
+
+    it("keeps the detail and logs when a listing fails, and lists again on the next refresh", async () => {
+      answer();
+      vi.mocked(runsApi.listRunStepDebugFiles).mockRejectedValue(new Error("store is down"));
+
+      await useRunsStore.getState().refreshRunDetails("a");
+
+      const expanded = useRunsStore.getState().expandedRuns.a;
+      expect(expanded.error).toBeNull();
+      expect(expanded.detail?.uuid).toBe("a");
+      expect(expanded.debugFiles).toEqual({ cluster: { files: null, error: "Store is down" } });
+
+      vi.mocked(runsApi.listRunStepDebugFiles).mockResolvedValue(listed(files));
+      await useRunsStore.getState().refreshRunDetails("a");
+
+      expect(useRunsStore.getState().expandedRuns.a.debugFiles).toEqual({
+        cluster: { files, error: null },
+      });
+    });
+
+    it("lists the files of a step again once a retry of its run ended it anew", async () => {
+      answer();
+      vi.mocked(runsApi.listRunStepDebugFiles).mockResolvedValue(listed([]));
+      await useRunsStore.getState().refreshRunDetails("a");
+
+      vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+        ...steps,
+        steps: steps.steps.map((step) => ({ ...step, end_time: "2026-11-01T11:01:00Z" })),
+      });
+      vi.mocked(runsApi.listRunStepDebugFiles).mockResolvedValue(listed(files));
+      await useRunsStore.getState().refreshRunDetails("a");
+
+      expect(runsApi.listRunStepDebugFiles).toHaveBeenCalledTimes(2);
+      expect(useRunsStore.getState().expandedRuns.a.debugFiles).toEqual({
+        cluster: { files, error: null },
+      });
+    });
   });
 
   describe("logs", () => {

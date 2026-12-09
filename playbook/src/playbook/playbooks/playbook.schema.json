@@ -20,6 +20,18 @@
           "default": null,
           "title": "If"
         },
+        "debug": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Debug"
+        },
         "block": {
           "title": "Block",
           "type": "string"
@@ -269,6 +281,18 @@
           "minItems": 1,
           "title": "Steps",
           "type": "array"
+        },
+        "debug": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Debug"
         }
       },
       "required": [
@@ -297,6 +321,18 @@
           ],
           "default": null,
           "title": "If"
+        },
+        "debug": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Debug"
         },
         "playbook": {
           "anyOf": [

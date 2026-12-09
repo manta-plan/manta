@@ -20,7 +20,7 @@ from uuid import uuid4
 
 import pytest
 from datarecord import Revision
-from playbook.blocks import Catalogue, RevisionRef
+from playbook.blocks import Catalogue, RevisionRef, SolveError
 from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
 from playbook.blocks.registry import BlockDescription, BlockSpec, register
 from playbook.blocks.tests.fakes import commit_root, commit_step, steps
@@ -57,6 +57,15 @@ class _RuntimeFake(MantaBlock[_FakeConfig]):
 
     def run(self, base: Revision) -> Revision:
         return commit_step(base, f"{self.config.label}|")
+
+
+@register("runtime_fails_to_solve")
+class _FailsToSolve(_RuntimeFake):
+    """Fails to solve, and in debug keeps a revision that names the files of the solve."""
+
+    def run(self, base: Revision) -> Revision:
+        kept = commit_step(base, "kept") if self.debug else None
+        raise SolveError("infeasible", debug_revision=kept)
 
 
 def _spec(name: str = "runtime_fake", env: str = "default") -> BlockSpec:
@@ -182,6 +191,42 @@ def test_the_block_flow_runs_the_named_block_with_its_config(
     assert steps(output) == [label]
 
 
+@pytest.mark.parametrize("debug", [False, True])
+def test_the_block_flow_tells_the_block_its_step_and_whether_it_runs_in_debug(
+    root: dict, debug: bool
+) -> None:
+    result = flows.run_block.fn(
+        block="fake_labels_its_run",
+        step_name="plan/cluster",
+        config={},
+        revision=root,
+        debug=debug,
+    )
+    assert steps(RevisionRef.from_dict(result)) == [f"plan/cluster debug={debug}"]
+
+
+@pytest.mark.parametrize("debug", [False, True])
+def test_a_failed_solve_in_debug_publishes_the_revision_naming_its_files(
+    published: MagicMock, root: dict, debug: bool
+) -> None:
+    with pytest.raises(SolveError, match="infeasible"):
+        flows.run_block.fn(
+            block="runtime_fails_to_solve",
+            step_name="cluster",
+            config={},
+            revision=root,
+            debug=debug,
+        )
+    kept = [
+        steps(RevisionRef.from_dict(row))
+        for call in published.call_args_list
+        if call.kwargs["key"] == flows.DEBUG_ARTIFACT_KEY
+        for row in call.kwargs["table"]
+    ]
+    assert published.call_count == len(kept), "a failed solve publishes no output"
+    assert kept == ([["kept"]] if debug else []), "only a block in debug publishes what it kept"
+
+
 def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
     published: MagicMock, root: dict
 ) -> None:
@@ -230,6 +275,7 @@ def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
         step_path=("plan", "cluster"),
         config={"label": "tidy"},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
+        debug=True,
     )
 
     # Then: one deployment for every block, with the block named as a parameter,
@@ -241,6 +287,7 @@ def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
         "step_name": "plan/cluster",
         "config": {"label": "tidy"},
         "revision": {"store": STORE, "id": REVISION_ID},
+        "debug": True,
     }
     assert result == RevisionRef(store=STORE, id=OUTPUT_ID)
 
@@ -259,6 +306,7 @@ def test_a_step_that_did_not_complete_fails_the_playbook(
             step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
     message = str(exc_info.value)
     assert "cluster" in message
@@ -284,6 +332,7 @@ def test_a_step_is_dispatched_without_waiting_and_then_waited_for(
         step_path=("cluster",),
         config={},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
+        debug=False,
     )
 
     # Then: the dispatch only created the flow run, so the waiting is the runner's
@@ -312,6 +361,7 @@ def _run_a_step_that_takes(monkeypatch: pytest.MonkeyPatch, looks: int, seconds_
         step_path=("cluster",),
         config={},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
+        debug=False,
     )
     return running
 
@@ -370,6 +420,7 @@ def test_a_step_that_has_ended_is_not_reported_as_awaited(
         step_path=("cluster",),
         config={},
         revision=RevisionRef(store=STORE, id=REVISION_ID),
+        debug=False,
     )
 
     # Then
@@ -391,6 +442,7 @@ def test_a_step_that_timed_out_fails_the_playbook_as_a_timeout(
             step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
     assert isinstance(exc_info.value, TimeoutError)
     assert isinstance(exc_info.value, BlockRunFailedError)
@@ -420,6 +472,7 @@ def test_a_step_still_running_when_the_playbook_run_ends_is_cancelled(
             step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
 
     # ...and the step is not left running with nothing waiting for it.
@@ -448,6 +501,7 @@ def test_a_step_that_cannot_be_cancelled_does_not_hide_why_the_playbook_run_ende
             step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
 
 
@@ -486,6 +540,7 @@ def test_a_step_that_completed_without_publishing_its_output_fails_the_playbook(
             step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
 
 
@@ -503,6 +558,7 @@ def test_a_step_with_no_state_at_all_fails_rather_than_returning_nothing(
             step_path=("cluster",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
 
 
@@ -519,6 +575,7 @@ def test_a_step_runs_in_its_own_environments_image(monkeypatch: pytest.MonkeyPat
             step_path=("step",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
 
     # Then each went to the image its own environment names — which is what lets
@@ -543,6 +600,7 @@ def test_a_step_needing_an_unconfigured_environment_says_so(
             step_path=("step",),
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
+            debug=False,
         )
     assert "julia" in str(exc_info.value)
     assert "MANTA_ENV_IMAGES" in str(exc_info.value)
@@ -572,8 +630,9 @@ def test_the_catalogue_parameter_round_trips():
 # --- run-playbook: the orchestrator never imports a block library itself ---
 
 
+@pytest.mark.parametrize("debug", [False, True])
 def test_the_playbook_flow_resolves_every_block_purely_from_the_catalogue_parameter(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, debug: bool
 ) -> None:
     # Given a playbook naming a block that nothing in this process has registered
     # at all — the real situation for an orchestrator container, which never
@@ -605,9 +664,13 @@ def test_the_playbook_flow_resolves_every_block_purely_from_the_catalogue_parame
         inputs={"label": "given"},
         revision={"store": STORE, "id": REVISION_ID},
         catalogue=catalogue_parameter(catalogue),
+        debug=debug,
     )
 
     # Then: the block ran through the docker-pool transport, not in this process.
     assert result == {"store": STORE, "id": OUTPUT_ID}
     assert dispatch.call_args.kwargs["parameters"]["block"] == "catalogue_only_fake"
     assert dispatch.call_args.kwargs["parameters"]["config"] == {"label": "given"}
+    assert dispatch.call_args.kwargs["parameters"]["debug"] is debug, (
+        "the run's debug reaches the step"
+    )

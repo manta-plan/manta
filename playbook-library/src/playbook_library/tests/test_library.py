@@ -14,17 +14,25 @@ import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
 
+import gzip
+import re
+from pathlib import Path
+
+import highspy
 import numpy as np
 import pandas as pd
 from datarecord import Revision
+from playbook.blocks import DEBUG_FILES_META
 from playbook.blocks.core import SolveError
 from pydantic import ValidationError
 
+from playbook_library.debug_files import DebugFolder
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
+    lp_safe,
     nominal_attr,
     prepare_network,
     remove_unbuilt_cohorts,
@@ -39,9 +47,9 @@ from playbook_library.time_partition import TimePartition
 pytestmark = pytest.mark.pypsa
 
 
-def _run(block_cls, config: dict, base: Revision) -> Revision:
-    """Run a block on `base`, inside the test's own workspace."""
-    return block_cls(config).run(base)
+def _run(block_cls, config: dict, base: Revision, debug: bool = False) -> Revision:
+    """Run a block on `base` as the step `steps/block`, inside the test's own workspace."""
+    return block_cls(config, step="steps/block", debug=debug).run(base)
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
@@ -283,6 +291,169 @@ def test_a_failed_solve_raises_a_solve_error(store_revision, new_single_period_n
     n.generators.p_nom_max = 0.0
     with pytest.raises(SolveError, match="infeasible"):
         _run(OvernightCapacityExpansion, {}, store_revision(n, "infeasible"))
+
+
+def _debug_folder(rev: Revision) -> Path:
+    """The folder that the `meta` of `rev` names for the files a block in debug kept."""
+    return Path(rev.store.uri, rev.meta[DEBUG_FILES_META])
+
+
+def _names(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.iterdir())
+
+
+def _text(path: Path) -> str:
+    return gzip.decompress(path.read_bytes()).decode()
+
+
+def test_a_solve_in_debug_that_raises_anything_keeps_its_files_and_raises_a_solve_error(
+    single_period,
+):
+    debug = DebugFolder("debug/step/run/")
+    with (
+        pytest.raises(SolveError, match="ValueError") as raised,
+        debug.solver_dir(single_period, "model") as solver_dir,
+    ):
+        (solver_dir / "model.lp").write_text("min: x;")
+        raise ValueError("linopy failed")
+
+    folder = _debug_folder(raised.value.debug_revision)
+    assert _names(folder) == ["model.lp.gz"]
+    assert _text(folder / "model.lp.gz") == "min: x;"
+
+
+@pytest.mark.parametrize(
+    ("name", "safe"),
+    [
+        ("2030-01-01 00:00:00", "2030_01_01_00_00_00"),
+        ("Zürich", "Z_rich"),
+        ("Øresund[AC]", "_resund_AC_"),
+        ("gen_1.(a,b)", "gen_1.(a,b)"),
+    ],
+)
+def test_an_lp_safe_name_keeps_only_ascii_letters_digits_and_punctuation_highs_reads(name, safe):
+    assert lp_safe(name) == safe
+
+
+@pytest.mark.parametrize("debug", [False, True], ids=["plain", "debug"])
+@pytest.mark.parametrize(
+    ("block_cls", "config", "base_name", "kept"),
+    [
+        (OvernightCapacityExpansion, {}, "single_period", ["model"]),
+        (PerfectCapacityExpansion, {}, "multi_period", ["model"]),
+        (MyopicCapacityExpansion, {}, "multi_period", [f"period_{p}" for p in (2030, 2040, 2050)]),
+        (RollingHorizonDispatch, {"optimize_config": {"horizon": 12}}, "single_period", []),
+    ],
+    ids=["overnight", "perfect", "myopic", "dispatch"],
+)
+def test_only_a_block_in_debug_keeps_its_lp_files_and_solver_logs(
+    block_cls, config, base_name, kept, debug, request
+):
+    base = request.getfixturevalue(base_name)
+    result = _run(block_cls, config, base, debug=debug)
+
+    debug_dir = Path(base.store.layer_dir(base.id), "debug")
+    written = [result.store.revision(id) for id in result.ancestry()[1:]]
+    if not debug:
+        assert not debug_dir.exists(), "a block not in debug keeps no files"
+        assert all(DEBUG_FILES_META not in rev.meta for rev in written), "nor names any"
+        return
+    folder = _debug_folder(result)
+    assert folder.parent == debug_dir / "steps" / "block", "one folder per run, by step"
+    assert all(_debug_folder(rev) == folder for rev in written), "each revision names it"
+    lp_files = [f"{label}.lp.gz" for label in kept]
+    logs = [f"{label}.log.gz" for label in kept or ["model"]]
+    assert _names(folder) == sorted(lp_files + logs), "a dispatch keeps no LP file that solved"
+    for log in logs:
+        assert "Model status        : Optimal" in _text(folder / log), "the full log"
+    for lp_file in lp_files:
+        assert " Generator_p(" in _text(folder / lp_file), "each LP file names its columns"
+
+
+def _peak_at_noon(n: pypsa.Network) -> pypsa.Network:
+    """Make `n` unable to meet its demand from noon to 6 pm alone."""
+    n.generators["p_nom_extendable"] = False
+    n.generators["p_nom"] = 60.0
+    n.loads_t.p_set["load"] = pd.Series(50.0, index=n.snapshots).where(
+        ~n.snapshots.hour.isin(range(12, 18)), 80.0
+    )
+    return n
+
+
+def _solved(lp_file: Path) -> highspy.Highs:
+    """HiGHS after it read the LP file alone and solved it."""
+    h = highspy.Highs()
+    h.setOptionValue("output_flag", False)
+    assert h.readModel(str(lp_file)) == highspy.HighsStatus.kOk, "HiGHS reads the LP file"
+    h.run()
+    return h
+
+
+AWKWARD = ["gen 1-a", "gen:1+a", "gen/1=a", "gen<1>a"]
+"""Generators whose names an LP file does not allow, and that differ in nothing else."""
+
+
+def test_a_block_in_debug_solves_from_an_lp_file_that_names_what_it_solves(
+    store_revision, new_single_period_network
+):
+    n = new_single_period_network()
+    for cost, name in enumerate(AWKWARD):
+        n.add("Generator", name, bus="bus", p_nom=10.0, marginal_cost=float(cost))
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.generators["carrier"] = "gas"
+    n.add("GlobalConstraint", "co2: cap", sense="<=", constant=1e6)
+    base = store_revision(n, "awkward")
+
+    plain, debug = (_run(OvernightCapacityExpansion, {}, base, debug=d) for d in (False, True))
+
+    h = _solved(_debug_folder(debug) / "model.lp.gz")
+    lp = h.getLp()
+    names = [*lp.col_names_, *lp.row_names_]
+    dispatch = "Generator_p(2030_01_01_00_00_00,gen_1_a)#"
+    assert len(set(names)) == len(names), "no two names are the same"
+    assert sum(name.startswith(dispatch) for name in names) == len(AWKWARD), "one name each"
+    assert any(name.startswith("GlobalConstraint_co2__cap#") for name in names), "nor a row's"
+    assert not any(re.fullmatch(r"[xc]\d+", name) for name in names), "no name is a number alone"
+    solved, expected = to_network(debug), to_network(plain)
+    generators = expected.generators
+    cost = (expected.generators_t.p @ generators.marginal_cost).sum()
+    cost += (generators.p_nom_opt * generators.capital_cost).sum()
+    assert h.getInfo().objective_function_value == pytest.approx(cost), "the LP file costs the same"
+    pd.testing.assert_frame_equal(solved.generators_t.p, expected.generators_t.p)
+    pd.testing.assert_series_equal(solved.generators.p_nom_opt, generators.p_nom_opt)
+
+
+@pytest.mark.parametrize(
+    ("block_cls", "config", "solves"),
+    [
+        (OvernightCapacityExpansion, {}, 1),
+        (RollingHorizonDispatch, {"optimize_config": {"horizon": 6}}, 3),
+    ],
+    ids=["overnight", "dispatch"],
+)
+def test_a_failed_solve_in_debug_keeps_its_lp_file_and_log_in_an_unchanged_child(
+    block_cls, config, solves, store_revision, new_single_period_network
+):
+    base = store_revision(_peak_at_noon(new_single_period_network()), "peak")
+
+    with pytest.raises(SolveError, match="infeasible") as raised:
+        _run(block_cls, config, base, debug=True)
+
+    failed = raised.value.debug_revision
+    folder = _debug_folder(failed)
+    lp_file = folder / "model.lp.gz"
+    assert base.store.uri not in str(raised.value), "the error names no place in the store"
+    assert failed.ancestry() == [base.id, failed.id], "the failed revision is a child of base"
+    p_set = to_network(failed).loads_t.p_set
+    assert p_set.equals(to_network(base).loads_t.p_set), "the failed revision changes no data"
+    assert _names(folder) == ["model.log.gz", "model.lp.gz"], "only the failed LP file is kept"
+    h = _solved(lp_file)
+    status = h.modelStatusToString(h.getModelStatus())
+    assert status == "Infeasible", "the LP file reproduces the failure"
+    assert "\nBus_nodal_balance(" in _text(lp_file), "and names its rows"
+    log = _text(folder / "model.log.gz")
+    assert log.count("Model status") == solves, "the log holds every solve of the run"
+    assert "Model status        : Infeasible" in log
 
 
 def _assets(period: int, lifetime: float, component: str = "Generator") -> pypsa.Network:

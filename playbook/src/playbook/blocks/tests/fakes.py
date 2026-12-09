@@ -138,6 +138,14 @@ class FakeOtherEnv(FakeBlock):
     ENV = "elsewhere"
 
 
+@register("fake_labels_its_run")
+class FakeLabelsItsRun(FakeBlock):
+    """Labels its revision with the step that ran it and whether it ran in debug."""
+
+    def run(self, base: Revision) -> Revision:
+        return commit_step(base, f"{self.step} debug={self.debug}")
+
+
 @register("fake_explodes")
 class FakeExplodes(FakeBlock):
     """Fails if it is ever run, to prove that something never runs it."""
@@ -186,8 +194,8 @@ class RecordingRunner:
         step_path: tuple[str, ...],
         config: dict,
         revision: RevisionRef,
+        debug: bool,
     ) -> RevisionRef:
-        self.calls.append(
-            {"block": block.name, "step_path": step_path, "config": config, "revision": revision}
-        )
+        call = {"block": block.name, "step_path": step_path, "config": config}
+        self.calls.append({**call, "revision": revision, "debug": debug})
         return RevisionRef(store=f"{revision.store}/{step_path[-1]}", id=revision.id)

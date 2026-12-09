@@ -331,7 +331,8 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `DEBUG_DOWNLOAD_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   Set `DEBUG_DOWNLOAD_SECRET` as a secret on every instance: without it, the instance signs debug file download links with the development key in `backend/.env`.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.

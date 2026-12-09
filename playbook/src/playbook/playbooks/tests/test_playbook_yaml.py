@@ -98,6 +98,21 @@ def test_a_setting_added_in_place_is_kept_on_reading_and_on_writing(spec_catalog
     assert written["steps"][0]["with"] == {"method": "resample", "resolution": 3}
 
 
+@pytest.mark.parametrize(
+    "debug", [{}, {"debug": True}, {"debug": False}], ids=["unset", "on", "off"]
+)
+def test_debug_is_kept_on_reading_and_written_only_where_set(build_playbook, debug):
+    step = {"id": "a", "block": "fake_passthrough", **debug}
+    playbook = build_playbook({"name": "x", "steps": [step], **debug})
+    written = playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True)
+    expected = debug.get("debug")
+    assert playbook.debug is expected, "the playbook keeps `debug` from its document"
+    assert playbook.steps[0].debug is expected, "the step keeps `debug` from its document"
+    assert {**written, **debug} == written, "the document has `debug` only where it was set"
+    assert written["steps"][0] == step, "the step has `debug` only where it was set"
+    assert build_playbook(written) == playbook, "`debug` survives a round trip"
+
+
 def test_committed_schema_matches_playbook_doc():
     assert SCHEMA_PATH.read_text() == schema_text()
 

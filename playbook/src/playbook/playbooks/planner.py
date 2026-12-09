@@ -6,6 +6,7 @@
 
 `plan` resolves the inputs, removes each step whose `if` is false, evaluates every
 expression in `with`, and expands each nested playbook into a group of its own steps.
+It also decides which blocks run in debug.
 
 `find_playbook_issues`, `execute_playbook`, and any caller that lists the steps of a
 run all call `plan`. The steps that are checked are therefore the steps that run.
@@ -31,6 +32,7 @@ class PlannedBlock:
     path: tuple[str, ...]
     block: BlockSpec
     settings: dict
+    debug: bool
 
 
 @dataclass(frozen=True)
@@ -54,21 +56,26 @@ def walk_planned(planned: Planned) -> Iterator[Planned]:
             yield from walk_planned(step)
 
 
-def plan(playbook: Playbook, inputs: Mapping[str, object]) -> PlannedGroup:
+def plan(playbook: Playbook, inputs: Mapping[str, object], debug: bool = False) -> PlannedGroup:
     """Return the steps that `playbook` runs with `inputs`.
+
+    Whether a block runs in debug is set by the innermost that sets `debug`, from the
+    step of the block out: its step, its playbook, then each step and playbook around
+    them. `debug` decides for a block that none of them sets it for.
 
     Raises:
         PlaybookHasIssuesError: If an input value does not fit, for `playbook` or for a
             nested playbook whose inputs a step sets, or if the `if` or `with` of a step
             cannot be evaluated with the input values.
     """
-    steps = _plan_playbook(playbook, inputs, ())
+    steps = _plan_playbook(playbook, inputs, (), debug)
     return PlannedGroup(path=(), steps=steps, initial_dims=playbook.initial_dims)
 
 
 def _plan_playbook(
-    playbook: Playbook, given: Mapping[str, object], path: tuple[str, ...]
+    playbook: Playbook, given: Mapping[str, object], path: tuple[str, ...], debug: bool
 ) -> tuple[Planned, ...]:
+    debug = _innermost(playbook.debug, debug)
     try:
         resolved = resolve_inputs(effective_inputs(playbook), given)
     except PlaybookHasIssuesError as exc:
@@ -84,7 +91,7 @@ def _plan_playbook(
         step_path = (*path, step.id)
         try:
             if _runs(step, scope):
-                planned.append(_plan_step(step, scope, step_path))
+                planned.append(_plan_step(step, scope, step_path, debug))
         except ExpressionError as exc:
             issues.append(PlaybookIssue(kind="inputs", message=str(exc), step_path=step_path))
         except PlaybookHasIssuesError as exc:
@@ -98,13 +105,18 @@ def _runs(step: Step, scope: Scope) -> bool:
     return step.if_ is None or bool(evaluate(parse(step.if_), scope))
 
 
-def _plan_step(step: Step, scope: Scope, path: tuple[str, ...]) -> Planned:
+def _innermost(own: bool | None, around: bool) -> bool:
+    return around if own is None else own
+
+
+def _plan_step(step: Step, scope: Scope, path: tuple[str, ...], debug: bool) -> Planned:
+    debug = _innermost(step.debug, debug)
     match step:
         case BlockStep():
-            return PlannedBlock(path, step.block, substitute(step.with_, scope))
+            return PlannedBlock(path, step.block, substitute(step.with_, scope), debug)
         case PlaybookStep():
             given = substitute(step.with_, scope)
             unset = effective_inputs(step.playbook).keys() - step.with_.keys()
             inherited = {name: scope["inputs"][name] for name in unset} if step.inherit else {}
-            steps = _plan_playbook(step.playbook, {**inherited, **given}, path)
+            steps = _plan_playbook(step.playbook, {**inherited, **given}, path, debug)
             return PlannedGroup(path, steps, step.playbook.initial_dims)

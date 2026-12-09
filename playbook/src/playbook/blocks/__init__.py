@@ -5,6 +5,7 @@
 """Blocks: single units of work on a model, and everything needed to describe them."""
 
 from playbook.blocks.core import (
+    DEBUG_FILES_META,
     BlockDefinitionError,
     BlockDims,
     BlockRunError,
@@ -41,6 +42,7 @@ from playbook.blocks.registry import (
 )
 
 __all__ = [
+    "DEBUG_FILES_META",
     "BlockDefinitionError",
     "BlockDescription",
     "BlockDims",

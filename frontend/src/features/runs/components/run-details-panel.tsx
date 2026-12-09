@@ -63,13 +63,19 @@ export function RunDetailsPanel({ state, onRefresh }: RunDetailsPanelProps) {
           <dt className="text-surface-400">Backend status</dt>
           <dd className="text-surface-50 mt-1 font-medium">{detail.status}</dd>
         </div>
+        <div>
+          <dt className="text-surface-400">Debug</dt>
+          <dd className="text-surface-50 mt-1 font-medium">{detail.debug ? "On" : "Off"}</dd>
+        </div>
       </dl>
 
       <div className="grid min-w-0 gap-4">
         {state.stepsError === null ? null : (
           <RunStepsWarning hasSteps={state.steps !== null} message={state.stepsError} />
         )}
-        {state.steps === null ? null : <RunStepsSection steps={state.steps} />}
+        {state.steps === null ? null : (
+          <RunStepsSection debugFiles={state.debugFiles} runId={detail.uuid} steps={state.steps} />
+        )}
         <RunLogsSection
           autoRefreshMs={runDetailsRefreshMs}
           logClassName="max-h-56"

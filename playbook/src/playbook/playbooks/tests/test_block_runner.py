@@ -37,6 +37,7 @@ def test_every_step_reaches_the_runner_with_everything_spelled_out(
         "step_path": ("first",),
         "config": {"label": "c"},
         "revision": initial_revision,
+        "debug": False,
     }
     assert second["step_path"] == ("second",)
     assert second["revision"].store == f"{initial_revision.store}/first"
@@ -65,6 +66,26 @@ def test_a_nested_playbooks_step_is_addressed_through_the_step_nesting_it(
         ("plan", "partition"),
         ("plan", "expand"),
     ]
+
+
+def test_the_runner_hears_which_blocks_run_in_debug(
+    build_playbook, recording_runner, initial_revision
+):
+    nested = {"name": "inner", "debug": True, "steps": [{"id": "b", "block": "fake_passthrough"}]}
+    pb = build_playbook(
+        {
+            "name": "p",
+            "steps": [
+                {"id": "a", "block": "fake_passthrough"},
+                {"id": "off", "block": "fake_passthrough", "debug": False},
+                {"id": "nested", "playbook": nested},
+            ],
+        }
+    )
+    execute_playbook(pb, initial_revision, {}, runner=recording_runner)
+    execute_playbook(pb, initial_revision, {}, runner=recording_runner, debug=True)
+    debug = [call["debug"] for call in recording_runner.calls]
+    assert debug == [False, False, True, True, False, True], "a run in debug is the default"
 
 
 def test_a_playbook_with_issues_never_reaches_the_runner(

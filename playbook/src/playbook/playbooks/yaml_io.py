@@ -112,7 +112,9 @@ def playbook_from_doc(
     loader = loader or FilePlaybookLoader()
     steps = [_step_from_doc(step, loader, catalogue, _chain) for step in doc.steps]
     initial_dims = frozenset(doc.initial_data.dims)
-    return Playbook(name=doc.name, initial_dims=initial_dims, inputs=doc.inputs, steps=steps)
+    return Playbook(
+        name=doc.name, initial_dims=initial_dims, inputs=doc.inputs, steps=steps, debug=doc.debug
+    )
 
 
 def _step_from_doc(
@@ -162,6 +164,7 @@ def playbook_to_doc(playbook: Playbook) -> PlaybookDoc:
         **(initial if playbook.initial_dims else {}),
         inputs=playbook.inputs,
         steps=steps,
+        **({} if playbook.debug is None else {"debug": playbook.debug}),
     )
 
 

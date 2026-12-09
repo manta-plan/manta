@@ -5,7 +5,7 @@
 """Run a single block from the command line.
 
     python -m playbook.blocks.run_one <block> --revision '{"store": ..., "id": ...}' \
-        [--source <block library>] [--config '<json>']
+        [--source <block library>] [--config '<json>'] [--step <step path>] [--debug]
 
 This is the whole contract between a block container and whatever drives it -
 Manta, a shell, a CI job: plain arguments in, ordinary log output, and one final
@@ -65,6 +65,17 @@ def main(argv: list[str] | None = None) -> int:
             "may be repeated. Without it, MANTA_BLOCK_SOURCES is used."
         ),
     )
+    parser.add_argument(
+        "--step",
+        default=None,
+        help="the path of the step that runs the block, as ids joined by `/`; "
+        "defaults to the name of the block class",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="keep the files that help to find out why a run went wrong, such as LP files",
+    )
     args = parser.parse_args(argv)
 
     from datarecord import Workspace
@@ -75,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     # holding the one being asked for has to be named before it can be looked up.
     load_block_sources(args.source or None)
 
-    block = get_block(args.block)(json.loads(args.config))
+    block = get_block(args.block)(json.loads(args.config), step=args.step, debug=args.debug)
     with closing(Workspace()) as workspace:
         base = open_revision(workspace, RevisionRef.from_dict(json.loads(args.revision)))
         result = RevisionRef.from_revision(block.run(base))

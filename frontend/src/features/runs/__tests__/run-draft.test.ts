@@ -9,6 +9,7 @@ import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
   describeStepErrors,
   getActiveSteps,
+  getDebugFilesState,
   getRunLogStepNames,
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
@@ -16,7 +17,7 @@ import {
   toMessage,
   toSkippedStepIds,
 } from "../run-draft";
-import type { RunStep } from "../types";
+import type { RunDebugFilesListing, RunStep } from "../types";
 
 const playbook = fixture as unknown as PlaybookDetail;
 const settings = getInitialSettings(playbook);
@@ -30,6 +31,7 @@ function runStep(name: string, status: string): RunStep {
     end_time: null,
     message: null,
     output: null,
+    debug: false,
   };
 }
 
@@ -79,6 +81,29 @@ describe("getRunLogStepNames", () => {
     expect(getRunLogStepNames(steps)).toEqual(["cluster", "dispatch"]);
     expect(getRunLogStepNames(null)).toEqual([]);
   });
+});
+
+describe("getDebugFilesState", () => {
+  const files = [{ name: "model.lp.gz", size: 2048 }];
+  it.each([
+    ["RUNNING", undefined, "Debug files are listed when the step has ended"],
+    ["FAILED", undefined, "Listing the debug files"],
+    [
+      "FAILED",
+      { files: null, error: "Store is down" },
+      "Could not list the debug files: Store is down",
+    ],
+    ["COMPLETED", { files: [], error: null }, "This step kept no debug files"],
+    ["FAILED", { files, error: null }, null],
+    ["COMPLETED", { files, error: null }, null],
+  ] satisfies [string, RunDebugFilesListing | undefined, string | null][])(
+    "for a %s step gives the reason %s",
+    (status, listing, reason) => {
+      expect(getDebugFilesState(runStep("solve", status), listing)).toEqual(
+        reason === null ? { files, reason } : { files: null, reason },
+      );
+    },
+  );
 });
 
 describe("getStepErrors", () => {

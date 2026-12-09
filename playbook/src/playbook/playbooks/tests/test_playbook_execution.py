@@ -64,6 +64,17 @@ def test_a_steps_result_is_a_new_revision_in_its_inputs_store(build_playbook, in
     assert result.id != initial_revision.id
 
 
+@pytest.mark.parametrize(
+    ("debug", "label"), [(False, "nested/a debug=False"), (True, "nested/a debug=True")]
+)
+def test_a_block_run_here_learns_its_step_and_whether_it_runs_in_debug(
+    build_playbook, initial_revision, debug, label
+):
+    nested = {"name": "inner", "steps": [{"id": "a", "block": "fake_labels_its_run"}]}
+    pb = build_playbook({"name": "p", "steps": [{"id": "nested", "playbook": nested}]})
+    assert steps(pb.run(initial_revision, {}, debug=debug)) == [label]
+
+
 def test_a_failing_step_stops_the_run(build_playbook, initial_revision):
     pb = build_playbook({"name": "p", "steps": [{"id": "boom", "block": "fake_explodes"}]})
     with pytest.raises(AssertionError, match="never have been run"):

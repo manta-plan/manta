@@ -381,12 +381,16 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
                 <InputRow label="Playbook" value={draft.playbook} />
                 <InputRow label="Data record" value={draft.dataRecord.name} />
+                <InputRow label="Debug" value={draft.debug ? "On" : "Off"} />
               </>
             ) : selected.kind === "run" ? (
               <>
                 {/* The backend does not keep the scenario of a run. */}
                 <InputRow label="Scenario" value="Not recorded for started runs" />
                 <InputRow label="Playbook" value={selected.run.playbook} />
+                {selected.detail === null ? null : (
+                  <InputRow label="Debug" value={selected.detail.debug ? "On" : "Off"} />
+                )}
               </>
             ) : null}
           </dl>
@@ -484,7 +488,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             )}
             {runSteps === null ? null : (
               <div className="mb-4 font-sans">
-                <RunStepsSection steps={runSteps} />
+                <RunStepsSection debugFiles={expanded.debugFiles} runId={runId} steps={runSteps} />
               </div>
             )}
             <RunLogsSection

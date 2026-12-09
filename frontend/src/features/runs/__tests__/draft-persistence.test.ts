@@ -45,6 +45,7 @@ function draft(id: string, projectId = "project-1", playbookName = "pb"): RunDra
     scenarioLabel: null,
     inputs: {},
     settings: {},
+    debug: false,
     createdAt: "2026-11-01T10:00:00Z",
   };
 }
@@ -89,6 +90,14 @@ describe("draft storage", () => {
     expect(loadDrafts().map((item) => item.id)).toEqual(["new"]);
   });
 
+  it("loads a draft saved before the debug option as not in debug", () => {
+    const { debug: _debug, ...rest } = draft("old");
+
+    storage.setItem("manta-run-drafts-v1", JSON.stringify({ "project-1": [rest] }));
+
+    expect(loadDrafts()).toEqual([draft("old")]);
+  });
+
   it("does not throw when the storage refuses a write", () => {
     vi.stubGlobal("window", {
       localStorage: {
@@ -113,9 +122,10 @@ describe("saving from the store", () => {
       scenarioLabel: null,
       inputs: {},
       settings: {},
+      debug: true,
     });
 
-    expect(loadDrafts().map((item) => item.id)).toEqual([created.id]);
+    expect(loadDrafts()).toEqual([created]);
 
     useRunsStore.getState().deleteDraft(created.id);
 
@@ -160,6 +170,7 @@ describe("init for another project", () => {
           stepLogs: {},
           steps: null,
           stepsError: null,
+          debugFiles: {},
         },
       },
     });

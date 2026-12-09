@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from manta.config.app_config import app_host, app_port, forwarded_allow_ips
 from manta.config.database_config import get_engine
 from manta.config.datarecord_session_config import datarecord_session_sweep_enabled
+from manta.config.debug_download_config import debug_download_secret
 from manta.config.example_data_config import example_data_seed_enabled, example_data_stores
 from manta.config.keycloak_config import get_keycloak_openid, well_known
 from manta.config.logging_config import configure_logging
@@ -49,6 +50,7 @@ def create_app() -> FastAPI:
     configure_logging()
     print(BANNER, flush=True)
     logger.info("Manta starting up...")
+    debug_download_secret()
     logger.info("Running database migrations...")
     run_migrations()
     logger.info("Ensuring S3 bucket exists...")

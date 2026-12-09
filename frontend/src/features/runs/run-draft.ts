@@ -6,7 +6,8 @@ import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
-import type { RunStep } from "./types";
+import { isRunFinished } from "./status";
+import type { RunDebugFile, RunDebugFilesListing, RunStep } from "./types";
 
 /**
  * The top-level steps that run, in step order: every step but the skipped ones. Which steps a
@@ -47,14 +48,35 @@ export function getRunLogStepNames(steps: RunStep[] | null): string[] {
 }
 
 /**
- * The lines read so far of a step's log, or undefined when its log was never read. Only an own
- * entry counts: a step may be named `constructor`, which every object inherits.
+ * The own entry of `key` in `record`, or undefined when it has none. A step may be named
+ * `constructor`, which every object inherits.
  */
-export function getStepLogLines(
-  stepLogs: Record<string, string[]>,
-  step: string,
-): string[] | undefined {
-  return Object.hasOwn(stepLogs, step) ? stepLogs[step] : undefined;
+export function getOwn<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined;
+}
+
+export type DebugFilesState =
+  | { files: RunDebugFile[]; reason: null }
+  | { files: null; reason: string };
+
+/** The debug files of a step that ran in debug to download, or why there are none to download. */
+export function getDebugFilesState(
+  step: RunStep,
+  listing: RunDebugFilesListing | undefined,
+): DebugFilesState {
+  if (!isRunFinished(step.status)) {
+    return { files: null, reason: "Debug files are listed when the step has ended" };
+  }
+  if (listing === undefined) {
+    return { files: null, reason: "Listing the debug files" };
+  }
+  if (listing.files === null) {
+    return { files: null, reason: `Could not list the debug files: ${listing.error}` };
+  }
+  if (listing.files.length === 0) {
+    return { files: null, reason: "This step kept no debug files" };
+  }
+  return { files: listing.files, reason: null };
 }
 
 /**

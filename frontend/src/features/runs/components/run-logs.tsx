@@ -6,7 +6,7 @@ import { Button } from "@base-ui/react/button";
 import { useEffect, useId, useRef, useState } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { Segmented } from "../../../components/segmented";
-import { getRunLogStepNames, getStepLogLines } from "../run-draft";
+import { getOwn, getRunLogStepNames } from "../run-draft";
 import { isRunFinished } from "../status";
 import type { ExpandedRunState } from "../types";
 
@@ -41,9 +41,7 @@ export function RunLogsSection({
   const panelId = useId();
   const stepNames = getRunLogStepNames(state.steps);
   const lines =
-    selectedStep === null
-      ? (state.logs?.logs ?? [])
-      : getStepLogLines(state.stepLogs, selectedStep);
+    selectedStep === null ? (state.logs?.logs ?? []) : getOwn(state.stepLogs, selectedStep);
 
   function refresh() {
     onRefresh(selectedStep);

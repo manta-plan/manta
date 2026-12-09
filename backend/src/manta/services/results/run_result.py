@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Iterable
 from datetime import datetime
 from uuid import UUID
 
@@ -34,6 +35,11 @@ class GetRunResult(BaseModel):
 
     data_record: DataRecordResult
     """The record this run started from, exactly as dispatched."""
+
+    debug: bool
+    """Whether the run was created with `debug` (see CreateRunRequest.debug). It is the
+    default only: a step or playbook that sets `debug` itself decides for its steps.
+    RunStepResult.debug says whether a step ran in debug."""
 
     status: str
     created_at: datetime
@@ -100,6 +106,10 @@ class RunStepResult(BaseModel):
     run has COMPLETED. The run's final record is the output of its last step that
     ran."""
 
+    debug: bool
+    """Whether the step's block run was dispatched in debug, and so keeps files (see
+    GetRunDebugFilesResult). False for a step with no block run."""
+
 
 class GetRunStepsResult(BaseModel):
     uuid: UUID
@@ -136,3 +146,38 @@ class PublishRunResultsResult(BaseModel):
     results: list[PublishedRunResult]
     """Every result reference of the run after the call, the ones just added and the
     ones the store already had. Empty for a snapshot run."""
+
+
+class RunDebugFileResult(BaseModel):
+    name: str
+    """The file's name, e.g. `model.lp.gz` or `model.log.gz`, which
+    `POST /v1/runs/{run_uuid}/steps/{step}/debug-files/link` returns a download link
+    for."""
+
+    size: int
+    """In bytes."""
+
+
+class GetRunDebugFilesResult(BaseModel):
+    uuid: UUID
+    step: str
+    files: list[RunDebugFileResult]
+    """The files the step kept in debug, such as the LP file and the full solver log of
+    each model it solved, each gzip-compressed, by name. Empty for a step that did not
+    run in debug, has not run, or runs a nested playbook."""
+
+
+class DebugFilesLinkResult(BaseModel):
+    url: str
+    """Where a browser downloads the file, or a ZIP of all of the step's debug files,
+    without a bearer token. Valid for a minute: request a new link for each download."""
+
+
+class DebugDownloadResult(BaseModel):
+    filename: str
+    media_type: str
+    size: int | None
+    """In bytes. None for a ZIP, which is built while it is streamed."""
+
+    content: Iterable[bytes]
+    """The bytes, streamed chunk by chunk as this is iterated, never read in whole."""

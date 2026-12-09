@@ -4,6 +4,7 @@
 
 import logging
 import threading
+from pathlib import Path
 
 import pandas as pd
 import pypsa
@@ -11,6 +12,7 @@ from datarecord import Revision
 from playbook.blocks.core import BlockDims, MantaBlock, SolveError
 from pydantic import ConfigDict, Field
 
+from playbook_library.debug_files import debug_folder
 from playbook_library.pypsa_configs import (
     LoadSheddingConfig,
     Preparation,
@@ -23,6 +25,7 @@ from playbook_library.pypsa_helpers import (
     nominal_attr,
     remove_unbuilt_cohorts,
     solve_and_write,
+    solve_options,
     to_network,
     unscope_global_constraints,
     write_network,
@@ -229,13 +232,17 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
                     f"{restarting[restarting].index.tolist()}, which each window restarts"
                 )
 
-    def optimize(self, n: pypsa.Network) -> pypsa.Network:
+    def optimize(self, n: pypsa.Network, solver_dir: Path | None) -> pypsa.Network:
         """Solve `n` one window at a time, and return it.
 
         Each result series then spans every snapshot. PyPSA keeps a series it writes whole
         on each window, such as `Bus.v_ang`, at the last window alone, so the windows before
         it are missing values. Raises `SolveError` at the first window that does not solve,
         which PyPSA itself only logs.
+
+        With a `solver_dir`, the solver log of every window goes to one file there, and
+        each window writes its LP file over that of the last. Once every window has solved,
+        `optimize` deletes the LP file, so only the LP file of a failed window is kept.
         """
         self.drop_split_global_constraints(n)
         logger = logging.getLogger("pypsa.optimization.abstract")
@@ -244,16 +251,21 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
         logger.addHandler(failed)
         try:
-            n.optimize.optimize_with_rolling_horizon(**self.config.optimize_config.model_dump())
+            with solve_options(self.config.optimize_config, solver_dir) as options:
+                n.optimize.optimize_with_rolling_horizon(**options)
         finally:
             logger.removeHandler(failed)
             logger.setLevel(level)
+        if solver_dir is not None:
+            for problem in solver_dir.glob("*.lp"):
+                problem.unlink()
         for c in n.components:
             for attr, series in c.dynamic.items():
                 c.dynamic[attr] = series.reindex(n.snapshots)
         return n
 
     def run(self, base: Revision) -> Revision:
+        debug = debug_folder(self, base)
         periods = self.selected_periods(base)
         n_new = to_network(base, select={"period": periods}) if periods else to_network(base)
         decided = self.decided_capacities(base)
@@ -267,5 +279,5 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
             base = self.with_load_shedding(base)
 
         return solve_and_write(
-            n_new, base, self.optimize, self.config, multi_investment_periods=False
+            n_new, base, self.optimize, self.config, multi_investment_periods=False, debug=debug
         )[1]
