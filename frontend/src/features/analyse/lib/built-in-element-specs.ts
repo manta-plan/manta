@@ -123,6 +123,40 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "map",
   ),
+  // Economic impact: prices, which follow the tab's sector
+  "average-price-per-period": spec(
+    "Average price per period",
+    "Demand-weighted average price",
+    {
+      table: "demand_weighted_price",
+      aggregate: "avg",
+      groupBy: ["period"],
+      where: follow("buses", "bus_carriers"),
+    },
+    "line",
+  ),
+  "price-map-2050": spec(
+    "Average price by location in 2050",
+    "Time-weighted average price",
+    {
+      table: "prices",
+      aggregate: "avg",
+      groupBy: ["bus"],
+      where: [...follow("period", "buses", "bus_carriers"), IN_2050],
+    },
+    "map",
+  ),
+  "price-over-time": spec(
+    "Price over time",
+    "System-wide average of the bus prices",
+    {
+      table: "prices",
+      aggregate: "avg",
+      groupBy: ["snapshot"],
+      where: follow("period", "buses", "bus_carriers"),
+    },
+    "line",
+  ),
   // System Costs
   "cost-by-component": spec(
     "Annualised system cost by component",

@@ -9,9 +9,15 @@ import { createContext, useContext } from "react";
 // ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
 // country filter narrows the buses.
 
-export type FilterDimension = "period" | "bus" | "country" | "carrier";
+export type FilterDimension = "period" | "bus" | "country" | "carrier" | "bus_carrier";
 
-export const FILTER_DIMENSIONS: FilterDimension[] = ["period", "carrier", "country", "bus"];
+export const FILTER_DIMENSIONS: FilterDimension[] = [
+  "period",
+  "carrier",
+  "bus_carrier",
+  "country",
+  "bus",
+];
 
 /** A bus property or a dimension of the results, for the label placeholder. */
 export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
@@ -19,6 +25,7 @@ export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
   bus: "bus",
   country: "bus country",
   carrier: "carrier",
+  bus_carrier: "sector",
 };
 
 export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
@@ -26,6 +33,7 @@ export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
   bus: "buses",
   country: "countries",
   carrier: "carriers",
+  bus_carrier: "sectors",
 };
 
 export interface InspectFilters {
@@ -34,6 +42,8 @@ export interface InspectFilters {
   buses: string[];
   countries: string[];
   carriers: string[];
+  /** The carriers of the buses (AC, H2, heat, …): the sectors. */
+  busCarriers: string[];
 }
 
 export const EMPTY_FILTERS: InspectFilters = {
@@ -41,6 +51,7 @@ export const EMPTY_FILTERS: InspectFilters = {
   buses: [],
   countries: [],
   carriers: [],
+  busCarriers: [],
 };
 
 /** A value that no row has: a filter that keeps nothing. */
@@ -105,6 +116,8 @@ export function combineFilters(filters: DimensionFilter[]): InspectFilters {
         return { ...combined, countries: addList(combined.countries, selection) };
       case "carrier":
         return { ...combined, carriers: addList(combined.carriers, selection) };
+      case "bus_carrier":
+        return { ...combined, busCarriers: addList(combined.busCarriers, selection) };
     }
   }, EMPTY_FILTERS);
 }
@@ -115,6 +128,7 @@ export function activeDimensions(filters: InspectFilters): FilterDimension[] {
     ...(filters.buses.length > 0 ? ["bus" as const] : []),
     ...(filters.countries.length > 0 ? ["country" as const] : []),
     ...(filters.carriers.length > 0 ? ["carrier" as const] : []),
+    ...(filters.busCarriers.length > 0 ? ["bus_carrier" as const] : []),
   ];
 }
 

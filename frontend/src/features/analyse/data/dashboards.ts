@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { RunRefs } from "../lib/run-source";
-import type { ElementSetItem } from "../lib/element-sets";
+import type { ElementSetItem, FilterSettings } from "../lib/element-sets";
 
 /** One tab of a dashboard: a label and its elements, in the order the grid flows them. */
 export interface DashboardTab extends RunRefs {
@@ -47,22 +47,29 @@ export interface BuiltInDashboard extends Dashboard {
   description: string;
 }
 
+/** What a built-in tab lists: the id of a built-in element, or the settings of a filter that narrows the tab. */
+type BuiltInTabItem = string | FilterSettings;
+
 function builtInTab(
   dashboardId: string,
   label: string,
-  elementIds: string[],
+  tabItems: BuiltInTabItem[],
   cols: Record<string, number> = {},
 ): DashboardTab {
   const id = label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return {
     id,
     label,
-    items: elementIds.map((elementId) => ({
-      id: `${dashboardId}:${id}:${elementId}`,
-      kind: "preset" as const,
-      elementId,
-      ...(cols[elementId] ? { cols: cols[elementId] } : {}),
-    })),
+    items: tabItems.map((entry): ElementSetItem => {
+      if (typeof entry !== "string")
+        return { id: `${dashboardId}:${id}:filter-${entry.dimension}`, kind: "filter", ...entry };
+      return {
+        id: `${dashboardId}:${id}:${entry}`,
+        kind: "preset",
+        elementId: entry,
+        ...(cols[entry] ? { cols: cols[entry] } : {}),
+      };
+    }),
   };
 }
 
@@ -70,7 +77,7 @@ function builtInDashboard(
   id: string,
   name: string,
   description: string,
-  tabs: Array<[label: string, elementIds: string[], cols?: Record<string, number>]>,
+  tabs: Array<[label: string, items: BuiltInTabItem[], cols?: Record<string, number>]>,
 ): BuiltInDashboard {
   return {
     id,
@@ -78,7 +85,7 @@ function builtInDashboard(
     description,
     result: DEFAULT_RESULT_REF,
     comparison: null,
-    tabs: tabs.map(([label, elementIds, cols]) => builtInTab(id, label, elementIds, cols)),
+    tabs: tabs.map(([label, items, cols]) => builtInTab(id, label, items, cols)),
   };
 }
 
@@ -104,7 +111,23 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
       ],
       ["Energy balance", ["generator-supply", "withdrawal"]],
       ["Dispatch decisions", ["dispatch-stack", "load"]],
-      ["Economic impact", ["cost-by-component", "cost-by-carrier"]],
+      [
+        "Economic impact",
+        [
+          {
+            dimension: "bus_carrier",
+            control: "dropdown",
+            label: "Sector",
+            selection: ["AC"],
+            required: true,
+          },
+          "cost-by-component",
+          "cost-by-carrier",
+          "average-price-per-period",
+          "price-map-2050",
+          "price-over-time",
+        ],
+      ],
       [
         "Auxiliary impacts",
         [

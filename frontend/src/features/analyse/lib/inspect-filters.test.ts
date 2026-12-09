@@ -44,14 +44,22 @@ describe("combineFilters", () => {
       { dimension: "carrier", selection: ["solar", "gas"] },
       { dimension: "country", selection: ["DE"] },
       { dimension: "bus", selection: ["North"] },
+      { dimension: "bus_carrier", selection: ["AC"] },
     ]);
     expect(combined).toEqual({
       period: "2030",
       carriers: ["solar", "gas"],
       countries: ["DE"],
       buses: ["North"],
+      busCarriers: ["AC"],
     });
-    expect(activeDimensions(combined)).toEqual(["period", "bus", "country", "carrier"]);
+    expect(activeDimensions(combined)).toEqual([
+      "period",
+      "bus",
+      "country",
+      "carrier",
+      "bus_carrier",
+    ]);
   });
 
   it("keeps nothing when a filter has picked none", () => {

@@ -41,6 +41,8 @@ export interface FilterSettings {
   label: string;
   /** What the filter starts on: null for all values. */
   selection: FilterSelection;
+  /** A dropdown with no "All" choice: the tab always runs under one value. */
+  required?: boolean;
 }
 
 /** Where an item sits on its tab's grid. */

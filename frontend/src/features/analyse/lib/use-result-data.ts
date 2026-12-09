@@ -9,6 +9,7 @@ import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-
 import type { InspectResult } from "../../project/lib/record-results";
 import {
   loadColumnValues,
+  loadBusCarriers,
   loadCountries,
   queryTableInfo,
   reproducingSql,
@@ -138,6 +139,7 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
       ? { period: request.filters.period }
       : {}),
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
+    ...(placeholders.has("bus_carriers") ? { busCarriers: request.filters.busCarriers } : {}),
   };
 }
 
@@ -218,6 +220,15 @@ export function combineStates(primary: QueryState, compared: QueryState | null):
     status: "ready",
     isRefreshing: states.some((state) => state.status === "ready" && state.isRefreshing),
   };
+}
+
+/** The carriers of the record's buses in a result, read when first asked; null while loading (or if it failed). */
+export function useBusCarriers(resultId: string | null, enabled = true): string[] | null {
+  const catalogue = useContext(ResultCatalogueContext);
+  const result =
+    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
+  const { data } = useResultRead("busCarriers", result, enabled ? [] : null, loadBusCarriers);
+  return data ?? null;
 }
 
 /** The countries of the record's buses in a result, read when first asked; null while loading (or if it failed). */

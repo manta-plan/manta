@@ -108,7 +108,7 @@ const SNAPSHOTS = `SELECT s.snapshot, @period_text(s.snapshot) AS period, coales
 /** Power (MW) at an entity's own bus, or at a link's (or line's) input, with its type, carrier and location. */
 const flows = (
   ctypes: string[],
-) => `SELECT p.connection, p.connection.entity AS entity, e.ctype, e.carrier, bl.location AS bus, bl.carrier AS bus_carrier, p.snapshot, p.value AS p
+) => `SELECT p.connection, p.connection.entity AS entity, e.ctype, e.carrier, bl.location AS bus, bl.carrier AS bus_carrier, pc.bus AS bus_id, p.snapshot, p.value AS p
     FROM attributes.p p
     JOIN properties.connection pc ON pc.connection = p.connection
     JOIN properties.entity e ON e.entity = p.connection.entity
@@ -329,21 +329,54 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     unit: "€/MWh",
     valueLabel: "Price",
     kind: "price",
-    columns: TIMED,
+    columns: TIMED_BY_BUS_CARRIER,
     weighted: true,
     assumptions: [
       "Averages over buses are plain; over time they weight each snapshot by its hours.",
+      "`carrier` and `bus_carrier` are both the bus's carrier here, so the sector filter and the carrier column agree.",
       LOCATION,
     ],
     sql: `
 WITH t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, bl.location AS bus, bl.carrier, m.value, t.w
+SELECT t.period, t.snapshot, bl.location AS bus, bl.carrier, bl.carrier AS bus_carrier, m.value, t.w
 FROM attributes.marginal_price m
 JOIN manta.bus_location bl ON bl.bus = m.bus
 JOIN t ON t.snapshot = m.snapshot
 WHERE NOT bl.virtual`,
+  }),
+  builtIn({
+    name: "demand_weighted_price",
+    label: "Demand-weighted price",
+    description:
+      "The price loads pay at each bus over a period: each snapshot's price weighted by the load drawn then.",
+    unit: "€/MWh",
+    valueLabel: "Price",
+    kind: "price",
+    columns: ["period", "bus", "bus_carrier"],
+    weighted: true,
+    assumptions: [
+      "Loads only, priced at the bus they are attached to.",
+      "`w` is the energy the loads draw (MWh), not hours: an average over buses weights each bus by its demand, so the system's price is its total payment over its total demand.",
+      LOCATION,
+    ],
+    sql: `
+WITH l AS (
+    ${flows(["Load"])}
+), t AS (
+    ${SNAPSHOTS}
+), pr AS (
+    SELECT m.bus AS bus_id, m.snapshot, m.value
+    FROM attributes.marginal_price m
+)
+SELECT t.period, l.bus, l.bus_carrier,
+    sum(pr.value * l.p * t.w) / nullif(sum(l.p * t.w), 0) AS value,
+    sum(l.p * t.w) AS w
+FROM l
+JOIN t ON t.snapshot = l.snapshot
+JOIN pr ON pr.snapshot = l.snapshot AND pr.bus_id = l.bus_id
+GROUP BY t.period, l.bus, l.bus_carrier`,
   }),
   builtIn({
     name: "capacity",

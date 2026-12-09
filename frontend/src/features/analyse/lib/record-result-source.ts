@@ -120,6 +120,15 @@ export async function loadCountries(handle: RecordHandle): Promise<string[]> {
   return rows.map((row) => row.country);
 }
 
+/** The carriers of the record's buses (AC, H2, heat, …), for the sector filter's values. */
+export async function loadBusCarriers(handle: RecordHandle): Promise<string[]> {
+  const rows = await runResultSql<{ carrier: string }>(
+    handle,
+    "SELECT DISTINCT carrier FROM manta.bus_location WHERE NOT virtual AND carrier IS NOT NULL AND carrier <> '' ORDER BY 1",
+  );
+  return rows.map((row) => row.carrier);
+}
+
 // ------------------------------------------------------------ Element queries
 
 const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "max", min: "min" };
@@ -169,6 +178,10 @@ function conditions(request: QueryRequest): string[] {
             `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(sqlString).join(", ")})`,
           ];
     if (condition.placeholder === "buses") return busConditions(filters);
+    if (condition.placeholder === "bus_carriers")
+      return filters.busCarriers.length > 0
+        ? [`${column(condition.column)} IN (${filters.busCarriers.map(sqlString).join(", ")})`]
+        : [];
     if (condition.placeholder === "period")
       return filters.period !== null ? [`period = ${sqlString(filters.period)}`] : [];
     return filters.carriers.length > 0 ? [carrierCondition(filters.carriers)] : [];
@@ -244,7 +257,11 @@ function elementSql(source: ResultQuery, request: QueryRequest): string {
       : "NULL::DOUBLE";
   if (source.kind === "static" || !timed) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
-    return `SELECT ${[...selects, `${AGGREGATES[aggregate]}(value)${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
+    const combined =
+      source.weighted && aggregate === "avg"
+        ? "sum(value * w) / nullif(sum(w), 0)"
+        : `${AGGREGATES[aggregate]}(value)${perPeriod}`;
+    return `SELECT ${[...selects, `${combined} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
   }
   // Per snapshot first (summing or averaging over places), then over snapshots.
   const { space, time } = timedAggregates(source.kind, aggregate);

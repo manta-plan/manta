@@ -22,7 +22,7 @@ import {
   type FilterSelection,
 } from "../lib/inspect-filters";
 import { elementsUsing } from "../lib/tab-filters";
-import { useCountries, useResultCatalogue } from "../lib/use-result-data";
+import { useBusCarriers, useCountries, useResultCatalogue } from "../lib/use-result-data";
 import { useElementItem } from "../lib/element-set-context";
 import type { FilterItem, ElementSetItem } from "../lib/element-sets";
 
@@ -51,6 +51,7 @@ function useDimensionOptions(
   const { periods } = useResultCatalogue();
   const { allBuses } = useInspectFilters();
   const countries = useCountries(resultId, dimension === "country");
+  const busCarriers = useBusCarriers(resultId, dimension === "bus_carrier");
   switch (dimension) {
     case "period":
       return periods.map((period) => ({ value: period, label: period }));
@@ -58,6 +59,8 @@ function useDimensionOptions(
       return CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label }));
     case "bus":
       return allBuses.map((bus) => ({ value: bus, label: bus }));
+    case "bus_carrier":
+      return busCarriers?.map((carrier) => ({ value: carrier, label: carrier })) ?? null;
     case "country":
       return countries?.map((code) => ({ value: code, label: countryName(code) })) ?? null;
   }
@@ -170,6 +173,7 @@ function DimensionControl({
   onChange,
   resultId,
   label,
+  required = false,
 }: {
   dimension: FilterDimension;
   control: FilterControl;
@@ -177,6 +181,7 @@ function DimensionControl({
   onChange: (selection: FilterSelection) => void;
   resultId: string;
   label: string;
+  required?: boolean;
 }) {
   const options = useDimensionOptions(dimension, resultId);
   const plural = FILTER_DIMENSION_PLURALS[dimension];
@@ -202,9 +207,9 @@ function DimensionControl({
     <div className="w-64 max-w-full">
       <FormSelect
         ariaLabel={label}
-        value={selection?.[0] ?? ALL_VALUE}
+        value={selection?.[0] ?? (required ? options[0].value : ALL_VALUE)}
         onValueChange={(value) => onChange(value === ALL_VALUE ? null : [value])}
-        options={[{ value: ALL_VALUE, label: `All ${plural}` }, ...options]}
+        options={required ? options : [{ value: ALL_VALUE, label: `All ${plural}` }, ...options]}
       />
     </div>
   );
@@ -286,6 +291,7 @@ function FilterSettingsForm({
           onChange={(selection) => onChange({ selection })}
           resultId={resultId}
           label="Default"
+          required={item.required}
         />
       </Field>
       <p className="text-surface-400 text-[11px] leading-4">
@@ -363,6 +369,7 @@ export function FilterElement({
             onChange={onSelect}
             resultId={resultId}
             label={title}
+            required={item.required}
           />
           <div className="text-surface-400 flex items-center gap-2 text-[11px]">
             <span className="min-w-0 flex-1 truncate">

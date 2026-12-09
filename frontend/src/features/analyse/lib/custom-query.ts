@@ -14,7 +14,7 @@ import type { ResultTableInfo } from "./result-source";
 // which compiles it to SQL over the record's results.
 
 export type Aggregate = "sum" | "avg" | "max" | "min";
-export type Placeholder = "period" | "buses" | "carriers";
+export type Placeholder = "period" | "buses" | "carriers" | "bus_carriers";
 
 export type QueryCondition =
   | { column: string; placeholder: Placeholder }
@@ -45,11 +45,13 @@ export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
   period: "period",
   buses: "bus",
   carriers: "carrier",
+  bus_carriers: "bus_carrier",
 };
 export const PLACEHOLDER_DIMENSIONS: Record<Placeholder, FilterDimension> = {
   period: "period",
   buses: "bus",
   carriers: "carrier",
+  bus_carriers: "bus_carrier",
 };
 export const PLACEHOLDERS = Object.keys(PLACEHOLDER_COLUMNS) as Placeholder[];
 
