@@ -13,7 +13,6 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta is built from parts that each do one job, in three areas: the platform, blocks and playbooks, and data.
 This page describes each part, where its code is, whether it works without the rest of Manta, and what is built today.
 It is for everyone who wants to know what Manta is made of, and it requires no knowledge of code.
-If you do not plan to change Manta, you can stop after this page.
 
 ## Manta and its surroundings
 
@@ -27,10 +26,10 @@ Modelling tool developers write the analyses that those studies run.
 Operators deploy Manta and keep one installation of it running (an instance).
 To learn more about these groups, see [Users and scope](../user-guide/scope.md).
 
-Manta sits on top of existing open-source tools and replaces none of them.
-The modelling itself happens in a tool such as [PyPSA](https://pypsa.org), with the solver [HiGHS](https://highs.dev), and Manta calls that tool only from inside a block.
-So the platform never depends on one modelling tool, and a block can use another.
-Currently, every block uses PyPSA, and the web app and the data records follow PyPSA's terms.
+Manta sits on top of existing open-source tools; it does not replace or rebuild them.
+The modelling itself happens in a tool such as [PyPSA](https://pypsa.org), with a solver like [HiGHS](https://highs.dev), and Manta calls that tool inside a block in a container.
+So the platform doesn't depend on any modelling tool, and we plan to add blocks that use other tools soon.
+Currently, every block uses PyPSA, and the web app and the data records follow a schema like PyPSA's.
 For the technology behind each part, see [Architecture](architecture.md#technologies).
 
 ## How the parts work together
@@ -51,19 +50,19 @@ The numbers in the diagram give the order of a study:
 5. Each block reads the model from the project's data record, and saves its result as a new layer.
 6. The web app reads models and results from the data record, through the datarecord session.
 
-The table below shows where the code of each part is, and whether the part works without the rest of Manta.
+The table below shows where the code of each part is, and what dependencies the part has with the rest of Manta.
 Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
 
-| Part                                            | Code                                                                     | Without the rest of Manta                                               |
+| Part                                            | Code                                                                     | Dependencies                                               |
 | ----------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
 | [Web app](#web-app)                             | `frontend/`                                                              | The web app requires the backend and a datarecord session.              |
 | [Backend](#backend)                             | `backend/`                                                               | The backend requires the runner and the services of a deployment.       |
 | [Runner](#runner)                               | `runner/`                                                                | The runner requires Prefect and the container image of a block library. |
 | [Datarecord session](#datarecord-session)       | `datarecord-session/`                                                    | A session requires the backend, which starts it and checks its queries. |
 | [The `playbook` package](#the-playbook-package) | `playbook/`                                                              | `playbook` runs a playbook in one Python process, with no other part.   |
-| [Block libraries](#block-libraries)             | `playbook-library/`                                                      | A block library requires `playbook` and its own modelling tool.         |
-| [Data records](#data)                           | The [datarecord repository](https://github.com/energy-models/datarecord) | datarecord reads and writes a data record with no part of Manta.        |
-| [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment files start the other parts.                             |
+| [Block & playbook library](#block-libraries)             | `playbook-library/`                                                      | A block or library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](TODO) by following this as an example.         |
+| [Data records](#data)                           | The [datarecord repository](https://github.com/energy-models/datarecord) | datarecord reads and writes a data record with no dependency on Manta, and can be [adopted](TODO) by your tool.        |
+| [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment starts the entire system, so depends on the other parts.                             |
 
 ## The platform
 
@@ -80,16 +79,16 @@ For the full list by stage, see [what the web app supports today](../user-guide/
 ### Backend
 
 The backend is the service that the web app talks to.
-It keeps accounts, projects, and runs, and it checks a playbook's settings before a run starts.
+It keeps accounts, projects, and runs, and it will eventually also contain other application logic such as collaboration and role-based access.
 The backend hands each run to the runner and reads the state of the run back.
-So the backend contains no modelling tool, and a long run continues while the backend restarts.
+So the backend is modelling tool-agnostic, and a long run continues while the backend restarts.
 
 ### Runner
 
 The runner carries out a run.
 It goes through the playbook in order, and runs each block in an isolated environment with the block's own software (a container).
 This isolation ensures that blocks with conflicting software can run in the same playbook.
-The runner schedules its work with [Prefect](https://www.prefect.io), an open-source orchestration tool, and it depends on no block library.
+The runner schedules its work with [Prefect](https://www.prefect.io), an open-source orchestration tool, and it is designed to work with any block library.
 
 ### Datarecord session
 
@@ -100,8 +99,8 @@ The web app only reads through a session, and a run adds its results through the
 ## Blocks and playbooks
 
 This area contains the analyses that Manta runs, and both of its parts work without the platform.
-So a modelling tool developer can write and test a block on a laptop, with no service running.
-For more detail on blocks and playbooks, see [Playbooks and blocks](../user-guide/playbooks.md).
+So a modelling tool developer can write and test a block on a laptop, without running all of Manta.
+For more details on blocks and playbooks, see [Playbooks and blocks](../user-guide/playbooks.md).
 
 ### The `playbook` package
 
@@ -114,9 +113,8 @@ The backend checks a run with the same package, so the check is the same on a la
 
 A block library is a Python package of blocks and playbooks, with the modelling tool that its blocks use.
 `playbook-library` is the block library included in Manta.
-Its blocks answer two planning questions with PyPSA: what to build and when (capacity expansion), and how the system runs hour by hour (dispatch).
-Currently, Manta runs the blocks of `playbook-library` only, so a new block is a change to that library.
-[Planned parts](#planned-parts) has the plan for other block libraries.
+Currently, it has blocks that answer two planning questions with PyPSA: what to build and when (capacity expansion), and how the system runs hour by hour (dispatch).
+[Planned parts](#planned-parts) has the plan for running other block libraries with Manta.
 
 ## Data
 
@@ -126,15 +124,15 @@ Manta overwrites no layer, so you can trace every result back to the model and t
 [Concepts](../user-guide/concepts.md) defines the term for a user of the web app.
 
 Manta stores each data record with [datarecord](https://energy-models.github.io/datarecord/), an open-source Python package with a repository and documentation of its own.
-datarecord works without Manta: a modeller can keep the variants of a dataset with it, and read them with pandas, DuckDB, or PyPSA.
+`datarecord` works without Manta: a modeller can keep the variants of a dataset with it, and read them with pandas, DuckDB, or PyPSA.
 Currently, the tables of a data record in Manta follow the data structure of PyPSA.
 [Planned parts](#planned-parts) has the plan for the schema.
 
 ## Deployment files
 
-The deployment files describe which parts start on a machine, and how they connect to each other and to the services in the first diagram.
-Today they are Docker Compose files, which start Manta on a laptop or on one virtual machine.
-A GitHub workflow builds a container image of each part, and deploys the images to a virtual machine on Google Cloud.
+The deployment files are used to spin up an instance of Manta on a developer's laptop, or the cloud for the Manta MVP beta.
+Today they are Docker Compose files, GitHub workflows, and deployment scripts.
+We plan to deploy Manta with Kubernetes for the v1 release so that it can be operated in a scaleable manner both in the cloud and on premises.
 For more detail, see [Deployment topology](deployment.md).
 
 ## Where a contribution goes
@@ -143,7 +141,7 @@ The diagram below shows which part each kind of contributor works in.
 
 ![A modelling tool developer changes a block or a playbook in the block library, and what a block or a playbook may declare in the playbook package. A data engineer changes how a data record is stored in datarecord, and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend, and how a run is scheduled in the runner. An operator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
 
-Each part has its own folder, its own tests, and its own guide, so a contributor to one part can leave the others alone.
+Each part has its own folder, its own tests, and its own guide, so a contributor to one part doesn't need to understand the others.
 Tests in the repository keep it that way: they fail if `playbook` or a block library imports code of the platform.
 [Architecture](architecture.md#the-packages-and-their-dependencies) lists these rules.
 
@@ -164,7 +162,7 @@ The table below shows the guide to read before you change each part.
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [Planned changes](planned-changes.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
+    Our [website](https://manta-plan.org/#roadmap) has our high-level roadmap, [Planned changes](planned-changes.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
 
 - We plan for a block library to live in a repository of its own.
   A new block or a new modelling tool then requires no change to Manta.
@@ -172,10 +170,9 @@ The table below shows the guide to read before you change each part.
 - We plan to publish `playbook` as a package, with a command that runs a playbook from a terminal.
   [Issue #122](https://github.com/manta-plan/manta/issues/122) tracks the command.
 - We plan to move to a schema for data records that is less tied to one modelling framework.
-- We plan to add the stages of a study that the web app does not support yet, such as defining a scenario.
 - We plan to deploy Manta on Kubernetes, and on an organisation's own servers.
 
 ## Where to read next
 
-With these parts in mind, you can tell which part a question or a change belongs to, and which parts it leaves alone.
+We hope this page explains the various parts of Manta and which ones to dive into if you have a question or a contribution.
 To continue, pick your [reading path](../index.md#where-to-start) on the docs home page.
