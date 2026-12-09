@@ -8,11 +8,18 @@ from dataclasses import dataclass, field
 from uuid import uuid4
 
 import httpx2
+import pytest
 
 from manta.services.datarecord_session_launcher import (
     DatarecordSessionInstance,
     DatarecordSessionSpec,
 )
+
+DATARECORD_SESSIONS = pytest.mark.xdist_group("datarecord-sessions")
+"""Starting a session holds an advisory lock that a sweep's removal of orphaned
+containers skips over, and a sweep stops every expired session in the database. So the
+tests that start sessions and the tests that sweep them run on one xdist worker, one
+after another."""
 
 
 @dataclass

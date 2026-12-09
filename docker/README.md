@@ -167,7 +167,7 @@ uv run manta-ingest-docs ingest
 
 ## Testing
 
-`compose-test-services.yaml` is used only by the backend's integration test suite — see [backend/tests/integration/conftest.py](../backend/tests/integration/conftest.py).
+`compose-test-services.yaml` is used only by the backend's integration test suite — see [backend/tests/integration/stack.py](../backend/tests/integration/stack.py).
 It `include`s `compose-dev-services.yaml` wholesale (every service, as-is) and gives the stack its own Compose project name.
 Host ports are randomized via [`.env.test`](.env.test), loaded on top of `backend/.env`, so a test run never clashes with a locally running dev stack.
 You don't need to run any of this yourself; `uv run pytest tests/integration` boots and tears it down automatically.

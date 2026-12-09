@@ -46,7 +46,7 @@ def test_login_with_valid_credentials_returns_token(app_server: str) -> None:
 
 
 def test_first_login_creates_the_user_with_an_example_project(
-    app_server: str,
+    app_server_with_example_projects: str,
     db_connection: psycopg.Connection,
     kc_admin_client: KeycloakAdmin,
     example_store_exists: Callable[[str], bool],
@@ -66,10 +66,12 @@ def test_first_login_creates_the_user_with_an_example_project(
 
     # When
     first = httpx2.post(
-        f"{app_server}/v1/auth/login", json={"username": username, "password": password}
+        f"{app_server_with_example_projects}/v1/auth/login",
+        json={"username": username, "password": password},
     )
     second = httpx2.post(
-        f"{app_server}/v1/auth/login", json={"username": username, "password": password}
+        f"{app_server_with_example_projects}/v1/auth/login",
+        json={"username": username, "password": password},
     )
 
     # Then - the user and its example project are created once
@@ -92,7 +94,7 @@ def test_first_login_creates_the_user_with_an_example_project(
 
     # ...and the token is accepted by authenticated routes
     response = httpx2.get(
-        f"{app_server}/v1/projects",
+        f"{app_server_with_example_projects}/v1/projects",
         headers={"Authorization": f"Bearer {first.json()['access_token']}"},
     )
     assert response.status_code == 200
