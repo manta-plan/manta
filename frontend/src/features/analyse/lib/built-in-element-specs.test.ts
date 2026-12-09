@@ -28,4 +28,16 @@ describe("the built-in elements", () => {
 
     for (const id of listed) expect(BUILT_IN_ELEMENT_SPECS, `${id} has no spec`).toHaveProperty(id);
   });
+
+  it("draws the merit order from the carriers and quantities of merit_order", () => {
+    const { chart, query } = BUILT_IN_ELEMENT_SPECS["merit-order-2050"];
+    expect(chart).toBe("merit-order");
+    expect(query.groupBy).toEqual(["carrier", "quantity"]);
+  });
+
+  it("draws the price violins from a price per snapshot and bus", () => {
+    const { chart, query } = BUILT_IN_ELEMENT_SPECS["price-violin-2050"];
+    expect(chart).toBe("violin");
+    expect(query.groupBy).toEqual(["snapshot", "bus"]);
+  });
 });

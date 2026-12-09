@@ -167,6 +167,9 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "lcoe-2050",
           "price-duration-system",
           "price-duration-by-bus",
+          "price-violin-2050",
+          { dimension: "time", control: "range", label: "Time", selection: null },
+          "merit-order-2050",
         ],
       ],
       [
