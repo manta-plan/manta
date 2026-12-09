@@ -27,6 +27,12 @@ name: Deploy
 # Settings that differ per instance, such as whether guests can sign in, come
 # from GitHub secrets and variables of the VM's environment: see
 # scripts/deploy/instance-env.list. A VM with none keeps the backend's defaults.
+#
+# A run started by hand can also set the limits of the instance in the form:
+# the inputs below `dry_run`, each named as its setting in lower case. One that
+# is filled in wins over the secret or variable of that name, for this
+# deployment only. They are strings, not numbers, so that an empty one differs
+# from 0, which switches a limit off.
 
 on:
   workflow_dispatch:
@@ -43,6 +49,10 @@ on:
         description: GCP machine type of a new VM (empty uses the variable GCP_MACHINE_TYPE)
         type: string
         default: ""
+      disk_size_gb:
+        description: Boot disk size of a new VM, in GB (empty is 100)
+        type: string
+        default: ""
       ref:
         description: Branch, tag or SHA to deploy
         required: true
@@ -56,6 +66,50 @@ on:
         description: Only check the configuration, authentication and permissions
         type: boolean
         default: false
+      manta_block_memory_limit_mb:
+        description: Memory limit of a block container, in MiB (0 is no limit, empty uses the default)
+        type: string
+        default: ""
+      manta_block_cpu_limit:
+        description: CPU limit of a block container, such as 4 or 2.5 (0 is no limit, empty uses the default)
+        type: string
+        default: ""
+      datarecord_session_memory_limit_mb:
+        description: Memory limit of a datarecord session container, in MiB (0 is no limit, empty uses the default)
+        type: string
+        default: ""
+      datarecord_session_cpu_limit:
+        description: CPU limit of a datarecord session container (0 is no limit, empty uses the default)
+        type: string
+        default: ""
+      manta_max_concurrent_playbook_runs:
+        description: Runs that go at once on the instance (empty uses the default)
+        type: string
+        default: ""
+      manta_max_concurrent_runs_per_user:
+        description: Active runs one user may have (empty uses the default)
+        type: string
+        default: ""
+      guest_logins_per_client_per_hour:
+        description: Guest sign-ins per hour from one address (empty uses the default)
+        type: string
+        default: ""
+      guest_logins_per_hour:
+        description: Guest sign-ins per hour in total (empty uses the default)
+        type: string
+        default: ""
+      manta_block_timeout_seconds:
+        description: Longest time one block may run, in seconds (empty uses the default)
+        type: string
+        default: ""
+      manta_playbook_timeout_seconds:
+        description: Longest time a playbook run may take, in seconds (empty uses the default)
+        type: string
+        default: ""
+      datarecord_session_max_idle_minutes:
+        description: Minutes an unused datarecord session is kept (empty uses the default)
+        type: string
+        default: ""
   workflow_call:
     inputs:
       vm_name:
@@ -68,6 +122,10 @@ on:
         type: string
       machine_type:
         description: GCP machine type of a new VM (empty uses the variable GCP_MACHINE_TYPE)
+        type: string
+        default: ""
+      disk_size_gb:
+        description: Boot disk size of a new VM, in GB (empty is 100)
         type: string
         default: ""
       ref:
@@ -157,6 +215,11 @@ jobs:
           fi
           exit "$failed"
 
+      - name: Check the setting inputs
+        env:
+          ALL_INPUTS: ${{ toJSON(inputs) }}
+        run: bash scripts/deploy/check-setting-inputs.sh
+
       - name: Resolve the ref to a commit
         id: ref
         env:
@@ -242,6 +305,8 @@ jobs:
           # Empty unless this run asked for a machine type: only then does an
           # existing VM of another type get a warning.
           MACHINE_TYPE_INPUT: ${{ inputs.machine_type }}
+          # Empty unless this run asked for a disk size, as above.
+          DISK_SIZE_GB_INPUT: ${{ inputs.disk_size_gb }}
         run: bash scripts/deploy/gcp-ensure-vm.sh
 
       - name: Wait for SSH
@@ -266,12 +331,14 @@ jobs:
 
       # Before the deployment, so the new containers start with the settings.
       # The file is replaced on every deployment, so a setting removed in GitHub
-      # is removed from the VM too. The values go over stdin, never in a command
-      # line, where `ps` on the VM would show them.
+      # is removed from the VM too, and so is one that an earlier run set with
+      # an input. The values go over stdin, never in a command line, where `ps`
+      # on the VM would show them.
       - name: Send the instance settings to the VM
         env:
           ALL_SECRETS: ${{ toJSON(secrets) }}
           ALL_VARS: ${{ toJSON(vars) }}
+          ALL_INPUTS: ${{ toJSON(inputs) }}
         run: |
           settings=$(bash scripts/deploy/render-instance-env.sh)
           printf '%s\n' "$settings" | bash scripts/deploy/gcp-ssh.sh \

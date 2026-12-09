@@ -294,6 +294,7 @@ The inputs are:
 | `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
 | `gcp_project`  | GCP project that hosts the VM                                                       |
 | `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
+| `disk_size_gb` | boot disk size of a new VM, in GB (default 100)                                     |
 | `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
 | `reset_data`   | delete the instance's data (database, files, users) first                           |
 | `dry_run`      | only check the configuration, authentication and permissions                        |
@@ -305,6 +306,33 @@ The workflow chooses the boot disk type from the machine series.
 The older series that accept Persistent Disk, such as E2 and N2, get `pd-balanced`.
 Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
 So does a bare metal machine type of any series, such as `c3-standard-192-metal`.
+
+`disk_size_gb` also applies only when the workflow creates the VM.
+If the VM already exists, it keeps its boot disk, and the workflow warns when you enter a different size.
+To give an existing VM more disk, resize the disk in GCP.
+
+Below `dry_run`, the form has one optional input for each limit of the instance.
+The table below shows them.
+
+| Input                                | Setting it overrides                                             |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| `manta_block_memory_limit_mb`        | memory limit of a block container, in MiB (`0` is no limit)      |
+| `manta_block_cpu_limit`              | CPU limit of a block container, such as `4` or `2.5` (`0` is no limit) |
+| `datarecord_session_memory_limit_mb` | memory limit of a datarecord session container, in MiB (`0` is no limit) |
+| `datarecord_session_cpu_limit`       | CPU limit of a datarecord session container (`0` is no limit)    |
+| `manta_max_concurrent_playbook_runs` | runs that go at once on the instance                             |
+| `manta_max_concurrent_runs_per_user` | active runs one user may have                                    |
+| `guest_logins_per_client_per_hour`   | guest sign-ins per hour from one address                         |
+| `guest_logins_per_hour`              | guest sign-ins per hour in total                                 |
+| `manta_block_timeout_seconds`        | longest time one block may run, in seconds                       |
+| `manta_playbook_timeout_seconds`     | longest time a playbook run may take, in seconds                 |
+| `datarecord_session_max_idle_minutes` | minutes an unused datarecord session is kept                    |
+
+Each input has the name of its setting in [`backend/.env`](backend/.env), in lower case.
+If you leave an input empty, the instance uses its [instance setting](#instance-settings) of that name, or the default in `backend/.env`.
+An input applies to that deployment only: the next deployment that leaves it empty goes back to the instance setting or the default.
+So use an input to try a value, and an instance setting to keep it.
+The workflow checks that each input is a number before it builds anything, and lists the inputs you filled in on the run's summary page.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
@@ -332,6 +360,7 @@ A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
    `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   So are the limits that the [Deploy form](#deploying) has an input for.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -342,6 +371,7 @@ A deployment injects them into the backend from GitHub:
 
 A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
+An input of the Deploy form that is filled in wins over the secret or variable of the same name, for that deployment.
 A value must not contain a single quote or a line break.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
 

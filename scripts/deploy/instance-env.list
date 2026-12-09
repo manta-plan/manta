@@ -2,13 +2,16 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 
-# The settings a deployment may inject into an instance's backend, one
-# environment variable per line. The Deploy workflow looks each name up among
-# the GitHub secrets, then the GitHub variables, of the VM's environment and of
-# the repository, and sends what it finds to the VM (render-instance-env.sh).
-# A name that is set nowhere is left out, and the backend uses its default.
+# The settings a deployment may inject into an instance, one environment
+# variable per line. The Deploy workflow looks each name up among its own
+# inputs (an input has the name in lower case), then the GitHub secrets, then
+# the GitHub variables, of the VM's environment and of the repository, and
+# sends what it finds to the VM (render-instance-env.sh). A name that is set
+# nowhere is left out, and the instance uses the default in backend/.env.
 #
-# To inject a new setting, add its name here, then set it in GitHub.
+# To inject a new setting, add its name here, then set it in GitHub. To also
+# offer it in the Run workflow form, add an input to deploy.yml and its name to
+# check-setting-inputs.sh.
 FEEDBACK_SCRIPT_URL
 FEEDBACK_SCRIPT_SECRET
 # false hides "Continue as guest" and makes the backend refuse guest logins, so
@@ -20,3 +23,20 @@ GUEST_LOGIN_ENABLED
 # the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
+# The memory limit, in MiB, and the CPU limit of every block container and of
+# every datarecord session container. 0 is no limit.
+MANTA_BLOCK_MEMORY_LIMIT_MB
+MANTA_BLOCK_CPU_LIMIT
+DATARECORD_SESSION_MEMORY_LIMIT_MB
+DATARECORD_SESSION_CPU_LIMIT
+# How many runs go at once, on the instance and for one user, and how many
+# guests may sign in per hour, from one address and in total.
+MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS
+MANTA_MAX_CONCURRENT_RUNS_PER_USER
+GUEST_LOGINS_PER_CLIENT_PER_HOUR
+GUEST_LOGINS_PER_HOUR
+# How long a block and a whole playbook may run, in seconds, and how long an
+# unused datarecord session is kept, in minutes.
+MANTA_BLOCK_TIMEOUT_SECONDS
+MANTA_PLAYBOOK_TIMEOUT_SECONDS
+DATARECORD_SESSION_MAX_IDLE_MINUTES
