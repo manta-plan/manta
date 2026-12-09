@@ -28,7 +28,7 @@ describe("the Economic impact tab", () => {
       );
 
     expect(follows("average-price-per-period")).toBe(true);
-    expect(follows("price-map-2050")).toBe(true);
+    expect(follows("price-map-last-period")).toBe(true);
     expect(follows("cost-by-component")).toBe(false);
   });
 });

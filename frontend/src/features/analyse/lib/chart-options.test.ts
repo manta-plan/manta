@@ -46,8 +46,8 @@ describe("the options a chart offers", () => {
     expect(keys("system-cost-per-period")).toEqual(["total"]);
     expect(keys("price-duration-system")).toEqual(["average", "demandWeightedAverage"]);
     expect(keys("price-over-time")).toEqual(["extremes"]);
-    expect(keys("lcoe-2050")).toEqual(["total", "capturePriceMarkers"]);
-    expect(keys("capture-price-2050")).toEqual(["captureRate"]);
+    expect(keys("lcoe-last-period")).toEqual(["total", "capturePriceMarkers"]);
+    expect(keys("capture-price-last-period")).toEqual(["captureRate"]);
     expect(keys("generator-supply"), "a plain bar chart has none").toEqual([]);
   });
 
@@ -127,7 +127,7 @@ describe("the second queries of the options", () => {
   });
 
   it("keep the filters of the capture price chart that the prices have, and pin the sector to AC", () => {
-    const { chart, query } = spec("capture-price-2050");
+    const { chart, query } = spec("capture-price-last-period");
 
     const { averagePrice } = overlayQueries(chart, query, { captureRate: true }, tables);
 
@@ -140,7 +140,7 @@ describe("the second queries of the options", () => {
   });
 
   it("are none without options", () => {
-    const { chart, query } = spec("lcoe-2050");
+    const { chart, query } = spec("lcoe-last-period");
 
     expect(overlayQueries(chart, query, {}, tables)).toEqual(NO_OVERLAYS);
   });

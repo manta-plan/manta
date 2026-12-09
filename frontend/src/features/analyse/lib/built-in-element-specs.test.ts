@@ -50,26 +50,26 @@ describe("the built-in elements", () => {
   });
 
   it("draws the merit order from the carriers and quantities of merit_order", () => {
-    const { chart, query } = BUILT_IN_ELEMENT_SPECS["merit-order-2050"];
+    const { chart, query } = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"];
     expect(chart).toBe("merit-order");
     expect(query.groupBy).toEqual(["carrier", "quantity"]);
   });
 
   it("draws the price violins from a price per snapshot and bus", () => {
-    const { chart, query } = BUILT_IN_ELEMENT_SPECS["price-violin-2050"];
+    const { chart, query } = BUILT_IN_ELEMENT_SPECS["price-violin-last-period"];
     expect(chart).toBe("violin");
     expect(query.groupBy).toEqual(["snapshot", "bus"]);
   });
 
-  it("counts run of river, hydro, nuclear and coal in the 2050 capacity totals", () => {
+  it("counts run of river, hydro, nuclear and coal in the last period's capacity totals", () => {
     const carriersOf = (id: string) =>
       BUILT_IN_ELEMENT_SPECS[id].query.where.flatMap((condition) =>
         "values" in condition && condition.column === "carrier" ? condition.values : [],
       );
-    expect(carriersOf("installed-renewables-2050")).toEqual(
+    expect(carriersOf("installed-renewables-last-period")).toEqual(
       expect.arrayContaining(["ror", "hydro", "solar rooftop"]),
     );
-    expect(carriersOf("generation-capacity-2050")).toEqual(
+    expect(carriersOf("generation-capacity-last-period")).toEqual(
       expect.arrayContaining(["nuclear", "coal", "hydro"]),
     );
   });
@@ -78,7 +78,7 @@ describe("the built-in elements", () => {
 describe("the elements of the last period", () => {
   it("name no year in their titles", () => {
     for (const [id, spec] of Object.entries(BUILT_IN_ELEMENT_SPECS)) {
-      if (!id.endsWith("-2050")) continue;
+      if (!id.endsWith("-last-period")) continue;
       expect(JSON.stringify(spec), `${id} follows the record's last period`).not.toMatch(
         /\b2050\b/,
       );

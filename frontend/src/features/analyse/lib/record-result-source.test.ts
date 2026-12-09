@@ -138,7 +138,7 @@ describe("the week and country conditions", () => {
 });
 
 describe("the latest period condition", () => {
-  const query = BUILT_IN_ELEMENT_SPECS["merit-order-2050"].query;
+  const query = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"].query;
 
   it("reads the record's last period in the query, whichever year that is", () => {
     const sql = conditions({ query, filters: EMPTY_FILTERS }).join(" ");

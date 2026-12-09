@@ -162,7 +162,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "map",
   ),
   // Energy balance
-  "balance-by-bus-carrier-2050": spec(
+  "balance-by-bus-carrier-last-period": spec(
     "Energy balance by bus carrier in the last period",
     "Supply above zero, consumption below",
     {
@@ -184,7 +184,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "stacked-bar",
   ),
-  "electricity-balance-by-location-2050": spec(
+  "electricity-balance-by-location-last-period": spec(
     "Electricity balance by location in the last period",
     "Supply above zero, consumption below, at the AC buses",
     {
@@ -199,7 +199,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "stacked-bar",
   ),
-  "net-imports-by-location-2050": spec(
+  "net-imports-by-location-last-period": spec(
     "Net electricity imports by location in the last period",
     "Energy entering each location through its lines and DC links, TWh · negative is an export",
     {
@@ -216,7 +216,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "map",
   ),
-  "net-imports-and-flows-2050": {
+  "net-imports-and-flows-last-period": {
     ...spec(
       "Net electricity imports and flows in the last period",
       "Locations coloured by what they import (negative: export), lines by the energy they carry, with an arrow along the flow, TWh",
@@ -244,7 +244,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     mapScale: { diverging: true, domain: null },
   },
-  "branch-flows-2050": spec(
+  "branch-flows-last-period": spec(
     "Net flow on lines and DC links in the last period",
     "TWh from the first location to the second; negative flows the other way",
     {
@@ -255,7 +255,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "table",
   ),
-  "renewable-share-2050": spec(
+  "renewable-share-last-period": spec(
     "Renewable share of generator supply in the last period",
     "Wind, solar, run of river, hydro and biomass, of the electricity generated at the AC buses",
     {
@@ -266,7 +266,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "number",
   ),
-  "storage-reliance-2050": spec(
+  "storage-reliance-last-period": spec(
     "Reliance on storage for flexibility in the last period",
     "Electricity delivered from storage as a share of generation",
     {
@@ -513,7 +513,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "duration",
     { average: true, demandWeightedAverage: true },
   ),
-  "price-violin-2050": spec(
+  "price-violin-last-period": spec(
     "Price distribution by bus in the last period",
     "Distribution of hourly prices at each bus: median, middle half, and the mean of all buses",
     {
@@ -524,7 +524,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "violin",
   ),
-  "merit-order-2050": spec(
+  "merit-order-last-period": spec(
     "Merit order of electricity supply and demand in the last period",
     "Available and generated output by marginal cost against demand bids, averaged over the selected days",
     {
@@ -535,7 +535,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "merit-order",
   ),
-  "capture-price-2050": spec(
+  "capture-price-last-period": spec(
     "Capture price by carrier in the last period",
     "Price earned per MWh delivered, at the AC buses; the percentage is the capture rate against the average price",
     {
@@ -548,7 +548,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "bar",
     { captureRate: true },
   ),
-  "revenue-by-carrier-2050": spec(
+  "revenue-by-carrier-last-period": spec(
     "Revenue by carrier in the last period",
     "Output times capture price, before costs",
     {
@@ -560,7 +560,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "bar",
   ),
-  "lcoe-2050": spec(
+  "lcoe-last-period": spec(
     "Levelised cost of electricity in the last period",
     "Annualised capex and opex per MWh delivered, by generator carrier; the red marker is the capture price",
     {
@@ -584,7 +584,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "line",
   ),
-  "price-map-2050": spec(
+  "price-map-last-period": spec(
     "Average price by location in the last period",
     "Time-weighted average price",
     {
@@ -722,7 +722,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   // Emissions & Policy
   // Investment decisions
-  "installed-renewables-2050": spec(
+  "installed-renewables-last-period": spec(
     "Installed renewables in the last period",
     "Including biomass",
     {
@@ -737,7 +737,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "number",
   ),
-  "generation-capacity-2050": spec(
+  "generation-capacity-last-period": spec(
     "Total generation capacity in the last period",
     "Optimised power capacity",
     {
@@ -774,7 +774,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "table",
   ),
-  "capacity-by-component-2050": spec(
+  "capacity-by-component-last-period": spec(
     "Installed capacity by component in the last period",
     "Optimised power capacity per component, stacked by technology group · links at their input",
     {
@@ -894,13 +894,13 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "number",
   ),
-  "co2-price-2050": spec(
+  "co2-price-last-period": spec(
     "CO2 price in the last period",
     "What one more tonne of allowed CO2 saves",
     { table: "co2_price", aggregate: "avg", groupBy: [], where: [...follow("period"), IN_LATEST] },
     "number",
   ),
-  "land-use-binding-2050": spec(
+  "land-use-binding-last-period": spec(
     "Land use limits binding in the last period",
     "Technologies at a location that reach their limit",
     {
@@ -922,7 +922,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "stacked-bar",
   ),
-  "emissions-map-2050": spec(
+  "emissions-map-last-period": spec(
     "CO2 emissions by location in the last period",
     "Generators' fuel use at each location",
     {
@@ -939,7 +939,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     { table: "co2_price", aggregate: "avg", groupBy: ["period"], where: follow("period") },
     "line",
   ),
-  "land-use-limited-map-2050": spec(
+  "land-use-limited-map-last-period": spec(
     "Technologies limited by land use, by location in the last period",
     "How many reach their limit at each location",
     {
@@ -950,7 +950,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "map",
   ),
-  "land-use-used-2050": spec(
+  "land-use-used-last-period": spec(
     "Share of land use limit used in the last period",
     "Installed capacity as a share of each technology's limit, by location",
     {
