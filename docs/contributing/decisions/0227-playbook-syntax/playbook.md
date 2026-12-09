@@ -46,7 +46,8 @@ The table below shows the state of each element in `playbook` on 6 December 2026
 
 All paths are under `playbook/src/playbook/`.
 The check of every step is `uv run pytest` in `playbook/`, with `uv run ruff check src` and `uv run ruff format --check src`.
-A step that changes `playbooks/syntax.py` also runs `uv run python -m playbook.playbooks.schema` in `playbook/` and `pixi run docs-playbook-schema` in the repository root, and commits both results.
+A step that changes `playbooks/syntax.py` also runs `uv run python -m playbook.playbooks.schema` in `playbook/` and commits the regenerated `playbook.schema.json`.
+It also runs `pixi run docs-playbook-schema` in the repository root to check the reference page, which Git ignores, so the page is not committed.
 A step that changes what a user writes updates `docs/reference/playbook/syntax.md` in the same PR.
 
 1. Add `case()` to #516 and merge it.
@@ -140,4 +141,4 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
 - No key of the ADR raises `NotImplementedError`.
 - Every issue has a code, and `test_messages.py` covers every code.
 - `uv run pytest` passes in `playbook/`.
-  The committed `playbook.schema.json` and `docs/reference/playbook/schema.md` are current.
+  The committed `playbook.schema.json` is current, and `pixi run docs-playbook-schema` builds the reference page without an error.

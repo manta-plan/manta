@@ -23,6 +23,7 @@ It lists every PR and issue, the before state, the after state, and the gaps.
 
 The table below shows each element that the ADR decides, the decision as it stands, and where it is built or tracked.
 "Decided" means the author or a merged PR settled it, and "proposed in this ADR" means that the ADR introduces it and no PR has it yet.
+A decision with a date and no thread is one the author made, and the ADR is its record.
 
 | Element | Decision | Status | Built or tracked in |
 | --- | --- | --- | --- |
@@ -69,13 +70,16 @@ Each part of the repository has a plan of its own, with its state, its numbered 
 ## Order across the parts
 
 The steps of the five plans fall into two stages.
-A stage ends with an app that works for the elements built so far, so each stage can be released on its own.
+A stage ends with an app that still works, so each stage can be released on its own.
+A stage may add syntax to `playbook` that the backend and the frontend do not support yet, as long as no shipped playbook needs that support to run.
 
 1. The syntax of the open PRs.
    `playbook` steps 1 to 4, `playbook-library` steps 1 to 3, runner step 1, backend step 1, and frontend step 10.
    After this stage, `main` has `case()`, the cut of `select`, the three new input types, and no files of default settings.
+   The run form cannot enter a `coordinate`, `list`, or `dict` input yet.
+   The shipped `cluster-expand-dispatch-period` gives its `coordinate` input a default, so it runs; the backend answers 501 for a playbook with a required input of those types.
 2. Early checks, errors, and the web app for that syntax.
-   `playbook` steps 5 to 8, `playbook-library` steps 4 to 6, runner steps 2 to 5, backend steps 2 to 12, and frontend steps 1 to 9 and 11 to 14.
+   `playbook` steps 5 to 9, `playbook-library` steps 4 to 6, runner steps 2 to 5, backend steps 2 to 12, and frontend steps 1 to 9 and 11 to 14.
    A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
    After this stage, a user starts `cluster-expand-dispatch-period` with a period from the project's record, and sees every problem on its field while they edit.
    A failed run shows which step failed, why, and its log.

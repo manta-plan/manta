@@ -91,12 +91,14 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    `ValidatePlaybookConfigRequest` gains an optional `project_uuid` and `data_record`, with the fields that `CreateRunRequest` has.
    The route runs the check of `RunService._raise_for_record_issues`, so a user cannot make the backend open a store of another project.
    `PlaybookService.find_config_issues` builds the record contents for the dimensions that the playbook refers to, and passes them to `find_playbook_issues` as `record`.
-   It keeps the contents by revision id, because a revision never changes.
+   It keeps the contents of each dimension by revision id and dimension, because a revision never changes.
+   A playbook that refers to a dimension that is not in the cache reads that dimension from the store, so its check receives every dimension it refers to.
    A revision that is missing or a store that cannot be read is an issue of the new kind `record`, and not a failed request.
    `RunService.create_run` always passes the record, so a run is checked once more when it starts.
    This step follows step 6 of the [plan for `playbook`](playbook.md), and closes manta-plan/manta#269.
    Check: a test validates `select: {period: 2031}` against a store without that period and expects one `dims` issue with the path of the step.
    A second test validates a draft with the `project_uuid` of a project that the user may not read, and expects the answer 403 with a `code`.
+   A third test validates two playbooks against one revision, the second referring to a dimension the first does not, and expects no `dims` issue for the second.
 5. Return the selection of each step.
    Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
    `ValidatePlaybookConfigResult` gains `resolved_select`, with the selection of each block step by step path and every expression evaluated.
@@ -126,7 +128,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    The others are `block.crashed` with its exit code, and `block.timed_out`.
    The backend reads the message of a block from the artifact of step 4 of the [plan for the runner](runner.md).
    It reads the issues of `settings.invalid` from the artifact of step 3 of that plan, and the issue of a block error that names a setting from the artifact of step 4.
-   The codes of a run are `run.timed_out`, `run.cancelled`, `run.orphaned`, and `run.no_worker`.
+   The codes of a run are `settings.invalid`, when the check at the start refuses a setting, and `run.timed_out`, `run.cancelled`, `run.orphaned`, and `run.no_worker`.
    A run that has waited longer than a minute with no worker for its pool has the status `PENDING` and the code `run.no_worker`.
    A step has the status `CANCELLED` when a cancel stopped it, and `NOT_RUN` when it comes after a failed step.
    No step of a finished run has the status `NOT_STARTED`.
@@ -162,7 +164,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
 ## Risks
 
 - Opening a revision in the backend process adds a read of the object store to a validation request.
-  Step 4 reads only the dimensions that the playbook refers to, and keeps them by revision id.
+  Step 4 reads only the dimensions that the playbook refers to, and keeps each by revision id and dimension.
 - Steps 2, 6, and 10 change the shape of a response, so each is a breaking change with a `feat!` title.
   The frontend step that follows each one merges in the same release.
 - A run from before step 6 has block runs without `step_path`.
