@@ -55,4 +55,14 @@ describe("built-in queries", () => {
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
   });
+
+  it("takes the cost of a carrier's generators only into its LCOE", () => {
+    const sql = BUILT_IN_QUERIES.find((query) => query.name === "lcoe")!.sql;
+    expect(sql, "lcoe filters COSTS to generators").toContain("WHERE component = 'Generator'");
+  });
+
+  it("reads a share with no qualifying generation as zero, not missing", () => {
+    const sql = BUILT_IN_QUERIES.find((query) => query.name === "electricity_shares")!.sql;
+    expect(sql.match(/coalesce\(sum\(value\) FILTER/g), "both shares default to 0").toHaveLength(2);
+  });
 });

@@ -526,7 +526,7 @@ WITH e AS (
     SELECT DISTINCT carrier FROM e WHERE bus_carrier IN (SELECT bus_carrier FROM sb)
 )
 SELECT period, 'Renewable share' AS measure,
-    100 * sum(value) FILTER (WHERE (carrier IN @variable_carriers OR carrier IN ('hydro', 'biomass')))
+    100 * coalesce(sum(value) FILTER (WHERE (carrier IN @variable_carriers OR carrier IN ('hydro', 'biomass'))), 0)
         / nullif(sum(value), 0) AS value
 FROM e
 WHERE bus_carrier = 'AC' AND value > 0
@@ -536,7 +536,7 @@ WHERE bus_carrier = 'AC' AND value > 0
 GROUP BY period
 UNION ALL
 SELECT period, 'Storage reliance',
-    100 * sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st))
+    100 * coalesce(sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st)), 0)
         / nullif(sum(value) FILTER (WHERE component = 'Generator'), 0)
 FROM e
 WHERE bus_carrier = 'AC' AND value > 0
@@ -615,7 +615,7 @@ GROUP BY t.period, g.bus, g.carrier`,
     columns: ["period", "carrier", "cost_type"],
     weighted: false,
     assumptions: [
-      "Costs as in carrier_costs, over the output of the carrier's generators, so it reflects the capacity factor the model chose.",
+      "Costs of generators as in carrier_costs, over the output of the carrier's generators, so it reflects the capacity factor the model chose.",
       "Storage and conversion are not included: only carriers with generators have a value here.",
       ACTIVE_RULE,
     ],
@@ -633,6 +633,7 @@ WITH g AS (
     FROM (
         ${COSTS}
     )
+    WHERE component = 'Generator'
     GROUP BY ALL
 )
 SELECT c.period, c.carrier, c.cost_type, c.eur / nullif(out.mwh, 0) AS value
