@@ -212,19 +212,26 @@ def test_expanding_one_period_leaves_the_others_as_solving_it_in_full_does(name,
     )
 
 
-def test_myopic_expansion_by_a_time_aggregation_keeps_each_period_it_expanded(multi_period):
-    rev = _run(TimePartition, CLUSTER, multi_period)
-    result = _run(MyopicCapacityExpansion, {"aggregation": {"snapshot": "agg_3h"}}, rev)
-    *_, first, _, last = result.ancestry()
+@pytest.mark.parametrize(
+    "aggregation",
+    [{"bus": "carrier", "entity": "ctype"}, {"snapshot": "agg_3h"}],
+    ids=["buses-assets", "time"],
+)
+def test_myopic_expansion_by_an_aggregation_writes_every_bus_and_snapshot_as_one_revision(
+    aggregation, multi_period, store_revision
+):
+    base = store_revision(_twinned(to_network(multi_period)), "twinned")
+    rev = _run(TimePartition, CLUSTER, base)
 
-    expanded = [_stored(result.store.revision(u), "p") for u in (first, last)]
-    in_2030 = [p[p["snapshot"].isin(expanded[0]["snapshot"])] for p in expanded]
-    keys = ["entity", "snapshot"]
-    assert result.ancestry()[:-3] == rev.ancestry()
-    pd.testing.assert_frame_equal(
-        in_2030[1].sort_values(keys, ignore_index=True),
-        in_2030[0].sort_values(keys, ignore_index=True),
-    )
+    result = _run(MyopicCapacityExpansion, {"aggregation": aggregation}, rev)
+
+    prices = _stored(result, "marginal_price")
+    built = to_network(result).generators.p_nom_opt
+    totals = built.groupby(built.index.str.removesuffix(TWIN)).sum().to_dict()
+    assert result.ancestry() == [*rev.ancestry(), result.id]
+    assert set(prices["bus"]) == {"bus", "bus2"}
+    assert set(prices["snapshot"]) == set(_snapshots(rev)["snapshot"])
+    assert totals == pytest.approx({"gen-2030": 50.0, "gen-2040": 0.0, "gen-2050": 50.0}, abs=1e-3)
 
 
 def test_overnight_expansion_decides_what_to_build(single_period):
@@ -235,9 +242,8 @@ def test_overnight_expansion_decides_what_to_build(single_period):
     assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
 
 
-def test_myopic_expansion_writes_each_period_as_a_revision_of_its_own(multi_period):
+def test_myopic_expansion_writes_every_period_as_one_revision(multi_period):
     result = _run(MyopicCapacityExpansion, {}, multi_period)
-    root, *revisions = result.ancestry()
     dispatch = pd.DataFrame(
         {
             2030: {"gen-2030": 200.0, "gen-2040": 0.0, "gen-2050": 0.0},
@@ -246,15 +252,26 @@ def test_myopic_expansion_writes_each_period_as_a_revision_of_its_own(multi_peri
         }
     ).T
 
-    assert root == multi_period.id
-    assert revisions[-1] == result.id
-    for solved, uuid in enumerate(revisions, start=1):
-        p = to_network(result.store.revision(uuid)).generators_t.p
-        expected = dispatch.iloc[:solved]
-        totals = p.groupby(level="period").sum().loc[expected.index, expected.columns]
-        assert totals.to_numpy() == pytest.approx(expected.to_numpy(), abs=1e-3)
+    n = to_network(result)
+    totals = n.generators_t.p.groupby(level="period").sum()[dispatch.columns]
+    assert result.ancestry() == [multi_period.id, result.id]
+    assert totals.to_numpy() == pytest.approx(dispatch.to_numpy(), abs=1e-3)
     built = to_network(result).generators.p_nom_opt.to_dict()
     assert built == pytest.approx({"gen-2030": 50.0, "gen-2040": 0.0, "gen-2050": 50.0}, abs=1e-3)
+
+
+def test_myopic_expansion_by_a_time_aggregation_starts_storage_each_period_at_its_initial_state(
+    multi_period, store_revision
+):
+    rev = _with_storage(multi_period, store_revision, "Store", e_nom=100.0, e_initial=60.0)
+
+    result = _run(MyopicCapacityExpansion, {"aggregation": {"snapshot": "agg_3h"}}, rev)
+
+    e, p = (_stored(result, name).query("entity == 'storage'") for name in ("e", "p"))
+    states = _snapshots(rev).merge(e, on="snapshot").merge(p, on="snapshot", suffixes=("", "_p"))
+    opening = states.sort_values("snapshot").groupby("period").first()
+    assert (opening["value"] + opening["value_p"]).to_list() == pytest.approx([60.0] * 3)
+    assert (opening["value"] < 60.0).all()
 
 
 @pytest.mark.parametrize(
@@ -271,6 +288,45 @@ def test_overnight_expansion_builds_one_period_from_what_exists(period, built, m
 
     assert result.ancestry() == [multi_period.id, result.id]
     assert n.generators.p_nom_opt.to_dict() == pytest.approx(built, abs=1e-3)
+
+
+def test_perfect_expansion_solves_as_pypsa_solves_every_period_at_once(
+    multi_period_network, store_revision
+):
+    """Solar gets cheaper each period, and the periods are discounted as PyPSA-Eur does."""
+    n = multi_period_network
+    years = pd.Series(10.0, n.investment_periods)
+    discount = (1 / 1.07) ** (years.index - years.index[0])
+    n.investment_period_weightings = pd.DataFrame({"years": years, "objective": 10.0 * discount})
+    sun = np.tile([0.0, 0.6, 1.0, 0.3], len(n.investment_periods))
+    for period, capital_cost in zip(n.investment_periods, [60.0, 30.0, 15.0], strict=True):
+        n.add(
+            "Generator",
+            f"solar-{period}",
+            bus="bus",
+            p_nom_extendable=True,
+            build_year=period,
+            lifetime=20,
+            capital_cost=capital_cost,
+            p_max_pu=pd.Series(sun, n.snapshots),
+            asset_status="candidate",
+        )
+    rev = store_revision(n, "solar")
+    objectives = []
+
+    class Recorded(PerfectCapacityExpansion):
+        def optimize(self, n: pypsa.Network) -> pypsa.Network:
+            solved = super().optimize(n)
+            objectives.append(solved.objective)
+            return solved
+
+    result = to_network(Recorded({}).run(rev))
+    n.optimize(multi_investment_periods=True)
+
+    assert objectives == pytest.approx([n.objective], rel=1e-6)
+    built = result.generators.p_nom_opt
+    assert built.to_dict() == pytest.approx(n.generators.p_nom_opt[built.index].to_dict(), abs=1e-3)
+    assert built.filter(like="solar").sum() > 0
 
 
 def test_overnight_expansion_needs_the_period_it_is_given(multi_period):
@@ -302,11 +358,73 @@ def _assets(period: int, lifetime: float, component: str = "Generator") -> pypsa
     return n
 
 
-@pytest.mark.parametrize("component", ["Generator", "Transformer"])
+@pytest.mark.parametrize("component", ["Generator", "Line", "Transformer"])
+@pytest.mark.parametrize("nominal", [0.0, 7.0])
+def test_myopic_expansion_keeps_the_capacity_of_an_asset_no_period_solves(
+    nominal, component, store_revision, multi_period_network
+):
+    attr = nominal_attr(component)
+    n = multi_period_network
+    n.add("Bus", "bus2")
+    buses = (
+        {"bus": "bus"} if component == "Generator" else {"bus0": "bus", "bus1": "bus2", "x": 0.1}
+    )
+    cohort = {attr: nominal, attr + "_extendable": True, "build_year": 2020, "lifetime": 40}
+    n.add(component, "unsolved", **buses, **cohort)
+    rev = store_revision(n, "unsolved")
+
+    result = _run(MyopicCapacityExpansion, {}, rev)
+
+    assert to_network(result).c[component].static.at["unsolved", attr + "_opt"] == nominal
+
+
+def test_myopic_expansion_refuses_a_network_without_investment_periods(single_period):
+    with pytest.raises(ValueError, match="needs investment periods"):
+        _run(MyopicCapacityExpansion, {}, single_period)
+
+
+def test_myopic_expansion_drops_a_land_use_limit_a_period_leaves_unbound(
+    store_revision, multi_period_network
+):
+    n = _twinned(multi_period_network)
+    n.add("Carrier", "solar")
+    n.generators.loc[["gen-2030", "gen-2040-bus2"], "carrier"] = "solar"
+    limit = {"carrier_attribute": "solar", "sense": "<=", "bus": "bus2", "constant": 10.0}
+    n.add("GlobalConstraint", "land_use solar bus2", type="tech_capacity_expansion_limit", **limit)
+    rev = store_revision(n, "land-use")
+
+    result = _run(MyopicCapacityExpansion, {}, rev)
+
+    assert to_network(result).generators.at["gen-2040-bus2", "p_nom_opt"] <= 10.0
+
+
+def test_myopic_expansion_by_a_time_aggregation_leaves_storage_no_period_solves_empty(
+    multi_period, store_revision
+):
+    n = to_network(multi_period)
+    n.add("Store", "solved", bus="bus", e_nom=100.0)
+    rev = _with_storage(
+        store_revision(n, "solved"),
+        store_revision,
+        "Store",
+        e_nom_extendable=True,
+        e_initial=60.0,
+        build_year=2020,
+        lifetime=40,
+    )
+
+    result = _run(MyopicCapacityExpansion, {"aggregation": {"snapshot": "agg_3h"}}, rev)
+
+    assert set(_stored(result, "e")["entity"]) == {"solved"}
+    assert (to_network(result).stores_t.e["storage"] == 0.0).all()
+
+
+@pytest.mark.parametrize("component", ["Generator", "Line", "Transformer"])
 @pytest.mark.parametrize("lifetime", [30.0, float("inf")])
 def test_brownfield_fixes_what_the_previous_period_built(lifetime, component):
     attr = nominal_attr(component)
     n = _assets(2040, lifetime, component)
+    n.c[component].static[attr + "_min"] = 40.0 + 1e-7
     previous = _assets(2030, lifetime, component)
     previous.c[component].static.loc["built", attr + "_opt"] = 40.0
 
@@ -314,6 +432,7 @@ def test_brownfield_fixes_what_the_previous_period_built(lifetime, component):
 
     static = n.c[component].static
     assert static[attr].to_dict() == {"built": 40.0, "new": 0.0}
+    assert static[attr + "_min"].to_dict() == {"built": 40.0, "new": 40.0 + 1e-7}
     assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 
@@ -487,7 +606,13 @@ def test_dispatch_of_one_period_keeps_the_cohorts_myopic_expansion_built(
     in_2050 = frame["snapshot"][frame["period"] == 2050]
     p = _stored(result, "p")
     dispatch = p[p["snapshot"].isin(in_2050)].groupby("entity")["value"].sum().to_dict()
-    expected = {"gen-2030": 200.0, "gen-2040": 0.0, "gen-2050": 200.0, "load": 400.0}
+    expected = {
+        "gen-2020": 0.0,
+        "gen-2030": 200.0,
+        "gen-2040": 0.0,
+        "gen-2050": 200.0,
+        "load": 400.0,
+    }
     assert dispatch == pytest.approx(expected, abs=1e-3)
 
 
