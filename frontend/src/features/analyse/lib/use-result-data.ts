@@ -157,7 +157,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
-  const request: QueryRequest | null = query ? { query, filters } : null;
+  const request: QueryRequest | null = query ? { query, filters, roles } : null;
   const args = request
     ? [
         JSON.stringify(request.query),
@@ -186,7 +186,7 @@ export function useReproducingSql(query: CustomQuery, resultId: string | null) {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
-  const request: QueryRequest = { query, filters };
+  const request: QueryRequest = { query, filters, roles };
   const { data, error } = useResultRead(
     "sql",
     result,
