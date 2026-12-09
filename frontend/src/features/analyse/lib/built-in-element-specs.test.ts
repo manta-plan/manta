@@ -19,6 +19,26 @@ describe("the built-in elements", () => {
       expect(table?.columns, `${id} uses ${column}, which ${query.table} lacks`).toContain(column);
   });
 
+  it.each(specs.filter(([, spec]) => spec.overlay))(
+    "%s has an overlay of connections over a table that exists",
+    (id, { overlay, chart }) => {
+      expect(chart, `${id} overlays a map`).toBe("map");
+      const table = BUILT_IN_QUERIES.find((candidate) => candidate.name === overlay!.table);
+      expect(table, `${id} overlays the table ${overlay!.table}`).toBeDefined();
+      expect(overlay!.groupBy, `${id} overlays the two ends of a connection`).toHaveLength(2);
+      for (const column of [...overlay!.groupBy, ...overlay!.where.map((one) => one.column)])
+        expect(table?.columns, `${id} overlays ${column}, which the table lacks`).toContain(column);
+    },
+  );
+
+  it.each(specs.filter(([, spec]) => spec.chart === "map" && spec.query.groupBy.length === 2))(
+    "%s draws lines between the ends of its connections",
+    (id, { query }) => {
+      expect(["bus", "bus0"], `${id} starts a connection`).toContain(query.groupBy[0]);
+      expect(query.groupBy[1], `${id} ends a connection`).toBe("bus1");
+    },
+  );
+
   it("are all there for every element a built-in dashboard lists", () => {
     const listed = BUILT_IN_DASHBOARDS.flatMap((dashboard) =>
       dashboard.tabs.flatMap((tab) =>

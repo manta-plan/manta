@@ -5,6 +5,7 @@
 import type { ViewState } from "../../project/store/types";
 import type { ChartOptions } from "./chart-options";
 import { querySql, type CustomQuery } from "./custom-query";
+import type { MapScale } from "./map-lines";
 import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
 import type { RunRefs } from "./run-source";
 
@@ -35,6 +36,10 @@ export interface CustomElementState {
   /** What the chart draws on top of its query; see chart-options.ts. */
   options?: ChartOptions;
   mapViewState: ViewState;
+  /** A map's second query, drawn as lines between locations over the first's shapes. */
+  overlay?: CustomQuery;
+  /** How a map colours its values. */
+  mapScale?: MapScale;
 }
 
 /** What the author sets on a filter element; the visitor's choice is not part of it. */
@@ -86,7 +91,7 @@ export function builtInItems(elementIds: string[]): ElementSetItem[] {
 
 export function newCustomItem(
   state: Pick<CustomElementState, "title" | "subtitle" | "query" | "chart" | "mapViewState"> &
-    Partial<Pick<CustomElementState, "options">>,
+    Partial<Pick<CustomElementState, "options" | "overlay" | "mapScale">>,
 ): CustomItem {
   return {
     id: crypto.randomUUID(),

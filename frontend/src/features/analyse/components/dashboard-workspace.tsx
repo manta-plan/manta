@@ -427,6 +427,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       chart: spec.chart,
       options: spec.options,
       mapViewState: store().viewState,
+      overlay: spec.overlay,
+      mapScale: spec.mapScale,
     });
     store().setFreshItemId(copy.id);
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");

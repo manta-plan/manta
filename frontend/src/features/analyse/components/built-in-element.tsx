@@ -63,6 +63,8 @@ function QueryBuiltInElement({
       chart: spec.chart,
       options: spec.options,
       mapViewState,
+      overlay: spec.overlay,
+      mapScale: spec.mapScale,
     }),
     [elementId, spec, mode, mapViewState, resolution],
   );

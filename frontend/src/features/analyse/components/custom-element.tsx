@@ -70,6 +70,9 @@ import {
 } from "../lib/run-difference";
 import type { CustomItem, CustomElementState } from "../lib/element-sets";
 import { useElementColorScheme } from "../lib/element-color-scheme";
+import { isConnectionResult, scaleDomain, type MapScale } from "../lib/map-lines";
+import { MapLineLayers, MapLineLegend } from "./map-line-layers";
+import { LINE_LAYER_ID, useMapLines } from "../lib/use-map-lines";
 import type { ViewState } from "../../project/store/types";
 import { useProjectStore } from "../../project/store/project-store";
 import { CustomElementEditor } from "./custom-element-editor";
@@ -905,6 +908,7 @@ export interface MapHover {
 }
 
 const DIVERGING_RAMP = [LOWER_COLOR, "#d9dde2", HIGHER_COLOR];
+const NO_SCALE: MapScale = { diverging: false, domain: null };
 
 export function ResultMapPanel({
   result,
@@ -913,6 +917,8 @@ export function ResultMapPanel({
   onViewStateChange,
   hover = null,
   diverging = false,
+  overlay = null,
+  scale = NO_SCALE,
 }: {
   result: QueryResult;
   domain: [number, number];
@@ -921,14 +927,25 @@ export function ResultMapPanel({
   hover?: MapHover | null;
   /** Colours the values as differences around zero instead of along one scale. */
   diverging?: boolean;
+  /** A second result drawn as coloured lines between locations, over the shapes. */
+  overlay?: QueryResult | null;
+  scale?: MapScale;
 }) {
   const theme = useElementColorScheme();
   const regions = useRegionFeatures();
   const [hovered, setHovered] = useState<{ name: string; value: number | null } | null>(null);
+  const [hoveredLine, setHoveredLine] = useState<{
+    from: string;
+    to: string;
+    value: number;
+  } | null>(null);
+  const linesOnly = isConnectionResult(result);
+  const lineResult = linesOnly ? result : overlay;
+  const lines = useMapLines(lineResult, scale);
   const areaData = useMemo(() => {
-    const values = result.series[0]?.values ?? [];
+    const values = linesOnly ? [] : (result.series[0]?.values ?? []);
     const valueByBus = new globalThis.Map(
-      result.xLabels.map((label, index) => [label, values[index] ?? null]),
+      (linesOnly ? [] : result.xLabels).map((label, index) => [label, values[index] ?? null]),
     );
     return {
       type: "FeatureCollection" as const,
@@ -937,12 +954,12 @@ export function ResultMapPanel({
         properties: { ...area.properties, value: valueByBus.get(area.properties.name) ?? null },
       })),
     };
-  }, [regions, result]);
+  }, [regions, result, linesOnly]);
   // Opens on the record's regions, wherever the main map was.
   const bounds = useMemo(() => regionBounds(areaData.features), [areaData]);
   const [low, high] = domain;
   const span = high - low || 1;
-  const ramp = diverging ? DIVERGING_RAMP : VIRIDIS;
+  const ramp = diverging || scale.diverging ? DIVERGING_RAMP : VIRIDIS;
   const fillColor = [
     "case",
     ["==", ["get", "value"], null],
@@ -960,7 +977,13 @@ export function ResultMapPanel({
   const shown = (value: number | null) => (value === null ? "—" : `${formatAmount(value)} ${unit}`);
 
   const handleMouseMove = (event: MapLayerMouseEvent) => {
-    const properties = event.features?.[0]?.properties;
+    const line = event.features?.find((feature) => feature.layer.id === LINE_LAYER_ID)?.properties;
+    setHoveredLine(
+      line ? { from: line.from as string, to: line.to as string, value: Number(line.value) } : null,
+    );
+    const properties = event.features?.find(
+      (feature) => feature.layer.id !== LINE_LAYER_ID,
+    )?.properties;
     setHovered(
       properties
         ? {
@@ -983,9 +1006,15 @@ export function ResultMapPanel({
         onLoad={(event) => bounds && event.target.fitBounds(bounds, { padding: 24, duration: 0 })}
         onMove={(event) => onViewStateChange(event.viewState)}
         onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHovered(null)}
-        interactiveLayerIds={["custom-values-fill"]}
-        cursor={hovered ? "pointer" : undefined}
+        onMouseLeave={() => {
+          setHovered(null);
+          setHoveredLine(null);
+        }}
+        interactiveLayerIds={[
+          ...(linesOnly ? [] : ["custom-values-fill"]),
+          ...(lines ? [LINE_LAYER_ID] : []),
+        ]}
+        cursor={hovered || hoveredLine ? "pointer" : undefined}
         mapStyle={CARTO_BASEMAP_STYLE[theme]}
         attributionControl={false}
         style={{ position: "absolute", inset: 0 }}
@@ -1005,22 +1034,47 @@ export function ResultMapPanel({
             paint={{ "line-color": "#ffffff", "line-width": 0.5, "line-opacity": 0.6 }}
           />
         </Source>
+        {lines && <MapLineLayers data={lines} scale={scale} dark={theme === "dark"} />}
         <ScaleControl position="bottom-left" />
         <AttributionControl position="bottom-right" compact />
       </Map>
       <div className="border-surface-600 bg-surface-900/90 pointer-events-none absolute top-2 left-2 w-44 rounded border px-2 py-1.5 backdrop-blur">
-        <div className="text-surface-400 truncate text-[10px] font-medium tracking-wide uppercase">
-          {result.table.valueLabel} [{result.table.unit}]
-        </div>
-        <div
-          className="mt-1 h-2 rounded-sm"
-          style={{ background: `linear-gradient(to right, ${ramp.join(", ")})` }}
-        />
-        <div className="text-surface-400 mt-0.5 flex justify-between text-[10px] tabular-nums">
-          <span>{formatAmount(low)}</span>
-          <span>{formatAmount(high)}</span>
-        </div>
-        {hovered && (
+        {!linesOnly && (
+          <>
+            <div className="text-surface-400 truncate text-[10px] font-medium tracking-wide uppercase">
+              {result.table.valueLabel} [{result.table.unit}]
+            </div>
+            <div
+              className="mt-1 h-2 rounded-sm"
+              style={{ background: `linear-gradient(to right, ${ramp.join(", ")})` }}
+            />
+            <div className="text-surface-400 mt-0.5 flex justify-between text-[10px] tabular-nums">
+              <span>{formatAmount(low)}</span>
+              <span>{formatAmount(high)}</span>
+            </div>
+          </>
+        )}
+        {lines && lineResult && (
+          <div className={linesOnly ? "" : "border-surface-700 mt-1.5 border-t pt-1.5"}>
+            <MapLineLegend
+              data={lines}
+              scale={scale}
+              label={lineResult.table.valueLabel}
+              unit={lineResult.table.unit}
+            />
+          </div>
+        )}
+        {hoveredLine && lineResult && (
+          <div className="border-surface-700 mt-1.5 border-t pt-1.5 text-[11px]">
+            <div className="text-surface-100 truncate font-medium">
+              {hoveredLine.from} – {hoveredLine.to}
+            </div>
+            <div className="text-surface-300 tabular-nums">
+              {formatAmount(hoveredLine.value)} {lineResult.table.unit}
+            </div>
+          </div>
+        )}
+        {hovered && !linesOnly && (
           <div className="border-surface-700 mt-1.5 border-t pt-1.5 text-[11px]">
             <div className="text-surface-100 truncate font-medium">{hovered.name}</div>
             {hover ? (
@@ -1049,13 +1103,18 @@ export function ResultMapPanel({
   );
 }
 
+/** A query whose X axis and series are the two ends of a connection: a map draws it as lines. */
+function isConnectionQuery(groupBy: string[]) {
+  return (groupBy[0] === "bus" || groupBy[0] === "bus0") && groupBy[1] === "bus1";
+}
+
 // Why the chart can't draw this query's shape, if it can't.
 function shapeProblem(state: CustomElementState): string | null {
   const [x, series] = state.query.groupBy;
   if (state.chart === "number" && x)
     return "A single number needs a query without GROUP BY. Remove the X axis, or pick another chart.";
-  if (state.chart === "map" && (x !== "bus" || series))
-    return "A map needs bus on the X axis and no series.";
+  if (state.chart === "map" && !(x === "bus" && !series) && !isConnectionQuery(state.query.groupBy))
+    return "A map needs bus on the X axis and no series, or the two ends of a connection (bus and bus1, or bus0 and bus1) as the X axis and the series.";
   if (state.chart === "heatmap" && (!x || !series))
     return "A heat map needs two columns: one for the X axis and one for the series.";
   if (state.chart === "duration" && x !== "snapshot")
@@ -1074,6 +1133,7 @@ function ResultView({
   range,
   decor,
   onMapViewStateChange,
+  overlay,
 }: {
   state: CustomElementState;
   result: QueryResult;
@@ -1083,6 +1143,7 @@ function ResultView({
   range: [number, number];
   decor: ChartDecor;
   onMapViewStateChange: (viewState: ViewState) => void;
+  overlay: QueryResult | null;
 }) {
   if (result.series.length === 0)
     return <ElementMessage>No data for the current filters.</ElementMessage>;
@@ -1106,8 +1167,11 @@ function ResultView({
         domain={range}
         viewState={state.mapViewState}
         onViewStateChange={onMapViewStateChange}
+        overlay={overlay}
+        scale={state.mapScale}
+        diverging={state.mapScale?.diverging}
         hover={
-          comparison
+          comparison && !isConnectionResult(result)
             ? { run: result, comparison, runLabel: runName, comparisonLabel: comparisonName }
             : null
         }
@@ -1242,6 +1306,9 @@ export function CustomElement({
   const query = problem ? null : item.query;
   const primaryState = useResultQuery(query, selectedRun.id);
   const comparedState = useResultQuery(query, comparisonRun?.id ?? null);
+  const overlayQuery = query && item.chart === "map" ? (item.overlay ?? null) : null;
+  const overlayState = useResultQuery(overlayQuery, selectedRun.id);
+  const overlayResult = overlayQuery && overlayState.status === "ready" ? overlayState.data : null;
   const result = primaryState.status === "ready" ? primaryState.data : null;
   const comparedData =
     comparisonRun && comparedState.status === "ready" ? comparedState.data : null;
@@ -1253,7 +1320,10 @@ export function CustomElement({
   const comparison = pair?.other ?? null;
   const loadState = problem
     ? undefined
-    : combineStates(primaryState, comparisonRun ? comparedState : null);
+    : combineStates(
+        primaryState,
+        overlayQuery ? overlayState : comparisonRun ? comparedState : null,
+      );
   const results = useMemo(
     () => [shown, comparison].filter((entry): entry is QueryResult => entry !== null),
     [shown, comparison],
@@ -1283,12 +1353,17 @@ export function CustomElement({
       item.chart === "stacked-bar" || item.chart === "area"
         ? stackedRange(results)
         : item.chart === "map"
-          ? dataRange(results)
+          ? item.mapScale
+            ? scaleDomain(
+                results.flatMap((entry) => entry.series.flatMap((line) => line.values)),
+                item.mapScale,
+              )
+            : dataRange(results)
           : valueRange(results);
     return item.chart === "bar" || item.chart === "stacked-bar" || item.chart === "line"
       ? widenedRange(own, overlays)
       : own;
-  }, [results, item.chart, overlays]);
+  }, [results, item.chart, item.mapScale, overlays]);
   const title = customElementTitle(item, table?.valueLabel ?? "Custom chart");
 
   const data = useMemo<ElementData>(() => {
@@ -1390,6 +1465,7 @@ export function CustomElement({
               range={range}
               decor={decor}
               onMapViewStateChange={setMapViewState}
+              overlay={overlayResult}
             />
           </div>
         )
