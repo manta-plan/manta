@@ -13,11 +13,11 @@ run a playbook of the same blocks whose settings are left free.
 import json
 from uuid import UUID
 
-import pandas as pd
 import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
 
+import pandas as pd
 from datarecord import Revision
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.run import open_revision
