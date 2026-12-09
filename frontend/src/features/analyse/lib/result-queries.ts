@@ -443,6 +443,102 @@ JOIN t ON t.snapshot = p.snapshot
 WHERE p.connection.port = 0 AND b.scope = 'between'`,
   }),
   builtIn({
+    name: "capture_price",
+    label: "Capture price",
+    description:
+      "The price each carrier earns per MWh it delivers to the AC buses: the bus price weighted by its own output.",
+    unit: "€/MWh",
+    valueLabel: "Capture price",
+    kind: "price",
+    columns: ["period", "bus", "carrier"],
+    weighted: true,
+    assumptions: [
+      "Generators and storage units while they supply (p > 0), at AC buses, at that bus's marginal price; links that deliver electricity are not counted yet.",
+      "`w` is the energy delivered (MWh), so an average over buses weights each by its output.",
+      "No snapshot column, so the time filter does not narrow it.",
+      LOCATION,
+    ],
+    sql: `
+WITH g AS (
+    ${flows(["Generator", "StorageUnit"])}
+), t AS (
+    ${SNAPSHOTS}
+), pr AS (
+    SELECT bus AS bus_id, snapshot, value FROM attributes.marginal_price
+)
+SELECT t.period, g.bus, g.carrier,
+    sum(pr.value * g.p * t.w) / nullif(sum(g.p * t.w), 0) AS value, sum(g.p * t.w) AS w
+FROM g
+JOIN t ON t.snapshot = g.snapshot
+JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
+WHERE g.p > 0 AND g.bus_carrier = 'AC'
+GROUP BY t.period, g.bus, g.carrier`,
+  }),
+  builtIn({
+    name: "revenue",
+    label: "Revenue",
+    description:
+      "What each carrier earns a year selling at the bus price: output times price, before costs.",
+    unit: "M€/a",
+    valueLabel: "Revenue",
+    kind: "static",
+    columns: ["period", "bus", "carrier"],
+    weighted: false,
+    assumptions: [
+      "Generators and storage units while they supply (p > 0), at AC buses, at that bus's marginal price.",
+      PER_YEAR,
+      LOCATION,
+    ],
+    sql: `
+WITH g AS (
+    ${flows(["Generator", "StorageUnit"])}
+), t AS (
+    ${SNAPSHOTS}
+), pr AS (
+    SELECT bus AS bus_id, snapshot, value FROM attributes.marginal_price
+)
+SELECT t.period, g.bus, g.carrier, sum(pr.value * g.p * t.w) / 1e6 AS value
+FROM g
+JOIN t ON t.snapshot = g.snapshot
+JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
+WHERE g.p > 0 AND g.bus_carrier = 'AC'
+GROUP BY t.period, g.bus, g.carrier`,
+  }),
+  builtIn({
+    name: "lcoe",
+    label: "Levelised cost of electricity",
+    description:
+      "Each generator carrier's annualised capex and opex divided by the energy its generators delivered.",
+    unit: "€/MWh",
+    valueLabel: "Cost",
+    kind: "price",
+    columns: ["period", "carrier", "cost_type"],
+    weighted: false,
+    assumptions: [
+      "Costs as in carrier_costs, over the output of the carrier's generators, so it reflects the capacity factor the model chose.",
+      "Storage and conversion are not included: only carriers with generators have a value here.",
+      ACTIVE_RULE,
+    ],
+    sql: `
+WITH g AS (
+    ${flows(["Generator"])}
+), t AS (
+    ${SNAPSHOTS}
+), out AS (
+    SELECT t.period, g.carrier, sum(g.p * t.w) AS mwh
+    FROM g JOIN t ON t.snapshot = g.snapshot
+    GROUP BY ALL
+), c AS (
+    SELECT period, carrier, cost_type, sum(value) AS eur
+    FROM (
+        ${COSTS}
+    )
+    GROUP BY ALL
+)
+SELECT c.period, c.carrier, c.cost_type, c.eur / nullif(out.mwh, 0) AS value
+FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
+  }),
+  builtIn({
     name: "unserved_energy",
     label: "Unserved energy",
     description:

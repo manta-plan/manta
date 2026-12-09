@@ -347,6 +347,41 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "duration",
   ),
+  "capture-price-2050": spec(
+    "Capture price by carrier in 2050",
+    "Price earned per MWh delivered, at the AC buses",
+    {
+      table: "capture_price",
+      aggregate: "avg",
+      groupBy: ["carrier"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+      ...largestFirst,
+    },
+    "bar",
+  ),
+  "revenue-by-carrier-2050": spec(
+    "Revenue by carrier in 2050",
+    "Output times capture price, before costs",
+    {
+      table: "revenue",
+      aggregate: "sum",
+      groupBy: ["carrier"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+      ...largestFirst,
+    },
+    "bar",
+  ),
+  "lcoe-2050": spec(
+    "Levelised cost of electricity in 2050",
+    "Annualised capex and opex per MWh delivered, by generator carrier",
+    {
+      table: "lcoe",
+      aggregate: "sum",
+      groupBy: ["carrier", "cost_type"],
+      where: [...follow("period", "carriers"), IN_2050],
+    },
+    "stacked-bar",
+  ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
     "Average price per period",
