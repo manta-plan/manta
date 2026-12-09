@@ -175,7 +175,7 @@ export function busConditions(filters: Pick<InspectFilters, "buses" | "countries
 
 const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-function conditions(request: QueryRequest): string[] {
+export function conditions(request: QueryRequest): string[] {
   const { query, filters } = request;
   return query.where.flatMap((condition): string[] => {
     // A condition with nothing picked yet keeps everything.
@@ -195,6 +195,14 @@ function conditions(request: QueryRequest): string[] {
         ? [
             `dayofyear(@timestep(snapshot)) BETWEEN ${Math.trunc(filters.timeRange[0])} AND ${Math.trunc(filters.timeRange[1])}`,
           ]
+        : [];
+    if (condition.placeholder === "week")
+      return filters.week !== null
+        ? [`(dayofyear(@timestep(snapshot)) - 1) // 7 + 1 = ${Math.trunc(filters.week)}`]
+        : [];
+    if (condition.placeholder === "countries")
+      return filters.countries.length > 0
+        ? [`${column(condition.column)} IN (${filters.countries.map(sqlString).join(", ")})`]
         : [];
     if (condition.placeholder === "period")
       return filters.period !== null ? [`period = ${sqlString(filters.period)}`] : [];

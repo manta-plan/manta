@@ -73,6 +73,8 @@ const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
   carriers: "Carrier filter",
   bus_carriers: "Sector filter",
   time_range: "Time filter",
+  week: "Week filter",
+  countries: "Country filter",
 };
 
 type SortValue = "none" | "value-desc" | "value-asc" | "label-asc" | "label-desc";

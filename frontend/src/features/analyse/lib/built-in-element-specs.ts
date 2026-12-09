@@ -227,6 +227,20 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "area",
   ),
+  "weekly-power-balance": spec(
+    "Electricity balance in one week",
+    "GW · supply above zero, consumption below",
+    {
+      table: "power_balance",
+      aggregate: "sum",
+      groupBy: ["snapshot", "carrier"],
+      where: [
+        ...follow("period", "week", "countries", "carriers"),
+        { column: "bus_carrier", values: ["AC"] },
+      ],
+    },
+    "area",
+  ),
   "capacity-factor-over-time": spec(
     "Capacity factor of generators",
     "Output of installed capacity (%)",

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { RunRefs } from "../lib/run-source";
-import type { ElementSetItem, FilterSettings } from "../lib/element-sets";
+import type { ElementSetItem, FilterSettings, ItemLayout } from "../lib/element-sets";
 
 /** One tab of a dashboard: a label and its elements, in the order the grid flows them. */
 export interface DashboardTab extends RunRefs {
@@ -48,7 +48,7 @@ export interface BuiltInDashboard extends Dashboard {
 }
 
 /** What a built-in tab lists: the id of a built-in element, or the settings of a filter that narrows the tab. */
-type BuiltInTabItem = string | FilterSettings;
+type BuiltInTabItem = string | (FilterSettings & ItemLayout);
 
 function builtInTab(
   dashboardId: string,
@@ -112,6 +112,15 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
       [
         "Energy balance",
         [
+          {
+            dimension: "week",
+            control: "slider",
+            label: "Week",
+            selection: ["1"],
+            required: true,
+            cols: 6,
+          },
+          { dimension: "country", control: "multi", label: "Country", selection: null, cols: 6 },
           "renewable-share-2050",
           "storage-reliance-2050",
           "balance-by-bus-carrier-2050",
@@ -121,12 +130,15 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "branch-flows-2050",
           "generator-supply",
           "withdrawal",
+          "weekly-power-balance",
         ],
       ],
       [
         "Dispatch decisions",
         [
-          { dimension: "time", control: "range", label: "Time", selection: null },
+          { dimension: "time", control: "range", label: "Time", selection: null, cols: 5 },
+          { dimension: "bus_carrier", control: "multi", label: "Sector", selection: null, cols: 3 },
+          { dimension: "carrier", control: "multi", label: "Carrier", selection: null, cols: 4 },
           "power-balance",
           "capacity-factor-over-time",
           "curtailed-energy",

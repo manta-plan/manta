@@ -27,6 +27,29 @@ const queryWith = (values: string[]): CustomQuery => ({
   limit: null,
 });
 
+describe("the week and country placeholders", () => {
+  it.each([
+    ["week", "snapshot"],
+    ["countries", "country"],
+  ])("read back {{%s}} on the %s column", (placeholder, column) => {
+    const sql = `SELECT carrier, SUM(value) AS value\nFROM power_balance\nWHERE ${column} IN {{${placeholder}}}\nGROUP BY carrier`;
+    const parsed = parseQuerySql(sql, [
+      { ...table, name: "power_balance", columns: ["carrier", "snapshot", "country"] },
+    ]);
+    expect(parsed).toMatchObject({ ok: true, query: { where: [{ column, placeholder }] } });
+    expect(querySql((parsed as { ok: true; query: CustomQuery }).query)).toBe(sql);
+  });
+
+  it("refuse {{countries}} on another column", () => {
+    const sql =
+      "SELECT carrier, SUM(value) AS value\nFROM supply\nWHERE bus IN {{countries}}\nGROUP BY carrier";
+    expect(parseQuerySql(sql, [table])).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("country column"),
+    });
+  });
+});
+
 describe("parseQuerySql", () => {
   it.each(["wind--offshore", "North  Hub", "it's -- here"])(
     "reads back a quoted value that looks like a comment or has spacing: %s",

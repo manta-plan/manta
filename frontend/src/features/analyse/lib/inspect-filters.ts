@@ -9,11 +9,19 @@ import { createContext, useContext } from "react";
 // ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
 // country filter narrows the buses.
 
-export type FilterDimension = "period" | "bus" | "country" | "carrier" | "bus_carrier" | "time";
+export type FilterDimension =
+  | "period"
+  | "bus"
+  | "country"
+  | "carrier"
+  | "bus_carrier"
+  | "time"
+  | "week";
 
 export const FILTER_DIMENSIONS: FilterDimension[] = [
   "period",
   "time",
+  "week",
   "carrier",
   "bus_carrier",
   "country",
@@ -28,6 +36,7 @@ export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
   carrier: "carrier",
   bus_carrier: "sector",
   time: "time",
+  week: "week",
 };
 
 export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
@@ -37,6 +46,7 @@ export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
   carrier: "carriers",
   bus_carrier: "sectors",
   time: "time ranges",
+  week: "weeks",
 };
 
 export interface InspectFilters {
@@ -49,6 +59,8 @@ export interface InspectFilters {
   busCarriers: string[];
   /** The days of the year to keep, first and last (1 to 366), or null for the whole year. */
   timeRange: [number, number] | null;
+  /** The week of the year to keep (1 to 53, counted from 1 January), or null for the whole year. */
+  week: number | null;
 }
 
 export const EMPTY_FILTERS: InspectFilters = {
@@ -58,6 +70,7 @@ export const EMPTY_FILTERS: InspectFilters = {
   carriers: [],
   busCarriers: [],
   timeRange: null,
+  week: null,
 };
 
 /** A value that no row has: a filter that keeps nothing. */
@@ -76,7 +89,7 @@ export const FILTER_CONTROL_LABELS: Record<FilterControl, string> = {
 export function controlAvailable(dimension: FilterDimension, control: FilterControl): boolean {
   if (dimension === "time") return control === "range";
   if (control === "range") return false;
-  if (dimension === "period") return control !== "multi";
+  if (dimension === "period" || dimension === "week") return control !== "multi";
   return control !== "slider";
 }
 
@@ -84,7 +97,7 @@ export function controlAvailable(dimension: FilterDimension, control: FilterCont
 export function fittingControl(dimension: FilterDimension, control: FilterControl): FilterControl {
   if (controlAvailable(dimension, control)) return control;
   if (dimension === "time") return "range";
-  return dimension === "period" ? "slider" : "multi";
+  return dimension === "period" || dimension === "week" ? "slider" : "multi";
 }
 
 /**
@@ -98,6 +111,22 @@ export interface DimensionFilter {
   selection: FilterSelection;
 }
 
+/** The selection after a value is switched on or off; everything switched on is all, which is null. */
+export function toggleSelection(
+  values: string[],
+  selection: FilterSelection,
+  value: string,
+): FilterSelection {
+  const picked = selection ?? values;
+  const next = picked.includes(value)
+    ? picked.filter((item) => item !== value)
+    : values.filter((item) => item === value || picked.includes(item));
+  return next.length === values.length ? null : next;
+}
+
+/** More values than this collapse a multi-select's chips into one button that opens a list. */
+export const MAX_CHIPS = 10;
+
 function intersect(current: string[], next: string[]): string[] {
   const kept = current.filter((value) => next.includes(value));
   return kept.length > 0 ? kept : [NO_MATCH];
@@ -109,6 +138,18 @@ function addList(current: string[], selection: string[]): string[] {
 }
 
 export const DAYS_IN_YEAR = 366;
+export const WEEKS_IN_YEAR = 53;
+
+/** A week filter's selection (the week as text) as a number; 0, which no row has, when it is malformed. */
+export function parseWeek(selection: string[]): number {
+  const week = Number(selection[0]);
+  return Number.isInteger(week) && week >= 1 && week <= WEEKS_IN_YEAR ? week : 0;
+}
+
+/** The first and last day of the year a week covers; the last week is the year's remaining days. */
+export function weekDays(week: number): [number, number] {
+  return [(week - 1) * 7 + 1, Math.min(week * 7, DAYS_IN_YEAR)];
+}
 
 /** A time filter's selection ([first day, last day] as text) as numbers; the whole year when it is malformed. */
 export function parseTimeRange(selection: string[]): [number, number] {
@@ -125,6 +166,12 @@ export function dayLabel(day: number): string {
     month: "short",
     timeZone: "UTC",
   });
+}
+
+/** A week as people read it: "Week 2 · Jan 8 – Jan 14". */
+export function weekLabel(week: number): string {
+  const [first, last] = weekDays(week);
+  return `Week ${week} · ${dayLabel(first)} – ${dayLabel(last)}`;
 }
 
 /** The filters that every element filter of a tab asks for together: two on one dimension both hold. */
@@ -150,6 +197,10 @@ export function combineFilters(filters: DimensionFilter[]): InspectFilters {
         const [first, last] = combined.timeRange ?? [from, to];
         return { ...combined, timeRange: [Math.max(first, from), Math.min(last, to)] };
       }
+      case "week": {
+        const week = parseWeek(selection);
+        return { ...combined, week: combined.week === null || combined.week === week ? week : 0 };
+      }
       case "bus_carrier":
         return { ...combined, busCarriers: addList(combined.busCarriers, selection) };
     }
@@ -164,6 +215,7 @@ export function activeDimensions(filters: InspectFilters): FilterDimension[] {
     ...(filters.carriers.length > 0 ? ["carrier" as const] : []),
     ...(filters.busCarriers.length > 0 ? ["bus_carrier" as const] : []),
     ...(filters.timeRange !== null ? ["time" as const] : []),
+    ...(filters.week !== null ? ["week" as const] : []),
   ];
 }
 
