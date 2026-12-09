@@ -241,6 +241,28 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "line",
   ),
+  "curtailed-energy": spec(
+    "Curtailed energy",
+    "Energy the variable carriers could have produced and did not, wind, solar and run of river by default (TWh)",
+    {
+      table: "variable_curtailment",
+      aggregate: "sum",
+      groupBy: [],
+      where: follow("period", "time_range", "buses", "carriers"),
+    },
+    "number",
+  ),
+  "curtailed-share-of-available": spec(
+    "Curtailed share of available energy",
+    "Curtailed energy as a share of what the variable carriers could have produced (%)",
+    {
+      table: "variable_curtailment_share",
+      aggregate: "avg",
+      groupBy: [],
+      where: follow("period", "time_range", "buses", "carriers"),
+    },
+    "number",
+  ),
   "average-capacity-factor": spec(
     "Average capacity factor of generators",
     "Realised, and curtailed from what the weather made available (%)",
@@ -309,6 +331,28 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: follow("period", "time_range", "buses"),
     },
     "number",
+  ),
+  "unserved-share-of-demand": spec(
+    "Unserved share of demand",
+    "Energy supplied by the shedding carrier as a share of the energy demanded (%)",
+    {
+      table: "unserved_share",
+      aggregate: "avg",
+      groupBy: [],
+      where: follow("period", "time_range", "buses"),
+    },
+    "number",
+  ),
+  "load-shedding-over-time": spec(
+    "Load shedding over time",
+    "Residual load, the firm capacity that could meet it (dashed) and the load shed (red marks) (GW)",
+    {
+      table: "shedding_balance",
+      aggregate: "avg",
+      groupBy: ["snapshot", "quantity"],
+      where: follow("period", "time_range", "buses", "bus_carriers"),
+    },
+    "line",
   ),
   "link-line-utilisation": spec(
     "Utilisation of lines and links",

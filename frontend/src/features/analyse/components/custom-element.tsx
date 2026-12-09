@@ -74,6 +74,7 @@ import type { ViewState } from "../../project/store/types";
 import { useProjectStore } from "../../project/store/project-store";
 import { CustomElementEditor } from "./custom-element-editor";
 import { effectiveAggregate } from "../lib/record-result-source";
+import { SHEDDING_QUANTITIES } from "../lib/result-queries";
 import { EChart } from "../../project/components/echart";
 import { Segmented } from "../../../components/segmented";
 import { ElementCard } from "./element-card";
@@ -99,7 +100,20 @@ const SERIES_PALETTE = [
   "#e45f8c",
   "#9aa5b1",
 ];
-const NAMED_COLORS: Record<string, string> = { Capex: BAR_COLOR, Opex: "#f2a541" };
+const SHED_COLOR = "#e5484d";
+const NAMED_COLORS: Record<string, string> = {
+  Capex: BAR_COLOR,
+  Opex: "#f2a541",
+  [SHEDDING_QUANTITIES.shed]: SHED_COLOR,
+  [SHEDDING_QUANTITIES.firm]: "#8b93a1",
+};
+
+/** How a line series of the shedding table is drawn: the firm capacity as a dashed threshold, the shed load as marks only where it is above zero. */
+function lineKind(name: string): "threshold" | "marks" | "line" {
+  if (name === SHEDDING_QUANTITIES.firm) return "threshold";
+  if (name === SHEDDING_QUANTITIES.shed) return "marks";
+  return "line";
+}
 
 // The record's own carrier colours come first (PyPSA-Eur's tell CCGT from OCGT, solar from solar-hsat).
 function seriesColor(name: string, index: number, recordColors: Record<string, string>) {
@@ -415,15 +429,23 @@ function useChartOption(
       series: [
         ...series.map((item, index) => {
           const color = seriesColumn ? seriesColor(item.name, index, recordColors) : BAR_COLOR;
+          const kind = chart === "line" ? lineKind(item.name) : "line";
           return isLine
             ? {
                 type: "line" as const,
                 name: mainName(item.name),
-                data: item.values,
+                data:
+                  kind === "marks"
+                    ? item.values.map((value) => (value !== null && value > 0 ? value : null))
+                    : item.values,
                 stack: isStacked ? "total" : undefined,
-                symbol: xLabels.length > 1 ? "none" : "circle",
-                symbolSize: 6,
-                lineStyle: { width: chart === "area" ? 0 : 1.5, color },
+                symbol: kind === "marks" || xLabels.length <= 1 ? "circle" : "none",
+                symbolSize: kind === "marks" ? 8 : 6,
+                lineStyle: {
+                  width: chart === "area" || kind === "marks" ? 0 : 1.5,
+                  color,
+                  type: kind === "threshold" ? ("dashed" as const) : ("solid" as const),
+                },
                 areaStyle: chart === "area" ? { color, opacity: 0.9 } : undefined,
                 itemStyle: { color },
                 ...(index === 0 && marks.length > 0
