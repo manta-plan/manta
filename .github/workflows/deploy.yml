@@ -121,6 +121,12 @@ jobs:
     name: Preflight
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # For the variables of the VM's environment, such as a GCP_ZONE of its own:
+    # the checks then look where the deploy job will. Not a deployment, so it
+    # stays out of the environment's history.
+    environment:
+      name: ${{ inputs.vm_name }}
+      deployment: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     steps:
