@@ -4,6 +4,7 @@
 
 import { PLACEHOLDER_COLUMNS, type CustomQuery, type Placeholder } from "./custom-query";
 import type { CustomChart } from "./element-sets";
+import type { MapScale } from "./map-lines";
 
 // The built-in elements, as data: each is a custom element's query and chart,
 // with a title and subtitle. BuiltInElement draws it with CustomElement, and
@@ -16,6 +17,9 @@ export interface BuiltInElementSpec {
   subtitle: string;
   query: CustomQuery;
   chart: CustomChart;
+  /** A map's second query, drawn as lines between locations. */
+  overlay?: CustomQuery;
+  mapScale?: MapScale;
 }
 
 export const follow = (...placeholders: Placeholder[]) =>
@@ -61,6 +65,19 @@ const spec = (
   query: { orderBy: null, limit: null, ...query },
   chart,
 });
+
+const connections = (component: "Line" | "Link"): Omit<CustomQuery, "orderBy" | "limit"> => ({
+  table: "utilisation",
+  aggregate: "avg",
+  groupBy: ["bus", "bus1"],
+  where: [
+    ...follow("period", "time_range", "buses", "bus_carriers", "carriers"),
+    { column: "scope", values: ["between"] },
+    { column: "component", values: [component] },
+  ],
+});
+
+const UTILISATION_SCALE: MapScale = { diverging: false, domain: [0, 100] };
 
 // Every element follows the period filter: energies and costs are a period's.
 export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
@@ -178,6 +195,34 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "map",
   ),
+  "net-imports-and-flows-2050": {
+    ...spec(
+      "Net electricity imports and flows in 2050",
+      "Locations coloured by what they import (negative: export), lines by the energy they carry, with an arrow along the flow, TWh",
+      {
+        table: "energy_balance",
+        aggregate: "sum",
+        groupBy: ["bus"],
+        where: [
+          ...follow("period", "buses"),
+          IN_2050,
+          { column: "bus_carrier", values: ["AC"] },
+          { column: "component", values: ["Line", "Link"] },
+          { column: "carrier", values: ["AC", "DC"] },
+        ],
+      },
+      "map",
+    ),
+    overlay: {
+      table: "branch_flow",
+      aggregate: "sum",
+      groupBy: ["bus0", "bus1"],
+      where: [...follow("period"), IN_2050, { column: "carrier", values: ["AC", "DC"] }],
+      orderBy: null,
+      limit: null,
+    },
+    mapScale: { diverging: true, domain: null },
+  },
   "branch-flows-2050": spec(
     "Net flow on lines and DC links in 2050",
     "TWh from the first location to the second; negative flows the other way",
@@ -336,6 +381,24 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "heatmap",
   ),
+  "line-utilisation-map": {
+    ...spec(
+      "Utilisation of lines on the map",
+      "Flow as share of capacity, averaged over the selected time (%)",
+      connections("Line"),
+      "map",
+    ),
+    mapScale: UTILISATION_SCALE,
+  },
+  "link-utilisation-map": {
+    ...spec(
+      "Utilisation of links on the map",
+      "Flow as share of capacity, averaged over the selected time (%)",
+      connections("Link"),
+      "map",
+    ),
+    mapScale: UTILISATION_SCALE,
+  },
   "capacity-factor-remaining-assets": spec(
     "Capacity factor (remaining assets)",
     "Utilisation by component over the selected time: lines, links and storage charging and discharging (%)",
