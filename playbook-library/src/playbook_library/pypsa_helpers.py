@@ -39,12 +39,11 @@ FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
 """The level PyPSA and linopy log at in a block, whatever level the block's own loggers have."""
 
 
-def _set_framework_log_levels() -> None:
+def set_framework_log_levels() -> None:
+    """Set the loggers of PyPSA and linopy to `FRAMEWORK_LOG_LEVELS`, as a block solves."""
     for framework, level in FRAMEWORK_LOG_LEVELS.items():
         logging.getLogger(framework).setLevel(level)
 
-
-_set_framework_log_levels()
 
 BUILT_COMPONENTS = ["Generator", "Link", "StorageUnit", "Store", "Line", "Transformer"]
 """The components whose capacity is built in one investment period and lasts into later ones."""
@@ -145,6 +144,7 @@ def optimize_network(
 
     A solve that does not end optimal raises, so no block writes the results of one.
     """
+    set_framework_log_levels()
     status, condition = n.optimize(**{**config.model_dump(), **overrides})
     if condition != "optimal":
         raise SolveError(f"PyPSA could not solve the network: {status} ({condition})")
