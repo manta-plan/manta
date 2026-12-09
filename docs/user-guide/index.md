@@ -27,7 +27,6 @@ The table below shows the current functionality for each stage and lists the mil
 
 ## Next steps
 
-- [Manta's purpose](purpose.md) states the problem Manta answers, and the reasons for building Manta around a community.
 - [How a project works in Manta](how-a-project-works.md) describes a study from model to results, and the kinds of analysis a playbook runs.
 - [Users and scope](scope.md) describes Manta's target users and target deployments, and how they influence its design.
 - [Concepts](concepts.md) defines each term this guide uses.

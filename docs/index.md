@@ -11,7 +11,7 @@ Welcome to the Manta documentation.
 
 ## Where to start
 
-- To learn about the problem Manta answers, read [Manta's purpose](user-guide/purpose.md).
+- To learn about the problem Manta answers, read [Manta's purpose](explanation/purpose.md).
 - To use the web app as a modeller, read the [user guide](user-guide/index.md).
 - To get a modelling framework, a workflow, or a PyPSA model ready for Manta, follow the [how-to guides](howto/index.md).
 - To write or run blocks and playbooks, follow [Blocks and playbooks](installation/blocks-and-playbooks.md), then read the [playbook and playbook-library contributing guide](contributing/playbook.md) and the [`playbook` reference](reference/playbook/api.md).

@@ -128,7 +128,6 @@ nav:
   - Home: index.md
   - User guide:
       - user-guide/index.md
-      - Manta's purpose: user-guide/purpose.md
       - How a project works in Manta: user-guide/how-a-project-works.md
       - Users and scope: user-guide/scope.md
       - Concepts: user-guide/concepts.md
@@ -147,6 +146,7 @@ nav:
       - Frontend: installation/frontend.md
   - Architecture and design:
       - explanation/index.md
+      - Manta's purpose: explanation/purpose.md
       - Architecture: explanation/architecture.md
       - Orchestration with Prefect: explanation/orchestration.md
       - Blocks, playbooks and the catalogue: explanation/blocks-and-playbooks.md
