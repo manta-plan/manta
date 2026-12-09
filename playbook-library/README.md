@@ -30,7 +30,7 @@ Each one declares its inputs with defaults, so a user can run it without setting
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
 
 Both playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.
-`capacity-expansion` also aggregates each investment period into 730 segments, and `capacity-expansion-plus-dispatch` into as many segments as its `time_segments` input gives, 730 by default.
+Both also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
 > This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.

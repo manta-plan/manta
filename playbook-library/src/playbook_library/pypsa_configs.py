@@ -56,7 +56,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # to maintain it manually.
     model_config = ConfigDict(title="Rolling Horizon Optimisation")
 
-    horizon_hours: float = Field(default=120, gt=0)
+    horizon_hours: float = Field(default=336, gt=0)
     """Hours of each window to solve at once.
 
     It must be a whole number of snapshots of the network solved. Solved by a time
@@ -64,7 +64,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     and must be a whole number.
     """
 
-    overlap_hours: float = Field(default=96, ge=0)
+    overlap_hours: float = Field(default=168, ge=0)
     """Hours that each window shares with the next, so each window moves forward by
     `horizon_hours` less this.
 
