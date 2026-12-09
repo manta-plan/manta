@@ -39,7 +39,7 @@ from playbook_library.pypsa_helpers import (
     to_network,
     write_network,
 )
-from playbook_library.pypsa_rolling_horizon import optimize_rolling_horizon
+from playbook_library.pypsa_rolling_horizon import CARRIED_OVER, optimize_rolling_horizon
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
 from playbook_library.tests.networks import new_zoned_network
@@ -986,6 +986,17 @@ def test_rolling_horizon_solves_by_pypsa_what_a_reused_model_cannot(component, n
     _by_pypsa(expected, config, WINDOW_8)
 
     solved = optimize_rolling_horizon(n, config, WINDOW_8)
+
+    assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
+
+
+def test_rolling_horizon_builds_afresh_what_it_does_not_carry_over(monkeypatch):
+    monkeypatch.delitem(CARRIED_OVER, "Generator-p-ramp_limit_up")
+    config = PyPSAOptimizeRollingHorizonConfig()
+    expected = _rolling_network(None, e_initial=20.0)
+    _by_pypsa(expected, config, WINDOW_8)
+
+    solved = optimize_rolling_horizon(_rolling_network(None, e_initial=20.0), config, WINDOW_8)
 
     assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
 
