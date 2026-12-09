@@ -108,7 +108,7 @@ const SNAPSHOTS = `SELECT s.snapshot, @period_text(s.snapshot) AS period, coales
 /** Power (MW) at an entity's own bus, or at a link's (or line's) input, with its type, carrier and location. */
 const flows = (
   ctypes: string[],
-) => `SELECT p.connection, p.connection.entity AS entity, e.ctype, e.carrier, bl.location AS bus, p.snapshot, p.value AS p
+) => `SELECT p.connection, p.connection.entity AS entity, e.ctype, e.carrier, bl.location AS bus, bl.carrier AS bus_carrier, p.snapshot, p.value AS p
     FROM attributes.p p
     JOIN properties.connection pc ON pc.connection = p.connection
     JOIN properties.entity e ON e.entity = p.connection.entity
@@ -166,9 +166,14 @@ const COSTS = `WITH t AS (
 // ------------------------------------------------------------ Built-in queries
 
 const TIMED = ["period", "snapshot", "bus", "carrier"];
+
+/** TIMED with the carrier of the bus: AC, H2, heat, … */
+const TIMED_BY_BUS_CARRIER = [...TIMED, "bus_carrier"];
 const ACTIVE_RULE =
   "An asset counts in a period when build_year ≤ period < build_year + lifetime (and `active`).";
 const PER_YEAR = "Each period's snapshot weights add up to a year, so energies are a year's.";
+const BUS_CARRIER =
+  "`bus_carrier` is the carrier of the bus the row is attached to (AC, H2, heat, …), as `carrier` is the entity's.";
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
 const builtIn = (query: Omit<BuiltInQuery, "builtIn" | "sql"> & { sql: string }): BuiltInQuery => ({
@@ -278,10 +283,11 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     unit: "GW",
     valueLabel: "Power",
     kind: "power",
-    columns: TIMED,
+    columns: TIMED_BY_BUS_CARRIER,
     weighted: true,
     assumptions: [
       "Generators and storage units; storage charging is negative. Links and stores are left out.",
+      BUS_CARRIER,
       LOCATION,
     ],
     sql: `
@@ -290,7 +296,7 @@ WITH g AS (
 ), t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, g.bus, g.carrier, g.p / 1e3 AS value, t.w
+SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, g.p / 1e3 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
   }),
   builtIn({
@@ -300,16 +306,20 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     unit: "GW",
     valueLabel: "Load",
     kind: "power",
-    columns: TIMED,
+    columns: TIMED_BY_BUS_CARRIER,
     weighted: true,
-    assumptions: ["Loads only: storage charging and electrolysis are not load here.", LOCATION],
+    assumptions: [
+      "Loads only: storage charging and electrolysis are not load here.",
+      BUS_CARRIER,
+      LOCATION,
+    ],
     sql: `
 WITH g AS (
     ${flows(["Load"])}
 ), t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, g.bus, g.carrier, g.p / 1e3 AS value, t.w
+SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, g.p / 1e3 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
   }),
   builtIn({

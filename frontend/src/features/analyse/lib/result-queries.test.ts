@@ -32,6 +32,24 @@ describe("built-in queries", () => {
     },
   );
 
+  it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
+    "%s selects every column it declares",
+    (_name, query) => {
+      for (const column of query.columns)
+        expect(query.sql, `${query.name} declares ${column}`).toMatch(
+          new RegExp(`\\b${column}\\b`),
+        );
+    },
+  );
+
+  it("gives load and dispatch the carrier of the bus they sit on", () => {
+    for (const name of ["load", "dispatch"]) {
+      const query = BUILT_IN_QUERIES.find((candidate) => candidate.name === name);
+      expect(query?.columns, `${name} columns`).toContain("bus_carrier");
+      expect(query?.sql, `${name} sql`).toContain("g.bus_carrier");
+    }
+  });
+
   it("counts every active entity in the one empty period when there are no periods", () => {
     const sql = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
     expect(sql).toContain("y.period IS NULL");
