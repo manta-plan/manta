@@ -103,6 +103,32 @@ A reader also zooms with a pinch on a trackpad, or with the wheel while holding 
 
 The colours, their meanings, and the other rules for a diagram are in [`project.md` of the docs-writing skill](https://github.com/manta-plan/manta/blob/main/.claude/skills/docs-writing/project.md#figure-colours).
 
+## Label planned text
+
+An explanation page describes Manta as it is built, and text about a planned state is labelled.
+The index of the in-app chat splits a page at its headings, so each piece of a labelled section starts with its label.
+
+A page that is planned as a whole, such as [What Manta will become](../explanation/roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
+
+```yaml
+---
+status: planned
+tags:
+  - Everyone
+---
+```
+
+On any other page, put the planned text in a section of its own, and start the section with this warning:
+
+```markdown
+!!! warning "Planned"
+
+    This section describes work that is not built yet.
+    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
+```
+
+Link the section of What Manta will become that covers the plan, because that section names the milestone.
+
 ## Refresh the playbook schema reference
 
 The [playbook schema](../reference/playbook/schema.md) page is generated from `playbook/src/playbook/playbooks/playbook.schema.json`, the JSON schema of a playbook document.

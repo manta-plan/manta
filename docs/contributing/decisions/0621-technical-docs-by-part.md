@@ -121,7 +121,8 @@ The nav section is renamed from Architecture and design to How Manta works.
 "Concepts" is the usual name on other docs sites, and the user guide already has a page with that name.
 
 The section has two pages at the root of `docs/explanation/` and five groups.
-Each group is a subfolder with an `index.md` of its own.
+Each group is a subfolder.
+The landing page of the section introduces each group, and a group gets an `index.md` of its own when its list of pages outgrows that page.
 
 | Group                      | Folder        | Reader                    | Pages                                                                                                 |
 | -------------------------- | ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -133,6 +134,7 @@ Each group is a subfolder with an `index.md` of its own.
 | Roadmap and open questions | `roadmap/`    | Everyone                  | What Manta will become, Open questions                                                                |
 
 Eleven of the eighteen pages are new or are split from a longer page.
+Eight of the eighteen exist after the first pull request, and the [plan](0621-technical-docs-by-part/plan.md#remaining-work) lists the other ten in the order to write them.
 Six pages need a word on what they contain:
 
 - The parts of Manta has one entry for each part.
@@ -178,6 +180,9 @@ The landing page of the section, `docs/explanation/index.md`, lists the groups a
 The docs have twelve diagrams today: eleven flowcharts of services, packages, or steps, and one sequence diagram.
 None shows who works on a part, the shape of the data, or where trust changes, and only one shows a planned part.
 The plan lists twenty-three diagrams.
+Three are drawn, and five more are required by the pages that are still to write.
+Two exist in Mermaid and stay as they are, two are offered to the authors of the user guide, and the other eleven are optional.
+An optional diagram is drawn only when a reviewer finds its page hard to follow without it.
 The table below shows the eight kinds they fall into.
 
 | A diagram by | Answers                                        | Examples                                                                  |
@@ -218,28 +223,35 @@ Three rules apply to every page in `docs/explanation/`, and they go into `projec
 ### Changes outside the explanation section
 
 The table below shows every change this ADR makes or asks for outside `docs/explanation/`.
-A step is a step of the plan, and a separate issue is work that the plan lists and does not include.
+A separate issue is work that the plan lists and the first pull request does not include.
 
 | Where                                                                                | Change                                                                                                                                                              | When                               |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `docs/index.md`                                                                      | The Where to start list becomes the reading paths, and the diagram of the parts is redrawn in draw.io.                                                              | Step 1                             |
-| `mkdocs.yml`                                                                         | The nav section is renamed and gets its groups. `tags_allowed` gets three tags. `extra_javascript` gets the pan and zoom script.                                    | Step 1, then each step             |
-| `docs/static/`                                                                       | A folder `diagrams/` for the draw.io files, the pan and zoom script, and the Panzoom library. The two draft files `docs/manta-v1-architecture*.drawio` move into it. | Step 1                             |
-| `REUSE.toml`                                                                         | An entry for the licence of the draw.io files.                                                                                                                      | Step 1                             |
-| `docs/contributing/docs.md`                                                          | Two new sections: how to edit a diagram, and how to label planned text.                                                                                             | Steps 1 and 2                      |
-| `.claude/skills/docs-writing/project.md`, `.claude/skills/prose-writing/project.md`  | The first gets the groups, the page rules, the legend, and the rules for a draw.io file. The second names six readers where it names two today, and its Voice rule links What Manta will become in place of Planned changes.                | Step 1                             |
+| `docs/index.md`                                                                      | The Where to start list becomes the reading paths, and the diagram of the parts is redrawn in draw.io.                                                              | First pull request                 |
+| `mkdocs.yml`                                                                         | The nav section is renamed and gets its groups. `tags_allowed` gets three tags. `extra_javascript` gets the pan and zoom script.                                    | First pull request, then each page |
+| `docs/static/`                                                                       | A folder `diagrams/` for the draw.io files, the pan and zoom script, and the Panzoom library.                                                                        | First pull request                 |
+| `REUSE.toml`                                                                         | An entry for the licence of the draw.io files.                                                                                                                      | First pull request                 |
+| `docs/contributing/docs.md`                                                          | Two new sections: how to edit a diagram, and how to label planned text.                                                                                             | First pull request                 |
+| `.claude/skills/docs-writing/project.md`, `.claude/skills/prose-writing/project.md`  | The first gets the groups, the page rules, the legend, and the rules for a draw.io file. The second names six readers where it names two today, and its Voice rule links What Manta will become in place of Planned changes.                | First pull request                 |
 | `docs/user-guide/`                                                                   | No page moves. The warnings on three pages get the same title, Planned. Two diagrams are offered to its authors: a study with the parts behind each stage, and the concepts. | Separate issue                |
 | `docs/howto/`                                                                        | Three new guides: write a block and run a playbook on your laptop, run a block or a playbook from a terminal, and deploy Manta on a virtual machine.                | Separate issues                    |
 | `docs/reference/`                                                                    | Two new pages: the schema of a data record, and the settings of a deployment.                                                                                       | Separate issues                    |
 | The chat's docs index, in the backend                                                | The tool that builds the index reads the two labels for planned text.                                                                                               | Separate issue, after PR #571      |
-| `docs/user-guide/scope.md`, `runner/src/runner/deploy.py`                            | Their links to explanation pages are updated.                                                                                                                       | The step that moves the page       |
+| `docs/user-guide/scope.md`, `docs/howto/`, `docs/reference/playbook/syntax.md`, `runner/src/runner/deploy.py` | Their links to explanation pages are updated.                                                                                              | First pull request                 |
 
 ### Order of work
 
-The work is seven steps, and after each one the docs are complete.
-Each step is one or two pull requests, and no step moves a file that an open pull request changes.
-The parts of Manta and What Manta will become come first.
-Their readers have no page today, and the MVP launches on 8 January 2027.
+The first pull request arranges the section.
+It writes The parts of Manta and What Manta will become, because their readers had no page and the MVP launches on 8 January 2027.
+It also moves the six older pages into their groups and renames the nav section, so that every later page has a group to go into.
+
+Open pull requests change the older pages, so the first pull request moves each page with its text unchanged.
+An open pull request that edits a moved page then still merges, because git follows the move.
+A later pull request rewrites a page only after the open pull requests that change the page have merged.
+
+The ten pages that are still to write follow, one pull request for each page or pair of pages, and after each one the docs are complete.
+The [plan](0621-technical-docs-by-part/plan.md#remaining-work) has them in order.
+The corrections to out-of-date statements come first, then Deployment and Trust boundaries for the launch of the MVP.
 
 ## Consequences
 
