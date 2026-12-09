@@ -136,6 +136,20 @@ def test_a_malformed_expression_is_refused(text):
 
 
 @pytest.mark.parametrize(
+    ("text", "match"),
+    [
+        ("${{ 'abc }}", "opens a string with `'` that no `'` closes"),
+        ("seg_${{ inputs.a }}_${{ 'it''s }}", "opens a string with `'` that no `'` closes"),
+        ("seg_${{ inputs.a", "opens an expression with `\\$\\{\\{` that no `}}` closes"),
+        ("${{ 'a}}' ", "opens an expression with `\\$\\{\\{` that no `}}` closes"),
+    ],
+)
+def test_an_unclosed_expression_names_what_is_left_open(text, match):
+    with pytest.raises(ExpressionError, match=match):
+        parse(text)
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "${{ inputs.a }} and more",

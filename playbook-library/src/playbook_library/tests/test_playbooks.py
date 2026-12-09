@@ -12,7 +12,7 @@ backend does. The few that need the blocks themselves carry the pypsa marker.
 
 import pytest
 from playbook.blocks import BlockSpec
-from playbook.playbooks import Playbook, PlaybookHasIssuesError, plan
+from playbook.playbooks import Playbook, PlaybookHasIssuesError, find_playbook_issues, plan
 from playbook.playbooks.planner import PlannedBlock, walk_planned
 
 from playbook_library import library_catalogue
@@ -120,12 +120,25 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_bl
     assert playbook.find_issues({}) == []
 
 
+def planned_blocks(playbook: Playbook, inputs: dict[str, object]) -> list[PlannedBlock]:
+    """The blocks that run with `inputs`."""
+    planned = walk_planned(plan(playbook, inputs))
+    return [step for step in planned if isinstance(step, PlannedBlock)]
+
+
 def planned_settings(playbook: Playbook, inputs: dict[str, object]) -> dict[str, dict]:
     """The settings of each block that runs with `inputs`, by step id."""
-    blocks = [
-        step for step in walk_planned(plan(playbook, inputs)) if isinstance(step, PlannedBlock)
-    ]
-    return {step.path[-1]: step.settings for step in blocks}
+    return {step.path[-1]: step.settings for step in planned_blocks(playbook, inputs)}
+
+
+def planned_selects(playbook: Playbook, inputs: dict[str, object]) -> dict[str, dict]:
+    """The members each block that runs with `inputs` is selected to, by step id."""
+    return {step.path[-1]: step.select for step in planned_blocks(playbook, inputs)}
+
+
+def overnight_select(mode: str, period: int) -> dict[str, str]:
+    """The members that the step of expansion `mode` selects, given `period`."""
+    return {"period": str(period)} if mode == "overnight" else {}
 
 
 @pytest.mark.parametrize("mode", EXPANSION_MODES)
@@ -140,6 +153,10 @@ def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_tec
             "optimize_config": EXPANSION_SOLVERS[mode],
         },
     }
+    assert planned_selects(playbook, {"expansion_mode": mode}) == {
+        "cluster": {},
+        f"expansion_{mode}": overnight_select(mode, 2050),
+    }
 
 
 @pytest.mark.parametrize("mode", EXPANSION_MODES)
@@ -153,37 +170,26 @@ def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expa
         f"expansion_{mode}": {
             "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
             "optimize_config": {**HIGHS, **EXPANSION_SOLVERS[mode]},
-            **({"period": period} if mode == "overnight" else {}),
         },
         "dispatch": {
-            "periods": [period],
             "aggregation": COUNTRIES_AND_GROUPS,
             "preparation": {"load_shedding": {}},
             "optimize_config": {**HIGHS, "horizon": 168, "overlap": 24, **SIMPLEX},
         },
     }
+    assert planned_selects(playbook, {"expansion_mode": mode, **inputs}) == {
+        "cluster": {},
+        f"expansion_{mode}": overnight_select(mode, period),
+        "dispatch": {"period": str(period)},
+    }
 
 
-@pytest.mark.parametrize(
-    ("settings", "setting_path"),
-    [
-        ({"expansion_overnight": {"period": 2030}}, ("period",)),
-        (
-            {"expansion_myopic": {"optimize_config": {"solver_name": "x"}}},
-            ("optimize_config", "solver_name"),
-        ),
-        ({"dispatch": {"periods": [2030]}}, ("periods",)),
-    ],
-    ids=["period", "solver", "periods"],
-)
-def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(
-    tuned_playbook, settings, setting_path
-):
+def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(tuned_playbook):
+    settings = {"expansion_myopic": {"optimize_config": {"solver_name": "x"}}}
     with pytest.raises(PlaybookHasIssuesError) as raised:
         tuned_playbook("capacity-expansion-plus-dispatch", settings)
-    step = next(iter(settings))
     assert [(i.kind, i.step_path, i.setting_path) for i in raised.value.issues] == [
-        ("config", (step,), setting_path)
+        ("config", ("expansion_myopic",), ("optimize_config", "solver_name"))
     ]
 
 
@@ -193,6 +199,29 @@ def test_a_playbook_over_investment_periods_runs_any_expansion_mode(
     as_the_backend_sees_it, name, mode
 ):
     assert as_the_backend_sees_it(name).find_issues({"expansion_mode": mode}) == []
+
+
+@pytest.mark.parametrize(
+    ("member", "issues"),
+    [
+        pytest.param("2050", [("dims", ("cluster",))], id="same-period"),
+        pytest.param(
+            "2040",
+            [
+                ("dims", ("cluster",)),
+                ("dims", ("expansion_overnight",)),
+                ("dims", ("dispatch",)),
+            ],
+            id="another-period",
+        ),
+    ],
+)
+def test_clustering_is_reported_on_a_revision_selected_to_a_period(
+    as_the_backend_sees_it, member, issues
+):
+    playbook = as_the_backend_sees_it("capacity-expansion-plus-dispatch")
+    found = find_playbook_issues(playbook, {}, selection={"period": member})
+    assert [(i.kind, i.step_path) for i in found] == issues
 
 
 @pytest.mark.parametrize(

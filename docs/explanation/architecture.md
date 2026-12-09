@@ -268,7 +268,7 @@ It passes the image of the block's environment as a job variable, so the block w
 
 Inside the container, `run-block` loads the block library, looks the block up by name and runs it on the input record.
 The block reads the model from the record's revision and writes its result as a new revision in the same store.
-The returned record, a store URL and a revision uuid, goes to Prefect's result storage on the object store.
+The returned record, a store URL, a revision uuid and an optional selection, goes to Prefect's result storage on the object store.
 The playbook worker reads it back as the next step's input.
 Each `run-block` flow run is a child of its `run-playbook` flow run.
 So the backend finds a run's steps by asking Prefect for the children of one flow run.
@@ -284,6 +284,7 @@ Each kind of data has one home, and Prefect holds pointers to model data but nev
 | Prefect            | Each flow run's parameters, state, and logs. The parameters of a `run-playbook` flow run are the playbook document, the input values, the starting record, and the catalogue. |
 
 A record is a pointer, never the model itself: a store URL and the uuid of one revision in that store.
+A record can also carry a selection, the member of each dimension that a step's `select` names.
 The store URL is either a local directory or an `s3://` address.
 Model data never passes through Prefect or the workers, because only records cross between processes.
 

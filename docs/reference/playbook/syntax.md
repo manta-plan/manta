@@ -349,7 +349,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     name: expand_and_dispatch
 
     initial_data:
-      dims: [snapshot]
+      dims: [snapshot, period]
 
     steps:
       - id: plan
@@ -359,24 +359,31 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
       - id: dispatch
         block: rolling_horizon_dispatch
         if: ${{ inputs.expansion_mode == 'overnight' }}
+        select:
+          period: ${{ inputs.period }}
     ```
 
     ```yaml title="expansion.yaml"
     name: expansion
 
     initial_data:
-      dims: [snapshot]
+      dims: [snapshot, period]
 
     inputs:
       expansion_mode:
         type: choice
         options: [overnight, myopic, perfect]
         default: overnight
+      period:
+        type: string
+        default: "2050"
 
     steps:
       - id: expansion_overnight
         block: overnight_capacity_expansion
         if: ${{ inputs.expansion_mode == 'overnight' }}
+        select:
+          period: ${{ inputs.period }}
 
       - id: expansion_myopic
         block: myopic_capacity_expansion
@@ -391,22 +398,24 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
 
     ```python
     from playbook.playbooks import BlockStepDoc, PlaybookDoc, PlaybookStepDoc, playbook_from_doc
-    from playbook.playbooks.syntax import ChoiceInput, InitialDataDoc
+    from playbook.playbooks.syntax import ChoiceInput, InitialDataDoc, StringInput
     from playbook_library import library_catalogue
 
     expansion = PlaybookDoc(
         name="expansion",
-        initial_data=InitialDataDoc(dims=["snapshot"]),
+        initial_data=InitialDataDoc(dims=["period", "snapshot"]),
         inputs={
             "expansion_mode": ChoiceInput(
                 type="choice", options=["overnight", "myopic", "perfect"], default="overnight"
-            )
+            ),
+            "period": StringInput(type="string", default="2050"),
         },
         steps=[
             BlockStepDoc(
                 id="expansion_overnight",
                 block="overnight_capacity_expansion",
                 if_="${{ inputs.expansion_mode == 'overnight' }}",
+                select={"period": "${{ inputs.period }}"},
             ),
             BlockStepDoc(
                 id="expansion_myopic",
@@ -422,20 +431,21 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     )
     doc = PlaybookDoc(
         name="expand_and_dispatch",
-        initial_data=InitialDataDoc(dims=["snapshot"]),
+        initial_data=InitialDataDoc(dims=["snapshot", "period"]),
         steps=[
             PlaybookStepDoc(id="plan", playbook=expansion, inputs="inherit"),
             BlockStepDoc(
                 id="dispatch",
                 block="rolling_horizon_dispatch",
                 if_="${{ inputs.expansion_mode == 'overnight' }}",
+                select={"period": "${{ inputs.period }}"},
             ),
         ],
     )
     playbook = playbook_from_doc(doc, catalogue=library_catalogue())
     ```
 
-Through `inputs: inherit`, `expand_and_dispatch` has the input `expansion_mode`, and the `if` of its own `dispatch` step refers to it.
+Through `inputs: inherit`, `expand_and_dispatch` has the inputs `expansion_mode` and `period`, and the `if` and `select` of its own `dispatch` step refer to them.
 
 With `with: {expansion_mode: myopic}` in place of `inputs: inherit`, the nested playbook always runs `expansion_myopic`, and the outer playbook has no inputs.
 The `if` of `dispatch` then refers to an input that does not exist:
@@ -493,11 +503,73 @@ The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
 For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
 
+### `select`
+
+`select` is a mapping of dimension name to one member of that dimension.
+It cuts the data that the step receives to that member, and removes the dimension from it.
+On a `playbook` step, the cut holds for every step of the nested playbook.
+This allows you to run a block on one investment period or one scenario of the data.
+
+```yaml title="dispatch_one_period.yaml"
+name: dispatch_one_period
+
+initial_data:
+  dims: [snapshot, period]
+
+inputs:
+  period: {type: number, default: 2050}
+
+steps:
+  - id: dispatch
+    block: rolling_horizon_dispatch
+    select:
+      period: ${{ inputs.period }}
+```
+
+A run with no inputs runs `dispatch` on the member `2050` of `period`.
+
+A member is text, a whole number, an [expression](#expressions), or [text with expressions in it](#text-with-expressions).
+`playbook` carries the member as text, so `2050` travels as `'2050'`, and reads it as a label of the dimension when the block runs.
+Write `select` as an indented mapping, as above, when a member is an expression.
+YAML cannot read `{period: ${{ inputs.period }}}` on one line, because the braces of the expression end the mapping.
+
+The block receives the revision without each selected dimension, and never sees the member.
+In the example, `rolling_horizon_dispatch` receives a model without `period`, and dispatches it as a model of one period.
+`playbook` writes what the block commits back at the selected member, and leaves the data at every other member as it was.
+An attribute that is not indexed by any selected dimension has one value for every member, so a block that writes it changes it at every member.
+A block that cannot run on a dimension declares it in its `excludes`, and a step running it must select one member of that dimension.
+`overnight_capacity_expansion` excludes `period`.
+A block that writes dimensions or properties, rather than attribute values, cannot run under any `select`, because `playbook` cannot write those back at one member.
+`time_partition` is such a block: it writes the time aggregation as a property of `snapshot`, so run it on a step without `select`.
+
+A `select` applies to its own step only.
+When the step ends, the selected dimension is back in the data, with the block's results at the selected member.
+So a later step without `select` works on every member again, and a later step can select another member.
+
+`find_playbook_issues` checks `select` as follows:
+
+- A dimension in `select` must be in the data before the step, as a dimension that a block requires is. Otherwise it is a `dims` issue.
+- A selected dimension is not in the data of the step, so a block on the step that requires it, or any step of a nested playbook that requires or selects it, is a `dims` issue.
+- A block that excludes a dimension the data of its step has is a `dims` issue, which asks you to select one member of that dimension on the step.
+- A block that cannot run under a `select`, on a step that selects or inside a step or revision that selects, is a `dims` issue.
+- A member whose expression has a value other than text or a whole number, such as `20.5`, is an `inputs` issue.
+- A step cannot select another member of a dimension that the `playbook` step around it selects, or that the starting revision is narrowed to. That is a `dims` issue.
+
+With `period` at `2030` on a `playbook` step that nests `dispatch_one_period`, `find_playbook_issues` reports:
+
+```text
+[dims] step 'n/dispatch': selects '2050' of 'period', but it runs inside a selection of '2030'
+[dims] step 'n/dispatch': needs the 'period' dimension, which the data does not have at this point (it has: ['snapshot'])
+```
+
+The first issue gives the nested step, its member, and the member that the step around it selects.
+The second follows from the cut: inside the `playbook` step, the data has no `period` to select from.
+
 ## Expressions
 
 An expression is a string of the form `${{ ... }}` that computes a value from the inputs.
 It refers to a value by a dotted name that starts at `inputs`, such as `${{ inputs.horizon }}`.
-`if` and any value in `with` can be an expression.
+`if`, any value in `with`, and any member in `select` can be an expression.
 
 | Part | Written as |
 | --- | --- |
@@ -528,7 +600,7 @@ With `segments` at `null`, `snapshot` is `null`.
 
 ### Text with expressions
 
-A value in `with` can contain text and one or more expressions.
+A value in `with` or a member in `select` can contain text and one or more expressions.
 Its value is text, with the value of each expression written in its place:
 
 ```yaml
@@ -712,8 +784,8 @@ The `kind` of an issue is one of these checks:
 | --- | --- |
 | `structure` | Two steps share an `id`, an inherited input has the name of another input, or a playbook contains itself. |
 | `reference` | An expression refers to an input that does not exist, or a nested playbook is given an input it does not declare. |
-| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, or an expression cannot be evaluated with the input values. |
-| `dims` | A step needs a dimension that neither `initial_data` lists nor an earlier step adds, or that an earlier step removed. |
+| `inputs` | An input value is unknown, missing, `null` where it cannot be, of the wrong type, or not one of its options, an expression cannot be evaluated with the input values, or a `select` expression gives neither text nor a whole number. |
+| `dims` | A step needs or selects a dimension that neither `initial_data` lists nor an earlier step adds, that an earlier step removed, or that a `select` removes from its data. A block receives a dimension it excludes, or runs under a `select` it cannot run under. A step selects another member than the step around it or the starting revision. |
 | `config` | The settings of a step do not fit what its block accepts, or `apply_settings` cannot apply a setting that a run gives. |
 | `environment` | Two blocks describe the same environment differently. |
 
@@ -724,6 +796,8 @@ For a playbook that contains itself, it returns only the issues about that nesti
 
 The `dims` check starts from the dimensions in `initial_data`, and goes through the steps in the order they run.
 Each step requires some dimensions, and can add or remove others for the steps after it.
+A block can also exclude dimensions, which it must not receive.
+A step's `select` removes each selected dimension from what the step receives, until the step ends.
 A nested playbook is one step to the playbook around it.
 It requires the dimensions that its own `initial_data` lists, and its own steps are checked against those.
 If `initial_data` lists a dimension that the starting data does not populate, the problem is found only when the block runs.
@@ -738,21 +812,21 @@ For a playbook without such a file, `default_settings` is empty.
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. |
+| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a number, with `2050` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
 | `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a number, with `2050` as the default. `solver_name`: `highs`, the only option and the default. | Aggregates the time series, optimises capacities with the block that `expansion_mode` picks, then runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
 Both playbooks set their aggregation in `with`.
 `time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`.
 Each capacity expansion block solves by `seg_730`, with the buses merged by `country` and the assets by `technology_group`.
 In `capacity-expansion-plus-dispatch`, the `with` of each optimisation step also sets `optimize_config.solver_name` to the `solver_name` input.
-Its rolling horizon dispatch merges buses and assets the same way, but solves every hour of the one investment period that its `periods` lists:
+Its rolling horizon dispatch merges buses and assets the same way, but solves every hour of the one investment period that its `select` names, as [`select`](#select) describes:
 
 ```yaml
 - id: dispatch
   block: rolling_horizon_dispatch
+  select:
+    period: ${{ inputs.dispatch_period }}
   with:
-    periods:
-      - ${{ inputs.dispatch_period }}
     optimize_config:
       solver_name: ${{ inputs.solver_name }}
     aggregation:
@@ -760,8 +834,9 @@ Its rolling horizon dispatch merges buses and assets the same way, but solves ev
       entity: technology_group
 ```
 
-An expression in a list is evaluated like one in a mapping, so `periods` is `[2050]` with the default inputs.
-The overnight expansion step sets its `period` to `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
+With the default inputs, the dispatch reads the revision narrowed to the 2050 investment period.
+The overnight expansion step selects `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
+In `capacity-expansion`, the overnight expansion step selects its `period` input in the same way.
 The expansion step before the dispatch writes an optimised value for each capacity it optimises.
 `rolling_horizon_dispatch` fixes each capacity that has such a value in the revision it receives.
 For a capacity without an optimised value, the dispatch uses the capacity in the model.

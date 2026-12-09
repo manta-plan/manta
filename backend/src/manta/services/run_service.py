@@ -298,7 +298,7 @@ def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
 def _data_record_result(data: dict) -> DataRecordResult:
     """A revision as runner.flows passes it around (RevisionRef.to_dict()), for the API."""
     ref = RevisionRef.from_dict(data)
-    return DataRecordResult(store_url=ref.store, revision_uuid=ref.id)
+    return DataRecordResult(store_url=ref.store, revision_uuid=ref.id, selection=ref.selection)
 
 
 def _flow_run_ids(runs: list[Run]) -> list[UUID]:
@@ -326,7 +326,9 @@ class _Snapshot:
         return self.data["status"]
 
     def record(self, revision: str) -> DataRecordResult:
-        return DataRecordResult(store_url=self.store_url, revision_uuid=UUID(revision))
+        return DataRecordResult(
+            store_url=self.store_url, revision_uuid=UUID(revision), selection={}
+        )
 
     def steps(self) -> list[RunStepResult]:
         return [

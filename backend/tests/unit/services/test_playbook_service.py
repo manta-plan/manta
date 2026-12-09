@@ -81,11 +81,12 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
     assert result.doc == library_doc
     written = result.doc.model_dump(mode="json", by_alias=True)["steps"]
     assert written[:2] == [
-        {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
+        {"id": "cluster", "block": "time_partition", "if": None, "select": {}, "with": _CLUSTER},
         {
             "id": "expansion_overnight",
             "block": "overnight_capacity_expansion",
             "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "select": {"period": "${{ inputs.period }}"},
             "with": {"aggregation": _SEG_730_AGGREGATION},
         },
     ]
@@ -121,7 +122,6 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     }
     dispatch = result.doc.steps[-1]
     assert dispatch.with_ == {
-        "periods": ["${{ inputs.dispatch_period }}"],
         "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
         "aggregation": _COUNTRIES_AND_GROUPS,
     }
@@ -251,6 +251,7 @@ def test_get_playbook_writes_out_a_nested_playbook_with_its_inputs_and_blocks() 
             "id": "dispatch",
             "block": "rolling_horizon_dispatch",
             "if": None,
+            "select": {},
             "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
         }
     ]
@@ -376,6 +377,45 @@ def test_settings_that_replace_an_expression_in_with_are_an_issue_naming_the_inp
         ["optimize_config", "solver_name"],
     )
     assert "Set the input 'solver_name' instead" in issue.message
+
+
+def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
+    # Given a step that selects the member of `period` that an input gives
+    select = {"period": "${{ inputs.p }}"}
+    step = {
+        "id": "expand",
+        "block": "overnight_capacity_expansion",
+        "select": select,
+        "with": {"aggregation": {"snapshot": "seg"}},
+    }
+    raw = {
+        "name": "selecting",
+        "initial_data": {"dims": ["snapshot", "period"]},
+        "inputs": {"p": {"type": "number", "default": 2050}},
+        "steps": [step],
+    }
+    service = _service_of(raw)
+
+    # When
+    playbook = service.run_playbook("selecting", {})
+
+    # Then
+    assert service.find_config_issues("selecting", {"p": 2030}, {}) == []
+    written = playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True)
+    assert written["steps"] == [step]
+
+
+@pytest.mark.parametrize("name", list(library_playbooks()))
+def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(name) -> None:
+    # Given
+    service = _library_service()
+
+    # When
+    playbook = service.run_playbook(name, {})
+
+    # Then
+    assert playbook.name == name
+    assert service.validate_playbook_config(name, inputs={}, settings={}).valid
 
 
 def test_get_playbook_with_unknown_name_raises_404() -> None:
@@ -569,12 +609,10 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
     assert result.resolved_settings == {
         "cluster": _CLUSTER,
         "expansion_overnight": {
-            "period": 2050,
             "optimize_config": {"solver_name": "highs", "solver_options": _HIPO},
             "aggregation": _SEG_730_AGGREGATION,
         },
         "dispatch": {
-            "periods": [2050],
             "optimize_config": {
                 "solver_name": "highs",
                 "horizon": 48,

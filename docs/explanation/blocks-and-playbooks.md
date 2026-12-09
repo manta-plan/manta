@@ -43,16 +43,17 @@ So a block carries no state from one run to the next.
 
 A block reads a `DataRecord` and returns a new one.
 A record is a store URL and the uuid of one revision in that store, never the model itself.
+A record can also carry a selection, the member of each dimension that a step's `select` names.
 The store is a local directory or an `s3://` address.
 
 A record crosses processes and machines, which a loaded model could not survive.
-So every record crosses a boundary as plain JSON, `{"url": ..., "uuid": ...}`.
+So every record crosses a boundary as plain JSON, `{"store": ..., "id": ...}`, with a `"selection"` key when the selection is not empty.
 Each block writes its result as a new revision in the store it read from.
 So the revisions of one store are the history of a run.
 
 ## Dimensions
 
-Each block declares the dimensions it requires, adds and removes, such as `snapshot` or `period`.
+Each block declares the dimensions it requires, adds, removes and excludes, such as `snapshot` or `period`.
 Starting from the dimensions the playbook lists in `initial_data`, `playbook` folds these declarations along the steps that run with the given input values.
 It works out which dimensions the data has before each step.
 If a step needs a dimension that the data does not have at that point, `playbook` reports the problem, with the step's path, before anything runs.
@@ -119,6 +120,7 @@ So anyone who has written a workflow can read a playbook.
 The match is loose, because a playbook chains blocks and a workflow runs commands.
 A playbook step has a `block` or a `playbook` key, where a workflow step has `uses` or `run`.
 A playbook has no `on` and no `jobs`, and an expression can refer only to `inputs`.
+A playbook step can narrow its data to one member of a dimension with `select`, which a workflow step has no counterpart for.
 A playbook is not a workflow, and GitHub Actions cannot run one.
 
 ## Settings and inputs

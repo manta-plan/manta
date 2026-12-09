@@ -64,16 +64,25 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "default": "overnight",
             "required": False,
             "description": "How to optimise capacities over the investment periods.",
-        }
+        },
+        "period": {
+            "type": "number",
+            "default": 2050,
+            "required": False,
+            "description": (
+                "The investment period that overnight expansion decides what to build for."
+            ),
+        },
     }
     assert body["default_settings"] == _DEFAULT_SETTINGS
     assert body["doc"]["inputs"] == body["inputs"]
     assert body["doc"]["steps"][:2] == [
-        {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
+        {"id": "cluster", "block": "time_partition", "if": None, "select": {}, "with": _CLUSTER},
         {
             "id": "expansion_overnight",
             "block": "overnight_capacity_expansion",
             "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "select": {"period": "${{ inputs.period }}"},
             "with": {"aggregation": _AGGREGATION},
         },
     ]
@@ -145,8 +154,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
         headers=headers,
     )
 
-    # Then both are reported as data, each pointing at its step, and the setting
-    # where there is one
+    # Then it is reported as data, pointing at its step and setting
     assert response.status_code == 200
     body = response.json()
     assert body["valid"] is False

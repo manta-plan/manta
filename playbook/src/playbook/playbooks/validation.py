@@ -28,6 +28,7 @@ from playbook.blocks import (
     ConfigSchema,
     EnvironmentSpec,
     RecordContents,
+    Selection,
     record_schema,
 )
 from playbook.blocks.record_refs import created_properties
@@ -42,14 +43,18 @@ _BLOCKING = frozenset({"structure", "reference"})
 
 
 def find_playbook_issues(
-    playbook: Playbook, inputs: dict | None = None, record: RecordContents | None = None
+    playbook: Playbook,
+    inputs: dict | None = None,
+    record: RecordContents | None = None,
+    selection: Selection | None = None,
 ) -> list[PlaybookIssue]:
     """Every problem with `playbook`, returned rather than raised.
 
     Without `inputs`, only the checks that need no input values run. With `inputs`,
     the input values are checked first, and then every block that runs with them. With
     `record` as well, settings that name part of the record have to name something the
-    record, or an earlier step, provides.
+    record, or an earlier step, provides. `selection` is the selection of the revision the
+    playbook will run on, which no step can select another member of.
     """
     circular = _circular_nesting_issues(playbook, frozenset())
     if circular:
@@ -63,19 +68,24 @@ def find_playbook_issues(
         return [*issues, *exc.issues]
     blocks = [step for step in walk_planned(planned) if isinstance(step, PlannedBlock)]
     records = {} if record is None else _records_by_path(planned, record)
+    selection = selection or {}
     return [
         *issues,
-        *_dims_issues(planned)[1],
+        *_select_issues(planned, selection),
+        *_dims_issues(planned, selection)[1],
         *_config_issues(blocks, records),
         *_environment_issues(blocks),
     ]
 
 
 def raise_for_playbook_issues(
-    playbook: Playbook, inputs: dict | None = None, record: RecordContents | None = None
+    playbook: Playbook,
+    inputs: dict | None = None,
+    record: RecordContents | None = None,
+    selection: Selection | None = None,
 ) -> None:
     """Raise `PlaybookHasIssuesError` if `find_playbook_issues` finds anything."""
-    issues = find_playbook_issues(playbook, inputs, record)
+    issues = find_playbook_issues(playbook, inputs, record, selection)
     if issues:
         raise PlaybookHasIssuesError(issues)
 
@@ -198,6 +208,7 @@ def _reference_issues(
         path = (*prefix, step.id)
         nodes = [] if step.if_ is None else [parse(step.if_)]
         nodes.extend(_expressions(step.with_))
+        nodes.extend(_expressions(step.select))
         for ref in sorted({ref for node in nodes for ref in refs(node)}, key=str):
             problem = _reference_problem(ref, specs)
             if problem is not None:
@@ -217,16 +228,25 @@ def _reference_issues(
     return issues
 
 
-def _dims_issues(group: PlannedGroup) -> tuple[BlockDims, list[PlaybookIssue]]:
+def _dims_issues(group: PlannedGroup, outer: Selection) -> tuple[BlockDims, list[PlaybookIssue]]:
     """Return the effect of `group` on the dimensions, and an issue for each step that lacks one.
 
-    The outer playbook treats a nested playbook as one step, which requires the
-    dimensions that its `initial_data` states. The steps of the nested playbook are
-    checked against those dimensions. The nested step removes each dimension that one
-    of its steps removes and no later step adds back, including dimensions that its
-    `initial_data` does not state.
+    `outer` is the selection the data `group` runs on is already cut to, whose
+    dimensions `group` starts without. A step may select a dimension of `outer` again,
+    as `RevisionRef.select` allows at run time; `_select_issues` reports one that
+    selects another member.
+
+    A step's `select` needs each dimension it names, and removes it from what the step
+    receives: its block, or every step of its nested playbook, runs without it. The
+    dimension is back once the step ends. A block requires its `requires` in what it
+    receives, and refuses its `excludes` there. The outer playbook treats a nested
+    playbook as one step, which requires the dimensions that its `initial_data` states.
+    The steps of the nested playbook are checked against those dimensions. The nested
+    step removes each dimension that one of its steps removes and no later step adds
+    back, including dimensions that its `initial_data` does not state.
     """
-    dims = group.initial_dims
+    initial = group.initial_dims - group.select.keys() - outer.keys()
+    dims = initial
     removed: frozenset[str] = frozenset()
     removed_by: dict[str, tuple[str, ...]] = {}
     issues = []
@@ -234,22 +254,63 @@ def _dims_issues(group: PlannedGroup) -> tuple[BlockDims, list[PlaybookIssue]]:
         if isinstance(step, PlannedBlock):
             effect = step.block.dims
         else:
-            effect, inner = _dims_issues(step)
+            effect, inner = _dims_issues(step, {**outer, **step.select})
             issues.extend(inner)
-        for dim in sorted(effect.requires - dims):
+        selected = step.select.keys() & dims
+        received = dims - selected
+        problems = []
+        for dim in sorted(((step.select.keys() - outer.keys()) | effect.requires) - dims):
             message = (
                 f"needs the {dim!r} dimension, which the data does not have at this "
                 f"point (it has: {sorted(dims)})"
             )
             if dim in removed_by:
                 message += f"; step {'/'.join(removed_by[dim])!r} removed it"
-            issues.append(PlaybookIssue(kind="dims", message=message, step_path=step.path))
-        for dim in effect.removes & dims:
+            problems.append(message)
+        problems.extend(
+            f"needs the {dim!r} dimension, which its own select removes"
+            for dim in sorted(effect.requires & selected)
+        )
+        problems.extend(
+            f"cannot run on data with the {dim!r} dimension: select one member of {dim!r} "
+            "on this step"
+            for dim in sorted(effect.excludes & received)
+        )
+        issues.extend(
+            PlaybookIssue(kind="dims", message=message, step_path=step.path) for message in problems
+        )
+        for dim in effect.removes & received:
             removed_by[dim] = step.path
-        dims = effect.apply(dims)
+        dims = effect.apply(received) | selected
         removed = (removed | effect.removes) - effect.adds
-    initial = group.initial_dims
     return BlockDims(requires=initial, adds=dims - initial, removes=removed), issues
+
+
+def _select_issues(group: PlannedGroup, outer: Selection) -> list[PlaybookIssue]:
+    """Return an issue for each step that selects another member than `outer` or a step around it.
+
+    `outer` starts as the selection of the revision the playbook runs on. A block that
+    is not selectable runs inside no selection at all.
+    """
+    issues = []
+    for step in group.steps:
+        for dim, member in step.select.items():
+            if outer.get(dim, member) != member:
+                message = (
+                    f"selects {member!r} of {dim!r}, "
+                    f"but it runs inside a selection of {outer[dim]!r}"
+                )
+                issues.append(PlaybookIssue(kind="dims", message=message, step_path=step.path))
+        within = {**outer, **step.select}
+        if isinstance(step, PlannedGroup):
+            issues.extend(_select_issues(step, within))
+        elif within and not step.block.dims.selectable:
+            message = (
+                f"writes dimensions or properties, so it cannot run inside the selection of "
+                f"{sorted(within)}: run it on a step without a select"
+            )
+            issues.append(PlaybookIssue(kind="dims", message=message, step_path=step.path))
+    return issues
 
 
 def _config_issues(

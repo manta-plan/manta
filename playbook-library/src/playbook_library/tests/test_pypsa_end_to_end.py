@@ -20,7 +20,7 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 import pandas as pd
 from datarecord import Revision
 from playbook.blocks.core import RevisionRef
-from playbook.blocks.run import open_revision
+from playbook.blocks.run import open_revision, run_block
 from playbook.playbooks import Playbook, apply_settings, parse_doc, playbook_from_doc
 
 from playbook_library import library_catalogue
@@ -47,6 +47,17 @@ CHAINED_BLOCKS = {
         {"id": "dispatch", "block": "rolling_horizon_dispatch"},
     ],
 }
+PERIOD_SELECTED = {"period": "${{ inputs.period }}"}
+CHAINED_BLOCKS_OF_A_PERIOD = {
+    "name": "chained-blocks-of-a-period",
+    "initial_data": {"dims": ["period", "snapshot"]},
+    "inputs": {"period": {"type": "number", "default": 2050}},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {"id": "expansion", "block": "overnight_capacity_expansion", "select": PERIOD_SELECTED},
+        {"id": "dispatch", "block": "rolling_horizon_dispatch", "select": PERIOD_SELECTED},
+    ],
+}
 TINY_NETWORK_SETTINGS = {
     "cluster": {"name": "agg_3h", "n_hours": 3},
     "expansion": {"aggregation": {"snapshot": "agg_3h"}},
@@ -64,8 +75,8 @@ ZONED_TINY_NETWORK_SETTINGS = {
 }
 
 
-def chained_blocks(settings: dict[str, dict]) -> Playbook:
-    playbook = playbook_from_doc(parse_doc(CHAINED_BLOCKS), catalogue=library_catalogue())
+def chained_blocks(settings: dict[str, dict], doc: dict = CHAINED_BLOCKS) -> Playbook:
+    playbook = playbook_from_doc(parse_doc(doc), catalogue=library_catalogue())
     return apply_settings(playbook, settings)
 
 
@@ -79,7 +90,7 @@ def test_the_capacity_expansion_playbook_optimises_a_real_network_by_country_and
     assert result.store is start.store
     root, _cluster, expansion = result.ancestry()
     assert (root, expansion) == (start.id, result.id)
-    n = to_network(result, select={"period": [2050]})
+    n = to_network(result, periods=[2050])
     assert len(n.snapshots) == 730, "results are spread back over every snapshot of the period"
     assert n.generators.p_nom_opt[n.generators.p_nom_extendable].notna().all()
     assert n.generators_t.p.notna().all().all()
@@ -116,6 +127,23 @@ def test_the_network_the_playbook_started_from_is_left_alone(network):
     assert n.generators.p_nom_extendable["gen"]
 
 
+def test_a_playbook_expands_and_dispatches_the_period_it_is_given(multi_period, workspace):
+    settings = {
+        "cluster": {"name": "agg_2h", "n_hours": 2},
+        "expansion": {"aggregation": {"snapshot": "agg_2h"}},
+        "dispatch": {"optimize_config": {"horizon": 4}},
+    }
+    playbook = chained_blocks(settings, CHAINED_BLOCKS_OF_A_PERIOD)
+    ref = playbook.run(RevisionRef.from_revision(multi_period), {"period": 2040})
+    result = open_revision(workspace, ref)
+
+    n = to_network(result)
+    dispatched = n.generators_t.p.sum(axis=1).groupby(level="period").sum()
+    assert len(result.ancestry()) == 4
+    assert list(dispatched.index[dispatched > 0]) == [2040]
+    assert n.generators.p_nom_opt["gen-2040"] == pytest.approx(50.0, rel=1e-3)
+
+
 def _built(n: pypsa.Network) -> pd.Series:
     """Sum the optimal capacity of each component and carrier of `n`."""
     totals = []
@@ -126,14 +154,34 @@ def _built(n: pypsa.Network) -> pd.Series:
     return pd.concat(totals).sort_index()
 
 
+def _period_weighting(rev: Revision, selection: dict[str, str]) -> float:
+    """The objective weighting of the period `selection` cuts `rev` to, or 1 without one.
+
+    A network cut to one period has no investment periods, so its objective lacks the
+    weighting a multi-period solve applies.
+    """
+    if "period" not in selection:
+        return 1.0
+    return to_network(rev).investment_period_weightings.objective[int(selection["period"])]
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("block_cls", "dispatched", "objectives"),
+    ("block_cls", "selection", "dispatched", "objectives"),
     [
-        pytest.param(PerfectCapacityExpansion, [2030, 2040, 2050], [2.260016202e10], id="perfect"),
-        pytest.param(OvernightCapacityExpansion, [2050], [9.445219081e9], id="overnight2050"),
+        pytest.param(
+            PerfectCapacityExpansion, {}, [2030, 2040, 2050], [2.260016202e10], id="perfect"
+        ),
+        pytest.param(
+            OvernightCapacityExpansion,
+            {"period": "2050"},
+            [2050],
+            [9.445219081e9],
+            id="overnight2050",
+        ),
         pytest.param(
             MyopicCapacityExpansion,
+            {},
             [2030, 2040, 2050],
             [5.274919030e9, 4.901029120e9, 7.143927801e9],
             id="myopic",
@@ -141,19 +189,20 @@ def _built(n: pypsa.Network) -> pd.Series:
     ],
 )
 def test_expansion_of_a_real_network_solves_to_the_objectives_it_solved_to_before(
-    block_cls, dispatched, objectives, hrv_svn_aggregated
+    block_cls, selection, dispatched, objectives, hrv_svn_aggregated
 ):
     """The objectives were recorded on 9 December 2026 from the `base` revision of
     `HRV-SVN-aggregated`, and its `base/perfect` results come from the same perfect solve."""
     solved = []
+    weighting = _period_weighting(hrv_svn_aggregated, selection)
 
     class Recorded(block_cls):
         def optimize(self, n: pypsa.Network) -> pypsa.Network:
             result = super().optimize(n)
-            solved.append(result.objective)
+            solved.append(result.objective * weighting)
             return result
 
-    result = Recorded({}).run(hrv_svn_aggregated)
+    result = run_block(Recorded({}), hrv_svn_aggregated, selection)
 
     assert result.store is hrv_svn_aggregated.store
     assert result.ancestry() == [hrv_svn_aggregated.id, result.id]

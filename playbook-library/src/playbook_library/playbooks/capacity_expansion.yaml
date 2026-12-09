@@ -7,7 +7,7 @@
 name: capacity-expansion
 
 initial_data:
-  dims: [period, snapshot]
+  dims: [bus, carrier, connection, entity, period, port, snapshot, timestep]
 
 inputs:
   expansion_mode:
@@ -15,6 +15,10 @@ inputs:
     options: [overnight, myopic, perfect]
     default: overnight
     description: How to optimise capacities over the investment periods.
+  period:
+    type: number
+    default: 2050
+    description: The investment period that overnight expansion decides what to build for.
 
 steps:
   - id: cluster
@@ -26,6 +30,8 @@ steps:
   - id: expansion_overnight
     block: overnight_capacity_expansion
     if: ${{ inputs.expansion_mode == 'overnight' }}
+    select:
+      period: ${{ inputs.period }}
     with:
       aggregation:
         snapshot: seg_730

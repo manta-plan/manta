@@ -16,10 +16,10 @@ The blocks — single units of work on a model:
 | Block | What it does |
 | --- | --- |
 | `time_partition` | Group a model's time series into stretches, so later blocks can solve less |
-| `overnight_capacity_expansion` | Decide what to build, treating the whole model as one moment in time |
+| `overnight_capacity_expansion` | Decide what to build, treating the whole model as one moment in time; on a model with investment periods, its step selects one `period` |
 | `myopic_capacity_expansion` | Decide what to build one investment period at a time, in order |
 | `perfect_capacity_expansion` | Decide what to build in every investment period at once, with perfect foresight |
-| `rolling_horizon_dispatch` | Decide how to run a system, a stretch of time at a time |
+| `rolling_horizon_dispatch` | Decide how to run a system, a stretch of time at a time; it dispatches every investment period, or the one its step selects |
 
 The playbooks chain those blocks into something you can run.
 Each one declares its inputs with defaults, so a user can run it without setting any input:
@@ -44,7 +44,7 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
-  datarecord_helpers.py         What block settings can name in a datarecord revision
+  datarecord_helpers.py         What block settings can name in a datarecord revision, and a revision narrowed to a block's selection
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the aggregated Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
@@ -103,6 +103,12 @@ That `dev` has no PyPSA and its tests still pass is the check that a block's dep
    Registering the location rather than importing the class is what keeps this package importable without PyPSA.
 3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.
    Blocks never open files themselves, which is what lets the same block run against a local file or object storage unchanged.
+   Where a step's `select` names a member, `base` is the revision without that dimension, and `write_network` writes the results at that member.
+   A block that cannot run on a dimension, as `overnight_capacity_expansion` cannot run on `period`, lists it in `DIMS.excludes`.
+   A block that solves a network subclasses `PyPSABlock` instead, declares `CAPACITIES`, and calls `fit_capacities` on the network before it solves it.
+   A `PyPSABlock` without `CAPACITIES` fails as soon as its class is defined.
+   `Capacities.EXPAND` ignores the optimal capacities of earlier revisions, as the capacity expansion blocks do.
+   `Capacities.FIXED` fixes them, as `rolling_horizon_dispatch` does.
    A helper only one block needs is a method on that block's class; `pypsa_helpers` holds only what blocks share.
 4. Regenerate the catalogue (below) and add tests (below).
 
