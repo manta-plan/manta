@@ -17,6 +17,7 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 import numpy as np
 import pandas as pd
 from datarecord import Revision, WorkingRecord
+from linopy.persistent import ModelDiff
 from playbook.blocks import Selection
 from playbook.blocks.core import BlockDefinitionError, DataRecordError, SolveError
 from playbook.blocks.run import narrowed, run_block
@@ -39,7 +40,7 @@ from playbook_library.pypsa_helpers import (
     to_network,
     write_network,
 )
-from playbook_library.pypsa_rolling_horizon import CARRIED_OVER, optimize_rolling_horizon
+from playbook_library.pypsa_rolling_horizon import CARRIED_OVER, follow, optimize_rolling_horizon
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
 from playbook_library.tests.networks import new_zoned_network
@@ -999,6 +1000,43 @@ def test_rolling_horizon_builds_afresh_what_it_does_not_carry_over(monkeypatch):
     solved = optimize_rolling_horizon(_rolling_network(None, e_initial=20.0), config, WINDOW_8)
 
     assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
+
+
+REUSED_WINDOWS = {
+    "storage the full model restarts": (
+        [2030, 2040],
+        {"e_initial": 20.0, "e_initial_per_period": True},
+        {"state_of_charge_initial_per_period": True},
+        12,
+    ),
+    "cyclic storage at other elapsed hours": (
+        None,
+        {"e_cyclic": True},
+        {"cyclic_state_of_charge": True},
+        7,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", REUSED_WINDOWS)
+def test_a_reused_window_matches_a_fresh_build_of_it(case):
+    periods, store, battery, start = REUSED_WINDOWS[case]
+    n = _rolling_network(periods, **store)
+    for attr, value in {**battery, "inflow": 2.0}.items():
+        n.c.storage_units.static.loc["battery", attr] = value
+    n.c.generators.static.loc["gas", ["ramp_limit_up", "ramp_limit_down"]] = np.nan
+    multi = periods is not None
+    with pypsa.option_context("optimization.model_snapshot_index", "flat"):
+        full = n.optimize.create_model(multi_investment_periods=multi)
+        model = n.optimize.create_model(n.snapshots[:6], multi_investment_periods=multi)
+        n.c.stores.static.e_initial = 5.0
+        n.c.storage_units.static.state_of_charge_initial = 3.0
+        assert follow(n, model, full, start, 6)
+        window = n.snapshots[start : start + 6]
+        fresh = n.optimize.create_model(window, multi_investment_periods=multi)
+
+    diff = ModelDiff.from_models(fresh, model, ignore_dims=["snapshot"])
+    assert diff.is_empty, f"a reused window differs from a fresh build of it: {diff}"
 
 
 def test_a_rolling_horizon_must_move_forward():
