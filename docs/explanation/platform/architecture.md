@@ -16,8 +16,8 @@ A run saves its results at each step (after every block) as revisions in a data 
 
 Manta keeps its modelling code separate from the code that schedules and runs it.
 So you can write and test a block without any of Manta's services.
-This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services and the backend inside.
-It then follows one playbook run, and states where each kind of data is kept and which technologies Manta uses.
+This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services, and the interfaces between the parts.
+It then follows one playbook run, and states where each kind of data is kept.
 It is for Manta developers, and it assumes you know what a block and a playbook are, which are defined in the [user guide concepts page](../../user-guide/concepts.md).
 
 ## Design principles
@@ -149,6 +149,12 @@ That would cost a service, a schema and a deployment, and pays off only if somet
 A running Manta is the backend process, the web app's Vite server and the services in [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml).
 The diagram shows the long-lived parts and the connections between them.
 
+!!! note "Work in progress: diagram"
+
+    A diagram is planned here: The services.
+    It answers which processes run and how they talk, for Manta developers.
+    It replaces the flowchart below.
+
 ```mermaid
 flowchart LR
     browser["Browser"] -- "HTTP: web app and /v1 API" --> vite["Vite server<br/>(frontend)"]
@@ -185,42 +191,31 @@ Two one-shot services run when the stack starts and then exit.
 `block-image-builder-pypsa` builds the block image for the `pypsa` environment.
 `playbooks-provision` runs `python -m runner.deploy`, which creates both work pools, registers the two deployments, and points Prefect's result storage at the object store.
 
-## Inside the backend
+## The interfaces between the parts
 
-The backend is one FastAPI process.
-Each route checks its request and hands it to one service, and each service holds the logic for one kind of thing.
+!!! note "Work in progress"
 
-```mermaid
-flowchart LR
-    routes["Routes<br/>(routes/v1)"] --> auth["AuthService"]
-    routes --> projects["ProjectService"]
-    routes --> playbooks["PlaybookService"]
-    routes --> runs["RunService"]
-    runs --> playbooks
-    runs --> storage["S3FileStorageService"]
-    auth -- "log in,<br/>verify tokens" --> keycloak["Keycloak"]
-    auth --> db[("Postgres")]
-    projects --> db
-    runs --> db
-    runs -- "start flow runs,<br/>read states and logs" --> prefect["Prefect server"]
-    runs -- "deployment name,<br/>catalogue encoding" --> runner["runner"]
-    playbooks -- "build and check<br/>a playbook" --> framework["playbook"]
-    playbooks -- "shipped playbooks<br/>and catalogue" --> library["playbook-library"]
-    storage -- "S3 API" --> s3[("Object store")]
-```
+    This section is an outline.
+    The points below show its planned content, and the text is still to write.
 
-`PlaybookService` serves the playbooks that `playbook-library` ships.
-It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of settings against one.
-`RunService` checks the settings through `PlaybookService` before it starts a run.
-It then starts the `run-playbook` flow run and records it, and later reads the run's state, steps, log and output files back.
-`AuthService` logs a user in through Keycloak and checks each request's token.
+!!! note "Work in progress: diagram"
 
-The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
-It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [What Manta will become](../roadmap/what-manta-will-become.md) covers.
+    A diagram is planned here: The interfaces between the parts.
+    It answers which document or protocol each pair of parts shares, for Manta developers.
 
-!!! info "See also"
-
-    [Contributing: Backend](../../contributing/backend.md#coding-standards) sets out the backend's layers: routes, services, entities and the request and result models.
+- The web app and the backend share the REST API under `/v1`, which the backend describes in its OpenAPI schema.
+- The backend and Prefect share the Prefect API: the backend starts a `run-playbook` flow run and reads back its state, its child flow runs, and its logs.
+- The backend and the runner share the parameters of a `run-playbook` flow run: the playbook document, the input values, the starting record, and the catalogue.
+  The backend also imports the deployment name and the encoding of the catalogue from `runner`.
+- `playbook` and `runner` share the `BlockRunner` protocol, which `runner` implements as `PrefectBlockRunner`.
+- One step and the next share a record, a store URL and a revision uuid, which the `run-block` flow run publishes as a table artifact in Prefect.
+- The backend and `playbook-library` share the shipped playbooks and the catalogue, which the backend reads from the installed package.
+- The browser and the datarecord session share Quack, DuckDB's remote query protocol, through `/quack`.
+  A Caddy proxy asks the backend's `/v1/datarecord-session/quack-auth` endpoint to check each request before it passes the request on.
+- The backend and the datarecord session share the session's internal HTTP API, through which the backend registers the revisions a user queries.
+- The backend, the block containers, and the datarecord session reach the object store through its S3 API.
+- The backend and Keycloak share OpenID Connect, which the backend uses to log a user in and to check each request's token.
+- What each part may assume about another, because the document or protocol between them is the only thing they share.
 
 ## A run from click to result
 
@@ -298,25 +293,6 @@ The `runs` table has the inputs and settings a run was created with, and does no
 The backend reads the status back from the Prefect flow run each time a client asks for a run.
 [Orchestration with Prefect](orchestration.md#the-runs-table) gives the reasons.
 
-## Technologies
-
-Each layer of Manta uses one main technology.
-
-| Layer                | Technology                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------- |
-| Web app              | TypeScript and React                                                                        |
-| Backend              | Python 3.14, FastAPI, SQLAlchemy and Alembic                                                |
-| Modelling packages   | Python 3.12 or later, Pydantic, and pixi for the block environments                         |
-| Orchestration        | Prefect 3, with its own database on the shared Postgres server                              |
-| Block execution      | A Prefect work pool of type `docker`, with one fresh container per step                     |
-| Application database | PostgreSQL                                                                                  |
-| Model data           | datarecord stores, which are Parquet files read through DuckDB, in an S3-compatible object store |
-| Object store         | SeaweedFS on the local stack                                                                |
-| Identity provider    | Keycloak, over OpenID Connect                                                               |
-
-Every part except the web app is Python, so a modeller who writes a block reads the same language as the code that runs it.
-The model data format comes from the [datarecord](https://github.com/energy-models/datarecord) package, and only `playbook-library` reads or writes it.
-
 ## Where to read next
 
 The package READMEs go into each package in detail:
@@ -329,10 +305,13 @@ The package READMEs go into each package in detail:
 
 The other explanation pages go deeper into one part each:
 
+- [The backend](backend.md) explains what is inside the backend, and what it never does.
 - [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools and why run state stays in Prefect.
 - [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
 - [Run lifecycle](run-lifecycle.md) explains where a run is checked and what happens when part of it fails.
-- [Deployment topology](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
+- [Deployment](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
+- [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are, and what crosses each one.
+- [Technology choices](../technology-choices.md) explains why Manta uses each of its main technologies, and which alternative each one replaced.
 - [What Manta will become](../roadmap/what-manta-will-become.md) and [Open questions](../roadmap/open-questions.md) cover what is not built yet.
 
 The reference pages list the interfaces:
