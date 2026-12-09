@@ -14,6 +14,9 @@ import { demandLine, meritOrderOf, type SupplyBlock } from "../lib/merit-order";
 const GENERATED = 1;
 const AVAILABLE = 0.3;
 
+/** The least height in pixels of a supply block, so that a zero-cost carrier still shows. */
+const MIN_BLOCK_HEIGHT = 3;
+
 /** Blocks of width `available` and height `cost` against the step line of demand bids; the generated part of each block is solid, the rest faded. */
 export function MeritOrderPanel({ result }: { result: QueryResult }) {
   const colors = useChartColors();
@@ -34,9 +37,9 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
           type: "rect",
           shape: {
             x: x0,
-            y: Math.min(y, base),
+            y: Math.min(y, base - MIN_BLOCK_HEIGHT),
             width: Math.max(x1 - x0, 0),
-            height: Math.abs(base - y),
+            height: Math.max(Math.abs(base - y), MIN_BLOCK_HEIGHT),
           },
           style: { fill: fill(block, index), opacity: generatedOnly ? GENERATED : AVAILABLE },
         };
