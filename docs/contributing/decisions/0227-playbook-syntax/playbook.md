@@ -42,6 +42,7 @@ The table below shows the state of each element in `playbook` on 9 December 2026
 | Issues from every layer, with codes, and checks against the record | Steps 5 and 6 | No PR has them |
 | The address of a block run, its four errors, and the display `name` | Steps 7 and 8 | No PR has them |
 | The inputs that each expression in a `with` value reads | Step 10 | #635 finds them with regular expressions in the frontend |
+| A list or a range of labels in an input, a setting, and a `select` | Step 12 | No PR has them |
 
 ## Steps
 
@@ -144,6 +145,34 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
     Step 7 of the [plan for `playbook-library`](playbook-library.md) sets the flag, in the same PR.
     Check: a test with `time_partition` as the last step expects one `structure` issue at that step.
     A second test with `if: ${{ inputs.run_dispatch }}` on the last step of the ADR's example expects no issue, because `expansion` is then the last planned step.
+12. Name a list or a range of labels in an input, a setting, and a `select`.
+    Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`, `blocks/record_refs.py`, `blocks/run.py`, `blocks/registry.py`, and their tests.
+    A `coordinate` input gains `shape`, which is `one`, `list`, or `range`, with `one` as the default.
+    A `range` value is `{from, to}`, and includes both ends.
+    A new pydantic model `CoordRange` in `blocks/record_refs.py` has `from` and `to`, with an alias for `from`, which is a Python keyword.
+    `RecordDimCoord` reads the shape from the annotated type, `int`, `list[int]`, or `CoordRange`, and writes it into the marker as `{"kind": "coordinate", "dim": ..., "shape": ...}`.
+    Today the marker has no shape, and `_check` takes one text value, although the docstring says that each item of a list is checked.
+    `_check` is to check each item of a list and both ends of a range.
+    `record_schema` puts the allowed labels on the setting for `one`, on `items` for `list`, and on `from` and `to` for `range`.
+    A `select` value in `syntax.py` is one label, a list of labels, or a `{from, to}` range.
+    `run_block` passes a list to `select` of `datarecord` as a list, and a range as `slice(from, to)`, which includes both ends on an axis of numbers or dates.
+    `datarecord` 0.1.0a3 takes both, and `Selection.lift` puts back a narrowed dimension, so `datarecord` needs no change.
+    The `dims` check removes a dimension only for a `select` of one label; a list or a range keeps it.
+    A dimension in `excludes` that a list or a range narrows is therefore a `dims` issue.
+    A `select` set by a `coordinate` input takes its shape from the declaration of the input, so this check needs no run value.
+    A `select` set by an input whose `dim` is not the dimension of the `select` is a `dims` issue.
+    A list or a range written out in a `select` with an expression in it is a `dims` issue; the value is labels only, or one whole expression.
+    `_records_by_path` keeps only the selected labels of a narrowed dimension.
+    With `record`, `find_playbook_issues` refuses a range on a dimension that is not ordered or whose labels are not numbers or dates.
+    The issue is `inputs` for an input, `config` for a setting, and `dims` for a `select` written out.
+    Each label of a list or a range has the type of the labels of its dimension, as step 6 checks for one label.
+    Raise `CATALOGUE_VERSION` by one, because the marker of every coordinate setting gains `shape`.
+    The catalogue of `playbook-library` is regenerated in the same PR.
+    Check: a test runs a block under `select: {period: [2030, 2040]}` on a store with three periods, and expects the third unchanged.
+    A second test gives a range input to a `select` on a dimension of names, and expects one `inputs` issue.
+    A third test expects `shape: list` in the marker of `Annotated[list[int], RecordDimCoord("period")]`.
+    A fourth test gives `select: {period: ${{ inputs.periods }}}` with `periods` of shape `list` to a block that excludes `period`, without run values, and expects one `dims` issue.
+    A fifth test expects one `dims` issue each for an input on `weather_year` that sets a `select` on `period`, and for `select: {period: [${{ inputs.p }}, 2050]}`.
 
 ## Risks
 

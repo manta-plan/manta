@@ -53,7 +53,7 @@ Each step also names what to see in the Run tab against a local stack.
 
 1. Extend the types as each backend step merges.
    Files: `utils/playbookTypes.ts`, `features/runs/types.ts`, `features/playbook-config/__fixtures__/`.
-   `InputSpec` gains `coordinate`, `list`, and `dict`.
+   `InputSpec` gains `coordinate`, `list`, and `dict`; a `coordinate` input has `dim` and `shape`, after step 14 of the [plan for the backend](backend.md).
    `StepDoc` gains `select` and `name`.
    `ValidatePlaybookConfigResponse` gains `resolved_select`.
    `RunStep` gains `path`, `select`, and `failure`, and a run gains `failure` and `output`.
@@ -85,20 +85,22 @@ Each step also names what to see in the Run tab against a local stack.
    The picker finds the compound dimension from the type of each dimension's labels, as `snapshotHasPeriods` in `features/analyse/lib/record-result-source.ts` reads the type of `snapshot` today.
    It then reads the part with `SELECT DISTINCT snapshot.period FROM dimensions.snapshot`, which keeps the type of the labels.
    A record where no dimension has the part offers no labels, and the field shows the `dims` issue of validation.
-   The field depends on the dimension.
-   A long, ordered dimension has a slider that selects a slice.
-   A long dimension of names has a dropdown that filters as the user types, or a table that opens.
+   The field depends on the shape.
+   For `one` it is a dropdown that filters as the user types, for `list` a multiselect, and for `range` a slider over the ordered labels.
+   A slider gives `{from, to}`, with both ends included.
+   For a long dimension of names, the dropdown or the multiselect can open a table instead.
    A dimension with compound labels has one selector for each part of a label.
    Each selector sets a `select` or an input on that part.
-   A `coordinate` input is a label picker for its `dim`; its value has the type of the labels.
+   A `coordinate` input is a label picker for its `dim` and `shape`; each label in its value has the type of the labels.
    A `list` input has rows that a user adds and removes.
    A `dict` input is a group of the fields of its properties.
    This step closes manta-plan/manta#532.
    Check: the run form of `cluster-expand-dispatch-period` offers the periods of the project's record, read from the `period` part of `snapshot`, as whole numbers.
    The run starts with the chosen one.
+   An input with `shape: list` on `period` is a multiselect, and one with `shape: range` on `timestep` is a slider.
 4. Add fields for settings that name record contents, and remove the copy of a block's rule.
    Files: `utils/jsonSchema.ts` (`resolveSchema`, `collectGroups`), `features/runs/components/playbook-config-form.tsx` (`Field`), `features/playbook-config/validation.ts`, `features/playbook-config/exclusiveSettings.ts`.
-   A setting with `x-manta-record` of the kind `coordinate` is a label picker.
+   A setting with `x-manta-record` of the kind `coordinate` is the label picker of step 3, for the `dim` and the `shape` of its marker.
    A setting of the kind `property` is a dropdown of the properties of its dimension.
    A name that an earlier step creates, through the kind `creates`, is an option of a later `property` field.
    `validation.ts` registers the keyword with Ajv, so that the local check accepts it.
@@ -107,6 +109,7 @@ Each step also names what to see in the Run tab against a local stack.
    This step closes the frontend part of manta-plan/manta#426.
    Check: the `aggregation.snapshot` setting of the expansion step offers `seg_730` after the `cluster` step names it.
    A `cluster` step with both `n_hours` and `segments` shows one issue.
+   A setting with a marker of the shape `list` is a multiselect.
 5. Show every block step in the flow view.
    Files: a new `features/runs/playbook-steps.ts`, `features/runs/components/run-flow-snapshot.tsx`, `features/runs/components/run-flow-node.tsx`, `features/runs/components/run-detail-view.tsx`, `features/runs/run-draft.ts`, `features/playbook-config/steps.ts`, `features/runs/__tests__/`.
    `playbook-steps.ts` lists every step of a playbook document with its path, nested playbooks included.
@@ -137,7 +140,7 @@ Each step also names what to see in the Run tab against a local stack.
    Check: the log of a failed `dispatch` node has the lines of that block run alone.
 8. Show the member that a step selects.
    Files: `features/runs/components/run-flow-node.tsx`, `features/runs/components/run-node-config-form.tsx`.
-   A node shows its selection, such as `period: 2050`, from `resolved_select` for a draft and from the row of the step for a run.
+   A node shows its selection, such as `period: 2050` or `period: [2030, 2040]`, from `resolved_select` for a draft and from the row of the step for a run.
    The settings panel has the same line, read-only, and names the input that sets the member.
    This step closes manta-plan/manta#530.
    Check: after a change of the `period` input, both nodes of `cluster-expand-dispatch-period` show the new period.
