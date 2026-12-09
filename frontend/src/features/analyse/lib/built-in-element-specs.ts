@@ -357,6 +357,23 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "number",
   ),
+  "co2-price-2050": spec(
+    "CO2 price in 2050",
+    "What one more tonne of allowed CO2 saves",
+    { table: "co2_price", aggregate: "avg", groupBy: [], where: [...follow("period"), IN_2050] },
+    "number",
+  ),
+  "land-use-binding-2050": spec(
+    "Land use limits binding in 2050",
+    "Technologies at a location that reach their limit",
+    {
+      table: "land_use_binding",
+      aggregate: "sum",
+      groupBy: [],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "number",
+  ),
   "emissions-by-period": spec(
     "Sources of CO2 emissions",
     "Per period, stacked by carrier",
@@ -378,6 +395,34 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: [...follow("period", "buses", "carriers"), IN_2050],
     },
     "map",
+  ),
+  "co2-price-by-period": spec(
+    "CO2 price trajectory",
+    "Per period",
+    { table: "co2_price", aggregate: "avg", groupBy: ["period"], where: follow("period") },
+    "line",
+  ),
+  "land-use-limited-map-2050": spec(
+    "Technologies limited by land use, by location in 2050",
+    "How many reach their limit at each location",
+    {
+      table: "land_use_binding",
+      aggregate: "sum",
+      groupBy: ["bus"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "map",
+  ),
+  "land-use-used-2050": spec(
+    "Share of land use limit used in 2050",
+    "Installed capacity as a share of each technology's limit, by location",
+    {
+      table: "land_use_used",
+      aggregate: "avg",
+      groupBy: ["bus", "carrier"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "heatmap",
   ),
   "emissions-by-carrier": spec(
     "CO2 emissions by carrier",

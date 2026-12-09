@@ -107,7 +107,17 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
       ["Economic impact", ["cost-by-component", "cost-by-carrier"]],
       [
         "Auxiliary impacts",
-        ["cumulative-emissions", "emissions-by-period", "emissions-map-2050", "curtailment"],
+        [
+          "cumulative-emissions",
+          "co2-price-2050",
+          "land-use-binding-2050",
+          "emissions-by-period",
+          "emissions-map-2050",
+          "co2-price-by-period",
+          "land-use-used-2050",
+          "land-use-limited-map-2050",
+          "curtailment",
+        ],
       ],
     ],
   ),

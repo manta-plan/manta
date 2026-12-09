@@ -191,6 +191,38 @@ JOIN t ON t.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency es ON es.connection = g.connection AND es.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot IS NULL`;
 
+/** Optimised power capacity in GW per period, bus, component and carrier: what `capacity` and the tables built on it read. */
+const CAPACITY = `
+SELECT a.period, l.bus, e.ctype AS component, e.carrier, n.value / 1e3 AS value
+FROM attributes.p_nom_opt n
+JOIN properties.entity e ON e.entity = n.entity
+JOIN (
+    ${ACTIVE}
+) a ON a.entity = n.entity
+JOIN (
+    ${LOCATIONS}
+) l ON l.entity = n.entity`;
+
+/** One row per global constraint of a type, with its period (as text, empty for none) and its mu read as a positive price. */
+const GLOBAL_CONSTRAINTS = (where: string, columns: string, value: string) => `
+SELECT coalesce(CAST(CAST(gc.investment_period AS BIGINT) AS VARCHAR), '') AS period${columns}, ${value} AS value
+FROM properties.global_constraint gc
+LEFT JOIN attributes.mu m ON m.global_constraint = gc.global_constraint
+LEFT JOIN attributes.constant k ON k.global_constraint = gc.global_constraint
+LEFT JOIN manta.bus_location bl ON bl.bus = gc.bus
+WHERE ${where}`;
+
+const PRICE = "CASE gc.sense WHEN '>=' THEN coalesce(m.value, 0) ELSE 0 - coalesce(m.value, 0) END";
+const CO2_PRICE = GLOBAL_CONSTRAINTS(
+  "gc.type = 'primary_energy' AND gc.carrier_attribute = 'co2_emissions'",
+  "",
+  PRICE,
+);
+const LAND_USE = "gc.type = 'tech_capacity_expansion_limit'";
+const PLACE = ", coalesce(bl.location, gc.bus) AS bus, gc.carrier_attribute AS carrier";
+const LAND_USE_LIMIT = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, "k.value / 1e3");
+const LAND_USE_SHADOW_PRICE = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, PRICE);
+
 export const BUILT_IN_QUERIES: BuiltInQuery[] = [
   builtIn({
     name: "supply",
@@ -317,16 +349,7 @@ WHERE NOT bl.virtual`,
       "Power capacity only: stores (energy, e_nom_opt) and lines (s_nom_opt) are left out.",
       "A link counts at its input.",
     ],
-    sql: `
-SELECT a.period, l.bus, e.ctype AS component, e.carrier, n.value / 1e3 AS value
-FROM attributes.p_nom_opt n
-JOIN properties.entity e ON e.entity = n.entity
-JOIN (
-    ${ACTIVE}
-) a ON a.entity = n.entity
-JOIN (
-    ${LOCATIONS}
-) l ON l.entity = n.entity`,
+    sql: CAPACITY,
   }),
   builtIn({
     name: "energy_capacity",
@@ -463,6 +486,109 @@ FROM (
 ) e
 JOIN attributes.period_weighting_years y ON CAST(y.period AS VARCHAR) = e.period
 GROUP BY e.bus, e.carrier`,
+  }),
+  builtIn({
+    name: "co2_price",
+    label: "CO2 price",
+    description:
+      "The shadow price of the CO2 limit: what one more tonne of allowed CO2 saves, per period.",
+    unit: "€/t",
+    valueLabel: "CO2 price",
+    kind: "price",
+    columns: ["period"],
+    weighted: false,
+    assumptions: [
+      "The global constraints of type primary_energy on co2_emissions, one row each.",
+      "A limit (<=) has a negative mu and a minimum (>=) a positive one; the price is read as positive for either.",
+      "A limit that does not bind has no mu and reads as 0.",
+      "A limit applies to a period's total: its emissions × the years the period stands for.",
+      "A constraint for the whole model, with no investment period, has the empty period.",
+    ],
+    sql: CO2_PRICE,
+  }),
+  builtIn({
+    name: "land_use_limit",
+    label: "Land use limit",
+    description:
+      "The capacity each technology may reach at a location, from its tech_capacity_expansion_limit constraint.",
+    unit: "GW",
+    valueLabel: "Land use limit",
+    kind: "static",
+    columns: ["period", "bus", "carrier"],
+    weighted: false,
+    assumptions: [
+      "Land use is the global constraints of type tech_capacity_expansion_limit: one per technology (carrier) and location, in MW.",
+      "Shown in GW, the unit of the capacity table, so the two can be compared.",
+      LOCATION,
+    ],
+    sql: LAND_USE_LIMIT,
+  }),
+  builtIn({
+    name: "land_use_shadow_price",
+    label: "Land use shadow price",
+    description:
+      "What one more MW of room saves, per technology and location: not zero where the limit binds.",
+    unit: "€/MW",
+    valueLabel: "Land use shadow price",
+    kind: "price",
+    columns: ["period", "bus", "carrier"],
+    weighted: false,
+    assumptions: [
+      "The same constraints as land_use_limit.",
+      "Read as positive, like the CO2 price. A limit that does not bind has no mu and reads as 0.",
+      LOCATION,
+    ],
+    sql: LAND_USE_SHADOW_PRICE,
+  }),
+  builtIn({
+    name: "land_use_binding",
+    label: "Land use limits reached",
+    description: "1 where a technology reaches its land use limit at a location, else 0.",
+    unit: "limits",
+    valueLabel: "Limits reached",
+    kind: "energy",
+    columns: ["period", "bus", "carrier"],
+    weighted: false,
+    assumptions: [
+      "A limit binds when the magnitude of its shadow price is over 1e-6.",
+      "Sums count the limits reached: over a location for the technologies, over technologies for the locations.",
+      LOCATION,
+    ],
+    sql: `
+SELECT period, bus, carrier, CASE WHEN abs(value) > 1e-6 THEN 1 ELSE 0 END AS value
+FROM (
+    ${LAND_USE_SHADOW_PRICE}
+)`,
+  }),
+  builtIn({
+    name: "land_use_used",
+    label: "Land use limit used",
+    description:
+      "Installed capacity as a share of the land use limit, per technology and location.",
+    unit: "%",
+    valueLabel: "Share of the limit",
+    kind: "price",
+    columns: ["period", "bus", "carrier"],
+    weighted: false,
+    assumptions: [
+      "Installed capacity is the capacity table's, summed over components.",
+      "A technology with no capacity at a location counts as 0%.",
+      LOCATION,
+    ],
+    sql: `
+WITH c AS (
+    SELECT period, bus, carrier, sum(value) AS value
+    FROM (
+        ${CAPACITY}
+    )
+    GROUP BY period, bus, carrier
+)
+SELECT l.period, l.bus, l.carrier, 100 * coalesce(c.value, 0) / l.value AS value
+FROM (
+    ${LAND_USE_LIMIT}
+) l
+LEFT JOIN c ON c.period = l.period AND c.bus = l.bus AND c.carrier = l.carrier
+WHERE l.value > 0`,
   }),
 ];
 

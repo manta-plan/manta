@@ -483,6 +483,82 @@ function ResultChartPanel({
   );
 }
 
+function ResultHeatmapPanel({ result }: { result: QueryResult }) {
+  const colors = useChartColors();
+  const option = useMemo<EChartsOption>(() => {
+    const { table, xLabels, series } = result;
+    const cells = series.flatMap((item, row) =>
+      item.values.flatMap((value, column) => (value === null ? [] : [[column, row, value]])),
+    );
+    const values = cells.map((cell) => cell[2]);
+    const showValues = xLabels.length * series.length <= 60;
+    return {
+      backgroundColor: "transparent",
+      textStyle: { color: colors.text, fontSize: 11, fontFamily: "Inter, sans-serif" },
+      grid: { left: 16, right: 16, top: 8, bottom: 44, containLabel: true },
+      tooltip: {
+        backgroundColor: colors.tooltipBackground,
+        borderColor: colors.axisLine,
+        textStyle: { color: colors.strongText, fontSize: 11 },
+        formatter: (params) => {
+          const [column, row, value] = (params as unknown as { value: [number, number, number] })
+            .value;
+          return `${series[row].name} · ${xLabels[column]}<br/>${formatAmount(value)} ${table.unit}`;
+        },
+      },
+      xAxis: {
+        type: "category",
+        data: xLabels,
+        splitArea: { show: true },
+        axisLine: { lineStyle: { color: colors.axisLine } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: colors.text,
+          fontSize: 10,
+          interval: 0,
+          rotate: xLabels.length > 6 ? 35 : 0,
+          width: 96,
+          overflow: "truncate",
+        },
+      },
+      yAxis: {
+        type: "category",
+        data: series.map((item) => item.name),
+        splitArea: { show: true },
+        axisLine: { lineStyle: { color: colors.axisLine } },
+        axisTick: { show: false },
+        axisLabel: { color: colors.text, fontSize: 10, interval: 0 },
+      },
+      visualMap: {
+        min: Math.min(0, ...values),
+        max: Math.max(1, ...values),
+        calculable: false,
+        orient: "horizontal",
+        left: "center",
+        bottom: 0,
+        itemWidth: 10,
+        itemHeight: 120,
+        text: [`${table.valueLabel} [${table.unit}]`, ""],
+        textStyle: { color: colors.text, fontSize: 10 },
+        inRange: { color: [...VIRIDIS] },
+      },
+      series: [
+        {
+          type: "heatmap",
+          data: cells,
+          label: {
+            show: showValues,
+            fontSize: 10,
+            formatter: (params) => formatAmount((params.value as number[])[2]),
+          },
+          itemStyle: { borderColor: colors.splitLine, borderWidth: 1 },
+        },
+      ],
+    };
+  }, [result, colors]);
+  return <EChart option={option} />;
+}
+
 function tableDelta(value: number | null, compared: number | null) {
   const delta = deltaOf(value, compared);
   return delta === null ? "—" : signedAmount(delta);
@@ -765,6 +841,8 @@ function shapeProblem(state: CustomElementState): string | null {
     return "A single number needs a query without GROUP BY. Remove the X axis, or pick another chart.";
   if (state.chart === "map" && (x !== "bus" || series))
     return "A map needs bus on the X axis and no series.";
+  if (state.chart === "heatmap" && (!x || !series))
+    return "A heat map needs two columns: one for the X axis and one for the series.";
   if (state.chart !== "number" && state.chart !== "table" && !x)
     return "Pick an X axis to draw this chart, or show it as a single number.";
   return null;
@@ -800,6 +878,7 @@ function ResultView({
         comparisonName={comparisonName}
       />
     );
+  if (state.chart === "heatmap") return <ResultHeatmapPanel result={result} />;
   if (state.chart === "map")
     return (
       <ResultMapPanel
