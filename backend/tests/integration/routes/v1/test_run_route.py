@@ -137,6 +137,15 @@ def _wait_for_terminal_status(
     )
 
 
+def _wait_for_completion(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
+    status = _wait_for_terminal_status(app_server, run_uuid, headers)
+    steps = [
+        (step["name"], step["status"], step["message"])
+        for step in _get_steps(app_server, run_uuid, headers)
+    ]
+    assert status == "COMPLETED", f"run {run_uuid} ended {status}; (step, status, message): {steps}"
+
+
 def _wait_for_logs(
     app_server: str,
     run_uuid: str,
@@ -176,7 +185,7 @@ def _create_completed_runs(
         _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(count)
     ]
     for run_uuid in run_uuids:
-        assert _wait_for_terminal_status(app_server, run_uuid, headers) == "COMPLETED"
+        _wait_for_completion(app_server, run_uuid, headers)
     return run_uuids
 
 
@@ -214,8 +223,7 @@ def test_create_and_run_a_playbook(
     # the playbook worker walking the playbook, and a real
     # time_partition block container clustering the example network and an
     # overnight_capacity_expansion one solving it.
-    status = _wait_for_terminal_status(app_server, run_uuid, headers)
-    assert status == "COMPLETED"
+    _wait_for_completion(app_server, run_uuid, headers)
 
     # And the playbook flow run's own logs are reachable
     logs_body = _wait_for_logs(app_server, run_uuid, headers)
@@ -667,7 +675,7 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
-    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "COMPLETED"
+    _wait_for_completion(app_server, run_uuid, headers)
     with db_connection.cursor() as cursor:
         cursor.execute("SELECT prefect_flow_run_id FROM runs WHERE uuid = %s", (run_uuid,))
         [(flow_run_id,)] = cursor.fetchall()

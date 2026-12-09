@@ -202,7 +202,7 @@ That has consequences for what you see:
    This opens a draft run with its steps (blocks).
    With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   The playbook fixes its aggregation: the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
+   With the default time segments, the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
    That gives two regions, Croatia and Slovenia.
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
    Leave the steps at their defaults.

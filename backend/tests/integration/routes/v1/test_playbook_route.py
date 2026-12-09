@@ -84,7 +84,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "block": "overnight_capacity_expansion",
             "if": "${{ inputs.expansion_mode == 'overnight' }}",
             "select": {"period": "${{ inputs.period }}"},
-            "with": {"aggregation": _AGGREGATION},
+            "with": {"optimize_config": _HIPO, "aggregation": _AGGREGATION},
         },
     ]
     catalogue = library_catalogue()

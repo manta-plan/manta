@@ -456,9 +456,7 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
 
     # Then
     assert overview["inputs"]["expansion_mode"]["default"] == "overnight"
-    assert overview["default_settings"]["expansion_overnight"] == {
-        "optimize_config": {"solver_options": {"solver": "hipo"}}
-    }
+    assert overview["default_settings"] == {}, "a library playbook ships no default settings"
     assert [(s["step"], s["block"]) for s in overview["steps"]] == [
         ("cluster", "time_partition"),
         ("expansion_overnight", "overnight_capacity_expansion"),
@@ -473,11 +471,7 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     assert all(s["summary"] for s in overview["steps"]), "every block step has its summary"
     assert step["block"] == "rolling_horizon_dispatch"
     assert step["summary"] == overview["steps"][4]["summary"]
-    assert step["default_settings"]["optimize_config"] == {
-        "horizon": 168,
-        "solver_options": {"solver": "simplex"},
-        "overlap": 24,
-    }, "mirrors the library playbook's dispatch defaults"
+    assert step["default_settings"] == {}
     assert step["settings_schema"]["type"] == "object"
 
 

@@ -19,7 +19,6 @@ _CLUSTER = {"name": "seg_730", "segments": 730}
 _COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
 _SEG_730_AGGREGATION = {"snapshot": "seg_730", **_COUNTRIES_AND_GROUPS}
 _HIPO = {"solver": "hipo"}
-_IPX = {"solver": "ipx", "run_crossover": "on"}
 
 
 def _library_service() -> PlaybookService:
@@ -71,11 +70,7 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         "required": False,
         "description": "How to optimise capacities over the investment periods.",
     }
-    assert result.default_settings == {
-        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
-        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
-        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
-    }
+    assert result.default_settings == {}
 
     # ...the document has each step as the playbook writes it...
     assert result.doc == library_doc
@@ -87,7 +82,10 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
             "block": "overnight_capacity_expansion",
             "if": "${{ inputs.expansion_mode == 'overnight' }}",
             "select": {"period": "${{ inputs.period }}"},
-            "with": {"aggregation": _SEG_730_AGGREGATION},
+            "with": {
+                "optimize_config": {"solver_options": _HIPO},
+                "aggregation": _SEG_730_AGGREGATION,
+            },
         },
     ]
 
@@ -99,7 +97,7 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         assert block.config_schema == catalogue.blocks[name].config_schema
 
 
-def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> None:
+def test_get_playbook_offers_no_default_settings_for_a_library_playbook() -> None:
     # Given
     service = _library_service()
 
@@ -107,24 +105,9 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     result = service.get_playbook("capacity-expansion-plus-dispatch")
 
     # Then
-    assert result.default_settings == {
-        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
-        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
-        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
-        "dispatch": {
-            "preparation": {"load_shedding": {}},
-            "optimize_config": {
-                "horizon": 168,
-                "overlap": 24,
-                "solver_options": {"solver": "simplex"},
-            },
-        },
-    }
+    assert result.default_settings == {}
     dispatch = result.doc.steps[-1]
-    assert dispatch.with_ == {
-        "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
-        "aggregation": _COUNTRIES_AND_GROUPS,
-    }
+    assert dispatch.with_["optimize_config"]["solver_name"] == "${{ inputs.solver_name }}"
 
 
 @pytest.mark.parametrize(
@@ -294,7 +277,7 @@ def test_get_playbook_writes_out_a_nested_playbook_with_its_inputs_and_blocks() 
             {
                 "id": "dispatch",
                 "block": "rolling_horizon_dispatch",
-                "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
+                "with": {"optimize_config": {"horizon_hours": "${{ inputs.horizon }}"}},
             }
         ],
     }
@@ -325,7 +308,7 @@ def test_get_playbook_writes_out_a_nested_playbook_with_its_inputs_and_blocks() 
             "block": "rolling_horizon_dispatch",
             "if": None,
             "select": {},
-            "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
+            "with": {"optimize_config": {"horizon_hours": "${{ inputs.horizon }}"}},
         }
     ]
 
@@ -667,32 +650,31 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
 
 
 def test_validate_playbook_config_resolves_the_settings_each_block_step_receives() -> None:
-    # Given a run that sets one setting of a step, next to the default settings of the
-    # playbook and a `with` that sets the solver from an input
+    # Given a run that sets one setting of a step, next to a `with` that sets the solver
+    # and the time aggregation from inputs
     service = _library_service()
-    settings = {"dispatch": {"optimize_config": {"horizon": 48}}}
+    settings = {"dispatch": {"optimize_config": {"horizon_hours": 48}}}
 
     # When
     result = service.validate_playbook_config(
-        "capacity-expansion-plus-dispatch", inputs={}, settings=settings
+        "capacity-expansion-plus-dispatch", inputs={"time_segments": 10}, settings=settings
     )
 
     # Then
     assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
     assert result.resolved_settings == {
-        "cluster": _CLUSTER,
+        "cluster": {"name": "seg_10", "segments": 10, "n_hours": None},
         "expansion_overnight": {
+            "aggregation": {"snapshot": "seg_10", **_COUNTRIES_AND_GROUPS},
             "optimize_config": {"solver_name": "highs", "solver_options": _HIPO},
-            "aggregation": _SEG_730_AGGREGATION,
         },
         "dispatch": {
+            "aggregation": {"snapshot": None, **_COUNTRIES_AND_GROUPS},
             "optimize_config": {
                 "solver_name": "highs",
-                "horizon": 48,
-                "overlap": 24,
                 "solver_options": {"solver": "simplex"},
+                "horizon_hours": 48,
             },
-            "aggregation": _COUNTRIES_AND_GROUPS,
             "preparation": {"load_shedding": {}},
         },
     }

@@ -34,19 +34,21 @@ flowchart LR
 ```
 
 The diagram follows the model through the playbook from left to right.
-First, the playbook aggregates the model's time series into 730 segments in each investment period, so that the chosen capacity expansion block can solve a smaller model.
+First, the playbook aggregates the model's time series into as many segments in each investment period as its time segments input gives, so that the chosen capacity expansion block can solve a smaller model.
+Each investment period needs at least that many snapshots.
 The expansion mode input then picks one of three blocks that optimise technology capacities.
 With the overnight mode, the playbook treats the whole study period as one moment in time; i.e., an end-state or greenfield model run.
 With the myopic mode, it optimises capacities one investment period at a time.
 The investment decisions from one period inform the starting conditions for the next.
 With the perfect foresight mode, it plans all investment periods together.
 Every optimisation merges the buses by country and the assets by technology group.
+By default, the playbook aggregates into 730 segments and uses the overnight mode.
 
 A rolling horizon dispatch follows every expansion mode, at hourly resolution, for the one investment period that its dispatch period input names.
 The default dispatch period is 2050.
 With the overnight mode, the expansion optimises capacities for the dispatch period.
 
-The `capacity-expansion` playbook runs the same time aggregation and capacity expansion, with the same aggregation, and no dispatch.
+The `capacity-expansion` playbook always aggregates the time series into 730 segments in each investment period, then runs the same capacity expansion, with the same buses and assets merged, and no dispatch.
 
 ## How Manta runs a playbook
 

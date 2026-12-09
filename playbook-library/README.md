@@ -26,10 +26,11 @@ Each one declares its inputs with defaults, so a user can run it without setting
 
 | Playbook | What it does |
 | --- | --- |
-| `capacity-expansion` | Aggregate the time series, then optimise capacities overnight, myopically or with perfect foresight |
+| `capacity-expansion` | Aggregate the time series into 730 segments, then optimise capacities overnight, myopically or with perfect foresight |
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
 
-Both playbooks set their aggregation in the `with` of each step: 730 segments in each investment period, buses merged by `country` and assets by `technology_group`.
+Both playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.
+`capacity-expansion` also aggregates each investment period into 730 segments, and `capacity-expansion-plus-dispatch` into as many segments as its `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
 > This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
@@ -48,7 +49,6 @@ src/playbook_library/
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the aggregated Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
-    configs/                    The default settings of each playbook, by step id
 ```
 
 ## Getting started
@@ -125,18 +125,16 @@ Keep PyPSA imports inside the block modules.
    A run can also give every other setting of the block.
 3. Declare an input for a value that decides which steps run, or that several steps share.
    `capacity_expansion_plus_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
-   Give every input a default, so that a user can run the playbook without setting any.
-4. Write the default of every other setting in `playbooks/configs/`, in a file with the same name as the playbook file, by step id.
-   `configs/capacity_expansion_plus_dispatch.yaml` sets the dispatch windows and the load shedding of `dispatch`.
-   A run starts from these settings and can change each of them.
-5. Run the tests.
-   The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs and default settings, so a default that cannot run fails there.
+   Give an input a default only if it suits any model.
+   Leave out the default of an input that depends on the model, and write the steps to run without it.
+   Do not ship any other default settings: every setting a run does not give is the default of its block.
+4. Run the tests.
+   The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs, so a default that cannot run fails there.
    Add a case for anything else the playbook has to get right.
    Anything that offers playbooks to a user cannot import the blocks they name.
    So most of those tests run without PyPSA, and check against the catalogue.
 
 Playbooks are found by the name written inside the document, not by filename, so two playbooks claiming one name is an error.
-Their default settings are found by filename, so a renamed playbook file needs its file in `configs/` renamed too.
 
 ## The catalogue
 

@@ -997,19 +997,19 @@
                 "$ref": "#/$defs/HighsOptions",
                 "description": "Settings passed to the HiGHS solver."
               },
-              "horizon": {
-                "default": 100,
-                "description": "Number of snapshots to consider in each iteration.",
-                "minimum": 1,
-                "title": "Horizon",
-                "type": "integer"
+              "horizon_hours": {
+                "default": 120,
+                "description": "Hours of each window to solve at once.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, whose clusters can last different hours, it counts clusters instead,\nand must be a whole number.",
+                "exclusiveMinimum": 0,
+                "title": "Horizon Hours",
+                "type": "number"
               },
-              "overlap": {
-                "default": 0,
-                "description": "Snapshots shared by two windows. The later window's results replace the earlier ones.",
+              "overlap_hours": {
+                "default": 96,
+                "description": "Hours that each window shares with the next, so each window moves forward by\n`horizon_hours` less this.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, it counts clusters instead, as `horizon_hours` does. Results of the\noverlapping snapshots are superseded by those of the next window.",
                 "minimum": 0,
-                "title": "Overlap",
-                "type": "integer"
+                "title": "Overlap Hours",
+                "type": "number"
               }
             },
             "title": "Rolling Horizon Optimisation",

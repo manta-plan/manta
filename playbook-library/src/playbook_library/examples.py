@@ -6,12 +6,12 @@
 
     pixi run -e full python -m playbook_library.examples [directory]
 
-The playbook decides what to build for, then dispatches, the 2050 investment period, its
-`dispatch_period` input's default. The script downloads the `HRV-SVN-full-res`
-datarecord store into the directory, or into a new temporary directory, because each
-block writes its result as a new revision into the store it reads and the bucket is
-read-only. The tests download the public stores with the same functions, which need the
-`public-data` extra.
+With its input defaults, the playbook splits each investment period into 730 segments,
+then decides what to build for, and dispatches, the 2050 investment period. The script
+downloads the `HRV-SVN-full-res` datarecord store into the directory, or into a new
+temporary directory, because each block writes its result as a new revision into the
+store it reads and the bucket is read-only. The tests download the public stores with
+the same functions, which need the `public-data` extra.
 """
 
 import json
