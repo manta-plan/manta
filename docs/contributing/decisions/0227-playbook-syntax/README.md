@@ -34,8 +34,9 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | Step wiring | `${steps.<id>.output}` removed; each step receives the previous step's revision | Decided, merged | #381 |
 | Text with expressions, `format()`, operand-returning `&&`/`\|\|` | As GitHub Actions | Decided, open PR | #516 (#477) |
 | `case()` | Main route for conditional values, in place of `a && b \|\| c` | Decided in the #516 thread, no PR yet | #516 |
-| `select` | Cuts the data: the block receives the revision with each selected dimension removed, and `playbook` writes results back at that label | Decided 2026-12-04; `select` as a label in an open PR, the cut in no PR | #523 (#522) |
-| Types of dimension labels | A member has the type of its dimension's labels; the type comes from the manifest of the data record; the frontend reads labels through the datarecord session, with a field per kind of dimension; a playbook names a part of a compound dimension (`timestep`, `period`), and the PyPSA tool of `datarecord` is to build `snapshot` as compound in every record | Decided 2026-12-04 and 2026-12-06 | #529, #530, #531, #532, #426, #269 |
+| `select` | Cuts the data: one label removes the dimension, a list or a range of labels narrows it, and `playbook` writes results back at the selected labels | Decided 2026-12-04; `select` as a label in an open PR, the cut in no PR; lists and ranges proposed in this ADR | #523 (#522) |
+| Types of dimension labels | A member has the type of its dimension's labels; the type comes from the manifest of the data record; the frontend reads labels through the datarecord session, into one label picker for inputs and settings, chosen by the dimension and the shape; a playbook names a part of a compound dimension (`timestep`, `period`), and the PyPSA tool of `datarecord` is to build `snapshot` as compound in every record | Decided 2026-12-04 and 2026-12-06 | #529, #530, #531, #532, #426, #269 |
+| Shapes of labels | A `coordinate` input, a `RecordDimCoord` setting, and a `select` name one label, a list, or a `{from, to}` range, with `shape` in the input and in the `x-manta-record` marker; a range needs an ordered dimension of numbers or dates | Proposed in this ADR | No PR yet |
 | Blocks and dimensions | A block declares `requires`, `adds`, `removes`, and the dimensions it must not receive (`excludes`); period settings leave the blocks | Decided 2026-12-04, no PR has it | #523 |
 | `selectable` on `BlockDims` | A block that writes dimensions or properties cannot run under a `select` | Decided in the #523 review, built in #523 | #523 |
 | Capacities between steps | The shipped expansion blocks ignore every optimised capacity of earlier revisions; the shipped dispatch blocks fix them and refuse undecided assets. Each block declares its rule; a block may follow other logic; a run cannot change it | Decided in the #523 review, built in #523 | #523 |
@@ -79,9 +80,10 @@ A stage may add syntax to `playbook` that the backend and the frontend do not su
    The run form cannot enter a `coordinate`, `list`, or `dict` input yet.
    The shipped `cluster-expand-dispatch-period` gives its `coordinate` input a default, so it runs; the backend answers 501 for a playbook with a required input of those types.
 2. Early checks, errors, and the web app for that syntax.
-   `playbook` steps 5 to 11, `playbook-library` steps 4 to 7, runner steps 2 to 4, backend steps 2 to 10, 12, and 13, and frontend steps 1 to 8 and 11 to 15.
+   `playbook` steps 5 to 12, `playbook-library` steps 4 to 7, runner steps 2 to 4, backend steps 2 to 10 and 12 to 14, and frontend steps 1 to 8 and 11 to 15.
    A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
    After this stage, a user starts `cluster-expand-dispatch-period` with a period from the project's record, and sees every problem on its field while they edit.
+   A playbook can name a list or a range of labels wherever it names one label.
    A failed run shows which step failed, why, and its log.
    A user can cancel a run, repeat it, and open its output and intermediate results in the Inspect tab.
 

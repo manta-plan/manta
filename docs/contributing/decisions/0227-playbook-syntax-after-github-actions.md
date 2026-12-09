@@ -119,6 +119,7 @@ The user sets every other setting for one run.
   The API writes a step path as this text in every place.
 - A playbook declares its `inputs`, each with a type, and optionally a default and a description.
   The types are `string`, `number`, `boolean`, `choice`, `coordinate`, `list`, and `dict`.
+  A `coordinate` input names one label, a list of labels, or a range of labels of a dimension, as [Types of dimension labels](#types-of-dimension-labels) describes.
 - A value in `with` is written out in place, or contains `${{ }}` expressions that refer to inputs, such as `seg_${{ inputs.segments }}`.
 - A run gives `inputs` and `settings` as two mappings, in `playbook`, the REST API, and the frontend.
   `settings` is by step path, for any setting that the block describes in the catalogue.
@@ -160,15 +161,17 @@ A step runs a block or another playbook, so a study can use one playbook as a st
 
 ### Selection on a dimension
 
-A study often runs a step on one investment period, weather year, or scenario of a model.
+A study often runs a step on one investment period, weather year, or scenario of a model, or on a few of them.
 A member is one label of a dimension, such as the investment period 2030 or one scenario.
-The `select` of a step names one member of each dimension it lists, as in `select: {period: 2030}`.
+The `select` of a step names one member, a list of members, or a range of members of each dimension it lists.
+Examples are `select: {period: 2030}`, `select: {period: [2030, 2040]}`, and `select: {period: {from: 2030, to: 2050}}`.
 
 - `select` cuts the data.
-  The block receives the revision without each selected dimension.
+  With one member, the block receives the revision without that dimension.
+  With a list or a range, the block receives the dimension with only the selected members.
 - A block that needs the member reads it from `labels` on the `Selection` of `datarecord` that it receives as its record.
   `overnight_capacity_expansion` reads the year this way, to remove the cohorts that are not built in it.
-- `datarecord` writes what the block commits back at the selected member, through `Selection.lift`, and leaves the data at every other member as it was.
+- `datarecord` writes what the block commits back at the selected members, through `Selection.lift`, and leaves the data at every other member as it was.
   The one exception is an attribute that no selected dimension indexes: it has one value for every member, so a block that writes it changes it at every member.
   `lift` also puts back a dimension that is a part of a compound label, such as `period` inside `snapshot`.
 - When the step ends, the selected dimension is back in the data.
@@ -177,9 +180,11 @@ The `select` of a step names one member of each dimension it lists, as in `selec
   `overnight_capacity_expansion` has no `period` setting; `rolling_horizon_dispatch` has no `periods` setting.
 - A setting may still name a label as a value the block works with, through `RecordDimCoord`, such as the carrier `H2`.
   The block then receives every carrier.
-  Such a setting cannot name a label of a dimension that its step selects, because the block receives no such dimension.
+  Such a setting cannot name a label of a dimension that its step cuts to one member, because the block receives no such dimension.
+  On a dimension that its step narrows to a list or a range, it can name only a selected member.
 - A block declares the dimensions it requires, adds, and removes, and in `excludes` the dimensions it must not receive.
   `overnight_capacity_expansion` excludes `period`, so a step that runs it on a model with investment periods must select one.
+  A list or a range of periods leaves `period` in the data, so it does not meet `excludes`.
   `rolling_horizon_dispatch` runs with or without `period`.
 - A block that writes a dimension or a property declares that it is not `selectable`, and cannot run under a `select`.
 
@@ -203,16 +208,29 @@ A run cannot change the rule of a block.
 A `coordinate` input, a `select`, and a block setting that names a label all need the labels of a dimension and their type.
 For instance, a label of `period` is a whole number, so `2030` can be used to select it but `'2030'` cannot.
 
-- A `coordinate` input names its dimension in `dim`.
+- A `coordinate` input names its dimension in `dim`, and the shape of its value in `shape`: `one` (the default), `list`, or `range`.
+  For instance, `{type: coordinate, dim: period, shape: list}` takes `[2030, 2040]`.
+  A `range` value is `{from: <label>, to: <label>}`, and includes both ends.
 - A block setting that names contents of the data record has an `x-manta-record` entry in its JSON schema.
   The entry has the dimension and the kind of content: a property, a coordinate, or a name of a property that the block creates.
+  For a coordinate, `RecordDimCoord` reads the shape from the annotated type and writes it into the `x-manta-record` entry.
+  `Annotated[int, RecordDimCoord("period")]` is `one`, `Annotated[list[int], RecordDimCoord("period")]` is `list`, and `Annotated[CoordRange, RecordDimCoord("timestep")]` is `range`.
+- A `coordinate` input of any shape can set a `select`, as in `select: {period: ${{ inputs.periods }}}`.
+  The expression is the whole value, so `playbook` passes the run value to `select` unchanged: `2030`, `[2030, 2040]`, or `{from: 2030, to: 2050}`.
+  The `dim` of the input must be the dimension that the `select` names; otherwise `find_playbook_issues` returns a `dims` issue.
+  The shape of the selection is the shape that the input declares, so the `excludes` check runs before any value is given.
+- A list or a range written out in a `select` contains labels only, and no expression.
+  `find_playbook_issues` returns a `dims` issue for `select: {period: {from: ${{ inputs.start }}, to: 2050}}`; an input of shape `range` sets that selection instead.
+- Every label in a list or a range has the type of the labels of its dimension, as one label does.
+- A range needs an ordered dimension whose labels are numbers or dates.
+  On any other dimension, `find_playbook_issues` returns an issue: `inputs` for an input, `config` for a setting, and `dims` for a `select` written out.
 - The type comes from the schema in the manifest of the data record that a run starts from, and never from the playbook.
 - The backend reads the dimensions, the labels, and their type from that record for validation.
   Validation refuses a member or a coordinate value that the record does not have, and a comparison between values of two types.
 - The frontend reads the labels for a field of the run form through the datarecord session of the project, which it already uses to show results.
-- How the field is represented for selection depends on the dimension.
-  A long, ordered dimension, such as a time series, has a slider that selects a slice.
-  A long dimension of names has a dropdown that filters as the user types, or a table that opens.
+- The frontend has one label picker for inputs and settings, and its field depends on the shape.
+  For `one` it is a dropdown that filters as the user types, for `list` a multiselect, and for `range` a slider over the ordered labels.
+  For a long dimension of names, the dropdown or the multiselect can open a table instead.
 
 A playbook may name a part of a compound dimension, but never the compound dimension itself.
 For the time of a model it selects on `timestep` or `period`; a `select` or a `coordinate` input on `snapshot` raises a `dims` issue.
@@ -228,6 +246,7 @@ The revision of each earlier step is an intermediate result.
 When a run has completed, the backend publishes its results as references of the kind `result` in the store's `store.json`.
 [ADR 637][adr-637] decides this, and [#649][] builds it.
 It publishes each step whose block declares `RESULT`, such as the capacity expansion and dispatch blocks.
+The flag replaces the constant `RESULT_BLOCKS` of the backend, as ADR 637 proposes.
 A playbook must end with such a block: `playbook` refuses one whose last planned step has a block without `RESULT`, with a `structure` issue.
 The output of a run is therefore always published.
 Each reference has a `role`, which is `output` for the last step and `intermediate` for an earlier one.
@@ -308,6 +327,11 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - Manta could read `timestep` as `snapshot` in a record without investment periods.
   That is logic for one dimension of one tool.
   The tool that builds the record is the place that knows the difference.
+- `list` and `dict` inputs could name several labels and a range.
+  The frontend then cannot tell a list or a dict that names labels from one that does not.
+  A setting would also need a description other than that of an input.
+- A separate `range` input type and a separate `RecordDimRange` could describe a range.
+  Inputs and settings would then describe the same thing in two ways.
 - A member could travel as text.
   `playbook` then cannot check it against the type of its dimension; both `2030` and `'2030'` pass the check.
 - A playbook could declare the type of the labels of each dimension in `initial_data`.
@@ -367,7 +391,8 @@ Checking a run, dispatching it, and listing its steps all use `plan`, so they ca
 [Playbook syntax](../../reference/playbook/syntax.md) is the reference for the format.
 
 `run_block` gives a block the revision cut to the selection of its step.
-`datarecord` writes what the block commits back at the selected member.
+`run_block` passes a list of members as a list, and a range as a `slice` with both ends included, which `select` of `datarecord` takes today.
+`datarecord` writes what the block commits back at the selected members.
 Each block run has an address, which is the path of its step, such as `plan/expansion_myopic`.
 A `BlockRunner` raises one of four errors of `playbook` for a block that failed, crashed, timed out, or was cancelled.
 
@@ -435,11 +460,11 @@ Each step receives the revision of the step before it; it cannot read the result
 A playbook follows the syntax of a GitHub Actions workflow, but it has no `on` and no `jobs`.
 GitHub Actions cannot run it.
 
-### A step with `select` writes at one member only
+### A step with `select` writes at the selected members only
 
 A block under a `select` cannot write a dimension or a property, because every member shares them.
 An attribute that no selected dimension indexes also has one value for every member, so a block that writes it changes it at every member.
-The results of a step with `select` exist at one member only.
+The results of a step with `select` exist only at the members that it selects.
 The Inspect tab therefore offers only the periods that a run solved ([#545][]).
 
 ### A wrong member fails the run until the backend reads the data record

@@ -101,6 +101,7 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    `record_contents` now returns every label as text.
    It is to return the dimensions that the record populates, the labels of each, and the type of the labels, for step 6 of the [plan for `playbook`](playbook.md).
    For each dimension it also returns whether the dimension is ordered, and whether its labels are compound, with the names of their parts.
+   Step 12 of the [plan for `playbook`](playbook.md) reads the order and the type to refuse a range on a dimension that is not ordered or not of numbers or dates.
    The type and the parts come from the schema in the manifest of the record.
    Check: a test on a network with the periods 2030 and 2040 expects whole-number labels, the type `integer`, an ordered dimension, and simple labels.
 6. Follow the compound `snapshot` of every record.

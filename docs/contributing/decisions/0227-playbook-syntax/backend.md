@@ -42,7 +42,7 @@ The table below shows the state of each element in the backend on 9 December 202
 | The results of a finished run as `result` references in `store.json` | Merged | #649 |
 | One error shape, and validation against the data record | Steps 2 to 4 | manta-plan/manta#269 |
 | Selections, and the steps, failures, logs, and output of a run | Steps 5 to 10 | manta-plan/manta#529, manta-plan/manta#480, manta-plan/manta#537, manta-plan/manta#370 |
-| No answer 501 for an input, and the inputs that each expression reads | Steps 12 and 13 | manta-plan/manta#531 |
+| No answer 501 for an input, the inputs that each expression reads, and the shape of a `coordinate` input | Steps 12 to 14 | manta-plan/manta#531 |
 
 The table below shows what each request of the playbook syntax returns on `main`.
 
@@ -173,6 +173,14 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
     It is by step path and then by setting path, and it does not depend on the inputs of a draft.
     The frontend then reads it, and parses no expression.
     Check: a test gets the detail of `capacity-expansion-plus-dispatch` and expects `["solver_name"]` at `optimize_config.solver_name` of `expansion_overnight`.
+14. Return the shape of each `coordinate` input and record reference.
+    Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
+    `GetPlaybookResult.inputs` returns each `coordinate` input with its `dim` and its `shape`.
+    The catalogue schema of a setting keeps the `x-manta-record` marker with its `shape`, as step 12 of the [plan for `playbook`](playbook.md) writes it.
+    Validation returns the issue of a range on a dimension that is not ordered, or whose labels are not numbers or dates, at its input or setting.
+    This step follows step 12 of the [plan for `playbook`](playbook.md).
+    Check: a test gets the detail of a playbook with `{type: coordinate, dim: period, shape: list}` and expects that `shape` in `inputs`.
+    A second test validates a range on a dimension of names and expects one `inputs` issue at that input.
 
 ## Risks
 
