@@ -68,13 +68,16 @@ class DatarecordRevisionResult(BaseModel):
         )
 
 
-class DatarecordReferenceResult(BaseModel):
+class StoreReferenceResult(BaseModel):
     name: str
-    kind: str | None
     revision: UUID
     base: str | None
     label: str
     description: str | None
+
+
+class DatarecordReferenceResult(StoreReferenceResult):
+    kind: str | None
 
 
 class ListDatarecordRevisionsResult(BaseModel):
