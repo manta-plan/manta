@@ -57,6 +57,7 @@ import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
 import { categoryData, type ElementData } from "../lib/element-data";
 import { formatAmount, signedAmount } from "../lib/format-amount";
+import { escapeHtml } from "../lib/escape-html";
 import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
@@ -592,7 +593,7 @@ function ResultHeatmapPanel({ result }: { result: QueryResult }) {
         formatter: (params) => {
           const [column, row, value] = (params as unknown as { value: [number, number, number] })
             .value;
-          return `${series[row].name} · ${xLabels[column]}<br/>${formatAmount(value)} ${table.unit}`;
+          return `${escapeHtml(series[row].name)} · ${escapeHtml(xLabels[column])}<br/>${formatAmount(value)} ${table.unit}`;
         },
       },
       xAxis: {
@@ -1091,8 +1092,8 @@ function SankeyPanel({ result }: { result: QueryResult }) {
           };
           const amount = `${formatAmount(Number(item.value))} ${unit}`;
           return item.dataType === "edge"
-            ? `${labels.get(item.data.source)} \u2192 ${labels.get(item.data.target)}: ${amount}`
-            : `${labels.get(item.name) ?? item.name}: ${amount}`;
+            ? `${escapeHtml(String(labels.get(item.data.source)))} \u2192 ${escapeHtml(String(labels.get(item.data.target)))}: ${amount}`
+            : `${escapeHtml(labels.get(item.name) ?? item.name)}: ${amount}`;
         },
       },
       series: [

@@ -8,6 +8,7 @@ import { EChart } from "../../project/components/echart";
 import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
 import type { QueryResult } from "../lib/custom-query";
 import { formatAmount } from "../lib/format-amount";
+import { escapeHtml } from "../lib/escape-html";
 import { violinsOf } from "../lib/violin";
 
 const HALF_BAND = 0.42;
@@ -69,7 +70,7 @@ export function ViolinPanel({ result }: { result: QueryResult }) {
         formatter: (params) => {
           const violin = violins[(params as unknown as { value: number[] }).value[0]];
           if (!violin) return "";
-          return `${violin.name}<br/>Median ${formatAmount(violin.median)} ${result.table.unit}<br/>Middle half ${formatAmount(violin.lowerQuartile)} to ${formatAmount(violin.upperQuartile)}<br/>${violin.count} values`;
+          return `${escapeHtml(violin.name)}<br/>Median ${formatAmount(violin.median)} ${result.table.unit}<br/>Middle half ${formatAmount(violin.lowerQuartile)} to ${formatAmount(violin.upperQuartile)}<br/>${violin.count} values`;
         },
       },
       xAxis: {

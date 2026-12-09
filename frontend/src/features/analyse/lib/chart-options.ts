@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { LineSeriesOption } from "echarts";
+import { escapeHtml } from "./escape-html";
 import type { CustomQuery, QueryCondition, QueryResult } from "./custom-query";
 import type { CustomChart } from "./element-sets";
 import type { ResultTableInfo } from "./result-source";
@@ -301,7 +302,7 @@ export function extremeMarking(
         coord: [mark.x, mark.value],
         value: mark.rank,
         tooltip: {
-          formatter: `${mark.rank} · ${mark.name}<br/>${mark.x}: ${format(mark.value)} ${unit}`,
+          formatter: `${mark.rank} · ${escapeHtml(mark.name)}<br/>${escapeHtml(mark.x)}: ${format(mark.value)} ${unit}`,
         },
       })),
     },
