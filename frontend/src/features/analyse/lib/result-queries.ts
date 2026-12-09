@@ -379,6 +379,41 @@ JOIN pr ON pr.snapshot = l.snapshot AND pr.bus_id = l.bus_id
 GROUP BY t.period, l.bus, l.bus_carrier`,
   }),
   builtIn({
+    name: "energy_balance",
+    label: "Energy balance",
+    description:
+      "The energy that enters each bus, per component and carrier: positive for supply, negative for consumption.",
+    unit: "TWh",
+    valueLabel: "Energy",
+    kind: "energy",
+    columns: ["period", "snapshot", "bus", "country", "bus_carrier", "component", "carrier"],
+    weighted: true,
+    assumptions: [
+      "One-port components (generators, storage units, stores, loads) enter the bus as sign × p, so generators are positive and loads negative.",
+      "Every port of a link, line, transformer or process enters its bus as −p, as in PyPSA's energy_balance: a link's input is negative, its output positive.",
+      "Virtual buses (such as a gas bus at EU) are kept, so their rows have no region on a map.",
+      PER_YEAR,
+      LOCATION,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+)
+SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
+    e.ctype AS component, e.carrier,
+    CASE WHEN e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load')
+        THEN coalesce(e.sign, CASE WHEN e.ctype = 'Load' THEN -1 ELSE 1 END) * p.value
+        ELSE -p.value END * t.w / 1e6 AS value,
+    t.w
+FROM attributes.p p
+JOIN properties.connection pc ON pc.connection = p.connection
+JOIN properties.entity e ON e.entity = p.connection.entity
+JOIN properties.bus b ON b.bus = pc.bus
+JOIN manta.bus_location bl ON bl.bus = pc.bus
+JOIN t ON t.snapshot = p.snapshot
+WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')`,
+  }),
+  builtIn({
     name: "capacity",
     label: "Installed capacity",
     description: "Optimised power capacity (p_nom_opt) of what is active in each period.",

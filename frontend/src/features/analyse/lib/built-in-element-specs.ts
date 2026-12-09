@@ -123,6 +123,44 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "map",
   ),
+  // Energy balance
+  "balance-by-bus-carrier-2050": spec(
+    "Energy balance by bus carrier in 2050",
+    "Supply above zero, consumption below",
+    {
+      table: "energy_balance",
+      aggregate: "sum",
+      groupBy: ["bus_carrier", "carrier"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "stacked-bar",
+  ),
+  "electricity-balance-per-period": spec(
+    "Electricity balance per period",
+    "Supply above zero, consumption below, at the AC buses",
+    {
+      table: "energy_balance",
+      aggregate: "sum",
+      groupBy: ["period", "carrier"],
+      where: [...follow("buses", "carriers"), { column: "bus_carrier", values: ["AC"] }],
+    },
+    "stacked-bar",
+  ),
+  "electricity-balance-by-location-2050": spec(
+    "Electricity balance by location in 2050",
+    "Supply above zero, consumption below, at the AC buses",
+    {
+      table: "energy_balance",
+      aggregate: "sum",
+      groupBy: ["bus", "carrier"],
+      where: [
+        ...follow("period", "buses", "carriers"),
+        IN_2050,
+        { column: "bus_carrier", values: ["AC"] },
+      ],
+    },
+    "stacked-bar",
+  ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
     "Average price per period",

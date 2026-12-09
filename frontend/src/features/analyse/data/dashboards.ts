@@ -109,7 +109,16 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "storage-energy-by-location",
         ],
       ],
-      ["Energy balance", ["generator-supply", "withdrawal"]],
+      [
+        "Energy balance",
+        [
+          "balance-by-bus-carrier-2050",
+          "electricity-balance-per-period",
+          "electricity-balance-by-location-2050",
+          "generator-supply",
+          "withdrawal",
+        ],
+      ],
       ["Dispatch decisions", ["dispatch-stack", "load"]],
       [
         "Economic impact",
