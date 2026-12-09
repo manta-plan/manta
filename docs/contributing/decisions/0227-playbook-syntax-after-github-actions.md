@@ -5,11 +5,11 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # ADR 227: Write playbooks in a syntax modelled on GitHub Actions workflows
 
-| ADR        | 227                                                                                                                                                                                                                                                                                                                                     |
-| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status     | Proposed, 6 December 2026                                                                                                                                                                                                                                                                                                               |
-| Decided in | [#227][], [#232][], and [#381][]; the review threads of [#516][], [#523][], [#551][], [#556][], and [#561][]; and the meta issue [#488][]. _To be filled in by the author: where the decisions of 4 and 6 December 2026 on `select`, on the types of labels, on step paths, on the output of a run, and on the display name were made._ |
-| Plan       | [Plan for the playbook syntax](0227-playbook-syntax/README.md)                                                                                                                                                                                                                                                                          |
+| ADR        | 227                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status     | Proposed, 6 December 2026                                                                                                                                                                                                                                                                                                                                                                    |
+| Decided in | [#227][], [#232][], and [#381][]; the review threads of [#516][], [#523][], [#551][], [#556][], and [#561][]; the meta issue [#488][]; and this ADR ([#614][]). |
+| Plan       | [Plan for the playbook syntax](0227-playbook-syntax/README.md)                                                                                                                                                                                                                                                                                                                               |
 
 ## Context
 
@@ -142,6 +142,7 @@ The steps that run, and the settings of each, therefore follow from values that 
 - `format(f_string, ref)` completes a format string with the value of a referenced item, as in `format('seg_{0}', inputs.segments)`.
 - `case(condition, value, …, default)` returns the value of the first condition that is true, as in `case(inputs.segments != null, format('seg_{0}', inputs.segments), null)`.
 - `&&` and `||` return one of their operands, as they do in GitHub Actions, so `a && b || c` also gives a conditional value.
+  It gives `c` whenever `b` is `false`, `0`, `''`, or `null`, so `case(a, b, c)` is the form to use for a conditional value.
 - Only `playbook` evaluates an expression.
   The backend and the runner call `playbook`; the frontend asks the backend which steps a run leaves out.
 
@@ -167,6 +168,7 @@ The `select` of a step names one member of each dimension it lists, as in `selec
 - A block that needs the member reads it from `labels` on the `Selection` of `datarecord` that it receives as its record.
   `overnight_capacity_expansion` reads the year this way, to remove the cohorts that are not built in it.
 - `datarecord` writes what the block commits back at the selected member, through `Selection.lift`, and leaves the data at every other member as it was.
+  The one exception is an attribute that no selected dimension indexes: it has one value for every member, so a block that writes it changes it at every member.
   `lift` also puts back a dimension that is a part of a compound label, such as `period` inside `snapshot`.
 - When the step ends, the selected dimension is back in the data.
   A later step without `select` works on every member again.
@@ -469,4 +471,5 @@ Read this ADR again then, because its run request sends the inputs and settings 
 [#551]: https://github.com/manta-plan/manta/pull/551
 [#556]: https://github.com/manta-plan/manta/pull/556
 [#561]: https://github.com/manta-plan/manta/pull/561
+[#614]: https://github.com/manta-plan/manta/pull/614
 [datarecord#205]: https://github.com/energy-models/datarecord/issues/205

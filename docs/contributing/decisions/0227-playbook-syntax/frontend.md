@@ -77,6 +77,10 @@ Each step also names what to see in the Run tab against a local stack.
    Files: `features/runs/components/playbook-inputs-form.tsx`, `features/playbook-config/inputs.ts`, a new label picker component in `features/playbook-config/`, `features/playbook-config/__tests__/inputs.test.ts`.
    The label picker reads the labels of a dimension and their type through the datarecord session of the project, as the Analyse tab reads `dimensions.snapshot` today.
    It registers the revision with `registerView` of `features/project/lib/record-server/registrations.ts`, and reads `dimensions.<dim>` with SQL.
+   A `dim` such as `period` can be a part of a compound dimension, which the record stores as a field of a `STRUCT` label, as `snapshot` holds `period` and `timestep`.
+   The picker finds the compound dimension from the type of each dimension's labels, as `snapshotHasPeriods` in `features/analyse/lib/record-result-source.ts` reads the type of `snapshot` today.
+   It then reads the part with `SELECT DISTINCT snapshot.period FROM dimensions.snapshot`, which keeps the type of the labels.
+   A record where no dimension has the part offers no labels, and the field shows the `dims` issue of validation.
    The field depends on the dimension.
    A long, ordered dimension has a slider that selects a slice.
    A long dimension of names has a dropdown that filters as the user types, or a table that opens.
@@ -86,7 +90,7 @@ Each step also names what to see in the Run tab against a local stack.
    A `list` input has rows that a user adds and removes.
    A `dict` input is a group of the fields of its properties.
    This step closes manta-plan/manta#532.
-   Check: the run form of `cluster-expand-dispatch-period` offers the periods of the project's record.
+   Check: the run form of `cluster-expand-dispatch-period` offers the periods of the project's record, read from the `period` part of `snapshot`, as whole numbers.
    The run starts with the chosen one.
 4. Add fields for settings that name record contents, and remove the copy of a block's rule.
    Files: `utils/jsonSchema.ts` (`resolveSchema`, `collectGroups`), `features/runs/components/playbook-config-form.tsx` (`Field`), `features/playbook-config/validation.ts`, `features/playbook-config/exclusiveSettings.ts`.
