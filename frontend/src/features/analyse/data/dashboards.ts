@@ -123,6 +123,9 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
         "Dispatch decisions",
         [
           { dimension: "time", control: "range", label: "Time", selection: null },
+          "power-balance",
+          "capacity-factor-over-time",
+          "average-capacity-factor",
           "dispatch-stack",
           "load",
         ],

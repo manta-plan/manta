@@ -163,6 +163,25 @@ const COSTS = `WITH t AS (
   LEFT JOIN attributes.marginal_cost mk ON mk.entity = x.entity AND mk.snapshot IS NULL
   GROUP BY ALL`;
 
+/** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
+const balance = (scale: string) => `
+WITH t AS (
+    ${SNAPSHOTS}
+)
+SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
+    e.ctype AS component, e.carrier,
+    CASE WHEN e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load')
+        THEN coalesce(e.sign, CASE WHEN e.ctype = 'Load' THEN -1 ELSE 1 END) * p.value
+        ELSE -p.value END * ${scale} AS value,
+    t.w
+FROM attributes.p p
+JOIN properties.connection pc ON pc.connection = p.connection
+JOIN properties.entity e ON e.entity = p.connection.entity
+JOIN properties.bus b ON b.bus = pc.bus
+JOIN manta.bus_location bl ON bl.bus = pc.bus
+JOIN t ON t.snapshot = p.snapshot
+WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')`;
+
 // ------------------------------------------------------------ Built-in queries
 
 const TIMED = ["period", "snapshot", "bus", "carrier"];
@@ -395,23 +414,73 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
       PER_YEAR,
       LOCATION,
     ],
+    sql: balance("t.w / 1e6"),
+  }),
+  builtIn({
+    name: "power_balance",
+    label: "Power balance",
+    description:
+      "The power that enters each bus at each snapshot, per component and carrier: positive for supply, negative for consumption.",
+    unit: "GW",
+    valueLabel: "Power",
+    kind: "power",
+    columns: ["period", "snapshot", "bus", "country", "bus_carrier", "component", "carrier"],
+    weighted: true,
+    assumptions: [
+      "The rows of energy_balance as power, so its height does not depend on how many hours a snapshot stands for.",
+      "Every port of a link, line, transformer or process enters its bus as −p, as in PyPSA: a link's input is negative, its output positive.",
+      LOCATION,
+    ],
+    sql: balance("1 / 1e3"),
+  }),
+  builtIn({
+    name: "capacity_factor",
+    label: "Capacity factor of generators",
+    description:
+      "Each generator carrier's output, and what it curtailed, as a share of its installed capacity at each snapshot.",
+    unit: "%",
+    valueLabel: "Capacity factor",
+    kind: "price",
+    columns: ["period", "snapshot", "carrier", "share"],
+    weighted: true,
+    assumptions: [
+      "A carrier's output over the capacity of its generators active in the period (p_nom_opt), so a longer time averages by hours.",
+      "`share` is Generated or Curtailed; curtailment is available power (p_nom_opt × p_max_pu) minus output, for generators with a p_max_pu series.",
+      "One value per carrier for the whole system: there is no bus column, so the bus filter does not narrow it.",
+      ACTIVE_RULE,
+    ],
     sql: `
-WITH t AS (
+WITH g AS (
+    ${flows(["Generator"])}
+), t AS (
     ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), cap AS (
+    SELECT a.period, e.carrier, sum(n.value) AS mw
+    FROM attributes.p_nom_opt n
+    JOIN properties.entity e ON e.entity = n.entity
+    JOIN a ON a.entity = n.entity
+    JOIN (
+        ${LOCATIONS}
+    ) l ON l.entity = n.entity
+    WHERE e.ctype = 'Generator'
+    GROUP BY ALL
+), gen AS (
+    SELECT t.period, t.snapshot, g.carrier, sum(g.p) AS out_mw,
+        sum(coalesce(greatest(n.value * pu.value - g.p, 0), 0)) AS curtailed_mw, any_value(t.w) AS w
+    FROM g
+    JOIN t ON t.snapshot = g.snapshot
+    JOIN a ON a.entity = g.entity AND a.period = t.period
+    JOIN attributes.p_nom_opt n ON n.entity = g.entity
+    LEFT JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
+    GROUP BY ALL
 )
-SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
-    e.ctype AS component, e.carrier,
-    CASE WHEN e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load')
-        THEN coalesce(e.sign, CASE WHEN e.ctype = 'Load' THEN -1 ELSE 1 END) * p.value
-        ELSE -p.value END * t.w / 1e6 AS value,
-    t.w
-FROM attributes.p p
-JOIN properties.connection pc ON pc.connection = p.connection
-JOIN properties.entity e ON e.entity = p.connection.entity
-JOIN properties.bus b ON b.bus = pc.bus
-JOIN manta.bus_location bl ON bl.bus = pc.bus
-JOIN t ON t.snapshot = p.snapshot
-WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')`,
+SELECT gen.period, gen.snapshot, gen.carrier, 'Generated' AS share, 100 * gen.out_mw / nullif(cap.mw, 0) AS value, gen.w
+FROM gen JOIN cap ON cap.period = gen.period AND cap.carrier = gen.carrier
+UNION ALL
+SELECT gen.period, gen.snapshot, gen.carrier, 'Curtailed', 100 * gen.curtailed_mw / nullif(cap.mw, 0), gen.w
+FROM gen JOIN cap ON cap.period = gen.period AND cap.carrier = gen.carrier`,
   }),
   builtIn({
     name: "capacity",

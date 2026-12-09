@@ -161,6 +161,43 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "stacked-bar",
   ),
+  // Dispatch
+  "power-balance": spec(
+    "Energy balance",
+    "GW · supply above zero, consumption below",
+    {
+      table: "power_balance",
+      aggregate: "sum",
+      groupBy: ["snapshot", "carrier"],
+      where: follow("period", "time_range", "buses", "bus_carriers", "carriers"),
+    },
+    "area",
+  ),
+  "capacity-factor-over-time": spec(
+    "Capacity factor of generators",
+    "Output of installed capacity (%)",
+    {
+      table: "capacity_factor",
+      aggregate: "avg",
+      groupBy: ["snapshot", "carrier"],
+      where: [
+        ...follow("period", "time_range", "carriers"),
+        { column: "share", values: ["Generated"] },
+      ],
+    },
+    "line",
+  ),
+  "average-capacity-factor": spec(
+    "Average capacity factor of generators",
+    "Realised, and curtailed from what the weather made available (%)",
+    {
+      table: "capacity_factor",
+      aggregate: "avg",
+      groupBy: ["carrier", "share"],
+      where: follow("period", "time_range", "carriers"),
+    },
+    "stacked-bar",
+  ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
     "Average price per period",
