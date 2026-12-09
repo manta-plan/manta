@@ -65,4 +65,10 @@ describe("violinsOf", () => {
   it("is empty without values", () => {
     expect(violinsOf([{ name: "a", values: [null] }]).violins).toEqual([]);
   });
+
+  it("samples a nonzero interval when every price is the same", () => {
+    const { grid, cap } = violinsOf([{ name: "flat", values: [50, 50, 50] }]);
+    expect(grid[1], "grid steps apart").toBeGreaterThan(grid[0]);
+    expect(cap, "the axis has an extent").toBeGreaterThan(grid[0]);
+  });
 });

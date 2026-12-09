@@ -25,6 +25,9 @@ export interface ViolinChart {
 export const GRID_POINTS = 64;
 const CAP_QUANTILE = 0.99;
 
+/** The height of the axis when every value is the same, so the grid still has an interval to sample. */
+const CONSTANT_SPAN = 1;
+
 /** The `fraction` quantile of sorted values, interpolating between neighbours. */
 export function quantile(sorted: number[], fraction: number): number {
   if (sorted.length === 0) return NaN;
@@ -73,10 +76,12 @@ export function violinsOf(series: { name: string; values: (number | null)[] }[])
   if (all.length === 0) return { grid: [], violins: [], mean: null, cap: 0, above: 0 };
 
   const low = all[0];
-  const cap = Math.max(quantile(all, CAP_QUANTILE), low);
+  const quantileCap = quantile(all, CAP_QUANTILE);
+  const cap = quantileCap > low ? quantileCap : low + CONSTANT_SPAN;
   const span = cap - low;
-  const grid = Array.from({ length: GRID_POINTS }, (_, index) =>
-    span > 0 ? low + (span * index) / (GRID_POINTS - 1) : low,
+  const grid = Array.from(
+    { length: GRID_POINTS },
+    (_, index) => low + (span * index) / (GRID_POINTS - 1),
   );
   const densities = sets.map((item) => densityOn(item.sorted, grid, bandwidth(item.sorted, span)));
   const peak = Math.max(...densities.flat(), Number.MIN_VALUE);
