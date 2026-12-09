@@ -153,12 +153,24 @@ function periodContext(
     : span;
 }
 
+/** The smallest and largest of a list of any length (Math.min(...values) overflows the stack on a long one). */
+function extent(values: number[]): [number, number] {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const value of values) {
+    if (value < low) low = value;
+    if (value > high) high = value;
+  }
+  return [low, high];
+}
+
 function valueRange(results: QueryResult[]): [number, number] {
   const values = results
     .flatMap((result) => result.series.flatMap((item) => item.values))
     .filter((value): value is number => value !== null);
   if (values.length === 0) return [0, 1];
-  return [Math.min(0, ...values), Math.max(0, ...values)];
+  const [low, high] = extent(values);
+  return [Math.min(0, low), Math.max(0, high)];
 }
 
 /** The values' own span, for a colour scale (a map's), which needn't start at zero. */
@@ -167,7 +179,7 @@ function dataRange(results: QueryResult[]): [number, number] {
     .flatMap((result) => result.series.flatMap((item) => item.values))
     .filter((value): value is number => value !== null);
   if (values.length === 0) return [0, 1];
-  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const [low, high] = extent(values);
   return low === high ? [low - 1, high + 1] : [low, high];
 }
 
@@ -531,8 +543,8 @@ function ResultHeatmapPanel({ result }: { result: QueryResult }) {
         axisLabel: { color: colors.text, fontSize: 10, interval: 0 },
       },
       visualMap: {
-        min: Math.min(0, ...values),
-        max: Math.max(1, ...values),
+        min: Math.min(0, extent(values)[0]),
+        max: Math.max(1, extent(values)[1]),
         calculable: false,
         orient: "horizontal",
         left: "center",
