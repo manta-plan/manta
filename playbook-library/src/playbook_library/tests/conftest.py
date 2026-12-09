@@ -171,18 +171,6 @@ def public_revision(
 
 
 @pytest.fixture
-def bel(public_revision) -> "Revision":
-    """Copy BEL as PyPSA-Eur segments it, with 730 segments in each of three investment periods."""
-    return public_revision("BEL-pre-aggregated")
-
-
-@pytest.fixture
-def bel_hourly(public_revision) -> "Revision":
-    """Copy BEL at hourly resolution, over three investment periods."""
-    return public_revision("BEL-pre-aggregated-hourly")
-
-
-@pytest.fixture
 def hrv_svn_aggregated(public_revision) -> "Revision":
     """Copy Croatia and Slovenia in 730 segments a period, over three investment periods."""
     return public_revision("HRV-SVN-aggregated")

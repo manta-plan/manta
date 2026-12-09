@@ -290,6 +290,45 @@ def test_overnight_expansion_builds_one_period_from_what_exists(period, built, m
     assert n.generators.p_nom_opt.to_dict() == pytest.approx(built, abs=1e-3)
 
 
+def test_perfect_expansion_solves_as_pypsa_solves_every_period_at_once(
+    multi_period_network, store_revision
+):
+    """Solar gets cheaper each period, and the periods are discounted as PyPSA-Eur does."""
+    n = multi_period_network
+    years = pd.Series(10.0, n.investment_periods)
+    discount = (1 / 1.07) ** (years.index - years.index[0])
+    n.investment_period_weightings = pd.DataFrame({"years": years, "objective": 10.0 * discount})
+    sun = np.tile([0.0, 0.6, 1.0, 0.3], len(n.investment_periods))
+    for period, capital_cost in zip(n.investment_periods, [60.0, 30.0, 15.0], strict=True):
+        n.add(
+            "Generator",
+            f"solar-{period}",
+            bus="bus",
+            p_nom_extendable=True,
+            build_year=period,
+            lifetime=20,
+            capital_cost=capital_cost,
+            p_max_pu=pd.Series(sun, n.snapshots),
+            asset_status="candidate",
+        )
+    rev = store_revision(n, "solar")
+    objectives = []
+
+    class Recorded(PerfectCapacityExpansion):
+        def optimize(self, n: pypsa.Network) -> pypsa.Network:
+            solved = super().optimize(n)
+            objectives.append(solved.objective)
+            return solved
+
+    result = to_network(Recorded({}).run(rev))
+    n.optimize(multi_investment_periods=True)
+
+    assert objectives == pytest.approx([n.objective], rel=1e-6)
+    built = result.generators.p_nom_opt
+    assert built.to_dict() == pytest.approx(n.generators.p_nom_opt[built.index].to_dict(), abs=1e-3)
+    assert built.filter(like="solar").sum() > 0
+
+
 def test_overnight_expansion_needs_the_period_it_is_given(multi_period):
     with pytest.raises(ValueError, match="no investment period 2045"):
         _run(OvernightCapacityExpansion, {"period": 2045}, multi_period)
