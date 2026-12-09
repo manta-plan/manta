@@ -115,6 +115,8 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "balance-by-bus-carrier-2050",
           "electricity-balance-per-period",
           "electricity-balance-by-location-2050",
+          "net-imports-by-location-2050",
+          "branch-flows-2050",
           "generator-supply",
           "withdrawal",
         ],

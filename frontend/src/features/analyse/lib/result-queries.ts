@@ -417,6 +417,32 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
     sql: balance("t.w / 1e6"),
   }),
   builtIn({
+    name: "branch_flow",
+    label: "Branch flow",
+    description:
+      "The energy each line and link carries between two locations, from bus0 towards bus1: negative when it flows the other way.",
+    unit: "TWh",
+    valueLabel: "Energy",
+    kind: "energy",
+    columns: ["period", "snapshot", "bus0", "bus1", "component", "carrier"],
+    weighted: true,
+    assumptions: [
+      "The flow at the branch's input (port 0) × the snapshot's hours, as PyPSA signs it: positive from bus0 to bus1.",
+      "Branches between two locations only; links within one location (electrolysers, heat pumps) are left out.",
+      PER_YEAR,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+)
+SELECT t.period, t.snapshot, b.location0 AS bus0, b.location1 AS bus1, b.ctype AS component, b.carrier,
+    p.value * t.w / 1e6 AS value, t.w
+FROM attributes.p p
+JOIN manta.branches b ON b.entity = p.connection.entity
+JOIN t ON t.snapshot = p.snapshot
+WHERE p.connection.port = 0 AND b.scope = 'between'`,
+  }),
+  builtIn({
     name: "power_balance",
     label: "Power balance",
     description:

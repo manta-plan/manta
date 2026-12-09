@@ -161,6 +161,34 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "stacked-bar",
   ),
+  "net-imports-by-location-2050": spec(
+    "Net electricity imports by location in 2050",
+    "Energy entering each location through its lines and DC links, TWh · negative is an export",
+    {
+      table: "energy_balance",
+      aggregate: "sum",
+      groupBy: ["bus"],
+      where: [
+        ...follow("period", "buses"),
+        IN_2050,
+        { column: "bus_carrier", values: ["AC"] },
+        { column: "component", values: ["Line", "Link"] },
+        { column: "carrier", values: ["AC", "DC"] },
+      ],
+    },
+    "map",
+  ),
+  "branch-flows-2050": spec(
+    "Net flow on lines and DC links in 2050",
+    "TWh from the first location to the second; negative flows the other way",
+    {
+      table: "branch_flow",
+      aggregate: "sum",
+      groupBy: ["bus0", "bus1"],
+      where: [...follow("period"), IN_2050, { column: "carrier", values: ["AC", "DC"] }],
+    },
+    "table",
+  ),
   // Dispatch
   "power-balance": spec(
     "Energy balance",
