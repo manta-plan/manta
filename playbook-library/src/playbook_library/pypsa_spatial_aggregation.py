@@ -17,8 +17,9 @@ impedances of their type. Land-use limits at buses that merge add up into one. T
 of each bus are those of the bus it merged into.
 
 Assets with the same value of an entity property merge into one, but only those of one
-component, at the same buses and of the same resource class. Candidate assets, by the
-entity property `asset_status`, merge only within one cohort of build year and lifetime.
+component, at the same buses, of the same carrier and of the same resource class.
+Candidate assets, by the entity property `asset_status`, merge only within one cohort of
+build year and lifetime.
 Existing assets merge with those first and last active in the same investment periods, as
 PyPSA-Eur merges power plants, so that the existing capacity in each period stays as it
 was, and those active in none are dropped. Capacities and dispatch are split back over the
@@ -32,8 +33,9 @@ flow, so a dropped load takes its demand out of the solve. Links and lines witho
 are always kept.
 
 A text or custom attribute of a merged bus, line or asset keeps its value only where all
-its members agree, and is left unset otherwise. Members that differ in their carrier, their
-buses or their line type raise an error, because PyPSA cannot solve without them.
+its members agree, and is left unset otherwise. Lines merged between the same buses that
+differ in their carrier or their line type raise an error, because PyPSA cannot solve
+without them.
 
 Snapshots merge by a time aggregation, as `pypsa_time_aggregation` does.
 """
@@ -377,7 +379,8 @@ def _grouped(
     buses: pd.Series,
     horizons: pd.DataFrame = NO_HORIZONS,
 ) -> pd.Series:
-    """Map each asset of `c` to the first with its value, buses, resource class and vintage.
+    """Map each asset of `c` to the first with its value, buses, carrier, resource class and
+    vintage.
 
     The vintage of an asset in `horizons` is its periods there, and of any other its cohort.
     An asset without a value maps to itself.
@@ -385,7 +388,8 @@ def _grouped(
     static = _mapped(c.static, buses, _ports(c))
     vintage = static[static.columns.intersection(COHORT)].astype(float)
     vintage.loc[static.index.isin(horizons.index)] = np.nan
-    keys = static[[*_ports(c), *static.columns.intersection([RESOURCE_CLASS])]].join(vintage)
+    keys = static[[*_ports(c), *static.columns.intersection(["carrier", RESOURCE_CLASS])]]
+    keys = keys.join(vintage)
     keys = keys.join(horizons.reindex(static.index)).assign(value=values.reindex(static.index))
     valued = keys.dropna(subset=["value"])
     return _representatives(valued).combine_first(_identity(static.index))
@@ -454,8 +458,12 @@ def _agreed(values: pd.Series) -> object:
 
 
 def _status(values: pd.Series) -> object:
-    """Return `EXISTING` if any of `values` is, else as `_agreed` does."""
-    return EXISTING if (values == EXISTING).any() else _agreed(values)
+    """Return the value all of `values` hold, else `EXISTING` if any is set and not
+    `CANDIDATE`, else NaN."""
+    agreed = _agreed(values)
+    if pd.notna(agreed):
+        return agreed
+    return EXISTING if (values.notna() & (values != CANDIDATE)).any() else np.nan
 
 
 def _unknown(static: pd.DataFrame, custom: pd.Index) -> dict[str, object]:
@@ -463,8 +471,8 @@ def _unknown(static: pd.DataFrame, custom: pd.Index) -> dict[str, object]:
     know, and for each column of text, PyPSA's own included, but `_status` for `STATUS`.
 
     Each keeps the value all members agree on, or is unset where they differ, in place of
-    PyPSA's rule, which raises where text differs. A merged asset with an existing member
-    is existing, so that a later entity aggregation finds its `STATUS` set.
+    PyPSA's rule, which raises where text differs. A merged asset with a member that is set
+    and not a candidate is existing, so that a later entity aggregation finds its `STATUS` set.
     """
     text = [col for col in static if is_object_dtype(static[col]) or is_string_dtype(static[col])]
     strategies = dict.fromkeys(custom.union(text), _agreed)
