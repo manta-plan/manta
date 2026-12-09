@@ -39,6 +39,7 @@ const CHARTS: CustomChart[] = [
   "duration",
   "merit-order",
   "violin",
+  "sankey",
 ];
 const AGGREGATES: Aggregate[] = ["sum", "avg", "max", "min"];
 

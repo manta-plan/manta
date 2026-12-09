@@ -25,6 +25,7 @@ import {
   LuPlus,
   LuTable2,
   LuTriangleAlert,
+  LuWorkflow,
   LuX,
 } from "react-icons/lu";
 import {
@@ -69,6 +70,7 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "duration", label: "Duration curve", icon: LuTrendingDown },
   { id: "merit-order", label: "Merit order", icon: LuChartNoAxesColumn },
   { id: "violin", label: "Violin plot", icon: LuAudioWaveform },
+  { id: "sankey", label: "Sankey diagram", icon: LuWorkflow },
 ];
 
 const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
@@ -293,6 +295,7 @@ function Builder({
     if (chart === "number")
       onQueryChange({ ...query, groupBy: [], orderBy: null, limit: null }, chart);
     else if (chart === "map") onQueryChange({ ...query, groupBy: ["bus"] }, chart);
+    else if (chart === "sankey") onQueryChange({ ...query, groupBy: ["source", "target"] }, chart);
     else if (!x)
       onQueryChange(
         {
@@ -321,7 +324,13 @@ function Builder({
             const hasBus = nextTable.columns.includes("bus");
             if (state.chart === "map" && hasBus) onQueryChange({ ...next, groupBy: ["bus"] });
             else if (state.chart === "number") onQueryChange({ ...next, groupBy: [] });
-            else onQueryChange(next, state.chart === "map" ? "bar" : undefined);
+            else if (state.chart === "sankey" && nextTable.columns.includes("source"))
+              onQueryChange({ ...next, groupBy: ["source", "target"] });
+            else
+              onQueryChange(
+                next,
+                state.chart === "map" || state.chart === "sankey" ? "bar" : undefined,
+              );
           }}
           options={tables.map((item) => ({
             value: item.name,
@@ -386,7 +395,7 @@ function Builder({
               setGroupBy(value === NONE ? null : value, value === series ? null : series)
             }
             options={[{ value: NONE, label: "None" }, ...columnOptions]}
-            disabled={state.chart === "number" || state.chart === "map"}
+            disabled={state.chart === "number" || state.chart === "map" || state.chart === "sankey"}
             ariaLabel="X axis"
           />
         </Field>
@@ -398,7 +407,7 @@ function Builder({
               { value: NONE, label: "None" },
               ...columnOptions.filter((option) => option.value !== x),
             ]}
-            disabled={!x || state.chart === "map"}
+            disabled={!x || state.chart === "map" || state.chart === "sankey"}
             ariaLabel="Split by"
           />
         </Field>

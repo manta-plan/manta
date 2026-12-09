@@ -130,6 +130,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "branch-flows-2050",
           "generator-supply",
           "withdrawal",
+          "energy-flow",
           "weekly-power-balance",
         ],
       ],

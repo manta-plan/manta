@@ -1355,6 +1355,62 @@ FROM (
     ${VARIABLE_AVAILABILITY}
 )`,
   }),
+  builtIn({
+    name: "energy_flow",
+    label: "Energy flows",
+    description:
+      "Where energy comes from and goes, as edges between carriers and technologies: one row per source and target, for a year.",
+    unit: "TWh",
+    valueLabel: "Energy",
+    kind: "energy",
+    columns: ["period", "bus", "carrier", "source", "target"],
+    weighted: false,
+    assumptions: [
+      "A technology's flows at a bus add up over the year, so storage charging and discharging net out to one edge. Supply runs technology → bus carrier, consumption bus carrier → technology.",
+      "Lines, transformers and every link between locations are left out: they move energy between places, not between carriers.",
+      "A bus carrier with only stores attached (a storage bus, such as a battery) is left out with every technology that has a port on it.",
+      "A technology named like its bus carrier becomes `<carrier> supply` or `<carrier> demand`, so it does not point at itself.",
+      "A link's ports count at −p, other components at sign × p, as in PyPSA's energy balance.",
+      PER_YEAR,
+      LOCATION,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+), ports AS (
+    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, e.carrier, e.sign, bl.location, bl.carrier AS bus_carrier
+    FROM properties.connection pc
+    JOIN properties.entity e ON e.entity = pc.connection.entity
+    JOIN manta.bus_location bl ON bl.bus = pc.bus
+), storage_bus AS (
+    SELECT bus_carrier FROM ports
+    WHERE ctype <> 'Link'
+    GROUP BY bus_carrier
+    HAVING bool_and(ctype = 'Store')
+), left_out AS (
+    SELECT entity FROM ports
+    WHERE bus_carrier IN (SELECT bus_carrier FROM storage_bus)
+       OR ctype IN ('Line', 'Transformer')
+    GROUP BY entity
+    UNION
+    SELECT entity FROM manta.branches WHERE scope = 'between'
+), net AS (
+    SELECT t.period, x.location AS bus, x.bus_carrier, x.ctype,
+        coalesce(x.carrier, CASE x.ctype WHEN 'Load' THEN 'demand' ELSE lower(x.ctype) END) AS carrier,
+        sum(CASE WHEN x.ctype = 'Link' THEN -p.value ELSE x.sign * p.value END * t.w) / 1e6 AS value
+    FROM attributes.p p
+    JOIN ports x ON x.connection = p.connection
+    JOIN t ON t.snapshot = p.snapshot
+    WHERE x.entity NOT IN (SELECT entity FROM left_out)
+    GROUP BY ALL
+)
+SELECT period, bus, carrier,
+    CASE WHEN value > 0 THEN CASE WHEN carrier = bus_carrier THEN carrier || ' supply' ELSE carrier END ELSE bus_carrier END AS source,
+    CASE WHEN value > 0 THEN bus_carrier ELSE CASE WHEN carrier = bus_carrier THEN carrier || ' demand' ELSE carrier END END AS target,
+    abs(value) AS value
+FROM net
+WHERE abs(value) > 1e-9`,
+  }),
 ];
 
 export function builtInQuery(name: string): BuiltInQuery | undefined {

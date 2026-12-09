@@ -691,6 +691,18 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "bar",
   ),
+  // Energy balance
+  "energy-flow": spec(
+    "Annual energy flows",
+    "Energy from technologies into carriers and out to demand and conversion · loops return to a second node",
+    {
+      table: "energy_flow",
+      aggregate: "sum",
+      groupBy: ["source", "target"],
+      where: follow("period", "buses", "carriers"),
+    },
+    "sankey",
+  ),
   // Emissions & Policy
   // Investment decisions
   "installed-renewables-2050": spec(
