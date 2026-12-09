@@ -325,6 +325,28 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "bar",
   ),
+  "price-duration-system": spec(
+    "Price duration curve",
+    "System-wide average of the bus prices, sorted from highest to lowest",
+    {
+      table: "prices",
+      aggregate: "avg",
+      groupBy: ["snapshot"],
+      where: follow("period", "buses", "bus_carriers"),
+    },
+    "duration",
+  ),
+  "price-duration-by-bus": spec(
+    "Price duration curves by bus",
+    "Prices at each bus, sorted from highest to lowest",
+    {
+      table: "prices",
+      aggregate: "avg",
+      groupBy: ["snapshot", "bus"],
+      where: follow("period", "buses", "bus_carriers"),
+    },
+    "duration",
+  ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
     "Average price per period",

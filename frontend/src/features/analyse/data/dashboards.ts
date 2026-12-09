@@ -160,6 +160,8 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "average-price-per-period",
           "price-map-2050",
           "price-over-time",
+          "price-duration-system",
+          "price-duration-by-bus",
         ],
       ],
       [

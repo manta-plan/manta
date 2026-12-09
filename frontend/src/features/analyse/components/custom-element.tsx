@@ -570,7 +570,7 @@ function ResultDurationPanel({ result }: { result: QueryResult }) {
       backgroundColor: "transparent",
       textStyle: { color: colors.text, fontSize: 11, fontFamily: "Inter, sans-serif" },
       grid: { left: 16, right: 24, top: 28, bottom: 24, containLabel: true },
-      legend: { top: 0, textStyle: { color: colors.text, fontSize: 11 } },
+      legend: { type: "scroll", top: 0, textStyle: { color: colors.text, fontSize: 11 } },
       tooltip: {
         trigger: "axis",
         backgroundColor: colors.tooltipBackground,
@@ -901,8 +901,8 @@ function shapeProblem(state: CustomElementState): string | null {
     return "A map needs bus on the X axis and no series.";
   if (state.chart === "heatmap" && (!x || !series))
     return "A heat map needs two columns: one for the X axis and one for the series.";
-  if (state.chart === "duration" && (!x || !series))
-    return "A duration curve needs the snapshot on the X axis and a column for the series.";
+  if (state.chart === "duration" && x !== "snapshot")
+    return "A duration curve needs the snapshot on the X axis, and optionally a column for the series.";
   if (state.chart !== "number" && state.chart !== "table" && !x)
     return "Pick an X axis to draw this chart, or show it as a single number.";
   return null;
