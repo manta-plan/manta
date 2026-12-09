@@ -14,10 +14,6 @@ import { SpecChart } from "./spec-chart";
 import { NEUTRAL } from "./spec";
 import { statisticsFor, type StatisticContext } from "./statistics";
 
-// Statistics mode: the level's standard charts. The one chosen is kept by
-// base name; a level without it shows its first one. A result statistic in
-// Build is greyed ("Available in Inspect").
-
 const PLOT_HEIGHT = 240;
 
 export function StatisticsView({ inspect }: { inspect: boolean }) {
@@ -27,7 +23,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const record = useProjectStore((s) => s.record);
   const statistics = useMemo(() => statisticsFor(level, inspect), [level, inspect]);
   const statistic =
-    statistics.find((item) => item.base === chosen) ??
+    statistics.find((item) => item.label === chosen) ??
     statistics.find((item) => !item.result || inspect) ??
     null;
   const blocked = statistic !== null && statistic.result && !inspect;
@@ -43,12 +39,12 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const priceUnit = record?.info.manifest.attributes.marginal_price?.unit ?? "€/MWh";
   const data = useShownData(
     "level-chart-statistic",
-    scope && statistic && !blocked ? [scopeKey(scope), statistic.base, inspect] : null,
-    (handle) => statistic!.load({ handle, scope: scope!, inspect, carrier, priceUnit }),
+    scope && statistic && !blocked ? [scopeKey(scope), statistic.label, inspect] : null,
+    (handle) => statistic!.load({ handle, scope: scope!, carrier, priceUnit }),
   );
 
   const items = statistics.map((item) => ({
-    value: item.base,
+    value: item.label,
     label: item.label,
     group: item.result ? "Run results" : "Inputs",
     disabled: item.result && !inspect,
@@ -105,7 +101,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
           <ChartSelect
             ariaLabel="Choose a statistic"
             placeholder="Choose a statistic…"
-            value={statistic?.base ?? null}
+            value={statistic?.label ?? null}
             items={items}
             onChange={setChosen}
           />
