@@ -26,7 +26,16 @@ export const UNREADABLE_IMPORT_ERROR =
 
 export type ImportResult = { ok: true; item: CustomItem } | { ok: false; error: string };
 
-const CHARTS: CustomChart[] = ["bar", "stacked-bar", "line", "area", "table", "number", "map"];
+const CHARTS: CustomChart[] = [
+  "bar",
+  "stacked-bar",
+  "line",
+  "area",
+  "table",
+  "number",
+  "map",
+  "sankey",
+];
 const AGGREGATES: Aggregate[] = ["sum", "avg", "max", "min"];
 
 const DEFAULT_MAP_VIEW: ViewState = {

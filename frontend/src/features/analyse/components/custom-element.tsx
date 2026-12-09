@@ -35,6 +35,7 @@ import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
 import { BAR_COLOR, CARRIER_COLORS, useChartColors } from "../../project/lib/use-element-chart";
 import { categoryData, type ElementData } from "../lib/element-data";
 import { formatAmount, signedAmount } from "../lib/format-amount";
+import { edgesOf, sankeyGraph } from "../lib/sankey-graph";
 import {
   alignedPair,
   deltaOf,
@@ -758,6 +759,65 @@ export function ResultMapPanel({
   );
 }
 
+function SankeyPanel({ result }: { result: QueryResult }) {
+  const colors = useChartColors();
+  const recordColors = useRecordCarrierColors();
+  const option = useMemo<EChartsOption>(() => {
+    const { nodes, links } = sankeyGraph(edgesOf(result));
+    const labels = new globalThis.Map(nodes.map((node) => [node.id, node.label]));
+    const unit = result.table.unit;
+    const labelNames = [...new Set(nodes.map((node) => node.label))];
+    return {
+      backgroundColor: "transparent",
+      textStyle: { color: colors.text, fontSize: 11, fontFamily: "Inter, sans-serif" },
+      tooltip: {
+        trigger: "item",
+        backgroundColor: colors.tooltipBackground,
+        borderColor: colors.axisLine,
+        textStyle: { color: colors.strongText, fontSize: 11 },
+        formatter: (params) => {
+          const item = params as unknown as {
+            dataType: string;
+            name: string;
+            value: number;
+            data: { source: string; target: string };
+          };
+          const amount = `${formatAmount(Number(item.value))} ${unit}`;
+          return item.dataType === "edge"
+            ? `${labels.get(item.data.source)} \u2192 ${labels.get(item.data.target)}: ${amount}`
+            : `${labels.get(item.name) ?? item.name}: ${amount}`;
+        },
+      },
+      series: [
+        {
+          type: "sankey",
+          left: 8,
+          right: 90,
+          top: 8,
+          bottom: 8,
+          nodeAlign: "justify",
+          nodeGap: 10,
+          emphasis: { focus: "adjacency" },
+          lineStyle: { color: "gradient", opacity: 0.45, curveness: 0.5 },
+          label: {
+            color: colors.strongText,
+            fontSize: 11,
+            formatter: (params) => labels.get(params.name) ?? params.name,
+          },
+          data: nodes.map((node) => ({
+            name: node.id,
+            itemStyle: {
+              color: seriesColor(node.label, labelNames.indexOf(node.label), recordColors),
+            },
+          })),
+          links,
+        },
+      ],
+    };
+  }, [result, colors, recordColors]);
+  return <EChart option={option} />;
+}
+
 // Why the chart can't draw this query's shape, if it can't.
 function shapeProblem(state: CustomElementState): string | null {
   const [x, series] = state.query.groupBy;
@@ -765,6 +825,8 @@ function shapeProblem(state: CustomElementState): string | null {
     return "A single number needs a query without GROUP BY. Remove the X axis, or pick another chart.";
   if (state.chart === "map" && (x !== "bus" || series))
     return "A map needs bus on the X axis and no series.";
+  if (state.chart === "sankey" && (x !== "source" || series !== "target"))
+    return "A Sankey diagram needs source on the X axis and target as the series, as in the Energy flows table.";
   if (state.chart !== "number" && state.chart !== "table" && !x)
     return "Pick an X axis to draw this chart, or show it as a single number.";
   return null;
@@ -800,6 +862,7 @@ function ResultView({
         comparisonName={comparisonName}
       />
     );
+  if (state.chart === "sankey") return <SankeyPanel result={result} />;
   if (state.chart === "map")
     return (
       <ResultMapPanel

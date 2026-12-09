@@ -9,7 +9,15 @@ import type { RunRefs } from "./run-source";
 
 // The elements on a dashboard tab: each item is one element and where it sits on the tab's grid.
 
-export type CustomChart = "bar" | "stacked-bar" | "line" | "area" | "table" | "number" | "map";
+export type CustomChart =
+  | "bar"
+  | "stacked-bar"
+  | "line"
+  | "area"
+  | "table"
+  | "number"
+  | "map"
+  | "sankey";
 
 /** An element the user builds: a query of a result table and how to draw it. */
 export interface CustomElementState {
