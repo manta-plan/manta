@@ -33,6 +33,7 @@ from prefect.client.schemas.filters import (
 from prefect.client.schemas.objects import TERMINAL_STATES, FlowRun, StateType
 from prefect.deployments import run_deployment
 from prefect.exceptions import ObjectNotFound
+from prefect.states import Cancelling
 from runner.flows import (
     OUTPUT_ARTIFACT_KEY,
     PLAYBOOK_DEPLOYMENT,
@@ -73,6 +74,9 @@ run's status is only known to Prefect, one request per run."""
 
 TIMED_OUT_STATUS = "TIMED_OUT"
 """The status of a run, or of one of its steps, that exceeded its timeout."""
+
+STOPPED_BY_USER_MESSAGE = "Stopped by the user."
+"""The message of the Prefect state of a run its user stopped."""
 
 RUN_LOG_PAGE_SIZE = 200
 """The most log lines one read of a run's logs returns. It is also the most Prefect
@@ -136,6 +140,47 @@ def _count_active_flow_runs(flow_run_ids: list[UUID]) -> int:
                 ),
             )
         )
+
+
+def _run_already_finished(status: str) -> HTTPException:
+    """The 409 for a request to stop a run that has reached a final state."""
+    return HTTPException(
+        status_code=409,
+        detail=f"The run has already finished ({status}), so it cannot be stopped",
+    )
+
+
+def _cancel_flow_run(flow_run_id: UUID) -> FlowRun:
+    """Ask Prefect to cancel a playbook's flow run, and return the flow run as it is then.
+
+    Prefect sets a queued flow run to `CANCELLED` at once, as nothing executes it yet. It
+    sets a claimed or running one to `CANCELLING`, and the playbook worker then ends its
+    process. That process cancels the step it was waiting for on its way out (see
+    runner.flows._wait_for_block_run), which stops the step's container.
+
+    A flow run that is already `CANCELLING` is left as it is, so asking twice is harmless.
+    One that has finished is a 409, also when it finishes between the read and the request.
+    """
+    with get_client(sync_client=True) as client:
+        flow_run = client.read_flow_run(flow_run_id)
+        state = flow_run.state
+        if state is not None and state.is_final():
+            raise _run_already_finished(_flow_run_status(flow_run))
+        if state is not None and state.type == StateType.CANCELLING:
+            return flow_run
+
+        client.set_flow_run_state(flow_run_id, Cancelling(message=STOPPED_BY_USER_MESSAGE))
+        flow_run = client.read_flow_run(flow_run_id)
+
+    state = flow_run.state
+    if state is not None and state.type in (StateType.CANCELLING, StateType.CANCELLED):
+        return flow_run
+    if state is not None and state.is_final():
+        raise _run_already_finished(_flow_run_status(flow_run))
+    raise HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=f"Prefect did not cancel the run, which is still {_flow_run_status(flow_run)}",
+    )
 
 
 def _read_flow_run_logs(flow_run_id: UUID, offset: int) -> list[str]:
@@ -478,7 +523,7 @@ class RunService:
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail=(
                     f"Active run limit reached ({limit}). "
-                    "Wait for one of your runs to finish, then try again."
+                    "Wait for one of your runs to finish, or stop one, then try again."
                 ),
             )
 
@@ -698,6 +743,21 @@ class RunService:
     def get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
         run, project = self._get_run_with_project(run_uuid, user)
         return self._build_run_result(project.uuid, run, self._read_project_flow_runs([run]))
+
+    def cancel_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
+        """Asks Prefect to cancel the run, and returns the run as it is then: `CANCELLED`
+        if it was still queued, and else `CANCELLING` until its step has been stopped.
+
+        The run counts toward its user's limit until it is `CANCELLED`, as its step holds
+        a container until then."""
+        run, project = self._get_run_with_project(run_uuid, user)
+        snapshot = self._snapshot(run, project.uuid)
+        if snapshot is not None:
+            raise _run_already_finished(snapshot.status)
+
+        flow_run = _cancel_flow_run(run.prefect_flow_run_id)
+        logger.info(f"Run {run.uuid} was stopped by its user (now {_flow_run_status(flow_run)})")
+        return self._build_run_result(project.uuid, run, {run.prefect_flow_run_id: flow_run})
 
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
         run, project = self._get_run_with_project(run_uuid, user)

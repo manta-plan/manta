@@ -74,6 +74,15 @@ def get_run(
     return service.get_run(run_uuid, user=user)
 
 
+@router.post("/{run_uuid}/cancel", response_model=GetRunResult)
+def cancel_run(
+    run_uuid: UUID,
+    user: AuthenticatedUserResult = Security(authenticated_user),
+    service: RunService = Depends(),
+) -> GetRunResult:
+    return service.cancel_run(run_uuid, user=user)
+
+
 @router.get("/{run_uuid}/steps", response_model=GetRunStepsResult)
 def get_run_steps(
     run_uuid: UUID,

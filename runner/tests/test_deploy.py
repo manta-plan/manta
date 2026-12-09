@@ -381,13 +381,30 @@ def test_a_step_that_no_playbook_run_has_waited_for_in_the_heartbeat_timeout_is_
     assert action.force is False, "Prefect has to refuse the change for a step that already ended"
 
 
+def test_a_playbook_run_that_stays_cancelling_for_the_timeout_is_ended_as_cancelled() -> None:
+    # When
+    automation = deploy.unfinished_cancellation_automation(timeout_seconds=60)
+
+    # Then: the wait starts at the cancellation, and any ending stops it
+    assert automation.name == "finish-playbook-run-cancellations"
+    assert automation.trigger.posture.value == "Proactive"
+    assert automation.trigger.after == {"prefect.flow-run.Cancelling"}
+    assert automation.trigger.expect == deploy.ENDED_EVENTS
+    assert automation.trigger.within == timedelta(seconds=60)
+    [action] = automation.actions
+    assert action.state == StateType.CANCELLED
+    assert "after 60 seconds" in action.message
+    assert action.force is False, "Prefect has to refuse the change for a run that already ended"
+
+
 @pytest.mark.parametrize(
     ("automation", "flow_name"),
     [
         (deploy.silent_run_automation, "run-playbook"),
         (deploy.unawaited_step_automation, "run-block"),
+        (deploy.unfinished_cancellation_automation, "run-playbook"),
     ],
-    ids=["playbook-runs", "steps"],
+    ids=["playbook-runs", "steps", "cancellations"],
 )
 def test_each_automation_waits_for_every_flow_run_of_its_own_flow_and_for_no_other(
     automation, flow_name: str
@@ -556,7 +573,7 @@ def test_unfinished_flow_runs_are_read_page_by_page(monkeypatch: pytest.MonkeyPa
     assert len(client.flow_run_queries) == 3
 
 
-def test_a_deploy_registers_both_automations_before_it_has_any_flow_run_watched(
+def test_a_deploy_registers_every_automation_before_it_has_any_flow_run_watched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given: a playbook run that was claimed before this deploy
@@ -574,10 +591,11 @@ def test_a_deploy_registers_both_automations_before_it_has_any_flow_run_watched(
     # When
     deploy.main()
 
-    # Then: both act by the heartbeat timeout...
+    # Then: two act by the heartbeat timeout and one by the cancellation timeout...
     assert {automation.name: automation.trigger.within for automation in client.automations} == {
         "crash-silent-playbook-runs": timedelta(seconds=120),
         "cancel-unawaited-playbook-steps": timedelta(seconds=120),
+        "finish-playbook-run-cancellations": timedelta(seconds=60),
     }
-    # ...and both exist by the time a run is announced to them, or they never see it.
-    assert automations_at_each_event == [2]
+    # ...and all exist by the time a run is announced to them, or they never see it.
+    assert automations_at_each_event == [3]
