@@ -74,11 +74,11 @@ The reader is a Manta developer, who changes the backend, the web app, or the ru
 | Page                                                  | Answers                                                                                           | Built from                                                                                                                                                                                  |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Architecture, `platform/architecture.md`              | Which services run, how do they talk, and what may one part assume about another?                 | [Architecture](../../../explanation/platform/architecture.md), shortened. Three sections leave it, and one on the interfaces between the parts is new.                                               |
-| The web app, `platform/web-app.md`                    | How is the web app built, how does it reach the backend and the data, and what could a second user interface reuse? | New. It starts from `frontend/README.md`.                                                                                                                                 |
+| The web app, `platform/web-app.md`                    | How is the web app built, how does it reach the backend and the data, and what could a second user interface reuse? | New. It starts from `frontend/README.md`. Sid: skip this.                                                                                                                                 |
 | The backend, `platform/backend.md`                    | What is inside the backend, and what does it never do?                                            | The Inside the backend section of Architecture, and the backend layers in `CONTRIBUTING.md`.                                                                                                |
 | Orchestration with Prefect, `platform/orchestration.md` | Which Prefect ideas does Manta rely on, and how does it run a playbook with them?                | [Orchestration with Prefect](../../../explanation/platform/orchestration.md), which is in its group with its text unchanged.                                                                                                                 |
 | Run lifecycle, `platform/run-lifecycle.md`            | Where is a run checked, how does it move through the services, and what happens when it fails?    | [Run lifecycle](../../../explanation/platform/run-lifecycle.md), which is in its group. It gets the run sequence from Architecture after [PR #523](https://github.com/manta-plan/manta/pull/523) merges.             |
-| Sign-in and access, `platform/sign-in.md`             | How does a user sign in, what is a guest, and how does the backend check a request?               | New. It starts from `backend/README.md`.                                                                                                                                                    |
+| Sign-in and access, `platform/sign-in.md`             | How does a user sign in, what is a guest, and how does the backend check a request?               | New. It starts from `backend/README.md`. Sid: skip this.                                                                                                                                                    |
 
 The sections that leave Architecture are Inside the backend, A run from click to result, and Technologies.
 The page keeps the design principles, the services, the import rules, and the table of where data lives.
@@ -89,7 +89,7 @@ The reader is an operator, or a reviewer of Manta's security.
 
 | Page                                               | Answers                                                                        | Built from                                                                                                                                                                                                                              |
 | -------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deployment, `deployment/deployment.md`             | Where does Manta run today, and what does each place need?                     | [Deployment topology](../../../explanation/deployment/deployment.md), rewritten with one section for each place Manta runs today: a laptop and one virtual machine. Its Kubernetes section moves to What Manta will become.                                    |
+| Deployment, `deployment/deployment.md`             | Where does Manta run today, and what does each place need?                     | [Deployment topology](../../../explanation/deployment/deployment.md), rewritten with one section for each place Manta runs today: a laptop and one virtual machine. Its Kubernetes section moves to What Manta will become. Sid: no, leave it where it is. What Manta will become can stay a short high-level list of planned changes, but the Deployment page can have more technical details.                                      |
 | Trust boundaries, `deployment/trust-boundaries.md` | Whose code runs where, what can it reach, and where does untrusted data enter? | New, for [issue #71](https://github.com/manta-plan/manta/issues/71). It starts from the last section of Deployment topology, the data and security section of Users and scope, and the question on third-party blocks in Open questions. |
 
 ### Roadmap and open questions
@@ -107,6 +107,7 @@ Each section names its milestone and links to it on GitHub, so no other page has
 Its deployment section covers Kubernetes and a deployment on a client's own servers, which are almost wholly planned.
 It describes each planned change once.
 Another page has a planned section only where its reader needs more detail, and that section links back.
+Sid: see my comment on Deployment; since this page is for everyone, it should stay high-level and short. The technical details of the planned changes can stay in the other page groups, in sections with the planned admonition.
 
 A planned section on another page starts with this admonition:
 
@@ -137,6 +138,7 @@ The other seven are about how the team builds something inside Manta.
 
 The table below shows the pages outside `docs/explanation/` that the reading paths lead to.
 Each one is its own piece of work and is not a step of this plan.
+Sid: for these, if they don't exist, add a stub page with a WIP banner and a short description of what the page should contain.
 
 | Page                                                | Kind      | Reader                    | Today                                                                                                                                |
 | --------------------------------------------------- | --------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -144,11 +146,11 @@ Each one is its own piece of work and is not a step of this plan.
 | Run a block or a playbook from a terminal           | How-to    | Modelling tool developers | No page exists. [Issue #122](https://github.com/manta-plan/manta/issues/122) tracks a command for it.                                |
 | Prepare a modelling framework or workflow for Manta | How-to    | Modelling tool developers | [Prepare a framework or workflow](../../../howto/prepare-for-manta.md) exists.                                                       |
 | Add a playbook library to Manta                        | How-to    | Modelling tool developers | No page exists, and it needs a change to this repository until [issue #188](https://github.com/manta-plan/manta/issues/188) is done. |
-| Deploy Manta on a virtual machine                   | How-to    | Operators                 | `README.md` has a section on test deployments.                                                                                       |
-| Harden a deployment on a client's servers           | How-to    | Operators                 | [Issue #293](https://github.com/manta-plan/manta/issues/293) tracks it.                                                              |
+|                    |     |                  |                                                                                        |
+|            |     |                  |                                                               |
 | The schema of a data record                         | Reference | Data engineers            | No page exists.                                                                                                                      |
-| The settings of a deployment                        | Reference | Operators                 | No page exists, and the comments in `backend/.env` are the only list.                                                                |
-| The pages of the web app                            | Reference | App users                 | [PR #596](https://github.com/manta-plan/manta/pull/596) adds them.                                                                   |
+|                         |  |                  |                                                                 |
+|                             |  |                  |                                                                    |
 
 ## Reading paths
 
@@ -169,6 +171,7 @@ The paths are on the docs home page, `docs/index.md`, in place of its Where to s
 
 The table below shows the twenty-three diagrams, the question each answers, its form, and what exists today.
 Eighteen are draw.io files, and five stay in Mermaid.
+Sid: don't draw any new diagrams or replace existing ones. Just add a WIP banner where a new diagram would go, or above an existing diagram that this plan proposes to replace, with a short description of the diagram and what it answers and who its for. In another session I'll implement the ones that we most need.
 
 | No. | Diagram                             | Answers                                                                   | Reader                    | Form    | Page                                | Today                                                                              |
 | --- | ----------------------------------- | ------------------------------------------------------------------------- | ------------------------- | ------- | ----------------------------------- | ---------------------------------------------------------------------------------- |
@@ -309,6 +312,8 @@ A test merge of each one on that day found this:
 The strict build fails on a link that is missed, so the pull request that merges second corrects it.
 
 ### Remaining work
+
+Sid: I haven't reviewed this, so implement everything above based on my comments and then update this list with what's left.
 
 The items below are in order, with the most needed first.
 Each item is one pull request, and after each one the docs are complete.

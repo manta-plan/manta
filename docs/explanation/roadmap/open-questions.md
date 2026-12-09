@@ -31,6 +31,7 @@ A block is to declare the resources it needs, as [What Manta will become](what-m
 A fixed declaration, such as 8 CPUs and 32 GiB, is simple to build.
 A declaration relative to the data, such as memory per snapshot and per bus, gives each run what it needs, but costs considerably more work.
 So the choice is between starting with the fixed form and waiting for the relative one.
+Sid: the plan is to build a fixed default resource as specified by the block author, and have a way for users to override it in the GUI. Stretch goal is to have data-dependent declarations specified by the block authors.
 
 ### How far can Manta trust a third-party block? {#the-trust-boundary-for-third-party-blocks}
 
@@ -50,6 +51,8 @@ The design answers none of these questions yet:
 These questions feed the threat model before the MVP.
 They matter little while Manta uses public data and curated blocks.
 But they shape the architecture more than any other security question, and answering them late costs the most.
+
+Sid: the MVP will only have blocks that we've written and are in the manta monorepo, so it's secure. Most likely this will continue to be the case at v1, though we'll likely split out playbook-library into a separate repo (also community owned like Manta) so that the community can contribute blocks and contributions go through the regular peer reviews and security checks. People deploying Manta on prem will have an option to add their own blocks to a fork of playbook-library, or register their own library to their deployment of Manta -- the onus of security checking is on them (or orgs like OET who might offer deployment & security as a service). In M5, we will investigate the possibility of having a marketplace of blocks and playbooks, with a governance, security, and maintenance structure.
 
 ## Design questions
 
@@ -76,6 +79,8 @@ But a block that changes its settings then breaks saved playbooks, without their
 
 Reproducible analysis is a goal of milestone M4, which argues for pinning.
 This needs deciding before Manta stores playbooks, because it decides what a stored playbook contains.
+
+Sid: this isn't an issue for now as we have a monorepo and integration tests across playbooks and blocks (this is one of the reasons for starting with a monorepo! also add this to the Technology choices page.). But this is something to figure out when we split playbook-library out, and when we allow users to upload or create playbooks in the app.
 
 ### How do the playbooks Manta ships relate to the playbooks users write? {#where-playbooks-come-from}
 
