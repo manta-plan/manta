@@ -275,14 +275,55 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   "unserved-energy": spec(
     "Unserved energy",
-    "Energy supplied by generators of the carrier load, the shedding of PyPSA-Eur models",
+    "Energy supplied by generators of the carrier load, the shedding of PyPSA-Eur models (GWh)",
     {
-      table: "supply",
+      table: "unserved_energy",
       aggregate: "sum",
       groupBy: [],
-      where: [...follow("period", "time_range", "buses"), { column: "carrier", values: ["load"] }],
+      where: follow("period", "time_range", "buses"),
     },
     "number",
+  ),
+  "link-line-utilisation": spec(
+    "Utilisation of lines and links",
+    "Flow as share of capacity, averaged over the selected time, most used first",
+    {
+      table: "utilisation",
+      aggregate: "avg",
+      groupBy: ["connection"],
+      where: [
+        ...follow("period", "time_range", "buses", "bus_carriers", "carriers"),
+        { column: "scope", values: ["between"] },
+      ],
+      ...largestFirst,
+      limit: 20,
+    },
+    "bar",
+  ),
+  "captive-link-utilisation": spec(
+    "Capacity factor of captive links by bus",
+    "Average utilisation of links inside a location, over the selected time (%)",
+    {
+      table: "utilisation",
+      aggregate: "avg",
+      groupBy: ["bus", "carrier"],
+      where: [
+        ...follow("period", "time_range", "buses", "bus_carriers", "carriers"),
+        { column: "scope", values: ["within"] },
+      ],
+    },
+    "heatmap",
+  ),
+  "capacity-factor-remaining-assets": spec(
+    "Capacity factor (remaining assets)",
+    "Utilisation by component over the selected time: lines, links and storage charging and discharging (%)",
+    {
+      table: "utilisation",
+      aggregate: "avg",
+      groupBy: ["carrier", "component"],
+      where: follow("period", "time_range", "buses", "bus_carriers", "carriers"),
+    },
+    "bar",
   ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(

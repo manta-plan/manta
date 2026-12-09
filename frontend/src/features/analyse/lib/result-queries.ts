@@ -443,6 +443,103 @@ JOIN t ON t.snapshot = p.snapshot
 WHERE p.connection.port = 0 AND b.scope = 'between'`,
   }),
   builtIn({
+    name: "unserved_energy",
+    label: "Unserved energy",
+    description:
+      "The energy generators of the carrier load supplied at each load bus and snapshot: the shedding of PyPSA-Eur models. A row of 0 for every load bus when there is none.",
+    unit: "GWh",
+    valueLabel: "Unserved energy",
+    kind: "energy",
+    columns: ["period", "snapshot", "bus"],
+    weighted: true,
+    assumptions: [
+      "Load shedding is the output of generators whose carrier is `load`, the PyPSA-Eur convention: other models may name it differently.",
+      "Every bus with a load has a row, so a run that sheds nothing reads 0 and not 'no data'.",
+      PER_YEAR,
+      LOCATION,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+), l AS (
+    SELECT snapshot, bus FROM (
+        ${flows(["Load"])}
+    ) GROUP BY ALL
+), s AS (
+    SELECT snapshot, bus, sum(p) AS mw FROM (
+        ${flows(["Generator"])}
+    ) WHERE carrier = 'load' GROUP BY ALL
+)
+SELECT t.period, t.snapshot, l.bus, coalesce(s.mw, 0) * t.w / 1e3 AS value, t.w
+FROM l
+JOIN t ON t.snapshot = l.snapshot
+LEFT JOIN s ON s.snapshot = l.snapshot AND s.bus = l.bus`,
+  }),
+  builtIn({
+    name: "utilisation",
+    label: "Utilisation",
+    description:
+      "How much of its capacity each line, link and storage unit uses at each snapshot: its flow over its optimised capacity.",
+    unit: "%",
+    valueLabel: "Utilisation",
+    kind: "price",
+    columns: [
+      "period",
+      "snapshot",
+      "bus",
+      "bus1",
+      "bus_carrier",
+      "component",
+      "carrier",
+      "scope",
+      "connection",
+    ],
+    weighted: true,
+    assumptions: [
+      "Lines and links: |flow at the input| over s_nom_opt or p_nom_opt, against the capacity alone (not times p_max_pu).",
+      "Storage units: charging and discharging are two rows, carrier 'X charging' and 'X discharging', each over p_nom_opt; a snapshot that does not charge counts 0.",
+      "`scope` is between for a line or link between two locations, within for one inside a location (captive: electrolysers, heat pumps), and storage for a storage unit.",
+      "Capacity of what is active in the period; assets with no capacity are left out.",
+      ACTIVE_RULE,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), cap AS (
+    SELECT entity, value AS mw FROM attributes.p_nom_opt
+    UNION ALL
+    SELECT entity, value FROM attributes.s_nom_opt
+), br AS (
+    SELECT t.period, t.snapshot, b.location0 AS bus, b.location1 AS bus1, bl.carrier AS bus_carrier,
+        b.ctype AS component, b.carrier, b.scope,
+        b.location0 || ' – ' || b.location1 || ' · ' || coalesce(b.carrier, b.ctype) AS connection,
+        100 * abs(p.value) / c.mw AS value, t.w
+    FROM attributes.p p
+    JOIN manta.branches b ON b.entity = p.connection.entity
+    JOIN manta.bus_location bl ON bl.bus = b.bus0
+    JOIN cap c ON c.entity = b.entity AND c.mw > 0
+    JOIN t ON t.snapshot = p.snapshot
+    JOIN a ON a.entity = b.entity AND a.period = t.period
+    WHERE p.connection.port = 0 AND b.ctype IN ('Line', 'Link')
+), su AS (
+    SELECT t.period, t.snapshot, g.bus, g.bus AS bus1, g.bus_carrier, 'StorageUnit' AS component,
+        g.carrier || ' ' || d.direction AS carrier, 'storage' AS scope, g.entity AS connection,
+        100 * greatest(d.sign * g.p, 0) / c.mw AS value, t.w
+    FROM (
+        ${flows(["StorageUnit"])}
+    ) g
+    CROSS JOIN (VALUES ('charging', -1), ('discharging', 1)) AS d(direction, sign)
+    JOIN cap c ON c.entity = g.entity AND c.mw > 0
+    JOIN t ON t.snapshot = g.snapshot
+    JOIN a ON a.entity = g.entity AND a.period = t.period
+)
+SELECT * FROM br
+UNION ALL
+SELECT * FROM su`,
+  }),
+  builtIn({
     name: "power_balance",
     label: "Power balance",
     description:
