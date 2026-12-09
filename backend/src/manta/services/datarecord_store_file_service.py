@@ -21,6 +21,8 @@ ROOT_REFERENCE = "base"
 
 WRITE_ATTEMPTS = 5
 
+_EDIT_ROOT_HINT = "which is not edited; create a reference on it and commit to that one"
+
 
 class _StoreReference(BaseModel):
     model_config = ConfigDict(extra="allow")
@@ -163,17 +165,21 @@ class DatarecordStoreFileService:
         caller checks it once, before. It does not check the ownership of the project either,
         which the caller has checked before the commit.
         """
-        _refuse_root(
-            name, store, "which is not edited; create a reference on it and commit to that one"
-        )
+        _refuse_root(name, store, _EDIT_ROOT_HINT)
 
         def change(file: StoreFile) -> StoreReferenceResult:
             reference = _reference(file, name, store)
-            _expect_revision(reference, name, store, expected, unreferenced=revision)
+            _expect_revision(reference, name, store, expected)
             reference.revision = revision
             return _result(name, reference)
 
         return self._change(project_uuid, store, change)
+
+    def expect_reference(self, project_uuid: UUID, store: str, name: str, expected: UUID) -> None:
+        """Refuse what `move_reference` would refuse, before any work towards the move starts."""
+        _refuse_root(name, store, _EDIT_ROOT_HINT)
+        file, _ = self._read(store_file_key(project_uuid, store), project_uuid, store)
+        _expect_revision(_reference(file, name, store), name, store, expected)
 
     def _change[T](self, project_uuid: UUID, store: str, change: Callable[[StoreFile], T]) -> T:
         key = store_file_key(project_uuid, store)
@@ -225,15 +231,13 @@ def _expect_revision(
     name: str,
     store: str,
     expected: UUID,
-    unreferenced: UUID | None = None,
 ) -> None:
     if reference.revision == expected:
         return
-    orphan = "" if unreferenced is None else f", so no reference points to {unreferenced}"
     raise HTTPException(
         status_code=409,
         detail=f"Reference {name!r} of store {store!r} points to revision "
-        f"{reference.revision}, not {expected}{orphan}; list the references again",
+        f"{reference.revision}, not {expected}; list the references again",
     )
 
 

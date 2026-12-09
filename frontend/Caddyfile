@@ -7,7 +7,15 @@
 {$SITE_ADDRESS::80} {
 	# The app calls the API on its own origin (relative /v1 URLs), so forward
 	# those to the backend, as the Vite dev server's proxy does in development.
+	# Caddy refuses a commit body over 10 MB (10,000,000 bytes) with 413.
 	handle /v1/* {
+		@commit {
+			method POST
+			path /v1/projects/*/datarecord-stores/*/datarecord-revisions
+		}
+		request_body @commit {
+			max_size 10MB
+		}
 		reverse_proxy {$BACKEND_URL}
 	}
 

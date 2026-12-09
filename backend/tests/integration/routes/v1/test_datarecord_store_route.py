@@ -11,20 +11,31 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from datarecord import S3Credentials, Workspace
+from botocore.exceptions import ClientError, EndpointConnectionError
+from datarecord import Workspace
+from datarecord_session_fake import SessionFaults
 from dotenv import dotenv_values
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from keycloak.openid_connection import KeycloakOpenID
 from mypy_boto3_s3.client import S3Client
+from pydantic import JsonValue
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from manta.config.s3_config import S3Credential
 from manta.entities import User
 from manta.routes.v1.requests.datarecord_reference_request import UpdateDatarecordReferenceRequest
+from manta.services import datarecord_commit_service
 from manta.services.datarecord_reference_service import DatarecordReferenceService
 from manta.services.datarecord_store_file_service import DatarecordStoreFileService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
-from manta.services.results.datarecord_store_result import ListDatarecordRevisionsResult
+from manta.services.results.datarecord_store_result import (
+    KIND,
+    SCENARIO,
+    CommitDatarecordRevisionResult,
+    ListDatarecordRevisionsResult,
+)
 from manta.services.user_service import UserService
 
 BACKEND_ENV_FILE = Path(__file__).resolve().parents[4] / ".env"
@@ -46,21 +57,6 @@ def _create_project(app_server: str, headers: dict[str, str]) -> str:
     )
     assert response.status_code == 201
     return response.json()["uuid"]
-
-
-@pytest.fixture(scope="module")
-def workspace(seaweedfs_service: dict[str, str]) -> Iterator[Workspace]:
-    env = dotenv_values(BACKEND_ENV_FILE)
-    workspace = Workspace(
-        credentials=S3Credentials(
-            key_id=env["S3_ACCESS_KEY"],
-            secret=env["S3_SECRET_KEY"],
-            endpoint=f"http://{seaweedfs_service['host']}:{seaweedfs_service['port']}",
-            url_style="path",
-        )
-    )
-    yield workspace
-    workspace.close()
 
 
 @pytest.fixture
@@ -199,14 +195,9 @@ def _references_url(app_server: str, project_uuid: str, name: str = "") -> str:
 
 
 def _references(app_server: str, headers: dict[str, str], project_uuid: str) -> list[dict]:
-    response = httpx2.get(
-        f"{app_server}/v1/projects/{project_uuid}/datarecord-stores/store/datarecord-revisions",
-        headers=headers,
-    )
-    assert response.status_code == 200
     return [
-        {key: reference[key] for key in ("name", "revision", "base", "label", "description")}
-        for reference in response.json()["references"]
+        reference.model_dump(mode="json", exclude={"kind"})
+        for reference in _listing(app_server, headers, project_uuid).references
     ]
 
 
@@ -636,7 +627,6 @@ def test_move_reference_conflicts_when_the_reference_moved_meanwhile(
     # Then
     assert excinfo.value.status_code == 409
     assert str(elsewhere) in excinfo.value.detail
-    assert str(new) in excinfo.value.detail, "the conflict names the unreferenced revision"
     assert _store_file(s3_client, project_uuid)["references"]["solved"]["revision"] == str(
         elsewhere
     )
@@ -670,3 +660,346 @@ def test_move_reference_refuses(
     # Then
     assert excinfo.value.status_code == 409
     assert _store_file(s3_client, project_uuid) == before
+
+
+def _listing(
+    app_server: str, headers: dict[str, str], project_uuid: str
+) -> ListDatarecordRevisionsResult:
+    response = httpx2.get(
+        f"{app_server}/v1/projects/{project_uuid}/datarecord-stores/store/datarecord-revisions",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    return ListDatarecordRevisionsResult.model_validate(response.json())
+
+
+def _set(name: str, value: JsonValue) -> dict[str, JsonValue]:
+    return {"op": "set", "name": name, "value": value}
+
+
+SET_P_NOM = _set("p_nom", 7.0)
+
+
+def _commit_body(
+    expected: UUID, operation: dict[str, JsonValue], reference: str = "draft"
+) -> dict[str, JsonValue]:
+    return {
+        "reference": reference,
+        "expected_revision": str(expected),
+        "changeset": {"format": 1, "operations": [operation]},
+    }
+
+
+def _commit(
+    api: TestClient,
+    headers: dict[str, str],
+    project_uuid: str,
+    expected: UUID,
+    reference: str = "draft",
+    operation: dict[str, JsonValue] = SET_P_NOM,
+) -> httpx2.Response:
+    return api.post(
+        f"/v1/projects/{project_uuid}/datarecord-stores/store/datarecord-revisions",
+        json=_commit_body(expected, operation, reference),
+        headers=headers,
+    )
+
+
+def _child_scenario(workspace: Workspace, project_uuid: str, parent: UUID) -> UUID:
+    """The one scenario revision committed on `parent`."""
+    store = workspace.store(f"s3://{BUCKET}/{project_uuid}/store")
+    [child] = [
+        revision.id
+        for revision in store.revisions(meta={KIND: SCENARIO})
+        if revision.parent == parent
+    ]
+    return child
+
+
+@pytest.fixture
+def project_with_draft(
+    app_server: str,
+    headers: dict[str, str],
+    project_with_store: tuple[str, ListDatarecordRevisionsResult],
+) -> tuple[str, UUID]:
+    """The store of `project_with_store` with the scenario reference `draft` made from
+    `base`, and the revision of both."""
+    project_uuid, expected = project_with_store
+    base = expected.references[0].revision
+    draft = {"name": "draft", "base": "base", "revision": str(base), "label": "Draft"}
+    created = httpx2.post(_references_url(app_server, project_uuid), json=draft, headers=headers)
+    assert created.status_code == 201
+    return project_uuid, base
+
+
+def test_commit_datarecord_revision(
+    datarecord_api: TestClient,
+    app_server: str,
+    headers: dict[str, str],
+    admin: AuthenticatedUserResult,
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given
+    project_uuid, base = project_with_draft
+
+    # When
+    response = _commit(datarecord_api, headers, project_uuid, base)
+
+    # Then
+    assert response.status_code == 201, response.text
+    committed = CommitDatarecordRevisionResult.model_validate(response.json())
+    revision = committed.revision
+    assert (revision.parent, revision.status, revision.kind, revision.created_by) == (
+        base,
+        "committed",
+        "scenario",
+        str(admin.uuid),
+    )
+    assert revision.committed_at is not None
+    assert committed.reference.revision == revision.id
+    listing = _listing(app_server, headers, project_uuid)
+    assert revision in listing.revisions
+    assert {reference.name: reference.revision for reference in listing.references}[
+        "draft"
+    ] == revision.id
+
+
+@pytest.mark.parametrize(
+    ("reference", "expected", "operation", "status_code", "says", "claims"),
+    [
+        ("draft", "stale", SET_P_NOM, 409, "list the references again", 0),
+        ("base", "base", SET_P_NOM, 409, "root scenario", 0),
+        ("solved", "solved", SET_P_NOM, 409, "of kind 'result'", 0),
+        ("draft", "draft", _set("nope", 1.0), 422, "'code': 'operation_refused'", 1),
+        ("draft", "draft", {"op": "add"}, 422, "'code': 'invalid_changeset'", 1),
+    ],
+    ids=["stale_expected", "root", "result", "refused_changeset", "invalid_changeset"],
+)
+def test_commit_datarecord_revision_refuses(
+    reference: str,
+    expected: str,
+    operation: dict[str, JsonValue],
+    status_code: int,
+    says: str,
+    claims: int,
+    datarecord_api: TestClient,
+    app_server: str,
+    headers: dict[str, str],
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given
+    project_uuid, _ = project_with_draft
+    before = _listing(app_server, headers, project_uuid)
+    revisions = {item.name: item.revision for item in before.references} | {"stale": uuid4()}
+
+    # When
+    response = _commit(
+        datarecord_api, headers, project_uuid, revisions[expected], reference, operation
+    )
+
+    # Then
+    assert response.status_code == status_code
+    detail = str(response.json()["detail"])
+    assert says in detail
+    assert "unreferenced" not in detail, "a refusal comes before any commit"
+    after = _listing(app_server, headers, project_uuid)
+    assert after.references == before.references
+    assert len(after.revisions) == len(before.revisions) + claims, (
+        "only a refusal by the session leaves a claim"
+    )
+
+
+def test_commit_datarecord_revision_fails_when_the_session_cannot_write(
+    datarecord_api: TestClient,
+    app_server: str,
+    headers: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given a write credential that SeaweedFS does not know
+    project_uuid, base = project_with_draft
+    before = _listing(app_server, headers, project_uuid)
+    denied = S3Credential(key_id="denied", secret=str(uuid4()))
+    monkeypatch.setattr(datarecord_commit_service, "layer_write_credential", lambda *_: denied)
+
+    # When
+    response = _commit(datarecord_api, headers, project_uuid, base)
+
+    # Then
+    assert response.status_code == 502, response.text
+    assert "failed to commit" in response.json()["detail"]
+    assert _listing(app_server, headers, project_uuid).references == before.references
+
+
+def _raising(error: type[httpx2.TransportError]) -> Callable[[httpx2.Request], httpx2.Response]:
+    def fault(request: httpx2.Request) -> httpx2.Response:
+        raise error("the session fault", request=request)
+
+    return fault
+
+
+def _answering(status_code: int, body: JsonValue) -> Callable[[httpx2.Request], httpx2.Response]:
+    return lambda request: httpx2.Response(status_code, json=body)
+
+
+@pytest.mark.parametrize(
+    ("fault", "status_code", "says", "unreferenced"),
+    [
+        (_raising(httpx2.ReadTimeout), 504, "may still be committed", False),
+        (_raising(httpx2.ConnectError), 502, "may still be committed", False),
+        (_answering(404, {"detail": "no such parent"}), 502, "answered 404", False),
+        (_answering(422, {"detail": [{"msg": "field required"}]}), 502, "answered 422", False),
+        (
+            lambda request: httpx2.Response(422, text="Not JSON"),
+            502,
+            "answered 422: Not JSON",
+            False,
+        ),
+        (_answering(201, {"manifest": {"id": "?"}}), 502, "cannot read", True),
+        (_answering(201, {}), 502, "cannot read", True),
+        (lambda request: httpx2.Response(201, text="Not JSON"), 502, "cannot read", True),
+    ],
+    ids=[
+        "timeout",
+        "unreachable",
+        "not_found",
+        "invalid",
+        "not_json",
+        "unreadable_manifest",
+        "no_manifest",
+        "success_not_json",
+    ],
+)
+def test_commit_datarecord_revision_fails_on_a_session_fault(
+    fault: Callable[[httpx2.Request], httpx2.Response],
+    status_code: int,
+    says: str,
+    unreferenced: bool,
+    datarecord_api: TestClient,
+    session_faults: SessionFaults,
+    app_server: str,
+    headers: dict[str, str],
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given a session that faults on the commit
+    project_uuid, base = project_with_draft
+    before = _listing(app_server, headers, project_uuid)
+    session_faults.faults["/commits"] = fault
+
+    # When
+    response = _commit(datarecord_api, headers, project_uuid, base)
+
+    # Then the claim stays pending, and the failure names it
+    assert response.status_code == status_code, response.text
+    after = _listing(app_server, headers, project_uuid)
+    [claim] = [revision for revision in after.revisions if revision not in before.revisions]
+    assert (claim.status, claim.parent) == ("claimed", base)
+    detail = response.json()["detail"]
+    assert says in detail
+    assert str(claim.id) in detail
+    assert ("committed, unreferenced" in detail) == unreferenced, (
+        "only a failure after the session committed names the revision as unreferenced"
+    )
+    assert after.references == before.references
+
+
+def _failing_put(error: Exception) -> Callable[..., None]:
+    def fault(params: dict[str, Any], **_: Any) -> None:
+        if "IfMatch" in params:
+            raise error
+
+    return fault
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ClientError(
+            {"Error": {"Code": "InternalError"}, "ResponseMetadata": {"HTTPStatusCode": 500}},
+            "PutObject",
+        ),
+        EndpointConnectionError(endpoint_url="http://seaweedfs"),
+    ],
+    ids=["error_answer", "unreachable"],
+)
+def test_commit_datarecord_revision_fails_when_the_reference_cannot_move(
+    error: Exception,
+    datarecord_api: TestClient,
+    headers: dict[str, str],
+    s3_client: S3Client,
+    workspace: Workspace,
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given a bucket that fails the write of store.json
+    project_uuid, base = project_with_draft
+    fault = _failing_put(error)
+    s3_client.meta.events.register("before-parameter-build.s3.PutObject", fault)
+
+    # When
+    try:
+        response = _commit(datarecord_api, headers, project_uuid, base)
+    finally:
+        s3_client.meta.events.unregister("before-parameter-build.s3.PutObject", fault)
+
+    # Then
+    assert response.status_code == 502, response.text
+    new = _child_scenario(workspace, project_uuid, base)
+    assert f"committed, unreferenced: {new}" in response.json()["detail"]
+    assert _store_file(s3_client, project_uuid)["references"]["draft"]["revision"] == str(base)
+
+
+def test_commit_datarecord_revision_fails_on_a_reference_to_a_missing_revision(
+    datarecord_api: TestClient,
+    headers: dict[str, str],
+    s3_client: S3Client,
+    workspace: Workspace,
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given a store.json whose reference points to a revision the store does not hold
+    project_uuid, _ = project_with_draft
+    missing = uuid4()
+    file = _store_file(s3_client, project_uuid)
+    file["references"]["draft"]["revision"] = str(missing)
+    s3_client.put_object(
+        Bucket=BUCKET, Key=f"{project_uuid}/store/store.json", Body=json.dumps(file)
+    )
+    store = workspace.store(f"s3://{BUCKET}/{project_uuid}/store")
+    claims = {claim.id for claim in store.claims()}
+
+    # When
+    response = _commit(datarecord_api, headers, project_uuid, missing)
+
+    # Then
+    assert response.status_code == 502, response.text
+    assert (
+        f"points to revision {missing}, which the store does not hold"
+        in (response.json()["detail"])
+    )
+    assert {claim.id for claim in store.claims()} == claims, "the failure comes before any claim"
+
+
+def test_commit_datarecord_revision_conflicts_when_the_reference_moved_meanwhile(
+    datarecord_api: TestClient,
+    headers: dict[str, str],
+    s3_client: S3Client,
+    workspace: Workspace,
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given
+    project_uuid, base = project_with_draft
+    elsewhere = uuid4()
+
+    def move_draft(file: dict[str, Any]) -> None:
+        file["references"]["draft"]["revision"] = str(elsewhere)
+
+    # When
+    with _foreign_writes(s3_client, project_uuid, move_draft, times=1):
+        response = _commit(datarecord_api, headers, project_uuid, base)
+
+    # Then
+    assert response.status_code == 409
+    new = _child_scenario(workspace, project_uuid, base)
+    detail = response.json()["detail"]
+    assert str(elsewhere) in detail
+    assert str(new) in detail, "the conflict names the committed revision no reference reaches"
+    assert _store_file(s3_client, project_uuid)["references"]["draft"]["revision"] == str(elsewhere)

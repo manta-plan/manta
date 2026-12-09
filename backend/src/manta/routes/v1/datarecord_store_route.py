@@ -6,17 +6,21 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Security, status
 
+from manta.routes.v1.datarecord_session_responses import COMMIT_RESPONSES
 from manta.routes.v1.requests.datarecord_reference_request import (
     CreateDatarecordReferenceRequest,
     ReferencePath,
     UpdateDatarecordReferenceRequest,
 )
+from manta.routes.v1.requests.datarecord_revision_request import CommitDatarecordRevisionRequest
 from manta.routes.v1.requests.datarecord_store_request import StoreName
 from manta.services.auth_service import authenticated_user
+from manta.services.datarecord_commit_service import DatarecordCommitService
 from manta.services.datarecord_reference_service import DatarecordReferenceService
 from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import (
+    CommitDatarecordRevisionResult,
     ListDatarecordRevisionsResult,
     ListDatarecordStoresResult,
     StoreReferenceResult,
@@ -45,6 +49,22 @@ def list_datarecord_revisions(
     current_user: AuthenticatedUserResult = Security(authenticated_user),
 ) -> ListDatarecordRevisionsResult:
     return service.list_revisions(project_uuid, store, user=current_user)
+
+
+@router.post(
+    "/{project_uuid}/datarecord-stores/{store}/datarecord-revisions",
+    response_model=CommitDatarecordRevisionResult,
+    status_code=status.HTTP_201_CREATED,
+    responses=COMMIT_RESPONSES,
+)
+def commit_datarecord_revision(
+    project_uuid: UUID,
+    store: StoreName,
+    request: CommitDatarecordRevisionRequest,
+    service: DatarecordCommitService = Depends(),
+    current_user: AuthenticatedUserResult = Security(authenticated_user),
+) -> CommitDatarecordRevisionResult:
+    return service.commit(project_uuid, store, request, user=current_user)
 
 
 @router.post(
