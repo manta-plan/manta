@@ -2,7 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
+import {
+  isPlaceholderCondition,
+  type Aggregate,
+  type QueryResult,
+  type Resolution,
+} from "./custom-query";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -227,15 +232,23 @@ export function effectiveAggregate(kind: ValueKind, aggregate: Aggregate): Aggre
   return aggregate === "sum" && (kind === "power" || kind === "price") ? "avg" : aggregate;
 }
 
+/** The label of a snapshot's group: its own time, or the day or the Monday of the week it falls in. */
+function timeLabelSql(resolution: Resolution | undefined): string {
+  if (resolution === "day") return "strftime(@timestep(snapshot), '%-d %b')";
+  if (resolution === "week")
+    return "'week of ' || strftime(date_trunc('week', @timestep(snapshot)), '%-d %b')";
+  return "strftime(@timestep(snapshot), '%-d %b %H:%M')";
+}
+
 /** A grouped column as a label: a snapshot as its time (with the period when more than one is shown). */
-function labelSql(name: string, withPeriod: boolean): string {
+function labelSql(name: string, withPeriod: boolean, resolution?: Resolution): string {
   if (name !== "snapshot") return `coalesce(CAST(${column(name)} AS VARCHAR), '(none)')`;
-  const time = "strftime(@timestep(snapshot), '%-d %b %H:%M')";
+  const time = timeLabelSql(resolution);
   return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
 }
 
 /** The element's query as SQL over its source query (which reads plain record names). */
-function elementSql(source: ResultQuery, request: QueryRequest): string {
+export function elementSql(source: ResultQuery, request: QueryRequest): string {
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
@@ -257,9 +270,10 @@ function elementSql(source: ResultQuery, request: QueryRequest): string {
         ? " / (SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)"
         : ` / ${periods}`
       : "";
+  const resolution = groups[0] === "snapshot" ? query.resolution : undefined;
   const order =
     groups[0] === "snapshot"
-      ? "epoch(any_value(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)"
+      ? `epoch(${resolution ? "min" : "any_value"}(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)`
       : "NULL::DOUBLE";
   if (source.kind === "static" || !timed) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
@@ -274,7 +288,8 @@ function elementSql(source: ResultQuery, request: QueryRequest): string {
   const hours = source.weighted ? "any_value(w)" : "1";
   const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${hours} AS w`].join(", ")} FROM ${from} GROUP BY ALL`;
   const selects = groups.map(
-    (name, index) => `${labelSql(name, request.filters.period === null)} AS ${keys[index]}`,
+    (name, index) =>
+      `${labelSql(name, request.filters.period === null, resolution)} AS ${keys[index]}`,
   );
   return `SELECT ${[...selects, `${time}${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM (${inner})${groups.length ? " GROUP BY ALL" : ""}`;
 }

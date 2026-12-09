@@ -22,6 +22,15 @@ export type QueryCondition =
 
 export type QueryOrder = { by: "value" | "label"; direction: "asc" | "desc" };
 
+/** What a snapshot axis groups by: a day or a week of snapshots; absent, each snapshot. */
+export type Resolution = "day" | "week";
+
+export const RESOLUTION_LABELS: Record<Resolution | "snapshot", string> = {
+  snapshot: "Hourly",
+  day: "Daily",
+  week: "Weekly",
+};
+
 export interface CustomQuery {
   table: string;
   aggregate: Aggregate;
@@ -31,6 +40,8 @@ export interface CustomQuery {
   orderBy: QueryOrder | null;
   /** Keeps the first N X-axis labels after ordering. */
   limit: number | null;
+  /** Groups a snapshot X axis by day or week; the SQL form has no clause for it, so it is set beside the query. */
+  resolution?: Resolution;
 }
 
 export const AGGREGATE_LABELS: Record<Aggregate, string> = {

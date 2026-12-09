@@ -11,6 +11,7 @@ import {
   type Placeholder,
   type QueryCondition,
 } from "./custom-query";
+import { readChartOptions, type ChartOptions } from "./chart-options";
 import { newCustomItem, type CustomChart, type CustomItem } from "./element-sets";
 
 // An element travels as text: a prefix naming the format and version, then the
@@ -50,7 +51,12 @@ const DEFAULT_MAP_VIEW: ViewState = {
 interface ElementPayload {
   title: string;
   kind: "custom";
-  settings: { subtitle: string; chart: CustomChart; mapViewState: ViewState };
+  settings: {
+    subtitle: string;
+    chart: CustomChart;
+    options?: ChartOptions;
+    mapViewState: ViewState;
+  };
   query: CustomQuery;
   /** The SQL as written and which tab it was written in. */
   mode: CustomItem["mode"];
@@ -76,6 +82,7 @@ export function encodeElement(item: CustomItem): string {
     settings: {
       subtitle: item.subtitle,
       chart: item.chart,
+      options: item.options,
       mapViewState: item.mapViewState,
     },
     query: item.query,
@@ -128,6 +135,8 @@ function readQuery(value: unknown): CustomQuery | null {
   if (limit !== null && !(typeof limit === "number" && Number.isInteger(limit) && limit >= 0))
     return null;
 
+  const resolution =
+    value.resolution === "day" || value.resolution === "week" ? value.resolution : undefined;
   return {
     table,
     aggregate: aggregate as Aggregate,
@@ -135,6 +144,7 @@ function readQuery(value: unknown): CustomQuery | null {
     where: conditions as QueryCondition[],
     orderBy: order,
     limit: limit as number | null,
+    ...(resolution ? { resolution } : {}),
   };
 }
 
@@ -152,7 +162,12 @@ function readPayload(value: unknown): ElementPayload | null {
   return {
     title: value.title,
     kind: "custom",
-    settings: { subtitle: settings.subtitle, chart: settings.chart as CustomChart, mapViewState },
+    settings: {
+      subtitle: settings.subtitle,
+      chart: settings.chart as CustomChart,
+      options: readChartOptions(settings.options),
+      mapViewState,
+    },
     query,
     mode,
     sql,

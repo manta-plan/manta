@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { ChartOptions } from "./chart-options";
 import { PLACEHOLDER_COLUMNS, type CustomQuery, type Placeholder } from "./custom-query";
 import type { CustomChart } from "./element-sets";
 
@@ -16,6 +17,7 @@ export interface BuiltInElementSpec {
   subtitle: string;
   query: CustomQuery;
   chart: CustomChart;
+  options?: ChartOptions;
 }
 
 export const follow = (...placeholders: Placeholder[]) =>
@@ -55,11 +57,13 @@ const spec = (
   subtitle: string,
   query: Omit<CustomQuery, "orderBy" | "limit"> & Partial<Pick<CustomQuery, "orderBy" | "limit">>,
   chart: CustomChart,
+  options?: ChartOptions,
 ): BuiltInElementSpec => ({
   label,
   subtitle,
   query: { orderBy: null, limit: null, ...query },
   chart,
+  ...(options ? { options } : {}),
 });
 
 // Every element follows the period filter: energies and costs are a period's.
@@ -357,10 +361,11 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: follow("period", "buses", "bus_carriers"),
     },
     "duration",
+    { average: true, demandWeightedAverage: true },
   ),
   "price-duration-by-bus": spec(
     "Price duration curves by bus",
-    "Prices at each bus, sorted from highest to lowest",
+    "Prices at each bus, sorted from highest to lowest, with each bus's average and the demand-weighted one dashed",
     {
       table: "prices",
       aggregate: "avg",
@@ -368,10 +373,11 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: follow("period", "buses", "bus_carriers"),
     },
     "duration",
+    { average: true, demandWeightedAverage: true },
   ),
   "capture-price-2050": spec(
     "Capture price by carrier in 2050",
-    "Price earned per MWh delivered, at the AC buses",
+    "Price earned per MWh delivered, at the AC buses; the percentage is the capture rate against the average price",
     {
       table: "capture_price",
       aggregate: "avg",
@@ -380,6 +386,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       ...largestFirst,
     },
     "bar",
+    { captureRate: true },
   ),
   "revenue-by-carrier-2050": spec(
     "Revenue by carrier in 2050",
@@ -395,7 +402,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   "lcoe-2050": spec(
     "Levelised cost of electricity in 2050",
-    "Annualised capex and opex per MWh delivered, by generator carrier",
+    "Annualised capex and opex per MWh delivered, by generator carrier; the red marker is the capture price",
     {
       table: "lcoe",
       aggregate: "sum",
@@ -403,6 +410,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: [...follow("period", "carriers"), IN_2050],
     },
     "stacked-bar",
+    { capturePriceMarkers: true },
   ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
@@ -429,7 +437,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
   ),
   "price-over-time": spec(
     "Price over time",
-    "System-wide average of the bus prices",
+    "System-wide average of the bus prices; the numbered markers are its highest and lowest, and those at a single node",
     {
       table: "prices",
       aggregate: "avg",
@@ -437,11 +445,12 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: follow("period", "buses", "bus_carriers"),
     },
     "line",
+    { extremes: true },
   ),
   // Economic impact: costs
   "system-cost-per-period": spec(
     "System cost per period",
-    "Annualised capital and operating costs, by carrier",
+    "Annualised capital and operating costs, by carrier, and their total as a line",
     {
       table: "carrier_costs",
       aggregate: "sum",
@@ -449,6 +458,7 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
       where: follow("buses", "carriers"),
     },
     "stacked-bar",
+    { total: true },
   ),
   "capex-total": spec(
     "Capital expenditure",

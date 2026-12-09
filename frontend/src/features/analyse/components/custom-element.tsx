@@ -18,8 +18,26 @@ import type { InspectResult } from "../../project/lib/record-results";
 /** What an element needs of a result: its id to query, its label to show. */
 type ResultRef = Pick<InspectResult, "id" | "label">;
 import {
+  activeOptions,
+  alignedTo,
+  extremeMarking,
+  extremeMarks,
+  markLineAt,
+  markerSeries,
+  NO_OVERLAYS,
+  overlayQueries,
+  scalarOf,
+  shareOf,
+  totalSeries,
+  type ChartOptions,
+  type OverlayQueries,
+} from "../lib/chart-options";
+import {
   AGGREGATE_LABELS,
   DEFAULT_QUERY,
+  RESOLUTION_LABELS,
+  type CustomQuery,
+  type Resolution,
   isPlaceholderCondition,
   queryFilteredBy,
   parseQuerySql,
@@ -28,7 +46,12 @@ import {
 } from "../lib/custom-query";
 import { useInspectFilters } from "../lib/inspect-filters";
 import type { ResultTableInfo } from "../lib/result-source";
-import { useResultCatalogue, combineStates, useResultQuery } from "../lib/use-result-data";
+import {
+  useResultCatalogue,
+  combineStates,
+  useResultQuery,
+  type QueryState,
+} from "../lib/use-result-data";
 import { CARRIER_GROUPS, carrierGroupOf } from "../lib/inspect-filters";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
@@ -52,6 +75,7 @@ import { useProjectStore } from "../../project/store/project-store";
 import { CustomElementEditor } from "./custom-element-editor";
 import { effectiveAggregate } from "../lib/record-result-source";
 import { EChart } from "../../project/components/echart";
+import { Segmented } from "../../../components/segmented";
 import { ElementCard } from "./element-card";
 import { ElementIconButton } from "./element-icon-button";
 import { ElementMessage, ElementNoMap } from "../../../components/element-states";
@@ -219,11 +243,23 @@ interface ChartComparison {
 
 const COMPARISON_OPACITY = 0.55;
 
+type OverlayResults = { [Key in keyof OverlayQueries]: QueryResult | null };
+
+/** What the element's options add to its chart: the options in force and the answers of the second queries they asked. */
+interface ChartDecor {
+  options: ChartOptions;
+  overlays: OverlayResults;
+  resolution: Resolution | "snapshot";
+}
+
+const CAPTURE_MARKER_COLOR = "#e5484d";
+
 function useChartOption(
   result: QueryResult,
   chart: CustomElementState["chart"],
   range: [number, number],
   comparison: ChartComparison | null,
+  decor: ChartDecor | null,
 ): EChartsOption {
   const colors = useChartColors();
   const recordColors = useRecordCarrierColors();
@@ -287,6 +323,24 @@ function useChartOption(
             },
           ]
         : [];
+    const marking = { text: colors.text, strongText: colors.strongText };
+    const unit = table.unit;
+    const options = comparison ? null : decor?.options;
+    const marks =
+      options?.extremes && decor
+        ? extremeMarks(
+            result,
+            { highest: decor.overlays.highest, lowest: decor.overlays.lowest },
+            decor.resolution,
+          )
+        : [];
+    const averagePrice = options?.captureRate
+      ? scalarOf(decor?.overlays.averagePrice ?? null)
+      : null;
+    const rates =
+      averagePrice !== null && !seriesColumn
+        ? shareOf(series[0]?.values ?? [], averagePrice)
+        : null;
     const deltas =
       comparison && !seriesColumn && !isLine
         ? result.series[0]?.values.map((value, index) =>
@@ -372,30 +426,55 @@ function useChartOption(
                 lineStyle: { width: chart === "area" ? 0 : 1.5, color },
                 areaStyle: chart === "area" ? { color, opacity: 0.9 } : undefined,
                 itemStyle: { color },
+                ...(index === 0 && marks.length > 0
+                  ? extremeMarking(marks, unit, formatAmount, marking)
+                  : {}),
               }
             : {
                 type: "bar" as const,
                 name: mainName(item.name),
-                data: deltas
-                  ? item.values.map((value, position) => {
-                      const delta = deltas[position];
-                      return {
-                        value,
-                        label: {
-                          show: delta !== null,
-                          position: "top" as const,
-                          formatter: delta === null ? "" : signedAmount(delta),
-                          color:
-                            delta === null || delta === 0
-                              ? colors.text
-                              : delta > 0
-                                ? HIGHER_COLOR
-                                : LOWER_COLOR,
-                          fontSize: 10,
+                ...(index === 0 && averagePrice !== null
+                  ? {
+                      markLine: markLineAt([
+                        {
+                          value: averagePrice,
+                          label: `Average price ${formatAmount(averagePrice)} ${unit}`,
+                          color: colors.strongText,
                         },
-                      };
-                    })
-                  : item.values,
+                      ]),
+                    }
+                  : {}),
+                data: rates
+                  ? item.values.map((value, position) => ({
+                      value,
+                      label: {
+                        show: rates[position] !== null,
+                        position: "top" as const,
+                        formatter: `${Math.round(rates[position] ?? 0)}%`,
+                        color: colors.text,
+                        fontSize: 10,
+                      },
+                    }))
+                  : deltas
+                    ? item.values.map((value, position) => {
+                        const delta = deltas[position];
+                        return {
+                          value,
+                          label: {
+                            show: delta !== null,
+                            position: "top" as const,
+                            formatter: delta === null ? "" : signedAmount(delta),
+                            color:
+                              delta === null || delta === 0
+                                ? colors.text
+                                : delta > 0
+                                  ? HIGHER_COLOR
+                                  : LOWER_COLOR,
+                            fontSize: 10,
+                          },
+                        };
+                      })
+                    : item.values,
                 stack: isStacked ? "total" : undefined,
                 barMaxWidth: 120,
                 barWidth,
@@ -405,9 +484,21 @@ function useChartOption(
         }),
         ...comparedSeries,
         ...comparedTotal,
-      ],
+        ...(options?.total && chart === "stacked-bar"
+          ? [totalSeries(result, formatAmount, marking)]
+          : []),
+        ...(options?.capturePriceMarkers && decor?.overlays.capturePrice
+          ? [
+              markerSeries(
+                decor.overlays.capturePrice.table.valueLabel,
+                alignedTo(result, decor.overlays.capturePrice),
+                CAPTURE_MARKER_COLOR,
+              ),
+            ]
+          : []),
+      ] as SeriesOption[],
     };
-  }, [result, chart, range, comparison, colors, recordColors]);
+  }, [result, chart, range, comparison, decor, colors, recordColors]);
 }
 
 /** What a comparison chart's bars stand for: the run's wide bar and the comparison's thin one, and for a stacked or grouped chart every series' total with its difference. */
@@ -478,13 +569,15 @@ function ResultChartPanel({
   chart,
   range,
   comparison,
+  decor,
 }: {
   result: QueryResult;
   chart: CustomElementState["chart"];
   range: [number, number];
   comparison: ChartComparison | null;
+  decor: ChartDecor;
 }) {
-  const option = useChartOption(result, chart, range, comparison);
+  const option = useChartOption(result, chart, range, comparison, decor);
   if (!comparison) return <EChart option={option} />;
   return (
     <div className="absolute inset-0 flex flex-col">
@@ -573,7 +666,7 @@ function ResultHeatmapPanel({ result }: { result: QueryResult }) {
 }
 
 /** The share of the snapshots a series' value reaches or exceeds, against the value: each series sorted from its largest to its smallest. */
-function ResultDurationPanel({ result }: { result: QueryResult }) {
+function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: ChartDecor }) {
   const colors = useChartColors();
   const recordColors = useRecordCarrierColors();
   const option = useMemo<EChartsOption>(() => {
@@ -612,12 +705,42 @@ function ResultDurationPanel({ result }: { result: QueryResult }) {
         const sorted = item.values
           .filter((value): value is number => value !== null)
           .sort((a, b) => b - a);
+        const color = seriesColumn ? seriesColor(item.name, index, recordColors) : undefined;
+        const lines = [
+          ...(decor.options.average
+            ? [{ value: scalarOf(decor.overlays.average, item.name), label: "Average" }]
+            : []),
+          ...(index === 0 && decor.options.demandWeightedAverage
+            ? [
+                {
+                  value: scalarOf(decor.overlays.demandWeighted),
+                  label: "Demand-weighted average",
+                  dotted: true,
+                },
+              ]
+            : []),
+        ].flatMap((line) =>
+          line.value === null
+            ? []
+            : [
+                {
+                  value: line.value,
+                  label:
+                    series.length > 1 && line.label === "Average"
+                      ? ""
+                      : `${line.label} ${formatAmount(line.value)} ${table.unit}`,
+                  color: line.dotted ? colors.strongText : (color ?? BAR_COLOR),
+                  dotted: line.dotted,
+                },
+              ],
+        );
         return {
           type: "line" as const,
           name: item.name,
           showSymbol: false,
           lineStyle: { width: 1.5 },
-          color: seriesColumn ? seriesColor(item.name, index, recordColors) : undefined,
+          color,
+          ...(lines.length > 0 ? { markLine: markLineAt(lines) } : {}),
           data: sorted.map((value, rank) => [
             sorted.length > 1 ? (100 * rank) / (sorted.length - 1) : 0,
             value,
@@ -625,7 +748,7 @@ function ResultDurationPanel({ result }: { result: QueryResult }) {
         };
       }),
     };
-  }, [result, colors, recordColors]);
+  }, [result, decor, colors, recordColors]);
   return <EChart option={option} />;
 }
 
@@ -927,6 +1050,7 @@ function ResultView({
   runName,
   comparisonName,
   range,
+  decor,
   onMapViewStateChange,
 }: {
   state: CustomElementState;
@@ -935,6 +1059,7 @@ function ResultView({
   runName: string;
   comparisonName: string;
   range: [number, number];
+  decor: ChartDecor;
   onMapViewStateChange: (viewState: ViewState) => void;
 }) {
   if (result.series.length === 0)
@@ -951,7 +1076,7 @@ function ResultView({
       />
     );
   if (state.chart === "heatmap") return <ResultHeatmapPanel result={result} />;
-  if (state.chart === "duration") return <ResultDurationPanel result={result} />;
+  if (state.chart === "duration") return <ResultDurationPanel result={result} decor={decor} />;
   if (state.chart === "map")
     return (
       <ResultMapPanel
@@ -971,6 +1096,7 @@ function ResultView({
       result={result}
       chart={state.chart}
       range={range}
+      decor={decor}
       comparison={
         comparison
           ? { result: comparison, runLabel: runName, comparisonLabel: comparisonName }
@@ -1008,6 +1134,36 @@ function comparisonData(
     }),
   );
   return { columns, rows };
+}
+
+/** The answers of the second queries a chart's options ask for; a query still loading, or failed, leaves its marks out. */
+function useOverlayResults(queries: OverlayQueries, resultId: string): OverlayResults {
+  const answer = (state: QueryState) => (state.status === "ready" ? state.data : null);
+  const average = answer(useResultQuery(queries.average, resultId));
+  const demandWeighted = answer(useResultQuery(queries.demandWeighted, resultId));
+  const highest = answer(useResultQuery(queries.highest, resultId));
+  const lowest = answer(useResultQuery(queries.lowest, resultId));
+  const capturePrice = answer(useResultQuery(queries.capturePrice, resultId));
+  const averagePrice = answer(useResultQuery(queries.averagePrice, resultId));
+  return useMemo(
+    () => ({ average, demandWeighted, highest, lowest, capturePrice, averagePrice }),
+    [average, demandWeighted, highest, lowest, capturePrice, averagePrice],
+  );
+}
+
+/** The value range widened to hold what the options draw beyond the query's own values. */
+function widenedRange(range: [number, number], overlays: OverlayResults): [number, number] {
+  const extra = [
+    ...[overlays.capturePrice, overlays.highest, overlays.lowest].flatMap((result) =>
+      (result?.series ?? []).flatMap((item) =>
+        item.values.filter((value): value is number => value !== null),
+      ),
+    ),
+    ...(scalarOf(overlays.averagePrice) === null ? [] : [scalarOf(overlays.averagePrice)!]),
+  ];
+  if (extra.length === 0) return range;
+  const [low, high] = extent(extra);
+  return [Math.min(range[0], low), Math.max(range[1], high)];
 }
 
 export function CustomElement({
@@ -1080,16 +1236,37 @@ export function CustomElement({
     () => [shown, comparison].filter((entry): entry is QueryResult => entry !== null),
     [shown, comparison],
   );
+  const options = useMemo(
+    () => activeOptions(item.chart, item.query, item.options),
+    [item.chart, item.query, item.options],
+  );
+  const overlayDefinitions = useMemo(
+    () => (problem ? NO_OVERLAYS : overlayQueries(item.chart, item.query, options, tables)),
+    [problem, item.chart, item.query, options, tables],
+  );
+  const overlays = useOverlayResults(overlayDefinitions, selectedRun.id);
+  const decor = useMemo<ChartDecor>(
+    () => ({ options, overlays, resolution: item.query.resolution ?? "snapshot" }),
+    [options, overlays, item.query.resolution],
+  );
+  const hasResolution = item.chart === "line" && item.query.groupBy[0] === "snapshot";
+  const setResolution = (resolution: Resolution | "snapshot") => {
+    const { resolution: _unused, ...rest } = item.query;
+    const next: CustomQuery = resolution === "snapshot" ? rest : { ...rest, resolution };
+    onChange({ query: next });
+  };
   // One value scale for both results, so equal heights and shades mean equal values.
-  const range = useMemo(
-    () =>
+  const range = useMemo(() => {
+    const own =
       item.chart === "stacked-bar" || item.chart === "area"
         ? stackedRange(results)
         : item.chart === "map"
           ? dataRange(results)
-          : valueRange(results),
-    [results, item.chart],
-  );
+          : valueRange(results);
+    return item.chart === "bar" || item.chart === "stacked-bar" || item.chart === "line"
+      ? widenedRange(own, overlays)
+      : own;
+  }, [results, item.chart, overlays]);
   const title = customElementTitle(item, table?.valueLabel ?? "Custom chart");
 
   const data = useMemo<ElementData>(() => {
@@ -1169,6 +1346,19 @@ export function CustomElement({
       ) : (
         shown && (
           <div className="absolute inset-0 pt-2">
+            {hasResolution && (
+              <Segmented
+                kind="radio"
+                ariaLabel="Resolution"
+                value={item.query.resolution ?? "snapshot"}
+                onChange={setResolution}
+                options={(["snapshot", "day", "week"] as const).map((value) => ({
+                  value,
+                  label: RESOLUTION_LABELS[value],
+                }))}
+                className="absolute top-2 right-0 z-10"
+              />
+            )}
             <ResultView
               state={item}
               result={shown}
@@ -1176,6 +1366,7 @@ export function CustomElement({
               runName={selectedRun.label}
               comparisonName={comparisonRun?.label ?? ""}
               range={range}
+              decor={decor}
               onMapViewStateChange={setMapViewState}
             />
           </div>
