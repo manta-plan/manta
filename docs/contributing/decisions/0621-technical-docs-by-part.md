@@ -253,7 +253,7 @@ It adds each other page as an outline, or splits it from an older page with the 
 
 Open pull requests change the older pages, so the first pull request moves each page with its text unchanged.
 Git then follows the move when an open pull request edits a moved page.
-The [plan](0621-technical-docs-by-part/plan.md#pull-request-description) has the result of a test merge of each such pull request.
+The description of [PR #621](https://github.com/manta-plan/manta/pull/621) has the result of a test merge of each such pull request.
 A later pull request rewrites a page only after the open pull requests that change the page have merged.
 
 The text of the outlines follows, one pull request for each page or pair of pages.
