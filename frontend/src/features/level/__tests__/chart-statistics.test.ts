@@ -21,23 +21,37 @@ describe("statistics per level", () => {
     expect(statisticsFor({ kind: "entity", entity: "g" }, true)).toEqual([]);
   });
 
-  it("says Starting in Build and Actual on a run result for capacity charts", () => {
-    expect(labels({ kind: "all-entities" }, false)).toContain("Starting load vs renewables");
-    expect(labels({ kind: "all-entities" }, true)).toContain("Actual load vs renewables");
+  it("defaults to run results in Inspect and keeps starting statistics available", () => {
+    const level: Level = { kind: "all-entities" };
+    const build = statisticsFor(level, false);
+    const inspect = statisticsFor(level, true);
+    expect(build[0].result).toBe(false);
+    expect(inspect[0].result).toBe(true);
+    expect(inspect.filter((s) => !s.result).map((s) => s.label)).toEqual(
+      build.filter((s) => !s.result).map((s) => s.label),
+    );
+    expect(inspect).toContainEqual(
+      expect.objectContaining({ label: "Starting load vs renewables", result: false }),
+    );
+    expect(inspect).toContainEqual(
+      expect.objectContaining({ label: "Actual load vs renewables", result: true }),
+    );
   });
 
   it("marks run result statistics, which Build greys out", () => {
     const all = statisticsFor({ kind: "all-entities" }, false);
-    expect(all.find((s) => s.base === "Dispatch by carrier")?.result).toBe(true);
-    expect(all.find((s) => s.base === "Load duration curve")?.result).toBe(false);
+    expect(all.find((s) => s.label === "Dispatch by carrier")?.result).toBe(true);
+    expect(all.find((s) => s.label === "Load duration curve")?.result).toBe(false);
   });
 
   it("drops capacity by carrier on a carrier level", () => {
     const level: Level = { kind: "carrier", ctype: "Generator", carrier: "solar" };
-    expect(statisticsFor(level, false).some((s) => s.base === "Capacity by carrier")).toBe(false);
+    expect(
+      statisticsFor(level, false).some((s) => s.label === "Starting capacity by carrier"),
+    ).toBe(false);
     expect(
       statisticsFor({ kind: "component", ctype: "Generator" }, false).some(
-        (s) => s.base === "Capacity by carrier",
+        (s) => s.label === "Starting capacity by carrier",
       ),
     ).toBe(true);
   });
@@ -48,7 +62,7 @@ describe("statistics per level", () => {
     expect(labels({ kind: "bus", bus: "b", location: null }, true)).toContain("Bus price");
   });
 
-  it("keeps base names unique within a level", () => {
+  it("keeps labels unique within a level", () => {
     const levels: Level[] = [
       { kind: "all-entities" },
       { kind: "component", ctype: "Generator" },
@@ -56,7 +70,7 @@ describe("statistics per level", () => {
       { kind: "all-locations" },
     ];
     for (const level of levels) {
-      const bases = statisticsFor(level, true).map((s) => s.base);
+      const bases = statisticsFor(level, true).map((s) => s.label);
       expect(new Set(bases).size).toBe(bases.length);
     }
   });
