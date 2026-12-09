@@ -4,6 +4,7 @@
 
 import json
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import uuid4
 
@@ -23,13 +24,15 @@ class FakeDatarecordSession:
 
 class FakeDatarecordSessionLauncher:
     """Stands in for Docker and the session containers: each started instance serves the
-    session's internal API in memory, at its endpoint, through `http`."""
+    session's internal API in memory, at its endpoint, through `http`, and answers a path
+    in `answers` with its function."""
 
     def __init__(self, stores: set[str], start_delay: float = 0.0, healthy: bool = True) -> None:
         self.stores = stores
         self.start_delay = start_delay
         self.healthy = healthy
         self.refusals: dict[str, int] = {}
+        self.answers: dict[str, Callable[[httpx2.Request], httpx2.Response]] = {}
         self.started: list[DatarecordSessionSpec] = []
         self.running: dict[str, FakeDatarecordSession] = {}
         self.http = httpx2.Client(transport=httpx2.MockTransport(self._handle))
@@ -53,6 +56,8 @@ class FakeDatarecordSessionLauncher:
             raise httpx2.ConnectError(f"{request.url.host} is not running", request=request)
         if request.headers["Authorization"] != f"Bearer {session.spec.api_secret}":
             return httpx2.Response(401, json={"detail": "Invalid API secret"})
+        if request.url.path in self.answers:
+            return self.answers[request.url.path](request)
         if request.url.path == "/health":
             return httpx2.Response(200, json={"status": "ok"})
         name = request.url.path.removeprefix("/registrations/")
@@ -77,3 +82,16 @@ class FakeDatarecordSessionLauncher:
             del session.registrations[name]
             return httpx2.Response(204)
         return httpx2.Response(200, json={**registered, **session.registrations[name]})
+
+
+class SessionFaults(httpx2.HTTPTransport):
+    """The app's transport to the session containers, which answers a request to a path in
+    `faults` with the fault's response or error instead of passing it on."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.faults: dict[str, Callable[[httpx2.Request], httpx2.Response]] = {}
+
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
+        fault = self.faults.get(request.url.path)
+        return super().handle_request(request) if fault is None else fault(request)

@@ -11,6 +11,7 @@ import type {
   RunSettings,
   StepSettings,
 } from "../../utils/playbookTypes";
+import { withoutFixed } from "./overrides";
 import { getPlaybookSteps } from "./steps";
 
 type Properties = Record<string, JsonSchemaProperty>;
@@ -80,29 +81,34 @@ function withResetDefaults(
 
 /**
  * The settings to send: every step key kept, but only settings its block declares and a user
- * may set.
+ * may set. A setting that the `with` of the step sets is left out.
  */
 export function buildSettings(playbook: PlaybookDetail, settings: RunSettings): RunSettings {
   const steps = getPlaybookSteps(playbook);
   const result: RunSettings = {};
 
   for (const [stepId, value] of Object.entries(settings)) {
-    const schema = steps.find((step) => step.id === stepId)?.configSchema;
+    const step = steps.find((item) => item.id === stepId);
 
-    if (schema === null || schema === undefined) {
+    if (step === undefined || step.configSchema === null) {
       // A key that is no block step passes through as it is, so the backend reports it.
       result[stepId] = value;
       continue;
     }
 
+    const schema = step.configSchema;
+
     const properties = schema.properties ?? {};
     const defs = schema.$defs ?? {};
 
-    result[stepId] = withResetDefaults(
-      prune(value, properties, defs),
-      playbook.default_settings[stepId] ?? {},
-      properties,
-      defs,
+    result[stepId] = withoutFixed(
+      step.with,
+      withResetDefaults(
+        prune(value, properties, defs),
+        playbook.default_settings[stepId] ?? {},
+        properties,
+        defs,
+      ),
     );
   }
 

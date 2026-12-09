@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { NEGLIGIBLE } from "../../project/lib/negligible";
 import type { Level } from "../level";
 import type { QueryContext } from "../level-sql";
 import {
@@ -65,15 +66,21 @@ const minus = (a: (number | null)[], b: (number | null)[]) =>
 const total = (values: (number | null)[]) =>
   values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0);
 
-/** Per-carrier series, largest first so the steadiest sit at the bottom of a stack; empty carriers dropped. */
-function carrierSeries(
+const peak = (values: (number | null)[]) =>
+  values.reduce<number>((largest, value) => Math.max(largest, Math.abs(value ?? 0)), 0);
+
+/**
+ * Per-carrier series, largest first so the steadiest sit at the bottom of a stack;
+ * carriers that never reach NEGLIGIBLE (in their own unit, before `factor`) dropped as solver noise.
+ */
+export function carrierSeries(
   lists: Map<string, (number | null)[]>,
   look: StatisticContext["carrier"],
   factor: number,
 ): SpecSeries[] {
   return [...lists.entries()]
+    .filter(([, values]) => peak(values) >= NEGLIGIBLE)
     .map(([carrier, values]) => ({ ...look(carrier || null), values: scale(values, factor) }))
-    .filter((series) => total(series.values) > 0)
     .sort((a, b) => total(b.values) - total(a.values));
 }
 

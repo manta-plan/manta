@@ -142,6 +142,7 @@ A commit makes a new revision from a scenario's current revision and moves the s
 
 1. The frontend posts the reference, the revision it expects there, and a changeset to `POST .../datarecord-stores/{store}/datarecord-revisions`.
    A changeset is an ordered list of operations in a JSON body of at most 10 MB.
+   Caddy refuses a longer body with 413.
    The MVP has only `set`; table payloads in a multipart body, `add`, and `remove` come later.
 2. The backend checks that the user owns the project, and that the reference is not `base` and still points to the expected revision.
    This is the compare half of a compare-and-swap, and it fails before any work starts.
@@ -168,7 +169,7 @@ A stop of the session during the commit then fails the commit as a transport err
 When a commit reaches the session, a session that does not answer within 60 seconds gives 504, and any other failure gives 502.
 A 422 with a `code` from the session, which refuses an operation or the commit, passes to the frontend unchanged.
 Every failure after the session has committed ends in `committed, unreferenced: <revision>`, because the revision exists and no reference points to it.
-[Datarecord session errors](https://github.com/manta-plan/manta/blob/main/docs/reference/backend/datarecord-session-errors.md) lists each error the frontend meets.
+[Datarecord session errors](../../reference/backend/datarecord-session-errors.md) lists each error the frontend meets.
 
 ### Failed claims
 
