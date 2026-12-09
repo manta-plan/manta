@@ -639,6 +639,74 @@ SELECT c.period, c.carrier, c.cost_type, c.eur / nullif(out.mwh, 0) AS value
 FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
   }),
   builtIn({
+    name: "merit_order",
+    label: "Merit order",
+    description:
+      "What each generator carrier offers and what each kind of demand bids, per bus and snapshot: the supply and demand curves of the market.",
+    unit: "GW",
+    valueLabel: "Power",
+    kind: "power",
+    columns: ["period", "snapshot", "bus", "bus_carrier", "carrier", "quantity"],
+    weighted: true,
+    assumptions: [
+      "`quantity` is Available (p_nom_opt × p_max_pu, or p_nom_opt without a series), Generated (the dispatch) and Available × cost for the generators, in GW; Demand and Demand × price for the demand bids. The two products are in GW × €/MWh, so a sum over places and an average over time divided by the matching power gives the offer's or bid's cost in €/MWh.",
+      "Offers are generators only, at the marginal_cost of that snapshot, else the constant. Storage is left out of the supply curve.",
+      "Demand is loads, bid at the highest offer of that snapshot (the price cap), and links that turn the bus's energy into another sector's (electrolysis, heat pumps), bid at their output bus's price × efficiency. Links between buses of one sector are transmission and are not demand.",
+      ACTIVE_RULE,
+      LOCATION,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), s AS (
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, g.carrier,
+        n.value * coalesce(pu.value, pk.value, 1) / 1e3 AS available,
+        greatest(g.p, 0) / 1e3 AS generated,
+        coalesce(ms.value, mk.value, 0) AS cost, t.w
+    FROM (
+        ${flows(["Generator"])}
+    ) g
+    JOIN t ON t.snapshot = g.snapshot
+    JOIN a ON a.entity = g.entity AND a.period = t.period
+    JOIN attributes.p_nom_opt n ON n.entity = g.entity
+    LEFT JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
+    LEFT JOIN attributes.p_max_pu pk ON pk.entity = g.entity AND pk.snapshot IS NULL
+    LEFT JOIN attributes.marginal_cost ms ON ms.entity = g.entity AND ms.snapshot = g.snapshot
+    LEFT JOIN attributes.marginal_cost mk ON mk.entity = g.entity AND mk.snapshot IS NULL
+), cap AS (
+    SELECT period, snapshot, max(cost) AS price FROM s GROUP BY ALL
+), d AS (
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, coalesce(g.carrier, 'load') AS carrier,
+        g.p / 1e3 AS demand, cap.price AS price, t.w
+    FROM (
+        ${flows(["Load"])}
+    ) g
+    JOIN t ON t.snapshot = g.snapshot
+    JOIN cap ON cap.period = t.period AND cap.snapshot = g.snapshot
+    UNION ALL
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, g.carrier,
+        g.p / 1e3, mp.value * coalesce(ef.value, 1), t.w
+    FROM (
+        ${flows(["Link"])}
+    ) g
+    JOIN t ON t.snapshot = g.snapshot
+    JOIN properties.connection oc ON oc.connection.entity = g.entity AND oc.connection.port = 1
+    JOIN manta.bus_location ob ON ob.bus = oc.bus
+    JOIN attributes.marginal_price mp ON mp.bus = oc.bus AND mp.snapshot = g.snapshot
+    LEFT JOIN attributes.efficiency ef ON ef.connection = oc.connection AND ef.snapshot IS NULL
+    WHERE g.p > 0 AND ob.carrier <> g.bus_carrier
+)
+SELECT period, snapshot, bus, bus_carrier, carrier, q.quantity,
+    CASE q.quantity WHEN 'Available' THEN available WHEN 'Generated' THEN generated ELSE available * cost END AS value, w
+FROM s CROSS JOIN (VALUES ('Available'), ('Generated'), ('Available × cost')) AS q(quantity)
+UNION ALL
+SELECT period, snapshot, bus, bus_carrier, carrier, q.quantity,
+    CASE q.quantity WHEN 'Demand' THEN demand ELSE demand * price END, w
+FROM d CROSS JOIN (VALUES ('Demand'), ('Demand × price')) AS q(quantity)`,
+  }),
+  builtIn({
     name: "unserved_energy",
     label: "Unserved energy",
     description:

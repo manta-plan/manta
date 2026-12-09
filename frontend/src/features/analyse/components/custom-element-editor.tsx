@@ -18,6 +18,8 @@ import {
   LuLock,
   LuGrid3X3,
   LuTrendingDown,
+  LuChartNoAxesColumn,
+  LuAudioWaveform,
   LuMap,
   LuPlay,
   LuPlus,
@@ -65,6 +67,8 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "map", label: "Bus map", icon: LuMap },
   { id: "heatmap", label: "Heat map", icon: LuGrid3X3 },
   { id: "duration", label: "Duration curve", icon: LuTrendingDown },
+  { id: "merit-order", label: "Merit order", icon: LuChartNoAxesColumn },
+  { id: "violin", label: "Violin plot", icon: LuAudioWaveform },
 ];
 
 const PLACEHOLDER_LABELS: Record<Placeholder, string> = {

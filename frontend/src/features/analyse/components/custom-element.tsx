@@ -52,10 +52,9 @@ import {
   useResultQuery,
   type QueryState,
 } from "../lib/use-result-data";
-import { CARRIER_GROUPS, carrierGroupOf } from "../lib/inspect-filters";
 import { useRegionFeatures } from "../lib/record-geo";
 import { NO_REGIONS, useHasMapRegions } from "../lib/map-availability";
-import { BAR_COLOR, CARRIER_COLORS, useChartColors } from "../../project/lib/use-element-chart";
+import { BAR_COLOR, useChartColors } from "../../project/lib/use-element-chart";
 import { categoryData, type ElementData } from "../lib/element-data";
 import { formatAmount, signedAmount } from "../lib/format-amount";
 import {
@@ -74,7 +73,9 @@ import { isConnectionResult, scaleDomain, type MapScale } from "../lib/map-lines
 import { MapLineLayers, MapLineLegend } from "./map-line-layers";
 import { LINE_LAYER_ID, useMapLines } from "../lib/use-map-lines";
 import type { ViewState } from "../../project/store/types";
-import { useProjectStore } from "../../project/store/project-store";
+import { seriesColor, useRecordCarrierColors } from "../lib/series-color";
+import { MeritOrderPanel } from "./merit-order-panel";
+import { ViolinPanel } from "./violin-panel";
 import { CustomElementEditor } from "./custom-element-editor";
 import { effectiveAggregate } from "../lib/record-result-source";
 import { SHEDDING_QUANTITIES } from "../lib/result-queries";
@@ -93,55 +94,11 @@ const CARTO_BASEMAP_STYLE = {
   dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
   light: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
 };
-const SERIES_PALETTE = [
-  "#5699ff",
-  "#f2a541",
-  "#3fae6a",
-  "#e0703a",
-  "#b07cf0",
-  "#3dbfb0",
-  "#e45f8c",
-  "#9aa5b1",
-];
-const SHED_COLOR = "#e5484d";
-const NAMED_COLORS: Record<string, string> = {
-  Capex: BAR_COLOR,
-  Opex: "#f2a541",
-  [SHEDDING_QUANTITIES.shed]: SHED_COLOR,
-  [SHEDDING_QUANTITIES.firm]: "#8b93a1",
-};
-
 /** How a line series of the shedding table is drawn: the firm capacity as a dashed threshold, the shed load as marks only where it is above zero. */
 function lineKind(name: string): "threshold" | "marks" | "line" {
   if (name === SHEDDING_QUANTITIES.firm) return "threshold";
   if (name === SHEDDING_QUANTITIES.shed) return "marks";
   return "line";
-}
-
-// The record's own carrier colours come first (PyPSA-Eur's tell CCGT from OCGT, solar from solar-hsat).
-function seriesColor(name: string, index: number, recordColors: Record<string, string>) {
-  const group = carrierGroupOf(name);
-  return (
-    NAMED_COLORS[name] ??
-    recordColors[name] ??
-    CARRIER_COLORS[name] ??
-    (group ? CARRIER_GROUPS.find((item) => item.id === group)?.color : undefined) ??
-    SERIES_PALETTE[index % SERIES_PALETTE.length]
-  );
-}
-
-/** The record's carrier colours, by carrier name. */
-function useRecordCarrierColors(): Record<string, string> {
-  const carriers = useProjectStore((s) => s.record?.carriers);
-  return useMemo(
-    () =>
-      Object.fromEntries(
-        Object.values(carriers ?? {}).flatMap((carrier) =>
-          carrier.color ? [[carrier.carrier, carrier.color]] : [],
-        ),
-      ),
-    [carriers],
-  );
 }
 
 /** The title an element falls back to: "Supply by carrier". */
@@ -1119,6 +1076,10 @@ function shapeProblem(state: CustomElementState): string | null {
     return "A heat map needs two columns: one for the X axis and one for the series.";
   if (state.chart === "duration" && x !== "snapshot")
     return "A duration curve needs the snapshot on the X axis, and optionally a column for the series.";
+  if (state.chart === "merit-order" && (x !== "carrier" || series !== "quantity"))
+    return "A merit order needs carrier on the X axis and quantity as the series: use the merit_order table.";
+  if (state.chart === "violin" && (x !== "snapshot" || !series))
+    return "A violin plot needs the snapshot on the X axis and a column for the series.";
   if (state.chart !== "number" && state.chart !== "table" && !x)
     return "Pick an X axis to draw this chart, or show it as a single number.";
   return null;
@@ -1160,6 +1121,8 @@ function ResultView({
     );
   if (state.chart === "heatmap") return <ResultHeatmapPanel result={result} />;
   if (state.chart === "duration") return <ResultDurationPanel result={result} decor={decor} />;
+  if (state.chart === "merit-order") return <MeritOrderPanel result={result} />;
+  if (state.chart === "violin") return <ViolinPanel result={result} />;
   if (state.chart === "map")
     return (
       <ResultMapPanel

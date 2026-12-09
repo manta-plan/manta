@@ -496,6 +496,28 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "duration",
     { average: true, demandWeightedAverage: true },
   ),
+  "price-violin-2050": spec(
+    "Price distribution by bus in 2050",
+    "Distribution of hourly prices at each bus: median, middle half, and the mean of all buses",
+    {
+      table: "prices",
+      aggregate: "avg",
+      groupBy: ["snapshot", "bus"],
+      where: [...follow("period", "buses", "bus_carriers"), IN_2050],
+    },
+    "violin",
+  ),
+  "merit-order-2050": spec(
+    "Merit order of electricity supply and demand in 2050",
+    "Available and generated output by marginal cost against demand bids, averaged over the selected days",
+    {
+      table: "merit_order",
+      aggregate: "avg",
+      groupBy: ["carrier", "quantity"],
+      where: [...follow("period", "time_range", "buses", "bus_carriers"), IN_2050],
+    },
+    "merit-order",
+  ),
   "capture-price-2050": spec(
     "Capture price by carrier in 2050",
     "Price earned per MWh delivered, at the AC buses; the percentage is the capture rate against the average price",

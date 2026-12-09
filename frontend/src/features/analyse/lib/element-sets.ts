@@ -20,7 +20,9 @@ export type CustomChart =
   | "number"
   | "map"
   | "heatmap"
-  | "duration";
+  | "duration"
+  | "merit-order"
+  | "violin";
 
 /** An element the user builds: a query of a result table and how to draw it. */
 export interface CustomElementState {
