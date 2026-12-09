@@ -13,7 +13,6 @@ from playbook_library.pypsa_helpers import (
     BUILT_COMPONENTS,
     Capacities,
     PyPSABlock,
-    fit_capacities,
     investment_periods,
     nominal_attr,
     optimize_network,
@@ -165,7 +164,6 @@ class MyopicCapacityExpansion(PyPSABlock[MyopicCapacityExpansionConfig]):
             n_period = self.period_network(n_agg, period)
             if previous is not None:
                 self.add_brownfield(n_period, previous)
-            fit_capacities(self, n_period, base)
             remove_unbuilt_cohorts(n_period, period)
             remove_unbound_limits(n_period)
             previous = self.optimize(n_period)
