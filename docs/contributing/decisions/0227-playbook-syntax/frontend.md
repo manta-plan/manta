@@ -29,17 +29,21 @@ With an issue, the validation answer has no plan, so the frontend shows every st
 
 ## State
 
-The table below shows the state of each element in the frontend on 6 December 2026.
+The table below shows the state of each element in the frontend on 9 December 2026.
 
 | Element | State | Where |
 | --- | --- | --- |
 | Types and API clients for the inputs and settings API | Merged | #564 |
 | Run form fields for `string`, `number`, `boolean`, and `choice` inputs | Merged | #565 |
 | Skipped top-level steps hidden, from `skipped_steps` | Merged | #564 |
-| Step details on the run page | Open PR | #592 |
+| Step details on the run page | Merged | #592 |
+| A log tab for each top-level step | Merged | #618 |
+| `with` values read-only, with the inputs of an expression found by regular expressions | Merged | #635 |
+| Stop a running run | Merged | #642 |
+| Publish the results of a completed run, which Inspect and Analyse then list | Merged | #649 |
 | The check while editing, and fields for the other input types and for record references | Steps 2 to 4 | manta-plan/manta#485, manta-plan/manta#532, manta-plan/manta#426 |
-| The full flow view, failures, logs, selections, and `with` values | Steps 5 to 9 | manta-plan/manta#486, manta-plan/manta#534, manta-plan/manta#530, manta-plan/manta#487 |
-| The output of a run, cancel, "Run again", and the display `name` | Steps 11 to 13 | manta-plan/manta#545, manta-plan/manta#189 |
+| The full flow view, failures, logs of nested steps, and selections | Steps 5 to 8 | manta-plan/manta#486, manta-plan/manta#534, manta-plan/manta#530 |
+| The output of a run, "Run again", the display `name`, and the inputs of an expression from the backend | Steps 11 to 13 and 15 | manta-plan/manta#545 |
 
 ## Steps
 
@@ -58,7 +62,7 @@ Each step also names what to see in the Run tab against a local stack.
 2. Check a draft while the user edits, and show every problem where it is.
    Files: `features/runs/store/runs-store.ts` (`planDraft`), `features/runs/components/run-detail-view.tsx`, `features/runs/components/playbook-inputs-form.tsx`, `features/runs/components/playbook-config-form.tsx`, `features/playbook-config/inputs.ts` (`splitInputIssues`), `api/manta.ts` (`getResponseErrorMessage`), `features/runs/__tests__/runs-store.test.ts`.
    `planDraft` sends the inputs, the settings from `buildSettings`, the project, and its data record, 300 ms after the last change to an input or a setting.
-   It aborts a request that a newer one replaces, and keeps the answer as one check object in place of `draftSkippedSteps` and `draftPlanIssues`.
+   It aborts a request that a newer one replaces, and keeps the answer as one check object in place of `draftSkippedSteps`, `draftPlanIssues`, and `draftResolvedSettings`.
    The check has four states that the Run tab shows: checking, checked, out of date, and failed with a retry button.
    Today a failed validation request is dropped without a word.
    A refused request shows as "Unprocessable Entity".
@@ -98,8 +102,8 @@ Each step also names what to see in the Run tab against a local stack.
    A setting of the kind `property` is a dropdown of the properties of its dimension.
    A name that an earlier step creates, through the kind `creates`, is an option of a later `property` field.
    `validation.ts` registers the keyword with Ajv, so that the local check accepts it.
-   `exclusiveSettings.ts` has a copy of the rule that `time_partition` needs exactly one of two settings.
-   Delete it after step 4 of the [plan for `playbook-library`](playbook-library.md), which puts that rule in the JSON schema.
+   `exclusiveSettings.ts` has a copy of the rule that `time_partition` needs exactly one of two settings, and `checkableGroups`, which #635 added to leave out the settings that `with` sets.
+   Delete the file, `checkableGroups` included, after step 4 of the [plan for `playbook-library`](playbook-library.md), which puts that rule in the JSON schema.
    This step closes the frontend part of manta-plan/manta#426.
    Check: the `aggregation.snapshot` setting of the expansion step offers `seg_730` after the `cluster` step names it.
    A `cluster` step with both `n_hours` and `segments` shows one issue.
@@ -111,10 +115,8 @@ Each step also names what to see in the Run tab against a local stack.
    A skipped step is greyed out, not hidden.
    Each node of a started run has the status of its own row.
    The settings panel opens for a nested block step, and stores its settings under its step path.
-   The steps of a run are read again while the run is not finished, where they are now read once.
-   Merge #592 first, or take its step details into this step.
    This step follows step 6 of the [plan for the backend](backend.md), and closes manta-plan/manta#486.
-   Check: a playbook with a nested `expand` shows three expansion nodes in a frame, two of them greyed out.
+   Check: a playbook with a nested `capacity-expansion` shows three expansion nodes in a frame, two of them greyed out.
 6. Show why a run or a step failed.
    Files: `features/runs/components/run-flow-node.tsx`, `features/runs/components/run-detail-view.tsx`, `features/runs/components/run-node-config-form.tsx`, a new `features/runs/failure-text.ts`.
    A failed node shows the `message` of its `failure`.
@@ -129,8 +131,8 @@ Each step also names what to see in the Run tab against a local stack.
    Check: a run whose block raises "the model is infeasible" shows that text on the node of the step.
 7. Show the log of one step.
    Files: `features/runs/components/run-logs.tsx`, `features/runs/api.ts`, `features/runs/types.ts`.
-   The log panel has the log of the run, and the log of the selected node, read by its path.
-   A failed node links to its log.
+   #618 shows a tab for the log of each top-level step, read by its id.
+   What remains is the log of a nested step, read by its path, and a link from a failed node to its log.
    This step follows step 8 of the [plan for the backend](backend.md), and closes manta-plan/manta#534.
    Check: the log of a failed `dispatch` node has the lines of that block run alone.
 8. Show the member that a step selects.
@@ -139,13 +141,13 @@ Each step also names what to see in the Run tab against a local stack.
    The settings panel has the same line, read-only, and names the input that sets the member.
    This step closes manta-plan/manta#530.
    Check: after a change of the `period` input, both nodes of `cluster-expand-dispatch-period` show the new period.
-9. Show the values that `with` sets.
+9. Show the values that `with` sets. Done in #635.
    Files: a new `features/playbook-config/overrides.ts`, `features/runs/components/playbook-config-form.tsx`, `features/runs/components/run-node-config-form.tsx`, `features/playbook-config/buildSettings.ts`, `features/playbook-config/steps.ts`, `features/playbook-config/validation.ts`.
    Every value that `with` sets is read-only.
    A value set through an expression shows its resolved value and the input that sets it, and a written-out value shows as written.
    `buildSettings` sends no value that `with` sets.
-   The flag for advanced users that unlocks written-out values is not part of this step.
-   This step closes manta-plan/manta#487, and closes manta-plan/manta#382 apart from the advanced override that #382 mentions.
+   The flag for advanced users that unlocks written-out values is future work, and not part of this plan.
+   #635 closes manta-plan/manta#487, and closes manta-plan/manta#382 apart from the advanced override that #382 mentions.
    Check: the `optimize_config.solver_name` field of an expansion step is read-only and names `solver_name`.
 10. Follow the removal of period settings and of default settings.
     Files: `features/playbook-config/steps.ts` (`getInitialSettings`), `features/playbook-config/buildSettings.ts`, `features/runs/components/run-node-config-form.tsx`, `features/runs/draft-storage.ts`, `utils/playbookTypes.ts`.
@@ -156,17 +158,18 @@ Each step also names what to see in the Run tab against a local stack.
     Check: a draft saved with `period: 2050` on the expansion step loads without an issue.
 11. Open the output of a run and its intermediate results.
     Files: `features/runs/components/run-detail-view.tsx`, `features/analyse/lib/result-source.ts`, `features/analyse/lib/inspect-filters.ts`, and the workspace component that uses it.
-    The run page shows the `output` of a run, and opens it in the Inspect and Analyse tabs.
-    The Inspect page lists the output of each earlier step under the output of the run, nested and with less weight.
+    #649 publishes the results of a completed run as `result` references, which the Inspect and Analyse tabs list with equal weight.
+    The run page shows the reference with the role `output`, and opens it in the Inspect and Analyse tabs.
+    The Inspect page lists the references with the role `intermediate` under the output of the run, nested and with less weight.
     A user can then open an intermediate result, such as the capacities before a dispatch.
     The Inspect tab offers only the periods that the run solved, from the selections of its steps.
     A period is a whole number in a selection and text in the Inspect filters today, so the filter compares them as the type of the dimension.
     This step follows step 9 of the [plan for the backend](backend.md), and closes manta-plan/manta#545.
     Check: after a run with `period: 2030`, the Inspect tab offers 2030 alone.
     A run of three steps lists two intermediate results under its output.
-12. Cancel a run, and repeat one.
-    Files: `features/runs/components/run-detail-view.tsx`, `features/runs/api.ts`, `features/runs/store/runs-store.ts`.
-    A running run has a Cancel button, which calls the route of step 11 of the [plan for the backend](backend.md).
+12. Repeat a run.
+    Files: `features/runs/components/run-detail-view.tsx`, `features/runs/store/runs-store.ts`.
+    #642 added the Stop button, which cancels a running run.
     A finished run has a "Run again" button, which makes a draft from the stored inputs and settings of the run.
     The draft of a failed run shows the issues of its failure on their fields until the first check of the draft.
     Check: "Run again" on a run with `period: 2030` opens a draft with that period and the changed settings.
@@ -179,6 +182,13 @@ Each step also names what to see in the Run tab against a local stack.
     It is to test whether the labels of `snapshot` have a `period` part, so that a record with a compound `snapshot` and no period still shows.
     This step follows energy-models/datarecord#205.
     Check: a record that was built from a network without investment periods shows its time series in the Analyse tab.
+15. Read the inputs of an expression from the backend.
+    Files: `features/playbook-config/overrides.ts`, `utils/playbookTypes.ts`, `features/runs/components/run-node-config-form.tsx`, `features/playbook-config/__tests__/overrides.test.ts`.
+    `describeOverride` in `overrides.ts` finds the inputs that a `with` value reads with regular expressions, through `inputsOf`.
+    It is to read them from `expression_inputs` of step 13 of the [plan for the backend](backend.md), so that the frontend parses no expression.
+    `inputsOf` and its patterns are deleted.
+    `isSetByExpression` reads the same field.
+    Check: the `optimize_config.solver_name` field of an expansion step names `solver_name`, and `overrides.ts` has no regular expression for `${{ }}`.
 
 ## Risks
 

@@ -29,14 +29,15 @@ The names of the flows and of the `step_path` and `step_name` parameters are the
 
 ## State
 
-The table below shows the state of each element in the runner on 6 December 2026.
+The table below shows the state of each element in the runner on 9 December 2026.
 
 | Element | State | Where |
 | --- | --- | --- |
 | `run-playbook` with the playbook document and the input values | Merged | #381, #556 |
-| Global time limits, the heartbeat, and the cancel of one awaited block run | Merged | #430 |
+| Global time limits and the heartbeat | Merged | #430 |
+| The cancel of a run, with the block run in flight and the `finish-playbook-run-cancellations` automation in `deploy.py` | Merged | #430, #642 |
 | The selection inside the `RevisionRef` of a `run-block` flow run | Open PR | #523 |
-| The cut in the `run-block` flow, the step path, the check of settings at the start of a run, the reason of a failed block, and the cancel of a run | Steps 1 to 5 | No PR has them |
+| The cut in the `run-block` flow, the step path, the check of settings at the start of a run, and the reason of a failed block | Steps 1 to 4 | No PR has them |
 
 ## Steps
 
@@ -79,12 +80,6 @@ A step that changes how a run behaves updates `docs/explanation/orchestration.md
    Where the error has a `setting_path`, as step 7 of the [plan for `playbook`](playbook.md) adds, the artifact also has one issue with the step path and the setting path, in the shape of the issues of step 3.
    Check: a test with a block that raises expects the artifact, and no traceback in it.
    A second test with a block that raises with a `setting_path` expects one issue in the artifact.
-5. Cancel the block run in flight when a user cancels a run.
-   Files: `src/runner/flows.py`, `tests/test_flows.py`.
-   The backend cancels the playbook run through Prefect, as step 11 of the [plan for the backend](backend.md) describes.
-   When the playbook run is cancelled, `_wait_for_block_run` cancels the block run that it waits for, as it does today when the time limit of a run ends.
-   The run then ends with the code `run.cancelled`, and the steps after the cancelled one are not run.
-   Check: a test with `prefect_test_harness` cancels a run with one running block, and expects both flow runs cancelled.
 
 ## Risks
 

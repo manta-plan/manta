@@ -49,7 +49,7 @@ Adds input types `coordinate` (`dim:` names the dimension; member passed as text
 Touches `playbook/` (9), `playbook-library/` (12), `backend/` (2), `docs/` (1). No review threads.
 
 **manta-plan/manta#547** (closes manta-plan/manta#464).
-Deletes the model-specific default config YAMLs (`playbook-library/.../playbooks/configs/`), moving values to block defaults or required playbook inputs; adds `add_load_shedding` and a `load_shedding` group to `rolling_horizon_dispatch`. Notes that until #484 lands, all playbooks run at full time resolution because users cannot set time segments.
+Deletes the model-specific default config YAMLs (`playbook-library/.../playbooks/configs/`), moving values to block defaults or required playbook inputs; adds `add_load_shedding` and a `load_shedding` group to `rolling_horizon_dispatch` (since #645, `load_shedding` sits at `preparation.load_shedding` on `main`). Notes that until #484 lands, all playbooks run at full time resolution because users cannot set time segments.
 Touches `playbook-library/` (16), `backend/` (4), `docs/` (2). Three unresolved CodeRabbit threads on dispatch window checks; no design questions.
 
 ### 1b. Backend/frontend "inputs and settings" stack
@@ -441,3 +441,27 @@ Decided by the author on 2026-12-07:
   `datarecord` has this today, so it needs no change there.
 - Until `playbook-library` uses both, it reads past the cut through `narrowed_period`, `unnarrowed` and `_with_period`.
 - The backend reads the dimensions and the parts of compound labels of a store from the manifest of the data record, so validation can accept `select: {weather_year: 2010}` (#269).
+
+---
+
+## 9. Refresh on 2026-12-09
+
+Sections 1 to 8 keep their own dates; this section lists only the differences.
+`main` is at `54d6140261543d484eaad8930c48b9c8d80168ee` (#670).
+
+### 9a. Merged since the refresh of 2026-12-06
+
+| PR | Merged | Commit | What it changed for ADR 227 |
+| --- | --- | --- | --- |
+| manta-plan/manta#572 | 2026-12-07 12:54 | `fa94dbdd` | `GET /v1/runs/{id}/logs?step=<id>` reads the log of a top-level step from the block run whose `step_name` matches. `KristijanFaust-OET` on paging: "Not needed for the MVP. No MVP playbook will have 200+ child runs, and after the MVP the datasource will change from prefect to manta DB." |
+| manta-plan/manta#588 | 2026-12-07 11:46 | `e2f66842` | Removes the "Use defaults" button. |
+| manta-plan/manta#619 | 2026-12-07 18:39 | `3e21f026` | Renames the shipped playbooks to `capacity-expansion` and `capacity-expansion-plus-dispatch`, with their files under `configs/`; deletes `cluster_expand_dispatch.yaml`; sets `initial_data.dims: [period, snapshot]`; serves a seeded run from `Run.snapshot`. |
+| manta-plan/manta#592 | 2026-12-07 20:07 | `3b2bf29d` | Shows the status and details of each step on the run page, and reads the steps again while a run is not finished. |
+| manta-plan/manta#618 | 2026-12-08 15:35 | `6d93ec3c` | Shows a log tab for each top-level step. |
+| manta-plan/manta#642 | 2026-12-09 08:48 | `29b74658` | `POST /v1/runs/{run_uuid}/cancel` and a Stop button; the run goes to `CANCELLING`, then `CANCELLED`, with the message "Stopped by the user." and no `failure`; 409 for a finished run; the `finish-playbook-run-cancellations` automation in `runner/src/runner/deploy.py`. |
+| manta-plan/manta#635 | 2026-12-09 09:31 | `a469bd40` | Greys out the settings that `with` sets; `features/playbook-config/overrides.ts` finds the inputs of an expression with regular expressions; `checkableGroups` in `exclusiveSettings.ts`. |
+| manta-plan/manta#645 | 2026-12-09 09:31 | `5b45073c` | Moves `load_shedding` to `preparation.load_shedding` on the dispatch block; leaves two `model_validator` rules in `pypsa_configs.py`, `overlap_must_be_shorter_than_horizon` and `drop_needs_entity`. |
+| manta-plan/manta#649 | 2026-12-09 11:05 | `e2cdf37c` | Publishes a `result` reference in `store.json` for each completed step whose block is in `RESULT_BLOCKS`, with equal weight and no new table, after ADR 637. |
+
+Still open: #516, #523, #533, #547, #320.
+#575 is closed, and ADR 227 holds its decisions.

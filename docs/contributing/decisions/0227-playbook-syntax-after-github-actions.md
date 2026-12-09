@@ -145,6 +145,7 @@ The steps that run, and the settings of each, therefore follow from values that 
   It gives `c` whenever `b` is `false`, `0`, `''`, or `null`, so `case(a, b, c)` is the form to use for a conditional value.
 - Only `playbook` evaluates an expression.
   The backend and the runner call `playbook`; the frontend asks the backend which steps a run leaves out.
+  The backend also returns the inputs that each expression in a `with` value reads, so the frontend parses no expression.
 
 ### Nested playbooks
 
@@ -224,6 +225,13 @@ A `select` or a `coordinate` input on `timestep` therefore works only on a recor
 The output of a run is the revision that its last step returned.
 After steps that select one member after another, it has the results at every selected member.
 The revision of each earlier step is an intermediate result.
+When a run has completed, the backend publishes its results as references of the kind `result` in the store's `store.json`.
+[ADR 637][adr-637] decides this, and [#649][] builds it.
+It publishes each step whose block declares `RESULT`, such as the capacity expansion and dispatch blocks.
+A playbook must end with such a block: `playbook` refuses one whose last planned step has a block without `RESULT`, with a `structure` issue.
+The output of a run is therefore always published.
+Each reference has a `role`, which is `output` for the last step and `intermediate` for an earlier one.
+Manta adds no table to Postgres for results.
 The frontend lists the intermediate results under the output of the run, with less weight, so that a user can inspect any of them.
 
 ### Checks while a user prepares a run
@@ -255,7 +263,7 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - Every request that the API refuses has a `code` and a `message`, with its issues where it has any.
 - A failed run and a failed step have a `failure` with a code and a message.
   A code names one cause: settings that the check at the start refused, an error that a block raised, or a killed container.
-  The other causes are the time limit of a block and of a run that an instance sets ([#430][]), a cancel, and a lost worker.
+  The other causes are the time limit of a block and of a run that an instance sets ([#430][]), and a lost worker.
 - A `failure` has `issues` of the same shape as the issues of a draft, wherever the cause has a place in the settings.
   The check at the start of a run gives one issue for each setting it refuses.
   A block that knows which of its settings is at fault raises `BlockRunError` with the path of that setting.
@@ -266,8 +274,9 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
   A step that a cancel stopped is cancelled; a step after a failed step is not run.
   The frontend shows a status that it does not know by its name.
 - A step has a log of its own, because the reason of a failed block is often only there.
-- A user can cancel a running run.
-  The cancel also stops the block run in flight.
+- A user can stop a running run with the Stop button, which cancels it ([#642][]).
+  The run is then cancelled, with the state message "Stopped by the user." and no `failure`.
+  The cancel also stops the block run in flight; a finished run cannot be stopped.
   "Run again" on a finished run starts a draft from the inputs and settings that the run stored.
 
 ### Options not chosen
@@ -439,6 +448,7 @@ Until the backend reads the data record, it cannot check a member or offer the l
 `playbook` then checks the type of a member only when the block runs.
 A wrong member fails the run at that step; the run form does not show it.
 A playbook also lists its starting dimensions in `initial_data` until then.
+Once the backend reads the record, `initial_data` is deprecated, and `playbook` reads the starting dimensions from the record alone.
 
 ### The frontend relies on the backend, which relies on Prefect
 
@@ -446,8 +456,14 @@ The frontend has no evaluator, so it asks the backend which steps a run leaves o
 While the inputs have an issue, the backend returns no plan.
 The frontend then shows every step.
 The backend stores the inputs and settings that the caller sent, not the settings that each block received.
-It reads the steps, failures, and logs of a run from Prefect.
-A PR that renames a flow or a parameter of the runner therefore changes the backend too.
+For the MVP, it reads the steps, failures, and logs of a run from Prefect, without paging.
+No playbook of the MVP has 200 block runs, which is the most that Prefect returns for one request ([#572][]).
+A PR that renames a flow or a parameter of the runner changes the backend too.
+
+### Run data in Manta's database is a reason to read this ADR again
+
+After the MVP, the backend is to read the steps, failures, and logs of a run from Manta's database, not from Prefect.
+Read this ADR again then, because its backend lists the steps of a run from the `run-block` flow runs in Prefect.
 
 ### Stored playbooks are a reason to read this ADR again
 
@@ -471,5 +487,9 @@ Read this ADR again then, because its run request sends the inputs and settings 
 [#551]: https://github.com/manta-plan/manta/pull/551
 [#556]: https://github.com/manta-plan/manta/pull/556
 [#561]: https://github.com/manta-plan/manta/pull/561
+[#572]: https://github.com/manta-plan/manta/pull/572
 [#614]: https://github.com/manta-plan/manta/pull/614
+[#642]: https://github.com/manta-plan/manta/pull/642
+[#649]: https://github.com/manta-plan/manta/pull/649
+[adr-637]: 0637-publish-the-results-of-a-finished-run-as-references.md
 [datarecord#205]: https://github.com/energy-models/datarecord/issues/205

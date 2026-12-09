@@ -27,7 +27,7 @@ We do not add a second evaluator.
 
 ## State
 
-The table below shows the state of each element in `playbook` on 6 December 2026.
+The table below shows the state of each element in `playbook` on 9 December 2026.
 
 | Element | State | Where |
 | --- | --- | --- |
@@ -41,6 +41,7 @@ The table below shows the state of each element in `playbook` on 6 December 2026
 | `case()`, the cut, `excludes`, `selectable`, typed members | Steps 1 to 3 | No PR has them |
 | Issues from every layer, with codes, and checks against the record | Steps 5 and 6 | No PR has them |
 | The address of a block run, its four errors, and the display `name` | Steps 7 and 8 | No PR has them |
+| The inputs that each expression in a `with` value reads | Step 10 | #635 finds them with regular expressions in the frontend |
 
 ## Steps
 
@@ -94,14 +95,16 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Files: `blocks/record_refs.py`, `playbooks/validation.py`, and their tests.
    `find_playbook_issues` already takes a `RecordContents` as `record`, with the labels of each dimension as text.
    `RecordContents` gains the dimensions that the record populates, the type of the labels of each, whether each is ordered, and whether its labels are compound.
-   With `record`, the `dims` check starts from the dimensions of the record, and no longer from `initial_data`.
-   `find_playbook_issues` returns a `dims` issue for a dimension in `initial_data` that the record lacks, and for a member or a coordinate value that the record does not have.
+   With `record`, the `dims` check starts from the dimensions of the record, and ignores `initial_data`.
+   Loading a playbook that sets `initial_data` raises a `DeprecationWarning` that says to remove the key.
+   The shipped playbooks drop `initial_data` in the same PR.
+   `find_playbook_issues` returns a `dims` issue for a member or a coordinate value that the record does not have.
    It returns an `inputs` issue for a value of the wrong type or a comparison between two types.
    With no `record`, it checks only that a member is text or a whole number.
    The type of the labels comes from the schema in the manifest of the record.
    A `select` or a `coordinate` input names a part of a compound dimension, such as `timestep` or `period`.
    One that names the compound dimension itself, such as `snapshot`, is a `dims` issue that names the parts to use.
-   Check: tests for `select: {period: '2030'}` on whole-number labels expect one `inputs` issue, for `2031` one `dims` issue, and for `expand` on a record with periods one `dims` issue.
+   Check: tests for `select: {period: '2030'}` on whole-number labels expect one `inputs` issue, for `2031` one `dims` issue, and for `capacity-expansion` on a record without periods one `dims` issue.
 7. Give each block run an address, and each failure a type.
    Files: `playbooks/execution.py`, `playbooks/validation.py`, `playbooks/__init__.py`, `playbooks/tests/test_block_runner.py`.
    `StepAddress(path)` has the ids of a step and of the steps around it, and its text is `plan/expansion_myopic`.
@@ -122,6 +125,25 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    `apply_settings` refuses a run setting at any path that `with` sets, as it already refuses one that replaces a value set through an expression.
    The flag for advanced users that unlocks written-out values is not part of this step.
    Check: a run that sets `cluster.n_hours` on `capacity-expansion-plus-dispatch` gets a `config` issue at `cluster` and `n_hours`.
+10. List the inputs that each expression in a `with` value reads.
+    Files: `playbooks/planner.py`, `playbooks/__init__.py`, `playbooks/tests/test_planner.py`.
+    A new `expression_inputs(playbook)` returns, for each block step by step path, the settings that `with` sets through an expression.
+    Each setting maps to the sorted names of the inputs that its expressions read, through `refs` of `playbooks/expressions.py`.
+    A setting path is text joined with `.`, such as `aggregation.snapshot`.
+    For a step of a nested playbook, it follows the `with` of the nested step, or `inputs: inherit`, to the inputs of the outer playbook.
+    It reads no input values, so it has the same answer for every draft of a playbook.
+    The backend then passes it to the frontend, which today finds the names with regular expressions in `features/playbook-config/overrides.ts` (#635).
+    Check: a test on the example playbook in the ADR's Decision section expects `{"cluster": {"name": ["segments"], "segments": ["segments"]}, "expansion": {"aggregation.snapshot": ["segments"]}}`.
+11. Refuse a playbook that does not end with a result block.
+    Files: `blocks/core.py`, `blocks/registry.py`, `playbooks/validation.py`, and their tests.
+    `MantaBlock` gains `RESULT: ClassVar[bool] = False`, and the catalogue entry of a block gains `result`.
+    Raise `CATALOGUE_VERSION` by one.
+    `find_playbook_issues` returns a `structure` issue when the last planned block step, nested steps included, has a block without `RESULT`.
+    It checks the planned steps, so an `if` that skips the last result block also gives the issue.
+    The message names the step and says that a playbook must end with a block whose output is a result, such as a capacity expansion or a dispatch.
+    Step 7 of the [plan for `playbook-library`](playbook-library.md) sets the flag, in the same PR.
+    Check: a test with `time_partition` as the last step expects one `structure` issue at that step.
+    A second test with `if: ${{ inputs.run_dispatch }}` on the last step of the ADR's example expects no issue, because `expansion` is then the last planned step.
 
 ## Risks
 

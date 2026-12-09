@@ -16,7 +16,7 @@ Each element of the ADR links to the PR that builds it, or to the issue that tra
 
 Out of scope: block internals such as rolling horizon windows (manta-plan/manta#362), and the Kubernetes executor (manta-plan/manta#77, manta-plan/manta#190).
 
-[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb` and refreshed on 2026-12-06.
+[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb`, and refreshed on 2026-12-06 and on 2026-12-09 against `origin/main` at `54d61402`.
 It lists every PR and issue, the before state, the after state, and the gaps.
 
 ## Decision outline
@@ -48,12 +48,12 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | Default config files | Removed; values become block defaults or required inputs | Decided, open PR | #547 (#464) |
 | Record references in settings | `x-manta-record` on block settings | Decided, merged 2026-12-04; frontend and backend use not started | #312 (#311), #426 |
 | Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it cannot replace a value that `with` sets; a flag for advanced users, not built, will unlock written-out values; the backend stores both as sent | Two mappings merged 2026-12-04; the lock on written-out values decided 2026-12-08, and #556 still lets a run replace them | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
-| Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps` and `resolved_settings` | Decided, merged 2026-12-04 | #561 (#481) |
+| Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps`, `resolved_settings`, and the inputs that each expression in a `with` value reads | Decided, merged 2026-12-04; the inputs of an expression decided 2026-12-09, and #635 reads them with regexes in the frontend | #561 (#481), #635 |
 | Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
 | Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=` | Decided 2026-12-06 | #556, #561 threads, #480 |
 | Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record; `check-settings` at the start of a run | Proposed in this ADR | #485, #269, #489 |
-| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step, with issues on the fields at fault where it has a place in the settings; a status and a log per step; cancel and "Run again" | Proposed in this ADR; the log of a step in an open PR | #572 (#537), #534, #189 |
-| Output of a run | The revision of its last step; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab | Decided 2026-12-06, proposed in this ADR | #370, #545 |
+| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step, with issues on the fields at fault where it has a place in the settings; a status and a log per step; cancel and "Run again" | Proposed in this ADR; the log of a top-level step merged; cancel merged as Stop, with no `failure` | #572 (#537), #618 (#534), #642 (#189) |
+| Output of a run | The revision of its last step; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab; each is a `result` reference in `store.json` with a `role` | Decided 2026-12-06 and 2026-12-09; references merged in #649, the `role` proposed in this ADR | #649, ADR 637, #370, #545 |
 
 ## Plans for each part
 
@@ -63,7 +63,7 @@ Each part of the repository has a plan of its own, with its state, its numbered 
 | --- | --- | --- |
 | `playbook` | [`playbook.md`](playbook.md) | Every key of the ADR parses, is checked, and runs with `LocalBlockRunner`. |
 | `playbook-library` | [`playbook-library.md`](playbook-library.md) | A shipped playbook uses `select` and a `coordinate` input, and every rule of a block is in its JSON schema. |
-| Runner | [`runner.md`](runner.md) | Each block run has its step path, a run checks its settings first, and a cancel stops the block run in flight. |
+| Runner | [`runner.md`](runner.md) | Each block run has its step path, a run checks its settings first, and a failed block states its reason. |
 | Backend | [`backend.md`](backend.md) | The API checks a draft against the record, and returns selections and the steps, failures, logs, and output of a run by path. |
 | Frontend | [`frontend.md`](frontend.md) | The Run tab prepares, starts, follows, cancels, and repeats a run with any element. |
 
@@ -79,7 +79,7 @@ A stage may add syntax to `playbook` that the backend and the frontend do not su
    The run form cannot enter a `coordinate`, `list`, or `dict` input yet.
    The shipped `cluster-expand-dispatch-period` gives its `coordinate` input a default, so it runs; the backend answers 501 for a playbook with a required input of those types.
 2. Early checks, errors, and the web app for that syntax.
-   `playbook` steps 5 to 9, `playbook-library` steps 4 to 6, runner steps 2 to 5, backend steps 2 to 12, and frontend steps 1 to 9 and 11 to 14.
+   `playbook` steps 5 to 11, `playbook-library` steps 4 to 7, runner steps 2 to 4, backend steps 2 to 10, 12, and 13, and frontend steps 1 to 8 and 11 to 15.
    A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
    After this stage, a user starts `cluster-expand-dispatch-period` with a period from the project's record, and sees every problem on its field while they edit.
    A failed run shows which step failed, why, and its log.
@@ -99,8 +99,9 @@ No single plan has these, so the last PR of each stage has them.
   Each new environment variable goes in the compose files under `docker/` and in the workflow that deploys an instance.
 - The removal of what a stage replaces: runs in an older shape, and issues that the stage closes.
 
-`initial_data` stays in the syntax after stage 2.
-A check with a data record no longer reads it, and a check without one, such as a run with `LocalBlockRunner`, still does.
+`initial_data` is deprecated in stage 2, by step 6 of the [plan for `playbook`](playbook.md), because every check reads the starting dimensions from the data record.
+A caller that runs a playbook has a revision, `LocalBlockRunner` included, so it passes the record to the check.
+The last PR of stage 2 removes `initial_data` from the syntax.
 
 The last PR to merge rewrites the Design section of the ADR as built and deletes this folder, as the ADR index states.
 
@@ -108,6 +109,7 @@ The last PR to merge rewrites the Design section of the ADR as built and deletes
 
 - The PRs move while the ADR is in review.
   The refresh of 2026-12-06 found #551 to #573 and #312 merged since the survey.
+  The refresh of 2026-12-09 found #572, #592, #618, #619, #635, #642, #645, and #649 merged.
   Before the ADR is accepted, refresh PR states again with `gh pr list --repo manta-plan/manta --state all --search "playbook"` and update `sources.md` and the state columns of the ADR.
 - The ADR decides the cut of `select`, `excludes`, and `selectable`, and no PR has them yet.
   The head of #523 (`ae5584c8`) still has blocks that read `self.selection`.
