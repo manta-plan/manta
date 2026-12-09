@@ -116,7 +116,7 @@ interface LevelState {
   pickedSeries: PickedSeries[];
   togglePickedSeries: (series: PickedSeries) => void;
   setPickedSeries: (series: PickedSeries[]) => void;
-  /** The chart drawer's mode, the statistic chosen (by base name, kept across levels that have it) and the attribute chosen in Attributes mode ("Generator · p_max_pu"). */
+  /** The chart drawer's mode, the statistic chosen (by label, kept across levels that have it) and the attribute chosen in Attributes mode ("Generator · p_max_pu"). */
   chartMode: ChartDrawerMode | null;
   setChartMode: (mode: ChartDrawerMode) => void;
   chartStatistic: string | null;
