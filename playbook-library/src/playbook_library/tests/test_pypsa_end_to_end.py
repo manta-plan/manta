@@ -10,6 +10,8 @@ shipped playbooks fix an aggregation that only a real model fits, so the tiny ne
 run a playbook of the same blocks whose settings are left free.
 """
 
+from pathlib import Path
+
 import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
@@ -208,8 +210,8 @@ def test_expansion_of_a_real_network_matches_the_pypsa_eur_reference(
     objectives = []
 
     class Recorded(block_cls):
-        def optimize(self, n: pypsa.Network) -> pypsa.Network:
-            solved = super().optimize(n)
+        def optimize(self, n: pypsa.Network, solver_dir: Path | None) -> pypsa.Network:
+            solved = super().optimize(n, solver_dir)
             objectives.append(solved.objective)
             return solved
 

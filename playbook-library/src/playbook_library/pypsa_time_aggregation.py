@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 from datarecord import LazyRelations, RecordLike, Revision, Schema
+from datarecord.schema.meta import Meta
 from datarecord.schema.schema import cast_declared
 from datarecord.tools.pypsa import PyPSA
 from duckdb import CaseExpression, DuckDBPyConnection, DuckDBPyRelation
@@ -280,6 +281,7 @@ def write_expanded_results(
     name: str,
     multi_investment_periods: bool,
     left_out: Sequence[str] = (),
+    meta: Meta | None = None,
 ) -> Revision:
     """Store the results of `n_c` at every snapshot of `rev`, as one child revision of it.
 
@@ -307,8 +309,8 @@ def write_expanded_results(
     cluster does the cap never bind and the expanded dispatch balance per cluster. The
     expanded dispatch never balances at each snapshot.
 
-    Raises `NotImplementedError` for a stochastic network. Raises `ValueError` if `rev`
-    has no valid `snapshot.<name>`, or `n_c` is not clustered by it.
+    The child has `meta`. Raises `NotImplementedError` for a stochastic network. Raises
+    `ValueError` if `rev` has no valid `snapshot.<name>`, or `n_c` is not clustered by it.
     """
     if n_c.has_scenarios:
         raise NotImplementedError("Expanding the results of a stochastic network")
@@ -352,4 +354,4 @@ def write_expanded_results(
         return held(rel, members, axis)
 
     attributes = LazyRelations(tuple(results.attributes), expanded)
-    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev)
+    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev, meta=meta)

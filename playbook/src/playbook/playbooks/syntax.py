@@ -93,6 +93,7 @@ InputSpec = Annotated[
 class _StepDoc(Strict):
     id: Identifier
     if_: Expr | None = Field(None, alias="if")
+    debug: bool | None = Field(None, strict=True)
 
 
 class BlockStepDoc(_StepDoc):
@@ -146,6 +147,7 @@ class PlaybookDoc(Strict):
         default_factory=dict, json_schema_extra={"additionalProperties": False}
     )
     steps: list[StepDoc] = Field(min_length=1)
+    debug: bool | None = Field(None, strict=True)
 
 
 PlaybookStepDoc.model_rebuild()

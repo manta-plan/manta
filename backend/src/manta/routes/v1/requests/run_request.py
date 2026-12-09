@@ -52,6 +52,11 @@ class CreateRunRequest(BaseModel):
     playbook: PlaybookRequest
     data_record: DataRecordRequest
 
+    debug: bool = False
+    """Whether a step runs in debug if neither it nor any playbook around it sets
+    `debug`. A step in debug keeps the LP files and the full solver log of each model it
+    solves, which `GET /v1/runs/{run_uuid}/steps/{step}/debug-files` lists."""
+
 
 class GetRunLogsRequest(BaseModel):
     step: str | None = None
@@ -62,3 +67,8 @@ class GetRunLogsRequest(BaseModel):
     offset: int = Field(default=0, ge=0)
     """How many lines to leave out from the start of the log: the number the caller
     already has, to read the lines after them."""
+
+
+class CreateDebugFilesLinkRequest(BaseModel):
+    name: str | None = None
+    """One of the step's debug files by name, or None for a ZIP of all of them."""

@@ -44,6 +44,7 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
+  debug_files.py                Where a block in debug keeps its solver files, for any framework
   datarecord_helpers.py         What block settings can name in a datarecord revision
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the aggregated Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
@@ -104,7 +105,9 @@ That `dev` has no PyPSA and its tests still pass is the check that a block's dep
 3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.
    Blocks never open files themselves, which is what lets the same block run against a local file or object storage unchanged.
    A helper only one block needs is a method on that block's class; `pypsa_helpers` holds only what blocks share.
-4. Regenerate the catalogue (below) and add tests (below).
+4. Solve through `solve_and_write`, with the `debug_folder(self, base)` of the run (from `debug_files`), and pass the `solver_dir` that your `optimize` takes on to `optimize_network`.
+   A run in debug then keeps the LP file and the HiGHS log of every solve in the store, and names their folder in the `meta` of each revision it writes.
+5. Regenerate the catalogue (below) and add tests (below).
 
 Keep PyPSA imports inside the block modules.
 `__init__.py`, `playbooks/` and the catalogue must all keep working in an environment that has never heard of PyPSA.

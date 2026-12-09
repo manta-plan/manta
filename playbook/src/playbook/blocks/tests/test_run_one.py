@@ -48,6 +48,20 @@ def test_a_block_runs_and_reports_where_its_result_went(capsys, initial_revision
     assert steps(result) == ["ran"]
 
 
+@pytest.mark.parametrize(
+    ("flags", "label"),
+    [
+        ([], "FakeLabelsItsRun debug=False"),
+        (["--step", "plan/expand", "--debug"], "plan/expand debug=True"),
+    ],
+    ids=["defaults", "step-and-debug"],
+)
+def test_the_step_and_debug_flags_reach_the_block(capsys, initial_revision, flags, label):
+    revision = json.dumps(initial_revision.to_dict())
+    assert main(["fake_labels_its_run", "--revision", revision, *flags]) == 0
+    assert steps(_result_from(capsys)) == [label]
+
+
 def test_an_unknown_block_fails_rather_than_guessing():
     with pytest.raises(BlockNotRegisteredError):
         main(["no_such_block", "--revision", "{}"])

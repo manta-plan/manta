@@ -89,6 +89,8 @@ def test_each_kind_of_step_is_told_apart():
             id="required-with-default",
         ),
         pytest.param(one_input({"type": "string", "required": "yes"}), id="required-not-bool"),
+        pytest.param({**one_step({"id": "a", "block": "b"}), "debug": "true"}, id="debug-not-bool"),
+        pytest.param(one_step({"id": "a", "block": "b", "debug": "true"}), id="step-debug-str"),
         pytest.param(
             {
                 "name": "x",

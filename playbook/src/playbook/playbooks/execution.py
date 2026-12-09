@@ -14,7 +14,8 @@ blocks in this process, which is what tests and plain local use want. An orchest
 manages - a container, a cluster job - and this package never learns which
 orchestration tool that is.
 
-`plan` decides once, before the first step, which steps run (see `planner`). No step
+`plan` decides once, before the first step, which steps run, and which of them run in
+debug (see `planner`). No step
 runs unless the playbook passes every check against its inputs (see `validation`). A
 run that cannot work therefore stops before its first step.
 """
@@ -33,8 +34,9 @@ class BlockRunner(Protocol):
 
     `execute_playbook` walks the steps, so a runner never receives a playbook or a
     step. It receives one block at a time, with the settings of the block evaluated.
-    `step_path` is a label only, which the runner can use to name the work in the
-    system it drives.
+    `step_path` names the work in the system the runner drives, and is the `step` of
+    the block. With `debug`, the block keeps the files that help to find out why a run
+    went wrong (see `MantaBlock`).
     """
 
     def run_block(
@@ -44,6 +46,7 @@ class BlockRunner(Protocol):
         step_path: tuple[str, ...],
         config: dict,
         revision: RevisionRef,
+        debug: bool,
     ) -> RevisionRef:
         """Run `block` on `revision` and return the revision it produced."""
         ...
@@ -59,6 +62,7 @@ class LocalBlockRunner:
         step_path: tuple[str, ...],
         config: dict,
         revision: RevisionRef,
+        debug: bool,
     ) -> RevisionRef:
         # Imported here: only running a block in this process opens stores, which
         # needs the `playbook[run]` extra; driving one elsewhere does not.
@@ -66,7 +70,7 @@ class LocalBlockRunner:
 
         from playbook.blocks.run import open_revision
 
-        instance = block.block_class()(config)
+        instance = block.block_class()(config, step="/".join(step_path), debug=debug)
         with closing(Workspace()) as workspace:
             return RevisionRef.from_revision(instance.run(open_revision(workspace, revision)))
 
@@ -77,21 +81,30 @@ def execute_playbook(
     inputs: dict,
     *,
     runner: BlockRunner | None = None,
+    debug: bool = False,
 ) -> RevisionRef:
     """Run `playbook` with `inputs`, and return the revision of the last step.
+
+    `debug` is whether a block runs in debug if neither its step nor any playbook
+    around it sets `debug`. Otherwise the innermost of them that sets `debug` decides
+    (see `plan`).
 
     Raises:
         PlaybookHasIssuesError: If the playbook fails a check against `inputs`. No step
             runs, and the error lists every issue.
     """
     raise_for_playbook_issues(playbook, inputs)
-    return _run(plan(playbook, inputs), revision, runner or LocalBlockRunner())
+    return _run(plan(playbook, inputs, debug), revision, runner or LocalBlockRunner())
 
 
 def _run(step: Planned, revision: RevisionRef, runner: BlockRunner) -> RevisionRef:
     if isinstance(step, PlannedBlock):
         return runner.run_block(
-            step.block, step_path=step.path, config=step.settings, revision=revision
+            step.block,
+            step_path=step.path,
+            config=step.settings,
+            revision=revision,
+            debug=step.debug,
         )
     for inner in step.steps:
         revision = _run(inner, revision, runner)

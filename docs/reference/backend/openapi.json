@@ -494,6 +494,51 @@
         }
       }
     },
+    "/v1/debug-downloads/{token}": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Download Debug Files",
+        "operationId": "download_debug_files_v1_debug_downloads__token__get",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/gzip": {},
+              "application/zip": {}
+            }
+          },
+          "403": {
+            "description": "The link is not signed by this backend"
+          },
+          "410": {
+            "description": "The link expired: request a new one"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_uuid}/datarecord-session": {
       "post": {
         "tags": [
@@ -2218,6 +2263,130 @@
         }
       }
     },
+    "/v1/runs/{run_uuid}/steps/{step}/debug-files": {
+      "get": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Get Run Debug Files",
+        "operationId": "get_run_debug_files_v1_runs__run_uuid__steps__step__debug_files_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetRunDebugFilesResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_uuid}/steps/{step}/debug-files/link": {
+      "post": {
+        "tags": [
+          "runs"
+        ],
+        "summary": "Create Debug Files Link",
+        "operationId": "create_debug_files_link_v1_runs__run_uuid__steps__step__debug_files_link_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "run_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDebugFilesLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DebugFilesLinkResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects/{project_uuid}/saved-elements": {
       "get": {
         "tags": [
@@ -2485,6 +2654,17 @@
             ],
             "title": "If"
           },
+          "debug": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debug"
+          },
           "block": {
             "type": "string",
             "title": "Block"
@@ -2719,6 +2899,23 @@
         "title": "CreateDatarecordReferenceRequest",
         "description": "A new reference made from the reference `base`. `revision` is the revision the\ncaller expects `base` to point to, and the new reference points to it."
       },
+      "CreateDebugFilesLinkRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "title": "CreateDebugFilesLinkRequest"
+      },
       "CreateProjectRequest": {
         "properties": {
           "name": {
@@ -2757,6 +2954,11 @@
           },
           "data_record": {
             "$ref": "#/components/schemas/DataRecordRequest"
+          },
+          "debug": {
+            "type": "boolean",
+            "title": "Debug",
+            "default": false
           }
         },
         "type": "object",
@@ -3197,6 +3399,19 @@
         ],
         "title": "DatarecordStoreResult"
       },
+      "DebugFilesLinkResult": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "DebugFilesLinkResult"
+      },
       "FeedbackCategory": {
         "type": "string",
         "enum": [
@@ -3367,6 +3582,33 @@
         ],
         "title": "GetPlaybookResult"
       },
+      "GetRunDebugFilesResult": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/RunDebugFileResult"
+            },
+            "type": "array",
+            "title": "Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "step",
+          "files"
+        ],
+        "title": "GetRunDebugFilesResult"
+      },
       "GetRunLogsResult": {
         "properties": {
           "uuid": {
@@ -3426,6 +3668,10 @@
           "data_record": {
             "$ref": "#/components/schemas/DataRecordResult"
           },
+          "debug": {
+            "type": "boolean",
+            "title": "Debug"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -3444,6 +3690,7 @@
           "inputs",
           "settings",
           "data_record",
+          "debug",
           "status",
           "created_at"
         ],
@@ -3900,6 +4147,17 @@
             "type": "array",
             "minItems": 1,
             "title": "Steps"
+          },
+          "debug": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debug"
           }
         },
         "additionalProperties": false,
@@ -4027,6 +4285,17 @@
               }
             ],
             "title": "If"
+          },
+          "debug": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debug"
           },
           "playbook": {
             "anyOf": [
@@ -4348,6 +4617,24 @@
         ],
         "title": "RefreshTokenRequest"
       },
+      "RunDebugFileResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "size"
+        ],
+        "title": "RunDebugFileResult"
+      },
       "RunStepResult": {
         "properties": {
           "name": {
@@ -4413,6 +4700,10 @@
                 "type": "null"
               }
             ]
+          },
+          "debug": {
+            "type": "boolean",
+            "title": "Debug"
           }
         },
         "type": "object",
@@ -4423,7 +4714,8 @@
           "start_time",
           "end_time",
           "message",
-          "output"
+          "output",
+          "debug"
         ],
         "title": "RunStepResult"
       },

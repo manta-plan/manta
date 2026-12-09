@@ -11,6 +11,9 @@
 # To inject a new setting, add its name here, then set it in GitHub.
 FEEDBACK_SCRIPT_URL
 FEEDBACK_SCRIPT_SECRET
+# The key debug file download links are signed with. Set it as a secret: unset,
+# the instance uses the development key in backend/.env, which anyone can read.
+DEBUG_DOWNLOAD_SECRET
 # false hides "Continue as guest" and makes the backend refuse guest logins, so
 # only existing users can sign in. Unset, guests can sign in.
 GUEST_LOGIN_ENABLED

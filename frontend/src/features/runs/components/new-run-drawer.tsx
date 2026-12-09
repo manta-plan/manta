@@ -82,6 +82,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const [editedInputs, setEditedInputs] = useState<{ playbook: string; inputs: RunInputs } | null>(
     null,
   );
+  const [debug, setDebug] = useState(false);
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -149,6 +150,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
       scenarioLabel: scenario?.label ?? null,
       inputs,
       settings: getInitialSettings(detail),
+      debug,
     });
 
     onClose();
@@ -222,6 +224,26 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           <div className="text-surface-500 mt-1 text-[11px]">
             The run is created as a draft. Review its blocks, then Start it.
           </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <input
+              aria-describedby="new-run-debug-hint"
+              checked={debug}
+              className="accent-primary size-3.5 shrink-0 cursor-pointer"
+              id="new-run-debug"
+              onChange={(event) => setDebug(event.target.checked)}
+              type="checkbox"
+            />
+            <label className={`${labelClassName} cursor-pointer`} htmlFor="new-run-debug">
+              Debug
+            </label>
+          </div>
+          <p className="text-surface-500 text-[11px]" id="new-run-debug-hint">
+            Keeps the LP file and solver log of every optimisation step, gzip-compressed. The run
+            takes longer and stores large files.
+          </p>
         </div>
       </div>
 

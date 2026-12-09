@@ -27,6 +27,12 @@ if TYPE_CHECKING:
     from datarecord import Revision
 
 
+DEBUG_FILES_META = "debug_lp_files"
+"""The `meta` key of a revision that a block in debug wrote. Its value is the folder of
+the files the block kept, such as LP files and solver logs, as a path within the store
+of the revision that ends in `/`."""
+
+
 class BlockDefinitionError(Exception):
     """Raised when a block class is written in a way that cannot work.
 
@@ -44,7 +50,15 @@ class BlockRunError(Exception):
 
 
 class SolveError(BlockRunError):
-    """Raised when a model a block built could not be solved to optimality."""
+    """Raised when a model a block built could not be solved to optimality.
+
+    `debug_revision` is the revision whose `meta` names the files a block in debug
+    kept of the failed solve (see `DEBUG_FILES_META`). It is None without debug.
+    """
+
+    def __init__(self, message: str, debug_revision: "Revision | None" = None) -> None:
+        super().__init__(message)
+        self.debug_revision = debug_revision
 
 
 class DataRecordError(BlockRunError):
@@ -168,11 +182,21 @@ class MantaBlock[CONFIG_T: ConfigSchema](ABC):
                 "`CONFIG` to a `ConfigSchema` subclass."
             )
 
-    def __init__(self, config: CONFIG_T | dict) -> None:
+    def __init__(
+        self, config: CONFIG_T | dict, *, step: str | None = None, debug: bool = False
+    ) -> None:
+        """Set up one run of this block.
+
+        `step` is the path of the step that runs the block, as ids joined by `/`. It
+        defaults to the name of the block class. With `debug`, the block keeps the files
+        that help to find out why a run went wrong, such as the models it solved.
+        """
         self.config: CONFIG_T = cast(
             CONFIG_T,
             config if isinstance(config, self.CONFIG) else self.CONFIG.model_validate(config),
         )
+        self.step = type(self).__name__ if step is None else step
+        self.debug = debug
 
     @abstractmethod
     def run(self, base: "Revision") -> "Revision":

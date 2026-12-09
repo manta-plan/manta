@@ -2,8 +2,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import base64
+import gzip
 import json
+import time
+import zipfile
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from types import SimpleNamespace
 from typing import NoReturn
 from unittest.mock import MagicMock
@@ -11,7 +16,9 @@ from uuid import UUID, uuid4
 
 import pytest
 from botocore.exceptions import ClientError
-from fastapi import HTTPException
+from botocore.response import StreamingBody
+from fastapi import FastAPI, HTTPException
+from playbook.blocks import DEBUG_FILES_META
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 from prefect.states import (
@@ -24,11 +31,22 @@ from prefect.states import (
     Scheduled,
     State,
 )
-from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
+from runner.flows import (
+    DEBUG_ARTIFACT_KEY,
+    OUTPUT_ARTIFACT_KEY,
+    TIMED_OUT_STATE_NAME,
+    catalogue_parameter,
+)
+from starlette.testclient import TestClient
 
+from manta.config.debug_download_config import DEBUG_DOWNLOAD_LINK_SECONDS
 from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
-from manta.entities import Project, Run
+from manta.entities import Project, Run, User
+from manta.routes.v1.run_route import debug_download_router
+from manta.routes.v1.run_route import router as run_router
+from manta.services import debug_download_token
 from manta.services import run_service as run_service_module
+from manta.services.auth_service import authenticated_user
 from manta.services.datarecord_store_file_service import StoreFile, StoreReference
 from manta.services.errors import AuthorizationError
 from manta.services.playbook_service import PlaybookService
@@ -290,6 +308,32 @@ def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
             "preparation": {"load_shedding": {}},
         },
     }
+
+
+@pytest.mark.parametrize("debug", [False, True], ids=["not_debug", "debug"])
+def test_create_run_dispatches_whether_every_step_runs_in_debug(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, debug: bool
+) -> None:
+    # Given
+    project = _existing_project()
+    dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
+    service = _dispatching_service(mock_db_class(query_results={Project: project}), mock_s3_client)
+
+    # When
+    service.create_run(
+        project_uuid=project.uuid,
+        playbook=_LIBRARY_PLAYBOOK,
+        inputs={},
+        settings={},
+        store_url=_store_url(project),
+        revision_uuid=_REVISION_UUID,
+        user=_existing_user(),
+        debug=debug,
+    )
+
+    # Then
+    assert dispatch.call_args.kwargs["parameters"]["debug"] is debug, "debug reaches Prefect"
 
 
 def test_create_run_logs_orphaned_flow_run_when_commit_fails(
@@ -555,6 +599,34 @@ def test_get_run_tells_a_timed_out_run_from_one_that_failed_otherwise(
     assert statuses == ["TIMED_OUT", "FAILED"]
 
 
+@pytest.mark.parametrize(
+    ("dispatched", "expected"),
+    [({"debug": True}, True), ({"debug": False}, False), ({}, False)],
+    ids=["debug", "not_debug", "dispatched_before_debug"],
+)
+def test_get_run_reports_whether_it_was_created_in_debug(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    dispatched: dict,
+    expected: bool,
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    flow_run = _fake_flow_run("COMPLETED")
+    flow_run.parameters.update(dispatched)
+    flow_run.parameters["playbook"]["debug"] = not expected
+    _patch_get_client(monkeypatch, MagicMock(read_flow_run=MagicMock(return_value=flow_run)))
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    assert result.debug is expected, "debug is the request's, whatever the playbook sets"
+
+
 def test_get_run_with_unknown_run_raises_404(mock_db_class) -> None:
     # Given
     db = mock_db_class(query_results={Run: None})
@@ -799,10 +871,11 @@ def _fake_block_run(
     )
 
 
-def _fake_output_artifact(block_run, record: dict):
-    """The table artifact a block run publishes its output record as (see
+def _fake_output_artifact(block_run, record: dict, key: str = OUTPUT_ARTIFACT_KEY):
+    """The table artifact a block run publishes its output record as, or with
+    DEBUG_ARTIFACT_KEY the record of the files it kept of a failed solve (see
     runner.flows.run_block)."""
-    return SimpleNamespace(flow_run_id=block_run.id, data=json.dumps([record]))
+    return SimpleNamespace(flow_run_id=block_run.id, key=key, data=json.dumps([record]))
 
 
 def _patch_flow_runs(
@@ -859,6 +932,34 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     # And the block runs were looked up as children of the playbook's flow run
     flow_run_filter = fake_client.read_flow_runs.call_args.kwargs["flow_run_filter"]
     assert flow_run_filter.parent_flow_run_id.any_ == [run.prefect_flow_run_id]
+
+
+@pytest.mark.parametrize(
+    ("block_run", "expected"),
+    [({"debug": True}, True), ({"debug": False}, False), ({}, False)],
+    ids=["dispatched_in_debug", "dispatched_without", "dispatched_before_debug"],
+)
+def test_get_run_steps_reports_whether_each_block_run_was_dispatched_in_debug(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, block_run: dict, expected: bool
+) -> None:
+    # Given a run created in debug or not, which is not what decides for a step
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    cluster = _fake_block_run("cluster", "time_partition", "COMPLETED", datetime.now(UTC))
+    cluster.parameters.update(block_run)
+    playbook_run = _fake_playbook_flow_run("RUNNING", _dispatched())
+    playbook_run.parameters["debug"] = not expected
+    _patch_flow_runs(monkeypatch, playbook_run, [cluster])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    debug = {step.name: step.debug for step in result.steps}
+    assert debug["cluster"] is expected, "a step's debug is its block run's"
+    assert debug["expansion_overnight"] is False, "a step without a block run ran no debug"
 
 
 def test_get_run_steps_decides_skipped_steps_from_the_runs_own_inputs(
@@ -1756,6 +1857,7 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
         inputs=run.inputs,
         settings=run.settings,
         data_record=_snapshot_record(project, EXAMPLE_RUN["revision"]),
+        debug=False,
         status="COMPLETED",
         created_at=run.created_at,
     )
@@ -2459,3 +2561,341 @@ def test_publish_results_of_a_run_prefect_no_longer_has_raises_404(
     with pytest.raises(HTTPException) as exc_info:
         service.publish_results(project.uuid, run.uuid, user=_existing_user())
     assert exc_info.value.status_code == 404
+
+
+_DEBUG_STEP = "expansion_overnight"
+_DEBUG_FILES = {
+    "model.log.gz": gzip.compress(b"Running HiGHS 1.11.0\nModel status: Infeasible\n"),
+    "model.lp.gz": gzip.compress(b"\\ LP format\nminimize\n obj: x\nend\n"),
+    "period_2050.lp.gz": gzip.compress(b"\\ LP format\nminimize\n obj: y\nend\n"),
+}
+"""The files the overnight expansion of `_debug_run` keeps in debug, by name."""
+_DEBUG_OWNER = _existing_user()
+"""The owner of the run of `_debug_run`, a registered user in its database."""
+
+
+def _patch_s3_objects(mock_s3_client, objects: dict[str, bytes]) -> None:
+    """S3 holding `objects`, by key, as `get_object` and `list_objects_v2` serve them."""
+
+    def get_object(**request: str) -> dict:
+        data = objects[request["Key"]]
+        body = StreamingBody(BytesIO(data), len(data))
+        return {"ContentLength": len(data), "LastModified": datetime.now(UTC), "Body": body}
+
+    def paginate(**request: str) -> list[dict]:
+        contents = [
+            {"Key": key, "Size": len(data), "LastModified": datetime.now(UTC)}
+            for key, data in objects.items()
+            if key.startswith(request["Prefix"])
+        ]
+        return [{"Contents": contents}]
+
+    mock_s3_client.get_object.side_effect = get_object
+    mock_s3_client.get_paginator.return_value.paginate.side_effect = paginate
+
+
+def _debug_run(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    mock_s3_client,
+    key: str = OUTPUT_ARTIFACT_KEY,
+    kept: bool = True,
+    store_url: str | None = None,
+    named: str | None = None,
+) -> tuple[RunService, Run, Project]:
+    """A run whose overnight expansion published a revision under the artifact `key`.
+    With `kept`, the revision's meta names the folder of `_DEBUG_FILES`, or `named`
+    instead where given. The folder and the files are there either way, next to a file
+    of the revision itself."""
+    project = _existing_project()
+    run = _existing_run(project)
+    owner = User(id=_DEBUG_OWNER.id, uuid=_DEBUG_OWNER.uuid, username=_DEBUG_OWNER.username)
+    db = mock_db_class(query_results={Run: run, Project: project, User: owner})
+    state = "COMPLETED" if key == OUTPUT_ARTIFACT_KEY else "FAILED"
+    block_run = _fake_block_run(
+        _DEBUG_STEP, "overnight_capacity_expansion", state, datetime(2026, 12, 8, tzinfo=UTC)
+    )
+    revision = uuid4()
+    record = {"store": store_url or _store_url(project), "id": str(revision)}
+    _patch_flow_runs(
+        monkeypatch,
+        _fake_playbook_flow_run(state, _dispatched()),
+        [block_run],
+        [_fake_output_artifact(block_run, record, key)],
+    )
+    layer = f"{project.uuid}/store/layers/{revision}"
+    folder = f"layers/{revision}/debug/{_DEBUG_STEP}/20261208T120000Z/"
+    meta = {DEBUG_FILES_META: named or folder} if kept else {}
+    manifest = {"id": str(revision), "meta": meta}
+    _patch_s3_objects(
+        mock_s3_client,
+        {
+            f"{layer}/manifest.json": json.dumps(manifest).encode(),
+            f"{layer}/attributes/p_nom.parquet": b"PAR1",
+            **{f"{project.uuid}/store/{folder}{name}": data for name, data in _DEBUG_FILES.items()},
+        },
+    )
+    return _dispatching_service(db, mock_s3_client), run, project
+
+
+@pytest.mark.parametrize(
+    "key", [OUTPUT_ARTIFACT_KEY, DEBUG_ARTIFACT_KEY], ids=["completed", "solve_failed"]
+)
+def test_get_run_debug_files_lists_the_files_a_step_kept(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, key: str
+) -> None:
+    # Given
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client, key=key)
+
+    # When
+    result = service.get_run_debug_files(run.uuid, _DEBUG_STEP, user=_existing_user())
+
+    # Then
+    assert (result.uuid, result.step) == (run.uuid, _DEBUG_STEP)
+    assert [(file.name, file.size) for file in result.files] == [
+        (name, len(data)) for name, data in sorted(_DEBUG_FILES.items())
+    ], "only the files of the folder the meta names, by name"
+
+
+@pytest.mark.parametrize(
+    ("step", "kept"),
+    [(_DEBUG_STEP, False), ("cluster", True), ("expansion_myopic", True)],
+    ids=["not_in_debug", "not_started", "skipped"],
+)
+def test_get_run_debug_files_of_a_step_that_kept_none_is_empty(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, step: str, kept: bool
+) -> None:
+    # Given
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client, kept=kept)
+
+    # When
+    result = service.get_run_debug_files(run.uuid, step, user=_existing_user())
+
+    # Then
+    assert result.files == []
+
+
+def test_get_run_debug_files_refuses_a_revision_outside_the_projects_storage(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a step whose revision names another project's store
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client, store_url=_STORE_URL)
+
+    # When / Then
+    with pytest.raises(AuthorizationError):
+        service.get_run_debug_files(run.uuid, _DEBUG_STEP, user=_existing_user())
+    mock_s3_client.get_object.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "folder",
+    ["debug/expansion_overnight/", "layers/x/debug", "layers/x/../../../other/", "/layers/x/"],
+    ids=["outside_layers", "not_a_folder", "climbs_out", "absolute"],
+)
+def test_get_run_debug_files_refuses_a_manifest_naming_a_folder_outside_the_layers(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, folder: str
+) -> None:
+    # Given a manifest whose meta names `folder` instead of the folder of the kept files
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client, named=folder)
+
+    # When / Then
+    with pytest.raises(HTTPException) as raised:
+        service.get_run_debug_files(run.uuid, _DEBUG_STEP, user=_existing_user())
+    assert raised.value.status_code == 409
+    assert "not a folder within the store's layers" in raised.value.detail
+    mock_s3_client.get_paginator.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("model.mps.gz", True),
+        ("../../attributes/p_nom.parquet", True),
+        ("model.lp.gz", False),
+        (None, False),
+    ],
+    ids=["unlisted", "path_out_of_the_folder", "step_not_in_debug", "all_of_a_step_not_in_debug"],
+)
+def test_create_debug_files_link_for_a_file_not_listed_raises_404(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, name: str | None, kept: bool
+) -> None:
+    # Given
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client, kept=kept)
+
+    # When / Then
+    with pytest.raises(HTTPException) as raised:
+        service.create_debug_files_link(run.uuid, _DEBUG_STEP, name, user=_existing_user())
+    assert raised.value.status_code == 404
+    read_keys = [call.kwargs["Key"] for call in mock_s3_client.get_object.call_args_list]
+    assert all(key.endswith("manifest.json") for key in read_keys), "only the manifest is read"
+
+
+_DEBUG_FILE_OPERATIONS = [
+    lambda service, run_uuid, step, user: service.get_run_debug_files(run_uuid, step, user=user),
+    lambda service, run_uuid, step, user: service.create_debug_files_link(
+        run_uuid, step, "model.lp.gz", user=user
+    ),
+    lambda service, run_uuid, step, user: service.create_debug_files_link(
+        run_uuid, step, None, user=user
+    ),
+]
+_DEBUG_FILE_OPERATION_IDS = ["list", "link_one", "link_all"]
+
+
+@pytest.mark.parametrize("operation", _DEBUG_FILE_OPERATIONS, ids=_DEBUG_FILE_OPERATION_IDS)
+def test_debug_files_of_a_step_the_playbook_does_not_have_raise_404(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, operation
+) -> None:
+    # Given
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client)
+
+    # When / Then
+    with pytest.raises(HTTPException) as raised:
+        operation(service, run.uuid, "no_such_step", _existing_user())
+    assert raised.value.status_code == 404
+    assert "no_such_step" in raised.value.detail
+
+
+@pytest.mark.parametrize("operation", _DEBUG_FILE_OPERATIONS, ids=_DEBUG_FILE_OPERATION_IDS)
+def test_debug_files_reject_non_owner(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, operation
+) -> None:
+    # Given
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client)
+
+    # When / Then
+    with pytest.raises(AuthorizationError):
+        operation(service, run.uuid, _DEBUG_STEP, _existing_user(user_id=2, username="mallory"))
+    mock_s3_client.get_object.assert_not_called()
+
+
+def test_a_snapshot_run_lists_no_debug_files_and_404s_a_step_it_does_not_have(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+    service = _snapshot_service(db)
+
+    # When
+    result = service.get_run_debug_files(run.uuid, "dispatch", user=_existing_user())
+    with pytest.raises(HTTPException) as raised:
+        service.get_run_debug_files(run.uuid, "no_such_step", user=_existing_user())
+
+    # Then
+    assert result.files == [], "a snapshot run keeps no debug files"
+    assert raised.value.status_code == 404, "a step the run lacks is a 404, as for its logs"
+
+
+def _debug_download_client(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> tuple[TestClient, Run]:
+    """A client of the run routes over `_debug_run`, signed in as its owner."""
+    service, run, _ = _debug_run(monkeypatch, mock_db_class, mock_s3_client)
+    app = FastAPI()
+    app.include_router(run_router)
+    app.include_router(debug_download_router)
+    app.dependency_overrides[RunService] = lambda: service
+    app.dependency_overrides[authenticated_user] = lambda: _DEBUG_OWNER
+    return TestClient(app), run
+
+
+def _debug_files_link(client: TestClient, run: Run, name: str | None) -> str:
+    response = client.post(
+        f"/runs/{run.uuid}/steps/{_DEBUG_STEP}/debug-files/link", json={"name": name}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["url"]
+
+
+@pytest.mark.parametrize("name", sorted(_DEBUG_FILES))
+def test_a_debug_file_link_downloads_the_file_as_stored(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, name: str
+) -> None:
+    # Given
+    client, run = _debug_download_client(monkeypatch, mock_db_class, mock_s3_client)
+    url = _debug_files_link(client, run, name)
+
+    # When
+    response = client.get(url)
+
+    # Then
+    assert url.startswith("/debug-downloads/"), "the link is on the backend's own origin"
+    assert response.status_code == 200
+    assert response.content == _DEBUG_FILES[name]
+    assert response.headers["content-disposition"] == f'attachment; filename="{name}"'
+    assert response.headers["content-type"] == "application/gzip"
+    assert response.headers["content-length"] == str(len(_DEBUG_FILES[name]))
+    assert "content-encoding" not in response.headers, "the browser keeps the file compressed"
+
+
+def test_a_link_to_all_debug_files_downloads_a_zip_of_each_file_unchanged(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given
+    client, run = _debug_download_client(monkeypatch, mock_db_class, mock_s3_client)
+
+    # When
+    response = client.get(_debug_files_link(client, run, None))
+
+    # Then
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="{_DEBUG_STEP}-debug-files.zip"'
+    )
+    with zipfile.ZipFile(BytesIO(response.content)) as archive:
+        entries = {info.filename: info.compress_type for info in archive.infolist()}
+        files = {name: archive.read(name) for name in entries}
+    assert files == _DEBUG_FILES
+    assert set(entries.values()) == {zipfile.ZIP_STORED}, "gzip files are stored as they are"
+
+
+def _tampered(token: str, **claims: str) -> str:
+    """`token` with `claims` changed in its payload, under its original signature."""
+    payload, signature = token.split(".")
+    data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    changed = base64.urlsafe_b64encode(json.dumps(data | claims).encode()).rstrip(b"=")
+    return f"{changed.decode()}.{signature}"
+
+
+@pytest.mark.parametrize(
+    "forge",
+    [
+        lambda token: _tampered(token, name="../../attributes/p_nom.parquet"),
+        lambda token: _tampered(token, user=str(uuid4())),
+        lambda token: f"{token}A",
+        lambda token: "not-a-token",
+    ],
+    ids=["other_file", "other_user", "bad_signature", "garbage"],
+)
+def test_a_tampered_debug_file_link_is_refused(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, forge
+) -> None:
+    # Given
+    client, run = _debug_download_client(monkeypatch, mock_db_class, mock_s3_client)
+    token = _debug_files_link(client, run, "model.lp.gz").removeprefix("/debug-downloads/")
+
+    # When
+    response = client.get(f"/debug-downloads/{forge(token)}")
+
+    # Then
+    assert response.status_code == 403
+
+
+def test_an_expired_debug_file_link_is_gone(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a link followed a second after it expired
+    client, run = _debug_download_client(monkeypatch, mock_db_class, mock_s3_client)
+    url = _debug_files_link(client, run, "model.lp.gz")
+    later = time.time() + DEBUG_DOWNLOAD_LINK_SECONDS + 1
+    monkeypatch.setattr(debug_download_token, "time", SimpleNamespace(time=lambda: later))
+
+    # When
+    response = client.get(url)
+
+    # Then
+    assert response.status_code == 410

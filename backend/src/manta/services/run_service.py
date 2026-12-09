@@ -4,6 +4,10 @@
 
 import json
 import logging
+import re
+import time
+import zipfile
+from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -11,7 +15,7 @@ from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, status
-from playbook.blocks import RevisionRef
+from playbook.blocks import DEBUG_FILES_META, RevisionRef
 from playbook.playbooks import BlockStep, Playbook, Step, parse_doc, plan, playbook_from_doc
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
@@ -36,6 +40,7 @@ from prefect.deployments import run_deployment
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 from runner.flows import (
+    DEBUG_ARTIFACT_KEY,
     OUTPUT_ARTIFACT_KEY,
     PLAYBOOK_DEPLOYMENT,
     TIMED_OUT_STATE_NAME,
@@ -54,12 +59,19 @@ from manta.services.datarecord_store_file_service import (
     StoreFile,
     StoreReference,
 )
+from manta.services.debug_download_token import (
+    DebugDownloadGrant,
+    read_debug_download,
+    sign_debug_download,
+)
 from manta.services.errors import AuthorizationError, StoreNotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
     CreateRunResult,
     DataRecordResult,
+    DebugDownloadResult,
+    GetRunDebugFilesResult,
     GetRunLogsResult,
     GetRunResult,
     GetRunStepsResult,
@@ -68,6 +80,7 @@ from manta.services.results.run_result import (
     ListUserRunsResult,
     PublishedRunResult,
     PublishRunResultsResult,
+    RunDebugFileResult,
     RunStepResult,
     UserRunResult,
 )
@@ -295,6 +308,14 @@ def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
     return _data_record_result(flow_run.parameters["revision"])
 
 
+def _flow_run_debug(flow_run: FlowRun) -> bool:
+    """Whether a flow run was dispatched with `debug`: a run as created, or a block run
+    as the playbook run decided for its step. Read back from the flow run's parameters
+    as `_flow_run_data_record` reads its revision. A flow run dispatched before flows had
+    `debug` has no such parameter, and ran without."""
+    return flow_run.parameters.get("debug", False)
+
+
 def _data_record_result(data: dict) -> DataRecordResult:
     """A revision as runner.flows passes it around (RevisionRef.to_dict()), for the API."""
     ref = RevisionRef.from_dict(data)
@@ -332,6 +353,7 @@ class _Snapshot:
         return [
             RunStepResult.model_validate(
                 {
+                    "debug": False,
                     **{key: value for key, value in step.items() if key != "logs"},
                     "output": None if step["output"] is None else self.record(step["output"]),
                 }
@@ -339,16 +361,17 @@ class _Snapshot:
             for step in self.data["steps"]
         ]
 
+    def step(self, step_name: str) -> dict:
+        """The recorded step `step_name`. A name the run has no step of is a 404."""
+        steps = {step["name"]: step for step in self.data["steps"]}
+        if step_name not in steps:
+            raise _step_not_found(step_name)
+        return steps[step_name]
+
     def logs(self, step_name: str | None, offset: int) -> list[str]:
         """One page of the recorded log of the playbook's own flow run, or of `step_name`'s
         block run, as `_read_flow_run_logs` pages a log in Prefect."""
-        if step_name is None:
-            lines = self.data["logs"]
-        else:
-            steps = {step["name"]: step for step in self.data["steps"]}
-            if step_name not in steps:
-                raise _step_not_found(step_name)
-            lines = steps[step_name]["logs"]
+        lines = self.data["logs"] if step_name is None else self.step(step_name)["logs"]
         return lines[offset : offset + RUN_LOG_PAGE_SIZE]
 
 
@@ -365,28 +388,39 @@ def _flow_run_playbook(flow_run: FlowRun) -> Playbook:
     )
 
 
-def _read_block_run_outputs(block_runs: list[FlowRun]) -> dict[UUID, DataRecordResult]:
-    """The output revision each block run published, by block run id. A block run that
-    hasn't finished has none yet."""
+def _read_block_run_records(
+    block_runs: list[FlowRun], keys: list[str]
+) -> dict[str, dict[UUID, DataRecordResult]]:
+    """The revision each block run published under each of the artifact `keys`, by key
+    and then by block run id. A block run that hasn't finished has none yet."""
     # TODO(post-MVP): a run's outputs are only found through the artifacts its block
     # runs publish to Prefect (see runner.flows.run_block). Once data records are
     # tracked in Manta's own database, a run's outputs are stored there instead.
+    records: dict[str, dict[UUID, DataRecordResult]] = {key: {} for key in keys}
     if not block_runs:
-        return {}
+        return records
     with get_client(sync_client=True) as client:
         artifacts = client.read_artifacts(
             artifact_filter=ArtifactFilter(
                 flow_run_id=ArtifactFilterFlowRunId(
                     any_=[block_run.id for block_run in block_runs]
                 ),
-                key=ArtifactFilterKey(any_=[OUTPUT_ARTIFACT_KEY]),
+                key=ArtifactFilterKey(any_=keys),
             )
         )
-    outputs = {}
     for artifact in artifacts:
         [row] = json.loads(artifact.data)
-        outputs[artifact.flow_run_id] = _data_record_result(row)
-    return outputs
+        records[artifact.key][artifact.flow_run_id] = _data_record_result(row)
+    return records
+
+
+def _read_block_run_debug_record(block_run: FlowRun) -> DataRecordResult | None:
+    """The revision whose `meta` names the files a block run kept in debug: its output
+    once it completed, or else the revision it published when its solve failed (see
+    runner.flows.DEBUG_ARTIFACT_KEY). None for a block run that published neither."""
+    records = _read_block_run_records([block_run], [OUTPUT_ARTIFACT_KEY, DEBUG_ARTIFACT_KEY])
+    output = records[OUTPUT_ARTIFACT_KEY].get(block_run.id)
+    return output if output is not None else records[DEBUG_ARTIFACT_KEY].get(block_run.id)
 
 
 def _build_run_step_result(
@@ -420,6 +454,7 @@ def _build_run_step_result(
         message=block_run.state.message
         if block_run is not None and block_run.state is not None
         else None,
+        debug=block_run is not None and _flow_run_debug(block_run),
     )
 
 
@@ -491,6 +526,26 @@ def _build_run_summary(run_results: list[GetRunResult]) -> GetRunSummaryResult:
     return GetRunSummaryResult(total=len(run_results), statuses=statuses)
 
 
+class _ChunkSink:
+    """A write-only file that holds what is written to it until `take`. Without `seek`
+    or `tell`, zipfile writes to it as to a stream."""
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+
+    def write(self, data: bytes) -> int:
+        self._chunks.append(bytes(data))
+        return len(data)
+
+    def flush(self) -> None:
+        return None
+
+    def take(self) -> bytes:
+        data = b"".join(self._chunks)
+        self._chunks.clear()
+        return data
+
+
 class RunService:
     def __init__(
         self,
@@ -513,6 +568,7 @@ class RunService:
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
+        debug: bool = False,
     ) -> CreateRunResult:
         project = self.user_service.get_owned_project(project_uuid, user)
 
@@ -537,6 +593,7 @@ class RunService:
                 "inputs": inputs,
                 "revision": RevisionRef(store=store_url, id=revision_uuid).to_dict(),
                 "catalogue": catalogue_parameter(library_catalogue()),
+                "debug": debug,
             },
             timeout=0,
         )
@@ -800,8 +857,10 @@ class RunService:
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
+            debug = _flow_run_debug(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
+            debug = False
         return GetRunResult(
             uuid=run.uuid,
             project_uuid=project_uuid,
@@ -809,6 +868,7 @@ class RunService:
             inputs=run.inputs,
             settings=run.settings,
             data_record=data_record,
+            debug=debug,
             status=status,
             created_at=run.created_at,
         )
@@ -858,7 +918,9 @@ class RunService:
         planned = plan(playbook, flow_run.parameters["inputs"])
         active_step_names = {step.path[-1] for step in planned.steps}
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
-        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        outputs = _read_block_run_records(
+            list(block_runs_by_step_name.values()), [OUTPUT_ARTIFACT_KEY]
+        )[OUTPUT_ARTIFACT_KEY]
 
         return GetRunStepsResult(
             uuid=run.uuid,
@@ -961,7 +1023,9 @@ class RunService:
         with get_client(sync_client=True) as client:
             block_runs = _read_block_runs(client, run.prefect_flow_run_id)
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
-        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        outputs = _read_block_run_records(
+            list(block_runs_by_step_name.values()), [OUTPUT_ARTIFACT_KEY]
+        )[OUTPUT_ARTIFACT_KEY]
         short_id = run.uuid.hex[:RUN_ID_LENGTH]
         references = {}
         for step in _flow_run_playbook(flow_run).steps:
@@ -994,3 +1058,114 @@ class RunService:
         return output_store == store and self.storage.file_exists(
             project.uuid, f"{store}/layers/{output.revision_uuid}/manifest.json"
         )
+
+    def get_run_debug_files(
+        self, run_uuid: UUID, step: str, user: AuthenticatedUserResult
+    ) -> GetRunDebugFilesResult:
+        """The files the step `step` of a run kept in debug, by name."""
+        _, _, sizes = self._debug_file_sizes(run_uuid, step, user)
+        return GetRunDebugFilesResult(
+            uuid=run_uuid,
+            step=step,
+            files=[RunDebugFileResult(name=name, size=sizes[name]) for name in sorted(sizes)],
+        )
+
+    def create_debug_files_link(
+        self, run_uuid: UUID, step: str, name: str | None, user: AuthenticatedUserResult
+    ) -> str:
+        """A token for `download_debug_files` to stream the file `name` that
+        `get_run_debug_files` lists, or all of them for None, as `user`."""
+        self._debug_files(run_uuid, step, name, user)
+        return sign_debug_download(DebugDownloadGrant(run_uuid, step, name, user.uuid))
+
+    def download_debug_files(self, token: str) -> DebugDownloadResult:
+        """The file a `create_debug_files_link` token names, as stored, or a ZIP of all
+        of the step's files. Checks again that the token's user may read them."""
+        grant = read_debug_download(token)
+        user = self.user_service.get_user(grant.user_uuid)
+        project, folder, names = self._debug_files(grant.run_uuid, grant.step, grant.name, user)
+        if grant.name is None:
+            return DebugDownloadResult(
+                filename=f"{re.sub(r'[^A-Za-z0-9._-]', '_', grant.step)}-debug-files.zip",
+                media_type="application/zip",
+                size=None,
+                content=self._zip_debug_files(project, folder, names),
+            )
+        file = self.storage.get_file(project.uuid, f"{folder}{grant.name}")
+        return DebugDownloadResult(
+            filename=grant.name, media_type="application/gzip", size=file.size, content=file.content
+        )
+
+    def _debug_files(
+        self, run_uuid: UUID, step: str, name: str | None, user: AuthenticatedUserResult
+    ) -> tuple[Project, str, list[str]]:
+        """The project, the debug folder and the names of the files `get_run_debug_files`
+        lists that `name` picks: that one, or all for None. Picking none is a 404, so that
+        no other file of the project can be read through a name."""
+        project, folder, sizes = self._debug_file_sizes(run_uuid, step, user)
+        picked = [file for file in sorted(sizes) if name in (None, file)]
+        if folder is None or not picked:
+            raise HTTPException(
+                status_code=404, detail=f"Debug file {name or '(any)'} not found for step {step}"
+            )
+        return project, folder, picked
+
+    def _debug_file_sizes(
+        self, run_uuid: UUID, step: str, user: AuthenticatedUserResult
+    ) -> tuple[Project, str | None, dict[str, int]]:
+        """The project, the folder of the files the step `step` kept in debug, and the
+        size of each file in it, by name."""
+        run, project = self._get_run_with_project(run_uuid, user)
+        folder = self._step_debug_folder(run, project, step)
+        if folder is None:
+            return project, None, {}
+        prefix = f"{project.uuid}/{folder}"
+        files = self.storage.list_files(project.uuid, folder)
+        return project, folder, {file.key.removeprefix(prefix): file.size for file in files}
+
+    def _zip_debug_files(self, project: Project, folder: str, names: list[str]) -> Iterator[bytes]:
+        """A ZIP of the files `names` in `folder`, stored as they are, since they are
+        gzip-compressed already. Built while it is read: each file is read chunk by chunk,
+        and each chunk of the ZIP is handed on as soon as it is written."""
+        sink = _ChunkSink()
+        with zipfile.ZipFile(sink, "w", compression=zipfile.ZIP_STORED) as archive:
+            for name in names:
+                entry = zipfile.ZipInfo(name, time.localtime()[:6])
+                entry.external_attr = 0o644 << 16
+                with archive.open(entry, "w", force_zip64=True) as stream:
+                    for chunk in self.storage.get_file(project.uuid, f"{folder}{name}").content:
+                        stream.write(chunk)
+                        yield sink.take()
+        yield sink.take()
+
+    def _step_debug_folder(self, run: Run, project: Project, step: str) -> str | None:
+        """The folder of the files the step `step` kept in debug, as a path within the
+        project's storage that ends in `/`. The `meta` of the step's revision names it
+        under DEBUG_FILES_META. None for a step that kept none, and for every step of a
+        snapshot run. A name the playbook has no step of is a 404. A folder outside the
+        store's layers, such as one that climbs out with `..`, is a 409, because a block
+        writes it under `layers/` and anything else is a corrupt or forged manifest."""
+        snapshot = self._snapshot(run, project.uuid)
+        if snapshot is not None:
+            snapshot.step(step)
+            return None
+        flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
+        block_run = _step_block_run(flow_run, block_runs, step)
+        record = None if block_run is None else _read_block_run_debug_record(block_run)
+        if record is None:
+            return None
+        store = self._project_store_name(project, record.store_url)
+        manifest = self.storage.get_file(
+            project.uuid, f"{store}/layers/{record.revision_uuid}/manifest.json"
+        )
+        folder = json.loads(b"".join(manifest.content))["meta"].get(DEBUG_FILES_META)
+        if folder is None:
+            return None
+        in_layers = folder.startswith("layers/") and ".." not in folder.split("/")
+        if not in_layers or not folder.endswith("/"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Revision {record.revision_uuid} in {record.store_url!r} names the debug "
+                f"folder {folder!r}, which is not a folder within the store's layers",
+            )
+        return f"{store}/{folder}"

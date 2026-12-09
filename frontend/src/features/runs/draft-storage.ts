@@ -35,7 +35,9 @@ export function loadDrafts(): RunDraft[] {
     // Entries that are not drafts (an edited store, or a draft saved with one `config` in
     // place of inputs and settings) are dropped, not trusted.
     return Object.values(stored).flatMap((list) =>
-      Array.isArray(list) ? list.filter(isDraft) : [],
+      Array.isArray(list)
+        ? list.filter(isDraft).map((draft) => ({ ...draft, debug: draft.debug === true }))
+        : [],
     );
   } catch {
     return [];

@@ -22,26 +22,28 @@ import {
   getRunLogs,
   getRunSteps,
   getRunSummary,
+  listRunStepDebugFiles,
   listRuns,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
 import {
   appendLogLines,
   describeStepErrors,
+  getOwn,
   getStepErrors,
-  getStepLogLines,
   toMessage,
   toPlanIssues,
   toSkippedStepIds,
 } from "../run-draft";
 import { publishCompletedRuns } from "../publish-run-results";
-import { normalizeRunStatus } from "../status";
+import { isRunFinished, normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import type {
   DataRecordChoice,
   ExpandedRunState,
   GetRunResponse,
   GetRunSummaryResponse,
+  RunDebugFilesListing,
   RunDraft,
   RunListItem,
   RunStatus,
@@ -61,6 +63,7 @@ export type NewDraftInput = {
   scenarioLabel: string | null;
   inputs: RunInputs;
   settings: RunSettings;
+  debug: boolean;
 };
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
@@ -167,6 +170,48 @@ async function loadRunSteps(runId: string): Promise<RunStepsResult> {
     return { steps: (await getRunSteps(runId)).steps, error: null };
   } catch (error) {
     return { steps: null, error: toMessage(error, "Failed to load the run's steps.") };
+  }
+}
+
+function isSameStepRun(previous: RunStep | undefined, step: RunStep): boolean {
+  return (
+    previous?.status === step.status &&
+    previous.start_time === step.start_time &&
+    previous.end_time === step.end_time
+  );
+}
+
+/**
+ * The ended steps in debug whose debug files are still to list: once each, again after a
+ * listing that failed, and again once the step ran anew, as when its run was retried.
+ */
+function getStepsToListDebugFiles(
+  previous: ExpandedRunState | undefined,
+  steps: RunStep[] | null,
+): string[] {
+  if (steps === null) {
+    return [];
+  }
+
+  return steps
+    .filter((step) => step.debug && isRunFinished(step.status))
+    .filter((step) => {
+      const earlier = previous?.steps?.find((candidate) => candidate.name === step.name);
+      const listing = getOwn(previous?.debugFiles ?? {}, step.name);
+      return listing?.files == null || !isSameStepRun(earlier, step);
+    })
+    .map((step) => step.name);
+}
+
+/**
+ * The debug files of a step, or why they were not listed. It never rejects, so a failed
+ * listing leaves the detail and logs of the same refresh to be stored.
+ */
+async function loadDebugFiles(runId: string, step: string): Promise<RunDebugFilesListing> {
+  try {
+    return { files: (await listRunStepDebugFiles(runId, step)).files, error: null };
+  } catch (error) {
+    return { files: null, error: toMessage(error, "Failed to list the debug files.") };
   }
 }
 
@@ -435,8 +480,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     refreshRunDetails: async (runId, step = null) => {
       const previous = get().expandedRuns[runId];
       const knownLines = previous?.logs?.logs ?? [];
-      const knownStepLines =
-        step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
+      const knownStepLines = step === null ? [] : (getOwn(previous?.stepLogs ?? {}, step) ?? []);
 
       set((state) => ({
         expandedRuns: {
@@ -449,6 +493,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             stepLogs: previous?.stepLogs ?? {},
             steps: previous?.steps ?? null,
             stepsError: previous?.stepsError ?? null,
+            debugFiles: previous?.debugFiles ?? {},
           },
         },
       }));
@@ -463,6 +508,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
         const status = normalizeRunStatus(newLogs.run_status || detail.status);
+        const debugStepNames = getStepsToListDebugFiles(previous, stepsResult.steps);
+        const debugFiles = await Promise.all(
+          debugStepNames.map((name) => loadDebugFiles(runId, name)),
+        );
 
         set((state) => {
           const current = state.expandedRuns[runId];
@@ -488,13 +537,19 @@ export const useRunsStore = create<RunsState>((set, get) => {
                     : {
                         ...stepLogs,
                         [step]: appendLogLines(
-                          getStepLogLines(stepLogs, step) ?? [],
+                          getOwn(stepLogs, step) ?? [],
                           knownStepLines.length,
                           newStepLogs.logs,
                         ),
                       },
                 steps: stepsResult.steps ?? current?.steps ?? null,
                 stepsError: stepsResult.error,
+                debugFiles: {
+                  ...current?.debugFiles,
+                  ...Object.fromEntries(
+                    debugStepNames.map((name, index) => [name, debugFiles[index]]),
+                  ),
+                },
               },
             },
             runSummary: latestSummary ?? state.runSummary,
@@ -512,6 +567,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               stepLogs: state.expandedRuns[runId]?.stepLogs ?? {},
               steps: state.expandedRuns[runId]?.steps ?? null,
               stepsError: state.expandedRuns[runId]?.stepsError ?? null,
+              debugFiles: state.expandedRuns[runId]?.debugFiles ?? {},
             },
           },
         }));
@@ -815,6 +871,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             playbook: draft.playbook,
             ...request,
             dataRecord: draft.dataRecord,
+            debug: draft.debug,
           });
         } catch (error) {
           set({ startError: toMessage(error, "Failed to create run.") });

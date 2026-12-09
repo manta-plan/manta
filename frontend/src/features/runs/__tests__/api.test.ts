@@ -7,10 +7,12 @@ import { ApiError, getJson, postJson } from "../../../api/manta";
 import {
   cancelRun,
   createRun,
+  createRunStepDebugFilesLink,
   getProjectRun,
   getRunLogs,
   getRunSteps,
   getRunSummary,
+  listRunStepDebugFiles,
   listRuns,
   toFriendlyRunError,
 } from "../api";
@@ -104,6 +106,29 @@ describe("project scoped requests", () => {
     ]);
   });
 
+  it("lists the debug files of a step, its name escaped in the path", async () => {
+    mockedGetJson.mockResolvedValue({ uuid: "run-1", step: "solve/2030", files: [] });
+
+    await listRunStepDebugFiles("run-1", "solve/2030");
+
+    expect(mockedGetJson).toHaveBeenCalledWith("/v1/runs/run-1/steps/solve%2F2030/debug-files");
+  });
+
+  it.each([["period_2030.lp.gz"], [null]])(
+    "requests a download link for the debug file %s of a step",
+    async (name) => {
+      mockedPostJson.mockResolvedValue({ url: "/v1/debug-downloads/token" });
+
+      await expect(createRunStepDebugFilesLink("run-1", "solve/2030", name)).resolves.toEqual({
+        url: "/v1/debug-downloads/token",
+      });
+      expect(mockedPostJson).toHaveBeenCalledWith(
+        "/v1/runs/run-1/steps/solve%2F2030/debug-files/link",
+        { name },
+      );
+    },
+  );
+
   it("names no step to read the playbook's own log", async () => {
     mockedGetJson.mockResolvedValue({ uuid: "run-1", logs: [], run_status: "COMPLETED" });
 
@@ -119,6 +144,7 @@ describe("project scoped requests", () => {
       inputs: { expansion_mode: "myopic" },
       settings: { cluster: { segments: 5 } },
       dataRecord: { name: "ac-dc-meshed", revision_uuid: revision } as never,
+      debug: true,
     });
 
     const [url, body] = mockedPostJson.mock.calls[0] as [string, Record<string, unknown>];
@@ -133,6 +159,7 @@ describe("project scoped requests", () => {
       store_url: "s3://manta/uuid-a/ac-dc-meshed",
       revision_uuid: revision,
     });
+    expect(body.debug).toBe(true);
     expect(mockedPostJson).not.toHaveBeenCalledWith("/v1/projects", expect.anything());
   });
 
@@ -147,6 +174,7 @@ describe("project scoped requests", () => {
         inputs: {},
         settings: {},
         dataRecord: { name: "x", revision_uuid: revision } as never,
+        debug: false,
       }),
     ).rejects.toThrow(/is not available in this project/);
   });
@@ -164,6 +192,7 @@ describe("project scoped requests", () => {
         inputs: {},
         settings: {},
         dataRecord: { name: "x", revision_uuid: revision } as never,
+        debug: false,
       }),
     ).rejects.toBe(refusal);
   });

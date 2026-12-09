@@ -2,11 +2,14 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from pathlib import Path
+
 import pypsa
 from datarecord import Revision
 from playbook.blocks.core import BlockDims, MantaBlock
 from pydantic import ConfigDict
 
+from playbook_library.debug_files import debug_folder
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import optimize_network, solve_and_write, to_network
 
@@ -26,9 +29,12 @@ class PerfectCapacityExpansion(MantaBlock[PerfectCapacityExpansionConfig]):
     CONFIG = PerfectCapacityExpansionConfig
     DIMS = BlockDims(requires=frozenset({"snapshot", "period"}))
 
-    def optimize(self, n: pypsa.Network) -> pypsa.Network:
-        return optimize_network(n, self.config.optimize_config, multi_investment_periods=True)
+    def optimize(self, n: pypsa.Network, solver_dir: Path | None) -> pypsa.Network:
+        return optimize_network(
+            n, self.config.optimize_config, solver_dir, multi_investment_periods=True
+        )
 
     def run(self, base: Revision) -> Revision:
         n = to_network(base)
-        return solve_and_write(n, base, self.optimize, self.config, True)[1]
+        debug = debug_folder(self, base)
+        return solve_and_write(n, base, self.optimize, self.config, True, debug)[1]

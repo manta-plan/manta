@@ -493,6 +493,80 @@ The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
 For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
 
+## `debug`
+
+`debug` is `true` or `false`, and can be set on a playbook and on any of its steps.
+In debug, each optimisation step keeps the LP file of each model it solves and the full solver log with the data record, so you can find out why a solve went wrong.
+A rolling horizon dispatch solves one model per window, so it keeps the solver log of every window and the LP file of a failed window only.
+The LP file names each variable and constraint by its name in the PyPSA model, its coordinates and its number.
+For example, `Generator_p(2030_01_01_00_00_00,gen)#1` is the dispatch of the generator `gen` at the snapshot `2030-01-01 00:00:00`.
+An LP file allows few characters in a name, so `_` replaces every character other than a letter, a digit or one of `.(),`.
+A step in debug takes longer, because it writes these names and stores the files.
+Each file is stored compressed with gzip, as `model.lp.gz` and `model.log.gz`, because an LP file of a large model can take several GB.
+HiGHS reads an `.lp.gz` file as it is, so `highspy.Highs().readModel("model.lp.gz")` loads the model without unpacking it first.
+
+A run can also ask for debug: in Python with `debug=True` on `Playbook.run` or `execute_playbook`, and in Manta in the run request.
+Manta lists the files of a step on the page of the run, when the step has ended.
+It does not yet list the files of a step inside a nested playbook, which stay in the data record.
+
+The innermost `debug` decides whether a step runs in debug.
+Its own `debug` comes first, then that of its playbook, then those of each step and playbook around them, from the inside out.
+The run's `debug` applies only to a step that neither it nor any playbook around it sets `debug` for.
+So a step with `debug: false` does not run in debug, even when the run asks for it, and a nested playbook with `debug: false` switches its own steps off.
+
+This playbook keeps the files of the capacity expansion, and not of the dispatch:
+
+=== "YAML"
+
+    ```yaml title="debug_expansion.yaml"
+    name: debug_expansion
+
+    initial_data:
+      dims: [snapshot]
+
+    steps:
+      - id: plan
+        debug: true
+        playbook:
+          name: expansion
+          initial_data:
+            dims: [snapshot]
+          steps:
+            - id: expansion
+              block: overnight_capacity_expansion
+
+      - id: dispatch
+        debug: false
+        block: rolling_horizon_dispatch
+    ```
+
+=== "Python"
+
+    ```python
+    from playbook.playbooks import BlockStepDoc, PlaybookDoc, PlaybookStepDoc, playbook_from_doc
+    from playbook.playbooks.syntax import InitialDataDoc
+    from playbook_library import library_catalogue
+
+    expansion = PlaybookDoc(
+        name="expansion",
+        initial_data=InitialDataDoc(dims=["snapshot"]),
+        steps=[BlockStepDoc(id="expansion", block="overnight_capacity_expansion")],
+    )
+    doc = PlaybookDoc(
+        name="debug_expansion",
+        initial_data=InitialDataDoc(dims=["snapshot"]),
+        steps=[
+            PlaybookStepDoc(id="plan", debug=True, playbook=expansion),
+            BlockStepDoc(id="dispatch", debug=False, block="rolling_horizon_dispatch"),
+        ],
+    )
+    playbook = playbook_from_doc(doc, catalogue=library_catalogue())
+    ```
+
+`plan/expansion` runs in debug, and `dispatch` does not.
+
+For a `debug` that is not `true` or `false`, such as the text `"true"`, `parse_doc` raises `PlaybookLoadError`.
+
 ## Expressions
 
 An expression is a whole string of the form `${{ ... }}`.

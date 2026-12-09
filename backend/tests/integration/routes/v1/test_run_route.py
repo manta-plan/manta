@@ -2,7 +2,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import gzip
+import io
 import time
+import zipfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
@@ -96,6 +99,7 @@ def _create_run(
     headers: dict[str, str],
     inputs: dict | None = None,
     settings: dict = _ONE_PERIOD,
+    debug: bool = False,
 ) -> dict:
     payload = {
         "project_uuid": project_uuid,
@@ -105,10 +109,35 @@ def _create_run(
             "settings": settings,
         },
         **example_store(project_uuid),
+        "debug": debug,
     }
     response = httpx2.post(f"{app_server}/v1/runs", json=payload, headers=headers)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def _get_debug_files(
+    app_server: str, run_uuid: str, step: str, headers: dict[str, str]
+) -> list[dict]:
+    response = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/steps/{step}/debug-files", headers=headers
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["uuid"], body["step"]) == (run_uuid, step)
+    return body["files"]
+
+
+def _debug_files_link(
+    app_server: str, run_uuid: str, name: str | None, headers: dict[str, str]
+) -> str:
+    response = httpx2.post(
+        f"{app_server}/v1/runs/{run_uuid}/steps/expansion_overnight/debug-files/link",
+        json={"name": name},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["url"]
 
 
 def _get_steps(app_server: str, run_uuid: str, headers: dict[str, str]) -> list[dict]:
@@ -269,6 +298,7 @@ def test_create_and_run_a_playbook(
         assert (step["end_time"] is not None) == ran
         assert (step["output"] is not None) == ran
         assert step["message"] is None
+        assert step["debug"] is False
 
     # And each step that ran reports the new revision it wrote into the run's store
     data_record = example_store(project_uuid)["data_record"]
@@ -284,6 +314,21 @@ def test_create_and_run_a_playbook(
     assert run_body["inputs"] == {}
     assert run_body["settings"] == _ONE_PERIOD
     assert run_body["data_record"] == data_record
+    assert run_body["debug"] is False
+
+    # And without debug no step keeps a file, while a step the playbook lacks is a 404
+    for name in _STEP_NAMES:
+        assert _get_debug_files(app_server, run_uuid, name, headers) == [], name
+    unknown_step = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/steps/no_such_step/debug-files", headers=headers
+    )
+    assert unknown_step.status_code == 404
+    unlisted = httpx2.post(
+        f"{app_server}/v1/runs/{run_uuid}/steps/{_STEP_NAMES[1]}/debug-files/link",
+        json={"name": "model.lp.gz"},
+        headers=headers,
+    )
+    assert unlisted.status_code == 404
 
     # And the Run row is persisted with the right linkage
     with db_connection.cursor() as cursor:
@@ -309,6 +354,52 @@ def test_create_and_run_a_playbook(
         flow_run_row = cursor.fetchone()
 
     assert flow_run_row is not None
+
+
+def test_a_run_in_debug_keeps_the_files_of_its_solve_for_download(
+    app_server: str,
+    kc_oidc_client: KeycloakOpenID,
+    prefect_service: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given a completed run in debug
+    headers = _auth_headers(app_server, kc_oidc_client)
+    project_uuid = _create_project(app_server, headers)
+    _wait_for_deployment_registered(prefect_service)
+    run_uuid = _create_run(app_server, project_uuid, example_store, headers, debug=True)["uuid"]
+    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "COMPLETED"
+
+    # When the files of the step that solved a model are listed
+    run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
+    files = _get_debug_files(app_server, run_uuid, "expansion_overnight", headers)
+
+    # Then the run says it was created in debug, and the step ran in debug and kept its
+    # LP file and solver log
+    steps = _get_steps(app_server, run_uuid, headers)
+    assert run_body["debug"] is True
+    assert next(step for step in steps if step["name"] == "expansion_overnight")["debug"] is True
+    names = [file["name"] for file in files]
+    assert names == sorted(names), "files are listed by name"
+    assert {name.split(".", 1)[-1] for name in names} >= {"lp.gz", "log.gz"}, names
+
+    # And each downloads whole, as an attachment, from a link followed without a token
+    lp = next(file for file in files if file["name"].endswith(".lp.gz"))
+    response = httpx2.get(
+        f"{app_server}{_debug_files_link(app_server, run_uuid, lp['name'], headers)}"
+    )
+    assert response.status_code == 200
+    assert len(response.content) == lp["size"]
+    assert response.headers["content-disposition"] == f'attachment; filename="{lp["name"]}"'
+    assert response.headers["content-type"] == "application/gzip"
+    assert gzip.decompress(response.content), "the LP file is served compressed"
+
+    # And all of them download as one ZIP of the files as stored
+    response = httpx2.get(f"{app_server}{_debug_files_link(app_server, run_uuid, None, headers)}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        sizes = {info.filename: info.file_size for info in archive.infolist()}
+    assert sizes == {file["name"]: file["size"] for file in files}
 
 
 def test_create_run_with_unknown_playbook_returns_404(
@@ -897,6 +988,17 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
     cancel_response = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel")
     assert cancel_response.status_code == 401
 
+    debug_files_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}/steps/cluster/debug-files")
+    assert debug_files_response.status_code == 401
+
+    debug_link_response = httpx2.post(
+        f"{app_server}/v1/runs/{run_uuid}/steps/cluster/debug-files/link", json={"name": None}
+    )
+    assert debug_link_response.status_code == 401
+
+    forged_download_response = httpx2.get(f"{app_server}/v1/debug-downloads/e30.AAAA")
+    assert forged_download_response.status_code == 403
+
 
 def test_run_endpoints_reject_malformed_uuid(
     app_server: str, kc_oidc_client: KeycloakOpenID
@@ -938,6 +1040,11 @@ def test_run_endpoints_reject_malformed_uuid(
     cancel_response = httpx2.post(f"{app_server}/v1/runs/not-a-uuid/cancel", headers=headers)
     assert cancel_response.status_code == 422
 
+    debug_files_response = httpx2.get(
+        f"{app_server}/v1/runs/not-a-uuid/steps/cluster/debug-files", headers=headers
+    )
+    assert debug_files_response.status_code == 422
+
 
 def test_list_runs_rejects_invalid_pagination_params(
     app_server: str, kc_oidc_client: KeycloakOpenID
@@ -978,6 +1085,7 @@ def test_run_endpoints_return_404_for_unknown_ids(
     #   GET    /runs/{run_uuid}/logs
     #   GET    /runs/{run_uuid}/steps
     #   POST   /runs/{run_uuid}/cancel
+    #   GET    /runs/{run_uuid}/steps/{step}/debug-files
     # (list_runs's equivalent is covered by test_list_runs_with_unknown_project_returns_404)
     headers = _auth_headers(app_server, kc_oidc_client)
     unknown_uuid = str(uuid4())
@@ -1010,6 +1118,11 @@ def test_run_endpoints_return_404_for_unknown_ids(
     cancel_response = httpx2.post(f"{app_server}/v1/runs/{unknown_uuid}/cancel", headers=headers)
     assert cancel_response.status_code == 404
 
+    debug_files_response = httpx2.get(
+        f"{app_server}/v1/runs/{unknown_uuid}/steps/cluster/debug-files", headers=headers
+    )
+    assert debug_files_response.status_code == 404
+
 
 def test_get_run_rejects_non_owner(
     app_server: str,
@@ -1033,6 +1146,18 @@ def test_get_run_rejects_non_owner(
 
     # Then they're rejected, not just an unauthenticated caller
     assert response.status_code == 403
+
+    # And so are they from the files the run's steps keep in debug
+    debug_response = httpx2.get(
+        f"{app_server}/v1/runs/{run_uuid}/steps/cluster/debug-files", headers=second_user_headers
+    )
+    assert debug_response.status_code == 403
+    link_response = httpx2.post(
+        f"{app_server}/v1/runs/{run_uuid}/steps/cluster/debug-files/link",
+        json={"name": None},
+        headers=second_user_headers,
+    )
+    assert link_response.status_code == 403
 
 
 def test_list_runs_does_not_leak_other_users_runs(

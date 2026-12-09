@@ -104,6 +104,7 @@ def _step(name: str, status: str, message: str | None = None, minutes: int = 2) 
             if status == "COMPLETED"
             else None
         ),
+        debug=False,
     )
 
 
@@ -220,6 +221,7 @@ def test_run_tool_cuts_a_result_to_the_tools_own_cap() -> None:
         inputs={},
         settings={},
         data_record=DataRecordResult(store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4()),
+        debug=False,
         status="FAILED",
         created_at=STARTED,
     )

@@ -32,6 +32,9 @@ class _StepBase(Strict):
 
     id: str
     if_: str | None = Field(None, alias="if")
+    debug: bool | None = None
+    """Whether this step runs in debug, over what its playbook says. None leaves it to
+    the playbook."""
 
 
 class BlockStep(_StepBase):
@@ -63,6 +66,10 @@ class Playbook(Strict):
     """The dimensions the data already has before the first step runs."""
     inputs: dict[str, InputSpec] = Field(default_factory=dict)
     steps: list[Step]
+    debug: bool | None = None
+    """Whether the steps of this playbook run in debug, over what the run or an enclosing
+    playbook says. A step or a nested playbook that sets `debug` itself overrides it. None
+    leaves it to the run or the enclosing playbook."""
 
     @classmethod
     def from_yaml(cls, path: str | Path, catalogue: "Catalogue | None" = None) -> "Playbook":
@@ -98,14 +105,16 @@ class Playbook(Strict):
         revision: RevisionRef,
         inputs: dict,
         runner: "BlockRunner | None" = None,
+        debug: bool = False,
     ) -> RevisionRef:
         """Check this playbook against `inputs`, then run it.
 
-        Without a `runner`, every block runs in this process.
+        Without a `runner`, every block runs in this process. `debug` is whether a block
+        runs in debug if neither its step nor any playbook around it sets `debug`.
         """
         from playbook.playbooks.execution import execute_playbook
 
-        return execute_playbook(self, revision, inputs, runner=runner)
+        return execute_playbook(self, revision, inputs, runner=runner, debug=debug)
 
 
 PlaybookStep.model_rebuild()

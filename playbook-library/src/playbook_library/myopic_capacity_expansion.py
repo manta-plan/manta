@@ -2,11 +2,14 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from pathlib import Path
+
 import pypsa
 from datarecord import Revision
 from playbook.blocks.core import BlockDims, MantaBlock
 from pydantic import ConfigDict
 
+from playbook_library.debug_files import debug_folder
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
     BUILT_COMPONENTS,
@@ -33,7 +36,8 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
 
     Each solved period is written as a revision of its own, a child of the previous
     period's, adding that period's results to those before it. The revision returned is
-    the last period's, which holds the results of every period.
+    the last period's, which holds the results of every period. In debug, each period
+    keeps its files as `period_<period>`.
     """
 
     ENV = "pypsa"
@@ -59,10 +63,13 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
             static.loc[fixed, attr] = before.loc[fixed, attr + "_opt"]
             static.loc[fixed, attr + "_extendable"] = False
 
-    def optimize(self, n: pypsa.Network) -> pypsa.Network:
-        return optimize_network(n, self.config.optimize_config, multi_investment_periods=True)
+    def optimize(self, n: pypsa.Network, solver_dir: Path | None) -> pypsa.Network:
+        return optimize_network(
+            n, self.config.optimize_config, solver_dir, multi_investment_periods=True
+        )
 
     def run(self, base: Revision) -> Revision:
+        debug = debug_folder(self, base)
         written = base
         previous = None
         for period in investment_periods(base):
@@ -70,5 +77,7 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
             if previous is not None:
                 self.add_brownfield(n_period, previous)
             remove_unbuilt_cohorts(n_period)
-            previous, written = solve_and_write(n_period, written, self.optimize, self.config, True)
+            previous, written = solve_and_write(
+                n_period, written, self.optimize, self.config, True, debug, f"period_{period}"
+            )
         return written

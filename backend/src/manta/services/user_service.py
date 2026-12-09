@@ -8,7 +8,7 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
-from manta.entities import Project
+from manta.entities import Project, User
 from manta.services.errors import AuthorizationError
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 
@@ -32,3 +32,11 @@ class UserService:
             raise HTTPException(status_code=404, detail=f"Project {project_uuid} not found")
         self.ensure_project_owner(project, user)
         return project
+
+    def get_user(self, user_uuid: UUID) -> AuthenticatedUserResult:
+        """The registered user `user_uuid`, for a request that names its user without a
+        bearer token, such as a signed download link. An unknown user is refused."""
+        user = self.db.query(User).filter(User.uuid == user_uuid).one_or_none()
+        if user is None:
+            raise AuthorizationError(detail=f"User {user_uuid} is not registered")
+        return AuthenticatedUserResult(id=user.id, uuid=user.uuid, username=user.username)

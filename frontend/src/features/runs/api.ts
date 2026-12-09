@@ -11,8 +11,10 @@ import type {
   GetRunResponse,
   GetRunStepsResponse,
   GetRunSummaryResponse,
+  ListRunStepDebugFilesResponse,
   ListRunsResponse,
   PublishRunResultsResponse,
+  RunDebugFilesLinkResponse,
   RunStatus,
 } from "./types";
 
@@ -21,6 +23,7 @@ type CreateRunOptions = {
   inputs: RunInputs;
   settings: RunSettings;
   dataRecord: DataRecordChoice;
+  debug: boolean;
 };
 
 // The bucket the backend stores projects in (S3_BUCKET in its env). Set VITE_S3_BUCKET
@@ -60,6 +63,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
         revision_uuid: options.dataRecord.revision_uuid,
       },
+      debug: options.debug,
     });
   } catch (error) {
     throw toFriendlyRunError(error);
@@ -129,6 +133,23 @@ export function publishRunResults(projectUuid: string, runId: string) {
 
 export function getRunSteps(runId: string) {
   return getJson<GetRunStepsResponse>(`/v1/runs/${runId}/steps`);
+}
+
+function runStepDebugFilesUrl(runId: string, step: string) {
+  return `/v1/runs/${runId}/steps/${encodeURIComponent(step)}/debug-files`;
+}
+
+/** The LP files and solver logs a step in debug kept; none until the step has ended. */
+export function listRunStepDebugFiles(runId: string, step: string) {
+  return getJson<ListRunStepDebugFilesResponse>(runStepDebugFilesUrl(runId, step));
+}
+
+/**
+ * A link that downloads the debug file `name` of a step, or a ZIP of all of them for null, without
+ * the sign-in token. It works for a minute, so request one per download.
+ */
+export function createRunStepDebugFilesLink(runId: string, step: string, name: string | null) {
+  return postJson<RunDebugFilesLinkResponse>(`${runStepDebugFilesUrl(runId, step)}/link`, { name });
 }
 
 type RunLogsParams = {

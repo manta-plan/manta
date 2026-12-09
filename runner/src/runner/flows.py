@@ -24,7 +24,7 @@ import time
 from contextlib import closing
 from uuid import UUID
 
-from playbook.blocks import BlockSpec, Catalogue, RevisionRef
+from playbook.blocks import BlockSpec, Catalogue, RevisionRef, SolveError
 from playbook.blocks.registry import get_block, load_block_sources
 from playbook.playbooks import execute_playbook, parse_doc, playbook_from_doc
 from prefect import flow
@@ -56,6 +56,11 @@ OUTPUT_ARTIFACT_KEY = "block-output"
 """The key of the one-row table artifact `run-block` publishes its output revision as.
 It is how that revision travels back out of the block's container: to the orchestrator,
 which hands it to the next step, and to Manta's backend, which reports it."""
+
+DEBUG_ARTIFACT_KEY = "block-debug"
+"""The key of the one-row table artifact `run-block` publishes for a step in debug whose
+solve failed. The row is the revision whose `meta` names the files the block kept of the
+failed solve. A step that completes names its files in the `meta` of its output revision."""
 
 TIMED_OUT_STATE_NAME = "TimedOut"
 """The name Prefect gives the `FAILED` state of a flow run that exceeded its timeout,
@@ -120,7 +125,7 @@ def parse_catalogue_parameter(raw: str) -> Catalogue:
 @flow(
     name=BLOCK_FLOW_NAME,
     # Fills in from this flow's own call parameters below, not from anything
-    # read in the function body — this is the only place `step_name` is used.
+    # read in the function body.
     flow_run_name="{step_name}[{block}]",
     # A block's own print()s are part of its log, and solvers are talkative.
     log_prints=True,
@@ -134,6 +139,7 @@ def run_block(
     step_name: str,
     config: dict,
     revision: dict,
+    debug: bool = False,
 ) -> dict:
     """Run one block by name, in this container, and report where its result went.
 
@@ -141,7 +147,9 @@ def run_block(
     a parameter. `step_name` is the path of the step that uses this block within its
     playbook, as ids joined by `/`. It differs from the name of the block, because
     more than one step can use the same block. `step_name` names the flow run above
-    only, and plays no part in running the block.
+    and, with `debug`, the folder of the files that the block keeps. With `debug`, a
+    solve that fails publishes the revision that names those files, under
+    `DEBUG_ARTIFACT_KEY`, before the flow run fails.
 
     This is the only code in this runtime that runs inside a block's own
     environment, and it does not import a block until asked for one by name.
@@ -156,9 +164,15 @@ def run_block(
     # importing it registers its blocks. Skipping this leaves every run failing
     # with BlockNotRegisteredError.
     load_block_sources()
-    instance = get_block(block)(config)
+    instance = get_block(block)(config, step=step_name, debug=debug)
     with closing(Workspace()) as workspace:
-        result = instance.run(open_revision(workspace, RevisionRef.from_dict(revision)))
+        try:
+            result = instance.run(open_revision(workspace, RevisionRef.from_dict(revision)))
+        except SolveError as exc:
+            if exc.debug_revision is not None:
+                kept = RevisionRef.from_revision(exc.debug_revision).to_dict()
+                create_table_artifact(table=[kept], key=DEBUG_ARTIFACT_KEY)
+            raise
         output = RevisionRef.from_revision(result).to_dict()
     create_table_artifact(table=[output], key=OUTPUT_ARTIFACT_KEY)
     return output
@@ -185,6 +199,7 @@ class PrefectBlockRunner:
         step_path: tuple[str, ...],
         config: dict,
         revision: RevisionRef,
+        debug: bool,
     ) -> RevisionRef:
         step_name = "/".join(step_path)
         # Dispatching from inside a flow makes the block run a child of the
@@ -199,6 +214,7 @@ class PrefectBlockRunner:
                 "step_name": step_name,
                 "config": config,
                 "revision": revision.to_dict(),
+                "debug": debug,
             },
             # Only create the flow run: `_wait_for_block_run` does the waiting, so
             # that the step can be cancelled if this playbook run stops waiting.
@@ -323,8 +339,13 @@ def _block_output(flow_run_id: UUID, step_name: str) -> RevisionRef:
     # `_wait_for_block_run`), and the run ends as timed out, which frees its slot.
     timeout_seconds=playbook_timeout_seconds(),
 )
-def run_playbook(playbook: dict, inputs: dict, revision: dict, catalogue: str) -> dict:
+def run_playbook(
+    playbook: dict, inputs: dict, revision: dict, catalogue: str, debug: bool = False
+) -> dict:
     """Run a whole playbook with `inputs`, given its document rather than the playbook itself.
+
+    `debug` is whether a step runs in debug if neither it nor any playbook around it
+    sets `debug` (see `playbook.playbooks.planner.plan`).
 
     `catalogue` is what `playbook`'s blocks are resolved against — this process
     never imports a block library itself (see runner/tests/test_isolation.py), so the
@@ -338,5 +359,6 @@ def run_playbook(playbook: dict, inputs: dict, revision: dict, catalogue: str) -
         RevisionRef.from_dict(revision),
         inputs,
         runner=PrefectBlockRunner(),
+        debug=debug,
     )
     return result.to_dict()

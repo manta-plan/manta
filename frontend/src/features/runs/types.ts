@@ -35,6 +35,11 @@ export type GetRunResponse = {
   inputs: RunInputs;
   /** The settings the run was started with, by step path, as they were sent. */
   settings: RunSettings;
+  /**
+   * Whether the run was created in debug: the default for a step that neither it nor a
+   * playbook around it sets `debug` for. RunStep.debug says whether a step ran in debug.
+   */
+  debug: boolean;
 };
 
 export type ListRunsResponse = {
@@ -66,6 +71,8 @@ export type RunStep = {
   message: string | null;
   /** The revision the step wrote; null until the step has completed. */
   output: { store_url: string; revision_uuid: string } | null;
+  /** Whether the step's block run ran in debug, keeping its LP files and solver logs. */
+  debug: boolean;
 };
 
 export type GetRunStepsResponse = {
@@ -93,6 +100,28 @@ export type RunResult = {
 
 export type PublishRunResultsResponse = { results: RunResult[] };
 
+/** A file an optimisation step of a debug run kept: its LP file or its solver log, gzip-compressed. */
+export type RunDebugFile = {
+  name: string;
+  /** In bytes. */
+  size: number;
+};
+
+export type ListRunStepDebugFilesResponse = {
+  uuid: string;
+  step: string;
+  files: RunDebugFile[];
+};
+
+export type RunDebugFilesLinkResponse = {
+  url: string;
+};
+
+/** A step's debug files as listed, or why they could not be listed. */
+export type RunDebugFilesListing =
+  | { files: RunDebugFile[]; error: null }
+  | { files: null; error: string };
+
 export type RunListItem = {
   id: string;
   name: string;
@@ -116,6 +145,8 @@ export type ExpandedRunState = {
   steps: RunStep[] | null;
   /** Why the last load of the steps failed, when the detail and logs loaded; `steps` keeps the earlier ones. */
   stepsError: string | null;
+  /** The debug files of each ended step of a debug run, by step name. */
+  debugFiles: Record<string, RunDebugFilesListing>;
 };
 
 /**
@@ -133,5 +164,6 @@ export type RunDraft = {
   scenarioLabel: string | null;
   inputs: RunInputs;
   settings: RunSettings;
+  debug: boolean;
   createdAt: string;
 };
