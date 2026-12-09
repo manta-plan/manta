@@ -471,6 +471,9 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     assert all(s["summary"] for s in overview["steps"]), "every block step has its summary"
     assert step["block"] == "rolling_horizon_dispatch"
     assert step["summary"] == overview["steps"][4]["summary"]
+    assert step["with"]["optimize_config"]["solver_options"] == {"solver": "simplex"}, (
+        "the `with` is as the playbook writes it"
+    )
     assert step["default_settings"] == {}
     assert step["settings_schema"]["type"] == "object"
 

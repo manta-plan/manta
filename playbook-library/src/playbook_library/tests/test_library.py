@@ -893,6 +893,7 @@ def _window(hours, time_aggregation, weightings, network) -> dict[str, int]:
         ((120, 96), None, [1.0] * 24, {"horizon": 120, "overlap": 96}),
         ((120, 96), None, [3.0] * 24, {"horizon": 40, "overlap": 32}),
         ((1.5, 0.5), None, [0.5] * 24, {"horizon": 3, "overlap": 1}),
+        ((0.3, 0.1), None, [0.1] * 24, {"horizon": 3, "overlap": 1}),
         ((4, 1), "agg", [3.0] * 24, {"horizon": 4, "overlap": 1}),
         ((4, 1), "agg", [1.0] * 23 + [2.0], {"horizon": 4, "overlap": 1}),
     ],

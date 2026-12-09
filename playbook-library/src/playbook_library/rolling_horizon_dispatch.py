@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import math
 import threading
 
 import pypsa
@@ -196,12 +197,12 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         config = self.config.optimize_config
         hours = {"horizon": config.horizon_hours, "overlap": config.overlap_hours}
         for key, value in hours.items():
-            if not (value / length).is_integer():
+            if not math.isclose(value / length, round(value / length)):
                 raise ValueError(
                     f"`{key}_hours` is {value:g}, which is not a whole number of {unit}. "
                     f"Set it to a multiple of {length:g}."
                 )
-        return {key: int(value / length) for key, value in hours.items()}
+        return {key: round(value / length) for key, value in hours.items()}
 
     @staticmethod
     def snapshot_hours(n: pypsa.Network) -> float:
