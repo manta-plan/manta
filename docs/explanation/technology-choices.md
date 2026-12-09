@@ -10,9 +10,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Technology choices
 
-This page explains why Manta is built on each of its main technologies, which alternative each one replaced, and what the choice costs.
-It is for everyone who wants to judge those choices, and it assumes you have read [The parts of Manta](parts.md).
-The team made these choices before it recorded its decisions as [architecture decision records](../contributing/decisions/index.md), which contain the later ones.
+This page explains the main technical choices behind Manta, which alternatives were considered, and what the choice costs.
+It is for everyone who is curious about Manta's design, and it assumes you have read [The parts of Manta](parts.md).
+This page lists the initial decisions and ongoing high-level choices relevant to an external audience (like users or stakeholders); the development team records decisions at a more technical level in [architecture decision records](../contributing/decisions/index.md).
 
 ## The technology of each part
 
@@ -30,7 +30,7 @@ The table below shows the main technology of each part of Manta.
 | Object store         | SeaweedFS                                                                                        |
 | Identity provider    | Keycloak, over OpenID Connect                                                                    |
 
-Every part except the web app is Python, so a modeller who writes a block reads the same language as the code that runs it.
+Every part except the web app is Python, to align with the language blocks are defined and written in.
 
 ## A web app
 
@@ -47,7 +47,7 @@ It requires no server, and it works offline.
 We did not choose it because every user then needs permission to install it, and a computer large enough for their model.
 
 A web app has a cost: someone has to run an instance, with its servers, its sign-in, and its upgrades.
-Open Energy Transition hosts the instance of the first public version, and [What Manta will become](roadmap/what-manta-will-become.md#kubernetes) describes the plan for an organisation's own servers.
+Open Energy Transition hosts the instance of the first public version, and [What Manta will become](roadmap/what-manta-will-become.md#kubernetes) describes the plan for how an organisation can deploy Manta on their own servers.
 
 ## A container for each block
 
@@ -57,7 +57,7 @@ A container is an isolated process, started from a packaged set of software (an 
 We chose this for four reasons:
 
 - Two blocks with dependencies that conflict, such as two modelling frameworks, can run in one playbook.
-- The platform installs no solver and no modelling framework, so it is not tied to PyPSA.
+- The platform installs no solver and no modelling framework, so it is not tied to e.g. PyPSA.
 - A block runs the same way on a laptop, on one server, and on a cluster.
 - The memory and the processors of a block are free again when the block ends.
 
@@ -76,14 +76,13 @@ We chose Prefect for three reasons:
 
 - A workflow in Prefect is plain Python, the language of the blocks and the backend.
 - The same workflow runs in one process on a laptop, in Docker containers, or on Kubernetes, and the code stays the same.
-- Prefect has an interface and a web page for the state and the logs of every run, so Manta keeps no copy of them.
+- Prefect has a asystem and an interface for the state and the logs of every run, so Manta doesn't need to reinvent the wheel.
 
 We compared it with two other tools.
 Dagster is built around the datasets that a workflow produces, which fits a tool that runs any chain of blocks badly.
 Argo Workflows runs only inside a Kubernetes cluster, and its workflows are YAML files, so a developer could not run one on a laptop.
 
 Prefect has a cost: an instance has a Prefect server and its database to run, and each block image contains Prefect.
-Manta also depends on how long Prefect keeps a finished run.
 [Orchestration with Prefect](platform/orchestration.md) explains how Manta uses it.
 
 ## Kubernetes as the planned production target
@@ -93,21 +92,18 @@ Manta also depends on how long Prefect keeps a finished run.
     This section describes work that is not built yet.
     [What Manta will become](roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 
-Today Manta runs with Docker Compose, on a developer's laptop and on the one virtual machine of the hosted instance.
+Today Manta runs with Docker Compose, on a developer's laptop and on the single virtual machine that hosts the MVP for beta testing.
 We plan to run it in production on Kubernetes, the open-source system that runs containers across a group of machines.
 
 We chose Kubernetes for two reasons:
 
-- Every large cloud provider offers it, and an organisation can run it on its own servers, so one set of deployment files covers both.
-- Each step of a run gets a machine's resources only while it runs, so an instance can run many scenarios at once and nothing overnight.
-
-The alternative is to stay with Docker Compose on one machine.
-That suits a small instance, and the hosted instance uses it today, but its capacity ends at the size of that machine.
+- Every large cloud provider offers it, and an organisation can run it on its own servers, so one deployment setup covers both.
+- Each step of a run gets a machine's resources only while it runs, so an instance can run many scenarios at once when needed and can cost less when nothing is running overnight.
 
 Kubernetes has two costs.
 A cluster requires more skill to run than one machine does.
 It also leaves out high-performance computing clusters, where a scheduler starts every job.
-For those, we plan [a command that runs a playbook](roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) with no platform.
+For those, we plan [a command that runs a playbook](roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) without running Manta.
 [Deployment](deployment/deployment.md#kubernetes) describes the planned target in detail.
 
 ## datarecord with DuckDB
@@ -118,7 +114,8 @@ It keeps the tables as Parquet files and reads them through [DuckDB](https://duc
 We chose it for three reasons:
 
 - Each scenario and each block adds a layer and overwrites nothing, so every result can be traced to the model and the blocks that produced it.
-- A data record contains its own schema, so one record can be shared and read without Manta.
+- A data record contains its own schema, so a record can be shared and read without Manta.
+  It also means we can check whether a record contains the dimensions and attributes a playbook needs before running it, to catch potential errors early.
 - DuckDB queries the files where they are, on a server and in the browser, so the web app charts a result straight from the data record.
 
 The alternative was to keep each model and each result as a file of the modelling framework, such as a PyPSA network file.
@@ -142,7 +139,7 @@ We ruled out MinIO and Garage because of their AGPL licence, Ceph because it is 
 
 The alternative was a disk that every container shares.
 It is simpler on one machine, and it does not carry over to a cluster.
-An object store has a cost: every read and write of model data goes over the network, on one machine too.
+An object store has a cost: every read and write of model data goes over the network, even if Manta is run on a single machine.
 
 ## Keycloak
 
@@ -162,6 +159,7 @@ The web app, the backend, the runner, the datarecord session, `playbook`, and `p
 We chose one repository for three reasons:
 
 - A change that spans several parts, such as a new setting of a block and the form that shows it, is one pull request.
+  In the early stages of development, many changes are of this nature, and having a monorepo speeds up development.
 - The tests run the playbooks and the blocks together, so a block that changes cannot break a playbook unnoticed.
   For the same reason, a playbook does not yet have to state the version of the blocks it was written for.
 - Tests keep the packages apart, so a package can move to a repository of its own later with little work.
