@@ -54,8 +54,8 @@ jobs:
         env:
           COVERAGE_FILE: .coverage.integration
           # Lets coverage.py's auto-installed .pth hook measure the app
-          # subprocess app_server (conftest.py) spawns, not just the test
-          # process itself.
+          # subprocesses (see tests/integration/stack.py), not just the test
+          # processes themselves.
           COVERAGE_PROCESS_START: pyproject.toml
       - uses: actions/upload-artifact@v4
         with:

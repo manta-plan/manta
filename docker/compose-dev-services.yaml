@@ -337,5 +337,5 @@ networks:
   default:
     ipam:
       config:
-        - subnet: 172.30.0.0/24
-          ip_range: 172.30.0.128/25
+        - subnet: ${MANTA_DOCKER_SUBNET:-172.30.0.0/24}
+          ip_range: ${MANTA_DOCKER_IP_RANGE:-172.30.0.128/25}

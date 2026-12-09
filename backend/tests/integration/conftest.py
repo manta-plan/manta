@@ -3,17 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-import os
-import socket
 import subprocess
-import sys
 import threading
-import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import boto3
@@ -27,12 +21,23 @@ from datarecord_session_fake import FakeDatarecordSessionLauncher, SessionFaults
 from dotenv import dotenv_values
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from integration.stack import (
+    BACKEND_ENV_FILE,
+    DOCKER_ENV_TEST_FILE,
+    EXAMPLE_STORE,
+    MAX_CONCURRENT_RUNS_PER_USER,
+    REPO_ROOT,
+    Deployment,
+    app_environment,
+    free_port,
+    run_app,
+    shared_deployment,
+)
 from keycloak import KeycloakAdmin, KeycloakOpenIDConnection
 from keycloak.openid_connection import KeycloakOpenID
 from mypy_boto3_s3.client import S3Client
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
-from testcontainers.compose import DockerCompose
 
 from manta.config.database_config import get_db_session
 from manta.config.datarecord_config import get_datarecord_workspace
@@ -51,35 +56,7 @@ from manta.services.datarecord_session_launcher import (
 )
 from manta.services.example_data_service import ExampleDataService
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DOCKER_DIR = REPO_ROOT / "docker"
-BACKEND_ENV_FILE = REPO_ROOT / "backend" / ".env"
-DOCKER_ENV_TEST_FILE = REPO_ROOT / "docker" / ".env.test"
-EXAMPLE_STORE = "HRV-SVN-aggregated"
 DATARECORD_SESSION_IMAGE = "manta-datarecord-session:test"
-MAX_CONCURRENT_RUNS_PER_USER = 4
-"""The app under test's MANTA_MAX_CONCURRENT_RUNS_PER_USER. Set here rather than left
-to backend/.env, whose value suits a deployment: most tests start their runs as the
-same user and several do not wait for them to finish."""
-
-
-@pytest.hookimpl(tryfirst=True)
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Sends every integration test to one xdist worker (with `--dist loadgroup`), so
-    only that worker boots the shared Compose stack."""
-    here = Path(__file__).parent
-    for item in items:
-        if item.path.is_relative_to(here):
-            item.add_marker(pytest.mark.xdist_group("integration"))
-
-
-def _print_logs(config: pytest.Config, label: str, stdout: str, stderr: str) -> None:
-    """Prints past pytest's capture, so the logs show even when every test passed. To
-    stderr, since an xdist worker's stdout never reaches the terminal."""
-    with config.pluginmanager.getplugin("capturemanager").global_and_fixture_disabled():
-        print(f"\n----- {label} logs -----\n{stdout}", file=sys.stderr)
-        if stderr:
-            print(f"----- {label} stderr -----\n{stderr}", file=sys.stderr)
 
 
 @pytest.fixture(scope="session")
@@ -89,80 +66,43 @@ def max_concurrent_runs_per_user() -> int:
 
 
 @pytest.fixture(scope="session")
-def docker_services(pytestconfig: pytest.Config) -> Iterator[DockerCompose]:
-    """Boots the same stack dev uses, via compose-test-services.yaml (which
-    includes compose-dev-services.yaml wholesale) isolated under its own
-    Compose project name and ephemeral host ports (see docker/.env.test).
-    Shared by every per-service fixture below so the stack only boots once.
-
-    Compose prefers the process environment over its env files, and an xdist worker
-    has loaded backend/.env into it, so docker/.env.test is set there as well."""
-    with pytest.MonkeyPatch.context() as env:
-        for name, value in dotenv_values(DOCKER_ENV_TEST_FILE).items():
-            env.setenv(name, value or "")
-        with DockerCompose(
-            DOCKER_DIR,
-            compose_file_name="compose-test-services.yaml",
-            env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
-            # Otherwise images built before a change to runner or playbook-library are
-            # reused, and the tests silently run the old code.
-            build=True,
-        ) as compose:
-            yield compose
-            # Fetched before `stop()` removes the containers — covers the whole session.
-            _print_logs(pytestconfig, "docker services", *compose.get_logs())
+def deployment(request: pytest.FixtureRequest) -> Deployment:
+    """The Compose stack and app server every test of the run shares (see stack.py)."""
+    return shared_deployment(request)
 
 
 @pytest.fixture(scope="session")
-def postgres_service(docker_services: DockerCompose) -> dict[str, str | None]:
-    host, port = docker_services.get_service_host_and_port("postgres", 5432)
-    return {"host": host, "port": str(port)}
+def docker_services(deployment: Deployment) -> dict[str, dict[str, str]]:
+    """The host and port of each service of the shared Compose stack."""
+    return deployment["services"]
 
 
 @pytest.fixture(scope="session")
-def vector_postgres_service(docker_services: DockerCompose) -> dict[str, str | None]:
-    host, port = docker_services.get_service_host_and_port("vector-postgres", 5432)
-    return {"host": host, "port": str(port)}
+def postgres_service(docker_services: dict[str, dict[str, str]]) -> dict[str, str]:
+    return docker_services["postgres"]
 
 
 @pytest.fixture(scope="session")
-def vector_db_migrated(vector_postgres_service: dict[str, str]) -> None:
-    """Migrates the test vector database in a subprocess, as `manta-ingest-docs` does
-    before it ingests. The app does not migrate it at startup."""
-    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
-        [
-            sys.executable,
-            "-c",
-            "from manta.migrations.runner import run_vector_migrations; run_vector_migrations()",
-        ],
-        env={
-            **os.environ,
-            "VECTOR_POSTGRES_HOST": vector_postgres_service["host"],
-            "VECTOR_POSTGRES_PORT": vector_postgres_service["port"],
-        },
-        check=True,
-    )
+def vector_postgres_service(docker_services: dict[str, dict[str, str]]) -> dict[str, str]:
+    """The test vector database, migrated when the stack boots."""
+    return docker_services["vector-postgres"]
 
 
 @pytest.fixture(scope="session")
-def seaweedfs_service(docker_services: DockerCompose) -> dict[str, str | None]:
-    host, port = docker_services.get_service_host_and_port("seaweedfs", 8333)
-    return {"host": host, "port": str(port)}
+def seaweedfs_service(docker_services: dict[str, dict[str, str]]) -> dict[str, str]:
+    return docker_services["seaweedfs"]
 
 
 @pytest.fixture(scope="session")
-def prefect_service(docker_services: DockerCompose) -> dict[str, str]:
-    host, port = docker_services.get_service_host_and_port("prefect-server", 4200)
-    return {"host": host, "port": str(port)}
+def prefect_service(docker_services: dict[str, dict[str, str]]) -> dict[str, str]:
+    return docker_services["prefect-server"]
 
 
 @pytest.fixture(scope="session")
-def keycloak_service(docker_services: DockerCompose) -> dict[str, str | None]:
-    host, port = docker_services.get_service_host_and_port("keycloak", 8080)
+def keycloak_service(docker_services: dict[str, dict[str, str]]) -> dict[str, str | None]:
     env = dotenv_values(BACKEND_ENV_FILE)
     return {
-        "host": host,
-        "port": str(port),
+        **docker_services["keycloak"],
         "realm": env["KEYCLOAK_REALM"],
         "client_id": env["IDP_CLIENT_ID"],
         "client_secret": env["IDP_CLIENT_SECRET"],
@@ -351,14 +291,26 @@ def second_user(app_server: str, kc_admin_client: KeycloakAdmin) -> tuple[str, s
     return _create_user(app_server, kc_admin_client, "mallory")
 
 
-@pytest.fixture
-def new_user_headers(
+@pytest.fixture(scope="session")
+def create_user_headers(
     app_server: str, kc_admin_client: KeycloakAdmin, kc_oidc_client: KeycloakOpenID
-) -> dict[str, str]:
+) -> Callable[[], dict[str, str]]:
+    """Returns a function that creates a user and returns their auth headers — for a test
+    that needs several users of its own."""
+
+    def create() -> dict[str, str]:
+        token = kc_oidc_client.token(*_create_user(app_server, kc_admin_client, "trent"))
+        return {"Authorization": f"Bearer {token['access_token']}"}
+
+    return create
+
+
+@pytest.fixture
+def new_user_headers(create_user_headers: Callable[[], dict[str, str]]) -> dict[str, str]:
     """The auth headers of a user created for this test alone — for a test that depends
-    on everything the user has ever done, such as how many runs they have active."""
-    token = kc_oidc_client.token(*_create_user(app_server, kc_admin_client, "trent"))
-    return {"Authorization": f"Bearer {token['access_token']}"}
+    on everything the user has ever done, such as how many runs they have active. Tests
+    on other xdist workers share the stack, so a shared user's state is not the test's."""
+    return create_user_headers()
 
 
 @pytest.fixture
@@ -371,83 +323,16 @@ def second_user_headers(
     return {"Authorization": f"Bearer {token['access_token']}"}
 
 
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
-def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float = 60.0) -> None:  # pyright: ignore[reportMissingTypeArgument]
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if process.poll() is not None:
-            raise RuntimeError(f"app process exited early with code {process.returncode}")
-        try:
-            httpx2.get(f"{base_url}/v1/health", timeout=1.0)
-            return
-        except httpx2.TransportError:
-            time.sleep(0.2)
-    raise TimeoutError(f"app did not become healthy within {timeout}s")
-
-
 @pytest.fixture(scope="session")
-def app_env(
-    postgres_service: dict[str, str],
-    vector_postgres_service: dict[str, str],
-    seaweedfs_service: dict[str, str],
-    prefect_service: dict[str, str],
-    keycloak_service: dict[str, str],
-) -> dict[str, str]:
+def app_env(docker_services: dict[str, dict[str, str]]) -> dict[str, str]:
     """The environment that points an app subprocess at the test stack."""
-    return {
-        **os.environ,
-        "POSTGRES_HOST": postgres_service["host"],
-        "POSTGRES_PORT": postgres_service["port"],
-        "VECTOR_POSTGRES_HOST": vector_postgres_service["host"],
-        "VECTOR_POSTGRES_PORT": vector_postgres_service["port"],
-        "S3_HOST": seaweedfs_service["host"],
-        "S3_PORT": seaweedfs_service["port"],
-        "PREFECT_API_URL": f"http://{prefect_service['host']}:{prefect_service['port']}/api",
-        "KEYCLOAK_HOST": keycloak_service["host"],
-        "KEYCLOAK_PORT": keycloak_service["port"],
-        # Only the small store every test needs, instead of all of them.
-        "EXAMPLE_DATA_STORES": EXAMPLE_STORE,
-        "MANTA_MAX_CONCURRENT_RUNS_PER_USER": str(MAX_CONCURRENT_RUNS_PER_USER),
-        "DATARECORD_SESSION_SWEEP": "false",
-    }
-
-
-@contextmanager
-def _run_app(env: dict[str, str]) -> Iterator[str]:
-    port = _free_port()
-    base_url = f"http://127.0.0.1:{port}"
-    process = subprocess.Popen(  # noqa: S603 — fixed args, no untrusted input
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "manta.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ],
-        env=env,
-    )
-    try:
-        _wait_until_healthy(base_url, process)
-        yield base_url
-    finally:
-        process.terminate()
-        process.wait(timeout=10)
+    return app_environment(docker_services)
 
 
 @pytest.fixture(scope="session")
-def app_server(app_env: dict[str, str]) -> Iterator[str]:
-    """Runs the real app as a host subprocess on a free port, so the integration
-    suite exercises an actual HTTP round trip instead of an in-process ASGI call."""
-    with _run_app(app_env) as base_url:
-        yield base_url
+def app_server(deployment: Deployment) -> str:
+    """The URL of the app the stack runs (see stack.py)."""
+    return deployment["app_url"]
 
 
 class FakeChatModel:
@@ -533,11 +418,12 @@ def chat_app_server(
 ) -> Iterator[str]:
     """A second app subprocess with the chat enabled and pointed at the fake model.
     `app_server` keeps the chat disabled, which is the default and has tests of its
-    own. Started after it, so migrations and example data are already in place.
+    own. Started after it, so migrations and example data are already in place. One
+    per xdist worker, so only the tests of one worker share its slots and counts.
 
     One answer at a time, so a test can fill the only slot, and a daily limit low
     enough for a test to reach. That limit is counted per user in the app's memory
-    for the whole session, so a test that uses it up must be a file's last one."""
+    for the whole session, so a test that counts messages uses a user of its own."""
     env = {
         **app_env,
         "EXAMPLE_DATA_SEED": "false",
@@ -548,7 +434,16 @@ def chat_app_server(
         "CHAT_MAX_CONCURRENT": "1",
         "CHAT_DAILY_MESSAGE_LIMIT": "12",
     }
-    with _run_app(env) as base_url:
+    with run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture(scope="session")
+def app_server_with_example_projects(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """An app subprocess that gives each new user an example project, as a deployment does.
+    Started after `app_server`, so migrations and example data are already in place."""
+    env = {**app_env, "EXAMPLE_DATA_SEED": "false", "EXAMPLE_PROJECT_FOR_NEW_USERS": "true"}
+    with run_app(env) as base_url:
         yield base_url
 
 
@@ -560,21 +455,10 @@ def app_server_without_vector_db(app_env: dict[str, str], app_server: str) -> It
         **app_env,
         "EXAMPLE_DATA_SEED": "false",
         "VECTOR_POSTGRES_HOST": "127.0.0.1",
-        "VECTOR_POSTGRES_PORT": str(_free_port()),
+        "VECTOR_POSTGRES_PORT": str(free_port()),
     }
-    with _run_app(env) as base_url:
+    with run_app(env) as base_url:
         yield base_url
-
-
-@pytest.fixture
-def admin_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
-    """manta-admin's auth headers, with its manta user created by logging in through the app."""
-    response = httpx2.post(
-        f"{app_server}/v1/auth/login", json={"username": "manta-admin", "password": "manta-admin"}
-    )
-    assert response.status_code == 200
-    token = kc_oidc_client.token("manta-admin", "manta-admin")
-    return {"Authorization": f"Bearer {token['access_token']}"}
 
 
 @pytest.fixture
@@ -632,7 +516,7 @@ class _ReachableDockerLauncher(DockerDatarecordSessionLauncher):
 
 
 @pytest.fixture(scope="session")
-def datarecord_session_image(docker_services: DockerCompose) -> str:
+def datarecord_session_image(docker_services: dict[str, dict[str, str]]) -> str:
     """The datarecord session's image, built from the working tree."""
     subprocess.run(  # noqa: S603 — fixed args, no untrusted input
         ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."],  # noqa: S607

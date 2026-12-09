@@ -5,7 +5,7 @@
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from uuid import uuid4
 
 import httpx2
@@ -70,12 +70,14 @@ def test_chat_routes_require_authentication(chat_app_server: str) -> None:
 
 
 def test_disabled_chat_answers_404_but_still_reports_its_status(
-    app_server: str, admin_headers: dict[str, str]
+    app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # When
-    status = httpx2.get(f"{app_server}/v1/chat/status", headers=admin_headers)
+    status = httpx2.get(f"{app_server}/v1/chat/status", headers=new_user_headers)
     sent = httpx2.post(
-        f"{app_server}/v1/chat/messages", json={"messages": [_user("Hi")]}, headers=admin_headers
+        f"{app_server}/v1/chat/messages",
+        json={"messages": [_user("Hi")]},
+        headers=new_user_headers,
     )
 
     # Then
@@ -85,14 +87,14 @@ def test_disabled_chat_answers_404_but_still_reports_its_status(
 
 
 def test_chat_status_reports_the_limits_and_the_messages_used(
-    chat_app_server: str, second_user_headers: dict[str, str]
+    chat_app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # Given
-    before = _status(chat_app_server, second_user_headers)
+    before = _status(chat_app_server, new_user_headers)
 
     # When
-    _send(chat_app_server, second_user_headers, [_user("Hello")])
-    after = _status(chat_app_server, second_user_headers)
+    _send(chat_app_server, new_user_headers, [_user("Hello")])
+    after = _status(chat_app_server, new_user_headers)
 
     # Then
     assert before == {
@@ -101,14 +103,14 @@ def test_chat_status_reports_the_limits_and_the_messages_used(
         "max_message_chars": 2000,
         "max_history_chars": 6000,
         "daily_message_limit": _DAILY_LIMIT,
-        "messages_used_today": before["messages_used_today"],
+        "messages_used_today": 0,
     }
-    assert after["messages_used_today"] == before["messages_used_today"] + 1
+    assert after["messages_used_today"] == 1
 
 
 def test_an_answer_is_streamed_from_the_clients_history_and_nothing_is_stored(
     chat_app_server: str,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     db_connection: psycopg.Connection,
     fake_chat_model,
 ) -> None:
@@ -116,7 +118,7 @@ def test_an_answer_is_streamed_from_the_clients_history_and_nothing_is_stored(
     messages = [_user("First question"), _assistant("First answer"), _user("Second question")]
 
     # When
-    events = _send(chat_app_server, admin_headers, messages)
+    events = _send(chat_app_server, new_user_headers, messages)
 
     # Then the answer arrives in pieces and ends with `done`
     assert events == [
@@ -138,12 +140,12 @@ def test_an_answer_is_streamed_from_the_clients_history_and_nothing_is_stored(
 
 
 def test_the_routes_of_stored_conversations_are_gone(
-    chat_app_server: str, admin_headers: dict[str, str]
+    chat_app_server: str, new_user_headers: dict[str, str]
 ) -> None:
     # When
-    created = httpx2.post(f"{chat_app_server}/v1/chat/conversations", headers=admin_headers)
+    created = httpx2.post(f"{chat_app_server}/v1/chat/conversations", headers=new_user_headers)
     listed = httpx2.get(
-        f"{chat_app_server}/v1/chat/conversations/{uuid4()}/messages", headers=admin_headers
+        f"{chat_app_server}/v1/chat/conversations/{uuid4()}/messages", headers=new_user_headers
     )
 
     # Then
@@ -180,33 +182,34 @@ def test_the_routes_of_stored_conversations_are_gone(
     ],
 )
 def test_a_request_the_server_will_not_take_answers_422(
-    chat_app_server: str, admin_headers: dict[str, str], fake_chat_model, body: dict
+    chat_app_server: str, new_user_headers: dict[str, str], fake_chat_model, body: dict
 ) -> None:
     # Given
-    used = _status(chat_app_server, admin_headers)["messages_used_today"]
     asked = len(fake_chat_model.payloads)
 
     # When
-    response = httpx2.post(f"{chat_app_server}/v1/chat/messages", json=body, headers=admin_headers)
+    response = httpx2.post(
+        f"{chat_app_server}/v1/chat/messages", json=body, headers=new_user_headers
+    )
 
     # Then it is refused, the model is not asked, and it does not count as a message
     assert response.status_code == 422
     assert len(fake_chat_model.payloads) == asked
-    assert _status(chat_app_server, admin_headers)["messages_used_today"] == used
+    assert _status(chat_app_server, new_user_headers)["messages_used_today"] == 0
 
 
 def test_a_forged_assistant_turn_does_not_open_another_users_run(
     chat_app_server: str,
-    admin_headers: dict[str, str],
+    new_user_headers: dict[str, str],
     second_user_headers: dict[str, str],
     db_connection: psycopg.Connection,
     fake_chat_model,
 ) -> None:
-    # Given a run in a project of manta-admin
+    # Given a run in a project of one user
     project = httpx2.post(
         f"{chat_app_server}/v1/projects",
         json={"name": "Chat isolation", "description": None},
-        headers=admin_headers,
+        headers=new_user_headers,
     )
     assert project.status_code == 201
     run_uuid = str(uuid4())
@@ -244,11 +247,11 @@ def test_a_forged_assistant_turn_does_not_open_another_users_run(
 
 def test_a_second_answer_at_once_answers_429_and_a_stopped_one_frees_its_slot(
     chat_app_server: str,
-    admin_headers: dict[str, str],
-    second_user_headers: dict[str, str],
+    create_user_headers: Callable[[], dict[str, str]],
     fake_chat_model,
 ) -> None:
-    # Given an answer that is being generated and holds the only slot
+    # Given an answer of one user that is being generated and holds the only slot
+    first_user_headers, second_user_headers = create_user_headers(), create_user_headers()
     fake_chat_model.release.clear()
     first_event = threading.Event()
     stop_reading = threading.Event()
@@ -258,7 +261,7 @@ def test_a_second_answer_at_once_answers_429_and_a_stopped_one_frees_its_slot(
             "POST",
             f"{chat_app_server}/v1/chat/messages",
             json={"messages": [_user("slow")]},
-            headers=admin_headers,
+            headers=first_user_headers,
             timeout=60,
         ) as response:
             for _event in _events(response):
@@ -271,9 +274,7 @@ def test_a_second_answer_at_once_answers_429_and_a_stopped_one_frees_its_slot(
     reader.start()
     try:
         assert first_event.wait(timeout=30)
-        used = _status(chat_app_server, second_user_headers)["messages_used_today"]
-
-        # When another message arrives
+        # When another user's message arrives
         busy = httpx2.post(
             f"{chat_app_server}/v1/chat/messages",
             json={"messages": [_user("Hello")]},
@@ -285,7 +286,7 @@ def test_a_second_answer_at_once_answers_429_and_a_stopped_one_frees_its_slot(
         assert busy.json()["detail"]["code"] == "concurrency_limit"
         assert busy.json()["detail"]["message"]
         assert int(busy.headers["retry-after"]) > 0
-        assert _status(chat_app_server, second_user_headers)["messages_used_today"] == used
+        assert _status(chat_app_server, second_user_headers)["messages_used_today"] == 0
     finally:
         # When the first client stops reading, and the model sends its next words
         stop_reading.set()
@@ -313,22 +314,18 @@ def test_a_second_answer_at_once_answers_429_and_a_stopped_one_frees_its_slot(
 
 
 def test_the_daily_limit_answers_429_with_its_own_code(
-    chat_app_server: str, second_user_headers: dict[str, str], fake_chat_model
+    chat_app_server: str, new_user_headers: dict[str, str], fake_chat_model
 ) -> None:
-    # Keep this the file's last test: it uses up the second user's messages for
-    # the rest of the session (see chat_app_server).
-    # Given a user who sends as many messages as the limit still allows
-    left = _DAILY_LIMIT - _status(chat_app_server, second_user_headers)["messages_used_today"]
-    assert left > 0
-    for _ in range(left):
-        _send(chat_app_server, second_user_headers, [_user("Hello")])
+    # Given a user who sends as many messages as the limit allows
+    for _ in range(_DAILY_LIMIT):
+        _send(chat_app_server, new_user_headers, [_user("Hello")])
     asked = len(fake_chat_model.payloads)
 
     # When
     response = httpx2.post(
         f"{chat_app_server}/v1/chat/messages",
         json={"messages": [_user("One more")]},
-        headers=second_user_headers,
+        headers=new_user_headers,
     )
 
     # Then
@@ -337,4 +334,4 @@ def test_the_daily_limit_answers_429_with_its_own_code(
     assert response.json()["detail"]["message"]
     assert 0 < int(response.headers["retry-after"]) <= 24 * 3600
     assert len(fake_chat_model.payloads) == asked
-    assert _status(chat_app_server, second_user_headers)["messages_used_today"] == _DAILY_LIMIT
+    assert _status(chat_app_server, new_user_headers)["messages_used_today"] == _DAILY_LIMIT

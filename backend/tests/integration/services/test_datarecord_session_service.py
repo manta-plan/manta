@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from datarecord_session_fake import FakeDatarecordSessionLauncher
+from datarecord_session_fake import DATARECORD_SESSIONS, FakeDatarecordSessionLauncher
 from dotenv import dotenv_values
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
@@ -31,6 +31,8 @@ from manta.services.datarecord_session_service import DatarecordSessionService, 
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_session_result import CommitDatarecordSessionResult
 from manta.services.user_service import UserService
+
+pytestmark = DATARECORD_SESSIONS
 
 BUCKET = dotenv_values(Path(__file__).resolve().parents[3] / ".env")["S3_BUCKET"]
 

@@ -79,7 +79,7 @@ The stores, sizes and `base` revisions:
 | --- | --- | --- |
 | `ac-dc-meshed` | 0.1 MB | `747e1fe5-2f22-487b-a2df-7ea04436b701` |
 | `model-energy` | 0.3 MB | `de7784bd-9423-4754-acf4-7abfcd7cf091` |
-| `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
+| `HRV-SVN-aggregated` | 3.4 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
@@ -169,15 +169,18 @@ Run the command above locally (against `tests/unit`, `tests/integration`, or bot
 ### Integration tests
 
 Integration tests need a running [Docker](https://docs.docker.com/) daemon.
-`tests/integration/conftest.py` boots the required service containers itself (via [testcontainers](https://testcontainers-python.readthedocs.io/), reusing [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml)) and runs the app as a subprocess, all on random ports — so there's nothing to start by hand first, and it won't clash with or affect a dev stack you might already have running.
+The process that starts the test run boots the required service containers itself (via [testcontainers](https://testcontainers-python.readthedocs.io/), reusing [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml)) and runs the app as a subprocess, all on random ports — so there's nothing to start by hand first, and it won't clash with or affect a dev stack you might already have running.
+It boots them when the pytest arguments name `tests/integration`, a path in it, or a folder above it, unless pytest only collects or `--ignore`, `--ignore-glob` or `--deselect` leaves out all of `tests/integration`.
+With [pytest-xdist](https://pytest-xdist.readthedocs.io), every worker tests against that one stack and app, so the tests run in parallel; each test that depends on a user's state creates a user of its own.
 Everything is torn down again once the test session ends.
-See [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#testing) for how the isolation works.
+See [`tests/integration/stack.py`](https://github.com/manta-plan/manta/blob/main/backend/tests/integration/stack.py) for how, and [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#testing) for how the isolation works.
 
-The app subprocess's logs (including the request log for the endpoint under test) stream through as they're the app's own stdout/stderr; the Postgres container's logs are dumped separately at the end of the session, since they live inside the container rather than in this process.
-Both are subject to pytest's normal output capturing — pass `-s` to see them live, otherwise they're still shown for any failing test:
+The logs of the app and the service containers are printed at the end of the session.
+The apps a test starts itself, such as the one with the chat enabled, write their logs to the test's own output, which pytest shows for any failing test.
+xdist workers don't forward live output, so to see those logs live, run without xdist:
 
 ```bash
-uv run pytest tests/integration -s
+uv run pytest tests/integration -n 0 -s
 ```
 
 ## Authentication
