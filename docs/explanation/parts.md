@@ -165,7 +165,7 @@ The table below shows the guide to read before you change each part.
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    Our [website](https://manta-plan.org/#roadmap) has our high-level roadmap, [Planned changes](planned-changes.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
+    Our [website](https://manta-plan.org/#roadmap) has our high-level roadmap, [What Manta will become](roadmap/what-manta-will-become.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
 
 - We plan for a playbook library to live in a repository of its own.
   A new block or a new modelling tool then requires no change to Manta.

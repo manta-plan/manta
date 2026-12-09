@@ -35,7 +35,7 @@ This path is for funders, stakeholders, project managers, and technical leads wh
 1. [Manta's purpose](user-guide/purpose.md) explains the problem Manta answers.
 2. [The parts of Manta](explanation/parts.md) describes what Manta is made of and what is built today.
 3. [Users and scope](user-guide/scope.md) describes Manta's target users and where it is meant to run.
-4. [Planned changes](explanation/planned-changes.md) lists the work that is decided and not built.
+4. [What Manta will become](explanation/roadmap/what-manta-will-become.md) describes the parts that are designed and not built, with the milestone of each.
 
 ### App users
 
@@ -44,6 +44,7 @@ This path is for analysts and modellers who use the web app.
 1. The [user guide](user-guide/index.md) describes a study from model to results, and what the web app supports today.
 2. [Start and follow a run](howto/start-and-follow-a-run.md) shows how to run a playbook on a model.
 3. [Prepare a PyPSA model for Manta](howto/prepare-pypsa-model.md) shows how to store a PyPSA model as a data record that Manta can open.
+4. [What Manta will become](explanation/roadmap/what-manta-will-become.md) describes the features that are planned and not in Manta today.
 
 ### Modelling tool developers
 
@@ -93,6 +94,6 @@ This path is for people who deploy and run Manta, and for people who review its 
 1. [The parts of Manta](explanation/parts.md) shows what an instance is made of, and the projects it is built on.
 2. [Deployment topology](explanation/deployment/deployment.md) explains how the parts are set up on one machine.
 3. [Users and scope](user-guide/scope.md#data-and-security) states which data Manta is designed to handle.
-4. [Planned changes](explanation/planned-changes.md#kubernetes) lists what a deployment on Kubernetes requires.
+4. [What Manta will become](explanation/roadmap/what-manta-will-become.md#kubernetes) lists what a deployment on Kubernetes requires.
 5. [Full stack](installation/full-stack.md) shows how to start every part on one machine.
 6. [Test deployment](contributing/test-deployment.md) shows how the core team sets up its test instance.

@@ -40,5 +40,5 @@ This group is for operators, who deploy and run Manta, and for people who review
 
 This group is for every reader who asks what Manta will become, or which questions are still open.
 
-- [Planned changes](planned-changes.md): open it to see the decided changes and what stands in their place today.
+- [What Manta will become](roadmap/what-manta-will-become.md): open it to see the parts that are designed and not built, with the milestone of each.
 - [Open questions](roadmap/open-questions.md): open it to see the design questions still to answer, and the options for each.
