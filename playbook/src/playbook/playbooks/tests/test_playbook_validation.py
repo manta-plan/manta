@@ -450,6 +450,25 @@ def test_without_a_record_a_name_missing_from_it_is_not_reported(build_playbook)
     assert build_playbook(doc).find_issues({}) == []
 
 
+@pytest.mark.parametrize(
+    "listed",
+    [
+        [block("read", "fake_reads_record", select={"bus": "a"}, **{"with": {"by": "zone"}})],
+        [
+            {
+                "id": "n",
+                "select": {"bus": "a"},
+                "playbook": steps(block("read", "fake_reads_record", **{"with": {"by": "zone"}})),
+            }
+        ],
+    ],
+)
+def test_a_setting_cannot_name_a_dimension_its_step_selects(build_playbook, listed):
+    pb = build_playbook({**steps(*listed), "initial_data": {"dims": ["bus"]}})
+    issues = pb.find_issues({}, RECORD)
+    assert [(i.kind, i.setting_path) for i in issues] == [("config", ("by",))]
+
+
 MAKE_REGION = block("make", "fake_creates_bus_property", **{"with": {"name": "region"}})
 READ_REGION = block("read", "fake_reads_record", **{"with": {"by": "region"}})
 

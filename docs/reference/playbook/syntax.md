@@ -549,21 +549,20 @@ So a later step without `select` works on every member again, and a later step c
 `find_playbook_issues` checks `select` as follows:
 
 - A dimension in `select` must be in the data before the step, as a dimension that a block requires is. Otherwise it is a `dims` issue.
-- A selected dimension is not in the data of the step, so a block on the step that requires it, or any step of a nested playbook that requires or selects it, is a `dims` issue.
+- A selected dimension is not in the data of the step, so a block on the step that requires it, or any step of a nested playbook that requires it, is a `dims` issue.
 - A block that excludes a dimension the data of its step has is a `dims` issue, which asks you to select one member of that dimension on the step.
 - A block that cannot run under a `select`, on a step that selects or inside a step or revision that selects, is a `dims` issue.
 - A member whose expression has a value other than text or a whole number, such as `20.5`, is an `inputs` issue.
-- A step cannot select another member of a dimension that the `playbook` step around it selects, or that the starting revision is narrowed to. That is a `dims` issue.
+- A step can select again the member that the `playbook` step around it selects, or that the starting revision is narrowed to. Selecting another member of that dimension is a `dims` issue.
 
 With `period` at `2030` on a `playbook` step that nests `dispatch_one_period`, `find_playbook_issues` reports:
 
 ```text
 [dims] step 'n/dispatch': selects '2050' of 'period', but it runs inside a selection of '2030'
-[dims] step 'n/dispatch': needs the 'period' dimension, which the data does not have at this point (it has: ['snapshot'])
 ```
 
-The first issue gives the nested step, its member, and the member that the step around it selects.
-The second follows from the cut: inside the `playbook` step, the data has no `period` to select from.
+The issue gives the nested step, its member, and the member that the step around it selects.
+With `period` at `2050` on the `playbook` step, `find_playbook_issues` reports no issue.
 
 ## Expressions
 

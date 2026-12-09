@@ -103,6 +103,8 @@ Between processes a revision travels as a `RevisionRef`: a `store` (a local dire
 A `RevisionRef` can also carry a `selection`, the member of each dimension that a step's [`select`](#selecting-one-member) narrows it to, such as `{"period": "2050"}`.
 `run_block` in `playbook.blocks.run` cuts the revision to that selection before `run` receives it, so `run` sees no selected dimension.
 What `run` commits through `base.store` lands at the selected members.
+Under a selection, `base.record` is a datarecord `Selection`, not a `Record`, so `run` cannot wrap it in a `WorkingRecord`.
+A commit that holds every member of each selected dimension, such as a whole network written by the PyPSA tool, is written as it is, so `run` must leave the other members unchanged.
 A block lists in `DIMS.excludes` the dimensions it cannot run on, and `run_block` refuses to run it on data that has one.
 A block that writes dimensions or properties sets `DIMS.selectable` to `False`, because the engine can write only attribute values back at the selected members, and `run_block` refuses to run it on any selection.
 

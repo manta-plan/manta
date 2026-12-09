@@ -118,10 +118,15 @@ def _records_by_path(
     group: PlannedGroup, record: RecordContents
 ) -> dict[tuple[str, ...], RecordContents]:
     records = {}
+    selected: dict[tuple[str, ...], frozenset[str]] = {}
     for step in walk_planned(group):
         if step is group:
             continue
-        records[step.path] = record
+        selected[step.path] = selected.get(step.path[:-1], frozenset()) | step.select.keys()
+        received = record
+        for dim in selected[step.path]:
+            received = received.without_dim(dim)
+        records[step.path] = received
         if isinstance(step, PlannedBlock):
             for dim in step.block.dims.removes:
                 record = record.without_dim(dim)

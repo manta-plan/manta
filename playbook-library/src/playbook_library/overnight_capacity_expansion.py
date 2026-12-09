@@ -43,6 +43,10 @@ class OvernightCapacityExpansion(PyPSABlock[OvernightCapacityExpansionConfig]):
     CAPACITIES = Capacities.EXPAND
 
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
+        # TODO (post-MVP): one period solves without multi_investment_periods, so PyPSA
+        # ignores e_cyclic_per_period and cyclic_state_of_charge_per_period, and storage
+        # cycles only where e_cyclic / cyclic_state_of_charge is set (as in HRV-SVN).
+        # Treat the per-period flags as cyclic here, as PyPSA does with multiple periods.
         return optimize_network(n, self.config.optimize_config)
 
     def run(self, base: Revision) -> Revision:
