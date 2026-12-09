@@ -21,6 +21,33 @@ export interface BuiltInElementSpec {
 export const follow = (...placeholders: Placeholder[]) =>
   placeholders.map((placeholder) => ({ column: PLACEHOLDER_COLUMNS[placeholder], placeholder }));
 
+const IN_2050 = { column: "period", values: ["2050"] };
+
+const RENEWABLE_CARRIERS = [
+  "offwind-ac",
+  "biomass",
+  "offwind-dc",
+  "offwind-float",
+  "solar",
+  "solar-hsat",
+  "onwind",
+];
+
+const GENERATION_CARRIERS = [
+  "oil",
+  "CCGT",
+  "OCGT",
+  "battery",
+  "biomass",
+  "offwind-ac",
+  "offwind-dc",
+  "offwind-float",
+  "onwind",
+  "solar",
+  "solar-hsat",
+  "waste",
+];
+
 const largestFirst = { orderBy: { by: "value", direction: "desc" } } as const;
 
 const spec = (
@@ -157,6 +184,127 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     "bar",
   ),
   // Emissions & Policy
+  // Investment decisions
+  "installed-renewables-2050": spec(
+    "Installed renewables in 2050",
+    "Including biomass",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: [],
+      where: [
+        ...follow("period", "buses", "carriers"),
+        IN_2050,
+        { column: "carrier", values: RENEWABLE_CARRIERS },
+      ],
+    },
+    "number",
+  ),
+  "generation-capacity-2050": spec(
+    "Total generation capacity in 2050",
+    "Optimised power capacity",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: [],
+      where: [
+        ...follow("period", "buses", "carriers"),
+        IN_2050,
+        { column: "carrier", values: GENERATION_CARRIERS },
+      ],
+    },
+    "number",
+  ),
+  "capacity-per-period": spec(
+    "Installed capacity per investment period",
+    "Stacked by technology group",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: ["period", "carrier"],
+      where: follow("period", "buses", "carriers"),
+    },
+    "area",
+  ),
+  "capacity-per-period-table": spec(
+    "Installed capacity per investment period",
+    "The same figures as a table",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: ["period", "carrier"],
+      where: follow("period", "buses", "carriers"),
+    },
+    "table",
+  ),
+  "capacity-by-component-2050": spec(
+    "Installed capacity by component in 2050",
+    "Optimised power capacity per component, stacked by technology group · links at their input",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: ["component", "carrier"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "stacked-bar",
+  ),
+  "generator-capacity-by-location": spec(
+    "Generator installed capacities by location",
+    "Stacked by technology group",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: ["bus", "carrier"],
+      where: [
+        ...follow("period", "buses", "carriers"),
+        IN_2050,
+        { column: "component", values: ["Generator"] },
+      ],
+    },
+    "stacked-bar",
+  ),
+  "link-capacity-by-location": spec(
+    "Link installed capacities by location in 2050",
+    "Stacked by technology group · at the link's input",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: ["bus", "carrier"],
+      where: [
+        ...follow("period", "buses", "carriers"),
+        IN_2050,
+        { column: "component", values: ["Link"] },
+      ],
+    },
+    "stacked-bar",
+  ),
+  "storage-power-by-location": spec(
+    "Storage installed (dis)charge capacities by location in 2050",
+    "Stacked by technology group",
+    {
+      table: "capacity",
+      aggregate: "sum",
+      groupBy: ["bus", "carrier"],
+      where: [
+        ...follow("period", "buses", "carriers"),
+        IN_2050,
+        { column: "component", values: ["StorageUnit"] },
+      ],
+    },
+    "stacked-bar",
+  ),
+  "storage-energy-by-location": spec(
+    "Storage installed reservoir capacities by location in 2050",
+    "Stacked by technology group",
+    {
+      table: "energy_capacity",
+      aggregate: "sum",
+      groupBy: ["bus", "carrier"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "stacked-bar",
+  ),
+
   // Key figures: one number each.
   "total-cost": spec(
     "Total system cost",

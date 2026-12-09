@@ -88,7 +88,20 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
     "Energy system",
     "The pre-built overview, from investments to impacts",
     [
-      ["Investment decisions", ["installed-capacity", "energy-capacity"]],
+      [
+        "Investment decisions",
+        [
+          "installed-renewables-2050",
+          "generation-capacity-2050",
+          "capacity-per-period",
+          "capacity-per-period-table",
+          "capacity-by-component-2050",
+          "generator-capacity-by-location",
+          "link-capacity-by-location",
+          "storage-power-by-location",
+          "storage-energy-by-location",
+        ],
+      ],
       ["Energy balance", ["generator-supply", "withdrawal"]],
       ["Dispatch decisions", ["dispatch-stack", "load"]],
       ["Economic impact", ["cost-by-component", "cost-by-carrier"]],
