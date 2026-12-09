@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { continueDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect, useRef, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
@@ -154,6 +155,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const isPlaybookMissing = useRunsStore((s) =>
     playbookName === null ? false : s.missingPlaybooks[playbookName] === true,
   );
+  useEffect(() => {
+    if (kind === "draft" && playbook) continueDraftTour();
+  }, [kind, playbook]);
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -285,7 +289,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   return (
-    <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-hidden">
+    <div
+      data-tour={draft !== null ? "run-draft" : undefined}
+      className="bg-surface-900 relative flex h-full w-full flex-col overflow-hidden"
+    >
       <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
@@ -494,6 +501,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
       {draft !== null ? (
         <button
+          data-tour="start-run"
           aria-label="Start run"
           className="bg-accent-600 shadow-accent-600/40 hover:bg-accent-500 focus-visible:ring-accent-300 absolute bottom-5 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full text-white shadow-xl transition-transform outline-none hover:scale-105 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
           disabled={isStartDisabled}
