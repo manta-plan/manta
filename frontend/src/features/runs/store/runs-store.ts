@@ -648,12 +648,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     setDraftInputs: (id, inputs) =>
-      set((state) => ({
-        // The plan and Start compare the inputs object to tell a draft edited meanwhile.
-        drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-        startError: null,
-        startIssues: [],
-      })),
+      set((state) => {
+        // Resolved for the old inputs: the plan of the new inputs resolves them again.
+        const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+
+        return {
+          // The plan and Start compare the inputs object to tell a draft edited meanwhile.
+          drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
+          draftResolvedSettings,
+          startError: null,
+          startIssues: [],
+        };
+      }),
 
     setDraftStepSettings: (id, stepId, value) =>
       set((state) => ({
@@ -737,13 +743,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return null;
       }
 
-      const stepError = describeStepErrors(
-        getStepErrors(
-          detail,
-          draft.settings,
-          get().draftSkippedSteps[id] ?? [],
-          get().draftResolvedSettings[id],
-        ),
+      const stepErrorFor = (skippedStepIds: string[], resolved?: RunSettings) =>
+        describeStepErrors(getStepErrors(detail, draft.settings, skippedStepIds, resolved));
+      const stepError = stepErrorFor(
+        get().draftSkippedSteps[id] ?? [],
+        get().draftResolvedSettings[id],
       );
 
       if (stepError !== null) {
@@ -781,6 +785,17 @@ export const useRunsStore = create<RunsState>((set, get) => {
                 "This configuration cannot be run yet. Please resolve the following issues:",
               startIssues: result.issues,
             });
+            return null;
+          }
+
+          // The local check leaves out what an expression sets until it is resolved: it is now.
+          const resolvedError = stepErrorFor(
+            toSkippedStepIds(result.skipped_steps ?? []),
+            result.resolved_settings ?? {},
+          );
+
+          if (resolvedError !== null) {
+            set({ startError: resolvedError, startIssues: [] });
             return null;
           }
         } catch (error) {

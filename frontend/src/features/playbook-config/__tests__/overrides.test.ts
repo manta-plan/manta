@@ -90,6 +90,8 @@ describe("describeOverride", () => {
     ["${{ inputs.first }}_${{ inputs.second }}", ["first", "second"]],
     ["${{ inputs.a.inputs.b }}", ["a"]],
     ["${{ inputs.a + inputs.b }}", ["a", "b"]],
+    ["${{ inputs.mode == '}}' && inputs.enabled }}", ["enabled", "mode"]],
+    ["${{ inputs . segments }}", ["segments"]],
     ["${{ steps.cluster.name }}", []],
   ])("names the inputs that %s reads", (text, inputs) => {
     expect(describeOverride(text)).toBe(

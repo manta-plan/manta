@@ -267,6 +267,15 @@ describe("drafts", () => {
     expect(useRunsStore.getState().startError).toBeNull();
   });
 
+  it("forgets the settings resolved for the old inputs", () => {
+    const draft = newDraft();
+    useRunsStore.setState({ draftResolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
+
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
+
+    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toBeUndefined();
+  });
+
   it("deletes a draft", () => {
     const draft = newDraft();
 
@@ -481,6 +490,34 @@ describe("startDraft", () => {
     expect(runsApi.createRun).not.toHaveBeenCalled();
     expect(useRunsStore.getState().startingDraftId).toBeNull();
   });
+
+  it.each([
+    [
+      "neither",
+      { name: "hourly" },
+      null,
+      "Resolve the settings of Cluster before starting the run.",
+    ],
+    ["n_hours", { name: "hourly", n_hours: 3 }, "run-1", null],
+  ])(
+    "checks what an expression resolves to before it creates the run, with %s set",
+    async (_label, cluster, expectedUuid, expectedError) => {
+      ready();
+      const [clusterStep, ...rest] = playbook.doc.steps;
+      const steps = [{ ...clusterStep, with: { segments: "${{ inputs.segments }}" } }, ...rest];
+      useRunsStore.setState({
+        playbookDetails: { [playbook.name]: { ...playbook, doc: { ...playbook.doc, steps } } },
+      });
+      vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+        ...validPlan,
+        resolved_settings: { cluster: { ...cluster, segments: null } },
+      });
+      const draft = newDraft({ ...defaultSettings, cluster });
+
+      expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
+      expect(useRunsStore.getState().startError).toBe(expectedError);
+    },
+  );
 
   it("waits for the playbook", async () => {
     const draft = newDraft();
