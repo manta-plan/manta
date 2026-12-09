@@ -8,7 +8,9 @@ An aggregation names a property of a dim. `aggregate_network` merges buses, then
 then snapshots, and `expand_network` spreads the results of the merged buses and assets
 back over every bus and asset.
 
-Buses with the same value of a bus property merge into the first of them in axis order.
+Buses with the same value of a bus property and carrier merge into one, named
+`<value> <carrier>`. A bus that merges with no other keeps its name, which must not be the
+name of a merged bus.
 Lines between the same merged buses merge and span the distance between those buses,
 stretched as their members stretch over the distance between their own buses, and take the
 impedances of their type. Land-use limits at buses that merge add up into one. The results
@@ -29,6 +31,10 @@ without a value is left out of the solve instead: it keeps its capacity and carr
 flow, so a dropped load takes its demand out of the solve. Links and lines without a value
 are always kept.
 
+A text or custom attribute of a merged bus, line or asset keeps its value only where all
+its members agree, and is left unset otherwise. Members that differ in their carrier, their
+buses or their line type raise an error, because PyPSA cannot solve without them.
+
 Snapshots merge by a time aggregation, as `pypsa_time_aggregation` does.
 """
 
@@ -40,7 +46,7 @@ import numpy as np
 import pandas as pd
 import pypsa
 from datarecord import RecordLike, Revision
-from pandas.api.types import is_bool_dtype, is_numeric_dtype
+from pandas.api.types import is_object_dtype, is_string_dtype
 from pypsa.clustering.spatial import (
     DEFAULT_BUS_STRATEGIES,
     DEFAULT_LINE_STRATEGIES,
@@ -69,6 +75,9 @@ STATUS = "asset_status"
 
 CANDIDATE = "candidate"
 """The value of `STATUS` of an asset whose cohort an entity aggregation keeps apart."""
+
+EXISTING = "existing"
+"""The value of `STATUS` a merged asset takes if any of its members has it."""
 
 RESOURCE_CLASS = "resource_class"
 """The attribute whose classes an entity aggregation keeps apart, where assets have one."""
@@ -168,7 +177,8 @@ class SpatialMaps:
     """How the buses, lines and assets of a network map to those they merge into."""
 
     buses: pd.Series
-    """Each bus to its representative bus."""
+    """Each bus to the bus it merges into, named `<value> <carrier>` by a bus aggregation,
+    or to itself if it merges with no other bus."""
 
     lines: pd.Series
     """Each line between buses that stay apart to its representative line.
@@ -207,11 +217,15 @@ class SpatialMaps:
     ) -> "SpatialMaps":
         """Return how `aggregation` merges the buses, lines and assets of `n`, built from `rev`.
 
+        Each bus maps to `<value> <carrier>`, its value of the bus property and its carrier,
+        or to itself if no other bus has the same value and carrier.
         Raises `ValueError` if `rev` lacks a property `aggregation` names, or the entity
         property `asset_status` for an entity aggregation, or leaves the bus property unset
-        for a bus of `n`, or `asset_status` unset for an asset other than a load with a value
-        of the entity property. A load without it counts as existing. Assets and lines without
-        a value of the entity property stay apart, except one-ports, which map to nothing if
+        for a bus of `n`, or finds a bus of `n` that merges with no other but holds the name
+        of a merged bus, or leaves `asset_status` unset for an asset other than a load with a
+        value of the entity property. A load without it counts as existing. Assets and lines
+        without a value of the entity property stay apart, except one-ports, which map to
+        nothing if
         `aggregation.ungrouped` drops them. Existing assets merge only with those first and
         last active in the same investment periods, and those active in none map to nothing.
         Lines keep their cohorts apart whatever their status. Raises `NotImplementedError`
@@ -233,7 +247,7 @@ class SpatialMaps:
             unset = values.index[values.isna()]
             if len(unset):
                 raise ValueError(f"bus.{aggregation.bus} is not set for {unset.tolist()}")
-            buses = _representatives(values.to_frame().assign(carrier=n.c.buses.static["carrier"]))
+            buses = _bus_names(values, n.c.buses.static["carrier"])
             lines, flipped = _line_map(n, buses)
             constraints = _constraint_map(n, buses)
         transformers = _apart(n.components["Transformer"], buses)
@@ -287,6 +301,21 @@ def _representatives(keys: pd.DataFrame) -> pd.Series:
     return labels.groupby(by, sort=False, dropna=False).transform("first")
 
 
+def _bus_names(values: pd.Series, carriers: pd.Series) -> pd.Series:
+    """Map each bus of `values` to `<value> <carrier>`, the bus it merges into, or to its
+    own name if it merges with no other bus.
+
+    Raises `ValueError` naming each bus that merges with no other but holds the name of a
+    merged bus.
+    """
+    names = values.astype(str) + " " + carriers.reindex(values.index)
+    lone = names.map(names.value_counts()) == 1
+    clashes = names.index[lone & names.index.isin(names[~lone])]
+    if len(clashes):
+        raise ValueError(f"Buses {clashes.tolist()} hold the name of a merged bus they are not in")
+    return names.where(~lone, names.index)
+
+
 def _property(base: RecordLike, dim: str, name: str, use: str = " to aggregate by") -> pd.Series:
     """Return `<dim>.<name>` of `base`, by label.
 
@@ -303,7 +332,7 @@ def _ports(c: pypsa.Components) -> list[str]:
 
 
 def _mapped(static: pd.DataFrame, buses: pd.Series, ports: list[str]) -> pd.DataFrame:
-    """Return `static` with each bus in `ports` replaced by its representative."""
+    """Return `static` with each bus in `ports` replaced by the bus it merges into."""
     return static.assign(**{port: static[port].map(buses).fillna("") for port in ports})
 
 
@@ -419,27 +448,41 @@ def _total(values: pd.Series) -> float:
     return values.sum(min_count=1)
 
 
-def _merged_text(values: pd.Series) -> object:
-    """Return the value of a bus or line that merges with no other, or none if it merges."""
-    return values.iat[0] if len(values) == 1 else None
+def _agreed(values: pd.Series) -> object:
+    """Return the value all of `values` hold, NaN counting as one, or NaN if they differ."""
+    return values.iat[0] if values.nunique(dropna=False) == 1 else np.nan
 
 
-def _unknown(static: pd.DataFrame, columns: pd.Index) -> dict[str, object]:
-    """Return how each of `columns` of `static`, which PyPSA does not know, combines.
+def _status(values: pd.Series) -> object:
+    """Return `EXISTING` if any of `values` is, else as `_agreed` does."""
+    return EXISTING if (values == EXISTING).any() else _agreed(values)
 
-    Text and flags are unset where buses or lines merge, as PyPSA-Eur drops them before
-    clustering, and any other value is the representative's.
+
+def _unknown(static: pd.DataFrame, custom: pd.Index) -> dict[str, object]:
+    """Return the strategy `_agreed` for `custom`, the columns of `static` PyPSA does not
+    know, and for each column of text, PyPSA's own included, but `_status` for `STATUS`.
+
+    Each keeps the value all members agree on, or is unset where they differ, in place of
+    PyPSA's rule, which raises where text differs. A merged asset with an existing member
+    is existing, so that a later entity aggregation finds its `STATUS` set.
     """
-    unset = [c for c in columns if is_bool_dtype(static[c]) or not is_numeric_dtype(static[c])]
-    return {**dict.fromkeys(columns, "first"), **dict.fromkeys(unset, _merged_text)}
+    text = [col for col in static if is_object_dtype(static[col]) or is_string_dtype(static[col])]
+    strategies = dict.fromkeys(custom.union(text), _agreed)
+    return strategies | ({STATUS: _status} if STATUS in strategies else {})
 
 
-def _check_types(lines: pd.DataFrame, groups: pd.Series) -> None:
-    """Raise `ValueError` naming each line of `groups` that lines of different types merge into."""
-    kinds = lines.loc[groups.index, "type"].groupby(groups).nunique()
-    mixed = kinds.index[kinds > 1].tolist()
-    if mixed:
-        raise ValueError(f"Lines of different types merge into {mixed}")
+def _check_agreed(static: pd.DataFrame, groups: pd.Series, ctype: str, ports: list[str]) -> None:
+    """Raise `ValueError` naming each group of `groups`, rows of `static` of `ctype`, whose
+    members differ in their carrier or `ports`, or lines in their type.
+
+    `_agreed` would leave those unset, and PyPSA cannot solve without them.
+    """
+    needed = ["carrier", *(["type"] if ctype == "Line" else []), *ports]
+    members = static.loc[groups.index, static.columns.intersection(needed)]
+    differs = members.groupby(groups).nunique(dropna=False) > 1
+    named = {name: row.index[row].tolist() for name, row in differs[differs.any(axis=1)].iterrows()}
+    if named:
+        raise ValueError(f"The members of {ctype} {named} differ in these attributes")
 
 
 def _apply_line_types(n: pypsa.Network) -> None:
@@ -602,14 +645,15 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     PyPSA merges them: they add up their parallels and capacity, and lines of one type keep
     it and take their impedances from it. They run the distance between the merged buses
     times `_detours`, and their impedances and cost scale with it. Their `s_nom_max` is as
-    `_s_nom_max` says. Raises `ValueError` where lines of different types merge. Lines
-    within a merged bus are dropped. The limits PyPSA reads from `nom_min_...` and
-    `nom_max_...` bus attributes add up, and global constraints merge as
-    `_merged_constraints` says. Any other bus or line attribute PyPSA does not know is unset where
-    buses or lines merge if text or a flag, and else the representative's, as is the
-    location. Time series of results of an earlier solve at buses and lines are left out,
-    as are transformers and shapes. Raises `NotImplementedError` naming the components of
-    `n` with assets outside `SUPPORTED_COMPONENTS`.
+    `_s_nom_max` says. Lines within a merged bus are dropped. The limits PyPSA reads from
+    `nom_min_...` and `nom_max_...` bus attributes add up, and global constraints merge as
+    `_merged_constraints` says. Text attributes, PyPSA's own included, and any other
+    attribute PyPSA does not know, keep the value all members agree on, or are unset where
+    they differ, as `_unknown` says, which leaves PyPSA's own at their default. Raises
+    `ValueError` naming the merged lines whose members differ in their carrier or type, as
+    `_check_agreed` says. Time series of results of an earlier solve at buses and lines are
+    left out, as are transformers and shapes. Raises `NotImplementedError` naming the
+    components of `n` with assets outside `SUPPORTED_COMPONENTS`.
     """
     unsupported = [
         c.name for c in n.components if c.name not in SUPPORTED_COMPONENTS and not c.static.empty
@@ -620,12 +664,12 @@ def aggregate_buses(n: pypsa.Network, maps: SpatialMaps) -> pypsa.Network:
     known = n.components["Bus"].defaults.index.union(list(DEFAULT_BUS_STRATEGIES))
     columns = buses.columns.difference(known)
     limits = columns[columns.str.startswith(("nom_min_", "nom_max_"))]
-    strategies = {**_unknown(buses, columns), **dict.fromkeys(limits, _total), "location": "first"}
+    strategies = {**_unknown(buses, columns), **dict.fromkeys(limits, _total)}
     known_lines = n.components["Line"].defaults.index.union(list(DEFAULT_LINE_STRATEGIES))
     line_columns = lines.columns.difference(known_lines)
     firsts = dict.fromkeys([*COHORT, REPRESENTATIVE], "first")
     line_strategies = {**_unknown(lines, line_columns), **firsts}
-    _check_types(lines, maps.lines)
+    _check_agreed(lines, maps.lines, "Line", [])
     s_nom_max = _s_nom_max(lines, maps.lines)
     grid = _grid(n)
     grid.c.lines.static = lines.assign(**{REPRESENTATIVE: maps.lines})
@@ -745,20 +789,22 @@ def _aggregated(
     capacity, as PyPSA weighs one-ports, for existing assets and those not extendable.
     Parallel lines keep their buses, so they combine exactly: their impedances in parallel,
     their cost by `s_nom`, and their length as the line of their parallels that a line type
-    gives the impedances combined in parallel. A custom attribute is the representative's,
-    but a line's is unset if text or a flag.
+    gives the impedances combined in parallel. Text attributes and those PyPSA does not
+    know combine as `_unknown` says. Raises `ValueError` naming the merged assets whose
+    members differ in their carrier or buses, or lines in their type.
     """
     outputs = output_attrs(c)
     held = [attr for attr, df in c.dynamic.items() if df.columns.isin(static.index).any()]
     series = [attr for attr in held if attr not in outputs]
     static = static.loc[groups.index]
+    _check_agreed(static, groups, c.name, _ports(c))
     custom = static.columns.difference(c.defaults.index)
     if c.name == "Line":
         parallels = static["num_parallel"].groupby(groups).transform(normed_or_uniform)
         static["length"] = parallels / static["length"]
         strategies = {**LINE_STRATEGIES, "length": _reciprocal_sum, **_unknown(static, custom)}
     else:
-        strategies = {**ENTITY_STRATEGIES, **dict.fromkeys(custom, "first")}
+        strategies = {**ENTITY_STRATEGIES, **_unknown(static, custom)}
     weights = _shares(static, c.name, groups, existing)
     columns = static.columns.difference(outputs, sort=False)
     static_strategies = align_strategies(dict(strategies), columns, c.name)
@@ -832,11 +878,12 @@ def aggregate_entities(target: pypsa.Network, n: pypsa.Network, maps: SpatialMap
     `maps.buses` maps theirs to, with those `maps.entities` maps to one merged under their
     representative.
 
-    The assets `maps.dropped` names are left out. Attributes combine as
-    PyPSA-Eur merges power plants, and averages are weighted by the shares the results are
-    split back by. Each merged asset is built in the last build year of its members and
-    retires with the first of them, so a candidate keeps its cohort, and one that maps to
-    itself alone is left as it is.
+    The assets `maps.dropped` names are left out. Attributes combine as PyPSA-Eur merges
+    power plants, and averages are weighted by the shares the results are split back by.
+    Text attributes and those PyPSA does not know combine as `_aggregated` says. Each
+    merged asset is built in the last build year of its members and retires with the first
+    of them, so a candidate keeps its cohort, and one that maps to itself alone is left as
+    it is.
     """
     for c in n.components[ENTITY_COMPONENTS]:
         kept = c.static[~c.static.index.isin(maps.dropped)]
@@ -852,13 +899,11 @@ def aggregate_lines(target: pypsa.Network, n: pypsa.Network, line_map: pd.Series
     one merged under their representative.
 
     A merged line combines its members exactly, as `_aggregated` says. Lines of one type
-    keep it and take their impedances from it. Raises `ValueError` where lines of
-    different types merge. Parallels and capacities add up, `s_nom_max` is as `_s_nom_max`
-    says, and averages are weighted by `s_nom`. Each merged line keeps the build year and
-    lifetime of its members.
+    keep it and take their impedances from it. Parallels and capacities add up, `s_nom_max`
+    is as `_s_nom_max` says, and averages are weighted by `s_nom`. Each merged line keeps
+    the build year and lifetime of its members.
     """
     lines = n.c.lines.static
-    _check_types(lines, line_map)
     limits = _s_nom_max(lines, line_map)
     _merge(target, n, n.components["Line"], lines, line_map)
     target.c.lines.static.loc[limits.index, "s_nom_max"] = limits
@@ -1024,7 +1069,7 @@ def expand_network(
     aggregation, it is `n_c`. Results are spread over the members of each merged bus,
     line or asset by these rules:
 
-    - A bus takes the results of its representative.
+    - A bus takes the results of the bus it merged into.
     - A line between merged buses, or merged in parallel, takes the flows and capacity of
       the merged line in proportion to its share of their `s_nom`, and its duals. A line
       or transformer within a merged bus keeps its capacity and carries no flow.
