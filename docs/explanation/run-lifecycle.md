@@ -177,6 +177,10 @@ On its way out, the process cancels the step it was waiting for, as it does [whe
 So the container of that step stops, the step ends as `CANCELLED`, and then the run does.
 If the process ends without cancelling its step, the `cancel-unawaited-playbook-steps` automation cancels the step after the heartbeat timeout.
 
+The worker misses a cancellation that arrives while it is starting the process of the run.
+That process refuses to run a flow that is being cancelled and exits, so nothing ends the flow run.
+The `finish-playbook-run-cancellations` automation therefore sets a `run-playbook` flow run to `CANCELLED` once it has been `CANCELLING` for 60 seconds.
+
 The endpoint returns the run as it is after the request, so its status is `CANCELLING` or `CANCELLED`.
 A second request for a run that is already `CANCELLING` changes nothing and returns the same.
 The backend refuses to stop a run that has finished with HTTP 409, and the same applies to a run that finishes before Prefect accepts the cancellation.
