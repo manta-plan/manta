@@ -951,7 +951,7 @@ ROLLING_CASES = {
 }
 
 
-@pytest.mark.parametrize(("horizon", "overlap"), [(8, 2), (6, 0)])
+@pytest.mark.parametrize(("horizon", "overlap"), [(8, 2), (6, 0), (12, 0)])
 @pytest.mark.parametrize("case", ROLLING_CASES)
 def test_rolling_horizon_matches_pypsa(case, horizon, overlap):
     periods, store = ROLLING_CASES[case]

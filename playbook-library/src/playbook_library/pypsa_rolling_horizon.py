@@ -86,13 +86,14 @@ def ramp_rhs(n: pypsa.Network, name: str, row: Row, start: int) -> np.ndarray:
     return row.rhs + dispatch.to_numpy()
 
 
+RAMP_LIMITS = [
+    f"{ctype}-p-{limit}"
+    for ctype in ("Generator", "Link", "Process")
+    for limit in ("ramp_limit_up", "ramp_limit_down")
+]
 CARRIED_OVER: dict[str, Callable[[pypsa.Network, str, Row, int], np.ndarray]] = {
     **dict.fromkeys(INITIAL_STATES, initial_state_rhs),
-    **{
-        f"{ctype}-p-{limit}": ramp_rhs
-        for ctype in ("Generator", "Link", "Process")
-        for limit in ("ramp_limit_up", "ramp_limit_down")
-    },
+    **dict.fromkeys(RAMP_LIMITS, ramp_rhs),
 }
 
 
@@ -323,16 +324,31 @@ def relabel(model: Model, window: SnapshotWindow) -> None:
                 item._data = item.data.assign_coords(levels)
 
 
+def ramps_into_period(n: pypsa.Network, model: Model, start: int) -> bool:
+    """Return whether `model` limits ramps and the snapshot at `start` starts a new period.
+
+    PyPSA ramps the first snapshot of a window from the dispatch before it, also into a
+    new investment period. The model over all snapshots does not ramp into a period, so
+    it lacks the ramp limits of that snapshot.
+    """
+    if not n.has_periods or set(RAMP_LIMITS).isdisjoint(model.constraints):
+        return False
+    periods = n.snapshots.get_level_values("period")
+    return periods[start] != periods[start - 1]
+
+
 def follow(n: pypsa.Network, model: Model, full: Model, start: int, length: int) -> bool:
     """Change the data of `model` to the window of `full` from `start`, and return True.
 
     Returns False, with `model` unchanged, if the window does not fit the structure of
-    `model`. Over investment periods, a window with a period starting within it does not.
+    `model`. Over investment periods, a window with a period starting within it does not,
+    nor does a window limiting ramps that starts a period.
     """
     window = SnapshotWindow.build(
         n, n.snapshots[start : start + length], options.optimization.model_snapshot_index
     )
-    if n._multi_invest and window.period_start_mask().values[1:].any():
+    within = n._multi_invest and window.period_start_mask().values[1:].any()
+    if within or ramps_into_period(n, model, start):
         return False
     labels = variable_map(model, full, start, length)
     if labels is None or not update_constraints(n, model, full, labels, start, length):
