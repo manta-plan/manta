@@ -43,6 +43,8 @@ The table below shows the state of each element in the backend on 9 December 202
 | One error shape, and validation against the data record | Steps 2 to 4 | manta-plan/manta#269 |
 | Selections, and the steps, failures, logs, and output of a run | Steps 5 to 10 | manta-plan/manta#529, manta-plan/manta#480, manta-plan/manta#537, manta-plan/manta#370 |
 | No answer 501 for an input, the inputs that each expression reads, and the shape of a `coordinate` input | Steps 12 to 14 | manta-plan/manta#531 |
+| `minimum` and `maximum` of a `number` input in the playbook detail | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| The skipped inputs of a draft | Step 15 | No PR has it |
 
 The table below shows what each request of the playbook syntax returns on `main`.
 
@@ -181,6 +183,15 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
     This step follows step 12 of the [plan for `playbook`](playbook.md).
     Check: a test gets the detail of a playbook with `{type: coordinate, dim: period, shape: list}` and expects that `shape` in `inputs`.
     A second test validates a range on a dimension of names and expects one `inputs` issue at that input.
+15. Return the skipped inputs of a draft.
+    Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
+    `ValidatePlaybookConfigResult` gains `skipped_inputs`, from `plan` of step 13 of the [plan for `playbook`](playbook.md).
+    The backend returns it with every answer, issues or not, so that an issue on one field does not show a hidden field again.
+    The playbook detail does not return the `if` of an input, because the frontend evaluates no expression.
+    A run request stores the value of a skipped input as sent, and `playbook` drops it.
+    Regenerate `docs/reference/backend/openapi.json` with `pixi run docs-openapi`.
+    This step follows step 13 of the [plan for `playbook`](playbook.md).
+    Check: a test validates `capacity-expansion` with `expansion_mode: myopic` and `period: 2030`, and expects no issue and `["period"]` in `skipped_inputs`.
 
 ## Risks
 

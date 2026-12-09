@@ -56,6 +56,8 @@ The table below shows the state of each element in `playbook-library` on 9 Decem
 | No files of default settings | Open PR | #547 |
 | Blocks with `excludes` and no period settings | Step 1 | No PR has it |
 | Rules between settings in the JSON schema, and typed record contents | Steps 4 and 5 | No PR has them |
+| `time_segments` on `capacity-expansion`, and a cap of 1000 time segments on both expansion playbooks | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| `period` of `capacity-expansion` shown only for overnight expansion | Step 8 | No PR has it |
 
 ## Steps
 
@@ -118,6 +120,12 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    Each of these four blocks sets `RESULT = True`, which step 11 of the [plan for `playbook`](playbook.md) adds.
    They are the blocks of `RESULT_BLOCKS` in the backend today.
    Check: `find_playbook_issues` returns no `structure` issue for any shipped playbook.
+8. Show `period` of `capacity-expansion` only for overnight expansion.
+   Files: `playbooks/capacity_expansion.yaml`, `tests/test_playbooks.py`.
+   The `period` input gains `if: ${{ inputs.expansion_mode == 'overnight' }}`, because only the overnight expansion step reads it.
+   `capacity-expansion-plus-dispatch` keeps `dispatch_period` without an `if`, because its dispatch steps read it in every mode.
+   This step follows step 13 of the [plan for `playbook`](playbook.md).
+   Check: a test plans `capacity-expansion` with `expansion_mode: myopic` and expects `["period"]` in `skipped_inputs`.
 
 ## Risks
 

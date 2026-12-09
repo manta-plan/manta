@@ -44,6 +44,8 @@ The table below shows the state of each element in the frontend on 9 December 20
 | The check while editing, and fields for the other input types and for record references | Steps 2 to 4 | manta-plan/manta#485, manta-plan/manta#532, manta-plan/manta#426 |
 | The full flow view, failures, logs of nested steps, and selections | Steps 5 to 8 | manta-plan/manta#486, manta-plan/manta#534, manta-plan/manta#530 |
 | The output of a run, "Run again", the display `name`, and the inputs of an expression from the backend | Steps 11 to 13 and 15 | manta-plan/manta#545 |
+| `minimum` and `maximum` on the field of a `number` input | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| Inputs hidden from `skipped_inputs` | Step 16 | No PR has it |
 
 ## Steps
 
@@ -192,6 +194,13 @@ Each step also names what to see in the Run tab against a local stack.
     `inputsOf` and its patterns are deleted.
     `isSetByExpression` reads the same field.
     Check: the `optimize_config.solver_name` field of an expansion step names `solver_name`, and `overrides.ts` has no regular expression for `${{ }}`.
+16. Hide the inputs that a draft skips.
+    Files: `utils/playbookTypes.ts`, `features/runs/store/runs-store.ts`, `features/runs/components/playbook-inputs-form.tsx`, and their tests.
+    The store keeps `skipped_inputs` from each answer of the validation endpoint, as it keeps `skipped_steps`.
+    The run form hides each skipped input, and shows every input until the first answer arrives.
+    The draft keeps the value of a hidden input and sends it, so the value comes back when the user switches back.
+    This step follows step 15 of the [plan for the backend](backend.md).
+    Check: in `capacity-expansion`, choosing `myopic` hides `period`, and choosing `overnight` again shows the value the user set before.
 
 ## Risks
 

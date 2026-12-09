@@ -43,6 +43,8 @@ The table below shows the state of each element in `playbook` on 9 December 2026
 | The address of a block run, its four errors, and the display `name` | Steps 7 and 8 | No PR has them |
 | The inputs that each expression in a `with` value reads | Step 10 | #635 finds them with regular expressions in the frontend |
 | A list or a range of labels in an input, a setting, and a `select` | Step 12 | No PR has them |
+| `minimum` and `maximum` on a `number` input, with every value checked through a pydantic type | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| An `if` on an input | Step 13 | No PR has it |
 
 ## Steps
 
@@ -173,6 +175,25 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
     A third test expects `shape: list` in the marker of `Annotated[list[int], RecordDimCoord("period")]`.
     A fourth test gives `select: {period: ${{ inputs.periods }}}` with `periods` of shape `list` to a block that excludes `period`, without run values, and expects one `dims` issue.
     A fifth test expects one `dims` issue each for an input on `weather_year` that sets a `select` on `period`, and for `select: {period: [${{ inputs.p }}, 2050]}`.
+13. Skip an input whose `if` is false.
+    Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`, `playbooks/playbook.schema.json`, and their tests.
+    `_Input` gains `if_`, with the alias `if`, which is one expression that `check_expression` checks, as for the `if` of a step.
+    `syntax.py` refuses an `if` that refers to anything but other declared inputs.
+    It also refuses inputs whose `if` expressions refer to each other in a cycle, and the message names each input of the cycle.
+    `inputs.py` evaluates the `if` of each input after the inputs it reads.
+    A skipped input has no value: `inputs.py` checks nothing for it, uses no default, and drops a value that the run gives it.
+    An `if` that reads a skipped input reads `null`.
+    An input whose `if` reads an input with an issue is not skipped, so the run form keeps showing it.
+    `plan` returns `skipped_inputs`, the sorted names of the skipped inputs, beside `skipped_steps`.
+    `find_playbook_issues` returns a `structure` issue for a planned step whose `if`, `select`, or `with` reads a skipped input.
+    The message names the step and the input.
+    `effective_inputs` passes up the `if` of an inherited input only when every input it reads is also inherited.
+    Otherwise the nested step has a `structure` issue.
+    Regenerate the schema with `uv run python -m playbook.playbooks.schema` in `playbook/`.
+    Check: a test plans the ADR's example of an `if` on an input with `expansion_mode: myopic` and `period: 2030`.
+    It expects no issue and `skipped_inputs == ["period"]`.
+    A second test expects one issue that names `a` and `b` for two inputs whose `if` expressions read each other.
+    A third test expects one `structure` issue for a planned step that reads a skipped input.
 
 ## Risks
 
