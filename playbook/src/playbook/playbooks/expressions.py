@@ -53,7 +53,7 @@ _COMPARISONS: dict[str, Callable[[Any, Any], bool]] = {
     ">=": operator.ge,
 }
 _ORDERINGS = frozenset({"<", "<=", ">", ">="})
-_EXPRESSION = re.compile(r"\$\{\{((?:'[^']*'|[^'])*?)\}\}")
+_BODY = re.compile(r"((?:'[^']*'|[^'])*?)\}\}")
 _FORMAT_FIELD = re.compile(r"\{\{|\}\}|\{(\d+)\}|[{}]")
 
 
@@ -180,17 +180,20 @@ def _takes(name: str, count: int) -> bool:
 
 
 def _split(text: str) -> Iterator[Node]:
-    pieces = _EXPRESSION.split(text)
-    if any(EXPRESSION_START in piece for piece in pieces[::2]):
-        raise ExpressionError(
-            f"{text!r} opens an expression with `${{{{` that no `}}}}` closes. "
-            f"Close it with `}}}}`."
-        )
-    for index, piece in enumerate(pieces):
-        if index % 2:
-            yield _parse_body(piece)
-        elif piece:
-            yield Const(piece)
+    position = 0
+    while (start := text.find(EXPRESSION_START, position)) != -1:
+        if start > position:
+            yield Const(text[position:start])
+        body = _BODY.match(text, start + len(EXPRESSION_START))
+        if body is None:
+            raise ExpressionError(
+                f"{text!r} opens an expression with `${{{{` that no `}}}}` closes. "
+                f"Close it with `}}}}`."
+            )
+        yield _parse_body(body.group(1))
+        position = body.end()
+    if position < len(text):
+        yield Const(text[position:])
 
 
 def is_expression(value: object) -> bool:
