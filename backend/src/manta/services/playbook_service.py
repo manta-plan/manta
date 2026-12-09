@@ -190,8 +190,7 @@ class PlaybookService:
         return ListPlaybooksResult(items=items, total=len(items))
 
     def get_playbook(self, playbook_name: str) -> GetPlaybookResult:
-        library_playbook = self._get_library_playbook(playbook_name)
-        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
+        library_playbook, playbook = self._get_library_playbook(playbook_name)
         return GetPlaybookResult(
             name=playbook_name,
             inputs=effective_inputs(playbook),
@@ -211,8 +210,7 @@ class PlaybookService:
         Raises:
             PlaybookHasIssuesError: If a setting cannot be applied.
         """
-        library_playbook = self._get_library_playbook(playbook_name)
-        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
+        library_playbook, playbook = self._get_library_playbook(playbook_name)
         with_defaults = apply_settings(playbook, library_playbook.default_settings)
         return apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
 
@@ -277,10 +275,11 @@ class PlaybookService:
             resolved_settings=_resolved_settings(planned),
         )
 
-    def _get_library_playbook(self, playbook_name: str) -> LibraryPlaybook:
-        playbook = self.playbooks.get(playbook_name)
-        if playbook is None:
+    def _get_library_playbook(self, playbook_name: str) -> tuple[LibraryPlaybook, Playbook]:
+        library_playbook = self.playbooks.get(playbook_name)
+        if library_playbook is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
-        for name, spec in playbook.doc.inputs.items():
+        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
+        for name, spec in effective_inputs(playbook).items():
             _check_input(playbook_name, name, spec)
-        return playbook
+        return library_playbook, playbook

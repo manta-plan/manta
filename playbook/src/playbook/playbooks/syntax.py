@@ -22,6 +22,7 @@ from pydantic import (
     StrictInt,
     StringConstraints,
     Tag,
+    computed_field,
     model_validator,
 )
 
@@ -174,10 +175,12 @@ class DictInput(Strict):
         min_length=1, json_schema_extra={"additionalProperties": False}
     )
 
+    @computed_field
     @property
     def required(self) -> bool:
         return any(spec.required for spec in self.properties.values())
 
+    @computed_field
     @property
     def default(self) -> dict[str, object]:
         return {name: spec.default for name, spec in self.properties.items()}

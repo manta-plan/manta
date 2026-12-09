@@ -25,7 +25,9 @@ def one_input(spec: dict) -> dict:
 @pytest.mark.parametrize("name", SPEC_PLAYBOOKS)
 def test_a_spec_playbook_survives_being_written_out_and_read_back(name):
     doc = spec_doc(name)
-    written = doc.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    written = doc.model_dump(
+        mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
+    )
     assert PlaybookDoc.model_validate(written) == doc
 
 
@@ -152,6 +154,10 @@ def test_a_step_selects_a_member_as_written(kind, member):
             id="dict-default",
         ),
         pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "string"}}, "required": True}),
+            id="dict-required",
+        ),
+        pytest.param(
             {
                 "name": "x",
                 "inputs": {"a-b": {"type": "string"}},
@@ -189,6 +195,16 @@ def test_a_malformed_document_is_refused(doc):
                     "required": False,
                 }
             },
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
+            "default",
+            {"bus": "busmap"},
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
+            "required",
+            True,
         ),
     ],
 )

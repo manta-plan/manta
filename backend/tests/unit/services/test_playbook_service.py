@@ -213,17 +213,19 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
     ],
     ids=["detail", "validate", "check-before-run"],
 )
+@pytest.mark.parametrize("inherited", [False, True], ids=["own", "inherited"])
 def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
-    spec, fix, request_playbook
+    spec, fix, request_playbook, inherited
 ) -> None:
     # Given a playbook with a list, dict or coordinate input that has no default
-    service = _service_of(
-        {
-            "name": "structured",
-            "inputs": {"value": spec},
-            "steps": [{"id": "cluster", "block": "time_partition"}],
-        }
-    )
+    declaring = {
+        "name": "declaring",
+        "inputs": {"value": spec},
+        "steps": [{"id": "cluster", "block": "time_partition"}],
+    }
+    nested = {"id": "nested", "playbook": declaring, "inputs": "inherit"}
+    raw = {"name": "structured", "steps": [nested]} if inherited else declaring
+    service = _service_of({**raw, "name": "structured"})
 
     # When/Then
     with pytest.raises(HTTPException) as exc_info:
