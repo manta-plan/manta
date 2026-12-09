@@ -23,7 +23,7 @@ A block states the data it runs on through its dimensions, and has no setting th
 A value that fits every model is a default of the block; a value that fits one model is an input of the playbook.
 A block states each rule between two settings in its JSON schema as well as in its code.
 The backend checks settings from the schema, because it cannot import the block.
-We do not copy such a rule into the frontend, where `exclusiveSettings.ts` has one today.
+We do not copy such a rule into the frontend, where `exclusiveSettings.ts` has one today, with `checkableGroups` since #635.
 
 The table below shows the dimensions of each block after #523.
 
@@ -45,14 +45,15 @@ Currently the blocks read the selected period past the cut, through `narrowed_pe
 
 ## State
 
-The table below shows the state of each element in `playbook-library` on 6 December 2026.
+The table below shows the state of each element in `playbook-library` on 9 December 2026.
 
 | Element | State | Where |
 | --- | --- | --- |
-| `expand` and `cluster-expand-dispatch` in the new syntax | Merged | #381 |
+| `capacity-expansion` and `capacity-expansion-plus-dispatch` in the new syntax | Merged | #381, renamed in #619 |
 | Block settings that name record contents, and `record_contents` | Merged | #312 |
 | `cluster-expand-dispatch-period`, with a `coordinate` input | Open PR | #533 |
-| No files of default settings, and `add_load_shedding` on the dispatch block | Open PR | #547 |
+| `load_shedding` at `preparation.load_shedding` on the dispatch block, and two `model_validator` rules left in `pypsa_configs.py` | Merged | #645 |
+| No files of default settings | Open PR | #547 |
 | Blocks with `excludes` and no period settings | Step 1 | No PR has it |
 | Rules between settings in the JSON schema, and typed record contents | Steps 4 and 5 | No PR has them |
 
@@ -78,11 +79,11 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
 2. Ship `cluster-expand-dispatch-period`, in #533.
    File: `playbooks/cluster_expand_dispatch_period.yaml`.
    Its `period` input is `type: coordinate` with `dim: period`, and the default is the whole number `2050`.
-   `expand` and `cluster-expand-dispatch` keep `initial_data.dims: [snapshot]`, so their overnight step runs only on a model without investment periods.
+   On a record with investment periods, the overnight step of `capacity-expansion` and `capacity-expansion-plus-dispatch` needs a `select` on `period` after the cut, because the overnight block excludes `period`.
    Check: `find_playbook_issues` returns no issue for the playbook with its defaults.
 3. Remove the files of default settings, in #547.
    Files: `playbooks/configs/`, `playbooks/__init__.py`, the settings models in `pypsa_configs.py` and `linopy_configs.py`, `myopic_capacity_expansion.py`, `rolling_horizon_dispatch.py`.
-   #321 added the HiGHS algorithm of each expansion step to `configs/expand.yaml` and `configs/cluster_expand_dispatch.yaml`.
+   #321 added the HiGHS algorithm of each expansion step to `configs/capacity_expansion.yaml` and `configs/capacity_expansion_plus_dispatch.yaml`, as #619 named them.
    The overnight and perfect steps use `hipo`, which is already the default of `HighsOptions` in `linopy_configs.py`.
    The myopic step uses `ipx` with `run_crossover: "on"`; the settings model of the myopic block sets these as its defaults, so a run without the files keeps the same solver.
    Check: `library_playbooks()` returns every playbook with an empty `default_settings`.
@@ -90,7 +91,7 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
 4. State every rule between settings in the JSON schema.
    Files: `time_partition.py`, `pypsa_configs.py`, `catalogue.json`, and a new `tests/test_schema_rules.py`.
    `time_partition` requires exactly one of `n_hours` and `segments`.
-   `pypsa_configs.py` has four more rules as a `model_validator`.
+   `pypsa_configs.py` has two more rules as a `model_validator`, `overlap_must_be_shorter_than_horizon` and `drop_needs_entity`, after #645.
    Each rule gains a JSON schema form, such as `oneOf` or `dependentRequired`, through the `json_schema_extra` of its model.
    Each rule also gets a message that says what to write, which the schema has as a `description` of the rule.
    `test_schema_rules.py` gives each `model_validator` one input that breaks it, and expects the JSON schema of the model to refuse the same input.
@@ -111,6 +112,11 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    This step follows energy-models/datarecord#205.
    The test networks are built again with it.
    Check: `pixi run -e full test` passes on a network without investment periods whose `snapshot` has the time step as its only part.
+7. Declare which blocks give a result.
+   Files: the modules of the overnight, myopic, and perfect capacity expansion blocks, `rolling_horizon_dispatch.py`, and their tests.
+   Each of these four blocks sets `RESULT = True`, which step 11 of the [plan for `playbook`](playbook.md) adds.
+   They are the blocks of `RESULT_BLOCKS` in the backend today.
+   Check: `find_playbook_issues` returns no `structure` issue for any shipped playbook.
 
 ## Risks
 

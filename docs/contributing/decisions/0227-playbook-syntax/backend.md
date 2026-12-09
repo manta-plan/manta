@@ -19,15 +19,17 @@ Out of scope: playbooks stored in the database (manta-plan/manta#187).
 ## Decision
 
 The backend calls `playbook` for every answer about a playbook: `effective_inputs`, `apply_settings`, `find_playbook_issues`, and `plan`.
-It keeps reading a run from Prefect itself, in `services/run_service.py`, with three fixes.
-It reads only the `run-block` children of a playbook run, it reads them page by page, and one module has the names of Prefect states.
+For the MVP, it keeps reading a run from Prefect itself, in `services/run_service.py`, with two fixes.
+It reads only the `run-block` children of a playbook run, and one module has the names of Prefect states.
+It reads them without paging, because no playbook of the MVP has 200 block runs, the most that Prefect returns for one request.
+After the MVP, the backend is to read the steps, failures, and logs of a run from Manta's database, which is a point to read [ADR 227](../0227-playbook-syntax-after-github-actions.md) again.
 It gains one new source, the data record that a run starts from, which it reads for the dimensions, the labels, and the type of the labels.
 It reads the record in its own process with `datarecord`, which it already depends on, and only for a project that the user may read.
 We do not read labels through the datarecord session container, because that container has no endpoint for them and would need a new one.
 
 ## State
 
-The table below shows the state of each element in the backend on 6 December 2026.
+The table below shows the state of each element in the backend on 9 December 2026.
 
 | Element | State | Where |
 | --- | --- | --- |
@@ -35,10 +37,12 @@ The table below shows the state of each element in the backend on 6 December 202
 | `inputs` and `settings` in validation and run requests, stored on the run | Merged | #556 |
 | `skipped_steps` and `resolved_settings` from validation | Merged | #561 |
 | `x-manta-record` in the settings schema of a block | Merged | #312 |
-| The log of one step | Open PR | #572 |
+| The log of one step, for top-level steps only | Merged | #572 |
+| The cancel of a run, as Stop | Merged | #642 |
+| The results of a finished run as `result` references in `store.json` | Merged | #649 |
 | One error shape, and validation against the data record | Steps 2 to 4 | manta-plan/manta#269 |
 | Selections, and the steps, failures, logs, and output of a run | Steps 5 to 10 | manta-plan/manta#529, manta-plan/manta#480, manta-plan/manta#537, manta-plan/manta#370 |
-| The cancel of a run, and no answer 501 for an input | Steps 11 and 12 | manta-plan/manta#189, manta-plan/manta#531 |
+| No answer 501 for an input, and the inputs that each expression reads | Steps 12 and 13 | manta-plan/manta#531 |
 
 The table below shows what each request of the playbook syntax returns on `main`.
 
@@ -109,7 +113,6 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    Files: `services/run_service.py`, a new `services/prefect_states.py`, `services/results/run_result.py`, `tests/unit/services/test_run_service.py`, `tests/integration/routes/v1/test_run_route.py`.
    `get_run_steps` builds its rows from the `run-block` flow runs under the playbook run and from `walk_planned`, so it returns one row for each block step, nested steps included.
    It filters the child flow runs by the name of the `run-block` flow, so a `check-settings` flow run is not a row.
-   It reads them page by page, because Prefect returns at most 200 rows per request.
    It matches a block run to its step by the `step_path` parameter.
    A block run that was started before step 2 of the [plan for the runner](runner.md) has only `step_name`, which it reads in its place.
    A row has `path` in place of `name`, the `select` of its step, and no row has the status `UNKNOWN`.
@@ -118,7 +121,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    A `path` is text joined with `/`, where manta-plan/manta#480 asks for a list.
    This step closes that issue.
    Check: a test with a nested playbook expects a row with the path `plan/expansion_myopic` and the status of its block run.
-   A second test with 250 fake `run-block` children and one `check-settings` child expects the status of the 250th block run, and no row for `check-settings`.
+   A second test with one `run-block` child and one `check-settings` child expects no row for `check-settings`.
 7. Return why a run or a step failed.
    Files: `services/results/run_result.py`, `services/run_service.py`, `services/prefect_states.py`, and their tests.
    `GetRunResult` and each run step gain `failure`, with a `code`, a `message`, and `issues` in the shape of the issues of validation.
@@ -128,38 +131,48 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    The others are `block.crashed` with its exit code, and `block.timed_out`.
    The backend reads the message of a block from the artifact of step 4 of the [plan for the runner](runner.md).
    It reads the issues of `settings.invalid` from the artifact of step 3 of that plan, and the issue of a block error that names a setting from the artifact of step 4.
-   The codes of a run are `settings.invalid`, when the check at the start refuses a setting, and `run.timed_out`, `run.cancelled`, `run.orphaned`, and `run.no_worker`.
+   The codes of a run are `settings.invalid`, when the check at the start refuses a setting, and `run.timed_out`, `run.orphaned`, and `run.no_worker`.
+   A run that a user stopped has the status `CANCELLED`, the state message "Stopped by the user.", and no `failure`, as #642 built it.
    A run that has waited longer than a minute with no worker for its pool has the status `PENDING` and the code `run.no_worker`.
    A step has the status `CANCELLED` when a cancel stopped it, and `NOT_RUN` when it comes after a failed step.
    No step of a finished run has the status `NOT_STARTED`.
    Check: a test for each code expects the status, the code, and a message without a traceback.
 8. Return the log of one step.
    Files: `services/run_service.py` (`get_run_logs`), `routes/v1/run_route.py`, `services/results/run_result.py`, and their tests.
-   Merge #572, then read the log of a step by the step path of its block run, as step 6 matches it.
+   #572 reads the log of a top-level step by its id, as `GET /v1/runs/{run_uuid}/logs?step=<id>`, from the block run whose `step_name` matches.
+   What remains is to take a step path, and to read the log of the block run that step 6 matches to it, so that a nested step has a log.
    The log of a run without a step stays the log of the playbook worker.
    The reason of a failed block is often only in the log of its block run, so this step is part of stage 2 of the [plan](README.md).
    This step closes manta-plan/manta#537.
    Check: a test asks for the log of `plan/expansion_myopic` and expects the lines of that block run alone.
-9. Return the output of a run.
-   Files: `services/results/run_result.py`, `services/run_service.py`, a migration under `migrations/versions/`, and their tests.
-   `GetRunResult` gains `output`, the revision that the last step of the run returned.
-   Each step keeps the `output` of its own row, which is an intermediate result.
-   The backend stores the output and the intermediate results on the run when it finishes, as manta-plan/manta#370 asks.
-   Check: a test with a run of three steps expects the output of the third step as `output`, and an `output` on each of the three rows.
+9. Mark the output of a run among its published results.
+   Files: `services/run_service.py` (`publish_results`), `services/datarecord_store_file_service.py` (`StoreReference`), `services/results/datarecord_store_result.py` (`StoreReferenceResult`), and their tests.
+   #649 publishes a `result` reference in `store.json` for each completed step whose block is in `RESULT_BLOCKS`, as [ADR 637](../0637-publish-the-results-of-a-finished-run-as-references.md) decides.
+   After step 11 of the [plan for `playbook`](playbook.md), `publish_results` reads the `result` flag of each block from the catalogue, and `RESULT_BLOCKS` goes.
+   Each reference has `kind`, `run`, and `step`, and all have the same weight.
+   `StoreReference` gains an optional `role`, which is `output` for the last published step of the run and `intermediate` for an earlier one.
+   The published references are where the results of a run live, so this step adds no migration and no table.
+   It closes manta-plan/manta#370.
+   Check: a test publishes a completed run of three steps and expects one reference with the role `output` for the third step, and the role `intermediate` on the others.
 10. Write a step path in one format.
     Files: `services/playbook_service.py`, `services/results/playbook_result.py`, `services/results/run_result.py`, and their tests.
     `skipped_steps`, the `step_path` of an issue, and the `path` of a run step are text joined with `/`.
     The keys of `resolved_settings`, `resolved_select`, and `settings` have the same format.
     Check: one test asserts the same text for one nested step in all six places.
-11. Cancel a run.
-    Files: `routes/v1/run_route.py`, `services/run_service.py`, and their tests.
-    A new `POST /v1/runs/{run_uuid}/cancel` sets the playbook run to cancelling through the Prefect client, after the check that the user may change the project.
-    Step 5 of the [plan for the runner](runner.md) then cancels the block run in flight.
-    Check: a test cancels a run and expects the status `CANCELLED` with the code `run.cancelled`.
+11. Cancel a run. Done in #642.
+    `POST /v1/runs/{run_uuid}/cancel` sets the playbook run to `CANCELLING` through the Prefect client, and Prefect or the worker then sets it to `CANCELLED`.
+    The state message is "Stopped by the user.", and the run has no `failure`.
+    The route answers 409 for a run that has finished.
 12. Remove the answer 501 for an input that the run form cannot enter.
     File: `services/playbook_service.py` (`_check_input`, which #533 adds).
     This step follows step 3 of the [plan for the frontend](frontend.md).
     Check: a playbook with a required `coordinate` input returns its detail with status 200.
+13. Return the inputs that each expression in a `with` value reads.
+    Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
+    `ValidatePlaybookConfigResult` and `GetPlaybookResult` gain `expression_inputs`, from `expression_inputs` of step 10 of the [plan for `playbook`](playbook.md).
+    It is by step path and then by setting path, and it does not depend on the inputs of a draft.
+    The frontend then reads it, and parses no expression.
+    Check: a test gets the detail of `capacity-expansion-plus-dispatch` and expects `["solver_name"]` at `optimize_config.solver_name` of `expansion_overnight`.
 
 ## Risks
 
