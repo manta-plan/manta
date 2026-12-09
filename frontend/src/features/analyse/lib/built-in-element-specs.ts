@@ -345,6 +345,40 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "number",
   ),
+  // Auxiliary impacts
+  "cumulative-emissions": spec(
+    "Cumulative CO2 emissions to 2050",
+    "All periods, each counted for the years it stands for",
+    {
+      table: "cumulative_emissions",
+      aggregate: "sum",
+      groupBy: [],
+      where: follow("buses", "carriers"),
+    },
+    "number",
+  ),
+  "emissions-by-period": spec(
+    "Sources of CO2 emissions",
+    "Per period, stacked by carrier",
+    {
+      table: "emissions",
+      aggregate: "sum",
+      groupBy: ["period", "carrier"],
+      where: follow("period", "buses", "carriers"),
+    },
+    "stacked-bar",
+  ),
+  "emissions-map-2050": spec(
+    "CO2 emissions by location in 2050",
+    "Generators' fuel use at each location",
+    {
+      table: "emissions",
+      aggregate: "sum",
+      groupBy: ["bus"],
+      where: [...follow("period", "buses", "carriers"), IN_2050],
+    },
+    "map",
+  ),
   "emissions-by-carrier": spec(
     "CO2 emissions by carrier",
     "Generators' fuel use × the carrier's CO2 intensity, largest first",

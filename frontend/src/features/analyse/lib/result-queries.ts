@@ -177,6 +177,20 @@ const builtIn = (query: Omit<BuiltInQuery, "builtIn" | "sql"> & { sql: string })
   sql: query.sql.trim(),
 });
 
+/** Generators' CO2 per snapshot, by bus and carrier, in Mt: what `emissions` and the tables built on it read. */
+const EMISSIONS = `
+WITH g AS (
+    ${flows(["Generator"])}
+), t AS (
+    ${SNAPSHOTS}
+)
+SELECT t.period, t.snapshot, g.bus, g.carrier, g.p / coalesce(es.value, ek.value, 1) * co.value * t.w / 1e6 AS value, t.w
+FROM g
+JOIN attributes.co2_emissions co ON co.carrier = g.carrier AND co.value <> 0
+JOIN t ON t.snapshot = g.snapshot
+LEFT JOIN attributes.efficiency es ON es.connection = g.connection AND es.snapshot = g.snapshot
+LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot IS NULL`;
+
 export const BUILT_IN_QUERIES: BuiltInQuery[] = [
   builtIn({
     name: "supply",
@@ -425,18 +439,30 @@ GROUP BY ALL`,
       "Efficiency is the series at each snapshot, else the constant, else 1.",
       PER_YEAR,
     ],
+    sql: EMISSIONS,
+  }),
+  builtIn({
+    name: "cumulative_emissions",
+    label: "Cumulative emissions",
+    description:
+      "CO2 emitted over all the periods: each period's emissions × the years the period stands for.",
+    unit: "Mt CO2",
+    valueLabel: "Cumulative emissions",
+    kind: "static",
+    columns: ["bus", "carrier"],
+    weighted: false,
+    assumptions: [
+      "The same generators' CO2 as the emissions table.",
+      "Years per period come from period_weighting_years, so a result without investment periods has none.",
+      LOCATION,
+    ],
     sql: `
-WITH g AS (
-    ${flows(["Generator"])}
-), t AS (
-    ${SNAPSHOTS}
-)
-SELECT t.period, t.snapshot, g.bus, g.carrier, g.p / coalesce(es.value, ek.value, 1) * co.value * t.w / 1e6 AS value, t.w
-FROM g
-JOIN attributes.co2_emissions co ON co.carrier = g.carrier AND co.value <> 0
-JOIN t ON t.snapshot = g.snapshot
-LEFT JOIN attributes.efficiency es ON es.connection = g.connection AND es.snapshot = g.snapshot
-LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot IS NULL`,
+SELECT e.bus, e.carrier, sum(e.value * y.value) AS value
+FROM (
+    ${EMISSIONS}
+) e
+JOIN attributes.period_weighting_years y ON CAST(y.period AS VARCHAR) = e.period
+GROUP BY e.bus, e.carrier`,
   }),
 ];
 

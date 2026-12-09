@@ -105,7 +105,10 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
       ["Energy balance", ["generator-supply", "withdrawal"]],
       ["Dispatch decisions", ["dispatch-stack", "load"]],
       ["Economic impact", ["cost-by-component", "cost-by-carrier"]],
-      ["Auxiliary impacts", ["emissions-by-carrier", "curtailment"]],
+      [
+        "Auxiliary impacts",
+        ["cumulative-emissions", "emissions-by-period", "emissions-map-2050", "curtailment"],
+      ],
     ],
   ),
 ];
