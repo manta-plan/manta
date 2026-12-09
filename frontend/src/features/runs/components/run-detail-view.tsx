@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { continueDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect, useRef, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
@@ -29,6 +30,7 @@ import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepsSection, RunStepsWarning } from "./run-steps";
+import { StopRunButton, StopRunError } from "./stop-run-button";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
@@ -126,6 +128,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
+  const draftResolvedSettings = useRunsStore((s) => s.draftResolvedSettings[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
@@ -154,6 +157,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const isPlaybookMissing = useRunsStore((s) =>
     playbookName === null ? false : s.missingPlaybooks[playbookName] === true,
   );
+  useEffect(() => {
+    if (kind === "draft" && playbook) continueDraftTour();
+  }, [kind, playbook]);
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -258,7 +264,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const stepErrors =
     draft !== null && playbook !== undefined
-      ? getStepErrors(playbook, draft.settings, skippedStepIds)
+      ? getStepErrors(playbook, draft.settings, skippedStepIds, draftResolvedSettings)
       : null;
   const inputIssues =
     draft !== null && playbook !== undefined
@@ -285,7 +291,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   return (
-    <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-hidden">
+    <div
+      data-tour={draft !== null ? "run-draft" : undefined}
+      className="bg-surface-900 relative flex h-full w-full flex-col overflow-hidden"
+    >
       <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
@@ -309,7 +318,17 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             Why did this fail?
           </button>
         ) : null}
+        {selected.kind === "run" && runStatus !== null ? (
+          <StopRunButton
+            className="ml-auto"
+            runId={selected.run.id}
+            runName={selected.run.name}
+            status={runStatus}
+          />
+        ) : null}
       </div>
+
+      <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
       <div className="border-surface-600 shrink-0 border-b p-3">
         {draft !== null ? (
@@ -494,6 +513,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
       {draft !== null ? (
         <button
+          data-tour="start-run"
           aria-label="Start run"
           className="bg-accent-600 shadow-accent-600/40 hover:bg-accent-500 focus-visible:ring-accent-300 absolute bottom-5 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full text-white shadow-xl transition-transform outline-none hover:scale-105 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
           disabled={isStartDisabled}

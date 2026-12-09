@@ -15,17 +15,17 @@ import {
 } from "./result-queries";
 import type { QueryRequest, ResultSource, ResultTableInfo } from "./result-source";
 
-// Answers the Analyse page from the record: a widget's query (one aggregate
+// Answers the Analyse page from the record: an element's query (one aggregate
 // of `value`, grouped by up to two columns, under the page filters) is
 // compiled to SQL over one of the queries (resultQueries.ts) and runs on the
 // server, next to the data. Only the grouped rows travel.
 
-/** Every table widgets can read: the computed ones. */
+/** Every table elements can read: the computed ones. */
 export function allQueries(): ResultQuery[] {
   return BUILT_IN_QUERIES;
 }
 
-/** A query as the widget builder sees it. */
+/** A query as the element builder sees it. */
 export function queryTableInfo(query: ResultQuery): ResultTableInfo {
   const { name, label, description, unit, valueLabel, columns, kind } = query;
   return {
@@ -120,7 +120,7 @@ export async function loadCountries(handle: RecordHandle): Promise<string[]> {
   return rows.map((row) => row.country);
 }
 
-// ------------------------------------------------------------ Widget queries
+// ------------------------------------------------------------ Element queries
 
 const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "max", min: "min" };
 
@@ -215,8 +215,8 @@ function labelSql(name: string, withPeriod: boolean): string {
   return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
 }
 
-/** The widget's query as SQL over its source query (which reads plain record names). */
-function widgetSql(source: ResultQuery, request: QueryRequest): string {
+/** The element's query as SQL over its source query (which reads plain record names). */
+function elementSql(source: ResultQuery, request: QueryRequest): string {
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
@@ -256,14 +256,14 @@ function widgetSql(source: ResultQuery, request: QueryRequest): string {
   return `SELECT ${[...selects, `${time}${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM (${inner})${groups.length ? " GROUP BY ALL" : ""}`;
 }
 
-/** The SQL a widget's query runs for one result, in full, for anyone who wants to reproduce its table. */
+/** The SQL an element's query runs for one result, in full, for anyone who wants to reproduce its table. */
 export async function reproducingSql(handle: RecordHandle, request: QueryRequest): Promise<string> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
   await handle.register();
   const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(widgetSql(source, request), handle.prefix, BUILT_IN_QUERIES, hasPeriods);
+  return compileQuerySql(elementSql(source, request), handle.prefix, BUILT_IN_QUERIES, hasPeriods);
 }
 
 function roundValue(value: number) {
@@ -279,7 +279,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     s?: string;
     value: number | null;
     o: number | null;
-  }>(handle, widgetSql(source, request));
+  }>(handle, elementSql(source, request));
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 

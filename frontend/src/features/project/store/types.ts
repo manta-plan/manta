@@ -6,8 +6,8 @@ import type { Dashboard } from "../../analyse/data/dashboards";
 import type { RefField, RefScope } from "../../analyse/lib/run-refs";
 import type { DashboardHistories, EditOptions } from "../../analyse/lib/dashboard-history";
 import type { Run as ListedRun } from "../../analyse/lib/run-source";
-import type { SavedWidget } from "../../analyse/lib/widget-library";
-import type { WidgetSetItem } from "../../analyse/lib/widget-sets";
+import type { SavedElement } from "../../analyse/lib/element-library";
+import type { ElementSetItem } from "../../analyse/lib/element-sets";
 import type { ConnectionStatus } from "../lib/record-server/client";
 import type { RecordHandle } from "../lib/record-server/handle";
 import type {
@@ -87,7 +87,7 @@ export interface CreateRunInput {
   horizon: string;
 }
 
-/** Where the Widgets panel adds the next widget: a tab, and before which widget (the end when null). */
+/** Where the Elements panel adds the next element: a tab, and before which element (the end when null). */
 export interface InsertTarget {
   dashboardId: string;
   tabId: string;
@@ -217,11 +217,6 @@ export interface ProjectState {
   /** Project whose runs are in `runs`; null until the first load. */
   runsProjectId: string | null;
   loadProjectRuns: (projectId: string) => void;
-  // Shows a non-interactive example row in RunsPanel so the Run tour has
-  // something to highlight when the project genuinely has zero runs — see
-  // src/lib/workspaceTours.ts's startRunWorkspaceTour.
-  isRunTourPlaceholderVisible: boolean;
-  setRunTourPlaceholderVisible: (visible: boolean) => void;
   isNewRunDrawerOpen: boolean;
   editingRunId: string | null;
   openNewRunDrawer: () => void;
@@ -236,12 +231,16 @@ export interface ProjectState {
   selectedPlaybookScenarioId: string | null;
   selectPlaybook: (playbookId: string, scenarioId: string) => void;
 
-  // The Analyse tab: dashboards and the widgets the user saved, kept per project.
+  // The Analyse tab: dashboards and the elements the user saved, kept per project.
   dashboards: Dashboard[];
   /** Project whose dashboards are in `dashboards`; null until the first load. */
   dashboardsProjectId: string | null;
-  myWidgets: SavedWidget[];
-  loadProjectDashboards: (projectId: string) => void;
+  myElements: SavedElement[];
+  /** Whether the dashboards and elements of `dashboardsProjectId` are loading, loaded, or failed to load. */
+  dashboardsStatus: "loading" | "ready" | "error";
+  dashboardsError: string | null;
+  loadProjectDashboards: (projectId: string) => Promise<void>;
+  replaceDashboard: (dashboard: Dashboard) => void;
   /** The dashboard open on the Analyse tab: a built-in one or one of `dashboards`. (selectedInspectionId is only a type or entity page on Inspect.) */
   selectedDashboardId: string | null;
   selectDashboard: (id: string | null) => void;
@@ -252,8 +251,8 @@ export interface ProjectState {
   setEditingLayout: (isEditing: boolean) => void;
   footerHint: string | null;
   setFooterHint: (hint: string | null) => void;
-  isWidgetsPanelOpen: boolean;
-  setWidgetsPanelOpen: (isOpen: boolean) => void;
+  isElementsPanelOpen: boolean;
+  setElementsPanelOpen: (isOpen: boolean) => void;
   freshItemId: string | null;
   setFreshItemId: (id: string | null) => void;
   insertTarget: InsertTarget | null;
@@ -274,7 +273,7 @@ export interface ProjectState {
   duplicateFrozenAsLive: (id: string) => Dashboard | null;
   deleteDashboard: (id: string) => void;
   renameDashboard: (id: string, name: string) => void;
-  /** Sets the run a dashboard, one of its tabs or one widget shows or compares with; `undefined` returns a tab or widget to the level above. */
+  /** Sets the run a dashboard, one of its tabs or one element shows or compares with; `undefined` returns a tab or element to the level above. */
   setRunRef: (
     id: string,
     scope: RefScope,
@@ -284,16 +283,18 @@ export interface ProjectState {
   updateTabItems: (
     dashboardId: string,
     tabId: string,
-    update: (items: WidgetSetItem[]) => WidgetSetItem[],
+    update: (items: ElementSetItem[]) => ElementSetItem[],
     options?: EditOptions,
   ) => void;
-  /** Adds a widget to a tab, before another one or at the end. */
+  /** Adds an element to a tab, before another one or at the end. */
   addItem: (
     dashboardId: string,
     tabId: string,
-    item: WidgetSetItem,
+    item: ElementSetItem,
     beforeItemId?: string | null,
   ) => void;
+  /** Moves an element to the end of another tab, as one undo step. */
+  moveItemToTab: (dashboardId: string, fromTabId: string, toTabId: string, itemId: string) => void;
   addTab: (dashboardId: string) => string;
   renameTab: (dashboardId: string, tabId: string, label: string) => void;
   removeTab: (dashboardId: string, tabId: string) => void;
@@ -301,11 +302,9 @@ export interface ProjectState {
   dashboardHistory: DashboardHistories;
   undoDashboard: (dashboardId: string) => void;
   redoDashboard: (dashboardId: string) => void;
-  saveToMyWidgets: (item: WidgetSetItem, title: string) => SavedWidget | null;
-  importMyWidget: (text: string) => string | null;
-  removeMyWidget: (id: string) => void;
-  /** Takes the dashboards and widgets another tab saved. */
-  refreshFromStorage: () => void;
+  saveToMyElements: (item: ElementSetItem, title: string) => SavedElement | null;
+  importMyElement: (text: string) => string | null;
+  removeMyElement: (id: string) => void;
 
   viewState: ViewState;
   setViewState: (v: ViewState) => void;

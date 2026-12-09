@@ -258,11 +258,11 @@ class TimePartitionConfig(ConfigSchema):
     name: Annotated[str, CreatesProperty("snapshot")]
     """Name later steps use to solve by this time aggregation. Not `period` or `timestep`."""
 
+    n_hours: int | None = Field(default=None, gt=0, title="Hours per Block")
+    """Group the time series into even blocks of this many hours."""
+
     segments: int | None = Field(default=None, gt=0)
     """Group the snapshots into this many stretches of similar conditions, of varying length."""
-
-    n_hours: int | None = Field(default=None, gt=0)
-    """Group the time series into even blocks of this many hours."""
 
     @field_validator("name")
     @classmethod

@@ -17,7 +17,7 @@ export interface Run {
 }
 
 /**
- * The runs a tab or widget sets for itself; left out, it uses the level above. A reference is
+ * The runs a tab or element sets for itself; left out, it uses the level above. A reference is
  * `latest:<scenario>` or a run's id, and a comparison of `null` is no comparison.
  */
 export interface RunRefs {

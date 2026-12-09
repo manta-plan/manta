@@ -99,13 +99,24 @@ class ConfigSchema(BaseModel):
     Settings can always be given by field name, even where a field also has a
     friendlier display name for the user interface to show.
 
+    In the block's JSON schema, a setting's title is generated from its field name
+    (`marginal_cost` becomes "Marginal Cost"), unless its `Field` sets a `title`. A title
+    may put an attribute name between backticks, which the user interface shows as code.
+    The title is for display only: the setting is still written by its field name. The
+    docstring under a setting is its description, which the user interface shows as
+    help, so write one for every setting.
+
     A setting the block does not have is refused rather than ignored, so a misspelt
     name is reported instead of silently leaving the default in place. The block's
     JSON schema says the same (`additionalProperties: false`), so this is caught even
     where the block cannot be imported.
     """
 
-    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+    model_config = ConfigDict(
+        populate_by_name=True,
+        extra="forbid",
+        use_attribute_docstrings=True,
+    )
 
 
 class MantaBlock[CONFIG_T: ConfigSchema](ABC):

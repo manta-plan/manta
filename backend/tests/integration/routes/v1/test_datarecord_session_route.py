@@ -140,6 +140,29 @@ def test_registration_the_session_refuses_is_not_kept(
     assert len(datarecord_session_launcher.started) == 1
 
 
+@pytest.mark.parametrize("status_code", [404, 422])
+def test_registration_answer_without_a_json_detail_is_a_bad_gateway(
+    status_code: int,
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given a session that answers the registration with a body that is not JSON
+    registration_url = f"{session_url}/registrations/base"
+    datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
+        status_code, text="Not JSON"
+    )
+
+    # When it is put
+    put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
+
+    # Then the backend names the session's fault, and keeps no row
+    assert put.status_code == 502
+    assert f"with {status_code} but no JSON detail: Not JSON" in put.json()["detail"]
+    assert datarecord_session_api.get(registration_url, headers=admin_headers).status_code == 404
+
+
 def test_put_of_an_existing_name_replaces_the_registration(
     datarecord_session_api: TestClient,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,

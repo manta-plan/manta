@@ -111,7 +111,7 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
         "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
         "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
         "dispatch": {
-            "load_shedding": {},
+            "preparation": {"load_shedding": {}},
             "optimize_config": {
                 "horizon": 168,
                 "overlap": 24,
@@ -405,7 +405,7 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
     settings = {
         "expansion_overnight": {
             "perod": 2050,
-            "optimize_config": {"linearized_unit_commitment": "yes"},
+            "optimize_config": {"assign_all_duals": "yes"},
         },
     }
 
@@ -427,7 +427,7 @@ def test_find_config_issues_points_each_issue_at_the_exact_setting() -> None:
             message="'yes' is not of type 'boolean'",
             step_path=["expansion_overnight"],
             input_path=None,
-            setting_path=["optimize_config", "linearized_unit_commitment"],
+            setting_path=["optimize_config", "assign_all_duals"],
         ),
     ]
 
@@ -582,7 +582,7 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
                 "solver_options": {"solver": "simplex"},
             },
             "aggregation": _COUNTRIES_AND_GROUPS,
-            "load_shedding": {},
+            "preparation": {"load_shedding": {}},
         },
     }
 
