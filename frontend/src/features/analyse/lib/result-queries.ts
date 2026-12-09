@@ -483,6 +483,50 @@ SELECT gen.period, gen.snapshot, gen.carrier, 'Curtailed', 100 * gen.curtailed_m
 FROM gen JOIN cap ON cap.period = gen.period AND cap.carrier = gen.carrier`,
   }),
   builtIn({
+    name: "storage_level",
+    label: "Storage filling level",
+    description:
+      "The energy stored per carrier as a share of its energy capacity, at each snapshot.",
+    unit: "%",
+    valueLabel: "Filling level",
+    kind: "price",
+    columns: ["period", "snapshot", "carrier", "bus_carrier"],
+    weighted: true,
+    assumptions: [
+      "Storage units (state_of_charge over p_nom_opt × max_hours) and stores (e over e_nom_opt) active in the period.",
+      "Stored energy over energy capacity, summed over a carrier's storage at the snapshot; a longer time averages by hours.",
+      "One value per carrier and bus carrier for the whole system: there is no bus column, so the bus filter does not narrow it.",
+      "Stores at virtual buses count, so a gas or H2 store at EU is kept.",
+      ACTIVE_RULE,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), cap AS (
+    SELECT n.entity, n.value * h.value AS mwh
+    FROM attributes.p_nom_opt n
+    JOIN attributes.max_hours h ON h.entity = n.entity
+    UNION ALL
+    SELECT entity, value FROM attributes.e_nom_opt
+), soc AS (
+    SELECT entity, snapshot, value FROM attributes.state_of_charge
+    UNION ALL
+    SELECT entity, snapshot, value FROM attributes.e
+)
+SELECT t.period, t.snapshot, e.carrier, bl.carrier AS bus_carrier,
+    100 * sum(s.value) / nullif(sum(c.mwh), 0) AS value, any_value(t.w) AS w
+FROM soc s
+JOIN cap c ON c.entity = s.entity
+JOIN t ON t.snapshot = s.snapshot
+JOIN a ON a.entity = s.entity AND a.period = t.period
+JOIN properties.entity e ON e.entity = s.entity
+JOIN properties.connection pc ON pc.connection.entity = s.entity AND pc.connection.port = 0
+JOIN manta.bus_location bl ON bl.bus = pc.bus
+GROUP BY ALL`,
+  }),
+  builtIn({
     name: "capacity",
     label: "Installed capacity",
     description: "Optimised power capacity (p_nom_opt) of what is active in each period.",

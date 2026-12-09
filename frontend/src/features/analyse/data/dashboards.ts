@@ -126,6 +126,8 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "power-balance",
           "capacity-factor-over-time",
           "average-capacity-factor",
+          "storage-filling-level",
+          "average-storage-filling-level",
           "dispatch-stack",
           "load",
         ],

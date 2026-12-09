@@ -198,6 +198,28 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "stacked-bar",
   ),
+  "storage-filling-level": spec(
+    "Storage filling levels",
+    "Share of energy capacity used",
+    {
+      table: "storage_level",
+      aggregate: "avg",
+      groupBy: ["snapshot", "carrier"],
+      where: follow("period", "time_range", "bus_carriers", "carriers"),
+    },
+    "line",
+  ),
+  "average-storage-filling-level": spec(
+    "Average storage filling level",
+    "Stored energy over storage capacity, averaged over the selected time (%)",
+    {
+      table: "storage_level",
+      aggregate: "avg",
+      groupBy: ["carrier"],
+      where: follow("period", "time_range", "bus_carriers", "carriers"),
+    },
+    "bar",
+  ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
     "Average price per period",
