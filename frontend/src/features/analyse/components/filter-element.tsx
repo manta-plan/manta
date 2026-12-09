@@ -364,12 +364,35 @@ function DimensionControl({
     <div className="w-64 max-w-full">
       <FormSelect
         ariaLabel={label}
-        value={selection?.[0] ?? (required ? options[0].value : ALL_VALUE)}
+        value={dropdownValue(selection, options, required)}
         onValueChange={(value) => onChange(value === ALL_VALUE ? null : [value])}
         options={required ? options : [{ value: ALL_VALUE, label: `All ${plural}` }, ...options]}
       />
     </div>
   );
+}
+
+/**
+ * The first option, when a required single-choice filter has no selection or one that is
+ * not among its options (a default the record does not have); otherwise null.
+ */
+function requiredFallback(
+  required: boolean,
+  singleChoice: boolean,
+  options: DimensionOption[] | null,
+  selection: FilterSelection,
+): string | null {
+  if (!required || !singleChoice || !options?.length) return null;
+  const chosen = selection?.[0];
+  if (chosen !== undefined && options.some((option) => option.value === chosen)) return null;
+  return options[0].value;
+}
+
+/** The value a dropdown shows: the selection when the options hold it, else the first option of a required one. */
+function dropdownValue(selection: FilterSelection, options: DimensionOption[], required: boolean) {
+  const chosen = selection?.[0];
+  if (chosen !== undefined && options.some((option) => option.value === chosen)) return chosen;
+  return required ? options[0].value : ALL_VALUE;
 }
 
 const DIMENSION_CHOICES = FILTER_DIMENSIONS.map((dimension) => ({
@@ -513,11 +536,15 @@ export function FilterElement({
       : `Applies to ${count} ${count === 1 ? "element" : "elements"} on “${tabLabel}”`;
 
   const singleChoice = item.control === "dropdown" || item.control === "slider";
-  const requiredDefault =
-    item.required && singleChoice && options ? (options[0]?.value ?? null) : null;
+  const requiredDefault = requiredFallback(
+    item.required === true,
+    singleChoice,
+    options,
+    selection,
+  );
   useEffect(() => {
-    if (!isEditing && selection === null && requiredDefault !== null) onSelect([requiredDefault]);
-  }, [isEditing, selection, requiredDefault, onSelect]);
+    if (!isEditing && requiredDefault !== null) onSelect([requiredDefault]);
+  }, [isEditing, requiredDefault, onSelect]);
 
   return (
     <section

@@ -174,13 +174,22 @@ export function totals(result: QueryResult): (number | null)[] {
   });
 }
 
-/** The single value of a query without GROUP BY, or of a series' own, if it has one. */
-export function scalarOf(result: QueryResult | null, seriesName?: string): number | null {
+/** The single value of a query without GROUP BY: its first series' first value. */
+export function scalarOf(result: QueryResult | null): number | null {
+  const value = result?.series[0]?.values[0];
+  return value === undefined ? null : value;
+}
+
+/**
+ * The value of a query grouped by one column for the curve called `name`: the one at the X
+ * label of that name, as the grouping column becomes the X axis. A query without a grouping
+ * has the one value, which every curve shares.
+ */
+export function valueFor(result: QueryResult | null, name: string): number | null {
   if (!result) return null;
-  const item = seriesName
-    ? result.series.find((entry) => entry.name === seriesName)
-    : result.series[0];
-  const value = item?.values[0];
+  const index = result.xLabels.indexOf(name);
+  if (index === -1) return result.xLabels.length === 1 ? scalarOf(result) : null;
+  const value = result.series[0]?.values[index];
   return value === undefined ? null : value;
 }
 

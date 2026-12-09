@@ -12,6 +12,7 @@ import {
   overlayQueries,
   readChartOptions,
   scalarOf,
+  valueFor,
   shareOf,
   totals,
 } from "./chart-options";
@@ -206,5 +207,17 @@ describe("what the options draw", () => {
   it("reads the single value of a query without GROUP BY", () => {
     expect(scalarOf(result([""], { Price: [42] }))).toBe(42);
     expect(scalarOf(null)).toBeNull();
+  });
+
+  it("reads the value of a curve at its own X label, as the grouping column is the axis", () => {
+    const perBus = result(["a", "b"], { Price: [10, 20] });
+
+    expect(valueFor(perBus, "b")).toBe(20);
+    expect(
+      valueFor(perBus, "unknown"),
+      "no label of that name, and more than one value",
+    ).toBeNull();
+    expect(valueFor(result([""], { Price: [42] }), "any curve"), "one value is shared").toBe(42);
+    expect(valueFor(null, "a")).toBeNull();
   });
 });

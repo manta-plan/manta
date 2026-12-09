@@ -56,6 +56,18 @@ describe("built-in queries", () => {
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
   });
 
+  it("leaves the shedding carrier out of capacity, capacity factor, merit order and capex", () => {
+    for (const name of ["capacity", "capacity_factor", "merit_order", "capex"]) {
+      const sql = BUILT_IN_QUERIES.find((query) => query.name === name)?.sql;
+      if (sql === undefined) continue;
+      expect(sql, `${name} excludes the shedding generators`).toContain(
+        "IS DISTINCT FROM @shedding_carrier",
+      );
+    }
+    const compiled = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
+    expect(compiled).toContain("IS DISTINCT FROM 'load'");
+  });
+
   it("takes the cost of a carrier's generators only into its LCOE", () => {
     const sql = BUILT_IN_QUERIES.find((query) => query.name === "lcoe")!.sql;
     expect(sql, "lcoe filters COSTS to generators").toContain("WHERE component = 'Generator'");

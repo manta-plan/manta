@@ -27,6 +27,8 @@ import {
   NO_OVERLAYS,
   overlayQueries,
   scalarOf,
+  totals,
+  valueFor,
   shareOf,
   totalSeries,
   type ChartOptions,
@@ -287,12 +289,7 @@ function useChartOption(
             {
               type: "line" as const,
               name: comparison.comparisonLabel,
-              data: comparison.result.xLabels.map((label) => {
-                const values = comparison.result.series
-                  .map((item) => valueAt(comparison.result, item.name, label))
-                  .filter((value): value is number => value !== null);
-                return values.length === 0 ? null : values.reduce((sum, value) => sum + value, 0);
-              }),
+              data: totals(comparison.result),
               symbol: "none",
               lineStyle: { width: 1.5, color: colors.strongText, type: "dashed" as const },
               itemStyle: { color: colors.strongText },
@@ -692,7 +689,7 @@ function ResultDurationPanel({ result, decor }: { result: QueryResult; decor: Ch
         const color = seriesColumn ? seriesColor(item.name, index, recordColors) : undefined;
         const lines = [
           ...(decor.options.average
-            ? [{ value: scalarOf(decor.overlays.average, item.name), label: "Average" }]
+            ? [{ value: valueFor(decor.overlays.average, item.name), label: "Average" }]
             : []),
           ...(index === 0 && decor.options.demandWeightedAverage
             ? [

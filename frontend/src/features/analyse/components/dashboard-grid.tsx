@@ -193,6 +193,7 @@ function GridCell({
   onMove,
   isFirst,
   isLast,
+  isPinned,
   onInsert,
   onChooseFromLibrary,
   isInsertTarget,
@@ -207,6 +208,8 @@ function GridCell({
   onMove: (step: -1 | 1) => void;
   isFirst: boolean;
   isLast: boolean;
+  /** Whether the cell stays at the top while the page scrolls: the filters that open the tab. */
+  isPinned: boolean;
   onInsert: (added: ElementSetItem) => void;
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
@@ -250,7 +253,7 @@ function GridCell({
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      } ${drag.draggingId === item.id ? "opacity-40" : ""} ${item.kind === "filter" && !isEditing ? "sticky top-0 z-20" : ""}`}
+      } ${drag.draggingId === item.id ? "opacity-40" : ""} ${isPinned && !isEditing ? "sticky top-0 z-20" : ""}`}
     >
       {children}
       {isEditing && (
@@ -391,6 +394,8 @@ export function DashboardGrid({
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const isLibraryDragging = useLibraryDragging();
+  const leadingFilters = items.findIndex((item) => item.kind !== "filter");
+  const pinnedCount = leadingFilters === -1 ? items.length : leadingFilters;
   return (
     <div
       ref={gridRef}
@@ -404,6 +409,7 @@ export function DashboardGrid({
           key={item.id}
           isFirst={index === 0}
           isLast={index === items.length - 1}
+          isPinned={index < pinnedCount}
           onMove={(step) => onMove(item.id, step)}
           item={item}
           isEditing={isEditing}

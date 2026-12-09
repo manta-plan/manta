@@ -151,13 +151,14 @@ const COSTS = `WITH t AS (
   ), x AS (
     ${flows(["Generator", "StorageUnit", "Store", "Link"])}
   )
-  -- Capex: capital_cost × optimised capacity, for what's active in the period.
+  -- Capex: capital_cost × optimised capacity, for what's active in the period; the shedding generators have no capacity to build (their p_nom can be infinite).
   SELECT a.period, l.bus, e.ctype AS component, e.carrier, 'Capex' AS cost_type, cc.value * n.value AS value
   FROM attributes.capital_cost cc
   JOIN (${NOMINAL}) n ON n.entity = cc.entity
   JOIN properties.entity e ON e.entity = cc.entity
   JOIN (${ACTIVE}) a ON a.entity = cc.entity
   JOIN (${LOCATIONS}) l ON l.entity = cc.entity
+  WHERE e.carrier IS DISTINCT FROM @shedding_carrier
   UNION ALL
   -- Opex: marginal_cost × power × hours (a series, or a constant for every snapshot).
   SELECT t.period, x.bus, x.ctype, x.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * x.p * t.w)
@@ -219,7 +220,7 @@ JOIN t ON t.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency es ON es.connection = g.connection AND es.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot IS NULL`;
 
-/** Optimised power capacity in GW per period, bus, component and carrier: what `capacity` and the tables built on it read. */
+/** Optimised power capacity in GW per period, bus, component and carrier, without the shedding generators: what `capacity` and the tables built on it read. */
 const CAPACITY = `
 SELECT a.period, l.bus, e.ctype AS component, e.carrier, n.value / 1e3 AS value
 FROM attributes.p_nom_opt n
@@ -229,7 +230,8 @@ JOIN (
 ) a ON a.entity = n.entity
 JOIN (
     ${LOCATIONS}
-) l ON l.entity = n.entity`;
+) l ON l.entity = n.entity
+WHERE e.carrier IS DISTINCT FROM @shedding_carrier`;
 
 /** One row per global constraint of a type, with its period (as text, empty for none) and its mu read as a positive price. */
 const GLOBAL_CONSTRAINTS = (where: string, columns: string, value: string) => `
@@ -651,8 +653,8 @@ FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
     weighted: true,
     assumptions: [
       "`quantity` is Available (p_nom_opt × p_max_pu, or p_nom_opt without a series), Generated (the dispatch) and Available × cost for the generators, in GW; Demand and Demand × price for the demand bids. The two products are in GW × €/MWh, so a sum over places and an average over time divided by the matching power gives the offer's or bid's cost in €/MWh.",
-      "Offers are generators only, at the marginal_cost of that snapshot, else the constant. Storage is left out of the supply curve.",
-      "Demand is loads, bid at the highest offer of that snapshot (the price cap), and links that turn the bus's energy into another sector's (electrolysis, heat pumps), bid at their output bus's price × efficiency. Links between buses of one sector are transmission and are not demand.",
+      "Offers are generators only, at the marginal_cost of that snapshot, else the constant. Storage is left out of the supply curve, and so are the shedding carrier's generators: their huge capacity and cost would set every price.",
+      "Demand is loads, bid at the highest offer of that snapshot (the price cap, without the shedding carrier's), and links that turn the bus's energy into another sector's (electrolysis, heat pumps), bid at their output bus's price × efficiency. Links between buses of one sector are transmission and are not demand.",
       ACTIVE_RULE,
       LOCATION,
     ],
@@ -676,6 +678,7 @@ WITH t AS (
     LEFT JOIN attributes.p_max_pu pk ON pk.entity = g.entity AND pk.snapshot IS NULL
     LEFT JOIN attributes.marginal_cost ms ON ms.entity = g.entity AND ms.snapshot = g.snapshot
     LEFT JOIN attributes.marginal_cost mk ON mk.entity = g.entity AND mk.snapshot IS NULL
+    WHERE g.carrier IS DISTINCT FROM @shedding_carrier
 ), cap AS (
     SELECT period, snapshot, max(cost) AS price FROM s GROUP BY ALL
 ), d AS (
@@ -835,6 +838,7 @@ SELECT * FROM su`,
       "A carrier's output over the capacity of its generators active in the period (p_nom_opt), so a longer time averages by hours.",
       "`share` is Generated or Curtailed; curtailment is available power (p_nom_opt × p_max_pu) minus output, for generators with a p_max_pu series.",
       "One value per carrier for the whole system: there is no bus column, so the bus filter does not narrow it.",
+      "The shedding carrier's generators are left out: their capacity is a modelling device, not installed power.",
       ACTIVE_RULE,
     ],
     sql: `
@@ -852,7 +856,7 @@ WITH g AS (
     JOIN (
         ${LOCATIONS}
     ) l ON l.entity = n.entity
-    WHERE e.ctype = 'Generator'
+    WHERE e.ctype = 'Generator' AND e.carrier IS DISTINCT FROM @shedding_carrier
     GROUP BY ALL
 ), gen AS (
     SELECT t.period, t.snapshot, g.carrier, sum(g.p) AS out_mw,

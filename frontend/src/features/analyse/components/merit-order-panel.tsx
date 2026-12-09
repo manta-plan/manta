@@ -48,13 +48,25 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
         };
       };
     const blockData = supply.map((_block, index) => [index]);
+    const carriers = [...new Set(supply.map((block) => block.carrier))];
+    const legendSeries = carriers.map((carrier) => {
+      const first = supply.findIndex((block) => block.carrier === carrier);
+      return {
+        type: "line" as const,
+        name: carrier,
+        data: [],
+        silent: true,
+        itemStyle: { color: fill(supply[first], first) },
+      };
+    });
     return {
       backgroundColor: "transparent",
       textStyle: { color: colors.text, fontSize: 11, fontFamily: "Inter, sans-serif" },
       grid: { left: 16, right: 24, top: 28, bottom: 28, containLabel: true },
       legend: {
         top: 0,
-        data: [...supply.map((block) => block.carrier), "Demand"],
+        data: [...carriers, "Demand"],
+        selectedMode: false,
         textStyle: { color: colors.text, fontSize: 11 },
       },
       tooltip: {
@@ -119,6 +131,7 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
               }
             : undefined,
         },
+        ...legendSeries,
       ],
     };
   }, [result, colors, recordColors]);
