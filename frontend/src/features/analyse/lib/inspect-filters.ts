@@ -9,10 +9,11 @@ import { createContext, useContext } from "react";
 // ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
 // country filter narrows the buses.
 
-export type FilterDimension = "period" | "bus" | "country" | "carrier" | "bus_carrier";
+export type FilterDimension = "period" | "bus" | "country" | "carrier" | "bus_carrier" | "time";
 
 export const FILTER_DIMENSIONS: FilterDimension[] = [
   "period",
+  "time",
   "carrier",
   "bus_carrier",
   "country",
@@ -26,6 +27,7 @@ export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
   country: "bus country",
   carrier: "carrier",
   bus_carrier: "sector",
+  time: "time",
 };
 
 export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
@@ -34,6 +36,7 @@ export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
   country: "countries",
   carrier: "carriers",
   bus_carrier: "sectors",
+  time: "time ranges",
 };
 
 export interface InspectFilters {
@@ -44,6 +47,8 @@ export interface InspectFilters {
   carriers: string[];
   /** The carriers of the buses (AC, H2, heat, …): the sectors. */
   busCarriers: string[];
+  /** The days of the year to keep, first and last (1 to 366), or null for the whole year. */
+  timeRange: [number, number] | null;
 }
 
 export const EMPTY_FILTERS: InspectFilters = {
@@ -52,21 +57,25 @@ export const EMPTY_FILTERS: InspectFilters = {
   countries: [],
   carriers: [],
   busCarriers: [],
+  timeRange: null,
 };
 
 /** A value that no row has: a filter that keeps nothing. */
 export const NO_MATCH = "(no match)";
 
-export type FilterControl = "dropdown" | "multi" | "slider";
+export type FilterControl = "dropdown" | "multi" | "slider" | "range";
 
 export const FILTER_CONTROL_LABELS: Record<FilterControl, string> = {
   dropdown: "Dropdown",
   multi: "Multi-select",
   slider: "Slider",
+  range: "Range slider",
 };
 
 /** Whether a control fits a dimension: a period is one of an ordered few, the rest are unordered sets. */
 export function controlAvailable(dimension: FilterDimension, control: FilterControl): boolean {
+  if (dimension === "time") return control === "range";
+  if (control === "range") return false;
   if (dimension === "period") return control !== "multi";
   return control !== "slider";
 }
@@ -74,6 +83,7 @@ export function controlAvailable(dimension: FilterDimension, control: FilterCont
 /** The first control that fits, for when a dimension change leaves the chosen one without. */
 export function fittingControl(dimension: FilterDimension, control: FilterControl): FilterControl {
   if (controlAvailable(dimension, control)) return control;
+  if (dimension === "time") return "range";
   return dimension === "period" ? "slider" : "multi";
 }
 
@@ -98,6 +108,25 @@ function addList(current: string[], selection: string[]): string[] {
   return current.length === 0 ? picked : intersect(current, picked);
 }
 
+export const DAYS_IN_YEAR = 366;
+
+/** A time filter's selection ([first day, last day] as text) as numbers; the whole year when it is malformed. */
+export function parseTimeRange(selection: string[]): [number, number] {
+  const from = Number(selection[0]);
+  const to = Number(selection[1]);
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return [1, DAYS_IN_YEAR];
+  return [Math.min(from, to), Math.max(from, to)];
+}
+
+/** A day of the year as a date, in a leap year so that day 366 exists: "1 Jan". */
+export function dayLabel(day: number): string {
+  return new Date(Date.UTC(2000, 0, day)).toLocaleDateString("en", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 /** The filters that every element filter of a tab asks for together: two on one dimension both hold. */
 export function combineFilters(filters: DimensionFilter[]): InspectFilters {
   return filters.reduce<InspectFilters>((combined, { dimension, selection }) => {
@@ -116,6 +145,11 @@ export function combineFilters(filters: DimensionFilter[]): InspectFilters {
         return { ...combined, countries: addList(combined.countries, selection) };
       case "carrier":
         return { ...combined, carriers: addList(combined.carriers, selection) };
+      case "time": {
+        const [from, to] = parseTimeRange(selection);
+        const [first, last] = combined.timeRange ?? [from, to];
+        return { ...combined, timeRange: [Math.max(first, from), Math.min(last, to)] };
+      }
       case "bus_carrier":
         return { ...combined, busCarriers: addList(combined.busCarriers, selection) };
     }
@@ -129,6 +163,7 @@ export function activeDimensions(filters: InspectFilters): FilterDimension[] {
     ...(filters.countries.length > 0 ? ["country" as const] : []),
     ...(filters.carriers.length > 0 ? ["carrier" as const] : []),
     ...(filters.busCarriers.length > 0 ? ["bus_carrier" as const] : []),
+    ...(filters.timeRange !== null ? ["time" as const] : []),
   ];
 }
 

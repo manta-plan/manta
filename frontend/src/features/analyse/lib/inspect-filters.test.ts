@@ -52,6 +52,7 @@ describe("combineFilters", () => {
       countries: ["DE"],
       buses: ["North"],
       busCarriers: ["AC"],
+      timeRange: null,
     });
     expect(activeDimensions(combined)).toEqual([
       "period",
@@ -186,5 +187,15 @@ describe("tabFilters", () => {
 
   it("finds the filter elements of a tab", () => {
     expect(filterItems(items)).toEqual([carrier, country]);
+  });
+
+  it("keeps the days that every time filter keeps", () => {
+    const combined = combineFilters([
+      { dimension: "time", selection: ["10", "200"] },
+      { dimension: "time", selection: ["50", "300"] },
+    ]);
+    expect(combined.timeRange).toEqual([50, 200]);
+    expect(activeDimensions(combined)).toEqual(["time"]);
+    expect(combineFilters([{ dimension: "time", selection: null }]).timeRange).toBeNull();
   });
 });

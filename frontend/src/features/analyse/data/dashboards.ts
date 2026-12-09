@@ -119,7 +119,14 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "withdrawal",
         ],
       ],
-      ["Dispatch decisions", ["dispatch-stack", "load"]],
+      [
+        "Dispatch decisions",
+        [
+          { dimension: "time", control: "range", label: "Time", selection: null },
+          "dispatch-stack",
+          "load",
+        ],
+      ],
       [
         "Economic impact",
         [

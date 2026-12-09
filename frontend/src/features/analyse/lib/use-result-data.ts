@@ -139,6 +139,7 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
       ? { period: request.filters.period }
       : {}),
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
+    ...(placeholders.has("time_range") ? { timeRange: request.filters.timeRange } : {}),
     ...(placeholders.has("bus_carriers") ? { busCarriers: request.filters.busCarriers } : {}),
   };
 }

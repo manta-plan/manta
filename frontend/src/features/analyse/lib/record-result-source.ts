@@ -182,6 +182,12 @@ function conditions(request: QueryRequest): string[] {
       return filters.busCarriers.length > 0
         ? [`${column(condition.column)} IN (${filters.busCarriers.map(sqlString).join(", ")})`]
         : [];
+    if (condition.placeholder === "time_range")
+      return filters.timeRange !== null
+        ? [
+            `dayofyear(@timestep(snapshot)) BETWEEN ${Math.trunc(filters.timeRange[0])} AND ${Math.trunc(filters.timeRange[1])}`,
+          ]
+        : [];
     if (condition.placeholder === "period")
       return filters.period !== null ? [`period = ${sqlString(filters.period)}`] : [];
     return filters.carriers.length > 0 ? [carrierCondition(filters.carriers)] : [];

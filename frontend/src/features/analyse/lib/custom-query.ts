@@ -14,7 +14,7 @@ import type { ResultTableInfo } from "./result-source";
 // which compiles it to SQL over the record's results.
 
 export type Aggregate = "sum" | "avg" | "max" | "min";
-export type Placeholder = "period" | "buses" | "carriers" | "bus_carriers";
+export type Placeholder = "period" | "buses" | "carriers" | "bus_carriers" | "time_range";
 
 export type QueryCondition =
   | { column: string; placeholder: Placeholder }
@@ -46,12 +46,14 @@ export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
   buses: "bus",
   carriers: "carrier",
   bus_carriers: "bus_carrier",
+  time_range: "snapshot",
 };
 export const PLACEHOLDER_DIMENSIONS: Record<Placeholder, FilterDimension> = {
   period: "period",
   buses: "bus",
   carriers: "carrier",
   bus_carriers: "bus_carrier",
+  time_range: "time",
 };
 export const PLACEHOLDERS = Object.keys(PLACEHOLDER_COLUMNS) as Placeholder[];
 
@@ -311,7 +313,7 @@ export function parseQuerySql(sql: string, tables: ResultTableInfo[]): ParseResu
       return {
         ok: false,
         error:
-          "Snapshots can't be filtered by value; pick a period with period IN {{period}}, which follows the page filter.",
+          "Snapshots can't be filtered by value; use snapshot IN {{time_range}}, which follows the page's time filter, or period IN {{period}}.",
       };
     const values = parseStrings(listMatch ? listMatch[2] : equalsMatch![2]);
     if (!values || values.length === 0)

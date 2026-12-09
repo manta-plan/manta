@@ -12,7 +12,7 @@ const table: ResultTableInfo = {
   description: "",
   unit: "TWh",
   valueLabel: "Supply",
-  columns: ["carrier", "bus"],
+  columns: ["carrier", "bus", "snapshot"],
   kind: "energy",
   builtIn: true,
   defaultAggregate: "sum",
@@ -42,5 +42,20 @@ describe("parseQuerySql", () => {
       [table],
     );
     expect(parsed.ok).toBe(true);
+  });
+
+  it("accepts the time filter on snapshots and refuses a snapshot value", () => {
+    const sql =
+      "SELECT carrier, SUM(value) AS value\nFROM supply\nWHERE snapshot IN {{time_range}}\nGROUP BY carrier";
+    const parsed = parseQuerySql(sql, [table]);
+    expect(parsed).toMatchObject({
+      ok: true,
+      query: { where: [{ column: "snapshot", placeholder: "time_range" }] },
+    });
+    expect(querySql((parsed as { ok: true; query: CustomQuery }).query)).toBe(sql);
+    expect(parseQuerySql(sql.replace("{{time_range}}", "('x')"), [table])).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("{{time_range}}"),
+    });
   });
 });

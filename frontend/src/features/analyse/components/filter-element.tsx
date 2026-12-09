@@ -10,12 +10,15 @@ import { Segmented } from "../../../components/segmented";
 import { itemHeight } from "../lib/dashboard-layout";
 import {
   CARRIER_GROUPS,
+  DAYS_IN_YEAR,
   FILTER_CONTROL_LABELS,
   FILTER_DIMENSIONS,
   FILTER_DIMENSION_DESCRIPTIONS,
   FILTER_DIMENSION_PLURALS,
   controlAvailable,
+  dayLabel,
   fittingControl,
+  parseTimeRange,
   useInspectFilters,
   type FilterControl,
   type FilterDimension,
@@ -59,6 +62,8 @@ function useDimensionOptions(
       return CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label }));
     case "bus":
       return allBuses.map((bus) => ({ value: bus, label: bus }));
+    case "time":
+      return [];
     case "bus_carrier":
       return busCarriers?.map((carrier) => ({ value: carrier, label: carrier })) ?? null;
     case "country":
@@ -165,6 +170,48 @@ function SliderControl({
   );
 }
 
+/** A first and a last day of the year, with the dates they fall on; null is the whole year. */
+function RangeControl({
+  selection,
+  onChange,
+  label,
+}: {
+  selection: FilterSelection;
+  onChange: (selection: FilterSelection) => void;
+  label: string;
+}) {
+  const [from, to] = selection === null ? [1, DAYS_IN_YEAR] : parseTimeRange(selection);
+  const pick = (first: number, last: number) =>
+    onChange(first === 1 && last === DAYS_IN_YEAR ? null : [String(first), String(last)]);
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <input
+          type="range"
+          aria-label={`${label}, first day`}
+          min={1}
+          max={DAYS_IN_YEAR}
+          value={from}
+          onChange={(event) => pick(Math.min(Number(event.target.value), to), to)}
+          className="accent-accent-500"
+        />
+        <input
+          type="range"
+          aria-label={`${label}, last day`}
+          min={1}
+          max={DAYS_IN_YEAR}
+          value={to}
+          onChange={(event) => pick(from, Math.max(Number(event.target.value), from))}
+          className="accent-accent-500"
+        />
+      </div>
+      <span className="text-surface-200 w-28 shrink-0 text-[12px] tabular-nums">
+        {selection === null ? "Whole year" : `${dayLabel(from)} – ${dayLabel(to)}`}
+      </span>
+    </div>
+  );
+}
+
 /** The control a visitor filters with, and the author sets a default on. */
 function DimensionControl({
   dimension,
@@ -185,6 +232,8 @@ function DimensionControl({
 }) {
   const options = useDimensionOptions(dimension, resultId);
   const plural = FILTER_DIMENSION_PLURALS[dimension];
+  if (control === "range")
+    return <RangeControl selection={selection} onChange={onChange} label={label} />;
   if (options === null)
     return <div className="text-surface-500 text-[12px]">Loading {plural}…</div>;
   if (options.length === 0)
@@ -304,6 +353,11 @@ function FilterSettingsForm({
 
 function summary(item: FilterItem, selection: FilterSelection, options: DimensionOption[] | null) {
   const plural = FILTER_DIMENSION_PLURALS[item.dimension];
+  if (item.control === "range") {
+    if (selection === null) return "Whole year";
+    const [from, to] = parseTimeRange(selection);
+    return `${dayLabel(from)} – ${dayLabel(to)}`;
+  }
   if (selection === null) return `All ${plural}`;
   if (item.control === "multi") return `${selection.length} of ${options?.length ?? "?"} ${plural}`;
   const [value] = selection;
