@@ -85,10 +85,22 @@ export function carrierRoles(project: string | null): CarrierRoles {
   return next;
 }
 
-export function setCarrierRoles(project: string, roles: CarrierRoles) {
-  if (typeof localStorage !== "undefined")
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readAll(), [project]: roles }));
+export type SaveResult = { ok: true } | { ok: false; error: string };
+
+/** Stores a project's roles; a browser that refuses the write leaves the setting as it was and says so. */
+export function setCarrierRoles(project: string, roles: CarrierRoles): SaveResult {
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...readAll(), [project]: roles }));
+    } catch {
+      return {
+        ok: false,
+        error: "This browser would not store the setting. Free some space and try again.",
+      };
+    }
+  }
   listeners.forEach((listener) => listener());
+  return { ok: true };
 }
 
 export function useCarrierRoles(project: string | null): CarrierRoles {
@@ -103,10 +115,33 @@ export function useCarrierRoles(project: string | null): CarrierRoles {
 
 const quote = (name: string) => `'${name.replaceAll("'", "''")}'`;
 
-/** `sql` with the carrier markers written out: `@shedding_carrier` as a string, `@variable_carriers` as a list to follow IN. */
+const NO_CARRIERS = "(SELECT CAST(NULL AS VARCHAR) WHERE false)";
+
+const SQL_TEXT = /'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g;
+
+/** `sql` with `rewrite` applied to its code only, never to a quoted string, quoted identifier or comment. */
+function inCode(sql: string, rewrite: (code: string) => string): string {
+  let out = "";
+  let last = 0;
+  for (const match of sql.matchAll(SQL_TEXT)) {
+    out += rewrite(sql.slice(last, match.index)) + match[0];
+    last = match.index + match[0].length;
+  }
+  return out + rewrite(sql.slice(last));
+}
+
+/**
+ * `sql` with the carrier markers written out: `@shedding_carrier` as a string,
+ * `@variable_carriers` as a list to follow IN or NOT IN. No variable carriers is an
+ * empty subquery, which unlike `(NULL)` keeps NOT IN true for every carrier.
+ * Names go in through callbacks so that a `$` in one is not read as a replacement pattern.
+ */
 export function resolveCarrierRoles(sql: string, roles: CarrierRoles): string {
-  const list = roles.variable.length === 0 ? "(NULL)" : `(${roles.variable.map(quote).join(", ")})`;
-  return sql
-    .replaceAll("@variable_carriers", list)
-    .replaceAll("@shedding_carrier", quote(roles.shedding));
+  const list =
+    roles.variable.length === 0 ? NO_CARRIERS : `(${roles.variable.map(quote).join(", ")})`;
+  return inCode(sql, (code) =>
+    code
+      .replaceAll("@variable_carriers", () => list)
+      .replaceAll("@shedding_carrier", () => quote(roles.shedding)),
+  );
 }

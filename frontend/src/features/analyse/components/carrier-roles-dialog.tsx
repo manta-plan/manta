@@ -19,9 +19,11 @@ function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => 
   const roles = useCarrierRoles(project);
   const [variable, setVariable] = useState(roles.variable.join(", "));
   const [shedding, setShedding] = useState(roles.shedding);
+  const [error, setError] = useState<string | null>(null);
   const save = (next: CarrierRoles) => {
-    setCarrierRoles(project, next);
-    onDone();
+    const result = setCarrierRoles(project, next);
+    if (result.ok) onDone();
+    else setError(result.error);
   };
   return (
     <>
@@ -58,6 +60,11 @@ function CarrierRolesForm({ project, onDone }: { project: string; onDone: () => 
           The carrier of the generators that stand for unserved energy.
         </span>
       </label>
+      {error && (
+        <p role="alert" className="mt-3 text-[11px] text-red-400">
+          {error}
+        </p>
+      )}
       <div className="mt-5 flex justify-end gap-2">
         <button
           type="button"

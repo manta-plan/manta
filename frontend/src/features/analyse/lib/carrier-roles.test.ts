@@ -49,10 +49,41 @@ describe("resolveCarrierRoles", () => {
     );
   });
 
-  it("writes no variable carriers as a list nothing is in", () => {
+  it("writes no variable carriers as an empty subquery, never (NULL)", () => {
+    const sql = resolveCarrierRoles("carrier IN @variable_carriers", {
+      variable: [],
+      shedding: "x",
+    });
+    expect(sql).toContain("WHERE false");
+    expect(sql, "NOT IN (NULL) would match nothing").not.toContain("(NULL)");
+  });
+
+  it("inserts a name with a dollar pattern literally", () => {
     expect(
-      resolveCarrierRoles("carrier IN @variable_carriers", { variable: [], shedding: "x" }),
-    ).toBe("carrier IN (NULL)");
+      resolveCarrierRoles("@shedding_carrier", { variable: ["$&", "a$'b"], shedding: "$&" }),
+    ).toBe("'$&'");
+    expect(
+      resolveCarrierRoles("IN @variable_carriers", { variable: ["$&", "a$'b"], shedding: "x" }),
+    ).toBe("IN ('$&', 'a$''b')");
+  });
+
+  it("leaves markers in strings and comments alone", () => {
+    const sql = "SELECT '@shedding_carrier' -- @variable_carriers\nWHERE c = @shedding_carrier";
+    expect(resolveCarrierRoles(sql, { variable: ["w"], shedding: "x" })).toBe(
+      "SELECT '@shedding_carrier' -- @variable_carriers\nWHERE c = 'x'",
+    );
+  });
+
+  it("reports a refused storage write", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("quota");
+      },
+    });
+    const result = setCarrierRoles("p9", { variable: [], shedding: "x" });
+    expect(result.ok, "a failed write is reported to the dialog").toBe(false);
+    vi.unstubAllGlobals();
   });
 });
 
