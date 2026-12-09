@@ -220,6 +220,42 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "bar",
   ),
+  "residual-load-duration": spec(
+    "Residual load duration curve",
+    "Load, and load minus wind, solar and run of river, sorted (GW)",
+    {
+      table: "residual_load",
+      aggregate: "sum",
+      groupBy: ["snapshot", "quantity"],
+      where: follow("period", "time_range", "buses", "bus_carriers"),
+    },
+    "duration",
+  ),
+  "residual-load-by-hour-and-day": spec(
+    "Residual load by hour and day",
+    "Load minus available wind and solar (GW)",
+    {
+      table: "residual_load",
+      aggregate: "sum",
+      groupBy: ["day", "hour"],
+      where: [
+        ...follow("period", "time_range", "buses", "bus_carriers"),
+        { column: "quantity", values: ["Residual"] },
+      ],
+    },
+    "heatmap",
+  ),
+  "unserved-energy": spec(
+    "Unserved energy",
+    "Energy supplied by generators of the carrier load, the shedding of PyPSA-Eur models",
+    {
+      table: "supply",
+      aggregate: "sum",
+      groupBy: [],
+      where: [...follow("period", "time_range", "buses"), { column: "carrier", values: ["load"] }],
+    },
+    "number",
+  ),
   // Economic impact: prices, which follow the tab's sector
   "average-price-per-period": spec(
     "Average price per period",

@@ -559,6 +559,63 @@ function ResultHeatmapPanel({ result }: { result: QueryResult }) {
   return <EChart option={option} />;
 }
 
+/** The share of the snapshots a series' value reaches or exceeds, against the value: each series sorted from its largest to its smallest. */
+function ResultDurationPanel({ result }: { result: QueryResult }) {
+  const colors = useChartColors();
+  const recordColors = useRecordCarrierColors();
+  const option = useMemo<EChartsOption>(() => {
+    const { table, series, seriesColumn } = result;
+    return {
+      backgroundColor: "transparent",
+      textStyle: { color: colors.text, fontSize: 11, fontFamily: "Inter, sans-serif" },
+      grid: { left: 16, right: 24, top: 28, bottom: 24, containLabel: true },
+      legend: { top: 0, textStyle: { color: colors.text, fontSize: 11 } },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: colors.tooltipBackground,
+        borderColor: colors.axisLine,
+        textStyle: { color: colors.strongText, fontSize: 11 },
+      },
+      xAxis: {
+        type: "value",
+        min: 0,
+        max: 100,
+        name: "Share of snapshots (%)",
+        nameLocation: "middle",
+        nameGap: 24,
+        nameTextStyle: { color: colors.text, fontSize: 10 },
+        axisLine: { lineStyle: { color: colors.axisLine } },
+        axisLabel: { color: colors.text, fontSize: 10 },
+        splitLine: { show: false },
+      },
+      yAxis: {
+        type: "value",
+        name: table.unit,
+        nameTextStyle: { color: colors.text, fontSize: 10 },
+        axisLabel: { color: colors.text, fontSize: 10, formatter: (v: number) => formatAmount(v) },
+        splitLine: { lineStyle: { color: colors.splitLine } },
+      },
+      series: series.map((item, index) => {
+        const sorted = item.values
+          .filter((value): value is number => value !== null)
+          .sort((a, b) => b - a);
+        return {
+          type: "line" as const,
+          name: item.name,
+          showSymbol: false,
+          lineStyle: { width: 1.5 },
+          color: seriesColumn ? seriesColor(item.name, index, recordColors) : undefined,
+          data: sorted.map((value, rank) => [
+            sorted.length > 1 ? (100 * rank) / (sorted.length - 1) : 0,
+            value,
+          ]),
+        };
+      }),
+    };
+  }, [result, colors, recordColors]);
+  return <EChart option={option} />;
+}
+
 function tableDelta(value: number | null, compared: number | null) {
   const delta = deltaOf(value, compared);
   return delta === null ? "—" : signedAmount(delta);
@@ -843,6 +900,8 @@ function shapeProblem(state: CustomElementState): string | null {
     return "A map needs bus on the X axis and no series.";
   if (state.chart === "heatmap" && (!x || !series))
     return "A heat map needs two columns: one for the X axis and one for the series.";
+  if (state.chart === "duration" && (!x || !series))
+    return "A duration curve needs the snapshot on the X axis and a column for the series.";
   if (state.chart !== "number" && state.chart !== "table" && !x)
     return "Pick an X axis to draw this chart, or show it as a single number.";
   return null;
@@ -879,6 +938,7 @@ function ResultView({
       />
     );
   if (state.chart === "heatmap") return <ResultHeatmapPanel result={result} />;
+  if (state.chart === "duration") return <ResultDurationPanel result={result} />;
   if (state.chart === "map")
     return (
       <ResultMapPanel

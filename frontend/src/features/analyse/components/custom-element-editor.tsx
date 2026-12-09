@@ -17,6 +17,7 @@ import {
   LuHash,
   LuLock,
   LuGrid3X3,
+  LuTrendingDown,
   LuMap,
   LuPlay,
   LuPlus,
@@ -61,6 +62,7 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "number", label: "Single number", icon: LuHash },
   { id: "map", label: "Bus map", icon: LuMap },
   { id: "heatmap", label: "Heat map", icon: LuGrid3X3 },
+  { id: "duration", label: "Duration curve", icon: LuTrendingDown },
 ];
 
 const PLACEHOLDER_LABELS: Record<Placeholder, string> = {

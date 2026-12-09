@@ -17,7 +17,8 @@ export type CustomChart =
   | "table"
   | "number"
   | "map"
-  | "heatmap";
+  | "heatmap"
+  | "duration";
 
 /** An element the user builds: a query of a result table and how to draw it. */
 export interface CustomElementState {

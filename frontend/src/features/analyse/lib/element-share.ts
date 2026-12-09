@@ -35,6 +35,7 @@ const CHARTS: CustomChart[] = [
   "number",
   "map",
   "heatmap",
+  "duration",
 ];
 const AGGREGATES: Aggregate[] = ["sum", "avg", "max", "min"];
 

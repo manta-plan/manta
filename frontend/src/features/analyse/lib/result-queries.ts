@@ -527,6 +527,56 @@ JOIN manta.bus_location bl ON bl.bus = pc.bus
 GROUP BY ALL`,
   }),
   builtIn({
+    name: "residual_load",
+    label: "Residual load",
+    description:
+      "The load, and the load minus what wind, solar and run of river could have produced, per bus and snapshot.",
+    unit: "GW",
+    valueLabel: "Power",
+    kind: "power",
+    columns: ["period", "snapshot", "bus", "bus_carrier", "day", "hour", "quantity"],
+    weighted: true,
+    assumptions: [
+      "`quantity` is Load, or Residual: load minus available power (p_nom_opt × p_max_pu) of the generators that have a p_max_pu series, before curtailment, so it does not depend on how the rest of the system was dispatched.",
+      "A negative residual is a surplus that storage, flexible demand, exports or curtailment have to take.",
+      "`day` (month-day) and `hour` give the cells of a heat map of the year.",
+      ACTIVE_RULE,
+      LOCATION,
+    ],
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+), a AS (
+    ${ACTIVE}
+), l AS (
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw, any_value(t.w) AS w
+    FROM (
+        ${flows(["Load"])}
+    ) g
+    JOIN t ON t.snapshot = g.snapshot
+    GROUP BY ALL
+), v AS (
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(n.value * pu.value) / 1e3 AS gw, any_value(t.w) AS w
+    FROM (
+        ${flows(["Generator"])}
+    ) g
+    JOIN t ON t.snapshot = g.snapshot
+    JOIN a ON a.entity = g.entity AND a.period = t.period
+    JOIN attributes.p_nom_opt n ON n.entity = g.entity
+    JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
+    GROUP BY ALL
+), b AS (
+    SELECT coalesce(l.period, v.period) AS period, coalesce(l.snapshot, v.snapshot) AS snapshot,
+        coalesce(l.bus, v.bus) AS bus, coalesce(l.bus_carrier, v.bus_carrier) AS bus_carrier,
+        coalesce(l.gw, 0) AS load, coalesce(v.gw, 0) AS available, coalesce(l.w, v.w) AS w
+    FROM l FULL JOIN v ON v.period = l.period AND v.snapshot = l.snapshot AND v.bus = l.bus AND v.bus_carrier = l.bus_carrier
+)
+SELECT period, snapshot, bus, bus_carrier,
+    strftime(@timestep(b.snapshot), '%m-%d') AS day, strftime(@timestep(b.snapshot), '%H') AS hour,
+    q.quantity, CASE q.quantity WHEN 'Load' THEN b.load ELSE b.load - b.available END AS value, b.w
+FROM b CROSS JOIN (VALUES ('Load'), ('Residual')) AS q(quantity)`,
+  }),
+  builtIn({
     name: "capacity",
     label: "Installed capacity",
     description: "Optimised power capacity (p_nom_opt) of what is active in each period.",
