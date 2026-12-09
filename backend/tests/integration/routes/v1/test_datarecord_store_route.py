@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from manta.entities import User
 from manta.routes.v1.requests.datarecord_reference_request import UpdateDatarecordReferenceRequest
 from manta.services.datarecord_reference_service import DatarecordReferenceService
+from manta.services.datarecord_store_file_service import DatarecordStoreFileService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_store_result import ListDatarecordRevisionsResult
 from manta.services.user_service import UserService
@@ -68,11 +69,16 @@ def headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
 
 
 @pytest.fixture
+def store_file_service(s3_client: S3Client) -> DatarecordStoreFileService:
+    return DatarecordStoreFileService(s3_client, BUCKET)
+
+
+@pytest.fixture
 def reference_service(
-    db_engine: Engine, s3_client: S3Client
+    db_engine: Engine, store_file_service: DatarecordStoreFileService
 ) -> Iterator[DatarecordReferenceService]:
     with Session(db_engine) as db:
-        yield DatarecordReferenceService(s3_client, BUCKET, UserService(db))
+        yield DatarecordReferenceService(store_file_service, UserService(db))
 
 
 @pytest.fixture
@@ -546,7 +552,7 @@ def test_move_reference(
     times: int,
     moves: bool,
     s3_client: S3Client,
-    reference_service: DatarecordReferenceService,
+    store_file_service: DatarecordStoreFileService,
     project_with_store,
 ) -> None:
     # Given
@@ -559,7 +565,7 @@ def test_move_reference(
         _foreign_writes(s3_client, project_uuid, _relabel_base, times=times),
         nullcontext() if moves else pytest.raises(HTTPException, match="^503: "),
     ):
-        reference_service.move_reference(
+        store_file_service.move_reference(
             UUID(project_uuid), "store", "solved", expected=solved.revision, revision=new
         )
 
@@ -607,7 +613,7 @@ def test_rename_reference_rebases_a_child_added_meanwhile(
 
 
 def test_move_reference_conflicts_when_the_reference_moved_meanwhile(
-    s3_client: S3Client, reference_service: DatarecordReferenceService, project_with_store
+    s3_client: S3Client, store_file_service: DatarecordStoreFileService, project_with_store
 ) -> None:
     # Given
     project_uuid, expected = project_with_store
@@ -623,7 +629,7 @@ def test_move_reference_conflicts_when_the_reference_moved_meanwhile(
         _foreign_writes(s3_client, project_uuid, move_solved, times=1),
         pytest.raises(HTTPException) as excinfo,
     ):
-        reference_service.move_reference(
+        store_file_service.move_reference(
             UUID(project_uuid), "store", "solved", expected=solved.revision, revision=new
         )
 
@@ -643,7 +649,7 @@ def test_move_reference_refuses(
     name: str,
     stale: bool,
     s3_client: S3Client,
-    reference_service: DatarecordReferenceService,
+    store_file_service: DatarecordStoreFileService,
     project_with_store,
 ) -> None:
     # Given
@@ -653,7 +659,7 @@ def test_move_reference_refuses(
 
     # When
     with pytest.raises(HTTPException) as excinfo:
-        reference_service.move_reference(
+        store_file_service.move_reference(
             UUID(project_uuid),
             "store",
             name,

@@ -38,7 +38,7 @@ from manta.config.example_data_config import (
 )
 from manta.config.s3_config import get_s3_client, s3_bucket_name
 from manta.entities import Project, Run, User
-from manta.services.datarecord_store_file import ROOT_REFERENCE
+from manta.services.datarecord_store_file_service import ROOT_REFERENCE
 from manta.services.results.run_result import DataRecordResult
 
 logger = logging.getLogger(__name__)
