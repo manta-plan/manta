@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Level } from "../level";
-import { statisticsFor } from "../chart/statistics";
+import { carrierSeries, statisticsFor } from "../chart/statistics";
 import {
   aggregationsFor,
   attributeOptions,
@@ -73,6 +73,27 @@ describe("statistics per level", () => {
       const bases = statisticsFor(level, true).map((s) => s.label);
       expect(new Set(bases).size).toBe(bases.length);
     }
+  });
+});
+
+describe("carrier series", () => {
+  const look = (carrier: string | null) => ({ name: carrier ?? "(none)", color: "#000" });
+
+  it("drops a carrier of solver noise and keeps one with a real value, largest first", () => {
+    const series = carrierSeries(
+      new Map([
+        ["H2", [1e-7, -1e-7, null]],
+        ["wind", [0.5, 2, null]],
+        ["solar", [0, 0.001, 0]],
+      ]),
+      look,
+      1e-3,
+    );
+    expect(
+      series.map((s) => s.name),
+      "noise below NEGLIGIBLE goes, before the GW scale makes everything small",
+    ).toEqual(["wind", "solar"]);
+    expect(series[0].values, "kept series are scaled").toEqual([0.5e-3, 2e-3, null]);
   });
 });
 

@@ -11,6 +11,7 @@ same workspace. Both are confined to this module, so a change in how networks ar
 only ever changes it.
 """
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -33,6 +34,16 @@ from playbook_library.pypsa_spatial_aggregation import (
 )
 from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, write_expanded_results
 from playbook_library.time_aggregation import carry_time_properties
+
+FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
+"""The level PyPSA and linopy log at in a block, whatever level the block's own loggers have."""
+
+
+def set_framework_log_levels() -> None:
+    """Set the loggers of PyPSA and linopy to `FRAMEWORK_LOG_LEVELS`, as a block solves."""
+    for framework, level in FRAMEWORK_LOG_LEVELS.items():
+        logging.getLogger(framework).setLevel(level)
+
 
 BUILT_COMPONENTS = ["Generator", "Link", "StorageUnit", "Store", "Line", "Transformer"]
 """The components whose capacity is built in one investment period and lasts into later ones."""
@@ -111,10 +122,15 @@ def unscope_global_constraints(n: pypsa.Network) -> None:
     """
     if len(n.investment_periods) != 1:
         return
+    remove_other_period_constraints(n)
+    n.c.global_constraints.static["investment_period"] = np.nan
+
+
+def remove_other_period_constraints(n: pypsa.Network) -> None:
+    """Remove the global constraints of `n` scoped to a period other than its one period."""
     (period,) = n.investment_periods
     scoped = n.c.global_constraints.static["investment_period"]
     n.remove("GlobalConstraint", scoped.index[scoped.notna() & (scoped != period)])
-    n.c.global_constraints.static["investment_period"] = np.nan
 
 
 def optimize_network(
@@ -128,6 +144,7 @@ def optimize_network(
 
     A solve that does not end optimal raises, so no block writes the results of one.
     """
+    set_framework_log_levels()
     status, condition = n.optimize(**{**config.model_dump(), **overrides})
     if condition != "optimal":
         raise SolveError(f"PyPSA could not solve the network: {status} ({condition})")

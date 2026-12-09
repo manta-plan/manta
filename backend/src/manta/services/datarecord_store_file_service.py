@@ -24,13 +24,16 @@ WRITE_ATTEMPTS = 5
 _EDIT_ROOT_HINT = "which is not edited; create a reference on it and commit to that one"
 
 
-class _StoreReference(BaseModel):
+class StoreReference(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     revision: UUID
     label: str
     base: str | None = None
     description: str | None = None
+    kind: str | None = None
+    run: UUID | None = None
+    step: str | None = None
 
 
 class StoreFile(BaseModel):
@@ -38,7 +41,7 @@ class StoreFile(BaseModel):
 
     label: str
     description: str | None = None
-    references: dict[str, _StoreReference]
+    references: dict[str, StoreReference]
 
 
 def store_file_key(project_uuid: UUID, store: str) -> str:
@@ -102,7 +105,7 @@ class DatarecordStoreFileService:
                     detail=f"base {base!r} names no reference of store {store!r}",
                 )
             _expect_revision(base_reference, base, store, revision)
-            reference = _StoreReference(
+            reference = StoreReference(
                 revision=revision, base=base, label=label, description=description
             )
             file.references[name] = reference
@@ -181,12 +184,39 @@ class DatarecordStoreFileService:
         file, _ = self._read(store_file_key(project_uuid, store), project_uuid, store)
         _expect_revision(_reference(file, name, store), name, store, expected)
 
-    def _change[T](self, project_uuid: UUID, store: str, change: Callable[[StoreFile], T]) -> T:
+    def add_references(
+        self, project_uuid: UUID, store: str, references: dict[str, StoreReference]
+    ) -> dict[str, StoreReference]:
+        """Add each of `references` whose name the store does not have yet, in one write.
+
+        A name the store already has keeps its reference. The result holds, for every
+        requested name, the reference the store has afterwards. When no name is new the
+        file is not written.
+        """
+        for name in references:
+            _refuse_root(name, store, "which is not added to")
+
+        def change(file: StoreFile) -> tuple[dict[str, StoreReference], bool]:
+            added = {name: ref for name, ref in references.items() if name not in file.references}
+            file.references.update(added)
+            return {name: file.references[name] for name in references}, bool(added)
+
+        return self._change(project_uuid, store, change, changed=lambda result: result[1])[0]
+
+    def _change[T](
+        self,
+        project_uuid: UUID,
+        store: str,
+        change: Callable[[StoreFile], T],
+        changed: Callable[[T], bool] = lambda _: True,
+    ) -> T:
+        """Run `change` on a fresh read until its write succeeds; `changed` tells from the
+        result whether the file changed at all, and an unchanged file is not written."""
         key = store_file_key(project_uuid, store)
         for _ in range(WRITE_ATTEMPTS):
             file, etag = self._read(key, project_uuid, store)
             result = change(file)
-            if self._write(key, file, etag):
+            if not changed(result) or self._write(key, file, etag):
                 return result
         raise HTTPException(
             status_code=503,
@@ -217,7 +247,7 @@ class DatarecordStoreFileService:
         return True
 
 
-def _reference(file: StoreFile, name: str, store: str) -> _StoreReference:
+def _reference(file: StoreFile, name: str, store: str) -> StoreReference:
     reference = file.references.get(name)
     if reference is None:
         raise HTTPException(
@@ -227,7 +257,7 @@ def _reference(file: StoreFile, name: str, store: str) -> _StoreReference:
 
 
 def _expect_revision(
-    reference: _StoreReference,
+    reference: StoreReference,
     name: str,
     store: str,
     expected: UUID,
@@ -249,7 +279,7 @@ def _refuse_root(name: str, store: str, hint: str) -> None:
         )
 
 
-def _result(name: str, reference: _StoreReference) -> StoreReferenceResult:
+def _result(name: str, reference: StoreReference) -> StoreReferenceResult:
     return StoreReferenceResult.model_validate({**reference.model_dump(), "name": name})
 
 

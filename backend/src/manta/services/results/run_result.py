@@ -118,3 +118,21 @@ class GetRunLogsResult(BaseModel):
     run_status: str
     """The status of the whole run, also when the lines are those of one step. The log
     can still grow until this is a final status."""
+
+
+class PublishedRunResult(BaseModel):
+    """A reference of the store that points to the output revision of one result step of a run."""
+
+    name: str
+    revision: UUID
+    label: str
+    base: str | None
+    kind: str | None
+    run: UUID | None
+    step: str | None
+
+
+class PublishRunResultsResult(BaseModel):
+    results: list[PublishedRunResult]
+    """Every result reference of the run after the call, the ones just added and the
+    ones the store already had. Empty for a snapshot run."""

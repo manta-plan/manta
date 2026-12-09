@@ -177,3 +177,4 @@ nav:
           - contributing/decisions/0497-inject-instance-settings-from-github.md
           - contributing/decisions/0571-answer-the-chat-with-claude-from-the-docs-and-runs.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
+          - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
