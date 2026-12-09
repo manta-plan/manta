@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 --8<-- "README.md:docs-preamble"
 
-Manta is a web platform for energy system studies.
+
 A study in Manta is a project.
 Its stages are: sign in, open a project, bring in a model, define scenarios, run a playbook, inspect the results, and report on them.
 The [user guide](user-guide/index.md) describes each stage and what the web app supports in it.
