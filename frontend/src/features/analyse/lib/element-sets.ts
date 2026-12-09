@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ViewState } from "../../project/store/types";
+import type { ChartOptions } from "./chart-options";
 import { querySql, type CustomQuery } from "./custom-query";
 import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
 import type { RunRefs } from "./run-source";
@@ -31,6 +32,8 @@ export interface CustomElementState {
   /** What the element shows: the builder's query, or the last SQL that ran. */
   query: CustomQuery;
   chart: CustomChart;
+  /** What the chart draws on top of its query; see chart-options.ts. */
+  options?: ChartOptions;
   mapViewState: ViewState;
 }
 
@@ -82,7 +85,8 @@ export function builtInItems(elementIds: string[]): ElementSetItem[] {
 }
 
 export function newCustomItem(
-  state: Pick<CustomElementState, "title" | "subtitle" | "query" | "chart" | "mapViewState">,
+  state: Pick<CustomElementState, "title" | "subtitle" | "query" | "chart" | "mapViewState"> &
+    Partial<Pick<CustomElementState, "options">>,
 ): CustomItem {
   return {
     id: crypto.randomUUID(),

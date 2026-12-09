@@ -421,6 +421,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       subtitle: spec.subtitle,
       query: spec.query,
       chart: spec.chart,
+      options: spec.options,
       mapViewState: store().viewState,
     });
     store().setFreshItemId(copy.id);
