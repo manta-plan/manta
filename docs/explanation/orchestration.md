@@ -271,7 +271,7 @@ The local stack publishes the Prefect UI on `localhost:4200`, for development on
 
 ## What this means for a change
 
-A change to what a run does belongs in `playbook` or a block library.
+A change to what a run does belongs in `playbook` or a playbook library.
 A change to where or how a step runs belongs in a work pool, a worker or an image.
 `runner` and the stack set those up.
 Retries, timeouts, the limit on concurrent playbook runs and what ends a run whose process is gone are Prefect settings, so a change to them belongs in Prefect's configuration, not in the backend.

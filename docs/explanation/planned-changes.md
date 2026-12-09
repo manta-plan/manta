@@ -82,7 +82,7 @@ Only the block author knows that a model needs 32 GiB, so the requirement is to 
 It then passes with each step to the infrastructure that starts the step, such as a Kubernetes Job.
 Whether the requirement is a fixed number or depends on the size of the data is [open](open-questions.md#resource-requirements).
 
-## Block libraries outside this repository
+## Playbook libraries outside this repository
 
 Today `playbook-library` lives in this repository.
 The backend imports it to read its playbooks and catalogue, and the block image is built from it here.
@@ -91,11 +91,11 @@ So a new block, or a new modelling framework, needs a change to this repository.
 The plan has four parts:
 
 - `playbook` and `runner` are published to PyPI and conda-forge, each from its own folder, with CI that versions them apart from the application.
-- `playbook-library` moves to a repository of its own, which depends on the published `playbook` and serves as the example for every other block library.
-- Each block library builds and publishes its own `bare` image, and Manta builds only the `block-prefect-runtime` layer on top of it.
-- The backend stops importing any block library, and a library's catalogue and playbooks reach it through endpoints for syncing.
+- `playbook-library` moves to a repository of its own, which depends on the published `playbook` and serves as the example for every other playbook library.
+- Each playbook library builds and publishes its own `bare` image, and Manta builds only the `block-prefect-runtime` layer on top of it.
+- The backend stops importing any playbook library, and a library's catalogue and playbooks reach it through endpoints for syncing.
 
-A block library then pins the version of `playbook` it was built against, as Manta pins any other dependency.
+A playbook library then pins the version of `playbook` it was built against, as Manta pins any other dependency.
 A new catalogue then reaches a running backend without a redeploy of Manta.
 
 ## Kubernetes

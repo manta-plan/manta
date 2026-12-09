@@ -250,9 +250,9 @@ Two boundaries matter more than anything else here, and both are enforced by tes
 - **Neither package may import an orchestration tool** (Prefect, Docker, a scheduler) or anything from `manta`.
   Running a block is a plain method call; what schedules that call plugs in from outside through the `BlockRunner` protocol.
   This is what lets a modeller write and test a block without any of Manta's infrastructure.
-- **`playbook.blocks` may not import `playbook.playbooks`.** A block library depends on the block layer alone.
+- **`playbook.blocks` may not import `playbook.playbooks`.** A playbook library depends on the block layer alone.
 
-They keep the same Ruff rules as the backend, but are managed by their own tools: `playbook/` uses uv, and `playbook-library/` uses pixi, because the solver stack installs far more reliably from conda-forge and a block library needs several environments side by side.
+They keep the same Ruff rules as the backend, but are managed by their own tools: `playbook/` uses uv, and `playbook-library/` uses pixi, because the solver stack installs far more reliably from conda-forge and a playbook library needs several environments side by side.
 Each package's README explains how to run its tests, and a change to either is expected to keep both suites green.
 <!-- --8<-- [end:docs-playbooks] -->
 

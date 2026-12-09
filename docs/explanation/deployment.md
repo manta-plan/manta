@@ -49,7 +49,7 @@ Without Prefect, a container would run its block, exit cleanly, and leave the fl
 The [runner README](https://github.com/manta-plan/manta/blob/main/runner/README.md#why-block-containers-hold-prefect-and-why-the-bare-image-still-exists) gives the detail.
 
 The `runner` image, built from `docker/runner-image.Dockerfile`, runs the provisioning step and both workers.
-It contains `runner` and `playbook` but no block library.
+It contains `runner` and `playbook` but no playbook library.
 
 ## The local stack
 
@@ -153,8 +153,8 @@ A running system changes in four ways, and each costs a different amount:
 
 No change needs a new deployment, because both deployments take the block and the playbook as parameters.
 No change needs a new pool or worker, because one docker pool serves every environment.
-The cost that remains comes from the block library sitting in this repository, so the backend and the images change with it.
-[Planned changes](planned-changes.md#block-libraries-outside-this-repository) describes how a block library is meant to reach a running system on its own.
+The cost that remains comes from the playbook library sitting in this repository, so the backend and the images change with it.
+[Planned changes](planned-changes.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
 
@@ -204,7 +204,7 @@ The execution tier is where block code runs, and its security depends on how the
 These rules matter most once Manta handles confidential data, which the [scope](../user-guide/scope.md#data-and-security) sets for a later release.
 
 The Prefect server is internal, because it has no sign-in for end users and its UI shows every run.
-A block container gets the Prefect API address, the object store address and credentials, and the block libraries to import.
+A block container gets the Prefect API address, the object store address and credentials, and the playbook libraries to import.
 It gets no credentials for the application database or the identity provider.
 Today every block container shares one object store credential for the whole bucket.
 

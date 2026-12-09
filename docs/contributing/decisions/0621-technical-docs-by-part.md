@@ -126,7 +126,7 @@ Each group is a subfolder with an `index.md` of its own.
 | Group                      | Folder        | Reader                    | Pages                                                                                                 |
 | -------------------------- | ------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
 | Start here                 | none          | Everyone                  | The parts of Manta, Technology choices                                                                |
-| Blocks and playbooks       | `playbooks/`  | Modelling tool developers | Why blocks and playbooks, Blocks, playbooks, and the catalogue, Environments and block libraries      |
+| Blocks and playbooks       | `playbooks/`  | Modelling tool developers | Why blocks and playbooks, Blocks, playbooks, and the catalogue, Environments and playbook libraries      |
 | Data                       | `data/`       | Data engineers            | Data records, The data schema, How the web app reads a data record                                    |
 | Platform                   | `platform/`   | Manta developers          | Architecture, The web app, The backend, Orchestration with Prefect, Run lifecycle, Sign-in and access |
 | Deployment and security    | `deployment/` | Operators                 | Deployment, Trust boundaries                                                                          |
@@ -265,7 +265,7 @@ An image inside a diagram is saved into the file, so a diagram with many icons i
 The chat's index needs a change to read the two labels, and the chat is not on `main` yet.
 Both Claude skills' `project.md` files change.
 
-The website and the docs use different words for the same things, such as "plug-in" for a block library.
+The website and the docs use different words for the same things, such as "plug-in" for a playbook library.
 The parts of Manta uses the docs' words and names the website's word once, and the website itself is outside this decision.
 
 Revisit the arrangement when `playbook` or `playbook-library` moves to a repository of its own, because its pages then move with it.

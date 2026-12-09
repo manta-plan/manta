@@ -73,7 +73,7 @@ Every figure and every diagram uses one legend.
 | In a figure | Meaning |
 | --- | --- |
 | Blue, `#0072B2` | A part of the platform: the web app, the backend, the runner, the datarecord session, the deployment files. |
-| Bluish green, `#009E73` | What modelling tool developers write: a block, a playbook, a block library, an environment, and the `playbook` package they build on. |
+| Bluish green, `#009E73` | What modelling tool developers write: a block, a playbook, a playbook library, an environment, and the `playbook` package they build on. |
 | Orange, `#E69F00` | Data: a data record, a revision, a schema. |
 | Reddish purple, `#CC79A7` | An open-source project or a service that Manta uses: Prefect, Keycloak, PostgreSQL, the object store, datarecord, PyPSA. |
 | Vermillion, `#D55E00` | Software that can be open source or proprietary, such as the solver. |

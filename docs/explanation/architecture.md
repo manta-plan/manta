@@ -60,7 +60,7 @@ Manta is one system to the people who use it and to the services it relies on.
 ```mermaid
 flowchart LR
     modeller["Modeller<br/>(browser)"] -- "HTTPS" --> manta["Manta"]
-    author["Block author"] -- "writes blocks<br/>and playbooks" --> library["Block library<br/>(playbook-library)"]
+    author["Block author"] -- "writes blocks<br/>and playbooks" --> library["Playbook library<br/>(playbook-library)"]
     library -- "block image<br/>and catalogue" --> manta
     manta -- "OpenID Connect" --> idp["Identity provider<br/>(Keycloak)"]
 ```
@@ -70,7 +70,7 @@ A modeller uses Manta through the web app.
 
 A block author never deploys code into the backend process.
 Their blocks reach Manta in two forms: a container image that runs them, and an entry in the catalogue that describes them.
-Today the only block library is `playbook-library`, in this repository, and the block image is built from it on the local machine.
+Today the only playbook library is `playbook-library`, in this repository, and the block image is built from it on the local machine.
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
@@ -125,8 +125,8 @@ Each dotted arrow is a rule, checked by an import scan in the test file written 
 These rules let `playbook` and `playbook-library` work outside Manta.
 A modeller runs a block as a plain method call, and tests it with no Prefect server or Docker daemon.
 What schedules that call plugs in from outside through the `BlockRunner` protocol in `playbook.playbooks`, which `runner` implements as `PrefectBlockRunner`.
-The `runner` rule keeps it reusable by any block library, because depending on one library would tie the runtime to it.
-The `playbook.blocks` rule means a block library depends on the block layer alone.
+The `runner` rule keeps it reusable by any playbook library, because depending on one library would tie the runtime to it.
+The `playbook.blocks` rule means a playbook library depends on the block layer alone.
 
 The backend's import of `playbook-library` is the one edge that goes against this design.
 The backend reads the shipped playbooks and the block catalogue from it directly, and a comment in `backend/pyproject.toml` marks that dependency as a shortcut.
@@ -262,11 +262,11 @@ It refuses a run that cannot work with HTTP 422 and a list of every issue.
 It then asks Prefect for a `run-playbook` flow run without waiting for it, and records the flow run's id in a new `runs` row.
 
 The playbook worker runs `execute_playbook` from `playbook` with a `PrefectBlockRunner`.
-`execute_playbook` checks the playbook a second time against the catalogue it was handed, because the worker cannot import a block library.
+`execute_playbook` checks the playbook a second time against the catalogue it was handed, because the worker cannot import a playbook library.
 For each active step, `PrefectBlockRunner` starts a `run-block` flow run and waits for it.
 It passes the image of the block's environment as a job variable, so the block worker knows which image to start.
 
-Inside the container, `run-block` loads the block library, looks the block up by name and runs it on the input record.
+Inside the container, `run-block` loads the playbook library, looks the block up by name and runs it on the input record.
 The block reads the model from the record's revision and writes its result as a new revision in the same store.
 The returned record, a store URL and a revision uuid, goes to Prefect's result storage on the object store.
 The playbook worker reads it back as the next step's input.
