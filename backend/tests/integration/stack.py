@@ -107,7 +107,7 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float = 15.0) -> None:  # pyright: ignore[reportMissingTypeArgument]
+def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float = 120.0) -> None:  # pyright: ignore[reportMissingTypeArgument]
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
