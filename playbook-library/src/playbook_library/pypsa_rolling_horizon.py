@@ -50,24 +50,31 @@ class Row:
     rhs: np.ndarray
     coeffs: np.ndarray
     template_coeffs: np.ndarray
+    full_coeffs: np.ndarray
     carried: np.ndarray
     names: np.ndarray
 
 
-def initial_state_rhs(n: pypsa.Network, name: str, row: Row, before: object) -> np.ndarray:
+def initial_state_rhs(n: pypsa.Network, name: str, row: Row, start: int) -> np.ndarray:
     """Return the right-hand side of a storage balance at the first snapshot of a window.
 
     A storage that does not cycle starts from its initial state, which the window before
-    set. Its term of the state before the window is 0. A cyclic storage keeps the term.
+    set. Its term of the state before the window is 0. A cyclic storage keeps the term,
+    weighted by the standing loss of the full model at that snapshot. The right-hand side
+    is built from the data of `n` as PyPSA builds it, since the full model may itself
+    start the storage at that snapshot, from the initial state it was built with.
     """
     ctype, attr = INITIAL_STATES[name]
-    initial = n.components[ctype].static.loc[row.names, attr].to_numpy()
     restarts = (row.carried & (row.template_coeffs == 0)).any(axis=-1)
-    row.coeffs[row.carried] = np.where(row.template_coeffs == 0, 0, row.coeffs)[row.carried]
-    return row.rhs - np.where(restarts, initial, 0)
+    row.coeffs[row.carried] = np.where(row.template_coeffs == 0, 0, row.full_coeffs)[row.carried]
+    initial = np.where(restarts, n.components[ctype].static.loc[row.names, attr].to_numpy(), 0)
+    if ctype == "Store":
+        return -initial
+    inflow = n.get_switchable_as_dense(ctype, "inflow").iloc[start][row.names].to_numpy()
+    return -inflow * n.snapshot_weightings.stores.iloc[start] - initial
 
 
-def ramp_rhs(n: pypsa.Network, name: str, row: Row, before: object) -> np.ndarray:
+def ramp_rhs(n: pypsa.Network, name: str, row: Row, start: int) -> np.ndarray:
     """Return the right-hand side of a ramp limit at the first snapshot of a window.
 
     The dispatch at the snapshot before the window is a constant there, on the right-hand
@@ -75,11 +82,11 @@ def ramp_rhs(n: pypsa.Network, name: str, row: Row, before: object) -> np.ndarra
     """
     c = n.components[name.split("-")[0]]
     attr = "p0" if c.name in n.branch_components else "p"
-    dispatch = c.dynamic[attr].loc[before].reindex(row.names).fillna(0).to_numpy()
-    return row.rhs + dispatch
+    dispatch = c.dynamic[attr].loc[n.snapshots[start - 1]].reindex(row.names).fillna(0)
+    return row.rhs + dispatch.to_numpy()
 
 
-CARRIED_OVER: dict[str, Callable[[pypsa.Network, str, Row, object], np.ndarray]] = {
+CARRIED_OVER: dict[str, Callable[[pypsa.Network, str, Row, int], np.ndarray]] = {
     **dict.fromkeys(INITIAL_STATES, initial_state_rhs),
     **{
         f"{ctype}-p-{limit}": ramp_rhs
@@ -272,8 +279,8 @@ def update_constraints(
             if name not in CARRIED_OVER:
                 return False
             names = con.labels.coords["name"].values
-            row = Row(rhs[0], coeffs[0], own_coeffs[0], differ[0], names)
-            rhs[0] = CARRIED_OVER[name](n, name, row, n.snapshots[start - 1])
+            row = Row(rhs[0], coeffs[0], own_coeffs[0], full_coeffs[0], differ[0], names)
+            rhs[0] = CARRIED_OVER[name](n, name, row, start)
         updates[name] = (dims, coeffs, rhs)
     for name, (dims, coeffs, rhs) in updates.items():
         con = model.constraints[name]
