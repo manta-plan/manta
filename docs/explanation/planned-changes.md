@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # Planned changes
 
 This page lists the changes to Manta's architecture that are decided but not built, and what exists in their place today.
-Questions that are not decided yet are on [Open questions](open-questions.md).
+Questions that are not decided yet are on [Open questions](roadmap/open-questions.md).
 The [GitHub milestones](https://github.com/manta-plan/manta/milestones) track the work itself, and they win where this page and a milestone differ.
 
 !!! warning "Not built yet"
@@ -71,7 +71,7 @@ The backend lists a run's outputs by listing a folder in the object store, which
 With the datarecord integration of milestone M2.2, Manta is to track data records in its own database.
 A run then starts from the project's model, and lists the records it produced.
 A record's content is to be served from its own endpoint, under `/v1/data-records/`.
-Whether the run row also keeps its final record is still open, as [Open questions](open-questions.md#storing-a-runs-final-record) states.
+Whether the run row also keeps its final record is still open, as [Open questions](roadmap/open-questions.md#storing-a-runs-final-record) states.
 
 ## Resource requirements
 
@@ -80,7 +80,7 @@ On one machine that is tolerable, but a solver pod with no memory limit on a clu
 
 Only the block author knows that a model needs 32 GiB, so the requirement is to be declared on the block.
 It then passes with each step to the infrastructure that starts the step, such as a Kubernetes Job.
-Whether the requirement is a fixed number or depends on the size of the data is [open](open-questions.md#resource-requirements).
+Whether the requirement is a fixed number or depends on the size of the data is [open](roadmap/open-questions.md#resource-requirements).
 
 ## Playbook libraries outside this repository
 
@@ -100,7 +100,7 @@ A new catalogue then reaches a running backend without a redeploy of Manta.
 
 ## Kubernetes
 
-Today Manta runs only as a Docker Compose stack, and [Deployment topology](deployment.md#kubernetes) describes the planned Kubernetes target.
+Today Manta runs only as a Docker Compose stack, and [Deployment topology](deployment/deployment.md#kubernetes) describes the planned Kubernetes target.
 
 Running on Kubernetes needs five things:
 

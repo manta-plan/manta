@@ -22,7 +22,7 @@ Two kinds of pool, because the two kinds of work want different things:
 
 It also registers the two automations that clear up after a playbook run whose
 process is gone: one ends the run as `CRASHED` once its heartbeats stop, the
-other cancels the step it was waiting for. docs/explanation/orchestration.md
+other cancels the step it was waiting for. docs/explanation/platform/orchestration.md
 describes both.
 
 This is the local apply layer: `playbook` works out *what* a playbook needs, and

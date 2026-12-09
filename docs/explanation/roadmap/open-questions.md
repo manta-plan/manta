@@ -1,3 +1,8 @@
+---
+tags:
+  - Everyone
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -6,7 +11,8 @@ SPDX-License-Identifier: CC-BY-4.0
 # Open questions
 
 This page lists the design questions about Manta's architecture that are not decided yet, with the options on the table and what each costs.
-Decided work that is not built yet is on [Planned changes](planned-changes.md).
+It is for everyone who wants to weigh in on Manta's design, and most of its questions assume you have read the pages they link.
+Decided work that is not built yet is on [Planned changes](../planned-changes.md).
 The questions come first by how much they hold up other work.
 
 ## Questions that hold up other work
@@ -21,7 +27,7 @@ Today every block container gets one credential for the whole bucket.
 
 ### Should a block declare fixed resources, or resources relative to its data? {#resource-requirements}
 
-A block is to declare the resources it needs, as [Planned changes](planned-changes.md#resource-requirements) states.
+A block is to declare the resources it needs, as [Planned changes](../planned-changes.md#resource-requirements) states.
 A fixed declaration, such as 8 CPUs and 32 GiB, is simple to build.
 A declaration relative to the data, such as memory per snapshot and per bus, gives each run what it needs, but costs considerably more work.
 So the choice is between starting with the fixed form and waiting for the relative one.

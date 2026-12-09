@@ -1,3 +1,8 @@
+---
+tags:
+  - Manta developers
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -5,7 +10,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Architecture
 
-A project in Manta progresses from Build to Run to Inspect to Analyze, as the [user guide](../user-guide/index.md) describes.
+A project in Manta progresses from Build to Run to Inspect to Analyze, as the [user guide](../../user-guide/index.md) describes.
 A playbook is a workflow template for the Run stage of that path.
 A run saves its results at each step (after every block) as revisions in a data record.
 
@@ -13,7 +18,7 @@ Manta keeps its modelling code separate from the code that schedules and runs it
 So you can write and test a block without any of Manta's services.
 This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services and the backend inside.
 It then follows one playbook run, and states where each kind of data is kept and which technologies Manta uses.
-It assumes you know what a block and a playbook are, which are defined in the [user guide concepts page](../user-guide/concepts.md).
+It is for Manta developers, and it assumes you know what a block and a playbook are, which are defined in the [user guide concepts page](../../user-guide/concepts.md).
 
 ## Design principles
 
@@ -45,7 +50,7 @@ So one playbook can chain blocks whose dependencies could never be installed sid
 
 No single Python environment can import every block, so Manta describes each block as data, in the catalogue.
 The backend checks a playbook made of blocks it could never import.
-[Blocks, playbooks and the catalogue](blocks-and-playbooks.md) explains the design.
+[Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains the design.
 
 
 5. The playbook document is the form in which a playbook travels.
@@ -66,7 +71,7 @@ flowchart LR
 ```
 
 A modeller uses Manta through the web app.
-[Users and scope](../user-guide/scope.md) describes each kind of user Manta is designed for, and the constraints they place on it.
+[Users and scope](../../user-guide/scope.md) describes each kind of user Manta is designed for, and the constraints they place on it.
 
 A block author never deploys code into the backend process.
 Their blocks reach Manta in two forms: a container image that runs them, and an entry in the catalogue that describes them.
@@ -74,7 +79,7 @@ Today the only playbook library is `playbook-library`, in this repository, and t
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
-[Planned changes](planned-changes.md) lists the external systems Manta does not talk to yet, such as a container registry and a solver licence server.
+[Planned changes](../planned-changes.md) lists the external systems Manta does not talk to yet, such as a container registry and a solver licence server.
 
 ## The packages and their dependencies
 
@@ -211,11 +216,11 @@ It then starts the `run-playbook` flow run and records it, and later reads the r
 `AuthService` logs a user in through Keycloak and checks each request's token.
 
 The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
-It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [Planned changes](planned-changes.md) covers.
+It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [Planned changes](../planned-changes.md) covers.
 
 !!! info "See also"
 
-    [Contributing: Backend](../contributing/backend.md#coding-standards) sets out the backend's layers: routes, services, entities and the request and result models.
+    [Contributing: Backend](../../contributing/backend.md#coding-standards) sets out the backend's layers: routes, services, entities and the request and result models.
 
 ## A run from click to result
 
@@ -325,13 +330,13 @@ The package READMEs go into each package in detail:
 The other explanation pages go deeper into one part each:
 
 - [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools and why run state stays in Prefect.
-- [Blocks, playbooks and the catalogue](blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
+- [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
 - [Run lifecycle](run-lifecycle.md) explains where a run is checked and what happens when part of it fails.
-- [Deployment topology](deployment.md) explains how the stack is set up, and what changes on Kubernetes.
-- [Planned changes](planned-changes.md) and [Open questions](open-questions.md) cover what is not built yet.
+- [Deployment topology](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
+- [Planned changes](../planned-changes.md) and [Open questions](../roadmap/open-questions.md) cover what is not built yet.
 
 The reference pages list the interfaces:
 
-- [`playbook` API](../reference/playbook/api.md)
-- [`runner` API](../reference/runner/api.md)
-- [REST API](../reference/backend/rest-api.md)
+- [`playbook` API](../../reference/playbook/api.md)
+- [`runner` API](../../reference/runner/api.md)
+- [REST API](../../reference/backend/rest-api.md)

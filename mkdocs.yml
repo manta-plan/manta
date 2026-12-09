@@ -150,16 +150,20 @@ nav:
       - Blocks and playbooks: installation/blocks-and-playbooks.md
       - Backend: installation/backend.md
       - Frontend: installation/frontend.md
-  - Architecture and design:
+  - How Manta works:
       - explanation/index.md
       - The parts of Manta: explanation/parts.md
-      - Architecture: explanation/architecture.md
-      - Orchestration with Prefect: explanation/orchestration.md
-      - Blocks, playbooks and the catalogue: explanation/blocks-and-playbooks.md
-      - Run lifecycle: explanation/run-lifecycle.md
-      - Deployment topology: explanation/deployment.md
-      - Planned changes: explanation/planned-changes.md
-      - Open questions: explanation/open-questions.md
+      - Blocks and playbooks:
+          - Blocks, playbooks and the catalogue: explanation/playbooks/blocks-and-playbooks.md
+      - Platform:
+          - Architecture: explanation/platform/architecture.md
+          - Orchestration with Prefect: explanation/platform/orchestration.md
+          - Run lifecycle: explanation/platform/run-lifecycle.md
+      - Deployment and security:
+          - Deployment topology: explanation/deployment/deployment.md
+      - Roadmap and open questions:
+          - Planned changes: explanation/planned-changes.md
+          - Open questions: explanation/roadmap/open-questions.md
   - Reference:
       - reference/index.md
       - Playbook syntax: reference/playbook/syntax.md
