@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+name: User sync test
+
+on:
+  pull_request:
+    paths:
+      - "tools/user-sync/**"
+      - ".github/workflows/user-sync-test.yml"
+      - "!**/README.md"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  user-sync-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/user-sync
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest

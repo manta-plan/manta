@@ -6,7 +6,7 @@ import type { QueryResult } from "./custom-query";
 import { signedAmount } from "./format-amount";
 
 // How a run compares with another one: the signed difference of two query
-// results, its sign split for the widgets that colour by it, and the
+// results, its sign split for the elements that colour by it, and the
 // sentence the time series gives about it.
 
 /** The colours of "higher in the run" and "lower in the run". */

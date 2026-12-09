@@ -4,7 +4,7 @@
 
 import type { CSSProperties } from "react";
 import type { TreeNode } from "./tree-nodes";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { skeletonWidth } from "../../project/lib/skeleton";
 
 // The record trees' loading states (the Build and Inspect tabs' alike):

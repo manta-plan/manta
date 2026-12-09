@@ -21,9 +21,11 @@ import {
   type ProjectTab,
 } from "../features/project/lib/project-route";
 import { isRunResult, writeScenarioToUrl } from "../features/project/lib/record-scenarios";
-import { isWelcomeDialogDisabled } from "../features/project/lib/welcome-preference";
+import { startProjectTabTour } from "../features/project/lib/project-tab-tours";
 import { useProjectStore } from "../features/project/store/project-store";
 import { RunsView } from "../features/runs/components/runs-view";
+import { markTourSeen, nextProjectFirstUseTour, useTourUserId } from "../features/tours/first-use";
+import { enterTourPage, isTourRunning, leaveTourPage } from "../features/tours/tour-runner";
 
 const TABS: readonly string[] = ["build", "run", "inspect", "analyse"] satisfies ProjectTab[];
 
@@ -61,13 +63,7 @@ export function ProjectPage() {
     if (record) writeScenarioToUrl(record.info, onDashboard ? null : record.scenario);
   }, [location, record, onDashboard]);
 
-  // First open of a new project, held back until the record has loaded so that
-  // Start tour never lands on an empty tree.
   const recordStatus = useProjectStore((state) => state.recordStatus);
-  const shouldShowWelcome = Boolean(project?.showWelcome && recordStatus === "ready");
-  useEffect(() => {
-    if (shouldShowWelcome && !isWelcomeDialogDisabled()) openWelcomeDialog();
-  }, [shouldShowWelcome, openWelcomeDialog]);
   // Leaving the project (for example browser Back) mustn't carry an open dialog over.
   useEffect(() => closeWelcomeDialog, [projectId, closeWelcomeDialog]);
 
@@ -122,6 +118,24 @@ export function ProjectPage() {
     selectDashboard,
     setLocation,
   ]);
+
+  useEffect(() => {
+    enterTourPage(activeTab);
+    return () => leaveTourPage(activeTab);
+  }, [activeTab]);
+
+  const tourUserId = useTourUserId();
+  const isTabReadyForTour = recordStatus === "ready";
+  useEffect(() => {
+    if (!tourUserId || !isTabReadyForTour) return;
+    if (isTourRunning() || useProjectStore.getState().isWelcomeDialogOpen) return;
+    const due = nextProjectFirstUseTour(tourUserId, activeTab);
+    if (due === "project") {
+      openWelcomeDialog();
+    } else if (due !== null) {
+      startProjectTabTour(due, () => markTourSeen(tourUserId, due));
+    }
+  }, [activeTab, isTabReadyForTour, openWelcomeDialog, tourUserId]);
 
   // /project/:id, and any tab that isn't one, opens Build (keeping `?scenario=`).
   if (!tab || !TABS.includes(tab)) {

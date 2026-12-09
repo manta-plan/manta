@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { formatValue } from "../../project/lib/use-widget-chart";
+import { formatValue } from "../../project/lib/use-element-chart";
 
 // How an amount reads in legends, deltas, labels and tables: one formatter, so the same
 // number prints the same everywhere.
