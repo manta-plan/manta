@@ -33,6 +33,33 @@ describe("the Economic impact tab", () => {
   });
 });
 
+describe("the Energy balance tab", () => {
+  const tab = builtInDashboardById("energy-system")?.tabs.find(
+    (candidate) => candidate.id === "energy-balance",
+  );
+
+  it("shows the first week and all countries until a visitor picks others", () => {
+    const filters = tabFilters(tab?.items ?? [], {});
+    expect(filters.week).toBe(1);
+    expect(filters.countries).toEqual([]);
+  });
+
+  it("has a week slider with no All choice, and a country selector", () => {
+    const filters = tab?.items.filter((item) => item.kind === "filter");
+    expect(filters).toMatchObject([
+      { dimension: "week", control: "slider", required: true },
+      { dimension: "country", control: "multi", selection: null },
+    ]);
+  });
+
+  it("has the weekly time series, which follows the week", () => {
+    const weekly = tab?.items.find(
+      (item) => item.kind === "preset" && item.elementId === "weekly-power-balance",
+    );
+    expect(weekly && itemFilteredBy(weekly)).toContain("week");
+  });
+});
+
 describe("the Dispatch decisions tab", () => {
   const tab = builtInDashboardById("energy-system")?.tabs.find(
     (candidate) => candidate.id === "dispatch-decisions",

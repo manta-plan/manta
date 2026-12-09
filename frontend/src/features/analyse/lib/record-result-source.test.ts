@@ -5,7 +5,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
-import { runResultSql } from "./record-result-source";
+import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
+import { EMPTY_FILTERS } from "./inspect-filters";
+import { conditions, runResultSql } from "./record-result-source";
 
 const api = vi.hoisted(() => ({ putRegistration: vi.fn() }));
 vi.mock("../../project/lib/record-server/api", () => api);
@@ -37,5 +39,25 @@ describe("result reads", () => {
       expect.objectContaining({ kind: "view", store: "store", revision: "solved" }),
     );
     expect(sqls.at(-1)).toContain(`${handle.prefix}.attributes.p`);
+  });
+});
+
+describe("the week and country conditions", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+
+  it("keep everything while no week or country is picked", () => {
+    expect(conditions({ query, filters: EMPTY_FILTERS })).toEqual([
+      "CAST(\"bus_carrier\" AS VARCHAR) IN ('AC')",
+    ]);
+  });
+
+  it("keep the days of the picked week, counted from 1 January", () => {
+    const sql = conditions({ query, filters: { ...EMPTY_FILTERS, week: 2 } });
+    expect(sql).toContain("(dayofyear(@timestep(snapshot)) - 1) // 7 + 1 = 2");
+  });
+
+  it("keep the picked countries, quoted", () => {
+    const sql = conditions({ query, filters: { ...EMPTY_FILTERS, countries: ["DE", "O'N"] } });
+    expect(sql).toContain("\"country\" IN ('DE', 'O''N')");
   });
 });

@@ -11,8 +11,12 @@ import {
   combineFilters,
   controlAvailable,
   fittingControl,
+  parseWeek,
   toggleSelection,
+  weekDays,
+  weekLabel,
 } from "./inspect-filters";
+import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
 import { busConditions } from "./record-result-source";
 import { filterItems, itemFilteredBy, tabFilters, elementsUsing } from "./tab-filters";
 import { newFilterItem, presetItem, type FilterItem, type ElementSetItem } from "./element-sets";
@@ -54,6 +58,7 @@ describe("combineFilters", () => {
       buses: ["North"],
       busCarriers: ["AC"],
       timeRange: null,
+      week: null,
     });
     expect(activeDimensions(combined)).toEqual([
       "period",
@@ -218,5 +223,54 @@ describe("toggleSelection", () => {
 
   it("can switch the last value off", () => {
     expect(toggleSelection(values, ["AC"], "AC")).toEqual([]);
+  });
+});
+
+describe("the week filter", () => {
+  it("is one week, and a second week that differs keeps nothing", () => {
+    expect(combineFilters([{ dimension: "week", selection: ["12"] }]).week).toBe(12);
+    expect(
+      combineFilters([
+        { dimension: "week", selection: ["12"] },
+        { dimension: "week", selection: ["13"] },
+      ]).week,
+    ).toBe(0);
+  });
+
+  it("keeps nothing for a week that is not one", () => {
+    expect(combineFilters([{ dimension: "week", selection: ["x"] }]).week).toBe(0);
+    expect(combineFilters([{ dimension: "week", selection: ["54"] }]).week).toBe(0);
+  });
+
+  it("is off when not asked for, and active when it is", () => {
+    expect(combineFilters([{ dimension: "week", selection: null }]).week).toBeNull();
+    expect(activeDimensions(combineFilters([{ dimension: "week", selection: ["3"] }]))).toEqual([
+      "week",
+    ]);
+  });
+
+  it("takes a slider or a dropdown, not chips or a range", () => {
+    expect(controlAvailable("week", "slider")).toBe(true);
+    expect(controlAvailable("week", "dropdown")).toBe(true);
+    expect(controlAvailable("week", "multi")).toBe(false);
+    expect(controlAvailable("week", "range")).toBe(false);
+    expect(fittingControl("week", "multi")).toBe("slider");
+  });
+
+  it("counts weeks from 1 January and ends with the year's last days", () => {
+    expect(weekDays(1)).toEqual([1, 7]);
+    expect(weekDays(2)).toEqual([8, 14]);
+    expect(weekDays(53)).toEqual([365, 366]);
+    expect(weekLabel(2)).toBe("Week 2 · Jan 8 – Jan 14");
+    expect(parseWeek(["7"])).toBe(7);
+  });
+});
+
+describe("the weekly electricity balance", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+
+  it("follows the week, the countries and the carriers, and keeps the AC buses", () => {
+    expect(queryFilteredBy(query).sort()).toEqual(["carrier", "country", "period", "week"]);
+    expect(query.where).toContainEqual({ column: "bus_carrier", values: ["AC"] });
   });
 });

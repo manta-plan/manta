@@ -13,6 +13,7 @@ import { itemHeight } from "../lib/dashboard-layout";
 import {
   CARRIER_GROUPS,
   DAYS_IN_YEAR,
+  WEEKS_IN_YEAR,
   FILTER_CONTROL_LABELS,
   FILTER_DIMENSIONS,
   FILTER_DIMENSION_DESCRIPTIONS,
@@ -23,6 +24,7 @@ import {
   fittingControl,
   parseTimeRange,
   toggleSelection,
+  weekLabel,
   useInspectFilters,
   type FilterControl,
   type FilterDimension,
@@ -68,6 +70,11 @@ function useDimensionOptions(
       return allBuses.map((bus) => ({ value: bus, label: bus }));
     case "time":
       return [];
+    case "week":
+      return Array.from({ length: WEEKS_IN_YEAR }, (_, index) => ({
+        value: String(index + 1),
+        label: weekLabel(index + 1),
+      }));
     case "bus_carrier":
       return busCarriers?.map((carrier) => ({ value: carrier, label: carrier })) ?? null;
     case "country":
@@ -204,21 +211,25 @@ function SliderControl({
   onChange,
   allLabel,
   label,
+  required,
 }: {
   options: DimensionOption[];
   selection: FilterSelection;
   onChange: (selection: FilterSelection) => void;
   allLabel: string;
   label: string;
+  required: boolean;
 }) {
-  const index =
-    selection === null ? 0 : options.findIndex((option) => option.value === selection[0]) + 1;
+  const first = required ? 1 : 0;
+  const found =
+    selection === null ? -1 : options.findIndex((option) => option.value === selection[0]);
+  const index = found >= 0 ? found + 1 : first;
   return (
     <div className="flex items-center gap-3">
       <input
         type="range"
         aria-label={label}
-        min={0}
+        min={first}
         max={options.length}
         step={1}
         value={index}
@@ -228,7 +239,7 @@ function SliderControl({
         }}
         className="accent-accent-500 min-w-0 flex-1"
       />
-      <span className="text-surface-200 w-28 shrink-0 text-[12px] tabular-nums">
+      <span className="text-surface-200 w-44 shrink-0 text-[12px] tabular-nums">
         {index === 0 ? allLabel : options[index - 1].label}
       </span>
     </div>
@@ -310,6 +321,7 @@ function DimensionControl({
         onChange={onChange}
         allLabel={`All ${plural}`}
         label={label}
+        required={required}
       />
     );
   return (

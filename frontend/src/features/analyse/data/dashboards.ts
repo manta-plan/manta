@@ -112,6 +112,15 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
       [
         "Energy balance",
         [
+          {
+            dimension: "week",
+            control: "slider",
+            label: "Week",
+            selection: ["1"],
+            required: true,
+            cols: 6,
+          },
+          { dimension: "country", control: "multi", label: "Country", selection: null, cols: 6 },
           "renewable-share-2050",
           "storage-reliance-2050",
           "balance-by-bus-carrier-2050",
@@ -121,6 +130,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "branch-flows-2050",
           "generator-supply",
           "withdrawal",
+          "weekly-power-balance",
         ],
       ],
       [
