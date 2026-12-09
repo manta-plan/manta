@@ -1,3 +1,8 @@
+---
+tags:
+  - Modelling tool developers
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -8,9 +13,10 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta describes every block as data.
 So a process that cannot import a block can still build, check and dispatch a playbook that uses it.
 This page explains that decision and the rest of the design of the `playbook` package that follows from it.
-[Playbooks and blocks](../user-guide/playbooks.md) introduces the two terms from a modeller's side.
+It is for modelling tool developers who know Python, and it requires no knowledge of the platform.
+[Playbooks and blocks](../../user-guide/playbooks.md) introduces the two terms from a modeller's side.
 To write a block, see the [playbook README](https://github.com/manta-plan/manta/blob/main/playbook/README.md).
-For every key of a playbook, see the [playbook syntax](../reference/playbook/syntax.md).
+For every key of a playbook, see the [playbook syntax](../../reference/playbook/syntax.md).
 
 A block is one unit of work in an energy model workflow, such as aggregating a time series.
 A playbook is blocks chained together into something you can run.
@@ -23,11 +29,11 @@ The `playbook` package has two layers.
 `playbook.blocks` defines a block and everything needed to describe one without running it.
 `playbook.playbooks` chains blocks into playbooks, checks them and runs them.
 The block layer never imports the playbook layer, so a playbook library depends on the block layer alone.
-[Architecture](architecture.md#the-packages-and-their-dependencies) lists the test that checks this rule.
+[Architecture](../platform/architecture.md#the-packages-and-their-dependencies) lists the test that checks this rule.
 
 ## A block describes itself on its class
 
-A block is a subclass of [`MantaBlock`](../reference/playbook/api.md), with its work in a `run` method.
+A block is a subclass of [`MantaBlock`](../../reference/playbook/api.md), with its work in a `run` method.
 Everything else a block states about itself is a class attribute.
 These attributes set its environment, its settings model, and its dimensions.
 Tools read these attributes without calling `run`, and the catalogue holds them without importing the class at all.
@@ -125,7 +131,7 @@ A playbook is not a workflow, and GitHub Actions cannot run one.
 
 The author of a playbook sets a setting in a step's `with`, and a run can give every other setting of the block.
 A setting in `with` is a value written in place, or an expression that refers to an input.
-A run gives its settings by step id, and [`apply_settings`](../reference/playbook/syntax.md#settings-of-a-run) merges them into the `with` of each step before `playbook` checks the playbook.
+A run gives its settings by step id, and [`apply_settings`](../../reference/playbook/syntax.md#settings-of-a-run) merges them into the `with` of each step before `playbook` checks the playbook.
 A setting of the run replaces a value written in place.
 `apply_settings` refuses a setting that `with` sets through an expression, because the input already sets that value for the whole run.
 
@@ -150,7 +156,7 @@ The condition cannot refer to the data.
 
 That restriction makes a playbook checkable before it runs, because the input values alone set which steps run.
 The cost is that a playbook cannot branch on the data, such as "run this step only if the network has more than 100 buses".
-[Open questions](open-questions.md#conditions-on-data) records whether that limit should stay.
+[Open questions](../roadmap/open-questions.md#conditions-on-data) records whether that limit should stay.
 
 `plan`, in `playbook.playbooks`, is the one function that works out which steps run and with which settings.
 Checking, dispatching, and reporting a run's steps all use it, so they cannot disagree.
@@ -176,7 +182,7 @@ No shipped playbook nests another, and the steps endpoint reports a nested step'
 `find_playbook_issues` returns every problem with a playbook at once, and raises nothing.
 Each issue has the path of its step and, where one is at fault, the path of the exact input or setting.
 So a user interface can mark the right step and the right field.
-For each kind of check, see the [playbook syntax](../reference/playbook/syntax.md#checking-a-playbook).
+For each kind of check, see the [playbook syntax](../../reference/playbook/syntax.md#checking-a-playbook).
 
 When `find_playbook_issues` gets no input values, it runs only the checks that hold for any values.
 These checks find:
@@ -193,7 +199,7 @@ Where a block can be imported, its own settings model checks its settings.
 Where it cannot, its JSON schema from the catalogue does, which catches wrong types and missing or unknown settings.
 A rule that a block states in code cannot travel in a schema.
 `time_partition` needs exactly one of `n_hours` and `segments`, so a process without PyPSA cannot check that rule, and the block refuses it when it runs.
-[Run lifecycle](run-lifecycle.md#where-a-playbook-is-checked) lists where each check runs.
+[Run lifecycle](../platform/run-lifecycle.md#where-a-playbook-is-checked) lists where each check runs.
 
 ## What this design costs
 

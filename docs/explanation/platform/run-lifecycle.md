@@ -1,3 +1,8 @@
+---
+tags:
+  - Manta developers
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -8,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 This page follows a playbook from the moment its blocks are built into an image to the moment a user reads its result.
 It covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
 [Architecture](architecture.md#a-run-from-click-to-result) shows the calls of one run as a sequence diagram, and this page explains the reasons behind them.
-It assumes you have read [Orchestration with Prefect](orchestration.md) and [Blocks, playbooks and the catalogue](blocks-and-playbooks.md).
+It is for Manta developers, and it assumes you have read [Orchestration with Prefect](orchestration.md) and [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md).
 
 ## Before any run
 
@@ -29,7 +34,7 @@ The backend reads it from the installed `playbook-library`, and passes it to eve
 
 Adding a block today therefore means a regenerated catalogue, a rebuilt block image and a backend that runs with the new `playbook-library`.
 All three come from the same package in this repository.
-[Planned changes](planned-changes.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
+[Planned changes](../planned-changes.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
 
 ## While a user prepares a run
 
@@ -46,7 +51,7 @@ So an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
 Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
@@ -185,7 +190,7 @@ Each failure stops at a known point, and each has someone who notices it:
 
 The playbook worker stopping is the failure to design against, because it holds the run for its whole length.
 Manta runs it as a long-lived process worker rather than a container per run, which makes that failure rare but not impossible.
-[Open questions](open-questions.md#resuming-a-run) asks whether a run should be able to resume from its last finished step.
+[Open questions](../roadmap/open-questions.md#resuming-a-run) asks whether a run should be able to resume from its last finished step.
 
 ## What the user sees
 
@@ -196,8 +201,8 @@ The user sees the run at four moments:
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
-The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
-[Planned changes](planned-changes.md) lists the parts still to come, such as the run's result served as a record.
+The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../../howto/start-and-follow-a-run.md) describes.
+[Planned changes](../planned-changes.md) lists the parts still to come, such as the run's result served as a record.
 
 From these stages you can judge where a new kind of failure is caught.
 A problem the catalogue can describe is caught before the run starts, and one only the block can see is caught in its container.

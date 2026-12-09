@@ -1,3 +1,8 @@
+---
+tags:
+  - Operators
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -7,7 +12,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta's design runs the same code on a developer's machine, on a cloud service and inside a client's own Kubernetes cluster.
 This page explains what stays the same between those targets, what differs, and how each change to a running system is rolled out.
-Today only the local Docker Compose stack exists, and the [Installation](../installation/index.md) pages show how to start it.
+It is for operators who know containers, and it assumes you have read [The parts of Manta](../parts.md).
+Today only the local Docker Compose stack exists, and the [Installation](../../installation/index.md) pages show how to start it.
 
 Two things differ between targets.
 One is how a block environment becomes something a worker can start.
@@ -54,7 +60,7 @@ It contains `runner` and `playbook` but no playbook library.
 ## The local stack
 
 The local stack is Docker Compose, from `docker/compose-dev-services.yaml`.
-[Architecture](architecture.md#the-running-system) draws its services and the connections between them.
+[Architecture](../platform/architecture.md#the-running-system) draws its services and the connections between them.
 
 The stack is its own apply layer.
 The `playbooks-provision` service creates the pools and deployments, and the workers are two Compose services.
@@ -78,7 +84,7 @@ Then the backend and the workers can each restart without the other noticing.
 
     Manta has no Kubernetes deployment yet.
     This section describes the planned production target.
-    [Planned changes](planned-changes.md#kubernetes) lists the work it needs.
+    [Planned changes](../planned-changes.md#kubernetes) lists the work it needs.
 
 On Kubernetes, each block step runs as a Kubernetes Job.
 The block worker runs no flow itself.
@@ -154,7 +160,7 @@ A running system changes in four ways, and each costs a different amount:
 No change needs a new deployment, because both deployments take the block and the playbook as parameters.
 No change needs a new pool or worker, because one docker pool serves every environment.
 The cost that remains comes from the playbook library sitting in this repository, so the backend and the images change with it.
-[Planned changes](planned-changes.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
+[Planned changes](../planned-changes.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
 
@@ -201,7 +207,7 @@ What differs from the tested path is confined to the pool type, the manifests an
 ## Security of the execution tier
 
 The execution tier is where block code runs, and its security depends on how the parts are placed.
-These rules matter most once Manta handles confidential data, which the [scope](../user-guide/scope.md#data-and-security) sets for a later release.
+These rules matter most once Manta handles confidential data, which the [scope](../../user-guide/scope.md#data-and-security) sets for a later release.
 
 The Prefect server is internal, because it has no sign-in for end users and its UI shows every run.
 A block container gets the Prefect API address, the object store address and credentials, and the playbook libraries to import.
@@ -215,7 +221,7 @@ The planned rules go further:
 - Each step has its own pod, so one run cannot read another's memory or scratch disk.
 
 Third-party block code runs inside this tier, so these rules are what contain it.
-[Open questions](open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
+[Open questions](../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
 
 From this page you can judge which target a change touches.
 A change to a flow or a block reaches every target, and a change to a pool type, an image or a manifest reaches one.

@@ -14,7 +14,7 @@ This file contains Manta's own docs rules.
 - User guide (`docs/user-guide/`) is the section for someone who uses the web app. It contains pages of more than one kind, which include the explanation pages that every user reads, such as Manta's purpose.
 - Installation (`docs/installation/`) has one page per kind of work: the full stack, blocks and playbooks, the backend and the frontend. They pull setup and running from `README.md` and the package READMEs, and the contributing pages keep tests, linting and coding rules.
 - How-to (`docs/howto/`) contains every task guide: the reader has a task, and the page gives the steps. Only setup stays outside it, in Installation. A guide has one or more of three readers. `App users` work in the web app. `Modelling tool developers` maintain a modelling framework, a workflow, or a tool that a workflow uses, and write blocks and playbooks for Manta. `Manta developers` change Manta.
-- Architecture and design (`docs/explanation/`) contains the explanation pages, arranged by part of Manta. [Explanation pages](#explanation-pages) lists the groups and their readers.
+- How Manta works (`docs/explanation/`) contains the explanation pages, arranged by part of Manta. [Explanation pages](#explanation-pages) lists the groups and their readers.
 - Reference (`docs/reference/`) holds the Python API of `playbook` and `runner`, and the REST API.
 - Contributing (`docs/contributing/`) is the section for someone who changes Manta, last in the nav. Its pages pull their content from `CONTRIBUTING.md` and the package READMEs.
 
@@ -47,7 +47,7 @@ The table below shows each group, its subfolder of `docs/explanation/`, and the 
 | Deployment and security | `deployment/` | `Operators` |
 | Roadmap and open questions | `roadmap/` | `Everyone` |
 
-A subfolder appears with the first page that goes into it, and the [plan of the ADR](../../../docs/contributing/decisions/0621-technical-docs-by-part/plan.md) sets the step that moves each page.
+A subfolder appears with the first page that goes into it, and the [plan of the ADR](../../../docs/contributing/decisions/0621-technical-docs-by-part/plan.md) lists the pages that are still to write.
 A page of a group requires [The parts of Manta](../../../docs/explanation/parts.md) and no page of another group.
 
 Three rules apply to every page in `docs/explanation/`:

@@ -52,7 +52,7 @@ This path is for maintainers of a modelling framework, and for authors of blocks
 1. [The parts of Manta](explanation/parts.md) shows where blocks and playbooks sit, and which parts you can leave alone.
 2. [Prepare a modelling framework or workflow for Manta](howto/prepare-for-manta.md) shows how to split a workflow into blocks.
 3. [Blocks and playbooks](installation/blocks-and-playbooks.md) shows how to install `playbook` and run an example on your laptop.
-4. [Blocks, playbooks and the catalogue](explanation/blocks-and-playbooks.md) explains why a block is described as data.
+4. [Blocks, playbooks and the catalogue](explanation/playbooks/blocks-and-playbooks.md) explains why a block is described as data.
 5. The [playbook and playbook-library guide](contributing/playbook.md) sets out how to add a block.
 6. The [playbook syntax](reference/playbook/syntax.md) and the [`playbook` reference](reference/playbook/api.md) list every key and call.
 
@@ -73,16 +73,16 @@ This path is for developers who change the platform.
 If you work on the backend or the runner, read these pages:
 
 1. [The parts of Manta](explanation/parts.md) shows the parts and how a study moves through them.
-2. [Architecture](explanation/architecture.md) explains the services, and what one part may assume about another.
-3. [Orchestration with Prefect](explanation/orchestration.md) explains how Manta runs a playbook with Prefect.
-4. [Run lifecycle](explanation/run-lifecycle.md) explains where a run is checked, and what happens when it fails.
+2. [Architecture](explanation/platform/architecture.md) explains the services, and what one part may assume about another.
+3. [Orchestration with Prefect](explanation/platform/orchestration.md) explains how Manta runs a playbook with Prefect.
+4. [Run lifecycle](explanation/platform/run-lifecycle.md) explains where a run is checked, and what happens when it fails.
 5. [Backend](installation/backend.md) shows how to set up the backend, and the [backend guide](contributing/backend.md) sets out how to change it.
 6. The [REST API reference](reference/backend/rest-api.md) lists every route.
 
 If you work on the web app, read these pages:
 
 1. [The parts of Manta](explanation/parts.md) shows the parts and how a study moves through them.
-2. [Architecture](explanation/architecture.md) explains the services that the web app talks to.
+2. [Architecture](explanation/platform/architecture.md) explains the services that the web app talks to.
 3. [Frontend](installation/frontend.md) shows how to set up the web app, and the [frontend guide](contributing/frontend.md) sets out how to change it.
 4. The [REST API reference](reference/backend/rest-api.md) lists every route.
 
@@ -91,7 +91,7 @@ If you work on the web app, read these pages:
 This path is for people who deploy and run Manta, and for people who review its security.
 
 1. [The parts of Manta](explanation/parts.md) shows what an instance is made of, and the projects it is built on.
-2. [Deployment topology](explanation/deployment.md) explains how the parts are set up on one machine.
+2. [Deployment topology](explanation/deployment/deployment.md) explains how the parts are set up on one machine.
 3. [Users and scope](user-guide/scope.md#data-and-security) states which data Manta is designed to handle.
 4. [Planned changes](explanation/planned-changes.md#kubernetes) lists what a deployment on Kubernetes requires.
 5. [Full stack](installation/full-stack.md) shows how to start every part on one machine.
