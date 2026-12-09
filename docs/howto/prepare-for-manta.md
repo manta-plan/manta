@@ -21,7 +21,7 @@ It requires you to understand your framework's data model and how you orchestrat
     To prepare a PyPSA model for use in Manta, see [Prepare a PyPSA model for Manta](prepare-pypsa-model.md).
 
     Our goal is to support as many modelling frameworks as the community is willing and able to contribute,
-    mostly via [Block libraries outside this repository](../explanation/planned-changes.md#block-libraries-outside-this-repository).
+    mostly via [Playbook libraries outside this repository](../explanation/roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository).
     We hope this guide will support the community to help us achieve our goal.
 
 ## Map your workflow to the parts of Manta
@@ -146,7 +146,7 @@ You may need to change some of your steps before they fit:
   A playbook currently starts from a fully built model, with no new, raw data processing steps expected.
   This includes data downloads.
 - If your workflow decides from the data whether a step should run, add that decision as an input of the playbook.
-  Manta works out which blocks run [from the playbook inputs alone](../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs), before the run starts.
+  Manta works out which blocks run [from the playbook inputs alone](../explanation/playbooks/blocks-and-playbooks.md#conditions-look-only-at-inputs), before the run starts.
 - If your workflow repeats a step until a result converges, keep the loop inside one block.
   A playbook runs each of its steps at most once, in order; specific blocks can be referenced in more than one step.
 

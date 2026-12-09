@@ -1,60 +1,36 @@
+---
+tags:
+  - Operators
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# Deployment topology
+# Deployment
 
-Manta's design runs the same code on a developer's machine, on a cloud service and inside a client's own Kubernetes cluster.
-This page explains what stays the same between those targets, what differs, and how each change to a running system is rolled out.
-Today only the local Docker Compose stack exists, and the [Installation](../installation/index.md) pages show how to start it.
+Manta runs today as a Docker Compose stack in two places: a developer's laptop, and the one virtual machine of the hosted instance.
+This page explains what each place needs, what stays the same between them, and how each change to a running system is rolled out.
+It is for operators who know containers, and it assumes you have read [The parts of Manta](../parts.md).
+We plan to run Manta on Kubernetes as well, and [Kubernetes](#kubernetes) describes that target.
+The [Installation](../../installation/index.md) pages show how to start the stack on a laptop.
 
 Two things differ between targets.
 One is how a block environment becomes something a worker can start.
 The other is what creates the work pools, the workers and the deployments, which this page calls the apply layer.
 The flows, the backend and the blocks stay the same on every target.
+For how a block environment becomes an image, see [Environments and playbook libraries](../playbooks/environments.md).
 
-## Environments
+## On a laptop
 
-A block names the environment it needs, such as `pypsa`.
-That one name ties together the parts that make up an environment:
+!!! note "Work in progress: diagram"
 
-| Part                     | Where the name appears                                                      |
-| ------------------------ | --------------------------------------------------------------------------- |
-| The block                | Its `ENV` class attribute, `ENV = "pypsa"`                                   |
-| The pixi environment     | `[environments]` in `playbook-library/pixi.toml`                            |
-| The block image          | The `ENV_NAME` build argument of `docker/block-image.Dockerfile`, and the image tag, `block-prefect-runtime:pypsa` |
-| The image mapping        | An entry of `MANTA_ENV_IMAGES`, `pypsa=block-prefect-runtime:pypsa`         |
-
-`runner.config.exec_image` is the one place that turns an environment name into an image.
-`PrefectBlockRunner` passes that image with each `run-block` flow run, so one docker work pool serves every environment.
-
-The number of environments changes rarely, because each one is a set of dependencies such as a modelling framework.
-Playbooks are user content and change all the time.
-So Manta scales its infrastructure with the number of environments, never with the number of playbooks or users.
-With one pool for all environments, a new environment needs a new image and an entry in the mapping.
-It needs no new pool and no new worker.
-The playbook worker reads the mapping when it dispatches a step, so it needs the new entry too.
-
-## Two images
-
-A block image is built in two stages, in one Dockerfile.
-The `bare` stage holds `playbook-library` and the dependencies of one environment, with no Prefect.
-It is the environment a block author tests against.
-The `block-prefect-runtime` stage adds Prefect and `runner` on top, and is the image a step runs in.
-
-A block image needs Prefect because a Prefect worker never marks a flow run as completed itself.
-The Prefect engine inside the container reports the final state and the result.
-Without Prefect, a container would run its block, exit cleanly, and leave the flow run `PENDING`.
-The [runner README](https://github.com/manta-plan/manta/blob/main/runner/README.md#why-block-containers-hold-prefect-and-why-the-bare-image-still-exists) gives the detail.
-
-The `runner` image, built from `docker/runner-image.Dockerfile`, runs the provisioning step and both workers.
-It contains `runner` and `playbook` but no block library.
-
-## The local stack
+    A diagram is planned here: Manta on a laptop.
+    It answers what the Compose stack starts, for operators.
 
 The local stack is Docker Compose, from `docker/compose-dev-services.yaml`.
-[Architecture](architecture.md#the-running-system) draws its services and the connections between them.
+[Architecture](../platform/architecture.md#the-running-system) draws its services and the connections between them.
 
 The stack is its own apply layer.
 The `playbooks-provision` service creates the pools and deployments, and the workers are two Compose services.
@@ -72,17 +48,67 @@ So a test run never clashes with a development stack that is already running.
 The workers, not the backend, are started by whatever manages the infrastructure.
 Then the backend and the workers can each restart without the other noticing.
 
+## On one virtual machine
+
+!!! note "Work in progress"
+
+    This section is an outline.
+    The points below show its planned content, and the text is still to write.
+
+!!! note "Work in progress: diagram"
+
+    A diagram is planned here: Manta on one virtual machine.
+    It answers what runs where on the hosted instance, and what is open to the internet, for operators.
+
+- The hosted instance is one virtual machine on Google Cloud, at `<vm_name>.manta-plan.org`.
+  [Test deployment](../../contributing/test-deployment.md) shows how the core team deploys it.
+- The machine runs the Compose stack of a laptop, from `docker/compose-dev-fullstack.yaml`, with `docker/compose-deploy.yaml` layered on top by `scripts/deploy/vm-deploy.sh`.
+  The backend and the frontend run as containers there too, and cAdvisor reports the memory and CPU of each container.
+- The machine builds no image.
+  It checks out the commit for its Compose files, and pulls the images that `.github/workflows/publish-images.yml` pushed to GitHub Container Registry for that commit.
+- Only the frontend's Caddy publishes ports, 80 and 443.
+  Caddy gets a Let's Encrypt certificate for the domain, serves the web app, and sends `/v1` to the backend and `/quack` to the user's datarecord session.
+- The settings come from `backend/.env` in the checkout, and then from `/etc/manta/instance.env`, which wins.
+  The Deploy workflow writes that file from the GitHub secrets and variables of the machine's environment, with the names in `scripts/deploy/instance-env.list`.
+- Compared with a laptop, every long-lived service restarts after a reboot, and no service but Caddy publishes a port.
+  The machine sends its logs and metrics to Google Cloud.
+
+## From code to a running container
+
+!!! note "Work in progress"
+
+    This section is an outline.
+    The points below show its planned content, and the text is still to write.
+
+!!! note "Work in progress: diagram"
+
+    A diagram is planned here: From code to a running container.
+    It answers how a change, or a playbook library, becomes an image that runs, for operators.
+
+- On a laptop, Compose builds every image from the checkout.
+- For the hosted instance, `.github/workflows/deploy.yml` runs by hand, or from `.github/workflows/deploy-app.yml` on every push to the `app` branch, which deploys to `app.manta-plan.org`.
+- `.github/workflows/publish-images.yml` builds five images for the commit: the backend, the frontend, the runner, the block image of `pypsa`, and the datarecord session.
+  It skips an image that exists already for the commit.
+- `playbook-library` is in the backend image and in the block image, so a change to a block or a playbook reaches the instance as new images of both.
+- `scripts/deploy/vm-deploy.sh` pulls the images and starts the stack, and the `playbooks-provision` service creates or updates the pools and the deployments.
+
 ## Kubernetes
 
 !!! warning "Planned"
 
     Manta has no Kubernetes deployment yet.
     This section describes the planned production target.
-    [Planned changes](planned-changes.md#kubernetes) lists the work it needs.
+    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) names its milestone and the issues that track it.
 
 On Kubernetes, each block step runs as a Kubernetes Job.
 The block worker runs no flow itself.
 It watches its work pool and creates a fresh pod for each step from the step's image, and Kubernetes removes the pod afterwards.
+
+!!! note "Work in progress: diagram"
+
+    A diagram is planned here: Manta on Kubernetes.
+    It answers what runs in which namespace, for operators.
+    It replaces the flowchart below.
 
 ```mermaid
 flowchart TB
@@ -140,6 +166,23 @@ The table compares the two targets:
 The flows, `run_deployment` and the backend's reads from Prefect stay the same.
 Moving to Kubernetes changes the deployment target, not the architecture.
 
+### What running on Kubernetes requires
+
+Running on Kubernetes requires four changes:
+
+- The [work pool](../platform/orchestration.md#work-pools-and-workers) for blocks changes to the type `kubernetes`, so that each step runs in a pod of its own.
+  The pool for playbooks stays a `process` pool.
+- Kubernetes manifests create the workers, with the image, namespace, service account, secrets, and resource limits of each, in a repository of their own.
+- Blocks declare their [resource requirements](../roadmap/what-manta-will-become.md#resource-requirements).
+- Each step pod gets credentials for the data of its own run only.
+  A network policy allows the pod to reach only the Prefect API and the object store.
+
+Four prerequisites are already in place.
+Data records are in the object store, so a new pod with an empty disk can read its input.
+Each step reports its result to the Prefect server, so the playbook worker can read that result from another machine.
+Both Prefect deployments record their flow as a module path, which resolves the same way inside any image that installs `runner`.
+The hosted instance already pulls its block image from a container registry.
+
 ## Changing a running system
 
 A running system changes in four ways, and each costs a different amount:
@@ -153,8 +196,8 @@ A running system changes in four ways, and each costs a different amount:
 
 No change needs a new deployment, because both deployments take the block and the playbook as parameters.
 No change needs a new pool or worker, because one docker pool serves every environment.
-The cost that remains comes from the block library sitting in this repository, so the backend and the images change with it.
-[Planned changes](planned-changes.md#block-libraries-outside-this-repository) describes how a block library is meant to reach a running system on its own.
+The cost that remains comes from the playbook library sitting in this repository, so the backend and the images change with it.
+[What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
 
@@ -198,24 +241,8 @@ Test data is synthetic first, and production grid data is never used outside pro
 Nothing tests a Kubernetes target yet.
 What differs from the tested path is confined to the pool type, the manifests and the Job specification.
 
-## Security of the execution tier
-
-The execution tier is where block code runs, and its security depends on how the parts are placed.
-These rules matter most once Manta handles confidential data, which the [scope](../user-guide/scope.md#data-and-security) sets for a later release.
-
-The Prefect server is internal, because it has no sign-in for end users and its UI shows every run.
-A block container gets the Prefect API address, the object store address and credentials, and the block libraries to import.
-It gets no credentials for the application database or the identity provider.
-Today every block container shares one object store credential for the whole bucket.
-
-The planned rules go further:
-
-- Block pods run in their own namespace, and a network policy lets them reach only the Prefect API and the object store.
-- Each pod gets credentials scoped to its own run's data, rather than to the whole bucket.
-- Each step has its own pod, so one run cannot read another's memory or scratch disk.
-
-Third-party block code runs inside this tier, so these rules are what contain it.
-[Open questions](open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
+## Reading this page
 
 From this page you can judge which target a change touches.
 A change to a flow or a block reaches every target, and a change to a pool type, an image or a manifest reaches one.
+For the security of the execution tier, and whose code runs where, see [Trust boundaries](trust-boundaries.md).

@@ -80,9 +80,12 @@ plugins:
   - search
   - tags:
       tags_allowed:
+        - Everyone
         - App users
         - Modelling tool developers
+        - Data engineers
         - Manta developers
+        - Operators
   - autorefs
   - mkdocstrings:
       handlers:
@@ -112,6 +115,8 @@ watch:
   - CONTRIBUTING.md
 
 extra:
+  status:
+    planned: Planned, and not built yet
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/manta-plan/manta
@@ -119,6 +124,8 @@ extra:
 
 extra_javascript:
   - static/filter-table.js
+  - static/panzoom.min.js
+  - static/diagram-zoom.js
 
 extra_css:
   - static/extras.css
@@ -139,21 +146,38 @@ nav:
       - Prepare a framework or workflow: howto/prepare-for-manta.md
       - Prepare a PyPSA model: howto/prepare-pypsa-model.md
       - Run a playbook through the REST API: howto/run-a-playbook-through-the-rest-api.md
+      - Write a block and run a playbook: howto/write-a-block-and-run-a-playbook.md
+      - Run a block or a playbook from a terminal: howto/run-a-block-or-a-playbook-from-a-terminal.md
+      - Add a playbook library: howto/add-a-playbook-library.md
   - Installation:
       - installation/index.md
       - Full stack: installation/full-stack.md
       - Blocks and playbooks: installation/blocks-and-playbooks.md
       - Backend: installation/backend.md
       - Frontend: installation/frontend.md
-  - Architecture and design:
+  - How Manta works:
       - explanation/index.md
-      - Architecture: explanation/architecture.md
-      - Orchestration with Prefect: explanation/orchestration.md
-      - Blocks, playbooks and the catalogue: explanation/blocks-and-playbooks.md
-      - Run lifecycle: explanation/run-lifecycle.md
-      - Deployment topology: explanation/deployment.md
-      - Planned changes: explanation/planned-changes.md
-      - Open questions: explanation/open-questions.md
+      - The parts of Manta: explanation/parts.md
+      - Technology choices: explanation/technology-choices.md
+      - Blocks and playbooks:
+          - Why blocks and playbooks: explanation/playbooks/why.md
+          - Blocks, playbooks and the catalogue: explanation/playbooks/blocks-and-playbooks.md
+          - Environments and playbook libraries: explanation/playbooks/environments.md
+      - Data:
+          - Data records: explanation/data/data-records.md
+          - The data schema: explanation/data/schema.md
+          - How the web app reads a data record: explanation/data/reading.md
+      - Platform:
+          - Architecture: explanation/platform/architecture.md
+          - The backend: explanation/platform/backend.md
+          - Orchestration with Prefect: explanation/platform/orchestration.md
+          - Run lifecycle: explanation/platform/run-lifecycle.md
+      - Deployment and security:
+          - Deployment: explanation/deployment/deployment.md
+          - Trust boundaries: explanation/deployment/trust-boundaries.md
+      - Roadmap and open questions:
+          - What Manta will become: explanation/roadmap/what-manta-will-become.md
+          - Open questions: explanation/roadmap/open-questions.md
   - Reference:
       - reference/index.md
       - Playbook syntax: reference/playbook/syntax.md
@@ -162,6 +186,7 @@ nav:
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md
       - Datarecord session errors: reference/backend/datarecord-session-errors.md
+      - The schema of a data record: reference/data-record/schema.md
   - Contributing:
       - contributing/index.md
       - Backend: contributing/backend.md
@@ -175,6 +200,8 @@ nav:
           - contributing/decisions/index.md
           - contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
+          - "ADR 621: Arrange the technical docs by part of Manta": contributing/decisions/0621-technical-docs-by-part.md
+          - "Plan for ADR 621": contributing/decisions/0621-technical-docs-by-part/plan.md
           - contributing/decisions/0571-answer-the-chat-with-claude-from-the-docs-and-runs.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
           - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md

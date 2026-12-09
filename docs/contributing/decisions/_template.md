@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# ADR N: The decision, as a short statement
+# ADR N: The decision, in roughly ten words or fewer
 
 | ADR        | N                                                                                                           |
 | ---------- | ----------------------------------------------------------------------------------------------------------- |

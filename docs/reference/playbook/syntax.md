@@ -9,7 +9,7 @@ A playbook is blocks chained together into something you can run, written as a Y
 A block is one unit of work in an energy model workflow, such as aggregating the time series or optimising capacities.
 This page lists every key of a playbook document, and how `playbook` checks a playbook before it runs.
 The keys loosely follow the [workflow syntax of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
-For where the two differ, see [the playbook format](../../explanation/blocks-and-playbooks.md#the-playbook-format).
+For where the two differ, see [the playbook format](../../explanation/playbooks/blocks-and-playbooks.md#the-playbook-format).
 
 The smallest playbook has a `name`, the dimensions of its starting data in `initial_data`, and a list of `steps`:
 
@@ -491,7 +491,7 @@ When it is false, the step does not run, and the next step receives the revision
 The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
-For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
+For why, see [Conditions look only at inputs](../../explanation/playbooks/blocks-and-playbooks.md#conditions-look-only-at-inputs).
 
 ## Expressions
 
@@ -756,4 +756,4 @@ So both playbooks need a model with investment periods, a `country` bus property
 
     - [Playbook schema](schema.md): every definition of the JSON schema of a playbook document.
     - [playbook](api.md): the Python API, generated from the docstrings.
-    - [Blocks, playbooks and the catalogue](../../explanation/blocks-and-playbooks.md): why a playbook is checked before it runs.
+    - [Blocks, playbooks and the catalogue](../../explanation/playbooks/blocks-and-playbooks.md): why a playbook is checked before it runs.

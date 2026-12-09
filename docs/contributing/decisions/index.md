@@ -34,9 +34,12 @@ This includes a decision made for the MVP and revisited after it.
 
 ## How to write one
 
-1. Copy the [template](_template.md) to `NNNN-title.md`, with the decision as the title.
+1. Copy the [template](_template.md) to `NNNN-title.md`.
    `NNNN` is the number of the PR that adds the ADR, or of the issue where the decision was made, padded to four digits.
-   For PR #303, that is `0303-one-session-container-per-user-and-project.md`.
+   Keep the title and the file name short, because both appear in the nav, in links, and in every review.
+   The title is the decision in roughly ten words or fewer.
+   The file name is the number and at most five words that name the subject, and it does not repeat the title.
+   For PR #303, that is `0303-datarecord-session-containers.md`.
    Issues and PRs share one sequence of numbers on GitHub, so two ADRs never get the same number, and none is renumbered when another is rejected.
    Open the PR as a draft to learn its number before naming the files.
 2. Fill it in.
@@ -49,6 +52,7 @@ This includes a decision made for the MVP and revisited after it.
 | --- | ----- | ------ |
 | [303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md) | Read and edit datarecord stores through one session container per user and project | Proposed |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [621](0621-technical-docs-by-part.md) | Arrange the technical docs by part of Manta | Proposed |
 | [571](0571-answer-the-chat-with-claude-from-the-docs-and-runs.md) | Answer the in-app chat with Claude, from the docs and the user's runs | Proposed |
 | [616](0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md) | Send the logs and metrics of a deployed instance to Google Cloud | Proposed |
 | [637](0637-publish-the-results-of-a-finished-run-as-references.md) | Publish the results of a finished run as references | Accepted |

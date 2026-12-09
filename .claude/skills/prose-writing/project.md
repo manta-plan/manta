@@ -10,8 +10,21 @@ This file contains Manta's own prose rules.
 
 ## The reader of a page
 
-Manta has no public release yet, so the reader of a page today is a developer who changes Manta or writes blocks and playbooks for it.
-They know Python and energy modelling, and have read no other page.
+A page has one of six readers, and the tag in its front matter names the reader.
+The table below shows each reader and what they know already.
+No reader has read another page.
+
+| Tag | Reader | Knows already |
+| --- | --- | --- |
+| `Everyone` | Funders, stakeholders, project managers, and a client's technical lead | What an energy system study is, and no code |
+| `App users` | Analysts and modellers who use the web app | Energy modelling, and no code |
+| `Modelling tool developers` | Maintainers of a modelling framework, and authors of blocks and playbooks | Python, and their own framework and workflow |
+| `Data engineers` | People who work on datarecord, the schema, or data that goes into Manta | Tables and schemas |
+| `Manta developers` | Backend and frontend developers | Python or TypeScript, and web services |
+| `Operators` | People who deploy and run Manta, and people who review its security | Containers, servers, and networks |
+
+A page with no tag is for the reader of its section: an app user in the user guide, and a Manta developer elsewhere.
+Manta has no public release yet, so most readers of a page today change Manta or write blocks and playbooks for it.
 
 A how-to guide with the tag `Modelling tool developers` has a second reader, who maintains a modelling framework or runs studies with one.
 They know their own framework and workflow, and they may not use PyPSA or have installed Manta.
@@ -53,7 +66,7 @@ Contractions such as "doesn't" are allowed, and so is "e.g." before an example.
   Manta stays the actor for what the software does.
 - **A limit comes with what the reader can do today and with the plan beyond it.**
   State what Manta does "currently", then what that means for the reader, then the plan as "We plan to …" or "Our goal is …".
-  Put the plan in a `note` or `warning` admonition, and link the section of `docs/explanation/planned-changes.md` or the table of stages that tracks it.
+  Put the plan in a `note` or `warning` admonition, and link the section of `docs/explanation/roadmap/what-manta-will-become.md` or the table of stages that tracks it.
   Never write "will support".
   This rule overrides "No history and no promises on a page" in SKILL.md.
 - **State what Manta does and what the reader gains, not what cannot happen.**

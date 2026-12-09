@@ -1,3 +1,8 @@
+---
+tags:
+  - Manta developers
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -7,6 +12,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta runs every playbook through [Prefect](https://docs.prefect.io), an open-source tool that runs Python functions as tracked, remote jobs.
 This page explains the parts of Prefect that Manta relies on, then how Manta uses them.
+It is for Manta developers who know what a block and a playbook are, and it requires no knowledge of Prefect.
 After it, you can judge where a change to how runs execute belongs: in Manta's code, or in Prefect's configuration.
 
 Prefect already queues work, tracks its state, retries it, keeps its logs and its history.
@@ -101,7 +107,7 @@ It does not configure retries yet.
 
 ## How Manta uses Prefect
 
-The [`runner`](../reference/runner/api.md) package contains everything Manta runs on Prefect.
+The [`runner`](../../reference/runner/api.md) package contains everything Manta runs on Prefect.
 [Architecture](architecture.md#a-run-from-click-to-result) follows one run through these parts.
 
 ### Two flows and two deployments
@@ -123,7 +129,7 @@ Each `run-block` flow run is named `<step>[<block>]`, which still shows the bloc
 
 Both deployments are created once, when the stack starts, by `python -m runner.deploy`.
 Running it again updates the pools and deployments rather than duplicating them.
-[Deployment topology](deployment.md) describes where the workers run.
+[Deployment](../deployment/deployment.md) describes where the workers run.
 
 ### Why the playbook flow runs on a process pool
 
@@ -272,7 +278,7 @@ The local stack publishes the Prefect UI on `localhost:4200`, for development on
 
 ## What this means for a change
 
-A change to what a run does belongs in `playbook` or a block library.
+A change to what a run does belongs in `playbook` or a playbook library.
 A change to where or how a step runs belongs in a work pool, a worker or an image.
 `runner` and the stack set those up.
 Retries, timeouts, the limit on concurrent playbook runs and what ends a run whose process is gone are Prefect settings, so a change to them belongs in Prefect's configuration, not in the backend.

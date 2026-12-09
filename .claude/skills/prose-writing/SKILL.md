@@ -65,6 +65,10 @@ A handful of facts the guides cannot know.
   The acting verbs, such as reads, writes, builds, refuses, raises and returns, belong to real actors: Manta, a function or method, a tool, or the reader.
   A design decision is Manta's: "Manta refuses a negative timeout", never "the config refuses" or "this project refuses".
   This is the Google guide's rule against anthropomorphism, listed here because pages break it often.
+  Choose the subject before the verb: the subject is the thing the reader is asking about.
+  A page, a table, or a device of the text, such as a label, an entry, or a colour, is the subject only when the reader is asking about that device.
+  Otherwise write the sentence about the thing itself, in the passive where the actor does not matter: "Text that describes a planned state is labelled in two ways", not "Two marks state that text describes a planned state".
+  Do not coin a noun for a device of the text to give the sentence a subject.
 - **Define by category first.**
   "A time series is a table indexed by timestamp."
   Then say what it does.
@@ -136,18 +140,22 @@ Items 1 to 11 are read on every prose line, item 12 on every sentence, and item 
    Fix it.
 2. Does any inanimate subject say, read, hold, carry, own or name something?
    Rewrite with a flat verb, or give the sentence a real actor.
-3. Does every "that", "this", "it" or "so" point at a noun or verb the text states?
+3. Does every "that", "this", "it" or "so" point at a noun or verb the text states, and does every "the" before a noun point at one thing the reader can tell apart?
    A pronoun after a negation ("`load` writes nothing. `save` does that") points at nothing.
-   Name the thing.
+   "The home page" is clear on a page that mentions one, and ambiguous on a page that also mentions the landing page of a section: there, write "the docs home page".
+   Name the thing as closely as the reader needs to tell it from the others the text mentions.
 4. Is the subject of each sentence a thing the reader can picture, and is its verb within a few words of it?
    "The value of that argument, which a caller who reads a remote file passes as a string, is a URL or a path" fails twice: the subject is an abstraction, and twelve words sit between it and "is".
    Write "The argument is a URL or a path."
    Use one verb for one action across the paragraph: not drop, prune and discard for the same thing.
    A verb turned into a noun hides the actor the same way: "the application of the filter", "the creation of a cache entry" and "the evaluation of a query" are "when `filter` runs", "when `load` caches the result" and "when a tool evaluates the query".
    A project word in the table in project.md is not a fault.
+   A page title in a sentence is a link, and not the bare subject: "Each entry on [The parts of Manta](…) gives …", not "The parts of Manta names …", which reads as a plural noun until the verb.
 5. Does each definition say what the thing is before what it is not, with at most one negation, and in nouns the page has already used?
    "A missing value is not a zero, not an empty string and not a default" is three holes and no thing.
    Write "A missing value means no reading exists at that timestamp."
+   A negation added to the end of a sentence, as in "names a repository for each part, and no person", reads as an afterthought.
+   Give it a clause of its own with "but", and its reason where the reason is the point: "… but no contact person, because the governance document decides who that is."
 6. When a paragraph moves between situations, such as before and after a call, or one call and a batch of them, does the sentence name the situation first?
    "Before you call `fit`, …", "Once `fit` returns, …".
    An italic phrase is not a marker, and a place such as "in memory" is not a situation.

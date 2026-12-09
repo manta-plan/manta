@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Documentation
 
-This page shows how to build the documentation site, refresh the generated reference pages, add a how-to guide, and find the rules a page follows.
+This page shows how to build the documentation site, refresh the generated reference pages, add a how-to guide, edit a diagram, and find the rules a page follows.
 You need [pixi](https://pixi.prefix.dev/) for the site and [uv](https://docs.astral.sh/uv/) for the API schema.
 
 ## Build and serve the site
@@ -68,6 +68,66 @@ Use the names under `tags_allowed` in `mkdocs.yml`, because the build fails on a
 `description` is the text shown for the guide in the table, in the column "Use it to".
 `pixi run docs-build` and `pixi run docs-serve` update the table before they build the site, with `tools/docs/gen_howto_index.py`.
 Add the page to the `nav` in `mkdocs.yml`, then commit the changed table with the guide.
+
+## Edit a diagram
+
+A diagram of Manta's parts is a draw.io file in `docs/static/diagrams/`, with a name that ends in `.drawio.svg`.
+The file is an image that also contains the diagram, so you edit it in place and export nothing.
+
+To edit a diagram, open the file in the [draw.io desktop app](https://www.drawio.com/), or in VS Code with the [Draw.io Integration](https://marketplace.visualstudio.com/items?itemName=hediet.vscode-drawio) extension, and save it.
+To start a new diagram, copy an existing file, so that the new one has the colours, the text styles, and the legend.
+For a new label, switch off **Formatted Text** and **Word Wrap** in the **Text** tab of draw.io, and break the lines by hand.
+
+Before you commit a diagram, save it again in its light form with the draw.io desktop app.
+On macOS, run this from the repository root, with the path of your file:
+
+```bash
+/Applications/draw.io.app/Contents/MacOS/draw.io --export --format svg --embed-diagram \
+  --theme light --border 4 \
+  --output docs/static/diagrams/parts-overview.drawio.svg \
+  docs/static/diagrams/parts-overview.drawio.svg
+```
+
+The command reads the diagram from the file and writes the file again, with dark colours left out.
+The site shows every diagram on a white panel, in the light theme and in the dark theme.
+
+To show a diagram on a page, write a Markdown image with the class `diagram`:
+
+```markdown
+![A user works in the web app, and the web app asks the backend for projects and runs.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
+```
+
+The text in the square brackets describes what the diagram shows, for a reader who cannot see it.
+The site adds buttons to zoom in, zoom out, and reset under every image with that class, and a link that opens the file alone.
+A reader also zooms with a pinch on a trackpad, or with the wheel while holding Ctrl, and drags a zoomed diagram to pan.
+
+The colours, their meanings, and the other rules for a diagram are in [`project.md` of the docs-writing skill](https://github.com/manta-plan/manta/blob/main/.claude/skills/docs-writing/project.md#figure-colours).
+
+## Label planned text
+
+An explanation page describes Manta as it is built, and text about a planned state is labelled.
+The index of the in-app chat splits a page at its headings, so each piece of a labelled section starts with its label.
+
+A page that is planned as a whole, such as [What Manta will become](../explanation/roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
+
+```yaml
+---
+status: planned
+tags:
+  - Everyone
+---
+```
+
+On any other page, put the planned text in a section of its own, and start the section with this warning:
+
+```markdown
+!!! warning "Planned"
+
+    This section describes work that is not built yet.
+    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
+```
+
+Link the section of What Manta will become that covers the plan, because that section names the milestone.
 
 ## Refresh the playbook schema reference
 

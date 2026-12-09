@@ -1,0 +1,110 @@
+---
+tags:
+  - Everyone
+---
+
+<!--
+SPDX-FileCopyrightText: Manta contributors
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# Open questions
+
+This page lists the design questions about Manta that are not decided yet, with the options on the table and what each costs.
+It is for everyone who wants to weigh in on Manta's design, and most of its questions assume you have read the pages they link.
+Decided work that is not built yet is on [What Manta will become](what-manta-will-become.md).
+A question about how the team builds something inside Manta is an [issue on GitHub](https://github.com/manta-plan/manta/issues), and is not on this page.
+The questions come first by how much they hold up other work.
+
+## Questions that hold up other work
+
+### Should a block declare fixed resources, or resources relative to its data? {#resource-requirements}
+
+A block is to declare the resources it needs, as [What Manta will become](what-manta-will-become.md#resource-requirements) states.
+The first form is decided.
+We plan for the author of a block to declare a fixed default, such as 8 CPUs and 32 GiB, and for a user to override it in the web app.
+
+A declaration relative to the data, such as memory per snapshot and per bus, gives each run what it needs, but costs considerably more work.
+Our goal beyond the fixed default is for a block author to declare resources that way.
+The form of such a declaration is open.
+
+### How far can Manta trust a third-party block? {#the-trust-boundary-for-third-party-blocks}
+
+A block author supplies Python code with any dependencies, packaged as an image, and Manta runs it on its own infrastructure.
+Later, that infrastructure also holds confidential client data.
+
+Who may publish a block is decided for the first milestones:
+
+- In the MVP, the Manta team writes every block, and every block is in Manta's repository.
+  So each block passes the project's code review.
+- We expect the same in milestone M4.
+  `playbook-library` is likely to move to a repository of its own, which the community owns as it owns Manta.
+  A contributed block then passes peer review and security checks in that repository.
+- We plan for an organisation that deploys Manta on its own servers to add its blocks to a fork of `playbook-library`, or to register a playbook library of its own with its deployment.
+  The security checks of those blocks are then the responsibility of that organisation, or of a provider that deploys and secures Manta for it.
+- In milestone M5, we plan to investigate a marketplace of blocks and playbooks, with a structure for governance, security, and maintenance.
+
+These questions are open:
+
+- What may a step reach?
+  The planned network policy allows the Prefect API and the object store only, with no internet and no application database.
+- Which records may a step read?
+  Credentials scoped to one run would limit what a careless or hostile block can reach.
+- How does Manta know an image is safe?
+  Signing, provenance and scanning are candidates, and someone has to answer for a vulnerable dependency.
+- Does the web app show the user that a block comes from a third party?
+- Who governs a marketplace of blocks and playbooks, and who maintains a block after its author leaves?
+
+These questions matter little while Manta uses public data and blocks that the team reviews.
+But they shape the architecture more than any other security question, and answering them late costs the most.
+[Trust boundaries](../deployment/trust-boundaries.md) describes whose code runs where today.
+
+## Design questions
+
+### Should a saved playbook pin the catalogue it was written against? {#catalogue-versions-and-pinned-playbooks}
+
+A saved playbook could pin its catalogue version, or always use the latest catalogue.
+
+Pinning means a playbook written a year ago still checks and runs against the blocks it was written for.
+It needs old catalogues and old block images kept alive, and users eventually need a way to move a playbook to newer blocks.
+Always using the latest catalogue is simpler.
+But a block that changes its settings then breaks saved playbooks, without their owners changing anything.
+
+The question does not arise today.
+The playbooks and the blocks are in one repository, and its tests run them together, so a block cannot change without the playbooks that use it.
+[Technology choices](../technology-choices.md#one-repository-for-all-packages) gives this as one reason for the single repository.
+The question arises when `playbook-library` moves to a repository of its own, and when users write or upload playbooks in the web app.
+
+Reproducible analysis is a goal of milestone M4, which argues for pinning.
+This needs deciding before Manta stores playbooks, because it decides what a stored playbook contains.
+
+### How do the playbooks Manta ships relate to the playbooks users write? {#where-playbooks-come-from}
+
+`playbook-library` ships playbooks as YAML files, and Manta is to store playbooks that users write.
+The roadmap moves from a simple set of ready-made playbooks to playbooks that users define.
+Manta could import the shipped playbooks as starting points.
+Or it could keep them apart from the ones users write, and version them elsewhere.
+
+### How does a step get the image for its blocks? {#choosing-a-blocks-image-for-each-run}
+
+Today `MANTA_ENV_IMAGES` maps each environment to an image that contains a whole playbook library, built when the stack starts.
+A third party who adds a modelling framework therefore needs a change to Manta's repository and a rebuild of its images.
+
+One option is to resolve each step's environment when it runs.
+A step's container would fetch exactly the blocks its playbook names, from whichever library publishes them.
+`MantaBlock.MANIFEST`, `EnvironmentSpec.manifest` and `EnvironmentSpec.image` exist for this, and nothing uses them yet.
+It needs a way to fetch a library, and a cached environment underneath, because installing a solver stack takes minutes.
+Once every environment is an image, `MANIFEST` could be dropped, or read as where to build the image from.
+`runner.config.exec_image` is the one place an environment name becomes an image, so either choice changes one function.
+
+### Can a condition ever read data? {#conditions-on-data}
+
+An `if` condition can refer only to inputs, never to the data, which makes a playbook checkable before it runs.
+It rules out a step such as "run only if the network has more than 100 buses".
+If that limit is not acceptable for good, something has to replace it without losing the checks before a run.
+Nothing needs it yet, and recording it here keeps it from being rediscovered later.
+
+## Reading this page
+
+Each question names its options and what they cost, so you can tell when a change you make answers one.
+A change that answers a question here moves it into the code and onto the page that explains that part.

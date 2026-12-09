@@ -1,3 +1,8 @@
+---
+tags:
+  - Manta developers
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -8,7 +13,8 @@ SPDX-License-Identifier: CC-BY-4.0
 This page follows a playbook from the moment its blocks are built into an image to the moment a user reads its result.
 It covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
 [Architecture](architecture.md#a-run-from-click-to-result) shows the calls of one run as a sequence diagram, and this page explains the reasons behind them.
-It assumes you have read [Orchestration with Prefect](orchestration.md) and [Blocks, playbooks and the catalogue](blocks-and-playbooks.md).
+It is for Manta developers, and it assumes you have read [The parts of Manta](../parts.md).
+Prefect runs each playbook and each of its steps as one run of a flow (a flow run), and Manta checks a playbook against the description of every block (the catalogue).
 
 ## Before any run
 
@@ -24,12 +30,12 @@ The one-shot `playbooks-provision` service runs `python -m runner.deploy`, which
 The two workers start once it has finished.
 
 The third is the catalogue.
-A block library generates it in the environment that can import its blocks, and `playbook-library` commits it as `catalogue.json`.
+A playbook library generates it in the environment that can import its blocks, and `playbook-library` commits it as `catalogue.json`.
 The backend reads it from the installed `playbook-library`, and passes it to every run.
 
 Adding a block today therefore means a regenerated catalogue, a rebuilt block image and a backend that runs with the new `playbook-library`.
 All three come from the same package in this repository.
-[Planned changes](planned-changes.md#block-libraries-outside-this-repository) describes how that is meant to change.
+[What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
 
 ## While a user prepares a run
 
@@ -46,7 +52,7 @@ So an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
 Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
@@ -123,7 +129,7 @@ It checks the settings against the block's settings model, creates a fresh insta
 The block reads its input revision from the store, does its work, and writes its result as a new revision.
 `run-block` then publishes the new record as a table artifact on its flow run, through the Prefect API.
 
-The container gets the Prefect API address, the object store address and credentials, and the block libraries to import.
+The container gets the Prefect API address, the object store address and credentials, and the playbook libraries to import.
 It gets no route to the application database or the identity provider.
 
 ## How data moves between steps
@@ -146,6 +152,11 @@ The model data is on the object store, because a shared volume would tie every c
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.
 
 ## Following a run
+
+!!! note "Work in progress: diagram"
+
+    A diagram is planned here: The states of a run.
+    It answers which states a run and a step can be in, and what moves them, for Manta developers.
 
 `GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run.
 
@@ -207,7 +218,7 @@ Each failure stops at a known point, and each has someone who notices it:
 
 The playbook worker stopping is the failure to design against, because it holds the run for its whole length.
 Manta runs it as a long-lived process worker rather than a container per run, which makes that failure rare but not impossible.
-[Open questions](open-questions.md#resuming-a-run) asks whether a run should be able to resume from its last finished step.
+A run that ends this way cannot resume from its last finished step, so the user starts a new run, which runs every step again.
 
 ## What the user sees
 
@@ -219,8 +230,8 @@ The user sees the run at five moments:
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
-The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
-[Planned changes](planned-changes.md) lists the parts still to come, such as the run's result served as a record.
+The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../../howto/start-and-follow-a-run.md) describes.
+[What Manta will become](../roadmap/what-manta-will-become.md) describes the parts still to come.
 
 From these stages you can judge where a new kind of failure is caught.
 A problem the catalogue can describe is caught before the run starts, and one only the block can see is caught in its container.

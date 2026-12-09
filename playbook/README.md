@@ -47,7 +47,7 @@ src/playbook/
 ```
 
 `blocks` never imports `playbooks`.
-A block library only depends on the half it needs.
+A playbook library only depends on the half it needs.
 
 ## Getting started
 <!-- --8<-- [start:docs-setup] -->
@@ -115,7 +115,7 @@ Write one for every setting.
 ### Making a block findable
 
 A playbook names a block by name, in processes that often cannot import it.
-So a block library announces its blocks without importing them:
+So a playbook library announces its blocks without importing them:
 
 ```python
 # playbook_library/__init__.py
