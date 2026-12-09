@@ -124,3 +124,26 @@ export function demandLine(demand: DemandStep[]): [number, number][] {
     [step.start + step.volume, step.price] as [number, number],
   ]);
 }
+
+/** The axis ranges that hold every supply block and demand step, whatever their sign. */
+export function meritOrderExtent(order: MeritOrder): {
+  power: number;
+  priceMin: number;
+  priceMax: number;
+} {
+  const lastSupply = order.supply.at(-1);
+  const lastDemand = order.demand.at(-1);
+  const prices = [
+    0,
+    ...order.supply.map((block) => block.cost),
+    ...order.demand.map((step) => step.price),
+  ];
+  return {
+    power: Math.max(
+      lastSupply ? lastSupply.start + lastSupply.available : 0,
+      lastDemand ? lastDemand.start + lastDemand.volume : 0,
+    ),
+    priceMin: Math.min(...prices),
+    priceMax: Math.max(...prices),
+  };
+}

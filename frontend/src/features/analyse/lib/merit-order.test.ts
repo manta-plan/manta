@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { QueryResult } from "./custom-query";
-import { demandLine, meritOrderOf } from "./merit-order";
+import { demandLine, meritOrderExtent, meritOrderOf } from "./merit-order";
 
 function resultOf(rows: Record<string, Record<string, number>>): QueryResult {
   const carriers = [...new Set(Object.values(rows).flatMap((row) => Object.keys(row)))];
@@ -96,5 +96,20 @@ describe("demandLine", () => {
       [8, 40],
       [10, 40],
     ]);
+  });
+});
+
+describe("meritOrderExtent", () => {
+  it("spans supply beyond demand and negative costs", () => {
+    const order = meritOrderOf(
+      resultOf({
+        Available: { wind: 4, gas: 10 },
+        Generated: { wind: 4, gas: 2 },
+        "Available × cost": { wind: -20, gas: 500 },
+        Demand: { load: 3 },
+        "Demand × price": { load: 3 * 80 },
+      }),
+    );
+    expect(meritOrderExtent(order)).toEqual({ power: 14, priceMin: -5, priceMax: 80 });
   });
 });

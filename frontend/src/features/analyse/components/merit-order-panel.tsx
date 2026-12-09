@@ -9,7 +9,8 @@ import { useChartColors } from "../../project/lib/use-element-chart";
 import { useRecordCarrierColors, seriesColor } from "../lib/series-color";
 import type { QueryResult } from "../lib/custom-query";
 import { formatAmount } from "../lib/format-amount";
-import { demandLine, meritOrderOf, type SupplyBlock } from "../lib/merit-order";
+import { escapeHtml } from "../lib/escape-html";
+import { demandLine, meritOrderExtent, meritOrderOf, type SupplyBlock } from "../lib/merit-order";
 
 const GENERATED = 1;
 const AVAILABLE = 0.3;
@@ -22,7 +23,9 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
   const colors = useChartColors();
   const recordColors = useRecordCarrierColors();
   const option = useMemo<EChartsOption>(() => {
-    const { supply, demand, clearing } = meritOrderOf(result);
+    const order = meritOrderOf(result);
+    const { supply, demand, clearing } = order;
+    const extent = meritOrderExtent(order);
     const fill = (block: SupplyBlock, index: number) =>
       seriesColor(block.carrier, index, recordColors);
     const rects =
@@ -37,7 +40,7 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
           type: "rect",
           shape: {
             x: x0,
-            y: Math.min(y, base - MIN_BLOCK_HEIGHT),
+            y: y <= base ? Math.min(y, base - MIN_BLOCK_HEIGHT) : base,
             width: Math.max(x1 - x0, 0),
             height: Math.max(Math.abs(base - y), MIN_BLOCK_HEIGHT),
           },
@@ -66,12 +69,13 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
           };
           if (seriesIndex > 1) return "";
           const block = supply[value[0]];
-          return `${block.carrier}<br/>Available ${formatAmount(block.available)} GW<br/>Generated ${formatAmount(block.generated)} GW<br/>${formatAmount(block.cost)} €/MWh`;
+          return `${escapeHtml(block.carrier)}<br/>Available ${formatAmount(block.available)} GW<br/>Generated ${formatAmount(block.generated)} GW<br/>${formatAmount(block.cost)} €/MWh`;
         },
       },
       xAxis: {
         type: "value",
         min: 0,
+        max: extent.power,
         name: "Cumulative power (GW)",
         nameLocation: "middle",
         nameGap: 24,
@@ -82,7 +86,8 @@ export function MeritOrderPanel({ result }: { result: QueryResult }) {
       },
       yAxis: {
         type: "value",
-        min: 0,
+        min: extent.priceMin,
+        max: extent.priceMax,
         name: result.table.unit === "GW" ? "€/MWh" : result.table.unit,
         nameTextStyle: { color: colors.text, fontSize: 10 },
         axisLabel: { color: colors.text, fontSize: 10, formatter: (v: number) => formatAmount(v) },
