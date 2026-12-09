@@ -29,6 +29,8 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | --- | --- | --- | --- |
 | Overall format | Steps, `id`, `if`, `with` and `${{ }}` expressions, after GitHub Actions | Decided, merged | #381, closes #227 |
 | Typed `inputs` | `string`, `number`, `boolean`, `choice`; then `coordinate`, `list`, `dict` | Decided; the four scalar types merged, the other three in an open PR | #381, #533 (#528) |
+| Bounds on `number` inputs | `minimum` and `maximum`, both inclusive; `playbook` checks every value through a strict pydantic type built from the input; the shipped expansion playbooks cap their time segments at 1000 | Decided 2026-12-09, built on `playbook/feat/time-segments-cap`, no PR yet | No PR yet |
+| Conditional inputs | An input may have an `if` that reads other inputs; validation returns `skipped_inputs`; `playbook` ignores the value of a skipped input | Proposed in this ADR | No PR yet |
 | Nested playbooks | `playbook` step, `with` sets child inputs, `inputs: inherit` promotes unset ones | Decided, merged | #381, #232 |
 | Conditions | `if` reads inputs only, so the plan is fixed before any step runs | Decided, merged; data-reading conditions open | #381; `open-questions.md` |
 | Step wiring | `${steps.<id>.output}` removed; each step receives the previous step's revision | Decided, merged | #381 |

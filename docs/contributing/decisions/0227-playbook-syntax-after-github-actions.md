@@ -73,6 +73,8 @@ inputs:
   segments:
     type: number
     default: 730
+    minimum: 1
+    maximum: 1000
     description: The number of segments to aggregate the time series into.
   run_dispatch:
     type: boolean
@@ -104,6 +106,7 @@ steps:
 A run with `period: 2030` aggregates the time series of every investment period into 730 segments.
 It then optimises capacities for 2030 alone and dispatches that period.
 With `run_dispatch: false`, `playbook` leaves `dispatch` out of the plan before the run starts.
+With `segments: 5000`, `playbook` refuses the run before it starts, because the input allows at most 1000 segments.
 
 ### Inputs and settings
 
@@ -120,6 +123,10 @@ The user sets every other setting for one run.
 - A playbook declares its `inputs`, each with a type, and optionally a default and a description.
   The types are `string`, `number`, `boolean`, `choice`, `coordinate`, `list`, and `dict`.
   A `coordinate` input names one label, a list of labels, or a range of labels of a dimension, as [Types of dimension labels](#types-of-dimension-labels) describes.
+- A `number` input can set `minimum` and `maximum`, both inclusive, and `playbook` refuses a value outside them before the run starts.
+  An author uses them to keep the time and memory of a run within limits, such as `maximum: 1000` on time segments.
+  `playbook` refuses a playbook whose `minimum` is greater than its `maximum`, or whose `default` is outside them.
+- An input can have an `if`, and the run form shows the input only when the `if` is true, as [Conditions and values](#conditions-and-values) describes.
 - A value in `with` is written out in place, or contains `${{ }}` expressions that refer to inputs, such as `seg_${{ inputs.segments }}`.
 - A run gives `inputs` and `settings` as two mappings, in `playbook`, the REST API, and the frontend.
   `settings` is by step path, for any setting that the block describes in the catalogue.
@@ -139,14 +146,36 @@ A run can take hours, so Manta reports as many problems as possible before any b
 The steps that run, and the settings of each, therefore follow from values that are known before the run.
 
 - The `if` of a step is one expression that refers only to inputs, and the step runs only when the expression is true.
+- The `if` of an input refers only to other inputs, and `playbook` refuses a playbook whose inputs refer to each other in a cycle.
+  An input whose `if` is false is skipped: `playbook` checks no value for it and gives it to no expression.
+  `playbook` ignores a value that a run gives a skipped input, so a draft keeps the value while the user switches between options.
+  A step that runs and reads a skipped input is an issue of the playbook.
 - An expression has comparisons, `&&`, `||`, `!`, brackets, literals, and the functions `format()` and `case()`.
 - `format(f_string, ref)` completes a format string with the value of a referenced item, as in `format('seg_{0}', inputs.segments)`.
 - `case(condition, value, …, default)` returns the value of the first condition that is true, as in `case(inputs.segments != null, format('seg_{0}', inputs.segments), null)`.
 - `&&` and `||` return one of their operands, as they do in GitHub Actions, so `a && b || c` also gives a conditional value.
   It gives `c` whenever `b` is `false`, `0`, `''`, or `null`, so `case(a, b, c)` is the form to use for a conditional value.
 - Only `playbook` evaluates an expression.
-  The backend and the runner call `playbook`; the frontend asks the backend which steps a run leaves out.
+  The backend and the runner call `playbook`; the frontend asks the backend which steps and inputs a run leaves out.
   The backend also returns the inputs that each expression in a `with` value reads, so the frontend parses no expression.
+
+The inputs below show an `if` on an input:
+
+```yaml
+inputs:
+  expansion_mode:
+    type: choice
+    options: [overnight, myopic, perfect]
+    default: overnight
+  period:
+    type: coordinate
+    dim: period
+    default: 2050
+    if: ${{ inputs.expansion_mode == 'overnight' }}
+```
+
+With `expansion_mode: myopic`, the validation endpoint lists `period` in `skipped_inputs`, and the run form hides it.
+Only the overnight expansion step reads `period`, and that step does not run.
 
 ### Nested playbooks
 
@@ -350,6 +379,11 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
   Today it exists for one rule of one block.
 - A playbook could keep a file of default settings beside it.
   The values in such a file fit one model; a run on another model starts from wrong defaults.
+- A block could cap its own settings, such as `segments` of `time_partition`, in its settings model.
+  The cap then applies to every playbook that uses the block.
+  A playbook for a small model on a large machine could not raise it.
+- Every input could stay in the run form, with a description that names the option it applies to.
+  A user then sets a value that the run does not read, and nothing in the form tells them so.
 
 ## Design
 
@@ -386,6 +420,8 @@ For the order of the steps across the parts, see the [plan](0227-playbook-syntax
 `effective_inputs` returns the inputs of a playbook, with those that its nested playbooks pass up.
 `apply_settings` merges the settings of a run into the `with` of each step.
 `find_playbook_issues` returns every problem with a playbook and a set of input values, and raises nothing.
+It checks the default and every value of an input against a strict pydantic type.
+`playbook` builds that type from the type, the options, and the bounds of the input.
 `plan` returns the steps that run, with the settings and the selection of each and every expression evaluated.
 Checking a run, dispatching it, and listing its steps all use `plan`, so they cannot disagree.
 [Playbook syntax](../../reference/playbook/syntax.md) is the reference for the format.
@@ -426,6 +462,7 @@ Where a problem has a place, it also has `issues` with the path of the step and 
 
 The frontend has no evaluator and no copy of the rules of a block.
 It builds the run form from `inputs`, checks a draft through the validation endpoint while the user edits, and shows each issue on its field.
+The run form hides each input that the validation endpoint lists as skipped.
 The flow view shows every block step, nested steps included, with its selection, its own status, its failure, and its log.
 The Inspect tab opens the output of a run, with the intermediate results of its steps under it.
 
