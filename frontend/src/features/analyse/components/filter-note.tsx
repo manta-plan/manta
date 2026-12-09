@@ -5,8 +5,8 @@
 import { LuListFilter } from "react-icons/lu";
 import { activeDimensions, useInspectFilters, type FilterDimension } from "../lib/inspect-filters";
 
-// Says a widget is narrowed by its tab's filter widgets: "filtered" when one
-// of the dimensions they filter on is one the widget uses.
+// Says an element is narrowed by its tab's filter elements: "filtered" when one
+// of the dimensions they filter on is one the element uses.
 export function FilterNote({ filteredBy }: { filteredBy: FilterDimension[] }) {
   const { filters } = useInspectFilters();
   const isFiltered = activeDimensions(filters).some((dimension) => filteredBy.includes(dimension));

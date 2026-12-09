@@ -109,6 +109,9 @@ export function DashboardsPanel() {
   const [, navigate] = useLocation();
   const selectedDashboardId = useProjectStore((s) => s.selectedDashboardId);
   const dashboards = useProjectStore((s) => s.dashboards);
+  const status = useProjectStore((s) => s.dashboardsStatus);
+  const loadError = useProjectStore((s) => s.dashboardsError);
+  const loadDashboards = useProjectStore((s) => s.loadProjectDashboards);
   const duplicateDashboard = useProjectStore((s) => s.duplicateDashboard);
   const deleteDashboard = useProjectStore((s) => s.deleteDashboard);
   const createDashboard = useProjectStore((s) => s.createDashboard);
@@ -168,7 +171,22 @@ export function DashboardsPanel() {
             </div>
           ),
         )}
-      {dashboards.length === 0 && (
+      {status === "loading" && (
+        <div className="text-surface-400 px-3 py-2 text-[12px]">Loading your dashboards…</div>
+      )}
+      {status === "error" && (
+        <div className="text-surface-400 px-3 py-2 text-[12px] leading-5">
+          Couldn’t load your dashboards{loadError ? `: ${loadError}` : ""}.{" "}
+          <button
+            type="button"
+            onClick={() => void loadDashboards(projectId)}
+            className="text-accent-300 hover:text-accent-200 outline-none focus-visible:underline"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+      {status === "ready" && dashboards.length === 0 && (
         <div className="text-surface-400 px-3 py-2 text-[12px] leading-5">
           None yet.{" "}
           <button
@@ -187,7 +205,7 @@ export function DashboardsPanel() {
         title="Delete dashboard"
         description={
           toDelete
-            ? `Delete ${toDelete.name}? Its tabs and widgets are removed.${frozenUnder(toDelete.id).length > 0 ? " Its frozen copies are kept." : ""}`
+            ? `Delete ${toDelete.name}? Its tabs and elements are removed.${frozenUnder(toDelete.id).length > 0 ? " Its frozen copies are kept." : ""}`
             : ""
         }
         onConfirm={confirmDelete}

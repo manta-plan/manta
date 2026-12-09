@@ -10,9 +10,11 @@ import { shortId } from "../graph/graph-look";
 import {
   LEVEL_PADDING,
   boundsOf,
+  cameraBounds,
   locationPoints,
   padBounds,
   selectionBounds,
+  type Bounds,
   type LngLat,
 } from "../map/map-geo";
 import {
@@ -56,6 +58,31 @@ const buses = [
 ];
 
 describe("map geometry", () => {
+  it("waits for the new entity or level before moving the camera", () => {
+    const record: Bounds = [
+      [0, 0],
+      [10, 10],
+    ];
+    const level: Bounds = [
+      [1, 1],
+      [5, 5],
+    ];
+    const first: Bounds = [
+      [2, 2],
+      [3, 3],
+    ];
+    const next: Bounds = [
+      [3, 3],
+      [4, 4],
+    ];
+    expect(cameraBounds(first, level, record)).toEqual(first);
+    expect(cameraBounds("loading", level, record)).toBeNull();
+    expect(cameraBounds(next, level, record)).toEqual(next);
+    expect(cameraBounds(null, "loading", record)).toBeNull();
+    expect(cameraBounds(null, level, record)).toEqual(level);
+    expect(cameraBounds(null, null, record)).toEqual(record);
+  });
+
   it("places a location at the bus named after it, else its first with coordinates", () => {
     const points = locationPoints(buses);
     expect(points.get("BE0 1")).toEqual([4.5, 50.9]);

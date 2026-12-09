@@ -9,6 +9,7 @@ import {
   FiClock,
   FiRefreshCw,
   FiSkipForward,
+  FiSlash,
   FiXCircle,
 } from "react-icons/fi";
 import type { RunStatus } from "./types";
@@ -55,6 +56,14 @@ export function isRunFinished(status: string) {
   );
 }
 
+/**
+ * A run the user can stop: queued, claimed or running. Not one that is already being
+ * cancelled, and not one whose status is unknown.
+ */
+export function isRunStoppable(status: string) {
+  return ["SCHEDULED", "PENDING", "RUNNING"].includes(normalizeRunStatus(status));
+}
+
 /** A run or step that ended in failure: its message says why. */
 export function isRunFailed(status: string) {
   return ["FAILED", timedOutStatus, "CRASHED"].includes(normalizeRunStatus(status));
@@ -86,6 +95,8 @@ export function formatRunStatus(status: string) {
 const statusHints: Record<string, string> = {
   [queuedStatus]: "Waiting for a free slot. The run starts once another run finishes.",
   [timedOutStatus]: "The run took longer than allowed and was stopped.",
+  CANCELLING: "Stopping. It still counts toward your run limit until it has stopped.",
+  CANCELLED: "Stopped before it finished.",
   [skippedStatus]: "Its condition is false for this run's settings, so it does not run.",
   [notStartedStatus]: "Waiting for the steps before it, or left out because one of them failed.",
 };
@@ -114,6 +125,14 @@ export function getStatusBadgeMeta(status: RunStatus): {
         icon: FiRefreshCw,
         iconClassName: "animate-spin",
       };
+    case "CANCELLING":
+      return {
+        badgeClassName: "bg-surface-700 text-surface-300",
+        icon: FiRefreshCw,
+        iconClassName: "animate-spin",
+      };
+    case "CANCELLED":
+      return { badgeClassName: "bg-surface-700 text-surface-400", icon: FiSlash };
     case skippedStatus:
       return { badgeClassName: "bg-surface-700 text-surface-400", icon: FiSkipForward };
     case "SCHEDULED":

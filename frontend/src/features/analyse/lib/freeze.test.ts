@@ -40,7 +40,7 @@ const live = (): Dashboard => ({
       comparison: "latest:none",
       items: [
         { id: "w1", kind: "note", text: "hello", result: "latest:res", comparison: null },
-        { id: "w2", kind: "preset", widgetId: "load" },
+        { id: "w2", kind: "preset", elementId: "load" },
       ],
     },
     { id: "t2", label: "Two", items: [] },
@@ -90,7 +90,7 @@ describe("freezing a dashboard", () => {
     });
   });
 
-  it("makes a new dashboard with new widget ids and leaves the live one alone", () => {
+  it("makes a new dashboard with new element ids and leaves the live one alone", () => {
     const dashboard = live();
     const before = JSON.stringify(dashboard);
     const frozen = freeze(dashboard);
@@ -110,10 +110,10 @@ describe("freezing a dashboard", () => {
 });
 
 describe("the freeze summary", () => {
-  it("counts tabs and widgets and names each run once", () => {
+  it("counts tabs and elements and names each run once", () => {
     expect(freezeSummary(RUNS, live())).toEqual({
       tabs: 2,
-      widgets: 2,
+      elements: 2,
       results: ["Base #12", "Base #11", "High RES #3"],
       comparisons: ["High RES #3", "latest:none"],
     });

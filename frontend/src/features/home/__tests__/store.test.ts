@@ -92,14 +92,13 @@ describe("mergeBackendProjects", () => {
     expect(result[0].name).toBe("Name uuid-a");
   });
 
-  it("keeps the browser-only record and welcome flag", () => {
+  it("keeps the browser-only record", () => {
     const [merged] = mergeBackendProjects(
-      [project("uuid-a", { recordId: "rec", showWelcome: true })],
+      [project("uuid-a", { recordId: "rec" })],
       [backend("uuid-a")],
     );
 
     expect(merged.recordId).toBe("rec");
-    expect(merged.showWelcome).toBe(true);
   });
 
   it("returns nothing for an empty backend list", () => {

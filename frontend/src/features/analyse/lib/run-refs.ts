@@ -5,16 +5,16 @@
 import type { Dashboard, DashboardTab } from "../data/dashboards";
 import { plural } from "../../level/tiles/format";
 import type { Run, RunRefs } from "./run-source";
-import type { WidgetSetItem } from "./widget-sets";
+import type { ElementSetItem } from "./element-sets";
 
-// Which run a widget draws and compares with. A reference is `latest:<scenario>`, which
+// Which run an element draws and compares with. A reference is `latest:<scenario>`, which
 // follows the newest finished run of the scenario, or a run's id, which stays on that run.
-// A widget uses its own reference, else its tab's, else the dashboard's.
+// An element uses its own reference, else its tab's, else the dashboard's.
 
 export type RefField = "result" | "comparison";
-export type RefLevel = "widget" | "tab" | "dashboard";
+export type RefLevel = "element" | "tab" | "dashboard";
 
-/** Where a reference is set: the dashboard, one of its tabs, or one widget of a tab. */
+/** Where a reference is set: the dashboard, one of its tabs, or one element of a tab. */
 export type RefScope = { tabId?: string; itemId?: string };
 
 const LATEST_PREFIX = "latest:";
@@ -43,7 +43,7 @@ export function resolveRef(
   tab?: RunRefs,
   item?: RunRefs,
 ): ResolvedRef {
-  if (item && item[field] !== undefined) return { ref: item[field] ?? null, level: "widget" };
+  if (item && item[field] !== undefined) return { ref: item[field] ?? null, level: "element" };
   if (tab && tab[field] !== undefined) return { ref: tab[field] ?? null, level: "tab" };
   return { ref: dashboard[field], level: "dashboard" };
 }
@@ -116,7 +116,7 @@ export function describeRef(runs: Run[], ref: string | null): string {
 }
 
 /**
- * The results a widget draws and compares, from its references. A reference that names no
+ * The results an element draws and compares, from its references. A reference that names no
  * finished run falls back to the first result, and a comparison with the result itself is none.
  */
 export function resolveSelection<T extends { id: string }>(
@@ -135,11 +135,11 @@ export function setsOwn(values: RunRefs): boolean {
   return values.result !== undefined || values.comparison !== undefined;
 }
 
-/** How many tabs and widgets of the dashboard set a reference of their own. */
-export function countOverrides(dashboard: Dashboard): { tabs: number; widgets: number } {
+/** How many tabs and elements of the dashboard set a reference of their own. */
+export function countOverrides(dashboard: Dashboard): { tabs: number; elements: number } {
   return {
     tabs: dashboard.tabs.filter(setsOwn).length,
-    widgets: dashboard.tabs.flatMap((tab) => tab.items).filter(setsOwn).length,
+    elements: dashboard.tabs.flatMap((tab) => tab.items).filter(setsOwn).length,
   };
 }
 
@@ -148,9 +148,12 @@ export function summaryLine(runs: Run[], dashboard: Dashboard): string {
     describeRef(runs, dashboard.result),
     `compared with ${describeRef(runs, dashboard.comparison)}`,
   ];
-  const { tabs, widgets } = countOverrides(dashboard);
-  const own = [tabs > 0 ? plural(tabs, "tab") : "", widgets > 0 ? plural(widgets, "widget") : ""];
-  const total = tabs + widgets;
+  const { tabs, elements } = countOverrides(dashboard);
+  const own = [
+    tabs > 0 ? plural(tabs, "tab") : "",
+    elements > 0 ? plural(elements, "element") : "",
+  ];
+  const total = tabs + elements;
   if (total > 0)
     parts.push(
       `${own.filter(Boolean).join(" and ")} ${total === 1 ? "sets its own" : "set their own"}`,
@@ -164,7 +167,7 @@ function assign<T extends RunRefs>(target: T, field: RefField, value: string | n
   return (value === undefined ? rest : { ...rest, [field]: value }) as T;
 }
 
-/** The dashboard with one reference set at a scope; `undefined` clears a tab's or widget's own. */
+/** The dashboard with one reference set at a scope; `undefined` clears a tab's or element's own. */
 export function withRef(
   dashboard: Dashboard,
   scope: RefScope,
@@ -181,7 +184,7 @@ export function withRef(
     return {
       ...tab,
       items: tab.items.map((item) =>
-        item.id === scope.itemId ? (assign(item, field, value) as WidgetSetItem) : item,
+        item.id === scope.itemId ? (assign(item, field, value) as ElementSetItem) : item,
       ),
     };
   });

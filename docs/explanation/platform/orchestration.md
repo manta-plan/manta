@@ -155,6 +155,7 @@ So the backend limits the active runs of one user, to the number in the `MANTA_M
 A run is active until its flow run reaches a final state, so a run that is still `SCHEDULED` counts.
 The backend counts over all of the user's projects, and asks Prefect for the states, because it stores none itself.
 While a user is at the limit, `POST /v1/runs` refuses their run with HTTP 429, and the web app shows the reason.
+A user at the limit can [stop one of their runs](run-lifecycle.md#stopping-a-run) to start another.
 
 Prefect has no limit per user, because it does not know which user a flow run belongs to.
 That is why this limit lives in the backend, unlike the limit on the pool.

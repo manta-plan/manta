@@ -21,7 +21,7 @@ import { useAppStore } from "../store";
 import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 
 // The beta gives every tester one project, with the example data copied in: creating and
 // removing projects is off until a project can choose its data.
@@ -144,6 +144,9 @@ export function ProjectsSection() {
         <div className={projectsGrid}>
           {projects.data.map((project) => (
             <div
+              data-tour={
+                project.name.toLowerCase() === "example project" ? "example-project" : undefined
+              }
               key={project.uuid}
               className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
             >

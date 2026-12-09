@@ -4,7 +4,7 @@
 
 import { LuDatabase, LuRotateCw } from "react-icons/lu";
 import type { StoreSummary } from "../../project/lib/record-server/api";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { skeletonWidth } from "../../project/lib/skeleton";
 import { HomeCard, HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";

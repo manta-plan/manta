@@ -22,17 +22,17 @@ const catalogue: ResultCatalogue = {
 };
 
 describe("resolveShownResult", () => {
-  it("follows the widget's own result over the toolbar's", () => {
+  it("follows the element's own result over the toolbar's", () => {
     const shown = resolveShownResult(catalogue, "c", { resultId: "b", comparisonId: "" });
-    expect(shown.id, "the widget's result wins").toBe("c");
+    expect(shown.id, "the element's result wins").toBe("c");
   });
 
-  it("falls back to the toolbar's selection outside a widget", () => {
+  it("falls back to the toolbar's selection outside an element", () => {
     const shown = resolveShownResult(catalogue, "", { resultId: "b", comparisonId: "" });
     expect(shown.id).toBe("b");
   });
 
-  it("falls back when the widget names a result that is gone", () => {
+  it("falls back when the element names a result that is gone", () => {
     const shown = resolveShownResult(catalogue, "gone", { resultId: "", comparisonId: "" });
     expect(shown.id, "the newest result").toBe("a");
   });

@@ -7,6 +7,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Response, Security, status
 
+from manta.routes.v1.datarecord_session_responses import (
+    DELETE_REGISTRATION_RESPONSES,
+    REGISTRATION_RESPONSES,
+    SESSION_RESPONSES,
+)
 from manta.routes.v1.requests.datarecord_session_request import (
     PutDatarecordSessionRegistrationRequest,
     RegistrationName,
@@ -34,6 +39,7 @@ quack_auth_router = APIRouter(prefix="/datarecord-session", tags=["datarecord-se
             "description": "The session is open, but the replay skipped the registrations "
             "in `skipped_registrations`",
         },
+        **SESSION_RESPONSES,
     },
 )
 def open_datarecord_session(
@@ -57,7 +63,11 @@ def suspend_datarecord_session(
     service.suspend(project_uuid, user=current_user)
 
 
-@router.get("/registrations/{name}", response_model=DatarecordSessionRegistrationResult)
+@router.get(
+    "/registrations/{name}",
+    response_model=DatarecordSessionRegistrationResult,
+    responses=REGISTRATION_RESPONSES,
+)
 def get_datarecord_session_registration(
     project_uuid: UUID,
     name: RegistrationName,
@@ -67,7 +77,11 @@ def get_datarecord_session_registration(
     return service.get_registration(project_uuid, user=current_user, name=name)
 
 
-@router.put("/registrations/{name}", response_model=DatarecordSessionRegistrationResult)
+@router.put(
+    "/registrations/{name}",
+    response_model=DatarecordSessionRegistrationResult,
+    responses=REGISTRATION_RESPONSES,
+)
 def put_datarecord_session_registration(
     project_uuid: UUID,
     name: RegistrationName,
@@ -78,7 +92,11 @@ def put_datarecord_session_registration(
     return service.put_registration(project_uuid, user=current_user, name=name, request=request)
 
 
-@router.delete("/registrations/{name}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/registrations/{name}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=DELETE_REGISTRATION_RESPONSES,
+)
 def delete_datarecord_session_registration(
     project_uuid: UUID,
     name: RegistrationName,

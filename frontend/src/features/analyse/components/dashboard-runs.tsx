@@ -14,7 +14,7 @@ import {
   type RefField,
   type RefScope,
 } from "../lib/run-refs";
-import { useWidgetItem } from "../lib/widget-set-context";
+import { useElementItem } from "../lib/element-set-context";
 import { useRuns } from "../lib/use-runs";
 import { RunLabels } from "./frozen-view";
 import { RunPicker } from "./run-picker";
@@ -102,11 +102,11 @@ export function TabRunGroup({
   );
 }
 
-/** Result and vs pickers for the widget whose card this renders in; nothing for a widget that draws no result. */
-export function WidgetRunPickers() {
-  const widget = useWidgetItem();
-  if (!widget?.runs) return null;
-  const { item, runs } = widget;
+/** Result and vs pickers for the element whose card this renders in; nothing for an element that draws no result. */
+export function ElementRunPickers() {
+  const element = useElementItem();
+  if (!element?.runs) return null;
+  const { item, runs } = element;
   if (runs.labelOf)
     return (
       <RunLabels
@@ -122,9 +122,9 @@ export function WidgetRunPickers() {
       />
     );
   return (
-    <div role="group" aria-label="Widget runs" className="flex items-center gap-1.5">
+    <div role="group" aria-label="Element runs" className="flex items-center gap-1.5">
       <RunPicker
-        label="Widget result"
+        label="Element result"
         field="result"
         value={item.result}
         inherited={runs.inherited.result}
@@ -135,7 +135,7 @@ export function WidgetRunPickers() {
         <>
           <span className="text-surface-400 text-[11px]">vs</span>
           <RunPicker
-            label="Widget comparison"
+            label="Element comparison"
             field="comparison"
             value={item.comparison}
             inherited={runs.inherited.comparison}

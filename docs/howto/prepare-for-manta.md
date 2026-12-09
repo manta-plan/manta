@@ -177,6 +177,8 @@ To prepare, write one configuration for each block as [pydantic](https://docs.py
 - List only the settings that the block reads.
   If your workflow has one configuration file for all its steps, split it by block.
 - Give each setting a type and a default, and state the values it accepts.
+- Write a docstring under each setting that says what it does, its unit, and what `None` means where it accepts `None`.
+  Manta shows this text as help next to the setting.
 - If a rule joins two settings, write it as a check in the model.
   `TimePartitionConfig` in the block above refuses a configuration unless exactly one of `segments` and `n_hours` is set.
 - If a step reads a value from an environment variable, make it a setting.

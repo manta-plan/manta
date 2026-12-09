@@ -84,7 +84,7 @@ We maintain the following core blocks and playbooks in the Manta project:
 - `myopic_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over multiple investment periods using _myopic foresight_ capacity expansion.
   That is, each investment period is optimised sequentially, using the decisions made in the previous period as the starting conditions for the next.
   It converts a data record to a PyPSA model to undertake this optimisation.
-  Its output is per-period capacity investment and timeseries dispatch decision result attributes.
+  Its output is one result layer with the capacity investment and timeseries dispatch decision result attributes of every investment period.
 - `overnight_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over a single investment period using _overnight_ (a.k.a. end-state) capacity expansion.
   That is, a single future investment period (e.g. 2050) is optimised with only information about capacities installed today.
   Decisions made in intermediate periods are not considered as only the end state of the system is being optimised.

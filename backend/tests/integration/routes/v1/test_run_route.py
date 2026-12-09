@@ -461,7 +461,8 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
 
     # Then each is accepted or refused, and no more are accepted than the limit
     at_limit = (
-        f"Active run limit reached ({limit}). Wait for one of your runs to finish, then try again."
+        f"Active run limit reached ({limit}). "
+        "Wait for one of your runs to finish, or stop one, then try again."
     )
     in_flight = "Another run of yours is still being started. Try again in a moment."
     accepted = [response for response in responses if response.status_code == 201]
@@ -487,6 +488,79 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     # And once one of their runs has finished, the user can start another
     _wait_for_terminal_status(app_server, accepted[0].json()["uuid"], new_user_headers)
     _create_run(app_server, projects[0], example_store, new_user_headers)
+
+
+def _wait_for_no_active_step(
+    app_server: str,
+    run_uuid: str,
+    headers: dict[str, str],
+    timeout: float = _RUN_COMPLETION_TIMEOUT,
+) -> list[str]:
+    """Waits until no step of the run is queued, running or being cancelled, and returns
+    the status of each step."""
+    deadline = time.monotonic() + timeout
+    statuses: list[str] = []
+    while time.monotonic() < deadline:
+        statuses = [step["status"] for step in _get_steps(app_server, run_uuid, headers)]
+        if not {"SCHEDULED", "PENDING", "RUNNING", "CANCELLING"} & set(statuses):
+            return statuses
+        time.sleep(0.5)
+    raise TimeoutError(f"Run {run_uuid} still has an active step after {timeout}s: {statuses}")
+
+
+def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
+    app_server: str,
+    prefect_service: dict[str, str],
+    new_user_headers: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+    max_concurrent_runs_per_user: int,
+) -> None:
+    # Given a user with as many active runs as they may have at once
+    headers = new_user_headers
+    project_uuid = _create_project(app_server, headers)
+    _wait_for_deployment_registered(prefect_service)
+    run_uuids = [
+        _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+        for _ in range(max_concurrent_runs_per_user)
+    ]
+    refused = httpx2.post(
+        f"{app_server}/v1/runs",
+        json={
+            "project_uuid": project_uuid,
+            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
+            **example_store(project_uuid),
+        },
+        headers=headers,
+    )
+    assert refused.status_code == 429, refused.text
+
+    # When they stop each of them
+    responses = [
+        httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
+        for run_uuid in run_uuids
+    ]
+
+    # Then each is accepted, and is cancelled at once or on its way there
+    for run_uuid, response in zip(run_uuids, responses, strict=True):
+        assert response.status_code == 200, response.text
+        assert response.json()["uuid"] == run_uuid
+        assert response.json()["status"] in ("CANCELLING", "CANCELLED")
+
+    # And every run ends as cancelled, with no step left running
+    for run_uuid in run_uuids:
+        assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
+        statuses = _wait_for_no_active_step(app_server, run_uuid, headers)
+        assert "COMPLETED" not in statuses[-1:], "a stopped run does not finish its last step"
+
+    # And the user can start a run again
+    _create_run(app_server, project_uuid, example_store, headers)
+
+    # And a run that has ended cannot be stopped again
+    again = httpx2.post(f"{app_server}/v1/runs/{run_uuids[0]}/cancel", headers=headers)
+    assert again.status_code == 409
+    assert again.json()["detail"] == (
+        "The run has already finished (CANCELLED), so it cannot be stopped"
+    )
 
 
 def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
@@ -820,6 +894,9 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
     steps_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}/steps")
     assert steps_response.status_code == 401
 
+    cancel_response = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel")
+    assert cancel_response.status_code == 401
+
 
 def test_run_endpoints_reject_malformed_uuid(
     app_server: str, kc_oidc_client: KeycloakOpenID
@@ -857,6 +934,9 @@ def test_run_endpoints_reject_malformed_uuid(
 
     steps_response = httpx2.get(f"{app_server}/v1/runs/not-a-uuid/steps", headers=headers)
     assert steps_response.status_code == 422
+
+    cancel_response = httpx2.post(f"{app_server}/v1/runs/not-a-uuid/cancel", headers=headers)
+    assert cancel_response.status_code == 422
 
 
 def test_list_runs_rejects_invalid_pagination_params(
@@ -897,6 +977,7 @@ def test_run_endpoints_return_404_for_unknown_ids(
     #   GET    /runs/{run_uuid}
     #   GET    /runs/{run_uuid}/logs
     #   GET    /runs/{run_uuid}/steps
+    #   POST   /runs/{run_uuid}/cancel
     # (list_runs's equivalent is covered by test_list_runs_with_unknown_project_returns_404)
     headers = _auth_headers(app_server, kc_oidc_client)
     unknown_uuid = str(uuid4())
@@ -925,6 +1006,9 @@ def test_run_endpoints_return_404_for_unknown_ids(
 
     steps_response = httpx2.get(f"{app_server}/v1/runs/{unknown_uuid}/steps", headers=headers)
     assert steps_response.status_code == 404
+
+    cancel_response = httpx2.post(f"{app_server}/v1/runs/{unknown_uuid}/cancel", headers=headers)
+    assert cancel_response.status_code == 404
 
 
 def test_get_run_rejects_non_owner(

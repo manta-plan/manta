@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Drawer } from "@base-ui/react/drawer";
 import { LuGitCompareArrows, LuX } from "react-icons/lu";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import {
   entityLabel,
   formatNumber,

@@ -44,7 +44,10 @@ export type JsonSchemaProperty = {
   enum?: (string | number | boolean | null)[];
   const?: unknown;
   default?: unknown;
-  /** Display name, e.g. "N Hours". The config key is the property's key, e.g. `n_hours`. */
+  /**
+   * Display name, e.g. "N Hours", or "Clip `p_max_pu`" with an attribute name between
+   * backticks. The config key is the property's key, e.g. `n_hours`.
+   */
   title?: string;
   description?: string;
   minimum?: number;

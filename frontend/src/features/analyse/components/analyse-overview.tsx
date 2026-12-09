@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import type { IconType } from "react-icons";
 import { LuArrowRight, LuLayoutDashboard, LuLibrary } from "react-icons/lu";
 import { Link, useLocation, useParams } from "wouter";
-import { LIBRARY_FOLDERS } from "../lib/widget-library";
+import { LIBRARY_FOLDERS } from "../lib/element-library";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { recordResults } from "../../project/lib/record-results";
@@ -15,9 +15,9 @@ import { useLoadResultCatalogue } from "../lib/use-result-data";
 import { startAnalyseWorkspaceTour } from "../lib/analyse-tours";
 import { useProjectStore } from "../../project/store/project-store";
 import { OverviewSectionHeader, OverviewTourButton } from "./workspace-overview-parts";
-import { LinesSkeleton } from "../../../components/widget-states";
+import { LinesSkeleton } from "../../../components/element-states";
 
-// The Analyse tab's home: dashboards and the widget library, with a way into
+// The Analyse tab's home: dashboards and the element library, with a way into
 // each; the results there are to chart; and the user's own dashboards.
 
 const FIRST_DASHBOARD = BUILT_IN_DASHBOARDS[0];
@@ -79,7 +79,7 @@ function HowAnalyseWorks() {
           icon={LuLayoutDashboard}
           iconClassName="text-accent-400"
           title="Dashboards"
-          description="Pages of tabs of widgets that chart a run, or two runs side by side. Each dashboard, tab and widget picks its own runs."
+          description="Pages of tabs of elements that chart a run, or two runs side by side. Each dashboard, tab and element picks its own runs."
           count={`${BUILT_IN_DASHBOARDS.length} built-in · ${dashboards.length} yours`}
         >
           <Link
@@ -100,15 +100,15 @@ function HowAnalyseWorks() {
         <Step
           icon={LuLibrary}
           iconClassName="text-ok-500"
-          title="Widget library"
-          description="Ready-made charts and tables to add to the open tab, plus the widgets you saved to My widgets. Build your own from a query."
+          title="Element library"
+          description="Ready-made charts and tables to add to the open tab, plus the ones you saved to My elements. Build your own from a query."
           count={plural(
             LIBRARY_FOLDERS.reduce((sum, folder) => sum + folder.entries.length, 0),
-            "ready-made widget",
-            "ready-made widgets",
+            "ready-made chart",
+            "ready-made charts",
           )}
         >
-          <span className="text-surface-400 text-[11px]">Find it in the Widgets panel.</span>
+          <span className="text-surface-400 text-[11px]">Find it in the Elements panel.</span>
         </Step>
       </div>
     </section>
@@ -177,8 +177,8 @@ function Yours() {
                 {plural(dashboard.tabs.length, "tab", "tabs")} ·{" "}
                 {plural(
                   dashboard.tabs.reduce((sum, tab) => sum + tab.items.length, 0),
-                  "widget",
-                  "widgets",
+                  "element",
+                  "elements",
                 )}
               </span>
             </Link>

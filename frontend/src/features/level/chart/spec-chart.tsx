@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { format } from "echarts";
 import type { EChartsOption, SeriesOption } from "echarts";
 import { EChart } from "../../project/components/echart";
-import { timeZoom, useChartColors } from "../../project/lib/use-widget-chart";
+import { timeZoom, useChartColors } from "../../project/lib/use-element-chart";
 import { ACCENT, formatNumber, timeLabel, type ChartSpec } from "./spec";
 
 // Paints a ChartSpec: time series on a time axis (stacked areas, or a

@@ -6,7 +6,7 @@ import { viewName } from "../../project/lib/record-server/view-names";
 
 // The Analyse page's computed tables: our SQL that prepares a solved
 // result's raw tables (attributes.p, marginal_price, p_nom_opt, …) into tables
-// widgets can chart. Each is plain SQL over the record's views, written
+// elements can chart. Each is plain SQL over the record's views, written
 // without a prefix (`attributes.p`, `dimensions.snapshot`); it runs against
 // whichever result the page shows. They're listed, with their SQL and
 // assumptions, under Computed in the table registry.
@@ -50,7 +50,7 @@ export const VALUE_KINDS: { id: ValueKind; label: string; detail: string }[] = [
 ];
 
 export interface ResultQuery {
-  /** The SQL name widgets read it by: FROM supply. */
+  /** The SQL name elements read it by: FROM supply. */
   name: string;
   label: string;
   description: string;
@@ -534,7 +534,7 @@ export function compileQuerySql(
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, queries);
   if (used.length === 0) return resolveSnapshotParts(qualify(body, prefix), hasPeriods);
-  // Inlined, not materialised, so a widget's filters reach into each table.
+  // Inlined, not materialised, so an element's filters reach into each table.
   const ctes = used.map(
     (query) => `${query.name} AS NOT MATERIALIZED (\n${query.sql.trim().replace(/;\s*$/, "")}\n)`,
   );

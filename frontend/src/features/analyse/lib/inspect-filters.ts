@@ -4,8 +4,8 @@
 
 import { createContext, useContext } from "react";
 
-// The filters a tab's filter widgets apply: one set of period, bus, country
-// and carrier filters for the widgets of the tab. A widget's query follows the
+// The filters a tab's filter elements apply: one set of period, bus, country
+// and carrier filters for the elements of the tab. An element's query follows the
 // ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
 // country filter narrows the buses.
 
@@ -67,7 +67,7 @@ export function fittingControl(dimension: FilterDimension, control: FilterContro
 }
 
 /**
- * What a filter widget has picked: the values it keeps, null for all of
+ * What a filter element has picked: the values it keeps, null for all of
  * them, and an empty list for none.
  */
 export type FilterSelection = string[] | null;
@@ -87,7 +87,7 @@ function addList(current: string[], selection: string[]): string[] {
   return current.length === 0 ? picked : intersect(current, picked);
 }
 
-/** The filters that every widget filter of a tab asks for together: two on one dimension both hold. */
+/** The filters that every element filter of a tab asks for together: two on one dimension both hold. */
 export function combineFilters(filters: DimensionFilter[]): InspectFilters {
   return filters.reduce<InspectFilters>((combined, { dimension, selection }) => {
     if (selection === null) return combined;
@@ -119,7 +119,7 @@ export function activeDimensions(filters: InspectFilters): FilterDimension[] {
 }
 
 // Carrier groups an analyst would filter by. Each matches the carrier and
-// technology labels the widgets use.
+// technology labels the elements use.
 export const CARRIER_GROUPS: { id: string; label: string; color: string; match: string[] }[] = [
   {
     id: "solar",

@@ -39,11 +39,23 @@ Every call needs the header `Authorization: Bearer <API secret>`, and gets `401`
 | `GET /registrations` | | The registered names, as a list. |
 | `GET /registrations/{name}` | | The name, the prefix, the request's fields, the revision's manifest (empty for a diff), and the view names by kind. |
 | `DELETE /registrations/{name}` | | `204` |
+| `POST /commits` | `{"claim": {"id", "store", "parent", "meta", "created"}, "credentials": {"key_id", "secret", "session_token"}, "changeset": {"format": 1, "operations": [...]}}` | `201` with `{"manifest": {...}}`, the manifest of the new revision |
 
 A registration name matches `[a-z0-9][a-z0-9_-]{0,62}`, so it has at most 63 characters, and is none of `main`, `information_schema`, `pg_catalog`, `manta`, `memory`, `system` and `temp`.
 A store name is a folder directly under the root: it matches `[A-Za-z0-9][A-Za-z0-9._-]*` and does not contain `..`.
 The session answers `422` to any other name and `404` to an unknown revision or registration.
 A second `PUT` of the same body changes nothing, and a `PUT` of another body replaces the registration.
+
+A commit applies the operations in order to a working record on the claim's parent and commits it into the claim, with the claim's `meta` plus `manta.committed_at`.
+The claim is datarecord's serialised claim with the store by name, as the backend made it with `Store.claim`.
+`credentials` is the key for the claimed layer, given exactly when the root is an `s3://` one; the endpoint and region are the session's own.
+An operation is `{"op": "set", "name", "at", "where", "value"}` or the same with `values`, aligned to the one list in `at`; `add`, `remove` and table payloads come later.
+The session checks each value against the declared dtype of its target, and refuses `null` for an attribute, a number for a `bool` or `str`, a string or `bool` for a number, an integer beyond ±(2^53 − 1), and `NaN`.
+It parses the labels of a `datetime` dimension from ISO strings and refuses one with an offset, and it refuses a `where` key that is a dimension of the target.
+datarecord refuses the rest, such as an unknown name, a label off its axis, or a multi-dimension given by some of its fields.
+A refused operation answers `422` with `{"detail": {"code": "operation_refused", "index", "op", "exception", "message"}}` and commits nothing; a refused commit has the `code` `commit_refused`.
+A changeset that does not parse answers `422` with the `code` `invalid_changeset`, the `index` of the operation when all errors lie in one, and the errors in `message`.
+Any other request of the wrong shape answers FastAPI's `422` list in `detail`, each error with its `type`, `loc` and `msg` but without the `input` that may hold the credential.
 
 A registration of a revision contains these views:
 

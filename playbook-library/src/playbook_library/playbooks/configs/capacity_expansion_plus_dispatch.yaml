@@ -24,4 +24,5 @@ dispatch:
     overlap: 24
     solver_options:
       solver: simplex
-  load_shedding: {}
+  preparation:
+    load_shedding: {}

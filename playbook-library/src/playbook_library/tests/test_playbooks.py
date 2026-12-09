@@ -90,7 +90,7 @@ EXPANSION_SOLVERS = {"overnight": HIPO, "myopic": IPX, "perfect": HIPO}
                 "expansion_myopic": {"optimize_config": IPX},
                 "expansion_perfect": {"optimize_config": HIPO},
                 "dispatch": {
-                    "load_shedding": {},
+                    "preparation": {"load_shedding": {}},
                     "optimize_config": {"horizon": 168, "overlap": 24, **SIMPLEX},
                 },
             },
@@ -158,7 +158,7 @@ def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expa
         "dispatch": {
             "periods": [period],
             "aggregation": COUNTRIES_AND_GROUPS,
-            "load_shedding": {},
+            "preparation": {"load_shedding": {}},
             "optimize_config": {**HIGHS, "horizon": 168, "overlap": 24, **SIMPLEX},
         },
     }

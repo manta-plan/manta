@@ -23,7 +23,8 @@ Two kinds of pool, because the two kinds of work want different things:
 It also registers the two automations that clear up after a playbook run whose
 process is gone: one ends the run as `CRASHED` once its heartbeats stop, the
 other cancels the step it was waiting for. docs/explanation/platform/orchestration.md
-describes both.
+describes both. A third ends a cancellation that no worker acted on (see
+`unfinished_cancellation_automation`).
 
 This is the local apply layer: `playbook` works out *what* a playbook needs, and
 this file decides *how* it exists here. A Kubernetes-based apply layer is the
@@ -74,6 +75,11 @@ a run a `cd` rather than a copy.
 
 SILENT_RUN_AUTOMATION = "crash-silent-playbook-runs"
 UNAWAITED_STEP_AUTOMATION = "cancel-unawaited-playbook-steps"
+UNFINISHED_CANCELLATION_AUTOMATION = "finish-playbook-run-cancellations"
+
+CANCELLATION_TIMEOUT_SECONDS = 60
+"""How long a playbook run may stay `CANCELLING`. Twice the 30 seconds Prefect gives
+the process of a run to exit before it kills it."""
 
 HEARTBEAT_EVENT = "prefect.flow-run.heartbeat"
 
@@ -263,6 +269,41 @@ def unawaited_step_automation(timeout_seconds: int) -> AutomationCore:
     )
 
 
+def unfinished_cancellation_automation(timeout_seconds: int) -> AutomationCore:
+    """The automation that ends a cancellation which the playbook worker did not act on.
+
+    A `run-playbook` flow run that is `CANCELLING` for `timeout_seconds` without
+    ending is set to `CANCELLED`. The worker normally does that itself after it has
+    ended the process of the run. It misses a cancellation that arrives while it is
+    starting that process: the process then refuses to run a flow that is being
+    cancelled and exits, and nothing ends the flow run. The step of such a run, if
+    it has one, is left to `unawaited_step_automation`.
+    """
+    return AutomationCore(
+        name=UNFINISHED_CANCELLATION_AUTOMATION,
+        description=(
+            f"Ends a {PLAYBOOK_FLOW_NAME} flow run as cancelled once it has been cancelling "
+            f"for {timeout_seconds} seconds, so that a cancellation the worker missed "
+            "does not keep the run active."
+        ),
+        trigger=_silence_trigger(
+            PLAYBOOK_FLOW_NAME,
+            after={CANCELLING_EVENT},
+            expect=set(ENDED_EVENTS),
+            timeout_seconds=timeout_seconds,
+        ),
+        actions=[
+            ChangeFlowRunState(
+                state=StateType.CANCELLED,
+                message=(
+                    "The run was still being cancelled after "
+                    f"{timeout_seconds} seconds, so it was ended."
+                ),
+            )
+        ],
+    )
+
+
 def replace_automation(automation: AutomationCore) -> None:
     """Register an automation, in place of any earlier one of the same name.
 
@@ -340,6 +381,7 @@ def main() -> None:
     heartbeat_timeout = config.playbook_heartbeat_timeout_seconds()
     replace_automation(silent_run_automation(heartbeat_timeout))
     replace_automation(unawaited_step_automation(heartbeat_timeout))
+    replace_automation(unfinished_cancellation_automation(CANCELLATION_TIMEOUT_SECONDS))
     watch_unfinished_runs()
 
 

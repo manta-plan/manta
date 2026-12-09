@@ -69,16 +69,20 @@ export function appendLogLines(lines: string[], offset: number, newLines: string
   return seen < 0 || seen >= newLines.length ? lines : [...lines, ...newLines.slice(seen)];
 }
 
-/** Ajv errors of the active steps, by step id. A step without errors has no entry. */
+/**
+ * Ajv errors of the active steps, by step id. A step without errors has no entry. `resolved` has
+ * the settings of each step as the backend's check resolved them, when it has answered.
+ */
 export function getStepErrors(
   detail: PlaybookDetail,
   settings: RunSettings,
   skippedStepIds: string[],
+  resolved?: RunSettings,
 ): Map<string, FieldError[]> {
   const byStep = new Map<string, FieldError[]>();
 
   for (const step of getActiveSteps(detail, skippedStepIds)) {
-    const found = validateStep(step, settings[step.id] ?? {});
+    const found = validateStep(step, settings[step.id] ?? {}, resolved?.[step.id]);
 
     if (found.length > 0) {
       byStep.set(step.id, found);

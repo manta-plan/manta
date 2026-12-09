@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+name: User sync
+
+# Brings the Keycloak accounts of an instance in step with the users in a
+# Google Sheet: every hour for the instances in the repository variable
+# USER_SYNC_INSTANCES, and by hand for one instance (Actions > User sync > Run
+# workflow). The sheet, the one-time setup and the meaning of a failed run are
+# in tools/user-sync/README.md.
+#
+# The runner reads and checks the sheet (tools/user-sync/read_sheet.py), then
+# sends the rows over SSH to the VM, where a throwaway container applies them
+# to Keycloak (tools/user-sync/apply-on-vm.sh). Keycloak stays unpublished.
+#
+# Two refs are involved. The workflow and read_sheet.py come from the branch
+# the workflow runs from; apply-on-vm.sh and apply.py are the ones of the
+# commit that was last deployed to the VM.
+#
+# The rows contain every password and are not secrets that GitHub masks. They
+# go from a shell variable into the SSH connection's stdin: never echo them,
+# and never put them in a step output, an artifact or a file.
+#
+# Scheduled runs are off until USER_SYNC_INSTANCES is set, so merging this
+# changes nothing by itself. Keep pull_request triggers out of this workflow:
+# it runs with the repository's trust.
+
+on:
+  workflow_dispatch:
+    inputs:
+      vm_name:
+        description: VM name of the instance (<vm_name>.manta-plan.org)
+        required: true
+        type: string
+      gcp_project:
+        description: GCP project that hosts the VM
+        required: true
+        type: string
+      dry_run:
+        description: Only log the changes, make none
+        type: boolean
+        default: false
+      allow_mass_disable:
+        description: Apply a sheet that disables more than 5 accounts and more than a tenth of them
+        type: boolean
+        default: false
+  schedule:
+    # Not on the hour, when GitHub starts scheduled workflows latest.
+    - cron: "17 * * * *"
+
+permissions:
+  contents: read
+  id-token: write # for Workload Identity Federation
+
+jobs:
+  # A scheduled run has no inputs, so the instances come from a variable.
+  instances:
+    name: Instances
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: List the instances to sync
+        id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          INSTANCES: ${{ vars.USER_SYNC_INSTANCES }}
+          INPUT_VM_NAME: ${{ inputs.vm_name }}
+          INPUT_GCP_PROJECT: ${{ inputs.gcp_project }}
+          DEFAULT_ZONE: ${{ vars.GCP_ZONE }}
+          DEFAULT_SHEET_ID: ${{ vars.USER_SYNC_SHEET_ID }}
+          GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          USER_SYNC_SHEET_SERVICE_ACCOUNT: ${{ vars.USER_SYNC_SHEET_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          if ! all=$(jq -c 'if type == "array" then . else error("not a list") end' <<<"${INSTANCES:-[]}"); then
+            echo "::error::Repository variable USER_SYNC_INSTANCES is not a JSON list. Write it as [{\"vm_name\": \"app\", \"gcp_project\": \"my-project\"}]."
+            exit 1
+          fi
+          # A run by hand takes the zone and the sheet of its instance from the
+          # variable too, when the instance is listed there.
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            all=$(jq -c --arg vm "$INPUT_VM_NAME" --arg project "$INPUT_GCP_PROJECT" \
+              '[(map(select(.vm_name == $vm and .gcp_project == $project))[0] // {}) + {vm_name: $vm, gcp_project: $project}]' <<<"$all")
+          fi
+          matrix=$(jq -c --arg zone "$DEFAULT_ZONE" --arg sheet "$DEFAULT_SHEET_ID" \
+            'map({vm_name, gcp_project, zone: (.zone // $zone), sheet_id: (.sheet_id // $sheet)})' <<<"$all")
+
+          if [ "$matrix" = "[]" ]; then
+            echo "Repository variable USER_SYNC_INSTANCES lists no instance, so this run syncs none."
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          failed=0
+          for name in GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT USER_SYNC_SHEET_SERVICE_ACCOUNT; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository variable $name is not set (Settings > Secrets and variables > Actions > Variables)."
+              failed=1
+            fi
+          done
+          # The same rules as the Deploy workflow has for a VM name and a project.
+          faults=$(jq -r '.[] | . as $i | (
+              (if ($i.vm_name // "" | test("^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$")) then empty else "vm_name is not a VM name" end),
+              (if ($i.gcp_project // "" | test("^[a-z][a-z0-9-]{4,28}[a-z0-9]$")) then empty else "gcp_project is not a GCP project ID" end),
+              (if ($i.zone | test("^[a-z]+-[a-z0-9]+-[a-z]$")) then empty else "it has no zone, and the repository variable GCP_ZONE is not set" end),
+              (if ($i.sheet_id | test("^[A-Za-z0-9_-]+$")) then empty else "it has no sheet_id, and the repository variable USER_SYNC_SHEET_ID is not set" end)
+            ) | "::error::Instance \($i.vm_name // "without a vm_name"): \(.)."' <<<"$matrix")
+          if [ -n "$faults" ]; then
+            echo "$faults"
+            failed=1
+          fi
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          exit "$failed"
+
+  sync:
+    name: Sync ${{ matrix.instance.vm_name }}
+    needs: instances
+    if: ${{ needs.instances.outputs.matrix != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # One instance that fails does not stop the others.
+      fail-fast: false
+      matrix:
+        instance: ${{ fromJSON(needs.instances.outputs.matrix) }}
+    # One run per VM at a time: of two runs that overlap, the one with the
+    # older reading of the sheet could apply last and undo a password.
+    concurrency:
+      group: user-sync-${{ matrix.instance.vm_name }}
+      cancel-in-progress: false
+    # The values reach the scripts as environment variables, never interpolated
+    # into shell code.
+    env:
+      VM_NAME: ${{ matrix.instance.vm_name }}
+      GCP_PROJECT: ${{ matrix.instance.gcp_project }}
+      GCP_ZONE: ${{ matrix.instance.zone }}
+      USER_SYNC_SHEET_ID: ${{ matrix.instance.sheet_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+
+      - name: Install what reads the sheet
+        working-directory: tools/user-sync
+        run: uv sync --locked --no-dev
+
+      # First, so that the deploy identity below is the one gcloud ends up
+      # with. This account can read the sheet and nothing else.
+      - name: Authenticate as the reader of the sheet
+        id: sheet
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.USER_SYNC_SHEET_SERVICE_ACCOUNT }}
+
+      - name: Authenticate as the deploy identity
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Read the sheet and apply it on the VM
+        env:
+          SHEET_CREDENTIALS: ${{ steps.sheet.outputs.credentials_file_path }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          ALLOW_MASS_DISABLE: ${{ inputs.allow_mass_disable }}
+        run: |
+          set -euo pipefail
+          flags=""
+          if [ "$DRY_RUN" = "true" ]; then
+            flags="$flags --dry-run"
+          fi
+          if [ "$ALLOW_MASS_DISABLE" = "true" ]; then
+            flags="$flags --allow-mass-disable"
+          fi
+
+          # A faulty sheet ends the step here, before any connection to the VM.
+          rows=$(GOOGLE_APPLICATION_CREDENTIALS="$SHEET_CREDENTIALS" \
+            uv run --project tools/user-sync --no-sync python tools/user-sync/read_sheet.py)
+
+          # printf is a shell builtin, so the rows are on no command line.
+          script=/opt/manta/tools/user-sync/apply-on-vm.sh
+          printf '%s' "$rows" | bash scripts/deploy/gcp-ssh.sh \
+            "if sudo test -f $script; then sudo bash $script$flags; else echo '::error::The commit deployed to this VM has no tools/user-sync, so nothing was changed. Deploy a commit that has it, then run the sync again.'; exit 2; fi"

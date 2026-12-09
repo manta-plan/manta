@@ -9,6 +9,7 @@ import {
   hasUnfinishedRun,
   isRunFailed,
   isRunFinished,
+  isRunStoppable,
   isStepSkipped,
   statusOptions,
 } from "../status";
@@ -44,8 +45,16 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("TIMED_OUT")).toMatch(/longer than allowed/);
   });
 
+  it("says a cancelling run is stopping and still counts toward the limit", () => {
+    expect(getRunStatusHint("CANCELLING")).toMatch(/still counts toward your run limit/);
+  });
+
+  it("says a cancelled run was stopped", () => {
+    expect(getRunStatusHint("CANCELLED")).toMatch(/Stopped before it finished/);
+  });
+
   it("has nothing to add to the other statuses", () => {
-    for (const status of ["PENDING", "RUNNING", "COMPLETED", "FAILED", "CRASHED", "CANCELLED"]) {
+    for (const status of ["PENDING", "RUNNING", "COMPLETED", "FAILED", "CRASHED"]) {
       expect(getRunStatusHint(status)).toBeNull();
     }
   });
@@ -92,5 +101,29 @@ describe("step statuses", () => {
     expect(isStepSkipped("NOT_STARTED")).toBe(false);
     expect(formatRunStatus("SKIPPED")).toBe("Skipped");
     expect(getRunStatusHint("SKIPPED")).toContain("condition is false");
+  });
+});
+
+describe("isRunStoppable", () => {
+  it("is true for a run that is queued, claimed or running", () => {
+    for (const status of ["SCHEDULED", "PENDING", "RUNNING", "running"]) {
+      expect(isRunStoppable(status), status).toBe(true);
+    }
+  });
+
+  it("is false for a run that is paused, being cancelled, finished or of unknown status", () => {
+    for (const status of [
+      "PAUSED",
+      "CANCELLING",
+      "CANCELLED",
+      "COMPLETED",
+      "FAILED",
+      "TIMED_OUT",
+      "CRASHED",
+      "UNKNOWN",
+      "",
+    ]) {
+      expect(isRunStoppable(status), status).toBe(false);
+    }
   });
 });

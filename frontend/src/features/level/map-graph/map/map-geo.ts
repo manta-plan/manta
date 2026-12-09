@@ -10,6 +10,15 @@ import type { BranchRow, BusRow } from "../map-graph-data";
 export type LngLat = [number, number];
 export type Bounds = [LngLat, LngLat];
 
+export function cameraBounds(
+  focus: Bounds | null | "loading",
+  level: Bounds | null | "loading",
+  record: Bounds | null,
+) {
+  const target = focus ?? level ?? record;
+  return target === "loading" ? null : target;
+}
+
 /** How much a level's frame (and a selection of locations) is padded, as a share of its larger side. */
 export const LEVEL_PADDING = 0.18;
 

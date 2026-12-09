@@ -26,6 +26,7 @@ export function ToolbarIconButton({
       <Tooltip.Trigger
         render={
           <Toolbar.Button
+            aria-label={label}
             data-tour={tourId}
             onClick={onClick}
             disabled={disabled}

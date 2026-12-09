@@ -40,7 +40,7 @@ services:
       retries: 20
 
   seaweedfs:
-    image: chrislusf/seaweedfs:4.05
+    image: chrislusf/seaweedfs:4.56
     # "mini" runs master+volume+filer+S3 gateway+WebDAV+Admin UI in one
     # process, with defaults auto-tuned for dev/small-scale use — SeaweedFS's
     # own purpose-built command for local S3-compatible storage.
@@ -53,7 +53,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
     ports:
       - "${S3_PORT}:8333"
-      - "${SEAWEEDFS_ADMIN_PORT}:23646" # Admin UI — cluster status, bucket/object browser
+      - "${SEAWEEDFS_ADMIN_PORT}:12535" # Admin UI — cluster status, bucket/object browser
     volumes:
       - seaweedfs-data:/data
     healthcheck:

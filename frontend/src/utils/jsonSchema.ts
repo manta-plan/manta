@@ -76,7 +76,8 @@ function isNullSchema(property: JsonSchemaProperty): boolean {
 /**
  * Works out how to edit one property of a block's config schema: which kind of
  * input it needs, whether it can be null, and what it is called. `key` is the
- * config key (`n_hours`), the title is only a label ("N Hours").
+ * config key (`n_hours`), the title is only a label ("N Hours"), which may put an
+ * attribute name between backticks ("Clip `p_max_pu`").
  */
 export function resolveSchema(
   key: string,
@@ -179,18 +180,17 @@ export function seedDefaults(
 
 export type SchemaGroup = {
   key: string;
-  /** Full path from the step's config root, e.g. ["optimize_config", "model_kwargs"]. */
+  /** Full path from the step's config root, e.g. ["optimize_config", "solver_options"]. */
   path: string[];
   resolved: ResolvedSchema;
   property: JsonSchemaProperty;
   properties: Record<string, JsonSchemaProperty>;
   required: string[];
+  /** The groups nested in this one, shown inside it. */
+  children: SchemaGroup[];
 };
 
-/**
- * Every nested group of settings, depth-first and flattened, so each one can be its own
- * top-level dropdown.
- */
+/** The nested groups of settings, in declared order, each holding its own nested groups. */
 export function collectGroups(
   properties: Record<string, JsonSchemaProperty>,
   defs: Defs,
@@ -206,17 +206,17 @@ export function collectGroups(
     }
 
     const fieldPath = [...path, key];
+    const nested = resolved.schema.properties ?? {};
 
     groups.push({
       key,
       path: fieldPath,
       resolved,
       property,
-      properties: resolved.schema.properties ?? {},
+      properties: nested,
       required: resolved.schema.required ?? [],
+      children: collectGroups(nested, defs, fieldPath),
     });
-
-    groups.push(...collectGroups(resolved.schema.properties ?? {}, defs, fieldPath));
   }
 
   return groups;

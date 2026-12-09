@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+[project]
+name = "user-sync"
+version = "0.1.0"
+description = "Brings the Keycloak accounts of a Manta instance in step with the users in a Google Sheet."
+readme = "README.md"
+# Not pinned to the backend's 3.14: read_sheet.py runs on the GitHub runner, and
+# apply.py runs in the backend's image, with the Python of that image.
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = [
+    # For read_sheet.py, on the runner.
+    "google-auth[requests]>=2.40",
+    # For apply.py. The backend's image has it already, at the backend's version;
+    # this entry is for the tests.
+    "python-keycloak>=7.1.1",
+]
+
+# The scripts are run by path, on the runner and in the backend's image, and are
+# never installed.
+[tool.uv]
+package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+# Same rules as the runner.
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+# The scripts import each other by file name.
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S", "N"]
+
+[tool.ruff.lint.per-file-ignores]
+# S101: bare `assert` is how pytest expresses assertions.
+# S105/S106: test fixtures spell out fake credentials on purpose.
+"tests/**" = ["S101", "S105", "S106"]

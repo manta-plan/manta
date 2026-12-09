@@ -3,13 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { CustomQuery } from "./custom-query";
-import { BUILT_IN_WIDGET_SPECS, follow } from "./built-in-widget-specs";
+import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 
-// What the "Difference between runs" widget can compare, by the view it
+// What the "Difference between runs" element can compare, by the view it
 // draws: each option is a query run for both runs, so the options are the
-// built-in widgets' own queries where there is one.
+// built-in elements' own queries where there is one.
 
-export const DIFFERENCE_WIDGET_ID = "run-difference";
+export const DIFFERENCE_ELEMENT_ID = "run-difference";
 
 export type DifferenceView = "bars" | "time" | "map";
 
@@ -21,8 +21,8 @@ export interface DifferenceOption {
 
 const builtIn = (id: string, label?: string): DifferenceOption => ({
   id,
-  label: label ?? BUILT_IN_WIDGET_SPECS[id].label,
-  query: BUILT_IN_WIDGET_SPECS[id].query,
+  label: label ?? BUILT_IN_ELEMENT_SPECS[id].label,
+  query: BUILT_IN_ELEMENT_SPECS[id].query,
 });
 
 const query = (

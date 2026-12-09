@@ -74,6 +74,7 @@ from playbook.blocks import BlockDims, ConfigSchema, MantaBlock
 
 class ShrinkConfig(ConfigSchema):
     factor: int = 2
+    """Number of snapshots to merge into one."""
 
 
 class Shrink(MantaBlock[ShrinkConfig]):
@@ -104,6 +105,12 @@ When Python defines a block class, `MantaBlock` checks that it sets `ENV` and `C
 
 A block refuses a setting it does not have, so a misspelt name is an error rather than a silent fall back to the default.
 The block's JSON schema says the same (`additionalProperties: false`), so a process that cannot import the block refuses the setting too.
+
+In the block's JSON schema, a setting's title is generated from its field name, so `marginal_cost` becomes "Marginal Cost".
+Set `title` in its `Field` where the generated title reads badly, and put an attribute name between backticks, such as "Clip `p_max_pu`", for a settings form to show as code.
+The title is for display only: a playbook still writes the setting by its field name.
+The docstring under a setting is its description, so a settings form can show it as help.
+Write one for every setting.
 
 ### Making a block findable
 

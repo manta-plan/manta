@@ -185,9 +185,6 @@ export function createScenarioRunReportSlice(set: ProjectStoreSet, get: ProjectS
     runsProjectId: null as string | null,
     loadProjectRuns: (projectId: string) =>
       set({ runs: loadProjectRuns(projectId), runsProjectId: projectId, selectedRunId: null }),
-    isRunTourPlaceholderVisible: false,
-    setRunTourPlaceholderVisible: (visible: boolean) =>
-      set({ isRunTourPlaceholderVisible: visible }),
     createRun: ({
       name,
       scenarioName,

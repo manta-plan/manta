@@ -5,9 +5,10 @@
 from typing import Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from manta.entities import DatarecordSessionRegistration
+from manta.services.results.datarecord_store_result import ManifestSummary
 
 
 class QuackConnectionResult(BaseModel):
@@ -54,3 +55,21 @@ class DatarecordSessionRegistrationResult(BaseModel):
             manifest=detail["manifest"],
             views=detail["views"],
         )
+
+
+class DatarecordSessionApiResult(BaseModel):
+    """The API of a running session, read while its row was locked. A call to it holds no
+    lock, so another request may stop the session meanwhile, and the call then fails as a
+    transport error."""
+
+    model_config = ConfigDict(frozen=True)
+
+    session: UUID
+    url: str
+    secret: str = Field(repr=False)
+
+
+class CommitDatarecordSessionResult(BaseModel):
+    """The session's answer to a commit: the manifest of the revision it committed."""
+
+    manifest: ManifestSummary

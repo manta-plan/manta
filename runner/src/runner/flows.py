@@ -38,6 +38,7 @@ from prefect.client.schemas.filters import (
 from prefect.client.schemas.objects import FlowRun
 from prefect.deployments import run_deployment
 from prefect.events import emit_event
+from prefect.settings import PREFECT_LOGGING_EXTRA_LOGGERS, PREFECT_LOGGING_LEVEL
 from prefect.states import Cancelling
 
 from runner.config import (
@@ -117,6 +118,19 @@ def parse_catalogue_parameter(raw: str) -> Catalogue:
     return Catalogue.model_validate_json(raw)
 
 
+def set_block_log_levels() -> None:
+    """Give each block logger without a level of its own the level Prefect logs at.
+
+    Prefect ships the loggers `PREFECT_LOGGING_EXTRA_LOGGERS` names, but each still
+    drops what is below its level, by default that of the root logger. A level the
+    block library set, for a framework it runs, is its own and stays.
+    """
+    for name in PREFECT_LOGGING_EXTRA_LOGGERS.value():
+        block_logger = logging.getLogger(name)
+        if block_logger.level == logging.NOTSET:
+            block_logger.setLevel(PREFECT_LOGGING_LEVEL.value())
+
+
 @flow(
     name=BLOCK_FLOW_NAME,
     # Fills in from this flow's own call parameters below, not from anything
@@ -156,6 +170,7 @@ def run_block(
     # importing it registers its blocks. Skipping this leaves every run failing
     # with BlockNotRegisteredError.
     load_block_sources()
+    set_block_log_levels()
     instance = get_block(block)(config)
     with closing(Workspace()) as workspace:
         result = instance.run(open_revision(workspace, RevisionRef.from_dict(revision)))

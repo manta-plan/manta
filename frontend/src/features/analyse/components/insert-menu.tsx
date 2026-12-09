@@ -6,14 +6,14 @@ import type { ReactElement } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { LuLibrary, LuListFilter, LuSlidersHorizontal, LuStickyNote } from "react-icons/lu";
 import { blankCustomItem } from "../lib/blank-inspection";
-import { newFilterItem, newNoteItem, type WidgetSetItem } from "../lib/widget-sets";
+import { newFilterItem, newNoteItem, type ElementSetItem } from "../lib/element-sets";
 
 const itemClassName =
   "flex cursor-pointer items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:bg-accent-600 data-[highlighted]:text-white";
 
 /**
  * What can go into a dashboard at a place: a note, a filter, a new custom
- * widget, or one from the library, which the Widgets panel then adds there.
+ * element, or one from the library, which the Elements panel then adds there.
  */
 export function InsertMenu({
   title,
@@ -23,7 +23,7 @@ export function InsertMenu({
 }: {
   title: string;
   trigger: ReactElement;
-  onAdd: (item: WidgetSetItem) => void;
+  onAdd: (item: ElementSetItem) => void;
   onChooseFromLibrary: () => void;
 }) {
   return (
@@ -45,7 +45,7 @@ export function InsertMenu({
             </Menu.Item>
             <Menu.Item onClick={() => onAdd(blankCustomItem())} className={itemClassName}>
               <LuSlidersHorizontal size={13} className="shrink-0" />
-              New widget
+              Chart
             </Menu.Item>
             <Menu.Separator className="bg-surface-600 my-1 h-px" />
             <Menu.Item onClick={onChooseFromLibrary} className={itemClassName}>

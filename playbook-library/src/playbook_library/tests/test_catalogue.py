@@ -59,3 +59,8 @@ def test_the_committed_catalogue_is_not_stale():
     names = library_block_names()
     fresh = {name: entry for name, entry in catalogue().blocks.items() if name in names}
     assert library_catalogue().blocks == fresh
+    for name, entry in fresh.items():
+        committed = library_catalogue().blocks[name].config_schema["properties"]
+        assert list(committed) == list(entry.config_schema["properties"]), (
+            f"{name} keeps its settings in the order the block declares them"
+        )

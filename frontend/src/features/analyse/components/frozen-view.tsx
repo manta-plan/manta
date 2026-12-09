@@ -43,7 +43,7 @@ export function FrozenPill({ frozen }: { frozen: FrozenInfo }) {
   );
 }
 
-/** Stands where a widget would be when the run a frozen dashboard saved is no longer there. */
+/** Stands where an element would be when the run a frozen dashboard saved is no longer there. */
 export function UnavailableRun({ names }: { names: string[] }) {
   return (
     <div
@@ -54,7 +54,7 @@ export function UnavailableRun({ names }: { names: string[] }) {
       <span className="font-medium">Saved run unavailable</span>
       <span className="text-surface-300 text-[11px]">
         {names.join(" and ")} {names.length === 1 ? "is" : "are"} no longer in this record, so this
-        widget cannot show its numbers.
+        element cannot show its numbers.
       </span>
     </div>
   );

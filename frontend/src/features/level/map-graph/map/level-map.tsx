@@ -61,10 +61,10 @@ import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-c
 import {
   LEVEL_PADDING,
   boundsOf,
+  cameraBounds,
   locationPoints,
   padBounds,
   selectionBounds,
-  type Bounds,
   type LngLat,
 } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
@@ -447,8 +447,10 @@ export function LevelMap() {
     return found && padBounds(found, 0.04);
   }, [points]);
 
-  const levelBounds = useMemo((): Bounds | null => {
-    if (!zoomable || !levelHighlight) return null;
+  const levelBounds = useMemo(() => {
+    if (!zoomable) return null;
+    if (!levelHighlight || levelSitesData.status === "loading" || branchesData.status === "loading")
+      return "loading" as const;
     const lit: LngLat[] = [];
     for (const location of [...levelHighlight.locations, ...lineEndsOf(levelHighlight, lines)]) {
       const at = points.get(location);
@@ -457,10 +459,26 @@ export function LevelMap() {
     for (const site of levelSites ?? []) lit.push([site.lon, site.lat]);
     const found = boundsOf(lit);
     return found && padBounds(found, LEVEL_PADDING);
-  }, [zoomable, levelHighlight, lines, points, levelSites]);
+  }, [
+    zoomable,
+    levelHighlight,
+    lines,
+    points,
+    levelSites,
+    levelSitesData.status,
+    branchesData.status,
+  ]);
 
-  const focusBounds = useMemo((): Bounds | null => {
-    if (!mapFocus || !target) return null;
+  const focusBounds = useMemo(() => {
+    if (!mapFocus) return null;
+    if (focusData.status === "loading") return "loading" as const;
+    if (!target) return null;
+    if (busesData.status === "loading") return "loading" as const;
+    if (
+      mapFocus.kind === "route" &&
+      (branchesData.status === "loading" || routesData.status === "loading")
+    )
+      return "loading" as const;
     const at: LngLat[] = [];
     for (const location of [target.location, target.location1]) {
       const found = location ? points.get(location) : undefined;
@@ -473,9 +491,18 @@ export function LevelMap() {
       at.push(coordinates);
     const found = boundsOf(at);
     return found && padBounds(found, 0.35, 0.05);
-  }, [mapFocus, target, points, routeFeatures]);
+  }, [
+    mapFocus,
+    target,
+    points,
+    routeFeatures,
+    focusData.status,
+    busesData.status,
+    branchesData.status,
+    routesData.status,
+  ]);
 
-  const wanted = focusBounds ?? (fit === "level" && levelBounds ? levelBounds : allBounds);
+  const wanted = cameraBounds(focusBounds, fit === "level" ? levelBounds : null, allBounds);
   const wantedKey = wanted
     ? wanted
         .flat()

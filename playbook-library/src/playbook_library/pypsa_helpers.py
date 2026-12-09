@@ -11,6 +11,7 @@ same workspace. Both are confined to this module, so a change in how networks ar
 only ever changes it.
 """
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -21,7 +22,11 @@ from datarecord.tools.base import UnsupportedRecordError
 from datarecord.tools.pypsa import PyPSA
 from playbook.blocks.core import DataRecordError, SolveError
 
-from playbook_library.pypsa_configs import Aggregation, PyPSAOptimizeSchema
+from playbook_library.pypsa_configs import (
+    Aggregation,
+    PyPSAOptimizeBlockConfig,
+    PyPSAOptimizeSchema,
+)
 from playbook_library.pypsa_spatial_aggregation import (
     aggregate_network,
     dropped_assets,
@@ -30,8 +35,26 @@ from playbook_library.pypsa_spatial_aggregation import (
 from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, write_expanded_results
 from playbook_library.time_aggregation import carry_time_properties
 
+FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
+"""The level PyPSA and linopy log at in a block, whatever level the block's own loggers have."""
+
+
+def set_framework_log_levels() -> None:
+    """Set the loggers of PyPSA and linopy to `FRAMEWORK_LOG_LEVELS`, as a block solves."""
+    for framework, level in FRAMEWORK_LOG_LEVELS.items():
+        logging.getLogger(framework).setLevel(level)
+
+
 BUILT_COMPONENTS = ["Generator", "Link", "StorageUnit", "Store", "Line", "Transformer"]
 """The components whose capacity is built in one investment period and lasts into later ones."""
+
+CLIPPED = {
+    "Generator": ["p_max_pu", "p_min_pu"],
+    "Link": ["p_max_pu", "p_min_pu"],
+    "StorageUnit": ["inflow"],
+}
+"""The time-varying attributes whose small values `clip_p_max_pu` sets to 0, as PyPSA-Eur
+clips them before solving."""
 
 
 def nominal_attr(component_name: str) -> str:
@@ -99,10 +122,15 @@ def unscope_global_constraints(n: pypsa.Network) -> None:
     """
     if len(n.investment_periods) != 1:
         return
+    remove_other_period_constraints(n)
+    n.c.global_constraints.static["investment_period"] = np.nan
+
+
+def remove_other_period_constraints(n: pypsa.Network) -> None:
+    """Remove the global constraints of `n` scoped to a period other than its one period."""
     (period,) = n.investment_periods
     scoped = n.c.global_constraints.static["investment_period"]
     n.remove("GlobalConstraint", scoped.index[scoped.notna() & (scoped != period)])
-    n.c.global_constraints.static["investment_period"] = np.nan
 
 
 def optimize_network(
@@ -116,10 +144,39 @@ def optimize_network(
 
     A solve that does not end optimal raises, so no block writes the results of one.
     """
+    set_framework_log_levels()
     status, condition = n.optimize(**{**config.model_dump(), **overrides})
     if condition != "optimal":
         raise SolveError(f"PyPSA could not solve the network: {status} ({condition})")
     return n
+
+
+def clip_p_max_pu(n: pypsa.Network, threshold: float) -> None:
+    """Set each value of `CLIPPED` in `n` at most `threshold` from 0 to 0, as PyPSA-Eur's
+    `solving.options.clip_p_max_pu` does. Static values are left as they are."""
+    for name, attrs in CLIPPED.items():
+        dynamic = n.components[name].dynamic
+        for attr in attrs:
+            frame = dynamic[attr]
+            dynamic[attr] = frame.where(frame.abs() > threshold, 0.0)
+
+
+def prepare_network(
+    n: pypsa.Network, rev: Revision, config: PyPSAOptimizeBlockConfig
+) -> pypsa.Network:
+    """Return the network to solve: `n`, built from `rev`, merged by `config.aggregation`.
+
+    Then `clip_p_max_pu` clips it by `config.preparation.clip_p_max_pu`, if set, with or
+    without any aggregation. Results split back over merged assets are judged against their
+    unclipped values, so a dispatch may fall below an unclipped `p_min_pu` by up to the
+    threshold. `n` itself is never changed, and without either it is returned as it is.
+    """
+    prepared = aggregate_network(n, rev, config.aggregation)
+    if config.preparation.clip_p_max_pu is None:
+        return prepared
+    prepared = n.copy() if prepared is n else prepared
+    clip_p_max_pu(prepared, config.preparation.clip_p_max_pu)
+    return prepared
 
 
 def write_aggregated_results(
@@ -151,17 +208,18 @@ def solve_and_write(
     n: pypsa.Network,
     rev: Revision,
     optimize: Callable[[pypsa.Network], pypsa.Network],
-    aggregation: Aggregation,
+    config: PyPSAOptimizeBlockConfig,
     multi_investment_periods: bool,
 ) -> tuple[pypsa.Network, Revision]:
     """Solve `n`, built from `rev`, with `optimize`, and store its results under `rev`.
 
     The results form a child revision of `rev`. Only the results are written, so the
-    inputs of `rev` stay as they are. `optimize` solves `n` merged by `aggregation`, and
-    the results are expanded to every bus, asset and snapshot of `rev`.
-    `multi_investment_periods` sets whether the expansion treats the solve as one over
-    investment periods. Without any aggregation, `optimize` solves `n` as it is. Returns
-    the solved network, with its buses and assets expanded, and the new revision.
+    inputs of `rev` stay as they are, unclipped. `optimize` solves `n`
+    as `prepare_network` prepares it by `config`, and the results are expanded to every
+    bus, asset and snapshot of `rev`. `multi_investment_periods` sets whether the
+    expansion treats the solve as one over investment periods. Without any aggregation
+    or clipping, `optimize` solves `n` as it is. Returns the solved network, with
+    its buses and assets expanded, and the new revision.
     """
-    solved = optimize(aggregate_network(n, rev, aggregation))
-    return write_aggregated_results(solved, n, rev, aggregation, multi_investment_periods)
+    solved = optimize(prepare_network(n, rev, config))
+    return write_aggregated_results(solved, n, rev, config.aggregation, multi_investment_periods)

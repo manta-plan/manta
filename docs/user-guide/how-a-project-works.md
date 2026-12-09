@@ -171,9 +171,9 @@ It is structured just like the Build stage, but now with access to result data.
 You can see overviews of your system or drill down to specific points of interest to ensure your results look sensible and to prepare for analysis.
 
 In the Analyse stage, you can communicate model insights in dashboards.
-A dashboard is a set of tabs, and each tab holds widgets: charts, tables, notes and filters.
+A dashboard is a set of tabs, and each tab holds elements: charts, tables, notes and filters.
 Each dashboard shows the results of the run that you choose for it, and you can compare it with a second run.
-A tab or a single widget can show a different run.
+A tab or a single element can show a different run.
 You can freeze a dashboard to keep its layout and numbers as they are, for example to report on a run.
 You can print every tab of a frozen dashboard, or save them as a PDF from the print dialog.
 

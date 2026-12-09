@@ -10,7 +10,7 @@ import { useShownData } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { isLevelOfPageId, levelPageId, type Level } from "../level";
 import { SEARCH_ENTITIES, SEARCH_LOCATIONS, searchEntities, treeCounts } from "./tree-queries";
-import { SkeletonRows } from "../../../components/widget-states";
+import { SkeletonRows } from "../../../components/element-states";
 
 // How long typing pauses before the server is asked.
 const DEBOUNCE_MS = 200;
