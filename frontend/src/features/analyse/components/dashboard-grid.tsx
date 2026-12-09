@@ -250,7 +250,7 @@ function GridCell({
         isEditing
           ? `outline-1 outline-offset-2 outline-dashed ${isInsertTarget || isOver ? "outline-accent-500" : "outline-surface-500"}`
           : ""
-      } ${drag.draggingId === item.id ? "opacity-40" : ""}`}
+      } ${drag.draggingId === item.id ? "opacity-40" : ""} ${item.kind === "filter" && !isEditing ? "sticky top-0 z-20" : ""}`}
     >
       {children}
       {isEditing && (

@@ -189,6 +189,28 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "table",
   ),
+  "renewable-share-2050": spec(
+    "Renewable share of generator supply in 2050",
+    "Wind, solar, run of river, hydro and biomass, of the electricity generated at the AC buses",
+    {
+      table: "electricity_shares",
+      aggregate: "avg",
+      groupBy: [],
+      where: [...follow("period"), IN_2050, { column: "measure", values: ["Renewable share"] }],
+    },
+    "number",
+  ),
+  "storage-reliance-2050": spec(
+    "Reliance on storage for flexibility in 2050",
+    "Electricity delivered from storage as a share of generation",
+    {
+      table: "electricity_shares",
+      aggregate: "avg",
+      groupBy: [],
+      where: [...follow("period"), IN_2050, { column: "measure", values: ["Storage reliance"] }],
+    },
+    "number",
+  ),
   // Dispatch
   "power-balance": spec(
     "Energy balance",

@@ -443,6 +443,48 @@ JOIN t ON t.snapshot = p.snapshot
 WHERE p.connection.port = 0 AND b.scope = 'between'`,
   }),
   builtIn({
+    name: "electricity_shares",
+    label: "Electricity shares",
+    description:
+      "The renewable share of the electricity generated and the reliance on storage, per period.",
+    unit: "%",
+    valueLabel: "Share",
+    kind: "static",
+    columns: ["period", "measure"],
+    weighted: false,
+    assumptions: [
+      "Read from the energy balance of the AC buses, positive flows only, over the whole system: no bus, carrier or time filter narrows it.",
+      "Renewable share: generators, hydro reservoirs and conversion links, of which onwind, offwind, solar, run of river, hydro and biomass are renewable. DC links and storage are left out.",
+      "Storage reliance: electricity delivered by storage units (hydro reservoirs excepted) and by links with a port on a storage bus carrier, as a share of generator output.",
+      "A storage bus carrier is one where only Stores are attached, such as battery or H2 in an electricity-only model; the rule looks at every Store, before any carrier filter.",
+    ],
+    sql: `
+WITH e AS (
+    ${balance("t.w / 1e6")}
+), sb AS (
+    SELECT bus_carrier FROM e WHERE component <> 'Link'
+    GROUP BY bus_carrier HAVING bool_and(component = 'Store')
+), st AS (
+    SELECT DISTINCT carrier FROM e WHERE bus_carrier IN (SELECT bus_carrier FROM sb)
+)
+SELECT period, 'Renewable share' AS measure,
+    100 * sum(value) FILTER (WHERE carrier IN ('onwind', 'offwind-ac', 'offwind-dc', 'offwind-float', 'solar', 'solar-hsat', 'solar rooftop', 'ror', 'hydro', 'biomass'))
+        / nullif(sum(value), 0) AS value
+FROM e
+WHERE bus_carrier = 'AC' AND value > 0
+    AND (component = 'Generator'
+        OR (component = 'StorageUnit' AND carrier = 'hydro')
+        OR (component = 'Link' AND carrier <> 'DC' AND carrier NOT IN (SELECT carrier FROM st)))
+GROUP BY period
+UNION ALL
+SELECT period, 'Storage reliance',
+    100 * sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st))
+        / nullif(sum(value) FILTER (WHERE component = 'Generator'), 0)
+FROM e
+WHERE bus_carrier = 'AC' AND value > 0
+GROUP BY period`,
+  }),
+  builtIn({
     name: "capture_price",
     label: "Capture price",
     description:
