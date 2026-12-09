@@ -5,7 +5,7 @@
 import { isObject } from "../../utils/jsonObject";
 import type { StepSettings } from "../../utils/playbookTypes";
 
-const expressionPattern = /\$\{\{((?:'(?:[^']|'')*'|[^'])*?)\}\}/gs;
+const expressionPattern = /\$\{\{((?:'[^']*'|[^'])*?)\}\}/gs;
 const quotedPattern = /'(?:[^']|'')*'/g;
 const inputPattern = /(?<![\w.]\s*)inputs\s*\.\s*([A-Za-z_]\w*)/g;
 const inputList = new Intl.ListFormat("en", { type: "conjunction" });
