@@ -2,22 +2,28 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import boto3
+import docker
 import httpx2
 import psycopg
 import pytest
 from botocore.config import Config
-from datarecord_session_fake import FakeDatarecordSessionLauncher
+from datarecord import S3Credentials, Workspace
+from datarecord_session_fake import FakeDatarecordSessionLauncher, SessionFaults
 from dotenv import dotenv_values
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -29,20 +35,28 @@ from sqlalchemy.orm import Session
 from testcontainers.compose import DockerCompose
 
 from manta.config.database_config import get_db_session
+from manta.config.datarecord_config import get_datarecord_workspace
 from manta.config.datarecord_session_config import (
     get_datarecord_session_http,
     get_datarecord_session_launcher,
 )
 from manta.config.keycloak_config import get_keycloak_openid, get_signing_keys
 from manta.config.keycloak_signing_keys import SigningKeyCache
+from manta.config.s3_config import get_s3_client
 from manta.routes.v1 import router as v1_router
+from manta.services.datarecord_session_launcher import (
+    DatarecordSessionInstance,
+    DatarecordSessionSpec,
+    DockerDatarecordSessionLauncher,
+)
 from manta.services.example_data_service import ExampleDataService
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCKER_DIR = REPO_ROOT / "docker"
 BACKEND_ENV_FILE = REPO_ROOT / "backend" / ".env"
 DOCKER_ENV_TEST_FILE = REPO_ROOT / "docker" / ".env.test"
-EXAMPLE_STORE = "ac-dc-meshed"
+EXAMPLE_STORE = "HRV-SVN-aggregated"
+DATARECORD_SESSION_IMAGE = "manta-datarecord-session:test"
 MAX_CONCURRENT_RUNS_PER_USER = 4
 """The app under test's MANTA_MAX_CONCURRENT_RUNS_PER_USER. Set here rather than left
 to backend/.env, whose value suits a deployment: most tests start their runs as the
@@ -103,6 +117,31 @@ def docker_services(pytestconfig: pytest.Config) -> Iterator[DockerCompose]:
 def postgres_service(docker_services: DockerCompose) -> dict[str, str | None]:
     host, port = docker_services.get_service_host_and_port("postgres", 5432)
     return {"host": host, "port": str(port)}
+
+
+@pytest.fixture(scope="session")
+def vector_postgres_service(docker_services: DockerCompose) -> dict[str, str | None]:
+    host, port = docker_services.get_service_host_and_port("vector-postgres", 5432)
+    return {"host": host, "port": str(port)}
+
+
+@pytest.fixture(scope="session")
+def vector_db_migrated(vector_postgres_service: dict[str, str]) -> None:
+    """Migrates the test vector database in a subprocess, as `manta-ingest-docs` does
+    before it ingests. The app does not migrate it at startup."""
+    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+        [
+            sys.executable,
+            "-c",
+            "from manta.migrations.runner import run_vector_migrations; run_vector_migrations()",
+        ],
+        env={
+            **os.environ,
+            "VECTOR_POSTGRES_HOST": vector_postgres_service["host"],
+            "VECTOR_POSTGRES_PORT": vector_postgres_service["port"],
+        },
+        check=True,
+    )
 
 
 @pytest.fixture(scope="session")
@@ -196,6 +235,22 @@ def s3_client(seaweedfs_service: dict[str, str]) -> S3Client:
         region_name="eu-central-1",
         config=Config(s3={"addressing_style": "path"}),
     )
+
+
+@pytest.fixture(scope="session")
+def workspace(seaweedfs_service: dict[str, str]) -> Iterator[Workspace]:
+    """A datarecord workspace on the test stack's SeaweedFS, with the app's key."""
+    env = dotenv_values(BACKEND_ENV_FILE)
+    workspace = Workspace(
+        credentials=S3Credentials(
+            key_id=env["S3_ACCESS_KEY"],
+            secret=env["S3_SECRET_KEY"],
+            endpoint=f"http://{seaweedfs_service['host']}:{seaweedfs_service['port']}",
+            url_style="path",
+        )
+    )
+    yield workspace
+    workspace.close()
 
 
 @pytest.fixture(scope="session")
@@ -322,7 +377,7 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float = 15.0) -> None:  # pyright: ignore[reportMissingTypeArgument]
+def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float = 60.0) -> None:  # pyright: ignore[reportMissingTypeArgument]
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if process.poll() is not None:
@@ -336,20 +391,20 @@ def _wait_until_healthy(base_url: str, process: subprocess.Popen, timeout: float
 
 
 @pytest.fixture(scope="session")
-def app_server(
+def app_env(
     postgres_service: dict[str, str],
+    vector_postgres_service: dict[str, str],
     seaweedfs_service: dict[str, str],
     prefect_service: dict[str, str],
     keycloak_service: dict[str, str],
-) -> Iterator[str]:
-    """Runs the real app as a host subprocess on a free port, so the integration
-    suite exercises an actual HTTP round trip instead of an in-process ASGI call."""
-    port = _free_port()
-    base_url = f"http://127.0.0.1:{port}"
-    env = {
+) -> dict[str, str]:
+    """The environment that points an app subprocess at the test stack."""
+    return {
         **os.environ,
         "POSTGRES_HOST": postgres_service["host"],
         "POSTGRES_PORT": postgres_service["port"],
+        "VECTOR_POSTGRES_HOST": vector_postgres_service["host"],
+        "VECTOR_POSTGRES_PORT": vector_postgres_service["port"],
         "S3_HOST": seaweedfs_service["host"],
         "S3_PORT": seaweedfs_service["port"],
         "PREFECT_API_URL": f"http://{prefect_service['host']}:{prefect_service['port']}/api",
@@ -361,6 +416,11 @@ def app_server(
         "DATARECORD_SESSION_SWEEP": "false",
     }
 
+
+@contextmanager
+def _run_app(env: dict[str, str]) -> Iterator[str]:
+    port = _free_port()
+    base_url = f"http://127.0.0.1:{port}"
     process = subprocess.Popen(  # noqa: S603 — fixed args, no untrusted input
         [
             sys.executable,
@@ -382,6 +442,130 @@ def app_server(
         process.wait(timeout=10)
 
 
+@pytest.fixture(scope="session")
+def app_server(app_env: dict[str, str]) -> Iterator[str]:
+    """Runs the real app as a host subprocess on a free port, so the integration
+    suite exercises an actual HTTP round trip instead of an in-process ASGI call."""
+    with _run_app(app_env) as base_url:
+        yield base_url
+
+
+class FakeChatModel:
+    """A stand-in for the chat model: an OpenAI-compatible chat-completions API that
+    answers by what the last message of the user says.
+
+    - `use tool <name> <json arguments>`: calls that tool, then answers with the
+      tool's result word for word, so a test can read what the model was given.
+    - `slow`: streams the start of an answer, then waits for `release` before the rest.
+    - anything else: streams a short answer.
+    """
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.payloads: list[dict] = []
+        """Every request body received, oldest first."""
+
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:  # noqa: N802 — the name http.server calls
+                length = int(self.headers["Content-Length"])
+                payload = json.loads(self.rfile.read(length))
+                fake.payloads.append(payload)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    for chunk in fake._chunks(payload):
+                        self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                        self.wfile.flush()
+                    self.wfile.write(b"data: [DONE]\n\n")
+                # The app hung up, which is what cancelling an answer does.
+                except OSError:
+                    return
+
+            def log_message(self, *_args) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.base_url = f"http://127.0.0.1:{self._server.server_port}/v1"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.release.set()
+        self._server.shutdown()
+        self._server.server_close()
+
+    def _chunks(self, payload: dict) -> Iterator[dict]:
+        messages = payload["messages"]
+        question = next(m["content"] for m in reversed(messages) if m["role"] == "user")
+        if messages[-1]["role"] == "tool":
+            yield _text_chunk(messages[-1]["content"])
+        elif question.startswith("use tool "):
+            name, arguments = question.removeprefix("use tool ").split(" ", 1)
+            call = {"index": 0, "id": "call_1", "function": {"name": name, "arguments": arguments}}
+            yield {"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]}
+        elif question == "slow":
+            yield _text_chunk("Thinking")
+            self.release.wait(timeout=30)
+            yield _text_chunk(" it over.")
+            yield _text_chunk(" Done.")
+        else:
+            yield _text_chunk("Hello")
+            yield _text_chunk(" from the fake model.")
+        yield {"choices": [], "usage": {"prompt_tokens": 12, "completion_tokens": 5}}
+
+
+def _text_chunk(text: str) -> dict:
+    return {"choices": [{"index": 0, "delta": {"content": text}, "finish_reason": None}]}
+
+
+@pytest.fixture(scope="session")
+def fake_chat_model() -> Iterator[FakeChatModel]:
+    fake = FakeChatModel()
+    yield fake
+    fake.close()
+
+
+@pytest.fixture(scope="session")
+def chat_app_server(
+    app_env: dict[str, str], app_server: str, fake_chat_model: FakeChatModel
+) -> Iterator[str]:
+    """A second app subprocess with the chat enabled and pointed at the fake model.
+    `app_server` keeps the chat disabled, which is the default and has tests of its
+    own. Started after it, so migrations and example data are already in place.
+
+    One answer at a time, so a test can fill the only slot, and a daily limit low
+    enough for a test to reach. That limit is counted per user in the app's memory
+    for the whole session, so a test that uses it up must be a file's last one."""
+    env = {
+        **app_env,
+        "EXAMPLE_DATA_SEED": "false",
+        "CHAT_ENABLED": "true",
+        "CHAT_BASE_URL": fake_chat_model.base_url,
+        "CHAT_EMBED_BASE_URL": fake_chat_model.base_url,
+        "CHAT_MODEL": "fake-model",
+        "CHAT_MAX_CONCURRENT": "1",
+        "CHAT_DAILY_MESSAGE_LIMIT": "12",
+    }
+    with _run_app(env) as base_url:
+        yield base_url
+
+
+@pytest.fixture
+def app_server_without_vector_db(app_env: dict[str, str], app_server: str) -> Iterator[str]:
+    """An app subprocess whose vector database is down: nothing listens on its port.
+    Started after `app_server`, so migrations and example data are already in place."""
+    env = {
+        **app_env,
+        "EXAMPLE_DATA_SEED": "false",
+        "VECTOR_POSTGRES_HOST": "127.0.0.1",
+        "VECTOR_POSTGRES_PORT": str(_free_port()),
+    }
+    with _run_app(env) as base_url:
+        yield base_url
+
+
 @pytest.fixture
 def admin_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
     """manta-admin's auth headers, with its manta user created by logging in through the app."""
@@ -398,14 +582,10 @@ def datarecord_session_launcher() -> FakeDatarecordSessionLauncher:
     return FakeDatarecordSessionLauncher(stores={EXAMPLE_STORE})
 
 
-@pytest.fixture
-def datarecord_session_api(
-    db_engine: Engine,
-    kc_oidc_client: KeycloakOpenID,
-    datarecord_session_launcher: FakeDatarecordSessionLauncher,
-) -> Iterator[TestClient]:
-    """The app's routes in process, on the test stack, with sessions from
-    datarecord_session_launcher instead of Docker."""
+def _routes_in_process(
+    db_engine: Engine, kc_oidc_client: KeycloakOpenID, overrides: dict[Callable, Callable]
+) -> FastAPI:
+    """The app's routes, on the test stack's database and Keycloak, with `overrides`."""
 
     def db_session() -> Iterator[Session]:
         with Session(db_engine) as db:
@@ -418,8 +598,89 @@ def datarecord_session_api(
         get_db_session: db_session,
         get_keycloak_openid: lambda: kc_oidc_client,
         get_signing_keys: lambda: signing_keys,
+        **overrides,
+    }
+    return app
+
+
+@pytest.fixture
+def datarecord_session_api(
+    db_engine: Engine,
+    kc_oidc_client: KeycloakOpenID,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+) -> Iterator[TestClient]:
+    """The app's routes in process, on the test stack, with sessions from
+    datarecord_session_launcher instead of Docker."""
+    overrides = {
         get_datarecord_session_launcher: lambda: datarecord_session_launcher,
         get_datarecord_session_http: lambda: datarecord_session_launcher.http,
     }
-    with TestClient(app) as client:
+    with TestClient(_routes_in_process(db_engine, kc_oidc_client, overrides)) as client:
         yield client
+
+
+class _ReachableDockerLauncher(DockerDatarecordSessionLauncher):
+    """The Docker launcher with each instance at its address on the network: the tests run
+    on the host, which does not resolve a container's name."""
+
+    def start(self, spec: DatarecordSessionSpec) -> DatarecordSessionInstance:
+        instance = super().start(spec)
+        networks = self.client.containers.get(instance.ref).attrs["NetworkSettings"]["Networks"]
+        return DatarecordSessionInstance(
+            ref=instance.ref, endpoint=networks[self.network]["IPAddress"]
+        )
+
+
+@pytest.fixture(scope="session")
+def datarecord_session_image(docker_services: DockerCompose) -> str:
+    """The datarecord session's image, built from the working tree."""
+    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+        ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."],  # noqa: S607
+        cwd=REPO_ROOT / "datarecord-session",
+        check=True,
+    )
+    return DATARECORD_SESSION_IMAGE
+
+
+@pytest.fixture
+def docker_datarecord_session_launcher(
+    datarecord_session_image: str,
+) -> Iterator[DockerDatarecordSessionLauncher]:
+    """Starts real session containers on the test stack's network, and removes them after."""
+    launcher = _ReachableDockerLauncher(
+        docker.from_env(),
+        image=datarecord_session_image,
+        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["MANTA_DOCKER_NETWORK"]),
+        s3_endpoint="http://seaweedfs:8333",
+    )
+    yield launcher
+    for ref in launcher.list():
+        launcher.stop(ref)
+
+
+@pytest.fixture
+def session_faults() -> SessionFaults:
+    return SessionFaults()
+
+
+@pytest.fixture
+def datarecord_api(
+    db_engine: Engine,
+    kc_oidc_client: KeycloakOpenID,
+    docker_datarecord_session_launcher: DockerDatarecordSessionLauncher,
+    s3_client: S3Client,
+    workspace: Workspace,
+    session_faults: SessionFaults,
+) -> Iterator[TestClient]:
+    """The app's routes in process, on the test stack's SeaweedFS, with real session
+    containers reached through `session_faults`: `s3_client` is the app's own, so its
+    events reach the app's writes."""
+    with httpx2.Client(timeout=60, transport=session_faults) as http:
+        overrides = {
+            get_s3_client: lambda: s3_client,
+            get_datarecord_workspace: lambda: workspace,
+            get_datarecord_session_launcher: lambda: docker_datarecord_session_launcher,
+            get_datarecord_session_http: lambda: http,
+        }
+        with TestClient(_routes_in_process(db_engine, kc_oidc_client, overrides)) as client:
+            yield client

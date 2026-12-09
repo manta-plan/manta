@@ -3,7 +3,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { IconType } from "react-icons";
-import { FiActivity, FiCheckCircle, FiClock, FiRefreshCw, FiXCircle } from "react-icons/fi";
+import {
+  FiActivity,
+  FiCheckCircle,
+  FiClock,
+  FiRefreshCw,
+  FiSkipForward,
+  FiSlash,
+  FiXCircle,
+} from "react-icons/fi";
 import type { RunStatus } from "./types";
 
 // Manta starts every run at once, never at a set time. A run Prefect holds as SCHEDULED is
@@ -13,6 +21,10 @@ const queuedStatus = "SCHEDULED";
 // Not a Prefect state: the backend reports it for a failed run that exceeded its timeout, so
 // that it can be told from a run that failed for another reason.
 const timedOutStatus = "TIMED_OUT";
+
+// Not Prefect states either: the backend reports them for a step that has no block run.
+const skippedStatus = "SKIPPED";
+const notStartedStatus = "NOT_STARTED";
 
 // The Prefect states, and the one status the backend adds to them.
 export const runStatusOptions = [
@@ -44,6 +56,24 @@ export function isRunFinished(status: string) {
   );
 }
 
+/**
+ * A run the user can stop: queued, claimed or running. Not one that is already being
+ * cancelled, and not one whose status is unknown.
+ */
+export function isRunStoppable(status: string) {
+  return ["SCHEDULED", "PENDING", "RUNNING"].includes(normalizeRunStatus(status));
+}
+
+/** A run or step that ended in failure: its message says why. */
+export function isRunFailed(status: string) {
+  return ["FAILED", timedOutStatus, "CRASHED"].includes(normalizeRunStatus(status));
+}
+
+/** A step the run leaves out, as its condition is false for the run's settings. */
+export function isStepSkipped(status: string) {
+  return normalizeRunStatus(status) === skippedStatus;
+}
+
 /** Whether any of the runs can still change status, so the list is worth asking for again. */
 export function hasUnfinishedRun(runs: { status: string }[]) {
   return runs.some((run) => !isRunFinished(run.status));
@@ -65,6 +95,10 @@ export function formatRunStatus(status: string) {
 const statusHints: Record<string, string> = {
   [queuedStatus]: "Waiting for a free slot. The run starts once another run finishes.",
   [timedOutStatus]: "The run took longer than allowed and was stopped.",
+  CANCELLING: "Stopping. It still counts toward your run limit until it has stopped.",
+  CANCELLED: "Stopped before it finished.",
+  [skippedStatus]: "Its condition is false for this run's settings, so it does not run.",
+  [notStartedStatus]: "Waiting for the steps before it, or left out because one of them failed.",
 };
 
 /** What a status means, for the ones that are not clear from their name; null for the others. */
@@ -91,8 +125,19 @@ export function getStatusBadgeMeta(status: RunStatus): {
         icon: FiRefreshCw,
         iconClassName: "animate-spin",
       };
+    case "CANCELLING":
+      return {
+        badgeClassName: "bg-surface-700 text-surface-300",
+        icon: FiRefreshCw,
+        iconClassName: "animate-spin",
+      };
+    case "CANCELLED":
+      return { badgeClassName: "bg-surface-700 text-surface-400", icon: FiSlash };
+    case skippedStatus:
+      return { badgeClassName: "bg-surface-700 text-surface-400", icon: FiSkipForward };
     case "SCHEDULED":
     case "PENDING":
+    case notStartedStatus:
       return { badgeClassName: "bg-surface-700 text-surface-300", icon: FiClock };
     default:
       return { badgeClassName: "bg-surface-700 text-surface-300", icon: FiActivity };

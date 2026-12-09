@@ -13,6 +13,12 @@
 #      An existing VM keeps its machine type. The boot disk type follows the
 #      machine series, unless GCP_BOOT_DISK_TYPE sets it.
 #
+# A new VM runs as the monitoring service account ($VM_SERVICE_ACCOUNT, by
+# default manta-vm-monitoring in the hosting project), which someone who
+# administers IAM there creates once, by hand. An existing VM keeps the
+# identity it has, so one created without a service account sends no logs or
+# metrics until it gets one. The README has both, under "Monitoring".
+#
 # Writes `created` (true/false) and `ip` to $GITHUB_OUTPUT.
 set -euo pipefail
 
@@ -21,6 +27,7 @@ set -euo pipefail
 # The machine type this deployment asked for by name, empty when it uses the
 # default. GCP_MACHINE_TYPE is always set, and only used to create the VM.
 MACHINE_TYPE_INPUT=${MACHINE_TYPE_INPUT:-}
+VM_SERVICE_ACCOUNT=${VM_SERVICE_ACCOUNT:-manta-vm-monitoring@${GCP_PROJECT}.iam.gserviceaccount.com}
 NETWORK=${GCP_NETWORK:-default}
 IMAGE_FAMILY=${GCP_IMAGE_FAMILY:-debian-13}
 # The default 10 GB cannot hold the images the stack runs (the PyPSA block
@@ -90,11 +97,14 @@ ensure_firewall_rule manta-allow-web \
   --allow tcp:80,tcp:443 --source-ranges 0.0.0.0/0 \
   --description "HTTP and HTTPS to the frontend (Caddy) of Manta instances"
 
-if described=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --format='value(status,machineType)' 2>/dev/null); then
+if described=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --format='value(status,machineType,serviceAccounts[0].email)' 2>/dev/null); then
   created=false
-  read -r status machine_type <<<"$described"
+  read -r status machine_type service_account <<<"$described"
   machine_type=${machine_type##*/}
   echo "==> VM $VM_NAME already exists ($status, $machine_type)"
+  if [ -z "$service_account" ]; then
+    echo "::warning::VM $VM_NAME has no service account, so this deployment sets up no monitoring on it. To add one, see the README, under \"Monitoring\"."
+  fi
   if [ -n "$MACHINE_TYPE_INPUT" ] && [ "$MACHINE_TYPE_INPUT" != "$machine_type" ]; then
     echo "::warning::VM $VM_NAME already exists as $machine_type, so machine_type $MACHINE_TYPE_INPUT was not applied. To change it, stop the VM and edit its machine type in GCP."
   fi
@@ -111,9 +121,10 @@ else
   address=$(g compute addresses describe "$ADDRESS" --region "$REGION" --format='value(address)')
 
   echo "==> Creating VM $VM_NAME ($GCP_MACHINE_TYPE, $IMAGE_FAMILY, $BOOT_DISK_SIZE $BOOT_DISK_TYPE) at $address"
-  # OS Login lets the deploy identity SSH in with an IAM role alone. No
-  # service account: nothing on the VM calls Google APIs, so a compromised
-  # instance holds no GCP credentials.
+  # OS Login lets the deploy identity SSH in with an IAM role alone. The
+  # service account and both scopes let the VM write logs and metrics, and
+  # nothing else: those are the only GCP credentials a compromised instance
+  # holds.
   g compute instances create "$VM_NAME" \
     --zone "$GCP_ZONE" \
     --machine-type "$GCP_MACHINE_TYPE" \
@@ -126,8 +137,8 @@ else
     --tags "$TAG" \
     --labels app=manta \
     --metadata enable-oslogin=TRUE \
-    --no-service-account \
-    --no-scopes
+    --service-account "$VM_SERVICE_ACCOUNT" \
+    --scopes logging-write,monitoring-write
 fi
 
 # Read back from the VM rather than the reserved address, so a VM that was

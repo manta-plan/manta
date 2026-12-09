@@ -161,6 +161,7 @@ nav:
       - playbook: reference/playbook/api.md
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md
+      - Datarecord session errors: reference/backend/datarecord-session-errors.md
   - Contributing:
       - contributing/index.md
       - Backend: contributing/backend.md
@@ -172,5 +173,9 @@ nav:
       - Test deployment: contributing/test-deployment.md
       - Architecture decisions:
           - contributing/decisions/index.md
+          - contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
           - contributing/decisions/0227-playbook-syntax-after-github-actions.md
+          - contributing/decisions/0571-answer-the-chat-with-claude-from-the-docs-and-runs.md
+          - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
+          - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md

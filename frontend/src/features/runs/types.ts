@@ -62,7 +62,10 @@ export type RunStep = {
   status: string;
   start_time: string | null;
   end_time: string | null;
+  /** Why a failed step failed; null for a step that completed or has not run. */
   message: string | null;
+  /** The revision the step wrote; null until the step has completed. */
+  output: { store_url: string; revision_uuid: string } | null;
 };
 
 export type GetRunStepsResponse = {
@@ -77,6 +80,18 @@ export type GetRunLogsResponse = {
   logs: string[];
   run_status: string;
 };
+
+export type RunResult = {
+  name: string;
+  revision: string;
+  label: string;
+  base: string;
+  kind: string;
+  run: string;
+  step: string;
+};
+
+export type PublishRunResultsResponse = { results: RunResult[] };
 
 export type RunListItem = {
   id: string;
@@ -93,9 +108,14 @@ export type ExpandedRunState = {
   isLoading: boolean;
   error: string | null;
   detail: GetRunResponse | null;
+  /** The log of the playbook's own run: every line read so far, without its blocks' lines. */
   logs: GetRunLogsResponse | null;
-  /** The run's steps, which say what it skipped. A run's inputs are fixed, so they load once. */
+  /** The log lines read so far of each step whose log was opened, by step name. */
+  stepLogs: Record<string, string[]>;
+  /** The run's steps, with the state of each and which of them it skipped. */
   steps: RunStep[] | null;
+  /** Why the last load of the steps failed, when the detail and logs loaded; `steps` keeps the earlier ones. */
+  stepsError: string | null;
 };
 
 /**

@@ -74,6 +74,7 @@ from playbook.blocks import BlockDims, ConfigSchema, MantaBlock
 
 class ShrinkConfig(ConfigSchema):
     factor: int = 2
+    """Number of snapshots to merge into one."""
 
 
 class Shrink(MantaBlock[ShrinkConfig]):
@@ -105,6 +106,12 @@ When Python defines a block class, `MantaBlock` checks that it sets `ENV` and `C
 A block refuses a setting it does not have, so a misspelt name is an error rather than a silent fall back to the default.
 The block's JSON schema says the same (`additionalProperties: false`), so a process that cannot import the block refuses the setting too.
 
+In the block's JSON schema, a setting's title is generated from its field name, so `marginal_cost` becomes "Marginal Cost".
+Set `title` in its `Field` where the generated title reads badly, and put an attribute name between backticks, such as "Clip `p_max_pu`", for a settings form to show as code.
+The title is for display only: a playbook still writes the setting by its field name.
+The docstring under a setting is its description, so a settings form can show it as help.
+Write one for every setting.
+
 ### Making a block findable
 
 A playbook names a block by name, in processes that often cannot import it.
@@ -130,7 +137,7 @@ Rather than design a new YAML syntax, we loosely follow the [workflow syntax of 
 This playbook has one step for each of three ways to optimise capacities, and the `expansion_mode` input sets which one runs:
 
 ```yaml
-name: expand
+name: expansion
 
 initial_data:
   dims: [snapshot]
@@ -253,7 +260,7 @@ initial_data:
 
 steps:
   - id: plan
-    playbook: expand.yaml
+    playbook: expansion.yaml
     inputs: inherit
 
   - id: dispatch
@@ -261,7 +268,7 @@ steps:
     if: ${{ inputs.expansion_mode == 'overnight' }}
 ```
 
-So `expand_and_dispatch` takes the `expansion_mode` input of `expand.yaml`, and the `if` of `dispatch` can refer to it.
+So `expand_and_dispatch` takes the `expansion_mode` input of `expansion.yaml`, and the `if` of `dispatch` can refer to it.
 If the outer playbook already has an input of the same name as an inherited one, the check reports a `structure` issue.
 `load_playbook` raises `PlaybookLoadError` for a playbook document that nests itself, directly or through another playbook.
 
@@ -277,7 +284,7 @@ for issue in find_playbook_issues(playbook, inputs):
     print(issue)
 ```
 
-For the shipped `expand` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
+For the shipped `capacity-expansion` playbook with `{"expansion_mode": "greenfield"}`, the loop prints:
 
 ```text
 [inputs] playbook, input 'expansion_mode': 'greenfield' is not one of ['overnight', 'myopic', 'perfect']

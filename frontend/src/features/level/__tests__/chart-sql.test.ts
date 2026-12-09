@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NEGLIGIBLE } from "../../project/lib/negligible";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../level";
 import type { QueryContext, LevelQueryScope } from "../level-sql";
@@ -13,9 +14,11 @@ import {
   loadAttributeOptions,
   loadAvailable,
   loadAxis,
+  loadCapacity,
   loadOptimisedMix,
   loadPicked,
   loadPower,
+  levelBusesSql,
 } from "../chart/chart-sql";
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
@@ -107,6 +110,39 @@ describe("chart SQL", () => {
     expect(queries[0]).toContain("'G 1'");
   });
 
+  it("lets selected locations replace a location level's own location for its buses", () => {
+    const sql = levelBusesSql(
+      {
+        handle,
+        scope: { ...scope, level: { kind: "location", location: "A" }, locations: ["A", "B"] },
+      },
+      false,
+    );
+    expect(sql, "buses at A and B, from the selection").toContain("b.location IN ('A', 'B')");
+    expect(sql, "the level's location is not ANDed on top").not.toContain("b.location = 'A'");
+    expect(
+      levelBusesSql(
+        { handle, scope: { ...scope, level: { kind: "location", location: "A" } } },
+        false,
+      ),
+      "without a selection the level's location applies",
+    ).toContain("b.location = 'A'");
+  });
+
+  it("takes no bus for a selected line, not its end buses", () => {
+    const at = { ...scope, level: { kind: "location" as const, location: "A" } };
+    const lineOnly = levelBusesSql({ handle, scope: { ...at, lines: ["AC 0"] } }, false);
+    expect(lineOnly, "the line's end buses stay out").not.toContain("manta.branches");
+    expect(lineOnly, "no bus at all").toContain("AND false");
+    expect(lineOnly, "a selected line replaces the level's location").not.toContain(
+      "b.location = 'A'",
+    );
+    expect(
+      levelBusesSql({ handle, scope: { ...at, locations: ["B"], lines: ["AC 0"] } }, false),
+      "the selected locations' buses only",
+    ).toContain("AND b.location IN ('B')");
+  });
+
   it("quotes names into the optimised mix query", async () => {
     await loadOptimisedMix(
       { handle, scope: { ...scope, level: { kind: "bus", bus: "it's", location: null } } },
@@ -114,6 +150,20 @@ describe("chart SQL", () => {
       "bus",
     );
     expect(queries[0]).toContain("'it''s'");
+  });
+
+  it("drops groups whose summed capacity or output is solver noise, not only zero", async () => {
+    await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
+    await loadOptimisedMix(query, "capacity", "ctype");
+    await loadOptimisedMix(query, "output", "bus");
+    for (const sql of queries) {
+      expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
+        `> ${NEGLIGIBLE}`,
+      );
+      expect(sql, "no group filter keeps any sum above exactly zero").not.toMatch(
+        /HAVING sum\(.*\) > 0(?![.\d])/,
+      );
+    }
   });
 
   it("counts power as the table does: a storage unit's discharge, a line's flow in absolute value", async () => {

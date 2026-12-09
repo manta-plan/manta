@@ -46,7 +46,7 @@ So an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
 Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
@@ -156,7 +156,37 @@ A run or a step that exceeded its timeout is `TIMED_OUT`, not `FAILED`, so a cal
 Because each step keeps the name it has in the playbook, a drawing of the playbook can show the state of each step.
 
 `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run, with the run's state, so a caller knows whether the log is still growing.
-Each block's own log stays on its `run-block` flow run, which this endpoint does not read yet.
+Each block's own log stays on its `run-block` flow run.
+With `?step=<name>`, the endpoint returns the log of that step's flow run instead, such as the solver log or a traceback.
+A step with no flow run yet has no lines, and a name the playbook has no step of is a `404`.
+
+One request returns at most 200 lines.
+With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the lines after those it has until a request returns none.
+
+The example run in a new account's Example project has no flow run.
+The backend seeded it from a finished run, and returns its state, steps and logs from a copy in its own database, paged in the same way.
+
+## Stopping a run
+
+`POST /v1/runs/{run_uuid}/cancel` stops a run for the user who owns it.
+The backend asks Prefect to cancel the `run-playbook` flow run and ends nothing itself, because only the worker can reach the processes of a run.
+
+Prefect sets a flow run that is still `SCHEDULED` to `CANCELLED` at once, because no worker has claimed it.
+It sets a claimed or running flow run to `CANCELLING`, and the playbook worker then ends the process of that run.
+On its way out, the process cancels the step it was waiting for, as it does [when the playbook timeout passes](orchestration.md#how-long-a-run-may-take).
+So the container of that step stops, the step ends as `CANCELLED`, and then the run does.
+If the process ends without cancelling its step, the `cancel-unawaited-playbook-steps` automation cancels the step after the heartbeat timeout.
+
+The worker misses a cancellation that arrives while it is starting the process of the run.
+That process refuses to run a flow that is being cancelled and exits, so nothing ends the flow run.
+The `finish-playbook-run-cancellations` automation therefore sets a `run-playbook` flow run to `CANCELLED` once it has been `CANCELLING` for 60 seconds.
+
+The endpoint returns the run as it is after the request, so its status is `CANCELLING` or `CANCELLED`.
+A second request for a run that is already `CANCELLING` changes nothing and returns the same.
+The backend refuses to stop a run that has finished with HTTP 409, and the same applies to a run that finishes before Prefect accepts the cancellation.
+
+A `CANCELLING` run still counts toward [its user's limit](orchestration.md#how-many-runs-one-user-has-at-once), because its step uses a container until it is `CANCELLED`.
+The revisions that finished steps wrote stay in the datarecord store.
 
 ## When something fails
 
@@ -181,15 +211,16 @@ Manta runs it as a long-lived process worker rather than a container per run, wh
 
 ## What the user sees
 
-The user sees the run at four moments:
+The user sees the run at five moments:
 
 - When they start a run, they get HTTP 201 and the run's uuid at once, without waiting for any step.
 - While the run is going, they see its state and the state of each step.
+- When they stop the run, they see it as cancelling, and then as cancelled.
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
-The web app today shows the run's state and log only, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
-[Planned changes](planned-changes.md) lists the parts still to come: the log of each step, and the run's result served as a record.
+The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
+[Planned changes](planned-changes.md) lists the parts still to come, such as the run's result served as a record.
 
 From these stages you can judge where a new kind of failure is caught.
 A problem the catalogue can describe is caught before the run starts, and one only the block can see is caught in its container.

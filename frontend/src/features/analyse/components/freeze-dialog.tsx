@@ -53,7 +53,7 @@ function FreezeForm({
       <dl className="border-surface-700 text-surface-300 mt-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded border px-3 py-2 text-[11px]">
         <dt className="text-surface-400">Layout</dt>
         <dd>
-          {plural(summary.tabs, "tab")}, {plural(summary.widgets, "widget")}
+          {plural(summary.tabs, "tab")}, {plural(summary.elements, "element")}
         </dd>
         <dt className="text-surface-400">Results</dt>
         <dd>{summary.results.join(", ") || "None"}</dd>

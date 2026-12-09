@@ -7,12 +7,13 @@ import {
   clampColumns,
   describeSize,
   moveItem,
+  placeItem,
   itemColumns,
   itemHeight,
   nextWidth,
   snapHeight,
 } from "./dashboard-layout";
-import { newNoteItem } from "./widget-sets";
+import { newNoteItem } from "./element-sets";
 
 describe("dashboard layout", () => {
   it("keeps widths within 2 to 12 columns", () => {
@@ -53,5 +54,25 @@ describe("dashboard layout", () => {
     expect(moveItem(items, a.id, -1), "first item cannot move earlier").toBe(items);
     expect(moveItem(items, c.id, 1), "last item cannot move later").toBe(items);
     expect(moveItem(items, "missing", 1), "unknown id changes nothing").toBe(items);
+  });
+});
+
+describe("placing an element by drag", () => {
+  const [a, b, c] = ["a", "b", "c"].map((id) => ({ ...newNoteItem(), id }));
+  const ids = (list: { id: string }[]) => list.map((item) => item.id);
+
+  it("goes before the element it is dropped on, or last", () => {
+    expect(ids(placeItem([a, b, c], "c", "a"))).toEqual(["c", "a", "b"]);
+    expect(ids(placeItem([a, b, c], "a", "c"))).toEqual(["b", "a", "c"]);
+    expect(ids(placeItem([a, b, c], "a", null))).toEqual(["b", "c", "a"]);
+  });
+
+  it("leaves the list as it is when the element would not move", () => {
+    const list = [a, b, c];
+    expect(placeItem(list, "b", "b"), "dropped on itself").toBe(list);
+    expect(placeItem(list, "a", "b"), "dropped before its next neighbour").toBe(list);
+    expect(placeItem(list, "c", null), "dropped last while last").toBe(list);
+    expect(placeItem(list, "missing", "a"), "an unknown element").toBe(list);
+    expect(placeItem(list, "a", "missing"), "an unknown target").toBe(list);
   });
 });

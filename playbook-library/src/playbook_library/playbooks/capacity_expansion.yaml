@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../../../playbook/src/playbook/playbooks/playbook.schema.json
+
+name: capacity-expansion
+
+initial_data:
+  dims: [period, snapshot]
+
+inputs:
+  expansion_mode:
+    type: choice
+    options: [overnight, myopic, perfect]
+    default: overnight
+    description: How to optimise capacities over the investment periods.
+
+steps:
+  - id: cluster
+    block: time_partition
+    with:
+      name: seg_730
+      segments: 730
+
+  - id: expansion_overnight
+    block: overnight_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'overnight' }}
+    with:
+      aggregation:
+        snapshot: seg_730
+        bus: country
+        entity: technology_group
+
+  - id: expansion_myopic
+    block: myopic_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'myopic' }}
+    with:
+      aggregation:
+        snapshot: seg_730
+        bus: country
+        entity: technology_group
+
+  - id: expansion_perfect
+    block: perfect_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'perfect' }}
+    with:
+      aggregation:
+        snapshot: seg_730
+        bus: country
+        entity: technology_group

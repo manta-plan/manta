@@ -92,7 +92,15 @@ function PeriodNote() {
   const axis = useShownData(
     "level-chart-axis",
     scope
-      ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [], filter: null })]
+      ? [
+          scopeKey({
+            ...scope,
+            level: { kind: "all-entities" },
+            locations: [],
+            lines: [],
+            filter: null,
+          }),
+        ]
       : null,
     (handle) => loadAxis({ handle, scope: scope! }),
   );

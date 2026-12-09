@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { create } from "zustand";
+import { ApiError } from "../../../api/manta";
 import { buildSettings } from "../../playbook-config/buildSettings";
 import { getPlaybook, listPlaybooks, validatePlaybookConfig } from "../../playbooks/api";
 import type {
@@ -14,6 +15,7 @@ import type {
   StepSettings,
 } from "../../../utils/playbookTypes";
 import {
+  cancelRun,
   createRun,
   getProjectRun,
   getRun,
@@ -24,12 +26,15 @@ import {
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
 import {
+  appendLogLines,
   describeStepErrors,
   getStepErrors,
+  getStepLogLines,
   toMessage,
   toPlanIssues,
   toSkippedStepIds,
 } from "../run-draft";
+import { publishCompletedRuns } from "../publish-run-results";
 import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import type {
@@ -40,6 +45,7 @@ import type {
   RunDraft,
   RunListItem,
   RunStatus,
+  RunStep,
 } from "../types";
 
 export const runsPageSize = 10;
@@ -87,6 +93,8 @@ export type RunsState = {
   playbooksError: string | null;
   playbookDetails: Record<string, PlaybookDetail>;
   playbookDetailErrors: Record<string, string>;
+  /** Playbooks the library no longer has, such as the one an old run was started with. */
+  missingPlaybooks: Record<string, true>;
 
   drafts: RunDraft[];
   /**
@@ -96,11 +104,23 @@ export type RunsState = {
   draftSkippedSteps: Record<string, string[]>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
+  /**
+   * The settings each block step of a draft receives before the draft's own settings, by draft
+   * id and step path, as the backend's check resolved them: block defaults, the playbook's
+   * default settings and `with`, expressions evaluated. No entry until checked or when the check
+   * failed, and none of the steps when the check gave no plan.
+   */
+  draftResolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
   /** Moves on each time the panel opens, so its form starts again. */
   newRunSession: number;
+
+  /** The runs a request to stop is in flight for, by run id. */
+  stoppingRunIds: Record<string, true>;
+  /** Why the last request to stop a run failed; null once it is dismissed or another is made. */
+  stopError: { runId: string; message: string } | null;
 
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
@@ -115,7 +135,8 @@ export type RunsState = {
   clearSearch: () => Promise<void>;
   goToPreviousPage: () => Promise<void>;
   goToNextPage: () => Promise<void>;
-  refreshRunDetails: (runId: string) => Promise<void>;
+  /** Reads the run again, with the new lines of its log and, with `step`, of that step's log. */
+  refreshRunDetails: (runId: string, step?: string | null) => Promise<void>;
   toggleRunDetails: (runId: string) => Promise<void>;
   lookUpRun: (runId: string) => Promise<void>;
 
@@ -130,7 +151,24 @@ export type RunsState = {
   deleteDraft: (id: string) => void;
   startDraft: (id: string) => Promise<string | null>;
   clearStartError: () => void;
+  /** Asks the backend to stop a run, then reads the run and the list again. */
+  stopRun: (runId: string) => Promise<void>;
+  clearStopError: () => void;
 };
+
+type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
+
+/**
+ * A run's steps, or why they did not load. It never rejects, so a failure of the steps
+ * alone leaves the run's detail and logs, which load with them, to be stored.
+ */
+async function loadRunSteps(runId: string): Promise<RunStepsResult> {
+  try {
+    return { steps: (await getRunSteps(runId)).steps, error: null };
+  } catch (error) {
+    return { steps: null, error: toMessage(error, "Failed to load the run's steps.") };
+  }
+}
 
 export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
   return {
@@ -142,6 +180,34 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     durationSeconds: null,
     trigger: "Manual",
     owner,
+  };
+}
+
+/**
+ * The parts of the state that hold the status of the run `runId`, with `status` in each. The
+ * table, the sidebar and the run page read different ones.
+ */
+function withRunStatus(state: RunsState, runId: string, status: RunStatus): Partial<RunsState> {
+  const expanded = state.expandedRuns[runId];
+  const lookedUp = state.lookedUpRun;
+
+  return {
+    runs: state.runs.map((run) => (run.id === runId ? { ...run, status } : run)),
+    lookedUpRun:
+      lookedUp !== null && lookedUp.id === runId && lookedUp.run !== null
+        ? { ...lookedUp, run: { ...lookedUp.run, status } }
+        : lookedUp,
+    expandedRuns:
+      expanded === undefined
+        ? state.expandedRuns
+        : {
+            ...state.expandedRuns,
+            [runId]: {
+              ...expanded,
+              detail: expanded.detail === null ? null : { ...expanded.detail, status },
+              logs: expanded.logs === null ? null : { ...expanded.logs, run_status: status },
+            },
+          },
   };
 }
 
@@ -248,13 +314,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
     playbooksError: null,
     playbookDetails: {},
     playbookDetailErrors: {},
+    missingPlaybooks: {},
 
     drafts: loadDrafts(),
     draftSkippedSteps: {},
     draftPlanIssues: {},
+    draftResolvedSettings: {},
     selectedScenario: null,
     selectedPlaybook: null,
     newRunSession: 0,
+
+    stoppingRunIds: {},
+    stopError: null,
 
     startingDraftId: null,
     startPhase: null,
@@ -275,6 +346,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           expandedRunId: null,
           expandedRuns: {},
           lookedUpRun: null,
+          stopError: null,
         });
       } else {
         set({ owner });
@@ -360,8 +432,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    refreshRunDetails: async (runId) => {
+    refreshRunDetails: async (runId, step = null) => {
       const previous = get().expandedRuns[runId];
+      const knownLines = previous?.logs?.logs ?? [];
+      const knownStepLines =
+        step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
 
       set((state) => ({
         expandedRuns: {
@@ -371,31 +446,60 @@ export const useRunsStore = create<RunsState>((set, get) => {
             error: null,
             detail: previous?.detail ?? null,
             logs: previous?.logs ?? null,
+            stepLogs: previous?.stepLogs ?? {},
             steps: previous?.steps ?? null,
+            stepsError: previous?.stepsError ?? null,
           },
         },
       }));
 
       try {
         const projectId = get().projectId;
-        const [detail, logs, steps, latestSummary] = await Promise.all([
+        const [detail, newLogs, newStepLogs, stepsResult, latestSummary] = await Promise.all([
           getRun(runId),
-          getRunLogs(runId),
-          previous?.steps ?? getRunSteps(runId).then((response) => response.steps),
+          getRunLogs(runId, { step: null, offset: knownLines.length }),
+          step === null ? null : getRunLogs(runId, { step, offset: knownStepLines.length }),
+          loadRunSteps(runId),
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
-        const status = normalizeRunStatus(logs.run_status || detail.status);
+        const status = normalizeRunStatus(newLogs.run_status || detail.status);
 
-        set((state) => ({
-          runs: state.runs.map((run) =>
-            run.id === runId ? { ...run, status, startedAt: detail.created_at } : run,
-          ),
-          expandedRuns: {
-            ...state.expandedRuns,
-            [runId]: { isLoading: false, error: null, detail, logs, steps },
-          },
-          runSummary: latestSummary ?? state.runSummary,
-        }));
+        set((state) => {
+          const current = state.expandedRuns[runId];
+          const stepLogs = current?.stepLogs ?? {};
+
+          return {
+            runs: state.runs.map((run) =>
+              run.id === runId ? { ...run, status, startedAt: detail.created_at } : run,
+            ),
+            expandedRuns: {
+              ...state.expandedRuns,
+              [runId]: {
+                isLoading: false,
+                error: null,
+                detail,
+                logs: {
+                  ...newLogs,
+                  logs: appendLogLines(current?.logs?.logs ?? [], knownLines.length, newLogs.logs),
+                },
+                stepLogs:
+                  step === null || newStepLogs === null
+                    ? stepLogs
+                    : {
+                        ...stepLogs,
+                        [step]: appendLogLines(
+                          getStepLogLines(stepLogs, step) ?? [],
+                          knownStepLines.length,
+                          newStepLogs.logs,
+                        ),
+                      },
+                steps: stepsResult.steps ?? current?.steps ?? null,
+                stepsError: stepsResult.error,
+              },
+            },
+            runSummary: latestSummary ?? state.runSummary,
+          };
+        });
       } catch (error) {
         set((state) => ({
           expandedRuns: {
@@ -405,7 +509,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
               error: toMessage(error, "Failed to load run details."),
               detail: state.expandedRuns[runId]?.detail ?? null,
               logs: state.expandedRuns[runId]?.logs ?? null,
+              stepLogs: state.expandedRuns[runId]?.stepLogs ?? {},
               steps: state.expandedRuns[runId]?.steps ?? null,
+              stepsError: state.expandedRuns[runId]?.stepsError ?? null,
             },
           },
         }));
@@ -496,13 +602,25 @@ export const useRunsStore = create<RunsState>((set, get) => {
       try {
         const detail = await getPlaybook(name);
 
-        set((state) => ({ playbookDetails: { ...state.playbookDetails, [name]: detail } }));
+        set((state) => {
+          const { [name]: _found, ...missingPlaybooks } = state.missingPlaybooks;
+
+          return {
+            playbookDetails: { ...state.playbookDetails, [name]: detail },
+            missingPlaybooks,
+          };
+        });
       } catch (error) {
+        const isMissing = error instanceof ApiError && error.status === 404;
+
         set((state) => ({
           playbookDetailErrors: {
             ...state.playbookDetailErrors,
             [name]: toMessage(error, "Failed to load playbook."),
           },
+          missingPlaybooks: isMissing
+            ? { ...state.missingPlaybooks, [name]: true }
+            : state.missingPlaybooks,
         }));
       } finally {
         detailRequests.delete(name);
@@ -531,12 +649,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     setDraftInputs: (id, inputs) =>
-      set((state) => ({
-        // The plan and Start compare the inputs object to tell a draft edited meanwhile.
-        drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-        startError: null,
-        startIssues: [],
-      })),
+      set((state) => {
+        // Resolved for the old inputs: the plan of the new inputs resolves them again.
+        const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+
+        return {
+          // The plan and Start compare the inputs object to tell a draft edited meanwhile.
+          drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
+          draftResolvedSettings,
+          startError: null,
+          startIssues: [],
+        };
+      }),
 
     setDraftStepSettings: (id, stepId, value) =>
       set((state) => ({
@@ -555,6 +679,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
+      // Deleted, or its inputs changed while it was checked: the answer is not this draft's.
+      const isStale = () => get().drafts.find((item) => item.id === id)?.inputs !== draft.inputs;
+
       try {
         // Which steps run follows from the inputs alone, so the settings are left out: an
         // issue in them would cost the answer its plan.
@@ -562,11 +689,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
           inputs: draft.inputs,
           settings: {},
         });
-        const current = get().drafts.find((item) => item.id === id);
         const skippedSteps = result.skipped_steps;
 
-        // Deleted, or its inputs changed while it was checked: that plan is not this draft's.
-        if (current === undefined || current.inputs !== draft.inputs) {
+        if (isStale()) {
           return;
         }
 
@@ -581,9 +706,21 @@ export const useRunsStore = create<RunsState>((set, get) => {
             ...state.draftPlanIssues,
             [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
           },
+          draftResolvedSettings: {
+            ...state.draftResolvedSettings,
+            [id]: result.resolved_settings ?? {},
+          },
         }));
       } catch {
-        // The check itself failed: the flow keeps what it shows, and Start checks the draft again.
+        if (isStale()) {
+          return;
+        }
+
+        // The check itself failed: the flow keeps its plan, and Start checks the draft again.
+        set((state) => {
+          const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+          return { draftResolvedSettings };
+        });
       }
     },
 
@@ -607,8 +744,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return null;
       }
 
-      const stepError = describeStepErrors(
-        getStepErrors(detail, draft.settings, get().draftSkippedSteps[id] ?? []),
+      const stepErrorFor = (skippedStepIds: string[], resolved?: RunSettings) =>
+        describeStepErrors(getStepErrors(detail, draft.settings, skippedStepIds, resolved));
+      const stepError = stepErrorFor(
+        get().draftSkippedSteps[id] ?? [],
+        get().draftResolvedSettings[id],
       );
 
       if (stepError !== null) {
@@ -648,6 +788,17 @@ export const useRunsStore = create<RunsState>((set, get) => {
             });
             return null;
           }
+
+          // The local check leaves out what an expression sets until it is resolved: it is now.
+          const resolvedError = stepErrorFor(
+            toSkippedStepIds(result.skipped_steps ?? []),
+            result.resolved_settings ?? {},
+          );
+
+          if (resolvedError !== null) {
+            set({ startError: resolvedError, startIssues: [] });
+            return null;
+          }
         } catch (error) {
           set({
             startError: toMessage(error, "Unable to validate the configuration. Please try again."),
@@ -685,6 +836,40 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     clearStartError: () => set({ startError: null, startIssues: [] }),
+
+    stopRun: async (runId) => {
+      if (get().stoppingRunIds[runId] === true) {
+        return;
+      }
+
+      set((state) => ({
+        stoppingRunIds: { ...state.stoppingRunIds, [runId]: true },
+        stopError: null,
+      }));
+
+      try {
+        const run = await cancelRun(runId);
+
+        // Shown at once: the reads below take a moment, and the button must not come back.
+        set((state) => withRunStatus(state, runId, normalizeRunStatus(run.status)));
+      } catch (error) {
+        set({ stopError: { runId, message: toMessage(error, "Failed to stop the run.") } });
+      } finally {
+        set((state) => {
+          const { [runId]: _stopped, ...stoppingRunIds } = state.stoppingRunIds;
+
+          return { stoppingRunIds };
+        });
+      }
+
+      // Also after a refusal: a run that finished meanwhile then shows as finished.
+      await Promise.all([
+        get().refresh(),
+        get().expandedRuns[runId] === undefined ? null : get().refreshRunDetails(runId),
+      ]);
+    },
+
+    clearStopError: () => set({ stopError: null }),
   };
 });
 
@@ -692,5 +877,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
 useRunsStore.subscribe((state, previous) => {
   if (state.drafts !== previous.drafts) {
     saveDrafts(state.drafts);
+  }
+});
+
+useRunsStore.subscribe((state, previous) => {
+  if (state.runs !== previous.runs && state.projectId !== null) {
+    publishCompletedRuns(state.projectId, state.runs);
   }
 });

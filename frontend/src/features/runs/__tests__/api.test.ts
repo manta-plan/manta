@@ -5,8 +5,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, getJson, postJson } from "../../../api/manta";
 import {
+  cancelRun,
   createRun,
   getProjectRun,
+  getRunLogs,
   getRunSteps,
   getRunSummary,
   listRuns,
@@ -85,6 +87,31 @@ describe("project scoped requests", () => {
     expect(mockedGetJson).toHaveBeenCalledWith("/v1/runs/run-1/steps");
   });
 
+  it("reads a step's log page by page, from the lines the caller has, until an empty page", async () => {
+    const page = (logs: string[]) => ({ uuid: "run-1", logs, run_status: "RUNNING" });
+    mockedGetJson
+      .mockResolvedValueOnce(page(["c", "d"]))
+      .mockResolvedValueOnce(page(["e"]))
+      .mockResolvedValueOnce(page([]));
+
+    const result = await getRunLogs("run-1", { step: "dispatch", offset: 2 });
+
+    expect(result).toEqual(page(["c", "d", "e"]));
+    expect(mockedGetJson.mock.calls.map(([url]) => url)).toEqual([
+      "/v1/runs/run-1/logs?offset=2&step=dispatch",
+      "/v1/runs/run-1/logs?offset=4&step=dispatch",
+      "/v1/runs/run-1/logs?offset=5&step=dispatch",
+    ]);
+  });
+
+  it("names no step to read the playbook's own log", async () => {
+    mockedGetJson.mockResolvedValue({ uuid: "run-1", logs: [], run_status: "COMPLETED" });
+
+    await getRunLogs("run-1", { step: null, offset: 0 });
+
+    expect(mockedGetJson).toHaveBeenCalledWith("/v1/runs/run-1/logs?offset=0");
+  });
+
   it("creates a run with the project uuid and a store url from the same uuid", async () => {
     mockedPostJson.mockResolvedValue({});
     await createRun("uuid-a", {
@@ -127,7 +154,7 @@ describe("project scoped requests", () => {
   it("passes on the backend's refusal of a run beyond the user's active run limit", async () => {
     const refusal = new ApiError(
       429,
-      "Active run limit reached (2). Wait for one of your runs to finish, then try again.",
+      "Active run limit reached (2). Wait for one of your runs to finish, or stop one, then try again.",
     );
     mockedPostJson.mockRejectedValue(refusal);
 
@@ -139,6 +166,16 @@ describe("project scoped requests", () => {
         dataRecord: { name: "x", revision_uuid: revision } as never,
       }),
     ).rejects.toBe(refusal);
+  });
+});
+
+describe("cancelRun", () => {
+  it("asks the backend to cancel the run and returns the run as it is then", async () => {
+    const cancelling = { uuid: "r1", project_uuid: "uuid-a", status: "CANCELLING" };
+    mockedPostJson.mockResolvedValue(cancelling);
+
+    await expect(cancelRun("r1")).resolves.toBe(cancelling);
+    expect(mockedPostJson).toHaveBeenCalledWith("/v1/runs/r1/cancel", {});
   });
 });
 

@@ -4,6 +4,7 @@
 
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
+import { NEGLIGIBLE } from "../../project/lib/negligible";
 import {
   levelCtes,
   spanCondition,
@@ -114,22 +115,38 @@ function attributeValuesSql(
     SELECT x.key, t.snapshot, a.value FROM ${from} CROSS JOIN span t WHERE a.snapshot IS NULL`;
 }
 
-/** The location or bus the scope is at: its level's, else its cross-tree filter's (Generators at a location). */
+/**
+ * The location or bus the scope is at: its level's, else its cross-tree filter's
+ * (Generators at a location). A selection (locations or lines) replaces a
+ * location, as in narrowingFilters, so a location counts only without one.
+ */
 function placeOf(scope: LevelQueryScope) {
+  const selecting = (scope.locations?.length ?? 0) > 0 || (scope.lines?.length ?? 0) > 0;
   for (const level of [scope.level, scope.filter])
-    if (level?.kind === "location" || level?.kind === "bus") return level;
+    if (level?.kind === "bus" || (level?.kind === "location" && !selecting)) return level;
   return null;
 }
 
-/** The level's buses: every real one, those at the location (or the selected ones), or the bus itself. */
+/**
+ * The selection as a condition on bus rows `b`: at a selected location; no
+ * bus when only lines are selected, since a line's end buses are not in the
+ * selection; null for no selection.
+ */
+function selectedBusesCondition(scope: LevelQueryScope): string | null {
+  const locations = scope.locations ?? [];
+  if (locations.length > 0) return `b.location IN (${locations.map(sqlString).join(", ")})`;
+  return (scope.lines?.length ?? 0) > 0 ? "false" : null;
+}
+
+/** The level's buses: every real one, those at the location (or in the selection), or the bus itself. */
 export function levelBusesSql({ handle, scope }: QueryContext, acOnly: boolean): string {
   const conditions = ["NOT b.virtual"];
   if (acOnly) conditions.push("b.carrier = 'AC'");
   const place = placeOf(scope);
   if (place?.kind === "location") conditions.push(`b.location = ${sqlString(place.location)}`);
   if (place?.kind === "bus") return `SELECT ${sqlString(place.bus)} AS bus`;
-  if (scope.locations && scope.locations.length > 0)
-    conditions.push(`b.location IN (${scope.locations.map(sqlString).join(", ")})`);
+  const selected = selectedBusesCondition(scope);
+  if (selected) conditions.push(selected);
   return `SELECT b.bus FROM ${handle.name("manta.bus_location")} b WHERE ${conditions.join(" AND ")}`;
 }
 
@@ -422,7 +439,7 @@ export async function loadCapacity(
     `
     SELECT ${options.by} AS category, ${options.by === "carrier" ? "carrier" : "NULL::VARCHAR"} AS carrier, sum(${cap})::DOUBLE AS value
     FROM members WHERE capacity IS NOT NULL ${ctypes}
-    GROUP BY ALL HAVING sum(${cap}) > 0
+    GROUP BY ALL HAVING sum(${cap}) > ${NEGLIGIBLE}
     ORDER BY value DESC
     ${options.by === "location" ? "LIMIT 12" : ""}`,
   );
@@ -499,7 +516,7 @@ export async function loadOptimisedMix(
         SELECT ${category} AS category, m.carrier, sum(coalesce(m.capacity_opt, m.capacity))::DOUBLE AS value
         FROM members m
         WHERE m.ctype <> 'Load' AND m.capacity IS NOT NULL ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
-        GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > 0`
+        GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > ${NEGLIGIBLE}`
       : `
         SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
         FROM ${context.handle.name("attributes.p")} p
@@ -507,7 +524,7 @@ export async function loadOptimisedMix(
         LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
         WHERE ((m.ctype IN ('Generator', 'StorageUnit') AND p.connection.port = 0) OR (m.ctype = 'Link' AND p.connection.port > 0))
           AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}${busFilter}
-        GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > 0`;
+        GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
   const rows = await loadRows<CategoryValue>(context, body);
   return rows.map((row) => ({ ...row, value: Number(row.value) }));
 }

@@ -33,7 +33,7 @@ export const BASEMAP_STYLE: Record<BasemapId, string | StyleSpecification> = {
 export const COLORS = {
   accent: "#2c73ff",
   accentLight: "#5699ff",
-  /** The selection and focus colour (--halo). */
+  /** The focus colour (--halo): the focus pulse, the hovered and selected lines and the focused route. A location selection is lit in `accent`. */
   halo: "#38bdf8",
   muted: "#64748b",
   farEnd: "#cbd5e1",

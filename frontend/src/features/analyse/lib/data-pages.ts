@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { BUILT_IN_WIDGET_SPECS } from "./built-in-widget-specs";
+import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
 import { BUILT_IN_DASHBOARDS, type Dashboard } from "../data/dashboards";
-import type { WidgetSetItem } from "./widget-sets";
+import type { ElementSetItem } from "./element-sets";
 import { BUILT_IN_QUERIES, type BuiltInQuery } from "./result-queries";
 
 // The table registry's pages on Analyse: a computed table (`computed:supply`) or
@@ -45,19 +45,19 @@ export function computedReading(attribute: string): BuiltInQuery[] {
 export interface TableUse {
   id: string;
   name: string;
-  widgets: number;
+  elements: number;
 }
 
-/** The dashboards whose widgets read a computed table: built-in ones and the project's own. */
+/** The dashboards whose elements read a computed table: built-in ones and the project's own. */
 export function computedUses(name: string, dashboards: Dashboard[]): TableUse[] {
-  const reads = (item: WidgetSetItem) =>
+  const reads = (item: ElementSetItem) =>
     (item.kind === "custom" && item.query.table === name) ||
-    (item.kind === "preset" && BUILT_IN_WIDGET_SPECS[item.widgetId]?.query.table === name);
+    (item.kind === "preset" && BUILT_IN_ELEMENT_SPECS[item.elementId]?.query.table === name);
   return [...BUILT_IN_DASHBOARDS, ...dashboards]
     .map((dashboard) => ({
       id: dashboard.id,
       name: dashboard.name,
-      widgets: dashboard.tabs.flatMap((tab) => tab.items).filter(reads).length,
+      elements: dashboard.tabs.flatMap((tab) => tab.items).filter(reads).length,
     }))
-    .filter((use) => use.widgets > 0);
+    .filter((use) => use.elements > 0);
 }

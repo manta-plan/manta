@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DOCUMENTATION_URL, DocumentationLink } from "../../../components/documentation-link";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useParams } from "wouter";
 import { Menubar } from "@base-ui/react/menubar";
@@ -20,9 +21,8 @@ import { useProjectStore } from "../store/project-store";
 import { PROJECT_SHARING_ENABLED } from "../store/slices/drawer-slice";
 import { getActiveProjectTab, projectTabSwitchHref, type ProjectTab } from "../lib/project-route";
 import { InspectResultToolbar } from "../../analyse/components/inspect-result-toolbar";
-import { startAnalyseWorkspaceTour } from "../../analyse/lib/analyse-tours";
 import { rememberAnalyseLocation } from "../lib/last-analyse-location";
-import { startBuildWorkspaceTour } from "../lib/workspace-tours";
+import { startProjectTabTour } from "../lib/project-tab-tours";
 import { useWorkspaceView } from "../lib/use-workspace-view";
 import { MantaLogo } from "../../home/components/manta-logo";
 import { RaiIcon } from "./rai-mascot";
@@ -121,6 +121,10 @@ export function Header() {
     {
       label: "Help",
       items: [
+        {
+          label: "Documentation",
+          onSelect: () => window.open(DOCUMENTATION_URL, "_blank", "noopener,noreferrer"),
+        },
         { label: "Welcome…", onSelect: openWelcomeDialog },
         {
           label: "Keyboard Shortcuts",
@@ -182,10 +186,14 @@ export function Header() {
           flex space between two unequal-width siblings. */}
         <div className="absolute top-0 left-1/2 flex h-full -translate-x-1/2 items-center">
           <Tabs.Root value={activeTab} className="relative">
-            <Tabs.List className="bg-surface-900 relative isolate flex items-center gap-1 rounded-md p-1">
+            <Tabs.List
+              data-tour="stage-tabs"
+              className="bg-surface-900 relative isolate flex items-center gap-1 rounded-md p-1"
+            >
               {TABS.map((tab, index) => (
                 <div key={tab.id} className="relative z-10 flex items-center">
                   <Tabs.Tab
+                    data-tour={tab.id === "build" ? "build-tab" : undefined}
                     value={tab.id}
                     onClick={() => goToTab(tab.id)}
                     // aria-selected text is fixed white, not the theme-following
@@ -216,47 +224,46 @@ export function Header() {
 
           <LevelToolbarActions />
 
-          {/* Project-wide actions */}
-          <Toolbar.Group className="flex items-center gap-0.5">
-            <ToolbarIconButton
-              icon={FaFly}
-              label="Start tour"
-              disabled={activeTab !== "build" && activeTab !== "analyse"}
-              onClick={
-                activeTab === "analyse" ? startAnalyseWorkspaceTour : startBuildWorkspaceTour
-              }
-            />
-            <ToolbarIconButton
-              icon={theme === "dark" ? LuMoon : LuSun}
-              label={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
-              onClick={toggleTheme}
-            />
-            <ToolbarIconButton
-              icon={LuMessageSquareText}
-              label="Send Feedback"
-              onClick={() => setIsFeedbackDialogOpen(true)}
-            />
-          </Toolbar.Group>
-
-          <Toolbar.Separator className="bg-surface-600 mx-1 h-5 w-px" />
-
-          {/* Right drawer (utility layer) controllers */}
-          <Toolbar.Group className="flex items-center gap-0.5">
-            {PROJECT_SHARING_ENABLED && (
+          <div data-tour="project-help" className="flex items-center gap-1">
+            <Toolbar.Group className="flex items-center gap-0.5">
+              <DocumentationLink inToolbar />
               <ToolbarIconButton
-                icon={LuShare2}
-                label="Share"
-                active={utilityDrawerFlow === "share"}
-                onClick={() => toggleUtilityDrawer("share")}
+                icon={FaFly}
+                label="Start tour"
+                onClick={() => startProjectTabTour(activeTab)}
               />
-            )}
-            <ToolbarIconButton
-              icon={RaiIcon}
-              label="Ask Rai"
-              active={utilityDrawerFlow === "ai-chat"}
-              onClick={() => toggleUtilityDrawer("ai-chat")}
-            />
-          </Toolbar.Group>
+              <ToolbarIconButton
+                icon={theme === "dark" ? LuMoon : LuSun}
+                label={theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme"}
+                onClick={toggleTheme}
+              />
+              <ToolbarIconButton
+                icon={LuMessageSquareText}
+                label="Send Feedback"
+                onClick={() => setIsFeedbackDialogOpen(true)}
+              />
+            </Toolbar.Group>
+
+            <Toolbar.Separator className="bg-surface-600 mx-1 h-5 w-px" />
+
+            {/* Right drawer (utility layer) controllers */}
+            <Toolbar.Group className="flex items-center gap-0.5">
+              {PROJECT_SHARING_ENABLED && (
+                <ToolbarIconButton
+                  icon={LuShare2}
+                  label="Share"
+                  active={utilityDrawerFlow === "share"}
+                  onClick={() => toggleUtilityDrawer("share")}
+                />
+              )}
+              <ToolbarIconButton
+                icon={RaiIcon}
+                label="Ask Rai"
+                active={utilityDrawerFlow === "ai-chat"}
+                onClick={() => toggleUtilityDrawer("ai-chat")}
+              />
+            </Toolbar.Group>
+          </div>
         </Toolbar.Root>
       </header>
       <FeedbackDialog open={isFeedbackDialogOpen} onOpenChange={setIsFeedbackDialogOpen} />

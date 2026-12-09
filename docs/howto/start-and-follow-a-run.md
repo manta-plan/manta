@@ -20,7 +20,7 @@ You need a Manta account, the web address of your Manta app, and a project with 
     Manta refuses a run on a data record that the project has no copy of.
     Manta can create an **Example project** for you when you first sign in, with a copy of each example data record.
     A project you create in the web app has no copies.
-    The web app shows the status and the log of the whole run, not of each block, and does not show the models a run produced.
+    The web app shows the status of the whole run, not of each block, and does not show the models a run produced.
 
 ## Sign in
 
@@ -50,6 +50,8 @@ The **Runs** page opens, with the runs of this project.
    Each input starts at the default that the playbook gives it.
    The canvas shows only the steps that run with these values.
 5. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
+   A setting that the playbook sets for the step is greyed out, because a run cannot change it.
+   If a playbook input sets it, the note under the setting names that input, so you can change the input instead.
 6. Select **Create run**.
 
 Manta checks the settings before it starts the run.
@@ -57,10 +59,9 @@ If it finds problems, the dialog lists every one of them, so you can fix them an
 To start again from the playbook's defaults, select **Use playbook defaults**.
 Once the settings pass the check, Manta starts the run and adds it to the **Recent runs** table.
 
-Manta limits how many unfinished runs you can have at once, counted over all of your projects.
-Manta limits how many unfinished runs you can have at once, counted over all of your projects, whether it is queued or running.
+Manta limits how many unfinished runs you can have at once, counted over all of your projects, whether each is queued or running.
 At that limit, Manta does not start the run and shows a message that says so.
-Wait for one of your runs to finish, then select **Create run** again.
+Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **Create run** again.
 
 ## Follow a run
 
@@ -81,11 +82,29 @@ A crashed run no longer counts toward your limit, so you can start it again.
 - To list only runs with certain statuses, pick them from the **All statuses** list above the table.
 - To find one run, enter its run UUID, a long identifier shown in its details, in the search box.
 
+## Stop a run
+
+You can stop a run that is queued, pending, or running.
+A stopped run has no result and cannot be resumed, so start a new run if you need its result later.
+
+1. In the **Recent runs** table, select **Stop** in the **Actions** column of the run.
+   On the page of a run, **Stop** is in the top right corner.
+2. In the **Stop Run** dialog, select **Stop run**.
+
+Manta stops a queued run at once, and its status changes to **Cancelled**.
+A run that had started has the status **Cancelling** while Manta shuts down the step it was running, and then **Cancelled**.
+A cancelling run still counts toward your limit, so wait for **Cancelled** before you start another run.
+
+If the run finished before Manta could stop it, Manta shows a message that says so, and the run keeps its result.
+
 ## Read the log of a run
 
 1. In the **Recent runs** table, select the arrow in the **Actions** column of the run.
    Its details open below it.
 2. Read the run UUID, the project UUID, the status, and the log of the run.
-3. To fetch the latest log, select **Refresh** in the details.
+   The **Playbook** tab is open first, and it shows the messages of the playbook itself, without the messages of its blocks.
+3. To read the log of one block, such as a solver log or the traceback of a failed block, select the tab with the name of its step.
+   A skipped step and a step that runs a nested playbook have no tab.
+4. To fetch the latest lines of the log you have open, select **Refresh** in the details.
 
-The log lists the messages of the whole run in the order the run wrote them.
+Each log lists its messages in the order the run wrote them.
