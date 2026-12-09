@@ -572,7 +572,7 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
+    settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg_730"}}}
     run_uuid = _create_run(
         app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
     )["uuid"]
