@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
+import { carrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -65,7 +66,9 @@ async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
 export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
   await handle.register();
   const hasPeriods = await snapshotHasPeriods(handle);
-  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods));
+  return handle.serverQuery<T>(
+    compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, carrierRoles(handle.project)),
+  );
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -286,7 +289,13 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
   await handle.register();
   const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(elementSql(source, request), handle.prefix, BUILT_IN_QUERIES, hasPeriods);
+  return compileQuerySql(
+    elementSql(source, request),
+    handle.prefix,
+    BUILT_IN_QUERIES,
+    hasPeriods,
+    carrierRoles(handle.project),
+  );
 }
 
 function roundValue(value: number) {

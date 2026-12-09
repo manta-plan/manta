@@ -4,6 +4,7 @@
 
 import { createContext, useContext, useMemo } from "react";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
+import { useCarrierRoles } from "./carrier-roles";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
@@ -152,9 +153,14 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
 export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   const request: QueryRequest | null = query ? { query, filters } : null;
   const args = request
-    ? [JSON.stringify(request.query), JSON.stringify(followedFilters(request))]
+    ? [
+        JSON.stringify(request.query),
+        JSON.stringify(followedFilters(request)),
+        JSON.stringify(roles),
+      ]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
@@ -176,11 +182,12 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
 export function useReproducingSql(query: CustomQuery, resultId: string | null) {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   const request: QueryRequest = { query, filters };
   const { data, error } = useResultRead(
     "sql",
     result,
-    [JSON.stringify(query), JSON.stringify(followedFilters(request))],
+    [JSON.stringify(query), JSON.stringify(followedFilters(request)), JSON.stringify(roles)],
     (handle) => reproducingSql(handle, request),
   );
   return { sql: data, error: error === undefined ? null : errorMessage(error) };
