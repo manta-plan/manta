@@ -13,7 +13,8 @@ SPDX-License-Identifier: CC-BY-4.0
 This page follows a playbook from the moment its blocks are built into an image to the moment a user reads its result.
 It covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
 [Architecture](architecture.md#a-run-from-click-to-result) shows the calls of one run as a sequence diagram, and this page explains the reasons behind them.
-It is for Manta developers, and it assumes you have read [Orchestration with Prefect](orchestration.md) and [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md).
+It is for Manta developers, and it assumes you have read [The parts of Manta](../parts.md).
+Prefect runs each playbook and each of its steps as one run of a flow (a flow run), and Manta checks a playbook against the description of every block (the catalogue).
 
 ## Before any run
 
@@ -152,6 +153,11 @@ The table artifact is in Prefect's database, which every container reaches throu
 
 ## Following a run
 
+!!! note "Work in progress: diagram"
+
+    A diagram is planned here: The states of a run.
+    It answers which states a run and a step can be in, and what moves them, for Manta developers.
+
 `GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run.
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.
@@ -212,7 +218,7 @@ Each failure stops at a known point, and each has someone who notices it:
 
 The playbook worker stopping is the failure to design against, because it holds the run for its whole length.
 Manta runs it as a long-lived process worker rather than a container per run, which makes that failure rare but not impossible.
-[Open questions](../roadmap/open-questions.md#resuming-a-run) asks whether a run should be able to resume from its last finished step.
+A run that ends this way cannot resume from its last finished step, so the user starts a new run, which runs every step again.
 
 ## What the user sees
 

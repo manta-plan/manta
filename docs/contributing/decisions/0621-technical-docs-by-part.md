@@ -98,7 +98,7 @@ Other options were considered:
 
 ## Design
 
-The [plan](0621-technical-docs-by-part/plan.md) lists every page with its source, every diagram, each reading path, the issues to open, and the order of work.
+The [plan](0621-technical-docs-by-part/plan.md) has the description of the first pull request, the state of every page and diagram, the work that is left, and the issues to open.
 
 ### Readers
 
@@ -134,13 +134,16 @@ The landing page of the section introduces each group, and a group gets an `inde
 | Roadmap and open questions | `roadmap/`    | Everyone                  | What Manta will become, Open questions                                                                |
 
 Eleven of the eighteen pages are new or are split from a longer page.
-Eight of the eighteen exist after the first pull request, and the [plan](0621-technical-docs-by-part/plan.md#remaining-work) lists the other ten in the order to write them.
+Sixteen of the eighteen exist after the first pull request.
+Seven of those are written or moved text, and nine are wholly or partly an outline: bullet points under a "Work in progress" banner.
+The web app and Sign-in and access are not written.
+The [plan](0621-technical-docs-by-part/plan.md#the-state-of-each-page) has the state of each page.
 Six pages need a word on what they contain:
 
 - The parts of Manta has one entry for each part.
   An entry describes what the part does, where its code is, whether it works without the rest of Manta, and what is built.
 - Technology choices has one section for each early choice, with the alternative it replaced and what it costs.
-  It covers a web app, a container for each block, Kubernetes as the planned production target, Prefect, datarecord, the object store, and Keycloak.
+  It covers a web app, a container for each block, Kubernetes as the planned production target, Prefect, datarecord, the object store, Keycloak, and one repository for all packages.
 - Why blocks and playbooks explains why someone would use `playbook` without Manta, and what Manta adds on top.
   Data records does the same for datarecord, and links to its docs for the rest.
 - The data schema describes the schema of a data record today, which follows PyPSA's data structure.
@@ -153,6 +156,7 @@ Six pages need a word on what they contain:
 What Manta will become describes Manta as it is designed to be, part by part.
 It covers the milestones after the MVP, and each of its sections names its milestone with a link to that milestone on GitHub.
 It replaces Planned changes.
+It is for every reader, so it stays short, and the technical detail of a planned change is in a planned section on the page of its part.
 It links to the table of [what the web app supports today](../../user-guide/index.md#what-the-web-app-supports-today), which stays the one list of what works now.
 
 Text that describes a planned state is labelled in two ways:
@@ -180,9 +184,10 @@ The landing page of the section, `docs/explanation/index.md`, lists the groups a
 The docs have twelve diagrams today: eleven flowcharts of services, packages, or steps, and one sequence diagram.
 None shows who works on a part, the shape of the data, or where trust changes, and only one shows a planned part.
 The plan lists twenty-three diagrams.
-Three are drawn, and five more are required by the pages that are still to write.
+Three are drawn, and five more are required by their pages.
 Two exist in Mermaid and stay as they are, two are offered to the authors of the user guide, and the other eleven are optional.
 An optional diagram is drawn only when a reviewer finds its page hard to follow without it.
+A "Work in progress: diagram" banner on a page states where each diagram that is not drawn goes, and what it answers.
 The table below shows the eight kinds they fall into.
 
 | A diagram by | Answers                                        | Examples                                                                  |
@@ -234,23 +239,24 @@ A separate issue is work that the plan lists and the first pull request does not
 | `docs/contributing/docs.md`                                                          | Two new sections: how to edit a diagram, and how to label planned text.                                                                                             | First pull request                 |
 | `.claude/skills/docs-writing/project.md`, `.claude/skills/prose-writing/project.md`  | The first gets the groups, the page rules, the legend, and the rules for a draw.io file. The second names six readers where it names two today, and its Voice rule links What Manta will become in place of Planned changes.                | First pull request                 |
 | `docs/user-guide/`                                                                   | No page moves. The warnings on three pages get the same title, Planned. Two diagrams are offered to its authors: a study with the parts behind each stage, and the concepts. | Separate issue                |
-| `docs/howto/`                                                                        | Three new guides: write a block and run a playbook on your laptop, run a block or a playbook from a terminal, and deploy Manta on a virtual machine.                | Separate issues                    |
-| `docs/reference/`                                                                    | Two new pages: the schema of a data record, and the settings of a deployment.                                                                                       | Separate issues                    |
+| `docs/howto/`                                                                        | Three stubs: write a block and run a playbook on your laptop, run a block or a playbook from a terminal, and add a playbook library to Manta.                       | First pull request, then separate issues |
+| `docs/reference/`                                                                    | One stub: the schema of a data record.                                                                                                                              | First pull request, then a separate issue |
 | The chat's docs index, in the backend                                                | The tool that builds the index reads the two labels for planned text.                                                                                               | Separate issue, after PR #571      |
 | `docs/user-guide/scope.md`, `docs/howto/`, `docs/reference/playbook/syntax.md`, `runner/src/runner/deploy.py` | Their links to explanation pages are updated.                                                                                              | First pull request                 |
 
 ### Order of work
 
 The first pull request arranges the section.
-It writes The parts of Manta and What Manta will become, because their readers had no page and the MVP launches on 8 January 2027.
-It also moves the six older pages into their groups and renames the nav section, so that every later page has a group to go into.
+It writes The parts of Manta, What Manta will become, and Technology choices, because their readers had no page and the MVP launches on 8 January 2027.
+It also moves the six older pages into their groups and renames the nav section.
+It adds each other page as an outline, or splits it from an older page with the text unchanged, so that the structure and the content of every page can be reviewed before the text is written.
 
 Open pull requests change the older pages, so the first pull request moves each page with its text unchanged.
 Git then follows the move when an open pull request edits a moved page.
-The [plan](0621-technical-docs-by-part/plan.md#done-in-the-first-pull-request) has the result of a test merge of each such pull request.
+The [plan](0621-technical-docs-by-part/plan.md#pull-request-description) has the result of a test merge of each such pull request.
 A later pull request rewrites a page only after the open pull requests that change the page have merged.
 
-The ten pages that are still to write follow, one pull request for each page or pair of pages, and after each one the docs are complete.
+The text of the outlines follows, one pull request for each page or pair of pages.
 The [plan](0621-technical-docs-by-part/plan.md#remaining-work) has them in order.
 The corrections to out-of-date statements come first, then Deployment and Trust boundaries for the launch of the MVP.
 

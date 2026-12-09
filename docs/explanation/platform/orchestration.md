@@ -129,7 +129,7 @@ Each `run-block` flow run is named `<step>[<block>]`, which still shows the bloc
 
 Both deployments are created once, when the stack starts, by `python -m runner.deploy`.
 Running it again updates the pools and deployments rather than duplicating them.
-[Deployment topology](../deployment/deployment.md) describes where the workers run.
+[Deployment](../deployment/deployment.md) describes where the workers run.
 
 ### Why the playbook flow runs on a process pool
 

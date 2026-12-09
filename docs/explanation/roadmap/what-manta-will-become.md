@@ -56,6 +56,10 @@ We plan four changes, which [issue #188](https://github.com/manta-plan/manta/iss
 A playbook library then pins the version of `playbook` it was built against, as Manta pins any other dependency.
 A new catalogue then reaches a running backend without a redeploy of Manta.
 
+The community owns the repository of `playbook-library`, as it owns Manta, and a contributed block passes peer review and security checks there.
+In M5, we plan to investigate a marketplace of blocks and playbooks, with a structure for governance, security, and maintenance.
+[Open questions](open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about blocks from third parties.
+
 ### Resource requirements
 
 Today no block states the CPU or the memory that it requires.
@@ -64,7 +68,8 @@ On one machine that is tolerable, but on a cluster a solver with no memory limit
 Only the author of a block knows that a model requires 32 GiB, so we plan for a block to declare its requirements.
 Manta then passes them with each step to the infrastructure that starts the step, and can override them.
 [Issue #192](https://github.com/manta-plan/manta/issues/192) tracks this work in M4.
-Whether a requirement is a fixed number or depends on the size of the data is an [open question](open-questions.md#resource-requirements).
+The first form is a fixed default that the author declares, which a user can override in the web app.
+A requirement that depends on the size of the data is a further goal, and its form is an [open question](open-questions.md#resource-requirements).
 
 ### A command that runs a playbook
 
@@ -155,22 +160,8 @@ We plan three changes in M4, for organisations that handle confidential data:
 
 Today Manta runs as a Docker Compose stack, on a developer's laptop and on the one virtual machine of the hosted instance.
 We plan to run Manta on Kubernetes, in the cloud and on an organisation's own servers.
-[Deployment topology](../deployment/deployment.md#kubernetes) describes that target in detail.
-
-Running on Kubernetes requires four changes:
-
-- The [work pool](../platform/orchestration.md#work-pools-and-workers) for blocks changes to the type `kubernetes`, so that each step runs in a pod of its own.
-  The pool for playbooks stays a `process` pool.
-- Kubernetes manifests create the workers, with the image, namespace, service account, secrets, and resource limits of each, in a repository of their own.
-- Blocks declare their [resource requirements](#resource-requirements).
-- Each step pod gets credentials for the data of its own run only.
-  A network policy allows the pod to reach only the Prefect API and the object store.
-
-Four prerequisites are already in place.
-Data records are in the object store, so a new pod with an empty disk can read its input.
-Each step reports its result to the Prefect server, so the playbook worker can read that result from another machine.
-Both Prefect deployments record their flow as a module path, which resolves the same way inside any image that installs `runner`.
-The hosted instance already pulls its block image from a container registry.
+Each step of a run then runs in a pod of its own, with the resources that its block declares and with credentials for the data of its own run only.
+To learn more about that target and the changes it requires, see [Deployment](../deployment/deployment.md#kubernetes).
 
 This work is in M4.
 [Issue #190](https://github.com/manta-plan/manta/issues/190) and [issue #77](https://github.com/manta-plan/manta/issues/77) track the execution of blocks on Kubernetes.

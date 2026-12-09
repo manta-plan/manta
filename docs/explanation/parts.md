@@ -33,7 +33,7 @@ Manta sits on top of existing open-source tools; it does not replace or rebuild 
 The modelling itself happens in a tool such as [PyPSA](https://pypsa.org), with a solver like [HiGHS](https://highs.dev), and Manta calls that tool inside a block in a container.
 So the platform doesn't depend on any modelling tool, and we plan to add blocks that use other tools soon.
 Currently, every block uses PyPSA, and the web app and the data records follow a schema like PyPSA's.
-For the technology behind each part, see [Architecture](platform/architecture.md#technologies).
+For the technology behind each part, see [Technology choices](technology-choices.md).
 
 ## How the parts work together
 
@@ -136,7 +136,7 @@ Currently, the tables of a data record in Manta follow the data structure of PyP
 The deployment files are used to spin up an instance of Manta on a developer's laptop, or the cloud for the Manta MVP beta.
 Today they are Docker Compose files, GitHub workflows, and deployment scripts.
 We plan to deploy Manta with Kubernetes for the v1 release so that it can be operated in a scaleable manner both in the cloud and on premises.
-For more detail, see [Deployment topology](deployment/deployment.md).
+For more detail, see [Deployment](deployment/deployment.md).
 
 ## Where a contribution goes
 
