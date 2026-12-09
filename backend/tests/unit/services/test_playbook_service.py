@@ -15,9 +15,12 @@ from manta.services.results.playbook_result import (
 )
 
 _LIBRARY_PLAYBOOK = "capacity-expansion"
-_CLUSTER = {"name": "seg_730", "segments": 730}
+_CLUSTER = {"name": "seg_730", "segments": 730, "n_hours": None}
 _COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
 _SEG_730_AGGREGATION = {"snapshot": "seg_730", **_COUNTRIES_AND_GROUPS}
+_SEGMENTS = "${{ inputs.time_segments }}"
+_WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
+_WRITTEN_AGGREGATION = {"snapshot": f"seg_{_SEGMENTS}", **_COUNTRIES_AND_GROUPS}
 _HIPO = {"solver": "hipo"}
 
 
@@ -76,7 +79,13 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
     assert result.doc == library_doc
     written = result.doc.model_dump(mode="json", by_alias=True)["steps"]
     assert written[:2] == [
-        {"id": "cluster", "block": "time_partition", "if": None, "select": {}, "with": _CLUSTER},
+        {
+            "id": "cluster",
+            "block": "time_partition",
+            "if": None,
+            "select": {},
+            "with": _WRITTEN_CLUSTER,
+        },
         {
             "id": "expansion_overnight",
             "block": "overnight_capacity_expansion",
@@ -84,7 +93,7 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
             "select": {"period": "${{ inputs.period }}"},
             "with": {
                 "optimize_config": {"solver_options": _HIPO},
-                "aggregation": _SEG_730_AGGREGATION,
+                "aggregation": _WRITTEN_AGGREGATION,
             },
         },
     ]

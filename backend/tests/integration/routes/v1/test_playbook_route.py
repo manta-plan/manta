@@ -8,8 +8,11 @@ from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 
 _LIBRARY_PLAYBOOK = "capacity-expansion"
-_CLUSTER = {"name": "seg_730", "segments": 730}
+_CLUSTER = {"name": "seg_730", "segments": 730, "n_hours": None}
 _AGGREGATION = {"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}
+_SEGMENTS = "${{ inputs.time_segments }}"
+_WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
+_WRITTEN_AGGREGATION = {**_AGGREGATION, "snapshot": f"seg_{_SEGMENTS}"}
 _DEFAULT_SETTINGS = library_playbooks()[_LIBRARY_PLAYBOOK].default_settings
 _HIPO = {"solver_options": {"solver": "hipo"}}
 
@@ -74,17 +77,32 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
                 "The investment period that overnight expansion decides what to build for."
             ),
         },
+        "time_segments": {
+            "type": "number",
+            "default": 730,
+            "required": False,
+            "description": (
+                "Group each period into this many stretches of similar conditions, and solve "
+                "capacity expansion by them. Each period needs at least this many snapshots."
+            ),
+        },
     }
     assert body["default_settings"] == _DEFAULT_SETTINGS
     assert body["doc"]["inputs"] == body["inputs"]
     assert body["doc"]["steps"][:2] == [
-        {"id": "cluster", "block": "time_partition", "if": None, "select": {}, "with": _CLUSTER},
+        {
+            "id": "cluster",
+            "block": "time_partition",
+            "if": None,
+            "select": {},
+            "with": _WRITTEN_CLUSTER,
+        },
         {
             "id": "expansion_overnight",
             "block": "overnight_capacity_expansion",
             "if": "${{ inputs.expansion_mode == 'overnight' }}",
             "select": {"period": "${{ inputs.period }}"},
-            "with": {"optimize_config": _HIPO, "aggregation": _AGGREGATION},
+            "with": {"optimize_config": _HIPO, "aggregation": _WRITTEN_AGGREGATION},
         },
     ]
     catalogue = library_catalogue()
@@ -143,7 +161,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
     body = {
         "inputs": {"expansion_mode": "myopic"},
         "settings": {
-            "cluster": {"segments": "many"},
+            "cluster": {"n_hours": "many"},
             "expansion_myopic": {"optimize_confg": {}},
         },
     }
@@ -165,7 +183,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in body["issues"]
     ] == [
-        ("config", ["cluster"], None, ["segments"]),
+        ("config", ["cluster"], None, ["n_hours"]),
         ("config", ["expansion_myopic"], None, ["optimize_confg"]),
     ]
 

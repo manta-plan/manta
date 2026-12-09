@@ -76,7 +76,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
-   `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
+   By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.

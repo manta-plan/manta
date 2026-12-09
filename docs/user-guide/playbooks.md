@@ -48,7 +48,7 @@ A rolling horizon dispatch follows every expansion mode, at hourly resolution, f
 The default dispatch period is 2050.
 With the overnight mode, the expansion optimises capacities for the dispatch period.
 
-The `capacity-expansion` playbook always aggregates the time series into 730 segments in each investment period, then runs the same capacity expansion, with the same buses and assets merged, and no dispatch.
+The `capacity-expansion` playbook has the same expansion mode and time segments inputs, then runs the same capacity expansion, with the same buses and assets merged, and no dispatch.
 
 ## How Manta runs a playbook
 

@@ -211,7 +211,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
     inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
+    settings = {"expansion_overnight": {"aggregation": {"ungrouped": "drop"}}}
 
     # When
     service.create_run(
@@ -229,7 +229,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["inputs"] == inputs
     written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
-    assert written["expansion_overnight"]["aggregation"]["snapshot"] == "seg"
+    assert written["expansion_overnight"]["aggregation"]["ungrouped"] == "drop"
     # ...and the run keeps both as they were sent
     persisted_run = db.add.call_args.args[0]
     assert persisted_run.inputs == inputs

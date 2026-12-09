@@ -129,7 +129,7 @@ def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_tec
 ):
     playbook = as_the_backend_sees_it("capacity-expansion")
     assert planned_settings(playbook, {"expansion_mode": mode}) == {
-        "cluster": SEG_730,
+        "cluster": SEGMENTS,
         f"expansion_{mode}": {
             "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
             "optimize_config": EXPANSION_SOLVERS[mode],

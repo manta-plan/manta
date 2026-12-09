@@ -26,7 +26,7 @@ Each one declares its inputs with defaults, so a user can run it without setting
 
 | Playbook | What it does |
 | --- | --- |
-| `capacity-expansion` | Aggregate the time series into 730 segments, then optimise capacities overnight, myopically or with perfect foresight |
+| `capacity-expansion` | Aggregate the time series into segments, 730 by default, then optimise capacities overnight, myopically or with perfect foresight |
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
 
 Both playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.

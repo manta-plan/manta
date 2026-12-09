@@ -20,13 +20,18 @@ inputs:
     dim: period
     default: 2050
     description: The investment period that overnight expansion decides what to build for.
+  time_segments:
+    type: number
+    default: 730
+    description: Group each period into this many stretches of similar conditions, and solve capacity expansion by them. Each period needs at least this many snapshots.
 
 steps:
   - id: cluster
     block: time_partition
     with:
-      name: seg_730
-      segments: 730
+      name: seg_${{ inputs.time_segments }}
+      segments: ${{ inputs.time_segments }}
+      n_hours: null
 
   - id: expansion_overnight
     block: overnight_capacity_expansion
@@ -38,7 +43,7 @@ steps:
         solver_options:
           solver: hipo
       aggregation:
-        snapshot: seg_730
+        snapshot: seg_${{ inputs.time_segments }}
         bus: country
         entity: technology_group
 
@@ -51,7 +56,7 @@ steps:
           solver: ipx
           run_crossover: "on"
       aggregation:
-        snapshot: seg_730
+        snapshot: seg_${{ inputs.time_segments }}
         bus: country
         entity: technology_group
 
@@ -63,6 +68,6 @@ steps:
         solver_options:
           solver: hipo
       aggregation:
-        snapshot: seg_730
+        snapshot: seg_${{ inputs.time_segments }}
         bus: country
         entity: technology_group
