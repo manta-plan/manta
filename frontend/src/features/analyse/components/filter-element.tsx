@@ -4,7 +4,8 @@
 
 import type { ReactNode } from "react";
 import clsx from "clsx";
-import { LuListFilter } from "react-icons/lu";
+import { Popover } from "@base-ui/react/popover";
+import { LuChevronDown, LuListFilter } from "react-icons/lu";
 import { FormSelect } from "../../../components/form-select";
 import { Segmented } from "../../../components/segmented";
 import { RangeSlider } from "./range-slider";
@@ -16,10 +17,12 @@ import {
   FILTER_DIMENSIONS,
   FILTER_DIMENSION_DESCRIPTIONS,
   FILTER_DIMENSION_PLURALS,
+  MAX_CHIPS,
   controlAvailable,
   dayLabel,
   fittingControl,
   parseTimeRange,
+  toggleSelection,
   useInspectFilters,
   type FilterControl,
   type FilterDimension,
@@ -81,26 +84,87 @@ function chipClassName(isActive: boolean) {
   );
 }
 
+function chipSummary(options: DimensionOption[], selection: FilterSelection, label: string) {
+  if (selection === null) return `All ${label}`;
+  if (selection.length === 0) return `No ${label}`;
+  return `${selection.length} of ${options.length} ${label}`;
+}
+
 function MultiSelect({
   options,
   selection,
   onChange,
   label,
+  plural,
 }: {
   options: DimensionOption[];
   selection: FilterSelection;
   onChange: (selection: FilterSelection) => void;
   label: string;
+  plural: string;
 }) {
-  const picked = selection ?? options.map((option) => option.value);
-  const toggle = (value: string) => {
-    const next = picked.includes(value)
-      ? picked.filter((item) => item !== value)
-      : options
-          .map((option) => option.value)
-          .filter((item) => item === value || picked.includes(item));
-    onChange(next.length === options.length ? null : next);
-  };
+  const values = options.map((option) => option.value);
+  const picked = selection ?? values;
+  const toggle = (value: string) => onChange(toggleSelection(values, selection, value));
+  if (options.length > MAX_CHIPS)
+    return (
+      <Popover.Root>
+        <Popover.Trigger
+          aria-label={label}
+          className="border-surface-600 bg-surface-900 text-surface-100 hover:border-surface-500 focus-visible:border-accent-500 data-[popup-open]:border-accent-500 flex h-7 w-full max-w-64 items-center justify-between gap-2 rounded border px-2 text-[12px] outline-none"
+        >
+          <span className="truncate">{chipSummary(options, selection, plural)}</span>
+          <LuChevronDown size={13} className="text-surface-400 shrink-0" />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner
+            className="z-50 outline-none"
+            side="bottom"
+            align="start"
+            sideOffset={6}
+          >
+            <Popover.Popup
+              aria-label={label}
+              className="border-surface-600 bg-surface-800 text-surface-100 flex max-h-[min(24rem,var(--available-height))] w-64 flex-col rounded-md border text-[12px] shadow-2xl shadow-black/50 outline-none"
+            >
+              <ul className="min-h-0 flex-1 overflow-auto py-1" aria-label={label}>
+                {options.map((option) => (
+                  <li key={option.value}>
+                    <label className="hover:bg-surface-700/60 flex cursor-pointer items-center gap-2 px-3 py-1">
+                      <input
+                        type="checkbox"
+                        checked={picked.includes(option.value)}
+                        onChange={() => toggle(option.value)}
+                        className="accent-accent-600"
+                      />
+                      <span className="min-w-0 flex-1 truncate">{option.label}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="border-surface-600/60 flex shrink-0 gap-3 border-t px-3 py-1.5">
+                <button
+                  type="button"
+                  disabled={selection === null}
+                  onClick={() => onChange(null)}
+                  className="text-accent-300 disabled:text-surface-500 rounded px-1 text-[11px] outline-none hover:underline disabled:no-underline"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  disabled={selection !== null && selection.length === 0}
+                  onClick={() => onChange([])}
+                  className="text-accent-300 disabled:text-surface-500 rounded px-1 text-[11px] outline-none hover:underline disabled:no-underline"
+                >
+                  None
+                </button>
+              </div>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    );
   return (
     <div role="group" aria-label={label} className="flex max-h-28 flex-wrap gap-1 overflow-y-auto">
       <button
@@ -230,7 +294,13 @@ function DimensionControl({
     return <div className="text-surface-500 text-[12px]">This record has no {plural}.</div>;
   if (control === "multi")
     return (
-      <MultiSelect options={options} selection={selection} onChange={onChange} label={label} />
+      <MultiSelect
+        options={options}
+        selection={selection}
+        onChange={onChange}
+        label={label}
+        plural={plural}
+      />
     );
   if (control === "slider")
     return (

@@ -98,6 +98,22 @@ export interface DimensionFilter {
   selection: FilterSelection;
 }
 
+/** The selection after a value is switched on or off; everything switched on is all, which is null. */
+export function toggleSelection(
+  values: string[],
+  selection: FilterSelection,
+  value: string,
+): FilterSelection {
+  const picked = selection ?? values;
+  const next = picked.includes(value)
+    ? picked.filter((item) => item !== value)
+    : values.filter((item) => item === value || picked.includes(item));
+  return next.length === values.length ? null : next;
+}
+
+/** More values than this collapse a multi-select's chips into one button that opens a list. */
+export const MAX_CHIPS = 10;
+
 function intersect(current: string[], next: string[]): string[] {
   const kept = current.filter((value) => next.includes(value));
   return kept.length > 0 ? kept : [NO_MATCH];

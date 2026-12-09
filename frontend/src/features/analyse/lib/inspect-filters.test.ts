@@ -11,6 +11,7 @@ import {
   combineFilters,
   controlAvailable,
   fittingControl,
+  toggleSelection,
 } from "./inspect-filters";
 import { busConditions } from "./record-result-source";
 import { filterItems, itemFilteredBy, tabFilters, elementsUsing } from "./tab-filters";
@@ -197,5 +198,25 @@ describe("tabFilters", () => {
     expect(combined.timeRange).toEqual([50, 200]);
     expect(activeDimensions(combined)).toEqual(["time"]);
     expect(combineFilters([{ dimension: "time", selection: null }]).timeRange).toBeNull();
+  });
+});
+
+describe("toggleSelection", () => {
+  const values = ["AC", "H2", "heat"];
+
+  it("switches a value off from all of them", () => {
+    expect(toggleSelection(values, null, "H2")).toEqual(["AC", "heat"]);
+  });
+
+  it("switches a value on in the order of the values", () => {
+    expect(toggleSelection(values, ["heat"], "AC")).toEqual(["AC", "heat"]);
+  });
+
+  it("is all of them, null, once every value is on", () => {
+    expect(toggleSelection(values, ["AC", "H2"], "heat")).toBeNull();
+  });
+
+  it("can switch the last value off", () => {
+    expect(toggleSelection(values, ["AC"], "AC")).toEqual([]);
   });
 });
