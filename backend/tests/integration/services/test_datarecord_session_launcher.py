@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import docker
 import pytest
+from datarecord_session_fake import DATARECORD_SESSIONS
 from dotenv import dotenv_values
 
 from manta.config.s3_config import S3Credential
@@ -18,6 +19,8 @@ from manta.services.datarecord_session_launcher import (
 NETWORK = dotenv_values(Path(__file__).resolve().parents[4] / "docker" / ".env.test")[
     "MANTA_DOCKER_NETWORK"
 ]
+
+pytestmark = DATARECORD_SESSIONS
 
 
 @pytest.mark.parametrize("exited", [False, True], ids=["running", "exited"])

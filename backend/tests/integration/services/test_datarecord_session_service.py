@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 import httpx2
@@ -28,6 +29,7 @@ from manta.entities import (
 from manta.routes.v1.requests.datarecord_session_request import PutDatarecordSessionViewRequest
 from manta.services.datarecord_session_service import DatarecordSessionService, idle_cutoff
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
+from manta.services.results.datarecord_session_result import CommitDatarecordSessionResult
 from manta.services.user_service import UserService
 
 pytestmark = DATARECORD_SESSIONS
@@ -163,21 +165,32 @@ def test_replay_aborts_the_start_on_another_answer(
     assert launcher.running == {}
 
 
+def _unreachable(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ConnectError("the instance is not reachable", request=request)
+
+
+@pytest.mark.parametrize(
+    "health",
+    [_unreachable, lambda request: httpx2.Response(503, text="Service Unavailable")],
+    ids=["unreachable", "failing"],
+)
 def test_delete_stops_a_session_that_does_not_answer(
-    db_engine: Engine, project_and_owner: tuple[Project, AuthenticatedUserResult]
+    health: Callable[[httpx2.Request], httpx2.Response],
+    db_engine: Engine,
+    project_and_owner: tuple[Project, AuthenticatedUserResult],
 ) -> None:
-    # Given an open session with two registrations, whose instance does not answer for a moment
+    # Given an open session with two registrations, whose health check fails for a moment
     launcher = FakeDatarecordSessionLauncher(stores={"gone", "kept"})
     project, owner = project_and_owner
     with _service(db_engine, launcher) as service:
         for store in ("gone", "kept"):
             service.put_registration(project.uuid, owner, store, _view(store))
-    launcher.healthy = False
+    launcher.answers["/health"] = health
 
-    # When one registration is deleted, and the session opens once the instance answers again
+    # When one registration is deleted, and the session opens once the check passes again
     with _service(db_engine, launcher) as service:
         service.delete_registration(project.uuid, owner, "gone")
-    launcher.healthy = True
+    del launcher.answers["/health"]
     with _service(db_engine, launcher) as service:
         result = service.open(project.uuid, owner)
 
@@ -308,3 +321,41 @@ def test_sweep_keeps_the_container_of_a_session_that_is_starting(
         assert opening.result() == 1
     assert set(launcher.running) == starting
     assert len(starting) == 1
+
+
+def test_an_open_does_not_wait_for_a_slow_commit(
+    db_engine: Engine,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    project_and_owner: tuple[Project, AuthenticatedUserResult],
+) -> None:
+    # Given a session that holds each commit until it is released
+    launcher = datarecord_session_launcher
+    project, owner = project_and_owner
+    committing, released = Event(), Event()
+    manifest = {"id": str(uuid4()), "parent": None, "meta": {}}
+
+    def slow_commit(request: httpx2.Request) -> httpx2.Response:
+        committing.set()
+        assert released.wait(timeout=10)
+        return httpx2.Response(201, json={"manifest": manifest})
+
+    launcher.answers["/commits"] = slow_commit
+
+    def commit() -> CommitDatarecordSessionResult:
+        with _service(db_engine, launcher) as service:
+            return service.commit(service.running(project, owner), {"claim": {"id": "claimed"}})
+
+    # When the user opens the session while a commit waits for it
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        committed = pool.submit(commit)
+        assert committing.wait(timeout=10)
+        opened = pool.submit(_open, db_engine, launcher, project, owner)
+        try:
+            generation = opened.result(timeout=10)
+        finally:
+            released.set()
+
+    # Then the open answered before the commit, on the same instance
+    assert generation == 1
+    assert committed.result().manifest.model_dump(mode="json") == manifest
+    assert len(launcher.started) == 1

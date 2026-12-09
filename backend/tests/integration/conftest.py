@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import subprocess
 import threading
 from collections.abc import Callable, Iterator
 from functools import cache
@@ -10,18 +11,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import UUID, uuid4
 
 import boto3
+import docker
 import httpx2
 import psycopg
 import pytest
 from botocore.config import Config
-from datarecord_session_fake import FakeDatarecordSessionLauncher
+from datarecord import S3Credentials, Workspace
+from datarecord_session_fake import FakeDatarecordSessionLauncher, SessionFaults
 from dotenv import dotenv_values
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from integration.stack import (
     BACKEND_ENV_FILE,
+    DOCKER_ENV_TEST_FILE,
     EXAMPLE_STORE,
     MAX_CONCURRENT_RUNS_PER_USER,
+    REPO_ROOT,
     Deployment,
     app_environment,
     free_port,
@@ -35,14 +40,23 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
 from manta.config.database_config import get_db_session
+from manta.config.datarecord_config import get_datarecord_workspace
 from manta.config.datarecord_session_config import (
     get_datarecord_session_http,
     get_datarecord_session_launcher,
 )
 from manta.config.keycloak_config import get_keycloak_openid, get_signing_keys
 from manta.config.keycloak_signing_keys import SigningKeyCache
+from manta.config.s3_config import get_s3_client
 from manta.routes.v1 import router as v1_router
+from manta.services.datarecord_session_launcher import (
+    DatarecordSessionInstance,
+    DatarecordSessionSpec,
+    DockerDatarecordSessionLauncher,
+)
 from manta.services.example_data_service import ExampleDataService
+
+DATARECORD_SESSION_IMAGE = "manta-datarecord-session:test"
 
 
 @pytest.fixture(scope="session")
@@ -161,6 +175,22 @@ def s3_client(seaweedfs_service: dict[str, str]) -> S3Client:
         region_name="eu-central-1",
         config=Config(s3={"addressing_style": "path"}),
     )
+
+
+@pytest.fixture(scope="session")
+def workspace(seaweedfs_service: dict[str, str]) -> Iterator[Workspace]:
+    """A datarecord workspace on the test stack's SeaweedFS, with the app's key."""
+    env = dotenv_values(BACKEND_ENV_FILE)
+    workspace = Workspace(
+        credentials=S3Credentials(
+            key_id=env["S3_ACCESS_KEY"],
+            secret=env["S3_SECRET_KEY"],
+            endpoint=f"http://{seaweedfs_service['host']}:{seaweedfs_service['port']}",
+            url_style="path",
+        )
+    )
+    yield workspace
+    workspace.close()
 
 
 @pytest.fixture(scope="session")
@@ -436,14 +466,10 @@ def datarecord_session_launcher() -> FakeDatarecordSessionLauncher:
     return FakeDatarecordSessionLauncher(stores={EXAMPLE_STORE})
 
 
-@pytest.fixture
-def datarecord_session_api(
-    db_engine: Engine,
-    kc_oidc_client: KeycloakOpenID,
-    datarecord_session_launcher: FakeDatarecordSessionLauncher,
-) -> Iterator[TestClient]:
-    """The app's routes in process, on the test stack, with sessions from
-    datarecord_session_launcher instead of Docker."""
+def _routes_in_process(
+    db_engine: Engine, kc_oidc_client: KeycloakOpenID, overrides: dict[Callable, Callable]
+) -> FastAPI:
+    """The app's routes, on the test stack's database and Keycloak, with `overrides`."""
 
     def db_session() -> Iterator[Session]:
         with Session(db_engine) as db:
@@ -456,8 +482,89 @@ def datarecord_session_api(
         get_db_session: db_session,
         get_keycloak_openid: lambda: kc_oidc_client,
         get_signing_keys: lambda: signing_keys,
+        **overrides,
+    }
+    return app
+
+
+@pytest.fixture
+def datarecord_session_api(
+    db_engine: Engine,
+    kc_oidc_client: KeycloakOpenID,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+) -> Iterator[TestClient]:
+    """The app's routes in process, on the test stack, with sessions from
+    datarecord_session_launcher instead of Docker."""
+    overrides = {
         get_datarecord_session_launcher: lambda: datarecord_session_launcher,
         get_datarecord_session_http: lambda: datarecord_session_launcher.http,
     }
-    with TestClient(app) as client:
+    with TestClient(_routes_in_process(db_engine, kc_oidc_client, overrides)) as client:
         yield client
+
+
+class _ReachableDockerLauncher(DockerDatarecordSessionLauncher):
+    """The Docker launcher with each instance at its address on the network: the tests run
+    on the host, which does not resolve a container's name."""
+
+    def start(self, spec: DatarecordSessionSpec) -> DatarecordSessionInstance:
+        instance = super().start(spec)
+        networks = self.client.containers.get(instance.ref).attrs["NetworkSettings"]["Networks"]
+        return DatarecordSessionInstance(
+            ref=instance.ref, endpoint=networks[self.network]["IPAddress"]
+        )
+
+
+@pytest.fixture(scope="session")
+def datarecord_session_image(docker_services: dict[str, dict[str, str]]) -> str:
+    """The datarecord session's image, built from the working tree."""
+    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+        ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."],  # noqa: S607
+        cwd=REPO_ROOT / "datarecord-session",
+        check=True,
+    )
+    return DATARECORD_SESSION_IMAGE
+
+
+@pytest.fixture
+def docker_datarecord_session_launcher(
+    datarecord_session_image: str,
+) -> Iterator[DockerDatarecordSessionLauncher]:
+    """Starts real session containers on the test stack's network, and removes them after."""
+    launcher = _ReachableDockerLauncher(
+        docker.from_env(),
+        image=datarecord_session_image,
+        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["MANTA_DOCKER_NETWORK"]),
+        s3_endpoint="http://seaweedfs:8333",
+    )
+    yield launcher
+    for ref in launcher.list():
+        launcher.stop(ref)
+
+
+@pytest.fixture
+def session_faults() -> SessionFaults:
+    return SessionFaults()
+
+
+@pytest.fixture
+def datarecord_api(
+    db_engine: Engine,
+    kc_oidc_client: KeycloakOpenID,
+    docker_datarecord_session_launcher: DockerDatarecordSessionLauncher,
+    s3_client: S3Client,
+    workspace: Workspace,
+    session_faults: SessionFaults,
+) -> Iterator[TestClient]:
+    """The app's routes in process, on the test stack's SeaweedFS, with real session
+    containers reached through `session_faults`: `s3_client` is the app's own, so its
+    events reach the app's writes."""
+    with httpx2.Client(timeout=60, transport=session_faults) as http:
+        overrides = {
+            get_s3_client: lambda: s3_client,
+            get_datarecord_workspace: lambda: workspace,
+            get_datarecord_session_launcher: lambda: docker_datarecord_session_launcher,
+            get_datarecord_session_http: lambda: http,
+        }
+        with TestClient(_routes_in_process(db_engine, kc_oidc_client, overrides)) as client:
+            yield client
