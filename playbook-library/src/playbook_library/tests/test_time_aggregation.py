@@ -9,7 +9,7 @@ stretch within one investment period. A rev can have any number of them, and PyP
 ignores them all.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import closing
 
 import pytest
@@ -50,6 +50,9 @@ from playbook_library.time_partition import (
 pytestmark = pytest.mark.pypsa
 
 RECORDS = ["single_period", "multi_period"]
+PERIODS = ["single", "multi"]
+"""The cases of `storage` whose input series differ, without or with investment periods."""
+SPARSE_INPUTS = ["p_set", "p_max_pu", "snapshot_weighting_stores", "snapshot_weighting_generators"]
 
 
 def _positions(starts: DuckDBPyRelation) -> np.ndarray:
@@ -77,21 +80,25 @@ def _clusters_per_period(rev: Revision, name: str) -> pd.DataFrame:
     return counts.agg(clusters="sum", snapshots="size")
 
 
-def _sparse(rev: Revision, attribute: str, fallback: bool = True) -> Revision:
-    """Store `attribute` of `rev` again, as each series' most common value and the rows apart.
+def _sparse_series(rel: DuckDBPyRelation, fallback: bool) -> DuckDBPyRelation:
+    """Return `rel` as each series' most common value and the rows apart.
 
     The most common value is a row without a snapshot, which every other snapshot takes.
     Without `fallback`, it is left out, so those snapshots have no value.
     """
-    rel = rev.record.attributes[attribute]
     keys = ", ".join(f'"{c}"' for c in rel.columns if c not in {"snapshot", "value"})
     ranked = rel.project(f"*, mode(value) OVER (PARTITION BY {keys}) AS common")
     unset = "CASE WHEN false THEN snapshot END AS snapshot, common AS value"
     scalars = ranked.project(f"* EXCLUDE (common) REPLACE ({unset})").distinct()
     apart = ranked.filter("value <> common").project("* EXCLUDE (common)")
-    stored = scalars.union(apart) if fallback else apart
-    attributes = {**rev.record.attributes, attribute: stored}
-    return rev.store.commit(Overlay(rev.record, attributes=attributes), parent=rev)
+    return scalars.union(apart) if fallback else apart
+
+
+def _sparse(rev: Revision, attributes: Sequence[str], fallback: bool = True) -> Revision:
+    """Store `attributes` of `rev` again as sparse series, in one child revision of it."""
+    sparse = {a: _sparse_series(rev.record.attributes[a], fallback) for a in attributes}
+    overlay = Overlay(rev.record, attributes={**rev.record.attributes, **sparse})
+    return rev.store.commit(overlay, parent=rev)
 
 
 @pytest.mark.parametrize("base_name", RECORDS)
@@ -114,15 +121,16 @@ def test_resampling_groups_snapshots_as_pypsa_does(single_period):
     assert (np.flatnonzero(np.r_[True, np.diff(expected) != 0]) == starts).all()
 
 
+@pytest.mark.parametrize("storage", PERIODS, indirect=True)
 def test_segmenting_makes_as_many_segments_in_each_period(storage):
     widened = _aggregated(storage, "seg", segment_starts, 2)
     counts = _clusters_per_period(widened, "seg")
     assert (counts.clusters == 2).all()
 
 
-@pytest.mark.parametrize("attribute", ["p_set", "p_max_pu"])
-def test_segmenting_reads_sparse_series_as_the_dense_ones(attribute, storage):
-    sparse = _sparse(storage, attribute)
+@pytest.mark.parametrize("storage", PERIODS, indirect=True)
+def test_segmenting_reads_sparse_series_as_the_dense_ones(storage):
+    sparse = _sparse(storage, ["p_set", "p_max_pu"])
     dense = _positions(segment_starts(storage, 4))
     assert (_positions(segment_starts(sparse, 4)) == dense).all()
 
@@ -211,8 +219,9 @@ def test_resampling_a_year_matches_pypsa_resampling(n_hours, periods, store_revi
             pd.testing.assert_frame_equal(ours, series, check_freq=False)
 
 
+@pytest.mark.parametrize("storage", PERIODS, indirect=True)
 def test_segmenting_refuses_a_series_without_a_value_at_some_snapshots(storage):
-    gaps = _sparse(storage, "p_max_pu", fallback=False)
+    gaps = _sparse(storage, ["p_max_pu"], fallback=False)
     with pytest.raises(ValueError, match="no value at some snapshots"):
         segment_starts(gaps, 4)
 
@@ -349,10 +358,9 @@ def _stored(rev: Revision, name: str) -> pd.DataFrame:
     return _frame(rev.record, name)
 
 
-def _clustered(n_c: pypsa.Network, rev: Revision, name: str) -> pd.DataFrame:
-    """Return a result of `n_c` at its representative snapshots, labelled as in `rev`."""
-    con = rev.store.workspace.con
-    return _frame(PyPSA.to_datarecord(n_c, con, results_only=True, base=rev.record), name)
+def _clustered(n_c: pypsa.Network, rev: Revision) -> RecordLike:
+    """Return the results of `n_c` at its representative snapshots, labelled as in `rev`."""
+    return PyPSA.to_datarecord(n_c, rev.store.workspace.con, results_only=True, base=rev.record)
 
 
 def _by_cluster(rev: Revision, frame: pd.DataFrame) -> pd.DataFrame:
@@ -374,6 +382,13 @@ def expanded(storage) -> tuple[Revision, pypsa.Network, Revision]:
     n_c = _solved(storage, "agg_3h")
     result = write_expanded_results(n_c, n_c, storage, "agg_3h", n_c.has_periods)
     return storage, n_c, result
+
+
+@pytest.fixture(scope="module")
+def clustered(expanded) -> RecordLike:
+    """Return the results of the clustered network of `expanded` at its representative snapshots."""
+    rev, n_c, _ = expanded
+    return _clustered(n_c, rev)
 
 
 def test_clustering_by_hours_matches_pypsa_resampling(storage):
@@ -427,22 +442,22 @@ def test_expanded_results_stand_at_every_snapshot_once(name, expanded):
 
 
 @pytest.mark.parametrize("entity", ["solar", "bat", "st"])
-def test_expanded_flows_keep_the_energy_of_each_cluster(entity, expanded):
-    rev, n_c, result = expanded
+def test_expanded_flows_keep_the_energy_of_each_cluster(entity, expanded, clustered):
+    rev, _, result = expanded
     flows = _by_cluster(rev, _stored(result, "p").query("entity == @entity"))
-    clustered = _clustered(n_c, rev, "p").query("entity == @entity").set_index("snapshot")
+    held = _frame(clustered, "p").query("entity == @entity").set_index("snapshot")["value"]
 
     clusters = flows.assign(energy=flows["value"] * flows["weight"]).groupby("agg_3h")
     energy = clusters["energy"].sum()
     assert flows["value"].abs().max() > 1
-    assert np.allclose(energy, clustered["value"].reindex(energy.index) * clusters["weight"].sum())
+    assert np.allclose(energy, held.reindex(energy.index) * clusters["weight"].sum())
 
 
-def test_expanded_variable_generation_follows_its_profile_within_its_capacity(expanded):
-    rev, n_c, result = expanded
+def test_expanded_variable_generation_follows_its_profile_within_its_capacity(expanded, clustered):
+    rev, _, result = expanded
     solar = _stored(result, "p").query("entity == 'solar'").set_index("snapshot")["value"]
     profile = _stored(rev, "p_max_pu").query("entity == 'solar'").set_index("snapshot")["value"]
-    capacity = _clustered(n_c, rev, "p_nom_opt").set_index("entity").loc["solar", "value"]
+    capacity = _frame(clustered, "p_nom_opt").set_index("entity").loc["solar", "value"]
 
     available = capacity * profile.reindex(solar.index)
     assert (solar <= available + 1e-6).all()
@@ -462,8 +477,9 @@ def test_expanded_variable_generation_is_capped_where_its_weighted_mean_falls_sh
 
     solar = _by_cluster(rev, _stored(result, "p").query("entity == 'solar'"))
     profile = _stored(rev, "p_max_pu").query("entity == 'solar'").set_index("snapshot")["value"]
-    clustered = _clustered(n_c, rev, "p").query("entity == 'solar'").set_index("snapshot")
-    capacity = _clustered(n_c, rev, "p_nom_opt").set_index("entity").loc["solar", "value"]
+    results = _clustered(n_c, rev)
+    clustered = _frame(results, "p").query("entity == 'solar'").set_index("snapshot")
+    capacity = _frame(results, "p_nom_opt").set_index("entity").loc["solar", "value"]
     available = capacity * solar["snapshot"].map(profile)
     weighted = (available * solar["weight"]).groupby(solar["agg_3h"]).transform("sum")
     reachable = weighted / solar["weight"].groupby(solar["agg_3h"]).transform("sum")
@@ -487,21 +503,23 @@ STORED = [("state_of_charge", "bat"), ("e", "st")]
 
 
 @pytest.mark.parametrize(("name", "entity"), STORED)
-def test_expanded_states_end_each_cluster_at_its_clustered_value(name, entity, expanded):
-    rev, n_c, result = expanded
+def test_expanded_states_end_each_cluster_at_its_clustered_value(name, entity, expanded, clustered):
+    rev, _, result = expanded
     states = _by_cluster(rev, _stored(result, name).query("entity == @entity"))
-    clustered = _clustered(n_c, rev, name).query("entity == @entity")
+    held = _frame(clustered, name).query("entity == @entity").set_index("snapshot")["value"]
 
     ends = states[states["pos"] == states["size"] - 1].set_index("agg_3h")["value"]
     assert ends.abs().max() > 1
-    assert np.allclose(ends, clustered.set_index("snapshot")["value"].reindex(ends.index))
+    assert np.allclose(ends, held.reindex(ends.index))
 
 
 @pytest.mark.parametrize(("name", "entity"), STORED)
-def test_expanded_states_balance_the_clustered_flows_in_each_active_cluster(name, entity, expanded):
+def test_expanded_states_balance_the_clustered_flows_in_each_active_cluster(
+    name, entity, expanded, clustered
+):
     rev, n_c, result = expanded
     states = _by_cluster(rev, _stored(result, name).query("entity == @entity"))
-    flows = _clustered(n_c, rev, "p").query("entity == @entity").set_index("snapshot")["value"]
+    flows = _frame(clustered, "p").query("entity == @entity").set_index("snapshot")["value"]
     mask = n_c.components[STATES[name][0]].get_activity_mask()[entity].to_numpy()
     active = states["agg_3h"].map(dict(zip(states["agg_3h"].unique(), mask, strict=True)))
 
@@ -512,21 +530,21 @@ def test_expanded_states_balance_the_clustered_flows_in_each_active_cluster(name
     assert (states["value"][~active] == 0).all()
 
 
-def test_expanded_duals_are_held_over_each_cluster(expanded):
-    rev, n_c, result = expanded
+def test_expanded_duals_are_held_over_each_cluster(expanded, clustered):
+    rev, _, result = expanded
     prices = _by_cluster(rev, _stored(result, "marginal_price"))
-    clustered = _clustered(n_c, rev, "marginal_price").set_index(["bus", "snapshot"])["value"]
+    held = _frame(clustered, "marginal_price").set_index(["bus", "snapshot"])["value"]
 
-    assert np.allclose(prices["value"], clustered.reindex(prices[["bus", "agg_3h"]]))
+    assert np.allclose(prices["value"], held.reindex(prices[["bus", "agg_3h"]]))
 
 
 @pytest.mark.parametrize("name", ["p_nom_opt", "e_nom_opt"])
-def test_expanded_static_results_are_the_clustered_ones(name, expanded):
-    rev, n_c, result = expanded
+def test_expanded_static_results_are_the_clustered_ones(name, expanded, clustered):
+    _, _, result = expanded
     static = _stored(result, name).set_index("entity")["value"]
-    clustered = _clustered(n_c, rev, name).set_index("entity")["value"]
+    held = _frame(clustered, name).set_index("entity")["value"]
 
-    assert static.sort_index().equals(clustered.sort_index())
+    assert static.sort_index().equals(held.sort_index())
 
 
 def test_expanding_refuses_a_network_clustered_otherwise(expanded):
@@ -558,6 +576,7 @@ def test_expansion_writes_one_layer(expanded):
     assert result.ancestry() == [*rev.ancestry(), result.id]
 
 
+@pytest.mark.parametrize("storage", PERIODS, indirect=True)
 def test_expanding_over_expanded_results_replaces_them(expanded):
     rev, n_c, result = expanded
     again = write_expanded_results(n_c, n_c, result, "agg_3h", n_c.has_periods)
@@ -568,13 +587,11 @@ def test_expanding_over_expanded_results_replaces_them(expanded):
     pd.testing.assert_frame_equal(after, before)
 
 
-@pytest.mark.parametrize(
-    "attribute",
-    ["p_set", "p_max_pu", "snapshot_weighting_stores", "snapshot_weighting_generators"],
-)
-def test_expanding_reads_sparse_inputs_as_the_dense_ones(attribute, expanded):
+def test_expanding_reads_sparse_inputs_as_the_dense_ones(expanded):
     rev, n_c, result = expanded
-    sparse = write_expanded_results(n_c, n_c, _sparse(rev, attribute), "agg_3h", n_c.has_periods)
+    sparse = write_expanded_results(
+        n_c, n_c, _sparse(rev, SPARSE_INPUTS), "agg_3h", n_c.has_periods
+    )
 
     for name in ("p", "e", "state_of_charge"):
         dense, read = (
@@ -624,7 +641,7 @@ def test_expanding_model_energy_covers_every_snapshot_and_keeps_the_energy_of_ea
     )
     frame = at.project("e.connection::VARCHAR AS connection, energy, size, n, c.value").df()
 
-    assert len(frame) == len(_clustered(n_c, rev, "p"))
+    assert len(frame) == len(_frame(_clustered(n_c, rev), "p"))
     assert (frame["size"] == frame["n"]).all()
     assert (frame.groupby("connection")["size"].sum() == len(snapshot_frame(rev.record))).all()
     assert np.allclose(frame["energy"], frame["value"] * frame["size"], rtol=1e-6, atol=1e-3)
