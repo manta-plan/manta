@@ -230,6 +230,45 @@ That has consequences for what you see:
 
 If you check another playbook, record or mode, add what you found to this table in your PR.
 
+### Latest playbook test
+
+Last run on 2026-12-08, from 12:11 to 13:40 UTC, then a rerun of #6 from 13:53 UTC.
+Each playbook ran once per expansion mode, one run at a time, on the local Docker stack (Docker VM limit 7.6 GiB).
+All runs used the data record `HRV-SVN-full-res-incl-results` with default settings.
+Every validate call returned `valid: true`, and every run was created.
+
+| # | Playbook | Mode | Result | Duration | Started (UTC) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `capacity-expansion` | overnight | Ready | 15 min 42 s | 12:12 |
+| 2 | `capacity-expansion` | myopic | Fails: model error | 14 min 2 s | 12:28 |
+| 3 | `capacity-expansion` | perfect | Ready | 13 min 52 s | 12:42 |
+| 4 | `capacity-expansion-plus-dispatch` | overnight | Ready | 18 min 40 s | 12:56 |
+| 5 | `capacity-expansion-plus-dispatch` | myopic | Fails: model error | 5 min 40 s | 13:15 |
+| 6 | `capacity-expansion-plus-dispatch` | perfect | Fails: out of memory | 18 min 39 s | 13:21 |
+| 6 (rerun) | `capacity-expansion-plus-dispatch` | perfect | No result: the stack froze | at least 10 min 19 s | 13:53 |
+
+Durations run from run creation to the final status.
+
+**Ready:** the overnight mode of both playbooks, and the perfect mode of `capacity-expansion`.
+
+**Errors:**
+
+- **Myopic mode (#2, #5)** fails in the `expansion_myopic` step, during spatial aggregation and before the solver starts, see [#661](https://github.com/manta-plan/manta/issues/661):
+
+  ```text
+  ValueError: Lines merge with `s_nom_min` above `s_nom_max` into ['merged_way/105899469-220+1']
+  ```
+
+  Overnight and perfect aggregate the same record without this error.
+- **`capacity-expansion-plus-dispatch` with perfect mode (#6)** fails in the `dispatch` step, after `expansion_perfect` has completed.
+  On the first attempt, a Prefect API request timed out during `dispatch` and returned `500 Internal Server Error`.
+  The runner does not retry it, so the whole run failed and `dispatch` was cancelled.
+  On the rerun, the Docker VM reached its memory limit about 10 minutes in, and the backend, Prefect and Docker stopped answering.
+  Both point to memory, not to the model.
+  Whether it passes with more memory is not known yet. To find out, rerun it with a larger Docker/WSL memory limit, or on `HRV-SVN-aggregated`.
+
+Running two full-resolution runs at the same time also ran the Docker VM out of memory, so run them one at a time.
+
 ### If something breaks
 
 Say which PR or commit you tested, the step, and what you expected against what you saw, with a screenshot.
