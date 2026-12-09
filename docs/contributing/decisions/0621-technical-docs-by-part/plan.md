@@ -296,9 +296,17 @@ The first pull request arranges the section, so that every later page has a grou
 - It moves the six older pages into their groups, and gives each one the tag of its reader.
 - It renames the nav section to How Manta works, and rewrites the landing page of the section as an overview of the groups.
 
-The pull request moves each page with its text unchanged, so that an open pull request that edits the page still merges.
+The pull request moves each page with its text unchanged, so that git follows the move when an open pull request edits the page.
 On 9 December 2026, four open pull requests edit a moved page: [PR #466](https://github.com/manta-plan/manta/pull/466), [PR #516](https://github.com/manta-plan/manta/pull/516), [PR #523](https://github.com/manta-plan/manta/pull/523), and [PR #666](https://github.com/manta-plan/manta/pull/666).
-A link that one of them adds to a moved page needs one more `../` than before, and the strict build fails on a link that is missed.
+A test merge of each one on that day found this:
+
+- PR #516 and PR #523 share one conflict of one line, in Blocks, playbooks and the catalogue, where they edit the line above a link.
+- PR #666 merges into the moved pages with no conflict.
+  The link that it adds to Deployment topology then needs the path `../platform/orchestration.md`.
+- PR #466 conflicts with `main` in Architecture already, apart from the move.
+  The three links that it adds to Architecture and Deployment topology need new paths.
+
+The strict build fails on a link that is missed, so the pull request that merges second corrects it.
 
 ### Remaining work
 

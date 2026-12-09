@@ -246,7 +246,8 @@ It writes The parts of Manta and What Manta will become, because their readers h
 It also moves the six older pages into their groups and renames the nav section, so that every later page has a group to go into.
 
 Open pull requests change the older pages, so the first pull request moves each page with its text unchanged.
-An open pull request that edits a moved page then still merges, because git follows the move.
+Git then follows the move when an open pull request edits a moved page.
+The [plan](0621-technical-docs-by-part/plan.md#done-in-the-first-pull-request) has the result of a test merge of each such pull request.
 A later pull request rewrites a page only after the open pull requests that change the page have merged.
 
 The ten pages that are still to write follow, one pull request for each page or pair of pages, and after each one the docs are complete.
