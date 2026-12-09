@@ -491,6 +491,40 @@ FROM (
 GROUP BY ALL`,
   }),
   builtIn({
+    name: "cost_per_mwh",
+    label: "Cost per MWh of demand",
+    description: "The system's annualised cost divided by the energy all loads draw, per period.",
+    unit: "€/MWh",
+    valueLabel: "Cost per MWh",
+    kind: "price",
+    columns: ["period"],
+    weighted: false,
+    assumptions: [
+      "The whole system: costs as in carrier_costs, over the energy of all loads, across sectors.",
+      "No bus, carrier or sector column, so those filters do not narrow it.",
+      ACTIVE_RULE,
+    ],
+    sql: `
+WITH c AS (
+    SELECT period, sum(value) AS cost
+    FROM (
+        ${COSTS}
+    )
+    GROUP BY period
+), d AS (
+    SELECT t.period, sum(g.p * t.w) AS mwh
+    FROM (
+        ${flows(["Load"])}
+    ) g
+    JOIN (
+        ${SNAPSHOTS}
+    ) t ON t.snapshot = g.snapshot
+    GROUP BY t.period
+)
+SELECT c.period, c.cost / nullif(d.mwh, 0) AS value
+FROM c JOIN d ON d.period = c.period`,
+  }),
+  builtIn({
     name: "emissions",
     label: "Emissions",
     description:

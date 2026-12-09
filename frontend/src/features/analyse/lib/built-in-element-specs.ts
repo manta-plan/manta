@@ -157,6 +157,46 @@ export const BUILT_IN_ELEMENT_SPECS: Record<string, BuiltInElementSpec> = {
     },
     "line",
   ),
+  // Economic impact: costs
+  "system-cost-per-period": spec(
+    "System cost per period",
+    "Annualised capital and operating costs, by carrier",
+    {
+      table: "carrier_costs",
+      aggregate: "sum",
+      groupBy: ["period", "carrier"],
+      where: follow("buses", "carriers"),
+    },
+    "stacked-bar",
+  ),
+  "capex-total": spec(
+    "Capital expenditure",
+    "Annualised",
+    {
+      table: "carrier_costs",
+      aggregate: "sum",
+      groupBy: [],
+      where: [...follow("period", "buses"), { column: "cost_type", values: ["Capex"] }],
+    },
+    "number",
+  ),
+  "opex-total": spec(
+    "Operational expenditure",
+    "Annualised",
+    {
+      table: "carrier_costs",
+      aggregate: "sum",
+      groupBy: [],
+      where: [...follow("period", "buses"), { column: "cost_type", values: ["Opex"] }],
+    },
+    "number",
+  ),
+  "cost-per-mwh": spec(
+    "Cost per MWh of demand",
+    "System cost over the energy all loads draw, across sectors",
+    { table: "cost_per_mwh", aggregate: "avg", groupBy: [], where: follow("period") },
+    "number",
+  ),
   // System Costs
   "cost-by-component": spec(
     "Annualised system cost by component",
