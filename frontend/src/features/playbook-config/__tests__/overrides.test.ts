@@ -20,15 +20,15 @@ const written = {
     horizon: 168,
     solver_options: { threads: "${{ inputs.threads }}" },
   },
-  load_shedding: null,
+  preparation: { load_shedding: null },
 };
 
 describe("writtenAt", () => {
   it.each<[string, string[], unknown]>([
     ["a written-out value", ["segments"], 12],
-    ["a written-out null", ["load_shedding"], null],
+    ["a written-out null", ["preparation", "load_shedding"], null],
     ["a setting that `with` leaves out", ["n_hours"], undefined],
-    ["a setting in a group that `with` leaves out", ["model_kwargs", "chunk"], undefined],
+    ["a setting in a group that `with` leaves out", ["aggregation", "snapshot"], undefined],
     ["an expression inside a string", ["name"], "seg_${{ inputs.segments }}"],
     ["a list with one expression", ["carriers"], ["wind", "${{ inputs.carrier }}"]],
     ["a nested setting", ["optimize_config", "solver_name"], "${{ inputs.solver_name }}"],
@@ -54,7 +54,7 @@ describe("isSetByExpression", () => {
     [["optimize_config"], true],
     [["optimize_config", "horizon"], false],
     [["carriers"], true],
-    [["load_shedding"], false],
+    [["preparation", "load_shedding"], false],
     [["n_hours"], false],
   ])("reads %j of `with` as set by an expression: %s", (path, expected) => {
     expect(isSetByExpression(written, path)).toBe(expected);
@@ -107,19 +107,23 @@ describe("settings of a run over `with`", () => {
     n_hours: null,
     carriers: ["solar"],
     optimize_config: { solver_name: "gurobi", horizon: 24, solver_options: { threads: 2 } },
-    load_shedding: { cost: 5 },
+    preparation: { load_shedding: { marginal_cost: 5 } },
   };
-  const allowed = { n_hours: null, optimize_config: { solver_options: {} } };
+  const allowed = { n_hours: null, optimize_config: { solver_options: {} }, preparation: {} };
 
   it("leaves out the values that `with` sets", () => {
     expect(withoutFixed(written, settings)).toEqual(allowed);
   });
 
   it.each([
-    ["a group that `with` sets", { optimize_config: null }],
-    ["a written-out null", { load_shedding: { cost: 5 } }],
-  ])("refuses a value that replaces %s", (_case, settings) => {
-    expect(withoutFixed(written, settings)).toEqual({});
+    ["a group that `with` sets", { optimize_config: null }, {}],
+    [
+      "a written-out null",
+      { preparation: { load_shedding: { marginal_cost: 5 } } },
+      { preparation: {} },
+    ],
+  ])("refuses a value that replaces %s", (_case, settings, expected) => {
+    expect(withoutFixed(written, settings)).toEqual(expected);
   });
 
   it("merges the allowed values into `with`, mapping by mapping", () => {
@@ -127,6 +131,7 @@ describe("settings of a run over `with`", () => {
       ...written,
       ...allowed,
       optimize_config: written.optimize_config,
+      preparation: written.preparation,
     });
     expect(applySettings(written, {}), "a run without settings receives `with`").toEqual(written);
   });

@@ -24,7 +24,7 @@ function validatorFor(schema: BlockConfigSchema): ValidateFunction {
 }
 
 export type FieldError = {
-  /** Slash path inside the step's config, e.g. "optimize_config/model_kwargs/chunk". */
+  /** Slash path inside the step's config, e.g. "optimize_config/solver_options/solver". */
   path: string;
   message: string;
 };

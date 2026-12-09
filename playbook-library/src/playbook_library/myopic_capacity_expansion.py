@@ -70,7 +70,5 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
             if previous is not None:
                 self.add_brownfield(n_period, previous)
             remove_unbuilt_cohorts(n_period)
-            previous, written = solve_and_write(
-                n_period, written, self.optimize, self.config.aggregation, True
-            )
+            previous, written = solve_and_write(n_period, written, self.optimize, self.config, True)
         return written

@@ -13,6 +13,7 @@ from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
     LoadSheddingConfig,
+    Preparation,
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeRollingHorizonConfig,
 )
@@ -50,17 +51,28 @@ class FailedWindows(logging.Handler):
             raise SolveError(f"PyPSA could not solve a window: {message}")
 
 
+class DispatchPreparation(Preparation):
+    load_shedding: LoadSheddingConfig | None = None
+    """Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.
+
+    A value adds a load-shedding generator at every bus, with this cost and size, before
+    the block dispatches. None adds no load shedding.
+    """
+
+
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     model_config = ConfigDict(title="Rolling Horizon Dispatch")
 
     optimize_config: PyPSAOptimizeRollingHorizonConfig = Field(
         default_factory=PyPSAOptimizeRollingHorizonConfig
     )
+    """How PyPSA builds and solves each window of the rolling horizon."""
+
+    preparation: DispatchPreparation = Field(default_factory=DispatchPreparation)
+    """Changes applied to the model after aggregation and before solving."""
+
     periods: list[int] | None = Field(default=None, min_length=1)
     """Investment periods to dispatch. None dispatches all of them."""
-
-    load_shedding: LoadSheddingConfig | None = None
-    """Let each bus shed load at a cost. None adds no load shedding."""
 
 
 class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
@@ -68,6 +80,10 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
     Only the results are written, whichever periods are dispatched. So the capacities
     dispatched against appear as `p_nom_opt` and the like, not as inputs.
+
+    It never solves over investment periods (`multi_investment_periods`), so PyPSA ignores
+    the settings that make storage cycle or start afresh in each period, and storage
+    carries its state from one period into the next.
     """
 
     ENV = "pypsa"
@@ -190,7 +206,7 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         """
         n = to_network(base)
         before = n.c.generators.static.index
-        n.optimize.add_load_shedding(**self.config.load_shedding.model_dump())
+        n.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
         added = n.c.generators.static.index.difference(before)
         n.c.generators.static.loc[added, STATUS] = "existing"
         entity = self.config.aggregation.entity
@@ -203,15 +219,10 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
 
         The results of each window solved by a time aggregation are expanded as if the
         whole horizon were solved at once. That holds only while each window carries over
-        the state the last window ended at. Cyclic storage cycles within each window. Over
-        investment periods, storage that cycles or starts afresh per period does so within
-        each window too.
+        the state the last window ended at. Cyclic storage cycles within each window.
         """
-        multi_investment_periods = self.config.optimize_config.multi_investment_periods
-        for ctype, cyclic, cycles_per_period, starts_per_period, _ in STATES.values():
-            static = n.components[ctype].static
-            per_period = static[cycles_per_period] | static[starts_per_period]
-            restarting = static[cyclic] | (multi_investment_periods & per_period)
+        for ctype, cyclic, *_ in STATES.values():
+            restarting = n.components[ctype].static[cyclic]
             if restarting.any():
                 raise NotImplementedError(
                     f"Rolling horizon dispatch by a time aggregation of {ctype} "
@@ -248,18 +259,13 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         decided = self.decided_capacities(base)
         if not decided.empty:
             self.fix_capacities(n_new, base, decided, periods)
-        if not self.config.optimize_config.multi_investment_periods:
-            unscope_global_constraints(n_new)
+        unscope_global_constraints(n_new)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
-        if self.config.load_shedding is not None:
-            n_new.optimize.add_load_shedding(**self.config.load_shedding.model_dump())
+        if self.config.preparation.load_shedding is not None:
+            n_new.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
             base = self.with_load_shedding(base)
 
         return solve_and_write(
-            n_new,
-            base,
-            self.optimize,
-            self.config.aggregation,
-            multi_investment_periods=self.config.optimize_config.multi_investment_periods,
+            n_new, base, self.optimize, self.config, multi_investment_periods=False
         )[1]

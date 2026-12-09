@@ -59,6 +59,8 @@ export type ReadOnlyFieldProps = {
   value: string;
   title?: string;
   note?: string;
+  /** Help text for the setting, shown in a tooltip beside the label. */
+  description?: string;
 };
 
 export type FixedFieldProps = {
@@ -68,6 +70,8 @@ export type FixedFieldProps = {
   written: unknown;
   /** What the expression evaluates to; undefined while no check gave it. */
   resolved: unknown;
+  /** Help text for the setting, shown in a tooltip beside the label. */
+  description?: string;
 };
 
 export type FieldProps = {
@@ -94,9 +98,9 @@ export type ArrayFieldProps = {
 export type GroupSectionProps = {
   context: FormContext;
   group: SchemaGroup;
-  groups: SchemaGroup[];
   root: JsonObject;
-  onChange: (value: unknown) => void;
+  /** Receives the whole settings of the step, with this group changed. */
+  onChange: (root: JsonObject) => void;
 };
 
 export type JsonFieldProps = {

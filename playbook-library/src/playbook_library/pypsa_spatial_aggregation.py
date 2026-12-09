@@ -29,13 +29,6 @@ without a value is left out of the solve instead: it keeps its capacity and carr
 flow, so a dropped load takes its demand out of the solve. Links and lines without a value
 are always kept.
 
-`clip_p_max_pu` sets time-varying availabilities at or below it to 0 after every other
-aggregation, as PyPSA-Eur's `solving.options.clip_p_max_pu` does. It applies to the
-`p_max_pu` and `p_min_pu` series of generators and links and the `inflow` series of storage
-units, by their absolute value, and leaves static values as they are. Results split back
-over the assets are judged against their unclipped values, so a dispatch may fall below an
-unclipped `p_min_pu` by up to the threshold.
-
 Snapshots merge by a time aggregation, as `pypsa_time_aggregation` does.
 """
 
@@ -158,14 +151,6 @@ constraints at buses that are not land-use limits."""
 
 LIMIT_KEYS = ["carrier_attribute", "sense", "investment_period"]
 """The attributes of a land-use limit by which PyPSA finds the assets it bounds."""
-
-CLIPPED = {
-    "Generator": ["p_max_pu", "p_min_pu"],
-    "Link": ["p_max_pu", "p_min_pu"],
-    "StorageUnit": ["inflow"],
-}
-"""The time-varying attributes whose small values `clip_p_max_pu` sets to 0, as PyPSA-Eur
-clips them before solving."""
 
 SWAPPED = {
     "p0": "p1",
@@ -872,23 +857,12 @@ def aggregate_lines(target: pypsa.Network, n: pypsa.Network, line_map: pd.Series
     _apply_line_types(target)
 
 
-def clip_p_max_pu(n: pypsa.Network, threshold: float) -> None:
-    """Set each value of `CLIPPED` in `n` at most `threshold` from 0 to 0, as PyPSA-Eur's
-    `solving.options.clip_p_max_pu` does. Static values are left as they are."""
-    for name, attrs in CLIPPED.items():
-        dynamic = n.components[name].dynamic
-        for attr in attrs:
-            frame = dynamic[attr]
-            dynamic[attr] = frame.where(frame.abs() > threshold, 0.0)
-
-
 def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation) -> pypsa.Network:
     """Return `n`, built from `rev`, merged by `aggregation`: buses, then assets, then time.
 
     Without a bus aggregation, parallel lines merge by the entity aggregation. After the
-    assets merge, the land-use limits `_unbound` names are dropped. Last, `clip_p_max_pu`
-    clips the merged network by `aggregation.clip_p_max_pu`, if set, with or without any
-    other aggregation. Without any of them, `n` is returned as it is.
+    assets merge, the land-use limits `_unbound` names are dropped. Without any
+    aggregation, `n` is returned as it is.
     """
     clustered = n
     if aggregation.bus is not None or aggregation.entity is not None:
@@ -902,9 +876,6 @@ def aggregate_network(n: pypsa.Network, rev: Revision, aggregation: Aggregation)
         clustered.remove("GlobalConstraint", _unbound(clustered, pd.Index([])))
     if aggregation.snapshot is not None:
         clustered = cluster_network(clustered, rev, aggregation.snapshot)
-    if aggregation.clip_p_max_pu is not None:
-        clustered = n.copy() if clustered is n else clustered
-        clip_p_max_pu(clustered, aggregation.clip_p_max_pu)
     return clustered
 
 
