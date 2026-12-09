@@ -225,15 +225,6 @@ def test_merged_attributes_keep_only_the_value_all_members_agree_on(
 @pytest.mark.parametrize(
     ("aggregation", "ctype", "member", "attr", "value", "merged"),
     [
-        pytest.param(
-            Aggregation(bus="zone", entity="fleet"),
-            "Generator",
-            "solar_b",
-            "carrier",
-            "hydro",
-            "solar_a",
-            id="asset-carrier",
-        ),
         pytest.param(ZONES, "Line", "db", "carrier", "hydro", "ac", id="line-carrier-by-zone"),
         pytest.param(ZONES, "Line", "db", "type", OTHER_TYPE, "ac", id="line-type-by-zone"),
         pytest.param(CARRIERS, "Line", "ab2", "type", OTHER_TYPE, "ab", id="line-type-by-carrier"),
@@ -249,6 +240,15 @@ def test_merging_members_that_differ_in_what_pypsa_needs_raises(
 
     with pytest.raises(ValueError, match=match):
         aggregate_network(to_network(rev), rev, aggregation)
+
+
+def test_merging_keeps_assets_of_different_carriers_apart(store_revision):
+    n = _typed_network()
+    n.generators.loc["solar_b", "carrier"] = "hydro"
+    rev = store_revision(n, "mixed_carriers")
+    merged = aggregate_network(to_network(rev), rev, Aggregation(bus="zone", entity="fleet"))
+
+    assert merged.generators.loc[["solar_a", "solar_b"], "carrier"].tolist() == ["solar", "hydro"]
 
 
 @pytest.mark.parametrize(
@@ -717,9 +717,10 @@ def test_merging_keeps_candidates_apart_from_existing_assets_of_their_cohort(sto
     [
         pytest.param(("existing", "estimate"), "existing", id="existing-wins"),
         pytest.param(("estimate", "estimate"), "estimate", id="agreed"),
+        pytest.param(("estimate", "planned"), "existing", id="other-statuses-differ"),
     ],
 )
-def test_merged_status_is_existing_if_any_member_exists(
+def test_merged_status_is_existing_if_any_member_is_set_and_not_a_candidate(
     statuses, expected, store_revision, new_multi_period_network
 ):
     """`on_a` and `on_b` merge, so the merged asset takes the status of the two."""
