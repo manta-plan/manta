@@ -419,6 +419,34 @@ export async function loadMeanPrice(context: QueryContext): Promise<(number | nu
   return lists.get("price") ?? null;
 }
 
+/** The bus series of load shed, which a result has only where its dispatch sheds load. */
+const P_SHED = "p_shed";
+
+/** What load shed is called where it stands beside supply. */
+export const SHED = "Load shedding";
+
+/** Whether the shown catalog stores a series of the bus attribute, so its view can be read. */
+async function hasBusSeries(handle: RecordHandle, attribute: string): Promise<boolean> {
+  const rows = await handle.serverQuery<{ found: boolean }>(
+    `SELECT count(*) > 0 AS found FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'bus' AND attribute = ${sqlString(attribute)} AND series_rows > 0`,
+  );
+  return rows[0]?.found === true;
+}
+
+/** Load shed (MW per snapshot) summed over the level's buses; null where the result stores none. */
+export async function loadShed(context: QueryContext): Promise<(number | null)[] | null> {
+  if (!(await hasBusSeries(context.handle, P_SHED))) return null;
+  const lists = await loadLists(
+    context,
+    [
+      `vals AS (${attributeValuesSql(context, P_SHED, "bus", `SELECT bus AS key, bus AS subject FROM (${levelBusesSql(context, false)})`)})`,
+    ],
+    `SELECT 'shed' AS key, snapshot, sum(value) AS v FROM vals GROUP BY snapshot`,
+    true,
+  );
+  return lists.get("shed") ?? null;
+}
+
 // ------------------------------------------------------------ Statistics: bars
 
 export interface CategoryValue {
@@ -500,7 +528,8 @@ export async function loadLines(
  * snapshot weighted by the hours it stands for), per category and carrier.
  * Categories: the component type, the bus, or the bus and type. Lines are
  * left out per bus; loads always; stores and lines from output. A link
- * counts at bus0, with what it delivers at its output.
+ * counts at bus0, with what it delivers at its output. Output adds the load
+ * shed at the level's buses, where the result stores it, as its own carrier.
  */
 export async function loadOptimisedMix(
   context: QueryContext,
@@ -525,6 +554,21 @@ export async function loadOptimisedMix(
         WHERE ((m.ctype IN ('Generator', 'StorageUnit') AND p.connection.port = 0) OR (m.ctype = 'Link' AND p.connection.port > 0))
           AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}${busFilter}
         GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
-  const rows = await loadRows<CategoryValue>(context, body);
+  const shedCategory = {
+    ctype: sqlString(SHED),
+    bus: "s.bus",
+    "bus-ctype": `s.bus || ' · ' || ${sqlString(SHED)}`,
+  }[by];
+  const shed =
+    what === "output" && (await hasBusSeries(context.handle, P_SHED))
+      ? `
+        UNION ALL
+        SELECT ${shedCategory} AS category, ${sqlString(SHED)} AS carrier, sum(s.value * coalesce(w.value, 1))::DOUBLE AS value
+        FROM ${context.handle.name(`attributes.${sqlName(P_SHED)}`)} s
+        LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot
+        WHERE s.bus IN (${levelBusesSql(context, false)}) AND ${spanCondition("s.snapshot", context.scope.period, context.scope.timeWindow)}
+        GROUP BY ALL HAVING sum(s.value * coalesce(w.value, 1)) > ${NEGLIGIBLE}`
+      : "";
+  const rows = await loadRows<CategoryValue>(context, body + shed);
   return rows.map((row) => ({ ...row, value: Number(row.value) }));
 }

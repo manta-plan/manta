@@ -875,12 +875,13 @@ Its rolling horizon dispatch merges buses and assets the same way, but solves ev
       load_shedding: {}
 ```
 
-The dispatch runs in windows of 336 hours that overlap by 168 hours, the defaults of `rolling_horizon_dispatch`, and adds load shedding.
+The dispatch runs in windows of 336 hours that overlap by 168 hours, the defaults of `rolling_horizon_dispatch`, and lets the solver shed load.
 A run can set other windows in `optimize_config.horizon_hours` and `optimize_config.overlap_hours` of the step `dispatch`.
 The `preparation` of each optimisation step changes the model after aggregation and before the solver runs.
 Its `clip_p_max_pu` sets small time-varying availabilities to 0, as PyPSA-Eur does.
-For the step `dispatch`, `preparation.load_shedding` adds a load-shedding generator at every bus, at the cost and size it sets.
-An empty mapping (`{}`) uses the default cost and size, and a step without `preparation.load_shedding` adds no load shedding.
+For the step `dispatch`, `preparation.load_shedding` lets the solver shed load at any bus with demand, at the `marginal_cost` it sets.
+An empty mapping (`{}`) uses the default cost of 100,000 per MWh, and a step without `preparation.load_shedding` sheds no load.
+The result holds the shed load as `p_shed`, in MW for each bus and snapshot.
 With the default inputs, the dispatch reads the revision narrowed to the 2050 investment period.
 The overnight expansion step selects `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
 In `capacity-expansion`, the overnight expansion step selects its `period` input in the same way.

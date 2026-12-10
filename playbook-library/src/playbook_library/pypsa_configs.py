@@ -132,13 +132,5 @@ class PyPSAOptimizeBlockConfig(ConfigSchema):
 class LoadSheddingConfig(ConfigSchema):
     model_config = ConfigDict(title="Load Shedding")
 
-    marginal_cost: float = Field(100.0, ge=0.0)
-    """Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:
-    with the default `sign`, per kWh."""
-
-    p_nom: float = Field(1e9, ge=0.0, title="Capacity (`p_nom`)")
-    """Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW."""
-
-    sign: float = Field(1e-3, gt=0.0)
-    """Scale of shed load against the model's power unit. The default 1e-3 measures shed load
-    in kW where the model uses MW."""
+    marginal_cost: float = Field(1e5, gt=0.0)
+    """Cost of shedding load, in the model's currency per MWh."""

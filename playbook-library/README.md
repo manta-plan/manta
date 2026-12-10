@@ -45,6 +45,7 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
+  pypsa_load_shedding.py        Load shedding as a solver variable, written as the `p_shed` result
   datarecord_helpers.py         What block settings can name in a datarecord revision, and a revision narrowed to a block's selection
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the aggregated Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket

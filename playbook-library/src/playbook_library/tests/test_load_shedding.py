@@ -1,0 +1,200 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+"""Load shed at buses: written as a declared attribute, and split over merged buses."""
+
+from contextlib import closing
+
+import pytest
+
+pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
+
+import pandas as pd
+from datarecord import Revision, Workspace
+from playbook.blocks.core import RevisionRef
+from playbook.blocks.run import open_revision, run_block
+
+from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
+from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
+from playbook_library.pypsa_configs import Aggregation
+from playbook_library.pypsa_helpers import to_network, write_network
+from playbook_library.pypsa_load_shedding import P_SHED, P_SHED_SPEC, shed_load, split_shed
+from playbook_library.pypsa_spatial_aggregation import SpatialMaps, aggregate_network
+from playbook_library.pypsa_time_aggregation import series_frame
+from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
+from playbook_library.tests.networks import ASSETS, new_zoned_network
+
+pytestmark = pytest.mark.pypsa
+
+ZONES = Aggregation(bus="zone")
+WINDOW = {"optimize_config": {"horizon_hours": 4, "overlap_hours": 0}}
+
+
+def _shed(n: pypsa.Network) -> pd.DataFrame:
+    """Return a load shed of `n` at its first bus that differs between snapshots."""
+    values = [float(i % 5) for i in range(len(n.snapshots))]
+    return pd.DataFrame({n.buses.index[0]: values}, index=n.snapshots)
+
+
+@pytest.mark.parametrize(
+    ("base_name", "periods", "results_only"),
+    [
+        ("single_period", None, False),
+        ("single_period", None, True),
+        ("multi_period", None, False),
+        ("multi_period", None, True),
+        ("multi_period", [2040], True),
+    ],
+)
+def test_a_network_writes_its_load_shed_as_a_declared_attribute(
+    base_name, periods, results_only, request
+):
+    rev = request.getfixturevalue(base_name)
+    n = to_network(rev, periods)
+    shed = _shed(n)
+    n.c.buses.dynamic[P_SHED] = shed
+
+    written = write_network(n, rev, results_only=results_only)
+    again = write_network(to_network(written), written, results_only=True)
+
+    rows = series_frame(written.record, P_SHED)
+    assert set(rows["snapshot"]) == set(to_network(rev).snapshots), "a row at every snapshot"
+    for record in (written.record, again.record):
+        assert record.schema.attributes[P_SHED] == P_SHED_SPEC
+        assert series_frame(record, P_SHED)["value"].sum() == pytest.approx(shed.to_numpy().sum())
+    for revision in (written, again):
+        with closing(Workspace()) as ws:
+            built = to_network(open_revision(ws, RevisionRef.from_revision(revision)))
+        built_shed = built.c.buses.dynamic[P_SHED].to_numpy().sum()
+        assert built_shed == pytest.approx(shed.to_numpy().sum())
+
+
+def _written_shed(rev: Revision, periods: list[int] | None, offset: float) -> Revision:
+    """Write the load shed of `_shed`, plus `offset`, at the snapshots of `periods` of `rev`."""
+    n = to_network(rev, periods)
+    n.c.buses.dynamic[P_SHED] = _shed(n) + offset
+    return write_network(n, rev, results_only=True)
+
+
+def _shed_by_period(rev: Revision) -> pd.Series:
+    """Return the load shed of `rev` summed over each investment period."""
+    rows = series_frame(rev.record, P_SHED)
+    return rows.groupby(rows["snapshot"].str[0])["value"].sum()
+
+
+def test_writing_one_investment_period_keeps_the_load_shed_of_the_others(multi_period):
+    first = _written_shed(multi_period, [2030], 1.0)
+
+    both = _written_shed(first, [2040], 2.0)
+
+    assert _shed_by_period(both).to_dict() == pytest.approx({2030: 10.0, 2040: 14.0, 2050: 0.0})
+    built = to_network(both).c.buses.dynamic[P_SHED]
+    assert built.notna().all().all(), "a shed at every snapshot of every period"
+
+
+@pytest.mark.parametrize(
+    ("expansion", "base_name", "selection", "expected"),
+    [
+        (OvernightCapacityExpansion, "single_period", {}, None),
+        (
+            PerfectCapacityExpansion,
+            "multi_period",
+            {"period": "2040"},
+            {2030: 10.0, 2040: 0.0, 2050: 12.0},
+        ),
+    ],
+)
+def test_dispatch_without_load_shedding_sheds_none(
+    expansion, base_name, selection, expected, request
+):
+    solved = expansion({}).run(request.getfixturevalue(base_name))
+    rev = _written_shed(solved, None, 1.0)
+
+    result = run_block(RollingHorizonDispatch(WINDOW), rev, selection)
+
+    rows = series_frame(result.record, P_SHED)
+    assert len(rows) == len(series_frame(rev.record, P_SHED)), "a row at every bus and snapshot"
+    if expected is None:
+        assert (rows["value"] == 0).all(), "the shed of the base is not carried over"
+    else:
+        assert _shed_by_period(result).to_dict() == pytest.approx(expected)
+
+
+def test_a_bus_sheds_at_most_its_own_active_demand():
+    n = pypsa.Network()
+    n.set_snapshots(range(3))
+    n.add("Bus", ["a", "b", "c"])
+    n.add("Link", ["ab", "bc"], bus0=["a", "b"], bus1=["b", "c"], p_nom=100.0, p_min_pu=-1.0)
+    n.add("Load", "demand", bus="a", p_set=[5.0, 0.0, 2.0])
+    n.add("Load", "supply", bus="b", p_set=[3.0, 0.0, 0.0], sign=1.0)
+    n.add("Load", "off", bus="c", p_set=10.0, active=False)
+    n.add("Generator", "idle", bus="c", p_nom=0.0, marginal_cost=1.0)
+
+    n.optimize(extra_functionality=shed_load(1e5, multi_investment_periods=False))
+
+    shed = n.c.buses.dynamic[P_SHED].reindex(columns=n.buses.index, fill_value=0.0)
+    assert shed["a"].to_numpy() == pytest.approx([2.0, 0.0, 2.0])
+    assert (shed["b"] == 0).all(), "a bus of net supply sheds none"
+    assert (shed["c"] == 0).all(), "a bus of inactive loads sheds none"
+    bound = n.model.variables[f"Bus-{P_SHED}"].upper.to_pandas()
+    expected = pd.DataFrame({"a": [5.0, 0.0, 2.0]}, index=n.snapshots)
+    pd.testing.assert_frame_equal(bound, expected, check_names=False, check_index_type=False)
+
+
+@pytest.mark.parametrize(
+    ("shed", "demand", "expected"),
+    [
+        ({"m": [6.0, 3.0]}, {"a": [1.0, 0.0], "b": [2.0, 3.0]}, {"a": [2.0, 0.0], "b": [4.0, 3.0]}),
+        ({"m": [6.0, 0.0]}, {"a": [3.0, 0.0]}, {"a": [6.0, 0.0], "b": [0.0, 0.0]}),
+    ],
+)
+def test_merged_buses_split_their_shed_by_demand_and_keep_its_total(shed, demand, expected):
+    buses = pd.Series({"a": "m", "b": "m"})
+
+    split = split_shed(pd.DataFrame(shed, dtype=float), buses, pd.DataFrame(demand))
+
+    pd.testing.assert_frame_equal(split, pd.DataFrame(expected), check_index_type=False)
+    assert split.sum(axis=1).to_numpy() == pytest.approx(shed["m"]), "the merged total is kept"
+
+
+def test_a_merged_bus_without_demand_sheds_no_load():
+    buses = pd.Series({"a": "m", "b": "m"})
+    with pytest.raises(ValueError, match=r"Merged buses \['m'\] shed load without demand"):
+        split_shed(pd.DataFrame({"m": [1.0]}), buses, pd.DataFrame({"a": [0.0]}))
+
+
+@pytest.fixture
+def short_zoned(store_revision) -> Revision:
+    """Store the zoned network with every capacity fixed, too little to meet its demand."""
+    n = new_zoned_network()
+    for c in n.components[ASSETS]:
+        c.static[c.static.columns[c.static.columns.str.endswith("_extendable")]] = False
+    return store_revision(n, "short")
+
+
+def test_dispatch_over_merged_buses_writes_the_shed_of_each_bus_by_its_demand(short_zoned):
+    block = RollingHorizonDispatch(
+        {
+            "optimize_config": {"horizon_hours": 3, "overlap_hours": 0},
+            "preparation": {"load_shedding": {}},
+            "aggregation": {"bus": "zone"},
+        }
+    )
+    n = to_network(short_zoned)
+    merged = block.optimize(aggregate_network(n, short_zoned, ZONES)).c.buses.dynamic[P_SHED]
+    zones = SpatialMaps.from_network(n, short_zoned, ZONES).buses
+
+    rows = series_frame(block.run(short_zoned).record, P_SHED)
+
+    shed = rows.pivot(index="snapshot", columns="bus", values="value")
+    assert merged.to_numpy().sum() > 0, "the merged buses shed load"
+    pd.testing.assert_frame_equal(
+        shed.T.groupby(zones).sum().T[merged.columns],
+        merged,
+        check_names=False,
+        check_index_type=False,
+        check_column_type=False,
+    )
+    assert (shed["c"] == 0).all(), "a bus without demand sheds none"
+    assert shed["b"].to_numpy() == pytest.approx(2 * shed["a"].to_numpy()), "a:b demand is 1:2"

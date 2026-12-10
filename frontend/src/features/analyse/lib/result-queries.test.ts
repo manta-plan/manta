@@ -3,7 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { BUILT_IN_QUERIES, compileQuerySql, resolveSnapshotParts } from "./result-queries";
+import {
+  BUILT_IN_QUERIES,
+  builtInQuery,
+  compileQuerySql,
+  isAvailable,
+  queriesFor,
+  resolveSnapshotParts,
+} from "./result-queries";
 
 describe("resolveSnapshotParts", () => {
   const sql =
@@ -36,5 +43,27 @@ describe("built-in queries", () => {
     const sql = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
+  });
+});
+
+describe("queries a result can answer", () => {
+  const loadShed = builtInQuery("load_shed")!;
+
+  it.each([
+    [new Set(["p", "p_shed"]), true],
+    [new Set(["p"]), false],
+  ])("lists load_shed only where p_shed is stored (%o)", (stored, available) => {
+    expect(isAvailable(loadShed, stored)).toBe(available);
+    expect(isAvailable(builtInQuery("dispatch")!, stored)).toBe(true);
+  });
+
+  it("swaps only a query whose raw table is missing for one with no rows", () => {
+    const queries = queriesFor(new Set(["p"]));
+    const sql = compileQuerySql("SELECT * FROM load_shed", "rec", queries);
+    expect(sql).not.toContain("p_shed");
+    expect(sql).toContain("WHERE false");
+    expect(queries.filter((query) => query.name !== "load_shed")).toEqual(
+      BUILT_IN_QUERIES.filter((query) => query.name !== "load_shed"),
+    );
   });
 });

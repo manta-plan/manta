@@ -25,6 +25,7 @@ from duckdb.sqltypes import DuckDBPyType
 from playbook.blocks.core import DataRecordError
 from playbook.blocks.run import NarrowedRevision
 
+from playbook_library.pypsa_load_shedding import P_SHED, commit_over, with_load_shed
 from playbook_library.time_aggregation import (
     Overlay,
     TimeAxis,
@@ -178,6 +179,50 @@ def series_frame(record: RecordLike, attribute: str) -> pd.DataFrame:
 
 PYPSA_LABELS = TimeLabels(pypsa_time, snapshot_frame, snapshot_axis)
 """How PyPSA labels the snapshots of a record, read as a frame and stored back."""
+
+
+def _shed_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd.DataFrame:
+    """Return the load shed at each bus and snapshot of `whole`, labelled as by `snapshot_labels`.
+
+    `labelled` is the record `n` was built from, its snapshots labelled as in `whole`. At
+    a snapshot of `n`, it is the shed of `n`, and none where `n` has no series of it.
+    Elsewhere it is the shed `whole` holds, and none where `whole` holds none.
+    """
+    frame = _held_frame(n, labelled)
+    labels = pd.Series(frame["snapshot"].to_numpy(), index=_network_snapshots(n, frame))
+    buses = n.c.buses.static.index
+    own = n.c.buses.dynamic[P_SHED] if P_SHED in n.c.buses.dynamic else pd.DataFrame()
+    own = own.reindex(index=n.snapshots, columns=buses, fill_value=0.0)
+    snapshots = pd.Index(labels.loc[n.snapshots].to_list(), tupleize_cols=False, name="snapshot")
+    shed = own.set_axis(snapshots).rename_axis(columns="bus").stack().rename("value").reset_index()
+    if P_SHED in whole.schema.attributes:
+        stored = series_frame(whole, P_SHED)[shed.columns]
+        shed = pd.concat([stored, shed]).drop_duplicates(["snapshot", "bus"], keep="last")
+    grid = pd.DataFrame({"snapshot": snapshot_frame(whole)["snapshot"]})
+    grid = grid.merge(pd.DataFrame({"bus": buses}), how="cross")
+    return grid.merge(shed, on=["snapshot", "bus"], how="left").fillna({"value": 0.0})
+
+
+def network_record(
+    n: pypsa.Network, parent: Revision | NarrowedRevision, base: RecordLike, results_only: bool
+) -> RecordLike:
+    """Return `n` as `PyPSA.to_datarecord` presents it over `base`, with the load shed of `n`.
+
+    `base` is the record of `parent` that `n` is written over. The load shed is the
+    attribute `p_shed`, at every bus and snapshot of the record `unnarrowed` gives, if `n`
+    has the bus series of it or `base` declares it. Like the results of `n`, it replaces
+    that of `parent` only at the snapshots of `n`, so a step narrowed along another
+    dimension than `period` cannot write it.
+    """
+    con = parent.store.workspace.con
+    shedding = P_SHED in n.c.buses.dynamic or P_SHED in base.schema.attributes
+    whole = unnarrowed(parent) if shedding else base
+    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    if not shedding:
+        return source
+    labelled = _with_period(parent) if results_only else whole
+    rows = snapshot_rows(source.schema, con, _shed_frame(n, labelled, whole), ["snapshot"])
+    return with_load_shed(source, rows)
 
 
 def _network_snapshots(n: pypsa.Network, frame: pd.DataFrame) -> pd.Index:
@@ -355,7 +400,7 @@ def write_expanded_results(
     leads = frame[cluster_starts(frame, name)]
     if not n_c.snapshots.equals(_network_snapshots(n_c, leads)):
         raise ValueError(f"The network is not clustered by snapshot.{name}")
-    results = PyPSA.to_datarecord(n_c, con, results_only=True, base=rev.record)
+    results = network_record(n_c, rev, rev.record, results_only=True)
     weightings = ("snapshot_weighting_generators", "snapshot_weighting_stores")
     snapshots = snapshot_frame(base)
     weight, progress = (_weighting(base, snapshots, attribute) for attribute in weightings)
@@ -387,4 +432,4 @@ def write_expanded_results(
         return held(rel, members, axis)
 
     attributes = LazyRelations(tuple(results.attributes), expanded)
-    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev)
+    return commit_over(rev, Overlay(results, attributes=attributes))

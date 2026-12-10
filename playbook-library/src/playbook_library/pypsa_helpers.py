@@ -35,12 +35,18 @@ from playbook_library.pypsa_configs import (
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeSchema,
 )
+from playbook_library.pypsa_load_shedding import commit_over
 from playbook_library.pypsa_spatial_aggregation import (
     aggregate_network,
     dropped_assets,
     expand_network,
 )
-from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, unnarrowed, write_expanded_results
+from playbook_library.pypsa_time_aggregation import (
+    PYPSA_LABELS,
+    network_record,
+    unnarrowed,
+    write_expanded_results,
+)
 from playbook_library.time_aggregation import carry_time_properties
 
 FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
@@ -126,9 +132,9 @@ def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False
     """
     con = parent.store.workspace.con
     base = parent.record if results_only else unnarrowed(parent)
-    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    source = network_record(n, parent, base, results_only)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
-    return parent.store.commit(source, parent=parent)
+    return commit_over(parent, source)
 
 
 class Capacities(Enum):

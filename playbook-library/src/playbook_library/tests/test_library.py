@@ -786,8 +786,9 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
 
     result = _dispatch(rev, selection, preparation={"load_shedding": {}}, **config)
 
-    p = _stored(result, "p").query("entity == 'bus load shedding'")
-    assert p["value"].sum() * 1e-3 == pytest.approx(shed)
+    assert _stored(result, "p_shed")["value"].sum() == pytest.approx(shed)
+    assert result.ancestry() == [*rev.ancestry(), result.id], "shedding adds no input revision"
+    assert to_network(result).generators.index.equals(n.generators.index), "nor generators"
 
 
 def test_load_shedding_refuses_a_revision_selected_to_a_scenario(
@@ -948,9 +949,7 @@ def test_a_rolling_horizon_in_hours_refuses_snapshots_it_cannot_count(
         ("optimize_config.transmission_losses.mode", "secants"),
         ("optimize_config.horizon_hours", 0),
         ("optimize_config.overlap_hours", -1),
-        ("preparation.load_shedding.marginal_cost", -1.0),
-        ("preparation.load_shedding.p_nom", -1.0),
-        ("preparation.load_shedding.sign", 0.0),
+        ("preparation.load_shedding.marginal_cost", 0.0),
         ("preparation.clip_p_max_pu", -0.01),
     ],
 )

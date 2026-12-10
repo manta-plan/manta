@@ -53,6 +53,15 @@ describe("statistics per level", () => {
     expect(labels({ kind: "bus", bus: "b", location: null }, true)).toContain("Bus price");
   });
 
+  it.each<Level>([
+    { kind: "all-entities" },
+    { kind: "all-locations" },
+    { kind: "location", location: "BE0" },
+    { kind: "bus", bus: "b", location: null },
+  ])("charts load shedding as a run result at $kind", (level) => {
+    expect(statisticsFor(level, true).find((s) => s.label === "Load shedding")?.result).toBe(true);
+  });
+
   it("keeps labels unique within a level", () => {
     const levels: Level[] = [
       { kind: "all-entities" },

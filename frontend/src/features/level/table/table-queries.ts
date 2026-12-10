@@ -77,6 +77,8 @@ export interface LocationRow {
   demand_load: string | null;
   /** The location's own bus where it has a marginal price series (Inspect). */
   price_bus: string | null;
+  /** The location's own bus where it has a p_shed series (Inspect, a dispatch that sheds load). */
+  shed_bus: string | null;
 }
 
 /** Whether the shown revision (or the result) has an attribute view. */
@@ -223,7 +225,8 @@ export function loadLocationRows(context: QueryContext, hasView: HasView): Promi
     at_location AS (
       SELECT location, list({'bus': bus, 'carrier': carrier} ORDER BY bus) AS buses
       FROM ${context.handle.name("manta.bus_location")} WHERE NOT virtual GROUP BY 1),
-    price AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'marginal_price' AND series_rows > 0)
+    price AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'marginal_price' AND series_rows > 0),
+    shed AS (SELECT DISTINCT label AS bus FROM ${summary} WHERE dim = 'bus' AND attribute = 'p_shed' AND series_rows > 0)
     SELECT l.location, b.buses,
            count(DISTINCT e.entity)::INTEGER AS entities,
            (count(DISTINCT e.entity) FILTER (WHERE geo.kind = 'point'))::INTEGER AS located,
@@ -232,7 +235,8 @@ export function loadLocationRows(context: QueryContext, hasView: HasView): Promi
            (sum(w.peak) FILTER (WHERE e.ctype = 'Load'))::DOUBLE AS peak_demand,
            (count(DISTINCT e.entity) FILTER (WHERE e.ctype = 'Line'))::INTEGER AS lines,
            min(e.entity) FILTER (WHERE e.ctype = 'Load' AND d.entity IS NOT NULL) AS demand_load,
-           any_value(pb.bus) AS price_bus
+           any_value(pb.bus) AS price_bus,
+           any_value(sb.bus) AS shed_bus
     FROM ${context.handle.name("manta.locations")} l
     LEFT JOIN at_location b USING (location)
     LEFT JOIN entities e ON e.in_period AND list_contains(e.locations, l.location)
@@ -240,6 +244,7 @@ export function loadLocationRows(context: QueryContext, hasView: HasView): Promi
     LEFT JOIN peaks w ON w.entity = e.entity
     LEFT JOIN demand d ON d.entity = e.entity
     LEFT JOIN price pb ON pb.bus = l.location
+    LEFT JOIN shed sb ON sb.bus = l.location
     ${selected}
     GROUP BY l.location, b.buses
     ORDER BY l.location`,
