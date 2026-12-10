@@ -188,6 +188,17 @@ def _distinct_varying(matrix: np.ndarray, period: int) -> np.ndarray:
     return matrix[:, np.sort(first)]
 
 
+def _series_columns(timed: DuckDBPyRelation) -> DuckDBPyRelation:
+    """Return each distinct `series` of `timed` with its matrix column `col`, by label order.
+
+    The series are numbered once, not at each of their cells, so no query sorts every
+    cell of the record by its label.
+    """
+    order = fn("row_number").over(order_by=[col("series")]) - lit(1)
+    distinct = timed.select(col("series")).distinct()
+    return distinct.select(col("series"), order.alias("col")).set_alias("i")
+
+
 def _period_matrices(
     base: RecordLike, attributes: Sequence[str]
 ) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
@@ -202,11 +213,13 @@ def _period_matrices(
     labelled = reduce(DuckDBPyRelation.union, rels)
     snapshots = _snapshot_positions(base)
     timed = labelled.filter(col("snapshot").isnotnull()).set_alias("a")
-    placed = timed.join(snapshots.set_alias("s"), col("a", "snapshot") == col("s", "snapshot"))
-    rank = fn("dense_rank").over(order_by=[col("series")]) - lit(1)
-    ranked = placed.select(col("series"), col("_position"), col("value"), rank.alias("col"))
-    cells = ranked.fetchnumpy()
-    ids = ranked.select(col("series"), col("col")).distinct().set_alias("i")
+    ids = _series_columns(timed)
+    cells = (
+        timed.join(snapshots.set_alias("s"), col("a", "snapshot") == col("s", "snapshot"))
+        .join(ids, col("a", "series") == col("i", "series"))
+        .select(col("_position"), col("value"), col("col"))
+        .fetchnumpy()
+    )
     fallback = (
         labelled.filter(col("snapshot").isnull())
         .set_alias("a")
@@ -214,7 +227,7 @@ def _period_matrices(
         .select(col("i", "col"), col("a", "value"))
         .fetchnumpy()
     )
-    wide = np.full((len(snapshots), len(np.unique(cells["col"]))), np.nan)
+    wide = np.full((len(snapshots), len(ids)), np.nan)
     wide[:, fallback["col"]] = fallback["value"]
     wide[cells["_position"], cells["col"]] = cells["value"]
     spans = snapshots.aggregate("_period, min(_position) AS start, count(*) AS n", "_period")
