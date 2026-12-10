@@ -174,5 +174,5 @@ nav:
           - contributing/decisions/index.md
           - contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
-          - contributing/decisions/0571-answer-the-chat-with-claude-from-the-docs-and-runs.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
+          - contributing/decisions/NNNN-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md
