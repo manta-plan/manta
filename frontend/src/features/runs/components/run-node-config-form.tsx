@@ -51,7 +51,7 @@ export function RunNodeConfigForm() {
     detailId === undefined ? undefined : s.draftSkippedSteps[detailId],
   );
   const resolvedSettings = useRunsStore((s) =>
-    detailId === undefined ? undefined : s.draftResolvedSettings[detailId],
+    detailId === undefined ? undefined : s.resolvedSettings[detailId],
   );
 
   const playbookName =

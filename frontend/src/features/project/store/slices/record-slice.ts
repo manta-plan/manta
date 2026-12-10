@@ -15,10 +15,8 @@ import {
   getScenarioChanges,
   getScenarioChangeValues,
 } from "../../lib/record-server/queries";
-import { pickStore } from "../../lib/default-store";
-import { listStores } from "../../lib/record-server/api";
 import {
-  loadRecordInfo,
+  loadProjectRecordInfo,
   scenarioDiffs,
   withNewRevisions,
 } from "../../lib/record-server/record-info";
@@ -90,19 +88,12 @@ async function fetchRecord(
   store: string | null,
   signal: AbortSignal,
 ): Promise<LoadedRecord> {
-  const stores = await listStores(project);
-  signal.throwIfAborted();
-  // A store the project no longer has (a name from before stores were copied into projects) is
-  // replaced like an unnamed one: see pickStore.
-  const name = pickStore(stores, store);
-  const summary = stores.find((item) => item.name === name);
-  if (!summary) throw new Error("The project has no data store.");
-  const opened = await loadRecordInfo(project, summary, signal);
+  const opened = await loadProjectRecordInfo(project, store, signal);
   signal.throwIfAborted();
   const diffs = scenarioDiffs(opened);
   const recordHandle = new RecordHandle(
     project,
-    summary.name,
+    opened.id,
     revisionId(opened, opened.defaultScenario),
     diffs,
     signal,

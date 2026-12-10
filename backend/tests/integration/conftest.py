@@ -110,7 +110,19 @@ def docker_services(pytestconfig: pytest.Config) -> Iterator[DockerCompose]:
         ) as compose:
             yield compose
             # Fetched before `stop()` removes the containers — covers the whole session.
-            _print_logs(pytestconfig, "docker services", *compose.get_logs())
+            # Requires decoding first as a log can contain bytes that are not UTF-8.
+            logs = subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+                [*compose.compose_command_property, "logs"],
+                cwd=DOCKER_DIR,
+                capture_output=True,
+                check=True,
+            )
+            _print_logs(
+                pytestconfig,
+                "docker services",
+                logs.stdout.decode(errors="replace"),
+                logs.stderr.decode(errors="replace"),
+            )
 
 
 @pytest.fixture(scope="session")
