@@ -124,7 +124,7 @@ A playbook is not a workflow, and GitHub Actions cannot run one.
 ## Settings and inputs
 
 The author of a playbook sets a setting in a step's `with`, and a run can give every other setting of the block.
-A setting in `with` is a value written in place, or an expression that refers to an input.
+A setting in `with` is a value written in place, an expression that refers to an input, or text that contains such expressions.
 A run gives its settings by step id, and [`apply_settings`](../reference/playbook/syntax.md#settings-of-a-run) merges them into the `with` of each step before `playbook` checks the playbook.
 A setting of the run replaces a value written in place.
 `apply_settings` refuses a setting that `with` sets through an expression, because the input already sets that value for the whole run.

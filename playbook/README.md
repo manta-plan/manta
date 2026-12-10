@@ -203,14 +203,17 @@ An expression is a string of the form `${{ ... }}` that computes a value from th
 Inside it, `inputs.<name>` is the value of an input, as in `${{ inputs.expansion_mode }}`.
 The operators are `==`, `!=`, `<`, `<=`, `>`, and `>=` for comparison, and `&&`, `||`, and `!` for logic, with brackets for grouping.
 Literals are `'text'`, numbers, `true`, `false`, and `null`.
+`format('seg_{0}', inputs.segments)` returns the text with each `{n}` replaced by the value after the text at position `n`.
+`case(inputs.segments != null, 'clustered', 'full')` returns the value after the first condition that is `true`, or the last argument if none is.
 
-The value of an expression keeps its type, so `${{ inputs.n_hours }}` is a number, not a string.
-When it reads a document, `playbook` refuses a string that contains `${{` but is not one whole expression.
+The value of a whole expression keeps its type, so `${{ inputs.n_hours }}` is a number, not a string.
+A value in `with` can also contain text and expressions, such as `seg_${{ inputs.segments }}`; its value is text.
+An `if` is one whole expression, and `playbook` refuses an `if` with text around its expression.
 
 ### Settings with `with`
 
 `with` sets a block's settings.
-Each value, at any depth, is either written in place or an expression:
+Each value, at any depth, is written in place, is an expression, or is text that contains expressions:
 
 ```yaml
   - id: dispatch

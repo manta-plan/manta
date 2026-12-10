@@ -4,6 +4,7 @@
 
 """Check the values a run gives for the inputs of a playbook, and fill in the defaults."""
 
+import math
 from collections.abc import Mapping
 
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue
@@ -26,7 +27,8 @@ def _type_problem(spec: InputSpec, value: object) -> str | None:
         listed = value in spec.options and not isinstance(value, bool)
         return None if listed else f"{value!r} is not one of {spec.options}"
     wrong_bool = isinstance(value, bool) and spec.type == "number"
-    if wrong_bool or not isinstance(value, _TYPES[spec.type]):
+    nan = isinstance(value, float) and math.isnan(value)
+    if wrong_bool or nan or not isinstance(value, _TYPES[spec.type]):
         return f"{value!r} is not a {spec.type}"
     return None
 
