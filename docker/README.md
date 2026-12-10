@@ -162,7 +162,18 @@ op run --env-file=chat.op.env -- uv run manta
 | `api_key` (default) | the key in `CHAT_API_KEY` and `CHAT_EMBED_API_KEY`, sent in the header `CHAT_AUTH_HEADER` names | local development |
 | `gcp_service_account` | a short-lived token from Application Default Credentials, and both keys are ignored | a deployed instance on a GCP VM |
 
-With `gcp_service_account` the two base URLs point to Vertex AI's OpenAI-compatible API, `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi`, and the model names take the prefix `google/`.
+With `gcp_service_account` the chat model's base URL points to Vertex AI's OpenAI-compatible API, `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi`, and its model name takes the prefix `google/`.
+
+Vertex AI does not serve `gemini-embedding-2` through that API, so the embeddings use Vertex AI's own `:embedContent` call there, which `CHAT_EMBED_API=vertex` selects.
+That call takes one text, so the ingest sends one request for each chunk:
+
+| Setting | With `CHAT_EMBED_API=openai` (default) | With `CHAT_EMBED_API=vertex` |
+| --- | --- | --- |
+| `CHAT_EMBED_BASE_URL` | the OpenAI-compatible API base | `https://aiplatform.googleapis.com/v1beta1/projects/<project>/locations/global` |
+| `CHAT_EMBED_MODEL` | `gemini-embedding-2` | `gemini-embedding-2`, with no `google/` prefix |
+| The request | `POST <base>/embeddings` | `POST <base>/publishers/google/models/<model>:embedContent` |
+
+Vertex AI serves the model in the location `global` only.
 On a GCP VM the credentials are those of the VM's service account.
 The [README](../README.md#ai-chat) has the roles it needs and the settings of a deployed instance.
 On your own machine, `gcloud auth application-default login` gives a backend on the host your own credentials in the same mode, so `op run` is not needed.

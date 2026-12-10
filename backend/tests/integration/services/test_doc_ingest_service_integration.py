@@ -61,7 +61,7 @@ def service(
     with Session(engine) as db:
         db.query(DocChunk).delete()
         db.commit()
-        yield DocIngestService(db, client, "http://models.test/v1", "fake-model")
+        yield DocIngestService(db, client, "http://models.test/v1", "fake-model", None, "openai")
         db.rollback()
         db.query(DocChunk).delete()
         db.commit()

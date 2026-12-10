@@ -53,9 +53,9 @@ manta run start
 """
 
 
-def _service(handler, api_key: str | None = None) -> DocIngestService:
+def _service(handler, api_key: str | None = None, api: str = "openai") -> DocIngestService:
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
-    return DocIngestService(MagicMock(), client, BASE_URL, "bge-m3", api_key)
+    return DocIngestService(MagicMock(), client, BASE_URL, "bge-m3", api_key, api)
 
 
 def _embeddings(request: httpx2.Request) -> httpx2.Response:
@@ -250,6 +250,42 @@ def test_embed_turns_missing_credentials_into_an_embedding_error(
     with pytest.raises(EmbeddingError, match="No Google Cloud credentials were found"):
         _service(handler).embed(["a"])
     assert requests == [], "the embeddings API is not asked without credentials"
+
+
+def test_embed_sends_vertex_ai_one_request_per_text() -> None:
+    # Given
+    urls: list[str] = []
+    bodies: list[dict] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        urls.append(str(request.url))
+        body = json.loads(request.content)
+        bodies.append(body)
+        size = float(len(body["content"]["parts"][0]["text"]))
+        return httpx2.Response(200, json={"embedding": {"values": [size] * EMBEDDING_DIMENSIONS}})
+
+    # When
+    vectors = _service(handler, api="vertex").embed(["a", "bbb"])
+
+    # Then
+    assert urls == [f"{BASE_URL}/publishers/google/models/bge-m3:embedContent"] * 2, (
+        "embedContent takes one text, so each text is a request"
+    )
+    assert bodies == [
+        {"content": {"parts": [{"text": "a"}]}, "outputDimensionality": EMBEDDING_DIMENSIONS},
+        {"content": {"parts": [{"text": "bbb"}]}, "outputDimensionality": EMBEDDING_DIMENSIONS},
+    ], "Vertex AI takes the vector size as a field of the request"
+    assert [vector[0] for vector in vectors] == [1.0, 3.0], "vectors keep the order of the texts"
+
+
+def test_embed_rejects_an_api_that_does_not_exist() -> None:
+    # Given
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise AssertionError("no request goes out for an unknown API")
+
+    # When / Then
+    with pytest.raises(EmbeddingError, match="CHAT_EMBED_API is 'native'"):
+        _service(handler, api="native").embed(["a"])
 
 
 def test_embed_rejects_a_vector_of_the_wrong_size() -> None:

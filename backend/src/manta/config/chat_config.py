@@ -37,6 +37,14 @@ def chat_embed_model() -> str:
     return os.environ.get("CHAT_EMBED_MODEL", "gemini-embedding-2")
 
 
+def chat_embed_api() -> str:
+    """Which API embeds: `openai` is the OpenAI-compatible `/embeddings` route, and
+    `vertex` is Vertex AI's own `:embedContent` call on a Google model. Vertex AI
+    serves `gemini-embedding-2` through the second one only."""
+    load_dotenv()
+    return os.environ.get("CHAT_EMBED_API") or "openai"
+
+
 def chat_embed_api_key() -> str | None:
     """Injected by `op run` from 1Password; never written to a file."""
     load_dotenv()

@@ -30,3 +30,6 @@ CHAT_BASE_URL
 CHAT_MODEL
 CHAT_EMBED_BASE_URL
 CHAT_EMBED_MODEL
+# vertex on Vertex AI, which serves gemini-embedding-2 through its own call
+# and not through the OpenAI-compatible one.
+CHAT_EMBED_API
