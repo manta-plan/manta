@@ -231,18 +231,18 @@ describe("buildSettings", () => {
   it("sends the block's default for a playbook default the user reset", () => {
     const settings = {
       ...getInitialSettings(playbook),
-      // `segments` and the nested `horizon` are reset: the playbook's defaults set both.
+      // `segments` and the nested `horizon_hours` are reset: the playbook's defaults set both.
       cluster: { name: "hourly", n_hours: 3 },
-      dispatch: { optimize_config: { overlap: 12 }, preparation: { load_shedding: null } },
+      dispatch: { optimize_config: { overlap_hours: 12 }, preparation: { load_shedding: null } },
     };
     const built = buildSettings(playbook, settings);
     const horizon =
       playbook.blocks.rolling_horizon_dispatch.config_schema.$defs!
-        .PyPSAOptimizeRollingHorizonConfig.properties!.horizon;
+        .PyPSAOptimizeRollingHorizonConfig.properties!.horizon_hours;
 
     expect(built.cluster).toEqual({ name: "hourly", n_hours: 3, segments: null });
     expect(built.dispatch).toEqual({
-      optimize_config: { overlap: 12, horizon: horizon.default },
+      optimize_config: { overlap_hours: 12, horizon_hours: horizon.default },
       preparation: { load_shedding: null },
     });
   });

@@ -5,12 +5,14 @@
 import pandas as pd
 import pypsa
 from datarecord import Revision
-from playbook.blocks.core import BlockDims, MantaBlock
+from playbook.blocks.core import BlockDims
 from pydantic import ConfigDict
 
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
     BUILT_COMPONENTS,
+    Capacities,
+    PyPSABlock,
     investment_periods,
     nominal_attr,
     optimize_network,
@@ -34,14 +36,15 @@ class MyopicCapacityExpansionConfig(PyPSAOptimizeBlockConfig):
     model_config = ConfigDict(title="Myopic Foresight Capacity Expansion")
 
 
-class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
+class MyopicCapacityExpansion(PyPSABlock[MyopicCapacityExpansionConfig]):
     """Decide what to build one investment period at a time, in order.
 
     Each period sees only what came before it, so decisions are made without
     knowledge of later periods - closer to how investment actually happens. No period
     keeps a cohort of an earlier build year that an earlier period solved did not build,
-    so the first period starts from what exists alone. Storage starts each period afresh,
-    or cycles within it.
+    so the first period starts from what exists alone. Only what this block built in the
+    periods before counts as built: it ignores the optimal capacities of earlier
+    revisions (`Capacities.EXPAND`). Storage starts each period afresh, or cycles within it.
 
     The network is merged by the aggregation once, and every period is solved on the
     merged network. The results of all periods are then expanded to every bus, asset and
@@ -57,6 +60,7 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
     ENV = "pypsa"
     CONFIG = MyopicCapacityExpansionConfig
     DIMS = BlockDims(requires=frozenset({"snapshot", "period"}))
+    CAPACITIES = Capacities.EXPAND
 
     @staticmethod
     def add_brownfield(n: pypsa.Network, previous: pypsa.Network) -> None:
@@ -160,7 +164,7 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
             n_period = self.period_network(n_agg, period)
             if previous is not None:
                 self.add_brownfield(n_period, previous)
-            remove_unbuilt_cohorts(n_period)
+            remove_unbuilt_cohorts(n_period, period)
             remove_unbound_limits(n_period)
             previous = self.optimize(n_period)
             periods.append(self.results(previous))

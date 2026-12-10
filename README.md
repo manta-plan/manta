@@ -169,7 +169,7 @@ That has consequences for what you see:
 - The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
-  Both set their aggregation in the `with` of each step: 730 segments, buses merged by `country` and assets by `technology_group`.
+  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
   The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
@@ -202,12 +202,13 @@ That has consequences for what you see:
    This opens a draft run with its steps (blocks).
    With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   The playbook fixes its aggregation: the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
+   With the default time segments, the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
    That gives two regions, Croatia and Slovenia.
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
    Leave the steps at their defaults.
    Click a step to see its configuration in the right sidebar.
-   As a guest or a new account, the list already holds the finished example run with the same settings, so you can compare its steps and their settings with those of your run.
+   As a guest or a new account, the list already holds the finished example run, so you can compare its steps and their settings with those of your run.
+   Its dispatch solved windows of 168 hours that overlap by 24 hours, where a new run defaults to 336 hours that overlap by 168.
    `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
@@ -305,6 +306,11 @@ The workflow chooses the boot disk type from the machine series.
 The older series that accept Persistent Disk, such as E2 and N2, get `pd-balanced`.
 Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
 So does a bare metal machine type of any series, such as `c3-standard-192-metal`.
+
+The workflow creates a VM in the zone of the repository variable `GCP_ZONE`.
+To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment.
+The workflow looks for a VM only in that zone, so if you change the zone of an existing VM, the next deployment creates a second VM there.
+The [user sync](tools/user-sync/README.md) takes the zone from the VM's entry in `USER_SYNC_INSTANCES`, so set `zone` there too.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
