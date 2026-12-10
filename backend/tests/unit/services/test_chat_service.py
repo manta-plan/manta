@@ -199,8 +199,11 @@ def test_stream_reply_sends_the_model_settings_and_no_key_by_default() -> None:
     assert payload["tools"] == service.tool_service.definitions.return_value
 
 
-def test_stream_reply_sends_the_api_key_when_one_is_set() -> None:
+def test_stream_reply_sends_the_api_key_when_one_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Given
+    monkeypatch.setenv("CHAT_AUTH_HEADER", "Authorization")
     model = _hello_model()
 
     # When
@@ -208,6 +211,22 @@ def test_stream_reply_sends_the_api_key_when_one_is_set() -> None:
 
     # Then
     assert model.requests[0].headers["authorization"] == "Bearer k-123"
+
+
+def test_stream_reply_sends_the_api_key_in_the_configured_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("CHAT_AUTH_HEADER", "x-goog-api-key")
+    model = _hello_model()
+
+    # When
+    _ask(_service(model, api_key="k-123"))
+
+    # Then
+    headers = model.requests[0].headers
+    assert headers["x-goog-api-key"] == "k-123"
+    assert "authorization" not in headers, "Vertex AI rejects the key as a Bearer token"
 
 
 def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None:

@@ -24,6 +24,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
+    chat_auth_headers,
     chat_embed_api_key,
     chat_embed_base_url,
     chat_embed_model,
@@ -227,7 +228,7 @@ class DocIngestService:
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         """One vector per text, in the same order."""
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        headers = chat_auth_headers(self.api_key)
         vectors: list[list[float]] = []
         for start in range(0, len(texts), _EMBED_BATCH_SIZE):
             batch = texts[start : start + _EMBED_BATCH_SIZE]

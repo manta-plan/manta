@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
     chat_api_key,
+    chat_auth_headers,
     chat_base_url,
     chat_daily_message_limit,
     chat_enabled,
@@ -492,7 +493,7 @@ class ChatService:
                 "POST",
                 f"{self.base_url}/chat/completions",
                 json=payload,
-                headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {},
+                headers=chat_auth_headers(self.api_key),
                 # The read timeout is per chunk, so the deadline is checked on
                 # every chunk as well.
                 timeout=httpx2.Timeout(seconds_left, connect=min(10, seconds_left)),

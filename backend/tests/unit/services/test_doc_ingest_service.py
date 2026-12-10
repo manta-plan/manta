@@ -168,7 +168,10 @@ def test_embed_asks_for_the_stored_vector_size() -> None:
     }, "the request names the size the doc_chunks column stores"
 
 
-def test_embed_sends_the_api_key_only_when_one_is_set() -> None:
+def test_embed_sends_the_api_key_only_when_one_is_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CHAT_AUTH_HEADER", "Authorization")
     seen: list[str | None] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -179,6 +182,26 @@ def test_embed_sends_the_api_key_only_when_one_is_set() -> None:
     _service(handler, api_key="secret").embed(["a"])
 
     assert seen == [None, "Bearer secret"]
+
+
+def test_embed_sends_the_api_key_in_the_configured_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("CHAT_AUTH_HEADER", "x-goog-api-key")
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return _embeddings(request)
+
+    # When
+    _service(handler, api_key="fake-key").embed(["a"])
+
+    # Then
+    headers = requests[0].headers
+    assert headers.get("x-goog-api-key") == "fake-key", "the key goes in the configured header"
+    assert "Authorization" not in headers, "no Bearer header alongside the configured one"
 
 
 def test_embed_rejects_a_vector_of_the_wrong_size() -> None:

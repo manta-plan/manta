@@ -83,6 +83,23 @@ def chat_api_key() -> str | None:
     return os.environ.get("CHAT_API_KEY") or None
 
 
+def chat_auth_header() -> str:
+    """The header the API key goes in. Vertex AI wants `x-goog-api-key`."""
+    load_dotenv()
+    return os.environ.get("CHAT_AUTH_HEADER", "Authorization")
+
+
+def chat_auth_headers(api_key: str | None) -> dict[str, str]:
+    """The request headers that carry `api_key`: a Bearer token in `Authorization`,
+    the bare key in any other header, and none without a key."""
+    if not api_key:
+        return {}
+    header = chat_auth_header()
+    if header == "Authorization":
+        return {header: f"Bearer {api_key}"}
+    return {header: api_key}
+
+
 def chat_max_output_tokens() -> int:
     load_dotenv()
     return int(os.environ.get("CHAT_MAX_OUTPUT_TOKENS", "400"))
