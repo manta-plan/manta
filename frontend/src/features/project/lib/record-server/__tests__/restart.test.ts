@@ -29,11 +29,14 @@ vi.mock("../../../../../api/manta", async (importOriginal) => {
     }
     return { project, backend };
   };
+  const answer = async function* (result: unknown) {
+    yield { type: "result", result };
+  };
   const noSession = () =>
     new actual.ApiError(409, "The project has no running session.", null, "no_session");
   return {
     ...actual,
-    postJson: async (url: string) => {
+    postNdjson: async (url: string) => {
       const { project, backend } = backendOf(url);
       world.events.push("open");
       if (!backend.running) {
@@ -41,19 +44,19 @@ vi.mock("../../../../../api/manta", async (importOriginal) => {
         backend.generation += 1;
         backend.registered.clear();
       }
-      return {
+      return answer({
         status: "running",
         generation: backend.generation,
         quack: { uri: "quack:localhost:5173", token: `quack-${project}-${backend.generation}` },
-      };
+      });
     },
-    putJson: async (url: string) => {
+    putNdjson: async (url: string) => {
       const { backend } = backendOf(url);
       const name = url.split("/").at(-1)!;
       world.events.push(`put ${name}`);
       if (world.refuseSession || !backend.running) throw noSession();
       backend.registered.add(name);
-      return { name, prefix: `manta."${name}"`, kind: "view", views: {}, manifest: {} };
+      return answer({ name, prefix: `manta."${name}"`, kind: "view", views: {}, manifest: {} });
     },
     getJson: async (url: string) => {
       const { backend } = backendOf(url);

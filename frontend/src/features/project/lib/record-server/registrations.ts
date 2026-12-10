@@ -46,11 +46,12 @@ function register(
   project: string,
   name: string,
   request: Parameters<typeof putRegistration>[2],
+  label?: string,
 ): Promise<Registration> {
   const key = keyOf(project, name);
   let found = registered.get(key);
   if (!found) {
-    const pending: Promise<Registration> = putRegistration(project, name, request).then(
+    const pending: Promise<Registration> = putRegistration(project, name, request, label).then(
       (registration) => {
         if (!registered.has(key)) registered.set(key, pending);
         return registration;
@@ -70,13 +71,14 @@ export function registerView(
   project: string,
   store: string,
   revision: string,
+  label?: string,
 ): Promise<Registration> {
-  return register(project, viewRegistrationName(revision), {
-    kind: "view",
-    store,
-    revision,
-    packs: PACKS,
-  });
+  return register(
+    project,
+    viewRegistrationName(revision),
+    { kind: "view", store, revision, packs: PACKS },
+    label,
+  );
 }
 
 export function registerDiff(
@@ -84,13 +86,14 @@ export function registerDiff(
   store: string,
   after: string,
   before: string,
+  label?: string,
 ): Promise<Registration> {
-  return register(project, diffRegistrationName(after, before), {
-    kind: "diff",
-    store,
-    after,
-    before,
-  });
+  return register(
+    project,
+    diffRegistrationName(after, before),
+    { kind: "diff", store, after, before },
+    label,
+  );
 }
 
 const generations = new Map<string, number>();

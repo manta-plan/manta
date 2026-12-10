@@ -16,7 +16,10 @@
 		request_body @commit {
 			max_size 10MB
 		}
-		reverse_proxy {$BACKEND_URL}
+		# Each NDJSON line of a progress stream goes on as it arrives.
+		reverse_proxy {$BACKEND_URL} {
+			flush_interval -1
+		}
 	}
 
 	# Quack traffic of the user's datarecord session. The app's Quack secret adds

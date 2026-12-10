@@ -2,7 +2,10 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { ApiError, deleteRequest, getJson, postJson, putJson } from "../../../../api/manta";
+import { ApiError, deleteRequest, getJson, postNdjson, putNdjson } from "../../../../api/manta";
+import { isObject } from "../../../../utils/jsonObject";
+import { beginProgress, endProgress, updateProgress } from "./progress";
+import type { ProgressCall } from "./progress";
 
 // The backend's datarecord routes (backend/src/manta/routes/v1): a project's
 // stores, their revisions and references, and the project's datarecord session.
@@ -82,9 +85,60 @@ export function onSessionOpened(
 // Starts the session, restarts it, or reuses it: safe to call at any time. The
 // one way a session is opened, so no restart goes unnoticed.
 export async function openSession(project: string): Promise<OpenedSession> {
-  const opened = await postJson<OpenedSession>(session(project), {});
+  const lines = await postNdjson(session(project), {});
+  const opened = await readCall<OpenedSession>(lines, { kind: "session", step: null });
   for (const listener of openedListeners) listener(project, opened.generation);
   return opened;
+}
+
+/** A call that failed after its first line: the stream carried an `error` line. */
+export class StreamError extends Error {
+  readonly step: string;
+  readonly detail: string;
+
+  constructor(step: string, detail: string) {
+    super(detail);
+    this.step = step;
+    this.detail = detail;
+  }
+}
+
+/** A stream that ended with neither a `result` nor an `error` line: the session was lost. */
+export class LostSessionError extends Error {
+  constructor() {
+    super("The connection to the datarecord session ended before the call was done.");
+  }
+}
+
+/**
+ * Reads the lines of a streamed call: each `step` goes to the progress store, the `result` is
+ * the answer, and an `error` line throws a `StreamError`. The call leaves the store when it ends.
+ */
+async function readCall<T>(lines: AsyncIterable<unknown>, call: ProgressCall): Promise<T> {
+  const id = beginProgress(call);
+  try {
+    for await (const line of lines) {
+      if (!isObject(line)) continue;
+      if (line.type === "step" && typeof line.step === "string") {
+        updateProgress(id, {
+          step: line.step,
+          ...(typeof line.done === "number" && typeof line.total === "number"
+            ? { done: line.done, total: line.total }
+            : {}),
+        });
+      } else if (line.type === "result") {
+        return line.result as T;
+      } else if (line.type === "error") {
+        throw new StreamError(
+          typeof line.step === "string" ? line.step : "",
+          typeof line.detail === "string" ? line.detail : "The call failed",
+        );
+      }
+    }
+    throw new LostSessionError();
+  } finally {
+    endProgress(id);
+  }
 }
 
 const isNoSession = (error: unknown) =>
@@ -93,13 +147,14 @@ const isNoSession = (error: unknown) =>
 /**
  * Runs a call that needs the project's running session. The backend never starts
  * one for it: when it answers `no_session`, the session is opened and the call
- * repeated once, so a second `no_session` fails like any other error.
+ * repeated once, so a second `no_session` fails like any other error. A stream that ends with no
+ * final line is a lost session and is treated the same way.
  */
 async function withSession<T>(project: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call();
   } catch (error) {
-    if (!isNoSession(error)) throw error;
+    if (!isNoSession(error) && !(error instanceof LostSessionError)) throw error;
     await openSession(project);
     return call();
   }
@@ -109,9 +164,17 @@ export function putRegistration(
   project: string,
   name: string,
   request: RegistrationRequest,
+  label?: string,
 ): Promise<Registration> {
-  return withSession(project, () =>
-    putJson<Registration>(`${session(project)}/registrations/${name}`, request),
+  return withSession(project, async () =>
+    readCall<Registration>(await putNdjson(`${session(project)}/registrations/${name}`, request), {
+      kind: "registration",
+      name,
+      label: label ?? null,
+      step: null,
+      done: null,
+      total: null,
+    }),
   );
 }
 
