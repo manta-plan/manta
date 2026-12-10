@@ -180,11 +180,12 @@ describe("chart SQL", () => {
     }
   });
 
-  it("counts power as the table does: a storage unit's discharge, a line's flow in absolute value", async () => {
+  it("sums signed storage power while keeping line and transformer flow magnitudes", async () => {
     await loadPower(query, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
     const sql = queries.at(-1)!;
-    expect(sql).toContain("WHEN m.ctype = 'StorageUnit' THEN greatest(p.value, 0)");
-    expect(sql).toContain("WHEN m.ctype = 'Line' THEN abs(p.value)");
-    expect(sql).toContain("WHEN m.ctype = 'Generator' THEN p.value");
+    expect(sql).toContain(
+      "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value) ELSE p.value END AS p",
+    );
+    expect(sql).toContain("sum(p) AS v");
   });
 });
