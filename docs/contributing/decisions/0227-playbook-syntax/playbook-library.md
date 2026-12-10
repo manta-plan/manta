@@ -99,7 +99,7 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    `test_schema_rules.py` gives each `model_validator` one input that breaks it, and expects the JSON schema of the model to refuse the same input.
    Check: `find_playbook_issues` with the catalogue alone returns a `config` issue for a `cluster` step with both `n_hours` and `segments`.
 5. Keep the dimensions and the label types of a record.
-   Files: `datarecord_helpers.py`, and its tests.
+   Files: `blocks/record_refs.py` of `playbook`, where `record_contents` lives, and `tests/test_record_refs.py`.
    `record_contents` now returns every label as text.
    It is to return the dimensions that the record populates, the labels of each, and the type of the labels, for step 6 of the [plan for `playbook`](playbook.md).
    For each dimension it also returns whether the dimension is ordered, and whether its labels are compound, with the names of their parts.
@@ -107,7 +107,7 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    The type and the parts come from the schema in the manifest of the record.
    Check: a test on a network with the periods 2030 and 2040 expects whole-number labels, the type `integer`, an ordered dimension, and simple labels.
 6. Follow the compound `snapshot` of every record.
-   Files: `pypsa_time_aggregation.py`, `time_partition.py`, `datarecord_helpers.py`, and their tests.
+   Files: `pypsa_time_aggregation.py`, `time_partition.py`, `blocks/record_refs.py` of `playbook`, and their tests.
    `has_periods` now reads a compound `snapshot` as "this record has investment periods".
    It is to test whether `period` is a part of `snapshot`.
    `snapshot_labels`, `snapshot_frame`, and `time_partition` are to read a label with a time step alone.

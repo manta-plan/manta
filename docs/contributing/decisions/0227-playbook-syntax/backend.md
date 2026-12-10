@@ -36,7 +36,7 @@ The table below shows the state of each element in the backend on 9 December 202
 | The playbook detail with `inputs`, `default_settings`, `doc`, and `blocks` | Merged | #551 |
 | `inputs` and `settings` in validation and run requests, stored on the run | Merged | #556 |
 | `skipped_steps` and `resolved_settings` from validation | Merged | #561 |
-| `x-manta-record` in the settings schema of a block | Merged | #312 |
+| `x-manta-record` (to become `x-record` with #686) in the settings schema of a block | Merged | #312 |
 | The log of one step, for top-level steps only | Merged | #572 |
 | The cancel of a run, as Stop | Merged | #642 |
 | The results of a finished run as `result` references in `store.json` | Merged | #649 |
@@ -86,7 +86,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
 3. Read a data record for validation.
    Files: `services/datarecord_store_service.py`, and its tests.
    A new method opens the revision with `open_revision` and the workspace of `config/datarecord_config.py`.
-   It returns the dimensions that the record populates, the labels of each, and the type of the labels, through `record_contents` of `playbook-library`.
+   It returns the dimensions that the record populates, the labels of each, and the type of the labels, through `record_contents` of `playbook`.
    It also returns the number of labels of each dimension, whether the dimension is ordered, and the parts of a compound label.
    The type comes from the schema in the manifest of the record.
    The method has no route, because the frontend reads the labels for a field through the datarecord session of the project.
@@ -178,7 +178,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
 14. Return the shape of each `coordinate` input and record reference.
     Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
     `GetPlaybookResult.inputs` returns each `coordinate` input with its `dim` and its `shape`.
-    The catalogue schema of a setting keeps the `x-manta-record` marker with its `shape`, as step 12 of the [plan for `playbook`](playbook.md) writes it.
+    The catalogue schema of a setting keeps the `x-record` marker with its `shape`, as step 12 of the [plan for `playbook`](playbook.md) writes it.
     Validation returns the issue of a range on a dimension that is not ordered, or whose labels are not numbers or dates, at its input or setting.
     This step follows step 12 of the [plan for `playbook`](playbook.md).
     Check: a test gets the detail of a playbook with `{type: coordinate, dim: period, shape: list}` and expects that `shape` in `inputs`.
