@@ -30,7 +30,7 @@ from playbook_library.pypsa_helpers import (
     to_network,
     unscope_global_constraints,
 )
-from playbook_library.pypsa_load_shedding import P_SHED, shed_load
+from playbook_library.pypsa_load_shedding import shed_load
 from playbook_library.pypsa_rolling_horizon import optimize_rolling_horizon
 from playbook_library.pypsa_time_aggregation import STATES
 
@@ -184,11 +184,6 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         (length,) = lengths
         return length
 
-    @staticmethod
-    def clear_load_shed(n: pypsa.Network) -> None:
-        """Remove from `n` the load shed its revision holds, so the dispatch writes only its own."""
-        n.c.buses.dynamic.pop(P_SHED, None)
-
     def extra_functionality(self) -> Callable[[pypsa.Network, pd.Index], None] | None:
         """Return the extra functionality that sheds load as `load_shedding` sets.
 
@@ -197,7 +192,7 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         preparation = self.config.preparation
         if not preparation.add_load_shedding or preparation.load_shedding is None:
             return None
-        return shed_load(preparation.load_shedding.marginal_cost, multi_investment_periods=False)
+        return shed_load(preparation.load_shedding.marginal_cost)
 
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
         """Solve `n` one window at a time without the limits a window would split, and return it.
@@ -218,7 +213,6 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         unscope_global_constraints(n_new)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
-        self.clear_load_shed(n_new)
         return solve_and_write(
             n_new, base, self.optimize, self.config, multi_investment_periods=False
         )[1]
