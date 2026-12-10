@@ -312,6 +312,11 @@ So does a bare metal machine type of any series, such as `c3-standard-192-metal`
 If the VM already exists, it keeps its boot disk, and the workflow warns when you enter a different size.
 To give an existing VM more disk, resize the disk in GCP.
 
+The workflow creates a VM in the zone of the repository variable `GCP_ZONE`.
+To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment.
+The workflow looks for a VM only in that zone, so if you change the zone of an existing VM, the next deployment creates a second VM there.
+The [user sync](tools/user-sync/README.md) takes the zone from the VM's entry in `USER_SYNC_INSTANCES`, so set `zone` there too.
+
 Below `dry_run`, the form has one optional input for each limit of the instance.
 The table below shows them.
 
