@@ -48,11 +48,12 @@ export function referenceName(draftName: string, taken: Iterable<string>): strin
 }
 
 /**
- * The most bytes of operations one commit carries. Caddy refuses a commit body
- * over 10 MB, and what a commit adds around its operations is small, so a
- * commit stays well under it.
+ * The most bytes of operations one commit carries. The backend waits 60
+ * seconds for the session to apply a commit, and on the example project a
+ * commit of 8 MB of series values took longer, while Caddy accepts 10 MB.
+ * This size is a guess that ends well inside the wait.
  */
-export const MAX_COMMIT_BYTES = 8_000_000;
+export const MAX_COMMIT_BYTES = 2_000_000;
 
 /**
  * The operations in runs that each serialise to at most MAX_COMMIT_BYTES, in

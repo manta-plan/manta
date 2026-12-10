@@ -237,14 +237,16 @@ const operation = (bytes: number) => ({
 
 describe("the commits of a save", () => {
   it("keeps the operations in order, in runs under the byte limit", () => {
-    const sizes = [3_000_000, 3_000_000, 3_000_000, 100, 7_000_000];
+    const half = MAX_COMMIT_BYTES / 2 - 100;
+    const sizes = [half, half, half, 100, MAX_COMMIT_BYTES * 2];
     const batches = commitBatches(sizes.map(operation));
 
     expect(batches.map((batch) => batch.length)).toEqual([2, 2, 1]);
-    for (const batch of batches)
-      expect(JSON.stringify(batch).length, "a run fits one commit").toBeLessThanOrEqual(
-        MAX_COMMIT_BYTES + batch.length,
-      );
+    for (const batch of batches.filter((run) => run.length > 1))
+      expect(
+        JSON.stringify(batch).length,
+        "a run of several operations fits one commit",
+      ).toBeLessThanOrEqual(MAX_COMMIT_BYTES + batch.length);
   });
 
   it("gives an operation over the limit a commit of its own", () => {
@@ -265,7 +267,7 @@ describe("the commits of a save", () => {
       })),
     );
   const bigRead = async () => ({
-    matches: { c1: ["a".repeat(5_000_000)], c2: ["b".repeat(5_000_000)] },
+    matches: { c1: ["a".repeat(MAX_COMMIT_BYTES * 0.6)], c2: ["b".repeat(MAX_COMMIT_BYTES * 0.6)] },
     stored: {},
   });
 
