@@ -388,8 +388,8 @@ class ChatToolService:
                 name="get_config_schema",
                 label="Looking up playbook settings",
                 description=(
-                    "Describes what a run of a playbook can set: its inputs, its default "
-                    "settings and its steps, or with `step` the settings of that step."
+                    "Describes what a run of a playbook can set: its inputs and its steps, "
+                    "or with `step` the settings of that step."
                 ),
                 arguments=_ConfigSchemaArguments,
                 max_chars=12_000,
@@ -688,7 +688,6 @@ class ChatToolService:
                         name: spec.model_dump(mode="json", exclude_none=True)
                         for name, spec in playbook.inputs.items()
                     },
-                    "default_settings": playbook.default_settings,
                     "steps": [_step_overview(step, playbook) for step in playbook.doc.steps],
                     "note": "Call again with `step` for the settings of one step.",
                 }
@@ -711,7 +710,6 @@ class ChatToolService:
                 "block": step.block,
                 "summary": block.summary,
                 "with": step.with_,
-                "default_settings": playbook.default_settings.get(step.id, {}),
                 "settings_schema": block.config_schema,
             }
         )
