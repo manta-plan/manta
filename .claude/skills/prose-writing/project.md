@@ -48,6 +48,10 @@ Contractions such as "doesn't" are allowed, and so is "e.g." before an example.
 
 ## Voice
 
+- **"You" is the reader of the page**, on every kind of page.
+  Address them where they act, decide or gain something: "You can stop a run after any block and inspect its result."
+  On a page about how Manta serves its web app, "a user" is the person using the app, a different person from the reader, so keep "a user" there.
+  Manta stays the actor for what the software does.
 - **"We" states the plans and aims of the team.**
   "We plan to support data records that follow a common schema." "Our goal is to support as many modelling frameworks as the community is able to contribute."
   Manta stays the actor for what the software does.
@@ -64,6 +68,68 @@ Contractions such as "doesn't" are allowed, and so is "e.g." before an example.
   "To check your conversion functions", not "To check the pair".
   "Your framework's source code", not "that code".
   State what each named function does: "`to_network` converts a data record to a PyPSA model", not "the blocks do both with two functions".
+
+## Sentence flow
+
+This section replaces "Vary the joiner, and the length" in SKILL.md.
+It also replaces three parts of the gate there: the word counts and the paragraph-closing question in item 9, item 12 on the stress position, and the instruction to read items 1 to 12 against every line.
+Read the whole page as its reader instead, and use the gate items as things to look for.
+
+A page that was written to pass a checklist reads like it.
+Every sentence takes the same safe shape.
+A habit that one rule discourages then comes back in another form.
+On Manta's pages, ", and" between two clauses became ", so" once the first was discouraged.
+
+The reader should always know why a sentence follows the one before it.
+Sometimes a word says it: because, so, which, when, but, for example, this.
+Sometimes the order does, as when a short statement is followed by the detail that explains it.
+"And" between two clauses rarely says how they relate, so reach for it last.
+
+Let sentence length follow the content.
+A sentence that states one fact can stay short.
+Merge it into its neighbour only when the reader needs the two ideas together.
+A sentence of three clauses held together by "which" and "and" is harder to follow than two sentences.
+When one joining word, one opening or one length repeats across a page, the cause is a habit.
+Rewrite a few of those sentences from scratch rather than swapping one word for another.
+
+### Revising a page
+
+Work one paragraph at a time, and ask what the reader needs to know first.
+The general fact comes before its example, and the cause before its consequence.
+The cause and the consequence are often clearer as two sentences.
+Where a page lists parts as "The first is …", name the parts in the opening sentence, so each paragraph can start with its part.
+Where a phrase is unclear, work out what it means from the page or the code, and write that meaning instead.
+
+The section "Before any run" in [the run lifecycle page](../../../docs/explanation/run-lifecycle.md#before-any-run) was revised this way.
+It used to open like this:
+
+> Three things have to exist before a run can start, and none of them is on a user's request path.
+>
+> The first is an image for each block environment.
+
+It now opens like this:
+
+> A run needs three things that are in place before any user can prepare or start a run: an image for each block environment, the work pools and deployments, and the catalogue.
+>
+> Each block environment has its own image, which contains `playbook-library`, the environment's own dependencies, Prefect and `runner`.
+
+The opening names all three parts.
+The phrase "on a user's request path" is replaced by what it meant.
+Each later paragraph starts with its part instead of "The second is".
+
+### Models
+
+The pandas and xarray user guides from 2021 show the mix to aim for.
+This passage from the pandas getting-started tutorial (v1.3.0) leads into its code with a colon, reads the output, then says what the reader can do with it:
+
+> The condition inside the selection brackets `titanic["Age"] > 35` checks for which rows the `Age` column has a value larger than 35:
+>
+> _(code block)_
+>
+> The output of the conditional expression […] is actually a pandas `Series` of boolean values […] with the same number of rows as the original `DataFrame`.
+> Such a `Series` of boolean values can be used to filter the `DataFrame` by putting it in between the selection brackets `[]`.
+
+No sentence in it joins two clauses with "and".
 
 ## Line breaks
 
