@@ -51,7 +51,6 @@ src/playbook_library/
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
   pypsa_load_shedding.py        Load shedding as a solver variable, written as the `p_shed` result
-  datarecord_helpers.py         What block settings can name in a datarecord revision
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the full-resolution Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
