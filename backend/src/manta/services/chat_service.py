@@ -32,6 +32,7 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
+    ChatCredentialsError,
     chat_api_key,
     chat_auth_headers,
     chat_base_url,
@@ -514,6 +515,9 @@ class ChatService:
                     yield from self._read_chunk(turn, model_round, json.loads(data))
         except httpx2.TimeoutException as error:
             raise _ModelError("timeout") from error
+        except ChatCredentialsError as error:
+            logger.warning("Chat model %s could not be asked: %s", self.model, error)
+            raise _ModelError("model_unavailable") from error
         except (httpx2.HTTPError, ValueError, AttributeError, TypeError) as error:
             # An unreachable model, or an answer that is not the expected JSON.
             logger.warning("Chat model %s failed with %s", self.model, type(error).__name__)

@@ -13,11 +13,13 @@ import httpx2
 import pytest
 from fastapi import HTTPException
 
+from manta.config.chat_config import ChatCredentialsError
 from manta.entities import Project, Run, User
 from manta.services import chat_service as chat_service_module
 from manta.services.chat_service import (
     CONCURRENCY_LIMIT_CODE,
     DAILY_LIMIT_CODE,
+    ERROR_MESSAGES,
     SYSTEM_PROMPT,
     ChatService,
     ChatUsageWindow,
@@ -227,6 +229,61 @@ def test_stream_reply_sends_the_api_key_in_the_configured_header(
     headers = model.requests[0].headers
     assert headers["x-goog-api-key"] == "k-123"
     assert "authorization" not in headers, "Vertex AI rejects the key as a Bearer token"
+
+
+def test_stream_reply_sends_the_headers_the_auth_mode_gives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given an auth mode that answers with an access token and ignores the key
+    monkeypatch.setattr(
+        chat_service_module,
+        "chat_auth_headers",
+        lambda api_key: {"Authorization": "Bearer fake-token"},
+    )
+    model = _hello_model()
+
+    # When
+    events = _ask(_service(model, api_key=None))
+
+    # Then
+    assert model.requests[0].headers["authorization"] == "Bearer fake-token", (
+        "the request carries the token, with no API key set"
+    )
+    assert events[-1][0] == "done"
+
+
+def test_stream_reply_reports_missing_credentials_as_model_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a machine whose credentials cannot give a token
+    def no_credentials(api_key: str | None) -> dict[str, str]:
+        raise ChatCredentialsError("No Google Cloud credentials were found.")
+
+    monkeypatch.setattr(chat_service_module, "chat_auth_headers", no_credentials)
+    model = _hello_model()
+    slots = threading.BoundedSemaphore(1)
+
+    # When
+    events = _ask(_service(model, slots=slots))
+
+    # Then
+    assert [(name, data["code"]) for name, data in events] == [("error", "model_unavailable")], (
+        "a token failure reads to the client as any other model failure"
+    )
+    assert events[0][1]["message"] == ERROR_MESSAGES["model_unavailable"]
+    assert model.requests == [], "the model is not asked without credentials"
+    assert _slot_is_free(slots)
+
+
+def test_get_status_reports_chat_enabled_without_an_api_key() -> None:
+    # Given an enabled chat with no API key, as in service account mode
+    service = _service(_hello_model(), enabled=True, api_key=None)
+
+    # When
+    status = service.get_status(_user())
+
+    # Then
+    assert status.enabled is True, "only CHAT_ENABLED decides the status, never the key"
 
 
 def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None:

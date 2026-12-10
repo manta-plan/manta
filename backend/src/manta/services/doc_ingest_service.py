@@ -24,6 +24,7 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
+    ChatCredentialsError,
     chat_auth_headers,
     chat_embed_api_key,
     chat_embed_base_url,
@@ -227,8 +228,8 @@ class DocIngestService:
         self.api_key = api_key
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """One vector per text, in the same order."""
-        headers = chat_auth_headers(self.api_key)
+        """One vector per text, in the same order. Each batch asks for its own
+        headers, so a long ingest never sends an access token that has expired."""
         vectors: list[list[float]] = []
         for start in range(0, len(texts), _EMBED_BATCH_SIZE):
             batch = texts[start : start + _EMBED_BATCH_SIZE]
@@ -240,11 +241,11 @@ class DocIngestService:
                         "input": batch,
                         "dimensions": EMBEDDING_DIMENSIONS,
                     },
-                    headers=headers,
+                    headers=chat_auth_headers(self.api_key),
                 )
                 response.raise_for_status()
                 data = sorted(response.json()["data"], key=lambda item: item["index"])
-            except (httpx2.HTTPError, KeyError, ValueError) as error:
+            except (ChatCredentialsError, httpx2.HTTPError, KeyError, ValueError) as error:
                 raise EmbeddingError(f"Embedding with {self.model} failed: {error}") from error
             if len(data) != len(batch):
                 raise EmbeddingError(f"Asked for {len(batch)} embeddings, got {len(data)}.")
