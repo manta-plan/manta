@@ -37,6 +37,11 @@ Since [#540](https://github.com/manta-plan/manta/pull/540), every read of a reco
 The registrations that a read needs are therefore known in one place in the frontend.
 `registrations.ts` already registers again each registration that a replay skipped, on its next use.
 
+The Quack token of a session is made once, with its row in `datarecord_sessions`, and `_start` reuses it for every start.
+A query on an attach that was made before a restart fails with `Invalid connection id`, so that tab opens the session again and sees the new generation.
+The refresh of the Quack secret is different: it detaches and attaches again with the old token, and that succeeds on a session that started in between.
+The tab then keeps its registrations, and the replay no longer hides that the new session has none.
+
 ## Decision
 
 A registration lives only in the running session.
@@ -44,6 +49,7 @@ The backend stores no registration and replays none when it starts a session.
 The frontend registers what a read needs, on demand, and after a restart it registers each one again before it repeats the read.
 Only `POST .../datarecord-session` starts a session.
 Every other route that needs the session answers 409 when none runs, and the frontend then opens the session and repeats the call once.
+Every start creates a new Quack token, so a browser that attaches again with the token of the session before is refused, and opens the session again.
 
 [Progress indicators](#optional-progress-indicators) proposes, as an optional part, that the backend streams the steps of a session start and of each registration to the frontend.
 It needs its own approval, and the rest of this ADR holds without it.
@@ -57,6 +63,8 @@ Other options were considered:
   The backend cannot tell a stale registration from one that a screen still reads, so a read can fail at any time.
 - The frontend deletes what it left, as a later optimisation on top of this decision.
   This stays possible, and is not part of this decision.
+- The frontend opens the session at every refresh of the Quack secret, and compares the generation.
+  This costs a `POST` and the lock on the row of the session for every tab at every refresh, and it leaves the token as the one thing that survives a restart.
 - Every route that needs the session starts it, as today, and only the Quack check answers 409.
   A `PUT` or a commit can then restart the session without the frontend seeing the new generation, so the frontend keeps registrations that the session no longer has.
 
@@ -98,6 +106,8 @@ RecordHandle.serverQuery
   A commit whose call fails that way keeps its answer of 502 or 504, because the session may have committed the revision already.
 - The Quack check answers 409 today too, with a plain-text `detail`, and gains the same `code`.
   The browser's DuckDB reports only the status of that answer, so the Quack path in the frontend keeps recovering from the status alone.
+- `_start` creates a new `quack_token` for the row of the session before it starts the container, and `POST .../datarecord-session` hands it out.
+  An attach with the token of a former start fails at once with `Authentication failed`.
 - Suspending a session keeps its answer of 204 (success with no body) when no session runs.
 - [Datarecord session errors](../../reference/backend/datarecord-session-errors.md) drops the rows about the replay and the rows where the backend and the session disagree.
 
@@ -106,6 +116,10 @@ RecordHandle.serverQuery
 - The REST client in `api.ts` handles a 409 with the `code` `no_session` from any session route: it opens the session, and repeats the call once.
   The Quack path in `client.ts` already recovers this way.
   Every start then passes through `POST .../datarecord-session`, so the frontend sees each new generation.
+- The refresh of the Quack secret in `client.ts` attaches with the current token.
+  When the session restarted, that attach fails, and `startAttach` falls back to `openAndAttach`, which opens the session and so sees the generation.
+- A query that fails with a catalog error that names a missing registration also counts as a lost session, as a further defence.
+  The retry then reopens the session, forgets the registrations if the generation changed, and registers again before it repeats the query.
 - `registrations.ts` remembers the generation of each project's session.
   When an answer of `POST .../datarecord-session` has another generation, it forgets every registration of that project, whatever the number.
   Today it forgets only the names in `skipped_registrations`.
@@ -199,6 +213,7 @@ A start of a session costs the same however long the project has lived.
 Two tabs on one session can no longer remove each other's registrations.
 
 A call that finds no session costs one more round trip: the 409, the start, and the repeated call.
+After a restart, a tab that refreshes its Quack secret fails once with the old token, and opens the session again.
 
 The first read of each revision after a restart pays for its registration, where the replay paid for all of them at the start.
 The base registration that the home page prepares in [#659](https://github.com/manta-plan/manta/pull/659) lasts only while the session runs, which is 10 minutes after its last use.
