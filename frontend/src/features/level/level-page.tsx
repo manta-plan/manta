@@ -9,12 +9,14 @@ import {
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
 import { Segmented } from "../../components/segmented";
+import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
 import { useProjectStore } from "../project/store/project-store";
 import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
@@ -22,7 +24,6 @@ import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-pag
 import { pickLevel } from "./level-pick";
 import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
 import {
-  SPLIT_HEIGHT_DEFAULT,
   SPLIT_HEIGHT_MAX,
   SPLIT_HEIGHT_MIN,
   SPLIT_RATIO_DEFAULT,
@@ -36,7 +37,11 @@ import { TimeWindowButton } from "./time-window-button";
 // One page per level, the same at every level: the page head (investment
 // period, breadcrumb and title, count, source, time window), the stat tiles,
 // then the split — the members table beside the map or graph, one height —
-// and the chart drawer under it, whose handle drags the split's height.
+// and the chart drawer under it, whose handle drags the split's height. Until
+// the first drag the split and the drawer share the height equally; after it
+// the drawer takes the rest. The drawer scrolls itself; the page scrolls
+// whenever the minimum sizes don't fit, and below 860px wide, where the
+// table and map stack.
 
 export function LevelPage({
   level,
@@ -52,6 +57,7 @@ export function LevelPage({
   const resetForLevel = useLevelStore((s) => s.resetForLevel);
   const setCrossFilter = useLevelStore((s) => s.setCrossFilter);
   const pageId = levelPageId(level);
+  const [splitRef, splitSize] = useElementSize<HTMLDivElement>();
   // What belongs to the last level (filters, sort, focus, picks) goes.
   useEffect(() => resetForLevel(pageId), [pageId, resetForLevel]);
 
@@ -83,13 +89,13 @@ export function LevelPage({
         <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3">
           <PeriodsError />
           <LevelTiles />
-          <Split />
-          <DrawerHandle />
+          <Split ref={splitRef} />
+          <DrawerHandle splitRef={splitRef} measuredHeight={splitSize.height} />
           <BlockFullscreenDialog />
           <section
             data-tour="charts"
             aria-label="Chart"
-            className="border-surface-700 bg-surface-900 min-h-[18rem] shrink-0 border border-b-0"
+            className="border-surface-700 bg-surface-900 flex min-h-[260px] flex-1 basis-0 flex-col border border-b-0 max-[860px]:flex-none"
           >
             <BlockSlot block="chart" />
           </section>
@@ -388,12 +394,12 @@ function SourceNote() {
 
 const KEY_STEP = 40;
 
-function Split() {
+/** The table beside the map or graph: `splitHeight` tall, or while that's automatic the same flex share as the chart section. */
+function Split({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
   const height = useLevelStore((s) => s.splitHeight);
   const ratio = useLevelStore((s) => s.splitRatio);
   const setRatio = useLevelStore((s) => s.setSplitRatio);
   const isSideOpen = useLevelStore((s) => s.isMapGraphOpen);
-  const ref = useRef<HTMLDivElement>(null);
 
   const ratioAt = (clientX: number) => {
     const box = ref.current?.getBoundingClientRect();
@@ -414,8 +420,8 @@ function Split() {
   return (
     <div
       ref={ref}
-      className="flex shrink-0 max-[860px]:flex-col max-[860px]:gap-3"
-      style={{ height: `var(--split-height, ${height}px)` }}
+      className={`flex min-h-[200px] max-[860px]:flex-col max-[860px]:gap-3 ${height === null ? "flex-1 basis-0 max-[860px]:flex-none" : "shrink max-[860px]:shrink-0"}`}
+      style={height === null ? undefined : { height: `var(--split-height, ${height}px)` }}
     >
       <section
         data-tour="table"
@@ -454,23 +460,37 @@ function Split() {
   );
 }
 
-/** The chart drawer's grab handle: drags the split's height (double-click resets; arrows step; Home/End jump to the limits). */
-function DrawerHandle() {
+/**
+ * The chart drawer's grab handle: drags the split's height (double-click
+ * goes back to automatic; arrows step; Home/End jump to the limits). While
+ * the height is automatic, a drag or a key starts from the split's measured
+ * height.
+ */
+function DrawerHandle({
+  splitRef,
+  measuredHeight,
+}: {
+  splitRef: RefObject<HTMLDivElement | null>;
+  measuredHeight: number;
+}) {
   const height = useLevelStore((s) => s.splitHeight);
   const setHeight = useLevelStore((s) => s.setSplitHeight);
   const start = useRef<{ y: number; height: number } | null>(null);
+  const currentHeight = () =>
+    height ?? Math.round(splitRef.current?.getBoundingClientRect().height ?? measuredHeight);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
-    start.current = { y: event.clientY, height };
+    start.current = { y: event.clientY, height: currentHeight() };
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (start.current && event.currentTarget.hasPointerCapture(event.pointerId))
       setHeight(start.current.height + event.clientY - start.current.y);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const from = currentHeight();
     const next = {
-      ArrowUp: height - KEY_STEP,
-      ArrowDown: height + KEY_STEP,
+      ArrowUp: from - KEY_STEP,
+      ArrowDown: from + KEY_STEP,
       Home: SPLIT_HEIGHT_MIN,
       End: SPLIT_HEIGHT_MAX,
     }[event.key];
@@ -483,7 +503,7 @@ function DrawerHandle() {
       role="separator"
       aria-label="Resize the table and map height"
       aria-orientation="horizontal"
-      aria-valuenow={height}
+      aria-valuenow={height ?? Math.round(measuredHeight)}
       aria-valuemin={SPLIT_HEIGHT_MIN}
       aria-valuemax={SPLIT_HEIGHT_MAX}
       tabIndex={0}
@@ -491,7 +511,7 @@ function DrawerHandle() {
       onPointerMove={onPointerMove}
       onPointerUp={() => (start.current = null)}
       onKeyDown={onKeyDown}
-      onDoubleClick={() => setHeight(SPLIT_HEIGHT_DEFAULT)}
+      onDoubleClick={() => setHeight(null)}
       className="group -my-1.5 flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center outline-none max-[860px]:hidden"
     >
       <span className="bg-surface-600 group-hover:bg-accent-500 group-focus-visible:bg-accent-500 h-1 w-10 rounded-full transition-colors" />
