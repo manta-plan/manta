@@ -175,7 +175,9 @@ That has consequences for what you see:
   You do not pick the data record when you create a run.
   When the run completes, the frontend asks the backend to publish its results as references of that store, and Inspect and Analyse list them after the next refresh.
 - A run does not take a scenario yet: the scenario you pick is only a label.
-- Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
+- A scenario you draft on Build is kept in your browser's local storage until you save it to the project.
+  A saved scenario is a scenario of the project's store, with the changes of the draft committed to it, and it is listed like any other.
+  A draft with a new entity cannot be saved yet, because the datarecord session has no operation that adds an entity.
   Creating entities is switched off for the MVP: the toolbar's **Add an entity** button is disabled.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
   Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
@@ -187,7 +189,10 @@ That has consequences for what you see:
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
 4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it.
-   It appears as a draft and stays one, in your browser only.
+   It appears as a draft, kept in your browser until you save it.
+   Hover the draft and click **Save to the project** to make it a scenario of the project.
+   The scenario then shows in the Scenarios panel, and the draft is removed.
+   An entity that has no value to change for a **multiply** or **add** is left out, and the panel says how many.
    The toolbar's **Add an entity** button is disabled.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
@@ -225,7 +230,7 @@ That has consequences for what you see:
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
 | Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
 | Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
-| Scenarios | Viewing the scenario, and drafting, editing and removing scenarios and changes in the browser | Creating entities, saving drafts to the project, and running on them |
+| Scenarios | Viewing the scenario, drafting, editing and removing scenarios and changes in the browser, and saving a draft of value changes to the project | Creating entities, saving a draft with a new entity, and running on a scenario |
 | Login | Username and password, and guest | |
 
 If you check another playbook, record or mode, add what you found to this table in your PR.

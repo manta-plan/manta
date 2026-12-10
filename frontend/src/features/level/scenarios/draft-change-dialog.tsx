@@ -279,7 +279,7 @@ export function DraftChangeDialog() {
       open={seed !== null}
       onClose={close}
       title={isEditing ? "Edit change" : "Add a change"}
-      description="The change is added to a draft scenario, kept in this browser until scenarios can be saved to the record."
+      description="The change is added to a draft scenario, kept in this browser until you save it to the project."
       notice={<DraftNotice>{DRAFT_NOTICE}</DraftNotice>}
       footer={
         <>

@@ -11,11 +11,28 @@ import {
   type DraftScenario,
   type EntityDialogSeed,
 } from "../../lib/draft-scenarios";
+import type { DraftBase } from "../../lib/draft-expansion";
+import { saveDraft, SaveFailure } from "../../lib/draft-save";
+import type { RecordHandle } from "../../lib/record-server/handle";
 import type { ProjectStoreGet, ProjectStoreSet } from "../types";
 
 // Draft scenarios (see lib/draft-scenarios): the project's, which one the Build
 // tab shows, and the dialogs that make and change them. They stay in the
-// browser (localStorage, per project) until scenarios can be saved to a record.
+// browser (localStorage, per project) until saveDraftToProject saves one as a
+// scenario of the project (lib/draft-save).
+
+/** A draft's save: in flight, or why the last one failed. */
+export interface DraftSaveState {
+  saving: boolean;
+  error: string | null;
+}
+
+/** What a save left out, shown once after it. */
+export interface DraftSaveNote {
+  scenario: string;
+  label: string;
+  leftOut: number;
+}
 
 const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
 
@@ -91,6 +108,65 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
             : draft,
         ),
       ),
+
+    // Saving: per draft, whether a save is in flight and why the last one failed
+    // (kept in memory only), and what the last successful save left out.
+    draftSaves: {} as Record<string, DraftSaveState>,
+    draftSaveNote: null as DraftSaveNote | null,
+    dismissDraftSaveNote: () => set({ draftSaveNote: null }),
+    saveDraftToProject: async (
+      id: string,
+      read: (handle: RecordHandle) => Promise<DraftBase>,
+    ): Promise<void> => {
+      const draft = get().draftScenarios.find((item) => item.id === id);
+      const { record } = get();
+      if (!draft || !record || get().draftSaves[id]?.saving) return;
+      const track = (state: DraftSaveState | null) =>
+        set((current) => {
+          const { [id]: _, ...rest } = current.draftSaves;
+          return { draftSaves: state ? { ...rest, [id]: state } : rest };
+        });
+      const parent = record.info.revisions.find((revision) => revision.name === draft.parent);
+      if (!parent) {
+        track({
+          saving: false,
+          error: `The scenario ${draft.parent} is no longer in the project.`,
+        });
+        return;
+      }
+      track({ saving: true, error: null });
+      set({ draftSaveNote: null });
+      let saved;
+      try {
+        const handle = record.handle.withRevision(parent.id);
+        await handle.register();
+        saved = await saveDraft({
+          project: record.handle.project,
+          store: record.info.id,
+          draft,
+          parent: { name: parent.name, id: parent.id },
+          taken: record.info.revisions.map((revision) => revision.name),
+          read: () => read(handle),
+        });
+      } catch (error) {
+        track({ saving: false, error: error instanceof Error ? error.message : String(error) });
+        if (error instanceof SaveFailure && error.kept) void get().refreshRevisions();
+        return;
+      }
+      track(null);
+      get().deleteDraft(id);
+      try {
+        await get().refreshRevisions();
+      } catch (error) {
+        console.error("Failed to list the saved scenario", error);
+      }
+      const name = saved.reference.name;
+      set({
+        draftSaveNote: { scenario: name, label: saved.reference.label, leftOut: saved.leftOut },
+      });
+      if (get().record?.info.revisions.some((revision) => revision.name === name))
+        get().showScenario(name);
+    },
 
     // Showing a draft shows its parent: the server has only that. Showing
     // anything else (showScenario) stops showing the draft.
