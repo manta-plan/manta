@@ -352,6 +352,7 @@ function DraftRows({
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
   const saveDraftToProject = useProjectStore((s) => s.saveDraftToProject);
+  const dismissDraftSave = useProjectStore((s) => s.dismissDraftSave);
   const save = useProjectStore((s) => s.draftSaves[draft.id]);
   const { period } = usePeriods();
   const saving = save?.saving === true;
@@ -432,6 +433,32 @@ function DraftRows({
           {action("Delete the draft", LuTrash2, () => setIsDeleting(true))}
         </span>
       </div>
+      {save?.confirm && (
+        <div role="alert" className="text-surface-300 py-1 pr-2 pl-11 text-[11px] leading-4">
+          {save.confirm}{" "}
+          <button
+            type="button"
+            className="text-accent-400 hover:text-accent-300 underline outline-none"
+            onClick={() =>
+              void saveDraftToProject(
+                draft.id,
+                (handle) => loadDraftBase(handle, draft.changes, period!),
+                true,
+              )
+            }
+          >
+            Save anyway
+          </button>
+          {" · "}
+          <button
+            type="button"
+            className="text-surface-400 hover:text-surface-200 underline outline-none"
+            onClick={() => dismissDraftSave(draft.id)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
       {save?.error && (
         <div
           role="alert"

@@ -81,6 +81,7 @@ You can change a value for one component, or for every component that matches a 
 A change sets a value, multiplies it, or adds to it.
 A scenario that you define is a draft, which Manta keeps in your browser until you save it to the project.
 When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
+A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
 A draft with a new component cannot be saved yet.
 A run does not use a saved scenario yet.
 

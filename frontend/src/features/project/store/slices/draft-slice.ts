@@ -12,7 +12,7 @@ import {
   type EntityDialogSeed,
 } from "../../lib/draft-scenarios";
 import type { DraftBase } from "../../lib/draft-expansion";
-import { saveDraft, SaveFailure } from "../../lib/draft-save";
+import { saveDraft, SaveFailure, SaveNeedsConfirmation } from "../../lib/draft-save";
 import type { RecordHandle } from "../../lib/record-server/handle";
 import type { ProjectStoreGet, ProjectStoreSet } from "../types";
 
@@ -25,6 +25,8 @@ import type { ProjectStoreGet, ProjectStoreSet } from "../types";
 export interface DraftSaveState {
   saving: boolean;
   error: string | null;
+  /** What the save is waiting for the user to confirm, when it is large. */
+  confirm?: string;
 }
 
 /** What a save left out, shown once after it. */
@@ -114,9 +116,15 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     draftSaves: {} as Record<string, DraftSaveState>,
     draftSaveNote: null as DraftSaveNote | null,
     dismissDraftSaveNote: () => set({ draftSaveNote: null }),
+    dismissDraftSave: (id: string) =>
+      set((current) => {
+        const { [id]: _, ...rest } = current.draftSaves;
+        return { draftSaves: rest };
+      }),
     saveDraftToProject: async (
       id: string,
       read: (handle: RecordHandle) => Promise<DraftBase>,
+      confirmed = false,
     ): Promise<void> => {
       const draft = get().draftScenarios.find((item) => item.id === id);
       const { record } = get();
@@ -147,8 +155,13 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           parent: { name: parent.name, id: parent.id },
           taken: record.info.revisions.map((revision) => revision.name),
           read: () => read(handle),
+          confirmed,
         });
       } catch (error) {
+        if (error instanceof SaveNeedsConfirmation) {
+          track({ saving: false, error: null, confirm: error.message });
+          return;
+        }
         track({ saving: false, error: error instanceof Error ? error.message : String(error) });
         if (error instanceof SaveFailure && error.kept) void get().refreshRevisions();
         return;

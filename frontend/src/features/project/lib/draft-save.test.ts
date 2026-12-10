@@ -17,12 +17,15 @@ const api = vi.hoisted(() => ({
 vi.mock("./record-server/api", () => api);
 
 import {
+  CONFIRM_BYTES,
   commitBatches,
   hasUnsavableChange,
   MAX_COMMIT_BYTES,
+  MAX_SAVE_BYTES,
   referenceName,
   saveDraft,
   SaveFailure,
+  SaveNeedsConfirmation,
 } from "./draft-save";
 
 const change: DraftAttributeChange = {
@@ -277,7 +280,7 @@ describe("the commits of a save", () => {
       return { reference: reference(commit.reference, `rev-${calls.length}`) };
     });
 
-    const saved = await saveDraft(request({ draft: bigDraft(), read: bigRead }));
+    const saved = await saveDraft(request({ draft: bigDraft(), read: bigRead, confirmed: true }));
 
     expect(api.commitRevision.mock.calls.map(([, , commit]) => commit.expected_revision)).toEqual([
       "rev-base",
@@ -292,11 +295,46 @@ describe("the commits of a save", () => {
       .mockRejectedValueOnce(new Error("connection lost"));
     api.listRevisions.mockResolvedValue(store([reference("cheaper-wind", "rev-1")]));
 
-    const failure = (await saveDraft(request({ draft: bigDraft(), read: bigRead })).catch(
-      (error: unknown) => error,
-    )) as SaveFailure;
+    const failure = (await saveDraft(
+      request({ draft: bigDraft(), read: bigRead, confirmed: true }),
+    ).catch((error: unknown) => error)) as SaveFailure;
 
     expect(failure.kept, "a part of a scenario is no scenario").toBeNull();
     expect(api.deleteReference).toHaveBeenCalledWith("p", "store", "cheaper-wind");
+  });
+});
+
+describe("the size of a save", () => {
+  const sized = (bytes: number) => ({
+    draft: draft([{ ...change, op: "set" as const, value: 3 }]),
+    read: async () => ({ matches: { c1: ["e".repeat(bytes)] }, stored: {} }),
+  });
+
+  it("asks first above the confirm size, and makes nothing until it is confirmed", async () => {
+    const failure = await saveDraft(request(sized(CONFIRM_BYTES + 1000))).catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(SaveNeedsConfirmation);
+    expect((failure as SaveNeedsConfirmation).message).toMatch(/about 2 MB.*about a minute/);
+    expect(calls, "nothing was made").toEqual([]);
+
+    await saveDraft(request({ ...sized(CONFIRM_BYTES + 1000), confirmed: true }));
+    expect(calls).toEqual(["create", "commit"]);
+  });
+
+  it("refuses a save above the largest size, confirmed or not", async () => {
+    const failure = (await saveDraft(
+      request({ ...sized(MAX_SAVE_BYTES + 1000), confirmed: true }),
+    ).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toMatch(/over the .* MB that one save takes/);
+    expect(calls, "nothing was made").toEqual([]);
+  });
+
+  it("saves a small change with no question", async () => {
+    await saveDraft(request(sized(1000)));
+    expect(calls).toEqual(["create", "commit"]);
   });
 });

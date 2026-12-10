@@ -336,9 +336,11 @@ export interface ProjectState {
   draftSaves: Record<string, DraftSaveState>;
   draftSaveNote: DraftSaveNote | null;
   dismissDraftSaveNote: () => void;
+  dismissDraftSave: (id: string) => void;
   saveDraftToProject: (
     id: string,
     read: (handle: RecordHandle) => Promise<DraftBase>,
+    confirmed?: boolean,
   ) => Promise<void>;
   // The draft the Build tab shows (over its parent, which the record shows).
   shownDraftId: string | null;

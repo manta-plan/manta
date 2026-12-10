@@ -193,6 +193,7 @@ That has consequences for what you see:
    Hover the draft and click **Save to the project** to make it a scenario of the project.
    The scenario then shows in the Scenarios panel, and the draft is removed.
    An entity that has no value to change for a **multiply** or **add** is left out, and the panel says how many.
+   A multiply or add on many entities that hold a time series is large, so the panel first says how long the save takes, over 2 MB, and refuses one over 25 MB.
    The toolbar's **Add an entity** button is disabled.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any

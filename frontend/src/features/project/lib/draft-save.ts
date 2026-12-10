@@ -74,6 +74,39 @@ export function commitBatches(operations: SetOperation[]): SetOperation[][] {
   return batches;
 }
 
+/** The size of a save above which the user is asked to confirm it: it takes more than one commit. */
+export const CONFIRM_BYTES = 2_000_000;
+
+/** The size of a save above which it is refused: about ten commits, and several minutes. */
+export const MAX_SAVE_BYTES = 25_000_000;
+
+/** What one measured save did: 11 MB of series values took a few minutes. A rough rate, for the estimate shown. */
+const BYTES_PER_MINUTE = 3_000_000;
+
+export const megabytes = (bytes: number) => Math.max(0.1, Math.round(bytes / 100_000) / 10);
+
+/** About how many minutes a save of `bytes` takes. */
+export const estimatedMinutes = (bytes: number) =>
+  Math.max(1, Math.round(bytes / BYTES_PER_MINUTE));
+
+const minutesText = (bytes: number) =>
+  estimatedMinutes(bytes) === 1 ? "about a minute" : `about ${estimatedMinutes(bytes)} minutes`;
+
+/** The save is large enough to ask first: nothing was made, and `confirmed: true` saves it. */
+export class SaveNeedsConfirmation extends Error {
+  readonly bytes: number;
+
+  constructor(bytes: number) {
+    super(`This save is about ${megabytes(bytes)} MB of values and takes ${minutesText(bytes)}.`);
+    this.bytes = bytes;
+  }
+}
+
+/** The bytes of the operations as the commits carry them. */
+export function operationBytes(operations: SetOperation[]): number {
+  return operations.reduce((sum, operation) => sum + JSON.stringify(operation).length + 1, 0);
+}
+
 /** What a save needs: where the draft goes, the scenario it starts from, and how to read that scenario. */
 export interface SaveRequest {
   project: string;
@@ -85,6 +118,8 @@ export interface SaveRequest {
   taken: string[];
   /** Reads what the parent stores for the draft's changes. */
   read: () => Promise<DraftBase>;
+  /** The user agreed to a save over CONFIRM_BYTES. */
+  confirmed?: boolean;
 }
 
 export interface SavedScenario {
@@ -176,6 +211,13 @@ export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
         ? "The draft has no changes to save."
         : "None of the entities in the draft has a value to change, so there is nothing to save.",
     );
+
+  const bytes = operationBytes(operations);
+  if (bytes > MAX_SAVE_BYTES)
+    throw new SaveFailure(
+      `This draft is about ${megabytes(bytes)} MB of values, over the ${megabytes(MAX_SAVE_BYTES)} MB that one save takes. Narrow its changes to fewer entities, for example one carrier or one location, and save them in separate drafts.`,
+    );
+  if (bytes > CONFIRM_BYTES && !request.confirmed) throw new SaveNeedsConfirmation(bytes);
 
   const name = referenceName(draft.name, request.taken);
   try {
