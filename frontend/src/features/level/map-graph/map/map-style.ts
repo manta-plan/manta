@@ -38,6 +38,10 @@ export const COLORS = {
   muted: "#64748b",
   farEnd: "#cbd5e1",
   line: "#94a3b8",
+  /** Country borders on the light basemap: a navy that stands apart from the grey region lines. */
+  countryBorder: "#1e3a8a",
+  /** Country borders on the dark and satellite basemaps, where navy would vanish: a light indigo, kept clear of the sky-blue `halo`. */
+  countryBorderOnDark: "#818cf8",
 };
 
 /**
