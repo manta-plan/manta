@@ -520,23 +520,20 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Answers `application/x-ndjson`, one JSON object per line: `step` lines, then one last `result` or `error` line, each as its `itemSchema` describes. A failure before the first line answers its status code, and one after it an `error` line. The steps are `start` and `health`, and a session that runs answers the `result` line alone",
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/OpenDatarecordSessionResult"
+                  "type": "string"
+                },
+                "itemSchema": {
+                  "$ref": "#/components/schemas/OpenDatarecordSessionLine"
                 }
               }
             }
           },
-          "502": {
-            "description": "The datarecord session failed: retry"
-          },
-          "503": {
-            "description": "The datarecord session did not start: retry"
-          },
-          "504": {
-            "description": "The datarecord session is busy: retry"
+          "404": {
+            "description": "The project does not exist"
           },
           "422": {
             "description": "Validation Error",
@@ -715,11 +712,14 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Answers `application/x-ndjson`, one JSON object per line: `step` lines, then one last `result` or `error` line, each as its `itemSchema` describes. A failure before the first line answers its status code, and one after it an `error` line. The steps of a view are `views`, `static`, `summary` (with `done` of `total`) and `packs`, the one of a diff is `diff`, and a registration that exists already answers the `result` line alone",
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatarecordSessionRegistrationResult"
+                  "type": "string"
+                },
+                "itemSchema": {
+                  "$ref": "#/components/schemas/DatarecordSessionRegistrationLine"
                 }
               }
             }
@@ -3074,6 +3074,52 @@
         ],
         "title": "DatarecordRevisionResult"
       },
+      "DatarecordSessionErrorLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error",
+            "title": "Type",
+            "default": "error"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "detail"
+        ],
+        "title": "DatarecordSessionErrorLine",
+        "description": "The last line of a stream that failed after its first line: `step` is the step it\nstopped in."
+      },
+      "DatarecordSessionRegistrationLine": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DatarecordSessionStepLine"
+          },
+          {
+            "$ref": "#/components/schemas/DatarecordSessionRegistrationResultLine"
+          },
+          {
+            "$ref": "#/components/schemas/DatarecordSessionErrorLine"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "error": "#/components/schemas/DatarecordSessionErrorLine",
+            "result": "#/components/schemas/DatarecordSessionRegistrationResultLine",
+            "step": "#/components/schemas/DatarecordSessionStepLine"
+          }
+        }
+      },
       "DatarecordSessionRegistrationResult": {
         "properties": {
           "name": {
@@ -3162,6 +3208,67 @@
           "views"
         ],
         "title": "DatarecordSessionRegistrationResult"
+      },
+      "DatarecordSessionRegistrationResultLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "result",
+            "title": "Type",
+            "default": "result"
+          },
+          "result": {
+            "$ref": "#/components/schemas/DatarecordSessionRegistrationResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "DatarecordSessionRegistrationResultLine",
+        "description": "The last line of the stream of a registration that succeeded."
+      },
+      "DatarecordSessionStepLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "step",
+            "title": "Type",
+            "default": "step"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step"
+        ],
+        "title": "DatarecordSessionStepLine",
+        "description": "A line of an NDJSON stream that says a step starts. A step that counts also has `done`\nof `total` units, and sends a line again after each unit."
       },
       "DatarecordStoreResult": {
         "properties": {
@@ -3792,6 +3899,27 @@
         ],
         "title": "NumberInput"
       },
+      "OpenDatarecordSessionLine": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DatarecordSessionStepLine"
+          },
+          {
+            "$ref": "#/components/schemas/OpenDatarecordSessionResultLine"
+          },
+          {
+            "$ref": "#/components/schemas/DatarecordSessionErrorLine"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "error": "#/components/schemas/DatarecordSessionErrorLine",
+            "result": "#/components/schemas/OpenDatarecordSessionResultLine",
+            "step": "#/components/schemas/DatarecordSessionStepLine"
+          }
+        }
+      },
       "OpenDatarecordSessionResult": {
         "properties": {
           "status": {
@@ -3813,6 +3941,25 @@
           "quack"
         ],
         "title": "OpenDatarecordSessionResult"
+      },
+      "OpenDatarecordSessionResultLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "result",
+            "title": "Type",
+            "default": "result"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OpenDatarecordSessionResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "OpenDatarecordSessionResultLine",
+        "description": "The last line of the stream of a session start that succeeded."
       },
       "PlaybookBlockResult": {
         "properties": {

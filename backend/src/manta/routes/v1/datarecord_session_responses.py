@@ -32,6 +32,44 @@ REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
     **SESSION_RESPONSES,
 }
 
+_STREAM = (
+    "Answers `application/x-ndjson`, one JSON object per line: `step` lines, then one last "
+    "`result` or `error` line, each as its `itemSchema` describes. A failure before the "
+    "first line answers its status code, and one after it an `error` line"
+)
+
+
+def _line_schema(name: str) -> dict[str, str]:
+    """The `itemSchema` of one line of a stream, which `response_model` registers as `name`: the
+    response of a streaming route does not point to it by itself."""
+    return {"$ref": f"#/components/schemas/{name}"}
+
+
+OPEN_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_200_OK: {
+        "description": f"{_STREAM}. The steps are `start` and `health`, and a session that "
+        "runs answers the `result` line alone",
+        "content": {
+            "application/x-ndjson": {"itemSchema": _line_schema("OpenDatarecordSessionLine")}
+        },
+    },
+    status.HTTP_404_NOT_FOUND: {"description": "The project does not exist"},
+}
+
+PUT_REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
+    status.HTTP_200_OK: {
+        "description": f"{_STREAM}. The steps of a view are `views`, `static`, `summary` "
+        "(with `done` of `total`) and `packs`, the one of a diff is `diff`, and a "
+        "registration that exists already answers the `result` line alone",
+        "content": {
+            "application/x-ndjson": {
+                "itemSchema": _line_schema("DatarecordSessionRegistrationLine")
+            }
+        },
+    },
+    **REGISTRATION_RESPONSES,
+}
+
 DELETE_REGISTRATION_RESPONSES: dict[int | str, dict[str, Any]] = {
     status.HTTP_404_NOT_FOUND: {"description": "The project or registration does not exist"},
     status.HTTP_409_CONFLICT: NO_SESSION_RESPONSE,

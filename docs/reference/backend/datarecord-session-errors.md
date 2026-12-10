@@ -49,16 +49,17 @@ Only the open starts the session when it is stopped, and restarts it when it doe
 The backend keeps no registration: a started session holds none, and the frontend puts each one it needs again.
 The other four routes answer 409 `no_session` when no session runs, as under [no running session](#no-running-session).
 The HTTP client of the backend waits 60 seconds for an answer of the session.
+For the two routes that stream, [open a session](#open-a-session) and [put a registration](#put-a-registration), this wait applies between two lines.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| A started session is not healthy within 30 seconds | 503 `The datarecord session did not become healthy` | Retry later. |
+| A started session is not healthy within 30 seconds | An `error` line of the step `health`, see [open a session](#open-a-session) | Retry later. |
 | The connection to the session fails, on a registration route | 409 `no_session`, as under [no running session](#no-running-session) | Open the session, then repeat the call. |
-| The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer <method> <path>: ReadTimeout(...)` | Retry later, because the session is busy. |
+| The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer <method> <path>: ReadTimeout(...)`, or for a stream that has sent a line, an `error` line | Retry later, because the session is busy. |
 | The session answers 404 or 422 without a JSON `detail` | 502 `The datarecord session <session> answered <method> <path> with <status> but no JSON detail: <body>` | Report a bug. |
-| The session answers a registration that the backend cannot read | 502 `The datarecord session <session> answered a registration the backend cannot read: <error>` | Report a bug. |
+| The session answers a registration that the backend cannot read | 502 `The datarecord session <session> answered a registration the backend cannot read: <error>` for a get, 502 `The datarecord session <session> sent a registration line the backend cannot read: <error>` for a put, or for a put that has sent a line, an `error` line with that text | Report a bug. |
 | The session answers another error status, such as a 500 | plain-text 500 `Internal Server Error` | Retry, then report a bug. |
-| The backend fails to start the session container | plain-text 500 `Internal Server Error` | Retry, then report a bug. |
+| The backend fails to start the session container | An `error` line of the step `start` or `health`, see [open a session](#open-a-session) | Retry, then report a bug. |
 
 ### No running session
 
@@ -75,14 +76,37 @@ The `detail` is an object, which sets this 409 apart from the other 409 answers 
 The call changes nothing: the commit claims no revision, and no route starts the session.
 The frontend opens the session with [open a session](#open-a-session), then repeats the call once.
 
+## Streamed answers
+
+[Open a session](#open-a-session) and [put a registration](#put-a-registration) answer 200 with `Content-Type: application/x-ndjson`.
+The body is one compact JSON object per line, and every line ends with a newline.
+The backend sends each line as it arrives and the reverse proxy does not buffer, so the frontend can show the step of a call in flight.
+Every line has a `type`:
+
+| `type` | Other fields | When |
+|---|---|---|
+| `step` | `step`, the name of the step, and for a step that counts, `done` and `total` | As each step starts, and for a step that counts, after each unit. |
+| `result` | `result`, the body of the call | Last line, on success. |
+| `error` | `step`, the step it stopped in, and `detail`, a text | Last line, on failure. |
+
+Every stream ends with one `result` or one `error` line.
+A failure before the first line answers its status code, as the rows of each route say.
+The 200 goes out with the first line, so a failure after it is only in the `error` line.
+A stream that ends with neither line, because the session or the backend died, is a lost session: the frontend opens the session again.
+
 ## Open a session
 
-[`POST /v1/projects/{project_uuid}/datarecord-session`](rest-api.md#post-v1projectsproject_uuiddatarecord-session) opens the session and answers the Quack connection.
+[`POST /v1/projects/{project_uuid}/datarecord-session`](rest-api.md#post-v1projectsproject_uuiddatarecord-session) opens the session and streams its start, as under [streamed answers](#streamed-answers).
+The `result` is the Quack connection.
+The steps are `start`, before the container starts, and `health`, before the wait of up to 30 seconds for its health check.
+The backend holds the lock on the session's row until the last line, so a second open waits for the lock and then answers the `result` line alone.
 
-| Condition | Status and `detail` | What the frontend should do |
+| Condition | Answer | What the frontend should do |
 |---|---|---|
-| The session runs already | 200, the body of the session that runs, with its `generation` | Nothing. |
-| The session was stopped or did not answer | 200, the body of a new empty session with the next `generation` | Forget every registration of the project, because the new session holds none, and put them again on demand. |
+| The session runs already | 200, the `result` line alone, with the `generation` of the session that runs | Nothing. |
+| The session was stopped or did not answer | 200, the lines `start` and `health`, then the `result` with a new empty session and the next `generation` | Forget every registration of the project, because the new session holds none, and put them again on demand. |
+| The session is not healthy within 30 seconds | 200, the lines `start` and `health`, then `{"type": "error", "step": "health", "detail": "The datarecord session did not become healthy"}` | Retry later. |
+| The backend fails to start the container | 200, the line `start`, then an `error` line of the step `start` or `health` | Retry, then report a bug. |
 
 ## Suspend a session
 
@@ -105,13 +129,20 @@ The frontend opens the session with [open a session](#open-a-session), then repe
 
 [`PUT /v1/projects/{project_uuid}/datarecord-session/registrations/{name}`](rest-api.md#put-v1projectsproject_uuiddatarecord-sessionregistrationsname) creates or replaces a registration.
 The session holds the registration only while it runs.
+The answer is a stream, as under [streamed answers](#streamed-answers).
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| No session runs | 409 `no_session` | Open the session, then repeat the call. |
+| No session runs | 409 `no_session`, before any line | Open the session, then repeat the call. |
 | Name outside `[a-z0-9][a-z0-9_-]{0,62}`, or a body without a valid `kind`, store or revision | 422, a list | Fix the input. |
 | The store has no such revision | 404 `<store> has no revision <revision>` | Tell the user. |
 | The session refuses the body, for example a reserved name, a store name with `/` or `..`, or an unknown view pack | 422, a list from the session | Fix the input. |
+| The session builds the registration | 200, as under [streamed answers](#streamed-answers): the steps `views`, `static`, `summary` with `done` of `total`, and `packs` for a view, the step `diff` for a diff, then the `result`, the description of the registration | Show the step. |
+| The registration exists already | 200, the `result` line alone | Nothing. |
+| The name is being built by another call | 200, the lines of that build from its current step on, then the `result` | Show the step. |
+| The connection to the session fails or times out after the first line | 200, then an `error` line of the last step seen, with the failure as its `detail` | Open the session, then repeat the call. |
+| The session ends the stream with no `result` or `error` line | 200, the lines as the session sent them | Count the session as lost: open it, then repeat the call. |
+| The session sends an `error` line | 200, the line as it is | Show `detail`. |
 
 ## Delete a registration
 

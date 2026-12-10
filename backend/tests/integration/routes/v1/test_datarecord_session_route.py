@@ -2,12 +2,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx2
 import pytest
-from datarecord_session_fake import FakeDatarecordSessionLauncher
+from datarecord_session_fake import FakeDatarecordSessionLauncher, ndjson
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, select, update
 from sqlalchemy.orm import Session
@@ -36,10 +37,26 @@ def session_url(project_uuid: str) -> str:
     return f"/v1/projects/{project_uuid}/datarecord-session"
 
 
-def _open(api: TestClient, headers: dict[str, str], session_url: str) -> dict:
-    response = api.post(session_url, headers=headers)
+def _lines(response: httpx2.Response) -> list[dict]:
+    """The lines of a streamed answer, which must be a 200 of compact JSON lines with no
+    blank line."""
     assert response.status_code == 200, response.text
-    return response.json()
+    assert response.headers["content-type"] == "application/x-ndjson"
+    assert response.text == "" or response.text.endswith("\n"), "every line ends with a newline"
+    lines = response.text.split("\n")[:-1]
+    assert all(lines), "no blank line"
+    return [json.loads(line) for line in lines]
+
+
+def _result(response: httpx2.Response) -> dict:
+    """The result of a streamed answer, which must end with its `result` line."""
+    last = _lines(response)[-1]
+    assert last["type"] == "result", f"the stream ends with {last}"
+    return last["result"]
+
+
+def _open(api: TestClient, headers: dict[str, str], session_url: str) -> dict:
+    return _result(api.post(session_url, headers=headers))
 
 
 def _assert_no_session(response: httpx2.Response, project_uuid: str) -> None:
@@ -60,16 +77,18 @@ def test_open_starts_one_instance_and_returns_the_quack_connection(
     first = datarecord_session_api.post(session_url, headers=admin_headers)
     second = datarecord_session_api.post(session_url, headers=admin_headers)
 
-    # Then one instance serves both, behind the app's own /quack route
-    assert first.status_code == 200
+    # Then the first answers its two steps and the result, the second the result alone
     token = datarecord_session_launcher.started[0].quack_token
-    assert first.json() == {
-        "status": "active",
-        "generation": 1,
-        "quack": {"uri": "/quack", "token": token},
+    result = {
+        "type": "result",
+        "result": {"status": "active", "generation": 1, "quack": {"uri": "/quack", "token": token}},
     }
-    assert second.status_code == 200
-    assert second.json() == first.json()
+    assert _lines(first) == [
+        {"type": "step", "step": "start"},
+        {"type": "step", "step": "health"},
+        result,
+    ]
+    assert _lines(second) == [result]
     assert len(datarecord_session_launcher.started) == 1
 
 
@@ -84,8 +103,7 @@ def test_registrations_do_not_survive_a_suspend(
     _open(datarecord_session_api, admin_headers, session_url)
     registration_url = f"{session_url}/registrations/base"
     put = datarecord_session_api.put(registration_url, json=REGISTRATION, headers=admin_headers)
-    assert put.status_code == 200
-    assert put.json() == {
+    assert _result(put) == {
         "name": "base",
         "prefix": 'manta."base"',
         **REGISTRATION,
@@ -105,8 +123,7 @@ def test_registrations_do_not_survive_a_suspend(
     assert suspended.status_code == 204
     assert running_after_suspend == {}
     _assert_no_session(get, project_uuid)
-    assert reopened.status_code == 200
-    assert reopened.json()["generation"] == 2
+    assert _result(reopened)["generation"] == 2
     [session] = datarecord_session_launcher.running.values()
     assert session.registrations == {}
     assert datarecord_session_api.get(registration_url, headers=admin_headers).status_code == 404
@@ -151,8 +168,31 @@ def test_registration_the_session_refuses_is_not_held(
     assert put.status_code == 404
     assert put.json() == {"detail": "Store missing not found"}
     assert datarecord_session_api.get(registration_url, headers=admin_headers).status_code == 404
-    assert datarecord_session_api.post(session_url, headers=admin_headers).json()["generation"] == 1
+    assert (
+        _result(datarecord_session_api.post(session_url, headers=admin_headers))["generation"] == 1
+    )
     assert len(datarecord_session_launcher.started) == 1
+
+
+def test_registration_the_session_rejects_answers_its_status_before_any_line(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given a store that the session refuses with a 422
+    _open(datarecord_session_api, admin_headers, session_url)
+    datarecord_session_launcher.refusals[STORE] = 422
+
+    # When a registration of it is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then the status and detail of the session pass on, and no stream starts
+    assert put.status_code == 422
+    assert put.headers["content-type"] == "application/json"
+    assert put.json() == {"detail": f"Store {STORE} refused"}
 
 
 @pytest.mark.parametrize("status_code", [404, 422])
@@ -194,8 +234,9 @@ def test_put_of_an_existing_name_replaces_the_registration(
     put = datarecord_session_api.put(registration_url, json=body, headers=admin_headers)
 
     # Then the session holds the new registration
-    assert put.status_code == 200
-    assert datarecord_session_api.get(registration_url, headers=admin_headers).json() == put.json()
+    assert datarecord_session_api.get(registration_url, headers=admin_headers).json() == _result(
+        put
+    )
     [session] = datarecord_session_launcher.running.values()
     assert session.registrations == {"base": body}
 
@@ -224,7 +265,7 @@ def test_a_dead_instance_is_restarted_by_open_without_its_registrations(
     # Then the read answers 409 and starts nothing, and the open starts an empty instance
     _assert_no_session(get, project_uuid)
     assert len(datarecord_session_launcher.started) == 2, "only the open starts an instance"
-    assert reopened.json()["generation"] == 2
+    assert _result(reopened)["generation"] == 2
     [session] = datarecord_session_launcher.running.values()
     assert session.registrations == {}
 
@@ -406,8 +447,17 @@ def test_an_instance_that_does_not_become_healthy_is_removed(
     # When the session is opened
     response = datarecord_session_api.post(session_url, headers=admin_headers)
 
-    # Then the request fails, and the started instance is removed again
-    assert response.status_code == 503
+    # Then the 200 went out with the first line, the stream ends with the error line of the
+    # health step, and the started instance is removed again
+    assert _lines(response) == [
+        {"type": "step", "step": "start"},
+        {"type": "step", "step": "health"},
+        {
+            "type": "error",
+            "step": "health",
+            "detail": "The datarecord session did not become healthy",
+        },
+    ]
     assert len(datarecord_session_launcher.started) == 1
     assert datarecord_session_launcher.running == {}
 
@@ -632,13 +682,11 @@ def test_a_diff_registration_is_put_and_not_replayed(
     datarecord_session_api.post(session_url, headers=admin_headers)
 
     # Then the answer named both revisions, and the new instance holds no registration
-    assert put.status_code == 200
-    assert (put.json()["revision"], put.json()["after"], put.json()["before"]) == (
-        None,
-        after,
-        before,
-    )
-    assert put.json()["views"] == {"diff": ["changes"]}
+    assert [line["type"] for line in _lines(put)] == ["step", "result"]
+    result = _result(put)
+    assert (result["revision"], result["after"], result["before"]) == (None, after, before)
+    assert result["views"] == {"diff": ["changes"]}
+    assert _lines(put)[0] == {"type": "step", "step": "diff"}
     [session] = datarecord_session_launcher.running.values()
     assert session.registrations == {}
 
@@ -653,3 +701,150 @@ def test_a_diff_registration_needs_both_revisions(
     )
 
     assert response.status_code == 422
+
+
+def test_a_registration_streams_its_steps_and_ends_with_the_result(
+    datarecord_session_api: TestClient, admin_headers: dict[str, str], session_url: str
+) -> None:
+    # Given an open session
+    _open(datarecord_session_api, admin_headers, session_url)
+
+    # When a view with packs is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then the lines of the session arrive in order, and the result has the registration's shape
+    lines = _lines(put)
+    assert lines[:-1] == [
+        {"type": "step", "step": "views"},
+        {"type": "step", "step": "static"},
+        {"type": "step", "step": "summary", "done": 0, "total": 1},
+        {"type": "step", "step": "summary", "done": 1, "total": 1},
+        {"type": "step", "step": "packs"},
+    ]
+    assert lines[-1] == {
+        "type": "result",
+        "result": {
+            "name": "base",
+            "prefix": 'manta."base"',
+            **REGISTRATION,
+            "after": None,
+            "before": None,
+            "manifest": {},
+            "views": {},
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "error", [httpx2.ReadError, httpx2.ReadTimeout, httpx2.RemoteProtocolError]
+)
+def test_a_connection_that_drops_after_the_first_line_ends_the_stream_with_an_error_line(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+    error: type[httpx2.TransportError],
+) -> None:
+    # Given a session whose stream breaks after its steps
+    _open(datarecord_session_api, admin_headers, session_url)
+    datarecord_session_launcher.put_fault = error("the instance dropped the stream")
+
+    # When a registration is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then the 200 stands, the steps arrived, and the last line names the step it stopped in
+    lines = _lines(put)
+    steps = [line["step"] for line in lines[:-1]]
+    assert steps == ["views", "static", "summary", "summary", "packs"]
+    assert lines[-1]["step"] == "packs"
+    assert lines[-1]["type"] == "error"
+    assert error.__name__ in lines[-1]["detail"]
+
+
+def test_a_stream_that_the_session_ends_without_a_final_line_is_passed_on_as_it_is(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given a session that closes the stream after its steps
+    _open(datarecord_session_api, admin_headers, session_url)
+    datarecord_session_launcher.put_ends_early = True
+
+    # When a registration is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then the answer has the steps and no result or error line, for the frontend to count lost
+    types = [line["type"] for line in _lines(put)]
+    assert types == ["step"] * 5, "the backend adds no final line"
+
+
+def test_an_error_line_of_the_session_is_passed_on(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given a session whose build fails in the summary
+    _open(datarecord_session_api, admin_headers, session_url)
+    lines = [
+        {"type": "step", "step": "summary", "done": 0, "total": 2},
+        {"type": "error", "step": "summary", "detail": "Out of memory"},
+    ]
+    datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
+        200, content=ndjson(*lines)
+    )
+
+    # When a registration is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then both lines arrive as they are
+    assert _lines(put) == lines
+
+
+@pytest.mark.parametrize(
+    ("content", "lines_before"),
+    [
+        (b"not json\n", 0),
+        (b'{"type":"unknown"}\n', 0),
+        (b'{"type":"step","step":"views"}\n{"type":"result","result":{"name":1}}\n', 1),
+    ],
+    ids=["not-json", "unknown-type", "unreadable-result-after-a-step"],
+)
+def test_a_line_the_backend_cannot_read_is_a_bad_gateway_or_an_error_line(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+    content: bytes,
+    lines_before: int,
+) -> None:
+    # Given a session that answers a line of no known shape
+    _open(datarecord_session_api, admin_headers, session_url)
+    datarecord_session_launcher.answers["/registrations/base"] = lambda request: httpx2.Response(
+        200, content=content
+    )
+
+    # When a registration is put
+    put = datarecord_session_api.put(
+        f"{session_url}/registrations/base", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then before the first line the status is 502, and after it the stream ends in an error line
+    if lines_before == 0:
+        assert put.status_code == 502
+        assert "cannot read" in put.json()["detail"]
+    else:
+        lines = _lines(put)
+        assert lines[0] == {"type": "step", "step": "views"}
+        assert lines[-1]["type"] == "error"
+        assert lines[-1]["step"] == "views"
+        assert "cannot read" in lines[-1]["detail"]
