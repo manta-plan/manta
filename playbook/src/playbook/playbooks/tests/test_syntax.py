@@ -25,7 +25,9 @@ def one_input(spec: dict) -> dict:
 @pytest.mark.parametrize("name", SPEC_PLAYBOOKS)
 def test_a_spec_playbook_survives_being_written_out_and_read_back(name):
     doc = spec_doc(name)
-    written = doc.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    written = doc.model_dump(
+        mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
+    )
     assert PlaybookDoc.model_validate(written) == doc
 
 
@@ -107,6 +109,54 @@ def test_a_step_selects_a_member_as_written(kind, member):
             id="required-with-default",
         ),
         pytest.param(one_input({"type": "string", "required": "yes"}), id="required-not-bool"),
+        pytest.param(one_input({"type": "coordinate", "default": 2050}), id="coordinate-no-dim"),
+        pytest.param(
+            one_input({"type": "coordinate", "dim": "period", "default": 20.5}),
+            id="coordinate-default-fraction",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "string"}, "default": "a"}),
+            id="list-default-text",
+        ),
+        pytest.param(one_input({"type": "list", "default": [1]}), id="list-no-items"),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number"}, "default": [1, "a"]}),
+            id="list-default-entry-wrong-type",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number"}, "default": [None]}),
+            id="list-default-entry-null",
+        ),
+        pytest.param(
+            one_input(
+                {"type": "list", "items": {"type": "choice", "options": ["a"]}, "default": ["b"]}
+            ),
+            id="list-default-entry-not-an-option",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "coordinate"}}),
+            id="list-coordinate-no-dim",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "list", "items": {"type": "number"}}}),
+            id="list-of-lists",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number", "default": 1}}),
+            id="list-item-default",
+        ),
+        pytest.param(one_input({"type": "dict", "properties": {}}), id="dict-no-properties"),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "dict"}}}), id="dict-in-dict"
+        ),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "string"}}, "default": {}}),
+            id="dict-default",
+        ),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "string"}}, "required": True}),
+            id="dict-required",
+        ),
         pytest.param(
             {
                 "name": "x",
@@ -127,6 +177,35 @@ def test_a_malformed_document_is_refused(doc):
     [
         ({"type": "number", "default": 3}, "default", 3),
         ({"type": "choice", "options": [1, 2.5, "a"], "default": 1}, "options", [1, 2.5, "a"]),
+        ({"type": "coordinate", "dim": "period", "default": 2050}, "default", 2050),
+        ({"type": "list", "items": {"type": "number"}, "default": [1, 2.5]}, "default", [1, 2.5]),
+        (
+            {"type": "list", "items": {"type": "coordinate", "dim": "period"}, "default": [2050]},
+            "items",
+            {"type": "coordinate", "dim": "period"},
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
+            "properties",
+            {
+                "bus": {
+                    "type": "string",
+                    "default": "busmap",
+                    "description": None,
+                    "required": False,
+                }
+            },
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
+            "default",
+            {"bus": "busmap"},
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
+            "required",
+            True,
+        ),
     ],
 )
 def test_an_input_keeps_its_values_as_written(spec, field, value):

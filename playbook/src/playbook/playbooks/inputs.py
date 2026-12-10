@@ -4,33 +4,22 @@
 
 """Check the values a run gives for the inputs of a playbook, and fill in the defaults."""
 
-import math
 from collections.abc import Mapping
 
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue
 from playbook.playbooks.playbook import Playbook, PlaybookStep
-from playbook.playbooks.syntax import ChoiceInput, InputSpec
-
-_TYPES: dict[str, type | tuple[type, ...]] = {
-    "string": str,
-    "number": (int, float),
-    "boolean": bool,
-}
+from playbook.playbooks.syntax import (
+    CoordinateItem,
+    DictInput,
+    InputSpec,
+    ItemSpec,
+    ListInput,
+    item_problem,
+)
 
 
 def _issue(path: tuple[str, ...], message: str) -> PlaybookIssue:
     return PlaybookIssue(kind="inputs", message=message, input_path=path)
-
-
-def _type_problem(spec: InputSpec, value: object) -> str | None:
-    if isinstance(spec, ChoiceInput):
-        listed = value in spec.options and not isinstance(value, bool)
-        return None if listed else f"{value!r} is not one of {spec.options}"
-    wrong_bool = isinstance(value, bool) and spec.type == "number"
-    nan = isinstance(value, float) and math.isnan(value)
-    if wrong_bool or nan or not isinstance(value, _TYPES[spec.type]):
-        return f"{value!r} is not a {spec.type}"
-    return None
 
 
 def _null_problem(spec: InputSpec) -> str | None:
@@ -43,26 +32,63 @@ def _null_problem(spec: InputSpec) -> str | None:
     return None
 
 
+def _resolve(
+    spec: InputSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
+) -> object:
+    """Return `value` as `spec` passes it on: a coordinate as text, a list or dict per entry."""
+    if value is None:
+        problem = _null_problem(spec)
+        if problem is not None:
+            issues.append(_issue(path, problem))
+        return None
+    if isinstance(spec, DictInput) and isinstance(value, Mapping):
+        return _resolve_each(spec.properties, path, value, issues)
+    if isinstance(spec, ListInput) and isinstance(value, list):
+        return [
+            _resolve_item(spec.items, (*path, str(index)), entry, issues)
+            for index, entry in enumerate(value)
+        ]
+    if isinstance(spec, ListInput | DictInput):
+        issues.append(_issue(path, f"{value!r} is not a {spec.type}"))
+        return value
+    return _resolve_item(spec, path, value, issues)
+
+
+def _resolve_item(
+    item: ItemSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
+) -> object:
+    problem = item_problem(item, value)
+    if problem is not None:
+        issues.append(_issue(path, problem))
+    return str(value) if isinstance(item, CoordinateItem) else value
+
+
+def _resolve_each(
+    specs: Mapping[str, InputSpec],
+    path: tuple[str, ...],
+    given: Mapping[str, object],
+    issues: list[PlaybookIssue],
+) -> dict:
+    issues.extend(_issue((*path, name), "is not an input") for name in given if name not in specs)
+    return {
+        name: _resolve(spec, (*path, name), given.get(name, spec.default), issues)
+        for name, spec in specs.items()
+    }
+
+
 def resolve_inputs(specs: Mapping[str, InputSpec], given: Mapping[str, object]) -> dict:
     """Return the value of each declared input: the given value, or the default.
 
     A required input needs a value that is not null. An optional input with a default
     takes the default when the run leaves it out, and cannot be null. An optional input
-    without a default is null when the run leaves it out.
+    without a default is null when the run leaves it out. Each entry of a `dict` input
+    follows the same rules.
 
     Raises:
         PlaybookHasIssuesError: With one `inputs` issue for each value that does not fit.
     """
-    issues = [_issue((name,), "is not an input") for name in given if name not in specs]
-    resolved = {}
-    for name, spec in specs.items():
-        resolved[name] = given.get(name, spec.default)
-        if resolved[name] is None:
-            problem = _null_problem(spec)
-        else:
-            problem = _type_problem(spec, resolved[name])
-        if problem is not None:
-            issues.append(_issue((name,), problem))
+    issues: list[PlaybookIssue] = []
+    resolved = _resolve_each(specs, (), given, issues)
     if issues:
         raise PlaybookHasIssuesError(issues)
     return resolved

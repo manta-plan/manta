@@ -37,7 +37,7 @@ from playbook.playbooks.inputs import collect_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
 from playbook.playbooks.planner import PlannedBlock, PlannedGroup, plan, walk_planned
 from playbook.playbooks.playbook import Playbook, PlaybookStep
-from playbook.playbooks.syntax import InputSpec
+from playbook.playbooks.syntax import DictInput, InputSpec
 
 _BLOCKING = frozenset({"structure", "reference"})
 
@@ -199,9 +199,10 @@ def _reference_problem(ref: Ref, specs: Mapping[str, InputSpec]) -> str | None:
     name, *rest = ref.path
     if name not in specs:
         return f"reads {ref}, but there is no input {name!r} (inputs: {sorted(specs)})"
-    if rest:
-        return f"reads {ref}, which input {name!r} does not have"
-    return None
+    spec = specs[name]
+    if not rest or (isinstance(spec, DictInput) and len(rest) == 1 and rest[0] in spec.properties):
+        return None
+    return f"reads {ref}, which input {name!r} does not have"
 
 
 def _reference_issues(

@@ -98,6 +98,21 @@
       "title": "BooleanInput",
       "type": "object"
     },
+    "BooleanItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "boolean",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "BooleanItem",
+      "type": "object"
+    },
     "ChoiceInput": {
       "additionalProperties": false,
       "properties": {
@@ -167,6 +182,185 @@
       "title": "ChoiceInput",
       "type": "object"
     },
+    "ChoiceItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "choice",
+          "title": "Type",
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Options",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "options"
+      ],
+      "title": "ChoiceItem",
+      "type": "object"
+    },
+    "CoordinateInput": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "coordinate",
+          "title": "Type",
+          "type": "string"
+        },
+        "dim": {
+          "pattern": "^[A-Za-z_]\\w*$",
+          "title": "Dim",
+          "type": "string"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "type",
+        "dim"
+      ],
+      "title": "CoordinateInput",
+      "type": "object"
+    },
+    "CoordinateItem": {
+      "additionalProperties": false,
+      "description": "One member of the dimension `dim`, such as `2050` of `period`.",
+      "properties": {
+        "type": {
+          "const": "coordinate",
+          "title": "Type",
+          "type": "string"
+        },
+        "dim": {
+          "pattern": "^[A-Za-z_]\\w*$",
+          "title": "Dim",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "dim"
+      ],
+      "title": "CoordinateItem",
+      "type": "object"
+    },
+    "DictInput": {
+      "additionalProperties": false,
+      "description": "Named entries, each an input of any type but `dict` with its own `required` and `default`.",
+      "properties": {
+        "type": {
+          "const": "dict",
+          "title": "Type",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "properties": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z_]\\w*$": {
+              "discriminator": {
+                "mapping": {
+                  "boolean": "#/$defs/BooleanInput",
+                  "choice": "#/$defs/ChoiceInput",
+                  "coordinate": "#/$defs/CoordinateInput",
+                  "list": "#/$defs/ListInput",
+                  "number": "#/$defs/NumberInput",
+                  "string": "#/$defs/StringInput"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/StringInput"
+                },
+                {
+                  "$ref": "#/$defs/NumberInput"
+                },
+                {
+                  "$ref": "#/$defs/BooleanInput"
+                },
+                {
+                  "$ref": "#/$defs/ChoiceInput"
+                },
+                {
+                  "$ref": "#/$defs/CoordinateInput"
+                },
+                {
+                  "$ref": "#/$defs/ListInput"
+                }
+              ]
+            }
+          },
+          "minProperties": 1,
+          "additionalProperties": false,
+          "title": "Properties"
+        }
+      },
+      "required": [
+        "type",
+        "properties"
+      ],
+      "title": "DictInput",
+      "type": "object"
+    },
     "InitialDataDoc": {
       "additionalProperties": false,
       "description": "What the data already looks like before the playbook starts.\n\nThe author of the playbook states these dimensions. We aim to drop this key once\nthe backend can read the data record itself. The dimensions check needs to know\nwhether a dimension is populated, and the manifest of the record shows only that\nthe dimension is recorded.",
@@ -180,6 +374,83 @@
         }
       },
       "title": "InitialDataDoc",
+      "type": "object"
+    },
+    "ListInput": {
+      "additionalProperties": false,
+      "description": "Entries that each fit `items`, such as `[2030, 2050]` for `items: {type: number}`.",
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "list",
+          "title": "Type",
+          "type": "string"
+        },
+        "items": {
+          "discriminator": {
+            "mapping": {
+              "boolean": "#/$defs/BooleanItem",
+              "choice": "#/$defs/ChoiceItem",
+              "coordinate": "#/$defs/CoordinateItem",
+              "number": "#/$defs/NumberItem",
+              "string": "#/$defs/StringItem"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/StringItem"
+            },
+            {
+              "$ref": "#/$defs/NumberItem"
+            },
+            {
+              "$ref": "#/$defs/BooleanItem"
+            },
+            {
+              "$ref": "#/$defs/ChoiceItem"
+            },
+            {
+              "$ref": "#/$defs/CoordinateItem"
+            }
+          ],
+          "title": "Items"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "items": {},
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "title": "ListInput",
       "type": "object"
     },
     "NumberInput": {
@@ -229,6 +500,21 @@
       "title": "NumberInput",
       "type": "object"
     },
+    "NumberItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "number",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "NumberItem",
+      "type": "object"
+    },
     "PlaybookDoc": {
       "additionalProperties": false,
       "description": "A whole playbook, as written down.",
@@ -248,6 +534,9 @@
                 "mapping": {
                   "boolean": "#/$defs/BooleanInput",
                   "choice": "#/$defs/ChoiceInput",
+                  "coordinate": "#/$defs/CoordinateInput",
+                  "dict": "#/$defs/DictInput",
+                  "list": "#/$defs/ListInput",
                   "number": "#/$defs/NumberInput",
                   "string": "#/$defs/StringInput"
                 },
@@ -265,6 +554,15 @@
                 },
                 {
                   "$ref": "#/$defs/ChoiceInput"
+                },
+                {
+                  "$ref": "#/$defs/CoordinateInput"
+                },
+                {
+                  "$ref": "#/$defs/ListInput"
+                },
+                {
+                  "$ref": "#/$defs/DictInput"
                 }
               ]
             }
@@ -411,6 +709,21 @@
         "type"
       ],
       "title": "StringInput",
+      "type": "object"
+    },
+    "StringItem": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "string",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "StringItem",
       "type": "object"
     }
   },

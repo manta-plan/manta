@@ -2562,6 +2562,21 @@
         ],
         "title": "BooleanInput"
       },
+      "BooleanItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "boolean",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "BooleanItem"
+      },
       "ChatMessageRequest": {
         "properties": {
           "role": {
@@ -2652,6 +2667,40 @@
         ],
         "title": "ChoiceInput"
       },
+      "ChoiceItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "choice",
+            "title": "Type"
+          },
+          "options": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Options"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "options"
+        ],
+        "title": "ChoiceItem"
+      },
       "CommitDatarecordRevisionRequest": {
         "properties": {
           "reference": {
@@ -2692,6 +2741,79 @@
           "reference"
         ],
         "title": "CommitDatarecordRevisionResult"
+      },
+      "CoordinateInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "coordinate",
+            "title": "Type"
+          },
+          "dim": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$",
+            "title": "Dim"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "dim"
+        ],
+        "title": "CoordinateInput"
+      },
+      "CoordinateItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "coordinate",
+            "title": "Type"
+          },
+          "dim": {
+            "type": "string",
+            "pattern": "^[A-Za-z_]\\w*$",
+            "title": "Dim"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "dim"
+        ],
+        "title": "CoordinateItem",
+        "description": "One member of the dimension `dim`, such as `2050` of `period`."
       },
       "CreateDatarecordReferenceRequest": {
         "properties": {
@@ -3222,6 +3344,88 @@
         ],
         "title": "DatarecordStoreResult"
       },
+      "DictInput": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "dict",
+            "title": "Type"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "properties": {
+            "patternProperties": {
+              "^[A-Za-z_]\\w*$": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StringInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NumberInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BooleanInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChoiceInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CoordinateInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ListInput"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "boolean": "#/components/schemas/BooleanInput",
+                    "choice": "#/components/schemas/ChoiceInput",
+                    "coordinate": "#/components/schemas/CoordinateInput",
+                    "list": "#/components/schemas/ListInput",
+                    "number": "#/components/schemas/NumberInput",
+                    "string": "#/components/schemas/StringInput"
+                  }
+                }
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "minProperties": 1,
+            "title": "Properties"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "readOnly": true
+          },
+          "default": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Default",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "properties",
+          "required",
+          "default"
+        ],
+        "title": "DictInput",
+        "description": "Named entries, each an input of any type but `dict` with its own `required` and `default`."
+      },
       "FeedbackCategory": {
         "type": "string",
         "enum": [
@@ -3351,6 +3555,15 @@
                 },
                 {
                   "$ref": "#/components/schemas/ChoiceInput"
+                },
+                {
+                  "$ref": "#/components/schemas/CoordinateInput"
+                },
+                {
+                  "$ref": "#/components/schemas/ListInput"
+                },
+                {
+                  "$ref": "#/components/schemas/DictInput"
                 }
               ],
               "discriminator": {
@@ -3358,6 +3571,9 @@
                 "mapping": {
                   "boolean": "#/components/schemas/BooleanInput",
                   "choice": "#/components/schemas/ChoiceInput",
+                  "coordinate": "#/components/schemas/CoordinateInput",
+                  "dict": "#/components/schemas/DictInput",
+                  "list": "#/components/schemas/ListInput",
                   "number": "#/components/schemas/NumberInput",
                   "string": "#/components/schemas/StringInput"
                 }
@@ -3617,6 +3833,81 @@
         ],
         "title": "ListDatarecordStoresResult"
       },
+      "ListInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "list",
+            "title": "Type"
+          },
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StringItem"
+              },
+              {
+                "$ref": "#/components/schemas/NumberItem"
+              },
+              {
+                "$ref": "#/components/schemas/BooleanItem"
+              },
+              {
+                "$ref": "#/components/schemas/ChoiceItem"
+              },
+              {
+                "$ref": "#/components/schemas/CoordinateItem"
+              }
+            ],
+            "title": "Items",
+            "discriminator": {
+              "propertyName": "type",
+              "mapping": {
+                "boolean": "#/components/schemas/BooleanItem",
+                "choice": "#/components/schemas/ChoiceItem",
+                "coordinate": "#/components/schemas/CoordinateItem",
+                "number": "#/components/schemas/NumberItem",
+                "string": "#/components/schemas/StringItem"
+              }
+            }
+          },
+          "default": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type",
+          "items"
+        ],
+        "title": "ListInput",
+        "description": "Entries that each fit `items`, such as `[2030, 2050]` for `items: {type: number}`."
+      },
       "ListPlaybooksResult": {
         "properties": {
           "items": {
@@ -3821,6 +4112,21 @@
         ],
         "title": "NumberInput"
       },
+      "NumberItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "number",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "NumberItem"
+      },
       "OpenDatarecordSessionResult": {
         "properties": {
           "status": {
@@ -3894,6 +4200,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/ChoiceInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CoordinateInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ListInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DictInput"
                   }
                 ],
                 "discriminator": {
@@ -3901,6 +4216,9 @@
                   "mapping": {
                     "boolean": "#/components/schemas/BooleanInput",
                     "choice": "#/components/schemas/ChoiceInput",
+                    "coordinate": "#/components/schemas/CoordinateInput",
+                    "dict": "#/components/schemas/DictInput",
+                    "list": "#/components/schemas/ListInput",
                     "number": "#/components/schemas/NumberInput",
                     "string": "#/components/schemas/StringInput"
                   }
@@ -4680,6 +4998,21 @@
           "type"
         ],
         "title": "StringInput"
+      },
+      "StringItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "string",
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "StringItem"
       },
       "SubmitFeedbackResult": {
         "properties": {

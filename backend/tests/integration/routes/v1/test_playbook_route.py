@@ -66,7 +66,8 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "description": "How to optimise capacities over the investment periods.",
         },
         "period": {
-            "type": "number",
+            "type": "coordinate",
+            "dim": "period",
             "default": 2050,
             "required": False,
             "description": (

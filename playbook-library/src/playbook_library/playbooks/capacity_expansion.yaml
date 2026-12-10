@@ -16,7 +16,8 @@ inputs:
     default: overnight
     description: How to optimise capacities over the investment periods.
   period:
-    type: number
+    type: coordinate
+    dim: period
     default: 2050
     description: The investment period that overnight expansion decides what to build for.
 

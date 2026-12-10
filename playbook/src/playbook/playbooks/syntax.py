@@ -10,6 +10,7 @@ model refuses the other key. Each model accepts the field names `if_` and `with_
 well as the keys `if` and `with`. Dump a model with `by_alias=True` to write the keys.
 """
 
+import math
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from pydantic import (
@@ -21,6 +22,7 @@ from pydantic import (
     StrictInt,
     StringConstraints,
     Tag,
+    computed_field,
     model_validator,
 )
 
@@ -37,9 +39,61 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
-class _Input(Strict):
+class _Typed(Strict):
     model_config = ConfigDict(strict=True)
 
+
+class StringItem(_Typed):
+    type: Literal["string"]
+
+
+class NumberItem(_Typed):
+    type: Literal["number"]
+
+
+class BooleanItem(_Typed):
+    type: Literal["boolean"]
+
+
+class ChoiceItem(_Typed):
+    type: Literal["choice"]
+    options: list[str | Number] = Field(min_length=1)
+
+
+class CoordinateItem(_Typed):
+    """One member of the dimension `dim`, such as `2050` of `period`."""
+
+    type: Literal["coordinate"]
+    dim: Identifier
+
+
+ItemSpec = Annotated[
+    StringItem | NumberItem | BooleanItem | ChoiceItem | CoordinateItem,
+    Field(discriminator="type"),
+]
+
+
+_ITEM_TYPES: dict[str, type | tuple[type, ...]] = {
+    "string": str,
+    "number": (int, float),
+    "boolean": bool,
+    "coordinate": (str, int),
+}
+
+
+def item_problem(item: ItemSpec, value: object) -> str | None:
+    """Return why `value` does not fit `item`, or None when it fits."""
+    if isinstance(item, ChoiceItem):
+        listed = value in item.options and not isinstance(value, bool)
+        return None if listed else f"{value!r} is not one of {item.options}"
+    wrong_bool = isinstance(value, bool) and item.type in ("number", "coordinate")
+    nan = isinstance(value, float) and math.isnan(value)
+    if wrong_bool or nan or not isinstance(value, _ITEM_TYPES[item.type]):
+        return f"{value!r} is not a {item.type}"
+    return None
+
+
+class _Input(_Typed):
     description: str | None = None
     required: bool = False
 
@@ -56,24 +110,19 @@ class _Input(Strict):
         return self
 
 
-class StringInput(_Input):
-    type: Literal["string"]
+class StringInput(StringItem, _Input):
     default: str | None = None
 
 
-class NumberInput(_Input):
-    type: Literal["number"]
+class NumberInput(NumberItem, _Input):
     default: Number | None = None
 
 
-class BooleanInput(_Input):
-    type: Literal["boolean"]
+class BooleanInput(BooleanItem, _Input):
     default: bool | None = None
 
 
-class ChoiceInput(_Input):
-    type: Literal["choice"]
-    options: list[str | Number] = Field(min_length=1)
+class ChoiceInput(ChoiceItem, _Input):
     default: str | Number | None = None
 
     @model_validator(mode="after")
@@ -86,10 +135,58 @@ class ChoiceInput(_Input):
         return self
 
 
-InputSpec = Annotated[
-    StringInput | NumberInput | BooleanInput | ChoiceInput,
+class CoordinateInput(CoordinateItem, _Input):
+    default: str | int | None = None
+
+
+class ListInput(_Input):
+    """Entries that each fit `items`, such as `[2030, 2050]` for `items: {type: number}`."""
+
+    type: Literal["list"]
+    items: ItemSpec
+    default: list[Any] | None = None
+
+    @model_validator(mode="after")
+    def _default_fits_items(self) -> "ListInput":
+        for index, entry in enumerate(self.default or []):
+            problem = item_problem(self.items, entry)
+            if problem is not None:
+                raise ValueError(
+                    f"`default` entry {index} does not fit `items`: {problem}. "
+                    f"Change the entry, or `items`."
+                )
+        return self
+
+
+ScalarInput = Annotated[
+    StringInput | NumberInput | BooleanInput | ChoiceInput | CoordinateInput | ListInput,
     Field(discriminator="type"),
 ]
+
+
+class DictInput(Strict):
+    """Named entries, each an input of any type but `dict` with its own `required` and `default`."""
+
+    model_config = ConfigDict(strict=True)
+
+    type: Literal["dict"]
+    description: str | None = None
+    properties: dict[Identifier, ScalarInput] = Field(
+        min_length=1, json_schema_extra={"additionalProperties": False}
+    )
+
+    @computed_field
+    @property
+    def required(self) -> bool:
+        return any(spec.required for spec in self.properties.values())
+
+    @computed_field
+    @property
+    def default(self) -> dict[str, object]:
+        return {name: spec.default for name, spec in self.properties.items()}
+
+
+InputSpec = Annotated[ScalarInput | DictInput, Field(discriminator="type")]
 
 
 class _StepDoc(Strict):

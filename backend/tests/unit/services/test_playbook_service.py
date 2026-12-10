@@ -4,7 +4,7 @@
 
 import pytest
 from fastapi import HTTPException
-from playbook.playbooks import parse_doc
+from playbook.playbooks import parse_doc, resolve_inputs
 from playbook_library import library_catalogue
 from playbook_library.playbooks import LibraryPlaybook, library_playbooks
 
@@ -187,6 +187,79 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
         skipped_steps=[],
         resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
     )
+
+
+@pytest.mark.parametrize(
+    ("spec", "fix"),
+    [
+        ({"type": "coordinate", "dim": "period"}, "Give the input a `default`"),
+        ({"type": "list", "items": {"type": "number"}}, "Give the input a `default`"),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
+            "Give each entry under `properties` a `default`",
+        ),
+        (
+            {"type": "dict", "properties": {"period": {"type": "coordinate", "dim": "period"}}},
+            "Give each entry under `properties` a `default`",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "request_playbook",
+    [
+        lambda service: service.get_playbook("structured"),
+        lambda service: service.validate_playbook_config("structured", {}, {}),
+        lambda service: service.find_config_issues("structured", {}, {}),
+    ],
+    ids=["detail", "validate", "check-before-run"],
+)
+@pytest.mark.parametrize("inherited", [False, True], ids=["own", "inherited"])
+def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
+    spec, fix, request_playbook, inherited
+) -> None:
+    # Given a playbook with a list, dict or coordinate input that has no default
+    declaring = {
+        "name": "declaring",
+        "inputs": {"value": spec},
+        "steps": [{"id": "cluster", "block": "time_partition"}],
+    }
+    nested = {"id": "nested", "playbook": declaring, "inputs": "inherit"}
+    raw = {"name": "structured", "steps": [nested]} if inherited else declaring
+    service = _service_of({**raw, "name": "structured"})
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        request_playbook(service)
+    assert exc_info.value.status_code == 501
+    assert exc_info.value.detail == (
+        f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
+        f"{spec['type']} input. {fix}."
+    )
+
+
+def test_get_playbook_gives_the_defaults_of_list_dict_and_coordinate_inputs() -> None:
+    # Given
+    service = _service_of(
+        {
+            "name": "structured",
+            "inputs": {
+                "period": {"type": "coordinate", "dim": "period", "default": 2050},
+                "years": {"type": "list", "items": {"type": "number"}, "default": [2030, 2050]},
+                "aggregate": {
+                    "type": "dict",
+                    "properties": {"bus": {"type": "string", "default": "busmap"}},
+                },
+            },
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
+
+    # When
+    resolved = resolve_inputs(service.get_playbook("structured").inputs, {})
+
+    # Then
+    expected = {"period": "2050", "years": [2030, 2050], "aggregate": {"bus": "busmap"}}
+    assert resolved == expected, "a run reads a member as text"
 
 
 def test_get_playbook_lists_a_block_used_by_two_steps_once() -> None:

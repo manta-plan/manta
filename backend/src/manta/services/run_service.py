@@ -529,7 +529,7 @@ class RunService:
         run_uuid = uuid4()
         run_playbook = self.playbook_service.run_playbook(playbook, settings)
         run_document = run_playbook.to_doc().model_dump(
-            mode="json", by_alias=True, exclude_unset=True
+            mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
         )
 
         flow_run = run_deployment(
