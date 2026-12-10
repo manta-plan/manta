@@ -5,8 +5,11 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_QUERIES,
+  builtInQuery,
   checkOutput,
   compileQuerySql,
+  isAvailable,
+  queriesFor,
   resolveSnapshotParts,
 } from "./result-queries";
 
@@ -107,5 +110,27 @@ describe("built-in queries", () => {
   it("reads a share with no qualifying generation as zero, not missing", () => {
     const sql = BUILT_IN_QUERIES.find((query) => query.name === "electricity_shares")!.sql;
     expect(sql.match(/coalesce\(sum\(value\) FILTER/g), "both shares default to 0").toHaveLength(2);
+  });
+});
+
+describe("queries a result can answer", () => {
+  const loadShed = builtInQuery("load_shed")!;
+
+  it.each([
+    [new Set(["p", "p_shed"]), true],
+    [new Set(["p"]), false],
+  ])("lists load_shed only where p_shed is stored (%o)", (stored, available) => {
+    expect(isAvailable(loadShed, stored)).toBe(available);
+    expect(isAvailable(builtInQuery("dispatch")!, stored)).toBe(true);
+  });
+
+  it("swaps only a query whose raw table is missing for one with no rows", () => {
+    const queries = queriesFor(new Set(["p"]));
+    const sql = compileQuerySql("SELECT * FROM load_shed", "rec", queries);
+    expect(sql).not.toContain("p_shed");
+    expect(sql).toContain("WHERE false");
+    expect(queries.filter((query) => query.name !== "load_shed")).toEqual(
+      BUILT_IN_QUERIES.filter((query) => query.name !== "load_shed"),
+    );
   });
 });
