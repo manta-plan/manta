@@ -4,8 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
-import { getInitialSettings } from "../../playbook-config/steps";
-import type { PlaybookDetail } from "../../../utils/playbookTypes";
+import type { PlaybookDetail, RunSettings } from "../../../utils/playbookTypes";
 import {
   describeStepErrors,
   getActiveSteps,
@@ -19,7 +18,15 @@ import {
 import type { RunStep } from "../types";
 
 const playbook = fixture as unknown as PlaybookDetail;
-const settings = getInitialSettings(playbook);
+const settings: RunSettings = {
+  cluster: { name: "seg_730", segments: 730 },
+  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
+  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
+  dispatch: {
+    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
+    preparation: { load_shedding: {} },
+  },
+};
 
 function runStep(name: string, status: string): RunStep {
   return {
@@ -82,7 +89,7 @@ describe("getRunLogStepNames", () => {
 });
 
 describe("getStepErrors", () => {
-  it("is empty for the default settings", () => {
+  it("is empty for valid settings", () => {
     expect(getStepErrors(playbook, settings, []).size).toBe(0);
   });
 

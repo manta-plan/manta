@@ -12,17 +12,14 @@ export type JsonObject = Record<string, unknown>;
 export type FormContext = {
   defs: Defs;
   idPrefix: string;
-  /** The step's settings in the playbook's default settings, to spot edits. */
-  defaults: JsonObject;
   errors: FieldError[];
   /** Groups of top-level settings of which exactly one may be set. */
   exclusive: string[][];
   /** The `with` of the step, as written: a value may be an expression. */
   written: JsonObject;
   /**
-   * The settings the step receives as the backend's check resolved them: block defaults, the
-   * playbook's default settings and `with`, expressions evaluated. undefined while no check
-   * gave it.
+   * The settings the step receives as the backend's check resolved them: block defaults and
+   * `with`, expressions evaluated. undefined while no check gave it.
    */
   resolved: JsonObject | undefined;
   /** The settings the step receives: the form's value merged into `written`. */
@@ -35,7 +32,6 @@ export type PlaybookConfigFormProps = {
   onChange: (value: JsonObject) => void;
   /** Keeps element ids unique between steps. */
   idPrefix: string;
-  defaults?: JsonObject;
   errors?: FieldError[];
   exclusive?: string[][];
   written?: JsonObject;

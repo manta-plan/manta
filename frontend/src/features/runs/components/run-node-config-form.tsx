@@ -140,7 +140,6 @@ export function RunNodeConfigForm() {
         // A fieldset disables every input in it: a started run's settings only show.
         <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
           <PlaybookConfigForm
-            defaults={playbook.default_settings[step.id]}
             errors={errors}
             exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
             idPrefix={step.id}

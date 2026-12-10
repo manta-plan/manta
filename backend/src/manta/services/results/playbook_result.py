@@ -52,11 +52,6 @@ class GetPlaybookResult(BaseModel):
     that its nested playbooks pass up with `inputs: inherit`. A run that leaves out an
     input uses its `default`, and must give each input that is `required`."""
 
-    default_settings: dict
-    """The settings every run of this playbook starts from, by step id. The settings
-    of a run are merged over them (see PlaybookRequest.settings). The settings that
-    the `with` of a step sets are not in it."""
-
     doc: PlaybookDoc
     """The playbook as its author wrote it, with each nested playbook written out in
     place. The `if` and `with` of each step are as written: no expression is evaluated."""

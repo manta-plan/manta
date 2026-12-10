@@ -13,7 +13,6 @@ _AGGREGATION = {"snapshot": "seg_730", "bus": "country", "entity": "technology_g
 _SEGMENTS = "${{ inputs.time_segments }}"
 _WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
 _WRITTEN_AGGREGATION = {**_AGGREGATION, "snapshot": f"seg_{_SEGMENTS}"}
-_DEFAULT_SETTINGS = library_playbooks()[_LIBRARY_PLAYBOOK].default_settings
 _HIPO = {"solver_options": {"solver": "hipo"}}
 
 
@@ -87,7 +86,6 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             ),
         },
     }
-    assert body["default_settings"] == _DEFAULT_SETTINGS
     assert body["doc"]["inputs"] == body["inputs"]
     assert body["doc"]["steps"][:2] == [
         {

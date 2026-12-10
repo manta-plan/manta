@@ -4,11 +4,11 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../../playbook-config/__fixtures__/playbook-detail.json";
-import { getInitialSettings } from "../../playbook-config/steps";
 import type {
   PlaybookDetail,
   PlaybookIssue,
   RunInputs,
+  RunSettings,
   ValidatePlaybookConfigResponse,
 } from "../../../utils/playbookTypes";
 import type { GetRunResponse, ListRunsResponse } from "../types";
@@ -36,7 +36,15 @@ import * as playbooksApi from "../../playbooks/api";
 import { runsPageSize, useRunsStore } from "../store/runs-store";
 
 const playbook = fixture as unknown as PlaybookDetail;
-const defaultSettings = getInitialSettings(playbook);
+const draftSettings: RunSettings = {
+  cluster: { name: "seg_730", segments: 730 },
+  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
+  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
+  dispatch: {
+    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
+    preparation: { load_shedding: {} },
+  },
+};
 const validPlan: ValidatePlaybookConfigResponse = {
   valid: true,
   issues: [],
@@ -81,7 +89,7 @@ function page(
 
 const initialState = useRunsStore.getState();
 
-function newDraft(settings = defaultSettings, inputs: RunInputs = {}) {
+function newDraft(settings = draftSettings, inputs: RunInputs = {}) {
   return useRunsStore.getState().createDraft({
     projectId: project,
     playbook: playbook.name,
@@ -233,14 +241,14 @@ describe("paging", () => {
 describe("drafts", () => {
   it("creates a draft with a copy of the inputs and settings, newest first", () => {
     const inputs = { expansion_mode: "myopic" };
-    const first = newDraft(defaultSettings, inputs);
+    const first = newDraft(draftSettings, inputs);
     const second = newDraft();
 
     expect(useRunsStore.getState().drafts.map((draft) => draft.id)).toEqual([second.id, first.id]);
     expect(first.inputs).toEqual(inputs);
     expect(first.inputs).not.toBe(inputs);
-    expect(first.settings).toEqual(defaultSettings);
-    expect(first.settings).not.toBe(defaultSettings);
+    expect(first.settings).toEqual(draftSettings);
+    expect(first.settings).not.toBe(draftSettings);
     expect(first.scenarioLabel).toBe("Scenario A");
   });
 
@@ -257,7 +265,7 @@ describe("drafts", () => {
   });
 
   it("replaces the inputs with a new object, and clears the start error", () => {
-    const draft = newDraft(defaultSettings, { expansion_mode: "overnight" });
+    const draft = newDraft(draftSettings, { expansion_mode: "overnight" });
     useRunsStore.setState({ startError: "This configuration cannot be run yet." });
 
     useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
@@ -293,7 +301,7 @@ describe("planDraft", () => {
       ...validPlan,
       skipped_steps: [["expansion_myopic"], ["plan", "expansion_perfect"]],
     });
-    const draft = newDraft(defaultSettings, { expansion_mode: "overnight" });
+    const draft = newDraft(draftSettings, { expansion_mode: "overnight" });
 
     await useRunsStore.getState().planDraft(draft.id);
 
@@ -407,19 +415,19 @@ describe("startDraft", () => {
   it("sends the inputs and settings it checked, removes the draft and refreshes the list", async () => {
     ready();
     const inputs = { expansion_mode: "overnight" };
-    const draft = newDraft(defaultSettings, inputs);
+    const draft = newDraft(draftSettings, inputs);
 
     const uuid = await useRunsStore.getState().startDraft(draft.id);
 
     expect(uuid).toBe("run-1");
     expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
       inputs,
-      settings: playbook.default_settings,
+      settings: draftSettings,
     });
     expect(runsApi.createRun).toHaveBeenCalledWith(project, {
       playbook: playbook.name,
       inputs,
-      settings: playbook.default_settings,
+      settings: draftSettings,
       dataRecord,
     });
     expect(useRunsStore.getState().drafts).toEqual([]);
@@ -442,7 +450,7 @@ describe("startDraft", () => {
 
   it("does not send a draft with a step error", async () => {
     ready();
-    const draft = newDraft({ ...defaultSettings, cluster: { name: "hourly", n_hours: 2.5 } });
+    const draft = newDraft({ ...draftSettings, cluster: { name: "hourly", n_hours: 2.5 } });
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
@@ -514,7 +522,7 @@ describe("startDraft", () => {
         ...validPlan,
         resolved_settings: { cluster: { ...cluster, segments: null } },
       });
-      const draft = newDraft({ ...defaultSettings, cluster });
+      const draft = newDraft({ ...draftSettings, cluster });
 
       expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
       expect(useRunsStore.getState().startError).toBe(expectedError);

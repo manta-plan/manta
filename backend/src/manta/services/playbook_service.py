@@ -12,6 +12,7 @@ from playbook.playbooks import (
     PlannedBlock,
     PlannedGroup,
     Playbook,
+    PlaybookDoc,
     PlaybookHasIssuesError,
     PlaybookIssue,
     PlaybookStep,
@@ -30,7 +31,7 @@ from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, Lis
 # MVP corner-cut, not the intended shape — see the TODO on these two
 # dependencies in backend/pyproject.toml.
 from playbook_library import library_catalogue
-from playbook_library.playbooks import LibraryPlaybook, library_playbooks
+from playbook_library.playbooks import library_playbooks
 
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
@@ -173,7 +174,7 @@ def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
 class PlaybookService:
     def __init__(
         self,
-        playbooks: dict[str, LibraryPlaybook] = Depends(library_playbooks),
+        playbooks: dict[str, PlaybookDoc] = Depends(library_playbooks),
         catalogue: Catalogue = Depends(library_catalogue),
     ) -> None:
         self.playbooks = playbooks
@@ -183,18 +184,17 @@ class PlaybookService:
         items = [
             PlaybookSummaryResult(
                 name=name,
-                steps=list(map(_build_step_summary_result, playbook.doc.steps)),
+                steps=list(map(_build_step_summary_result, doc.steps)),
             )
-            for name, playbook in self.playbooks.items()
+            for name, doc in self.playbooks.items()
         ]
         return ListPlaybooksResult(items=items, total=len(items))
 
     def get_playbook(self, playbook_name: str) -> GetPlaybookResult:
-        library_playbook, playbook = self._get_library_playbook(playbook_name)
+        playbook = self._get_library_playbook(playbook_name)
         return GetPlaybookResult(
             name=playbook_name,
             inputs=effective_inputs(playbook),
-            default_settings=library_playbook.default_settings,
             doc=playbook.to_doc(),
             blocks=_blocks_of(playbook),
         )
@@ -203,16 +203,13 @@ class PlaybookService:
         """Return the playbook a run of `playbook_name` with `settings` uses.
 
         `settings` has the settings of a step under its path (see `_block_step_paths`).
-        The default settings of the library playbook are merged into the `with` of each
-        step first, and then the settings of the run, with `apply_settings`. So a run
-        can replace a default.
+        They are merged into the `with` of each step with `apply_settings`.
 
         Raises:
             PlaybookHasIssuesError: If a setting cannot be applied.
         """
-        library_playbook, playbook = self._get_library_playbook(playbook_name)
-        with_defaults = apply_settings(playbook, library_playbook.default_settings)
-        return apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
+        playbook = self._get_library_playbook(playbook_name)
+        return apply_settings(playbook, _settings_by_step_id(playbook, settings))
 
     def find_config_issues(
         self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
@@ -275,11 +272,11 @@ class PlaybookService:
             resolved_settings=_resolved_settings(planned),
         )
 
-    def _get_library_playbook(self, playbook_name: str) -> tuple[LibraryPlaybook, Playbook]:
-        library_playbook = self.playbooks.get(playbook_name)
-        if library_playbook is None:
+    def _get_library_playbook(self, playbook_name: str) -> Playbook:
+        doc = self.playbooks.get(playbook_name)
+        if doc is None:
             raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
-        playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
+        playbook = playbook_from_doc(doc, catalogue=self.catalogue)
         for name, spec in effective_inputs(playbook).items():
             _check_input(playbook_name, name, spec)
-        return library_playbook, playbook
+        return playbook

@@ -50,7 +50,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
-   The detail has the playbook's inputs, its `default_settings`, its steps as written under `doc`, and the settings schema of each block under `blocks`:
+   The detail has the playbook's inputs, its steps as written under `doc`, and the settings schema of each block under `blocks`:
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
@@ -69,7 +69,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
      -d '{"inputs": {"expansion_mode": "monthly"}}'
    ```
 
-   Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
+   Sending `{}` instead checks the playbook with the default of each input, which has no issues.
    An answer without issues also has the plan of the run.
    `skipped_steps` lists the steps that the inputs leave out, and `resolved_settings` has the settings that each remaining block step receives.
    Do not send `resolved_settings` back as the `settings` of a run.
@@ -79,8 +79,8 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
-   Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
-   `playbook.settings` has the settings of a step under its step path, such as `expansion`, and they are merged over the `default_settings`.
+   Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input, and each step with its `with`.
+   `playbook.settings` has the settings of a step under its step path, such as `expansion`, and they are merged into the step's `with`.
    Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
 
    ```bash

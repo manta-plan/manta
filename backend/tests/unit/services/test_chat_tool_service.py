@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 from playbook.playbooks import parse_doc
 from playbook_library import library_catalogue
-from playbook_library.playbooks import LibraryPlaybook, library_playbooks
+from playbook_library.playbooks import library_playbooks
 
 from manta.entities import Project, Run, User
 from manta.services.chat_tool_service import RUN_NOT_FOUND_MESSAGE, ChatToolService
@@ -456,7 +456,6 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
 
     # Then
     assert overview["inputs"]["expansion_mode"]["default"] == "overnight"
-    assert overview["default_settings"] == {}, "a library playbook ships no default settings"
     assert [(s["step"], s["block"]) for s in overview["steps"]] == [
         ("cluster", "time_partition"),
         ("expansion_overnight", "overnight_capacity_expansion"),
@@ -474,7 +473,6 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     assert step["with"]["optimize_config"]["solver_options"] == {"solver": "simplex"}, (
         "the `with` is as the playbook writes it"
     )
-    assert step["default_settings"] == {}
     assert step["settings_schema"]["type"] == "object"
 
 
@@ -490,10 +488,7 @@ def test_get_config_schema_says_a_nested_playbook_step_has_no_settings_of_its_ow
             ],
         }
     )
-    playbooks = PlaybookService(
-        playbooks={doc.name: LibraryPlaybook(doc=doc, default_settings={})},
-        catalogue=library_catalogue(),
-    )
+    playbooks = PlaybookService(playbooks={doc.name: doc}, catalogue=library_catalogue())
     service = _service(playbook_service=playbooks)
 
     # When

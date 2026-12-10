@@ -11,7 +11,7 @@ With a playbook you can formulate an analysis of your energy system without writ
 ## What a playbook is made of
 
 A **block** is one piece of modelling work on an energy model, such as aggregating its time series or optimising future technology capacities.
-A **playbook** is a set of blocks in a fixed order, together with default settings for each of them.
+A **playbook** is a set of blocks in a fixed order, together with the settings it gives each of them.
 Each block takes the model the previous block produced and does its work.
 It then passes a new version of the model to the next block, or back to the app.
 An **input** is a value that you set for the whole playbook, such as the expansion mode.

@@ -54,7 +54,7 @@ EXPANSIONS = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 
 
 def test_the_library_ships_two_playbooks_that_start_by_clustering():
-    steps = {name: [step.id for step in p.doc.steps] for name, p in library_playbooks().items()}
+    steps = {name: [step.id for step in doc.steps] for name, doc in library_playbooks().items()}
     assert steps == {
         "capacity-expansion": ["cluster", *EXPANSIONS],
         "capacity-expansion-plus-dispatch": ["cluster", *EXPANSIONS, "dispatch"],
@@ -76,11 +76,6 @@ DISPATCH = {
     "optimize_config": {**HIGHS, **SIMPLEX},
     "preparation": {"load_shedding": {}},
 }
-
-
-@pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
-def test_a_shipped_playbook_ships_no_default_settings(name):
-    assert library_playbooks()[name].default_settings == {}
 
 
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)

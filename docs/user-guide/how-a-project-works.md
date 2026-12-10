@@ -86,7 +86,7 @@ You can compare scenarios side by side, to see which changes each one makes and 
 ## Playbooks
 
 A playbook is a set of blocks chained together into an analysis that you can run.
-It has default settings for each of its blocks, so you change only the settings that your study needs.
+It gives each of its blocks the settings it needs, so you change only the settings that your study needs.
 
 !!! note "New playbooks"
 

@@ -127,8 +127,6 @@ export type PlaybookDetail = {
   name: string;
   /** The inputs a run takes, by name: the playbook's own and those its nested playbooks pass up. */
   inputs: Record<string, InputSpec>;
-  /** The settings every run starts from, by step id. The backend merges a run's settings over them. */
-  default_settings: Record<string, StepSettings>;
   doc: PlaybookDoc;
   /** Every block a step runs, by block name. */
   blocks: Record<string, PlaybookBlock>;

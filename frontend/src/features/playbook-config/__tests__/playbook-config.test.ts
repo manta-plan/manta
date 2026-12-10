@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import type { PlaybookDetail } from "../../../utils/playbookTypes";
+import type { PlaybookDetail, RunSettings } from "../../../utils/playbookTypes";
 import {
   collectGroups,
   groupLabel,
@@ -17,6 +17,15 @@ import { getInitialSettings, getPlaybookSteps } from "../steps";
 import { validateStep } from "../validation";
 
 const playbook = fixture as unknown as PlaybookDetail;
+const validSettings: RunSettings = {
+  cluster: { name: "seg_730", segments: 730 },
+  expansion_overnight: { aggregation: { snapshot: "seg_730" } },
+  expansion_myopic: { aggregation: { snapshot: "seg_730" } },
+  dispatch: {
+    optimize_config: { horizon_hours: 168, overlap_hours: 24 },
+    preparation: { load_shedding: {} },
+  },
+};
 const steps = getPlaybookSteps(playbook);
 const step = (id: string) => steps.find((item) => item.id === id)!;
 
@@ -64,17 +73,18 @@ describe("steps", () => {
     });
   });
 
-  it("starts a run from a copy of the defaults of each block step", () => {
-    const initial = getInitialSettings(playbook);
-
-    expect(initial).toEqual(playbook.default_settings);
-    expect(initial.cluster).not.toBe(playbook.default_settings.cluster);
+  it("starts a run from no settings for each block step", () => {
+    expect(getInitialSettings(playbook)).toEqual({
+      cluster: {},
+      expansion_overnight: {},
+      expansion_myopic: {},
+      dispatch: {},
+    });
   });
 
-  it("starts a step without defaults from no settings, and leaves a nested playbook out", () => {
+  it("leaves a nested playbook step out of the settings a run starts from", () => {
     const nested: PlaybookDetail = {
       ...playbook,
-      default_settings: { plan: { cluster: { segments: 5 } } },
       doc: {
         ...playbook.doc,
         steps: [
@@ -123,9 +133,9 @@ describe("setting labels", () => {
 });
 
 describe("validation", () => {
-  it("accepts the default settings of every step", () => {
+  it("accepts valid settings for every step", () => {
     for (const s of steps) {
-      expect(validateStep(s, playbook.default_settings[s.id] ?? {})).toEqual([]);
+      expect(validateStep(s, validSettings[s.id])).toEqual([]);
     }
   });
 
@@ -191,10 +201,8 @@ describe("validation", () => {
 });
 
 describe("buildSettings", () => {
-  it("keeps the default settings as they are", () => {
-    expect(buildSettings(playbook, getInitialSettings(playbook))).toEqual(
-      playbook.default_settings,
-    );
+  it("keeps valid settings as they are", () => {
+    expect(buildSettings(playbook, validSettings)).toEqual(validSettings);
   });
 
   it("drops unknown and const keys but keeps every step", () => {
@@ -225,25 +233,6 @@ describe("buildSettings", () => {
       name: "hourly",
       segments: null,
       n_hours: 3,
-    });
-  });
-
-  it("sends the block's default for a playbook default the user reset", () => {
-    const settings = {
-      ...getInitialSettings(playbook),
-      // `segments` and the nested `horizon_hours` are reset: the playbook's defaults set both.
-      cluster: { name: "hourly", n_hours: 3 },
-      dispatch: { optimize_config: { overlap_hours: 12 }, preparation: { load_shedding: null } },
-    };
-    const built = buildSettings(playbook, settings);
-    const horizon =
-      playbook.blocks.rolling_horizon_dispatch.config_schema.$defs!
-        .PyPSAOptimizeRollingHorizonConfig.properties!.horizon_hours;
-
-    expect(built.cluster).toEqual({ name: "hourly", n_hours: 3, segments: null });
-    expect(built.dispatch).toEqual({
-      optimize_config: { overlap_hours: 12, horizon_hours: horizon.default },
-      preparation: { load_shedding: null },
     });
   });
 

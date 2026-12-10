@@ -37,7 +37,7 @@ Nothing runs and no solver starts while a user prepares a run.
 The backend serves everything from the catalogue, without importing a block.
 
 `GET /v1/playbooks` lists the playbooks `playbook-library` ships.
-`GET /v1/playbooks/{playbook_name}` returns one: its inputs, its default settings, its steps as written in the playbook, and the summary and settings schema of each block.
+`GET /v1/playbooks/{playbook_name}` returns one: its inputs, its steps as written in the playbook, and the summary and settings schema of each block.
 
 `POST /v1/playbooks/{playbook_name}/validate` checks a set of input values and settings, and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types and issues are the expected answer.
@@ -46,7 +46,7 @@ So an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
 Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with the settings that its steps write, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
@@ -55,7 +55,7 @@ The web app does not use these endpoints yet: it starts the playbook you pick wi
 1. It finds the project and refuses a user who does not own it.
 2. It finds the playbook by name in `playbook-library`.
    The request has the input values under `inputs`, and the settings of each step under `settings`, by step path such as `plan/expansion_myopic`.
-3. It merges the playbook's default settings and then the request's settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
+3. It merges the request's settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
    It refuses the run with HTTP 422 and every issue if any are found.
 4. It counts the user's active runs, and refuses the run with HTTP 429 if they already have as many as one user may have at once.
 5. It starts a `run-playbook` flow run, without waiting for it.

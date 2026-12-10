@@ -45,7 +45,7 @@ The **Runs** page opens, with the runs of this project.
    The **Create a new run** dialog opens.
 2. In **Data record**, pick the data record to run on.
 3. In **Playbook**, pick a playbook.
-   The canvas shows its steps from left to right, set to the playbook's default settings.
+   The canvas shows its steps from left to right, set to the settings that the playbook gives them.
 4. If the playbook has inputs, such as **Expansion Mode**, set a value for each under **Playbook**.
    Each input starts at the default that the playbook gives it.
    The canvas shows only the steps that run with these values.
