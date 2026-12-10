@@ -13,7 +13,8 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Callable
+import threading
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -114,6 +115,94 @@ def prefix_of(name: str) -> str:
     return f"{CATALOG}.{quote(name)}"
 
 
+Progress = Callable[[str, int | None, int | None], None]
+
+
+def _silent(step: str, done: int | None = None, total: int | None = None) -> None:
+    """The progress of a build that nobody follows."""
+
+
+class Build:
+    """A registration being built on the session's thread, and the lines of its progress.
+
+    The thread appends a `step` line as each step starts, and finishes the build with a
+    registration or an error. Any number of readers follow it on the event loop, each from
+    its own position, so a reader that joins late starts at the step the build is in.
+    """
+
+    def __init__(
+        self,
+        request: RegistrationRequest,
+        loop: asyncio.AbstractEventLoop,
+        release: Callable[[], None],
+    ) -> None:
+        self.request = request
+        self._loop = loop
+        self._release = release
+        self._lines: list[dict[str, Any]] = []
+        self._lock = threading.Lock()
+        self._finished = False
+        self._followed = False
+        self._registration: Registration | None = None
+        self._error: Exception | None = None
+        self._waiters: list[asyncio.Event] = []
+
+    def progress(self, step: str, done: int | None = None, total: int | None = None) -> None:
+        line: dict[str, Any] = {"type": "step", "step": step}
+        if done is not None and total is not None:
+            line |= {"done": done, "total": total}
+        with self._lock:
+            self._lines.append(line)
+        self._loop.call_soon_threadsafe(self._wake)
+
+    def finish(self, registration: Registration | None, error: Exception | None) -> None:
+        with self._lock:
+            self._registration, self._error = registration, error
+        self._loop.call_soon_threadsafe(self._complete)
+
+    def _wake(self) -> None:
+        waiters, self._waiters = self._waiters, []
+        for waiter in waiters:
+            waiter.set()
+
+    def _complete(self) -> None:
+        self._finished = True
+        self._release()
+        self._wake()
+
+    async def _changed(self) -> None:
+        waiter = asyncio.Event()
+        self._waiters.append(waiter)
+        await waiter.wait()
+
+    async def wait(self) -> None:
+        while not self._finished:
+            await self._changed()
+
+    async def lines(self) -> AsyncIterator[dict[str, Any] | Registration]:
+        """The `step` lines, then the registration, or the `error` line when the build failed
+        after its first step. A build that failed before any step raises its error instead, so
+        the caller can still answer a status code. The first reader starts at the first line, and a
+        reader that joins later at the step the build is in."""
+        position = max(len(self._lines) - 1, 0) if self._followed else 0
+        self._followed = True
+        while True:
+            if position < len(self._lines):
+                yield self._lines[position]
+                position += 1
+            elif self._finished:
+                break
+            else:
+                await self._changed()
+        if self._error is not None and not self._lines:
+            raise self._error
+        if self._error is not None:
+            step = self._lines[-1]["step"]
+            yield {"type": "error", "step": step, "detail": str(self._error)}
+        elif self._registration is not None:
+            yield self._registration
+
+
 class Session:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -122,6 +211,7 @@ class Session:
         self._workspace: Workspace
         self._uri: str
         self._registrations: dict[str, Registration] = {}
+        self._builds: dict[str, Build] = {}
 
     async def call[T](self, fn: Callable[..., T], *args: Any) -> T:
         return await asyncio.wrap_future(self._thread.submit(fn, *args))
@@ -149,18 +239,48 @@ class Session:
             raise NotFoundError(f"{name} is not registered")
         return self._registrations[name]
 
-    def register(self, name: str, request: RegistrationRequest) -> Registration:
+    async def registration(self, name: str, request: RegistrationRequest) -> Build | Registration:
+        """The registration when it exists for this request, else the build to follow: the one
+        in flight for an equal request, else a new one, after any build of another request."""
+        loop = asyncio.get_running_loop()
+        while (running := self._builds.get(name)) is not None:
+            if running.request == request:
+                return running
+            await running.wait()
+        existing = self._registrations.get(name)
+        if existing is not None and existing.request == request:
+            return existing
+
+        def release() -> None:
+            del self._builds[name]
+
+        build = Build(request, loop, release)
+        self._builds[name] = build
+        self._thread.submit(self._build_registration, name, request, build)
+        return build
+
+    def _build_registration(self, name: str, request: RegistrationRequest, build: Build) -> None:
+        try:
+            registration = self.register(name, request, build.progress)
+        except Exception as e:
+            build.finish(None, e)
+        else:
+            build.finish(registration, None)
+
+    def register(
+        self, name: str, request: RegistrationRequest, progress: Progress = _silent
+    ) -> Registration:
         existing = self._registrations.get(name)
         if existing is not None and existing.request == request:
             return existing
         if existing is None:
-            registration = self._create(name, request)
+            registration = self._create(name, request, progress)
         else:
             self.unregister(name)
             try:
-                registration = self._create(name, request)
+                registration = self._create(name, request, progress)
             except BaseException:
-                self._registrations[name] = self._create(name, existing.request)
+                self._registrations[name] = self._create(name, existing.request, _silent)
                 raise
         self._registrations[name] = registration
         return registration
@@ -174,18 +294,21 @@ class Session:
         except KeyError as e:
             raise NotFoundError(f"{store} has no revision {revision}") from e
 
-    def _create(self, name: str, request: RegistrationRequest) -> Registration:
+    def _create(self, name: str, request: RegistrationRequest, progress: Progress) -> Registration:
         if isinstance(request, DiffRegistration):
-            return self._create_diff(name, request)
+            return self._create_diff(name, request, progress)
         revision = self._revision(request.store, request.revision)
+        progress("views")
         revision.record.register(name)
         try:
-            return self._build(name, request, revision)
+            return self._build(name, request, revision, progress)
         except BaseException:
             self._workspace.unregister(name)
             raise
 
-    def _build(self, name: str, request: ViewRegistration, revision: Revision) -> Registration:
+    def _build(
+        self, name: str, request: ViewRegistration, revision: Revision, progress: Progress
+    ) -> Registration:
         con = self._workspace.con
         prefix = prefix_of(name)
         record = revision.record
@@ -193,19 +316,27 @@ class Session:
             "dimensions": sorted(record.dimensions),
             "properties": sorted(record.properties),
             "attributes": sorted(record.attributes),
-            "static": create_static_views(con, prefix, record.schema),
-            "summary": create_summary(con, prefix, record.schema),
         }
+        progress("static")
+        views["static"] = create_static_views(con, prefix, record.schema)
+        views["summary"] = create_summary(
+            con, prefix, record.schema, lambda done, total: progress("summary", done, total)
+        )
+        if request.packs:
+            progress("packs")
         for pack in sorted(request.packs):
             views[pack] = create_pack(con, prefix, pack, record.schema)
         manifest = _MANIFEST.dump_python(revision.manifest, mode="json")
         return Registration(request=request, prefix=prefix, manifest=manifest, views=views)
 
-    def _create_diff(self, name: str, request: DiffRegistration) -> Registration:
+    def _create_diff(
+        self, name: str, request: DiffRegistration, progress: Progress
+    ) -> Registration:
         after = self._revision(request.store, request.after)
         before = self._revision(request.store, request.before)
         written = self._written_between(request.store, after, before)
         after_name, before_name = f"_{name}_after", f"_{name}_before"
+        progress("diff")
         con = self._workspace.con
         after.record.register(after_name)
         try:

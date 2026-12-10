@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 import duckdb
 import httpx
 import pytest
-from conftest import PERIODS, STORE, Register, Revisions, remote
+from conftest import PERIODS, STORE, Register, Revisions, remote, result
 from datarecord import Workspace
 
 CLAIM_META = {"manta.kind": "scenario", "manta.created_by": "a-user"}
@@ -167,7 +167,7 @@ def test_commit_reads_back(
 
     assert response.status_code == 201, response.text
     revision = response.json()["manifest"]["id"]
-    prefix = register("committed", revision, store=store).raise_for_status().json()["prefix"]
+    prefix = result(register("committed", revision, store=store))["prefix"]
     assert remote(quack, query.format(prefix)) == expected
 
 

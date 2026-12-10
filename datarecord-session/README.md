@@ -35,7 +35,7 @@ Every call needs the header `Authorization: Bearer <API secret>`, and gets `401`
 | Call | Body | Answer |
 | --- | --- | --- |
 | `GET /health` | | `{"status": "ok"}` |
-| `PUT /registrations/{name}` | `{"kind": "view", "store": "<store>", "revision": "<uuid>", "packs": ["pypsa-eur"]}` or `{"kind": "diff", "store": "<store>", "after": "<uuid>", "before": "<uuid>"}` | The same as `GET /registrations/{name}` |
+| `PUT /registrations/{name}` | `{"kind": "view", "store": "<store>", "revision": "<uuid>", "packs": ["pypsa-eur"]}` or `{"kind": "diff", "store": "<store>", "after": "<uuid>", "before": "<uuid>"}` | NDJSON stream, `200` `application/x-ndjson`, one compact JSON object per line: `{"type":"step","step":...}` lines, then one `{"type":"result","result":<GET /registrations/{name}>}` line, or one `{"type":"error","step":...,"detail":...}` line when the build fails after its first line. A refused or unknown request answers its status (`404`, `422`) with no line. |
 | `GET /registrations` | | The registered names, as a list. |
 | `GET /registrations/{name}` | | The name, the prefix, the request's fields, the revision's manifest (empty for a diff), and the view names by kind. |
 | `DELETE /registrations/{name}` | | `204` |
@@ -44,6 +44,12 @@ Every call needs the header `Authorization: Bearer <API secret>`, and gets `401`
 A registration name matches `[a-z0-9][a-z0-9_-]{0,62}`, so it has at most 63 characters, and is none of `main`, `information_schema`, `pg_catalog`, `manta`, `memory`, `system` and `temp`.
 A store name is a folder directly under the root: it matches `[A-Za-z0-9][A-Za-z0-9._-]*` and does not contain `..`.
 The session answers `422` to any other name and `404` to an unknown revision or registration.
+A view registration streams the steps `views`, `static`, `summary` (with `done` and `total`: one line per attribute with stored rows, and a first line with `done` 0) and, with packs, `packs`.
+A diff streams the step `diff`.
+A `PUT` of the body of a registration that exists answers the `result` line alone.
+A `PUT` of the body of a registration that is being built joins that build, streaming from its current step on.
+Builds run one at a time.
+
 A second `PUT` of the same body changes nothing, and a `PUT` of another body replaces the registration.
 
 A commit applies the operations in order to a working record on the claim's parent and commits it into the claim, with the claim's `meta` plus `manta.committed_at`.
