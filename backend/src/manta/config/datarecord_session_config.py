@@ -15,6 +15,8 @@ from manta.services.datarecord_session_launcher import (
     DatarecordSessionLimits,
     DockerDatarecordSessionLauncher,
 )
+from manta.services.quack_upstreams import QuackUpstreams
+from manta.services.worker_state import worker_state_path
 
 
 def datarecord_session_image() -> str:
@@ -64,3 +66,8 @@ def get_datarecord_session_launcher() -> DatarecordSessionLauncher:
 @lru_cache
 def get_datarecord_session_http() -> httpx2.Client:
     return httpx2.Client(timeout=60)
+
+
+@lru_cache
+def get_quack_upstreams() -> QuackUpstreams:
+    return QuackUpstreams(worker_state_path("quack-upstreams"))

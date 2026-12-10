@@ -20,7 +20,6 @@ import logging
 import math
 import threading
 import time
-from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -61,6 +60,7 @@ from manta.services.results.chat_result import (
     GetChatStatusResult,
 )
 from manta.services.run_service import RunService
+from manta.services.worker_state import SharedHits, Slots, worker_state_path
 
 logger = logging.getLogger(__name__)
 
@@ -104,22 +104,19 @@ with Manta."""
 
 
 class ChatUsageWindow:
-    """Counts the messages each user sent in the last 24 hours, in memory.
+    """Counts the messages each user sent in the last 24 hours.
 
-    Holds a timestamp per message and nothing else. It lives in this process only:
-    a restart empties it, and with several backend processes each one counts for
-    itself, so a user can send up to the limit on each. That is enough to keep one
-    user from running up cost on a single-process deployment, and no more than
-    that. Real rate limiting is #210.
+    It has a timestamp per message and nothing else, in `sent`, which every worker of
+    the backend shares. A restart of the backend empties it. That is enough to keep
+    one user from running up cost, and no more than that. Real rate limiting is #210.
     """
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._sent: dict[int, deque[float]] = {}
+    def __init__(self, sent: SharedHits) -> None:
+        self._sent = sent
 
     def used(self, user_id: int) -> int:
-        with self._lock:
-            return len(self._recent(user_id, time.time()))
+        with self._sent.open() as sent:
+            return len(_recent(sent, user_id, time.time()))
 
     def record(self, user_id: int, limit: int) -> int | None:
         """Counts one more message for the user, unless they are at `limit`. Then
@@ -127,29 +124,31 @@ class ChatUsageWindow:
         returned. Checking and counting are one step, so two messages sent at the
         same moment cannot both take the last place."""
         now = time.time()
-        with self._lock:
-            sent = self._recent(user_id, now)
-            if len(sent) >= limit:
+        with self._sent.open() as sent:
+            recent = _recent(sent, user_id, now)
+            if len(recent) >= limit:
                 # With a limit of 0 there is nothing to wait for.
-                oldest = sent[0] if sent else now
+                oldest = recent[0] if recent else now
                 return max(1, math.ceil(oldest + _DAILY_WINDOW_SECONDS - now))
-            sent.append(now)
-            self._sent[user_id] = sent
+            recent.append(now)
+            sent[str(user_id)] = recent
             return None
 
-    def _recent(self, user_id: int, now: float) -> deque[float]:
-        sent = self._sent.get(user_id) or deque()
-        while sent and sent[0] <= now - _DAILY_WINDOW_SECONDS:
-            sent.popleft()
-        if not sent:
-            # So a user who stopped chatting does not stay in memory.
-            self._sent.pop(user_id, None)
-        return sent
+
+def _recent(sent: dict[str, list[float]], user_id: int, now: float) -> list[float]:
+    """The times of the user's messages of the last 24 hours, oldest first. A user with
+    none is taken out of `sent`, so one who stopped chatting does not stay in it."""
+    recent = [at for at in sent.get(str(user_id), []) if at > now - _DAILY_WINDOW_SECONDS]
+    if recent:
+        sent[str(user_id)] = recent
+    else:
+        sent.pop(str(user_id), None)
+    return recent
 
 
 @lru_cache
 def get_chat_usage_window() -> ChatUsageWindow:
-    return ChatUsageWindow()
+    return ChatUsageWindow(SharedHits(worker_state_path("chat-messages")))
 
 
 class _ModelError(Exception):
@@ -230,7 +229,7 @@ class ChatService:
         tool_service: ChatToolService = Depends(),
         run_service: RunService = Depends(),
         client: httpx2.Client = Depends(get_chat_http_client),
-        slots: threading.BoundedSemaphore = Depends(get_chat_slots),
+        slots: Slots = Depends(get_chat_slots),
         usage: ChatUsageWindow = Depends(get_chat_usage_window),
         enabled: bool = Depends(chat_enabled),
         base_url: str = Depends(chat_base_url),

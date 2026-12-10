@@ -23,6 +23,9 @@ GUEST_LOGIN_ENABLED
 # the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
+# How many processes serve the backend. Each one uses about one CPU core at
+# most.
+APP_WORKERS
 # The memory limit, in MiB, and the CPU limit of every block container and of
 # every datarecord session container. 0 is no limit.
 MANTA_BLOCK_MEMORY_LIMIT_MB
