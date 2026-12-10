@@ -116,6 +116,12 @@ function restartedByAnotherClient(project: string) {
   backend.registered.clear();
 }
 
+/** Reads twice: the first read opens the session, which forgets what it registered, so the second leaves the registrations cached. */
+async function warm(handle: RecordHandle, sql: string) {
+  await handle.serverQuery(sql);
+  await handle.serverQuery(sql);
+}
+
 const uuid = () => randomUUID();
 
 beforeEach(() => {
@@ -133,7 +139,7 @@ describe("a read after the session restarted", () => {
     const handle = new RecordHandle(project, "store", revision, new Map());
     readRegistrations(project);
     const sql = `SELECT * FROM ${handle.name("attributes.p_nom")}`;
-    await handle.serverQuery(sql);
+    await warm(handle, sql);
     restartedByAnotherClient(project);
     world.events.length = 0;
 
@@ -156,7 +162,7 @@ describe("a read after the session restarted", () => {
     );
     readRegistrations(project);
     const sql = `SELECT * FROM ${handle.diff("scenario")}.changes`;
-    await handle.serverQuery(sql);
+    await warm(handle, sql);
     restartedByAnotherClient(project);
     world.events.length = 0;
 
@@ -177,7 +183,7 @@ describe("a read after the session restarted", () => {
     const handle = new RecordHandle(project, "store", base, new Map()).withRevision(result);
     readRegistrations(project);
     const sql = `SELECT * FROM ${handle.name("attributes.p_nom")}`;
-    await handle.serverQuery(sql);
+    await warm(handle, sql);
     restartedByAnotherClient(project);
     world.events.length = 0;
 

@@ -49,7 +49,8 @@ Only the open starts the session when it is stopped, and restarts it when it doe
 The backend keeps no registration: a started session holds none, and the frontend puts each one it needs again.
 The other four routes answer 409 `no_session` when no session runs, as under [no running session](#no-running-session).
 The HTTP client of the backend waits 60 seconds for an answer of the session.
-For the two routes that stream, [open a session](#open-a-session) and [put a registration](#put-a-registration), this wait applies between two lines.
+For [put a registration](#put-a-registration), which passes the lines of the session on, this wait applies between two chunks of its answer, not between two lines.
+[Open a session](#open-a-session) makes its own lines, so this wait does not bound it.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
@@ -73,7 +74,8 @@ The `detail` is an object, which sets this 409 apart from the other 409 answers 
 {"detail": {"code": "no_session", "message": "No active datarecord session for project <uuid>, open it with POST /v1/projects/<uuid>/datarecord-session"}}
 ```
 
-The call changes nothing: the commit claims no revision, and no route starts the session.
+A call that the backend rejects before it reaches the session changes nothing: the commit claims no revision, and no route starts the session.
+A registration call whose connection drops after the session received it may have changed the registration, so the frontend registers again.
 The frontend opens the session with [open a session](#open-a-session), then repeats the call once.
 
 ## Streamed answers
@@ -139,7 +141,8 @@ The answer is a stream, as under [streamed answers](#streamed-answers).
 | The session refuses the body, for example a reserved name, a store name with `/` or `..`, or an unknown view pack | 422, a list from the session | Fix the input. |
 | The session builds the registration | 200, as under [streamed answers](#streamed-answers): the steps `views`, `static`, `summary` with `done` of `total`, and `packs` for a view, the step `diff` for a diff, then the `result`, the description of the registration | Show the step. |
 | The registration exists already | 200, the `result` line alone | Nothing. |
-| The name is being built by another call | 200, the lines of that build from its current step on, then the `result` | Show the step. |
+| The same request is being built by another call | 200, the lines of that build from its current step on, then the `result` | Show the step. |
+| Another request for the name is being built | 200, after that build ends, the lines of its own build, then the `result` | Show the step. |
 | The connection to the session fails or times out after the first line | 200, then an `error` line of the last step seen, with the failure as its `detail` | Open the session, then repeat the call. |
 | The session ends the stream with no `result` or `error` line | 200, the lines as the session sent them | Count the session as lost: open it, then repeat the call. |
 | The session sends an `error` line | 200, the line as it is | Show `detail`. |

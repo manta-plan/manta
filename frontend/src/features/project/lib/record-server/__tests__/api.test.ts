@@ -130,6 +130,39 @@ describe("putRegistration", () => {
     expect(http.putNdjson).toHaveBeenCalledTimes(2);
   });
 
+  it("counts a stream cut inside a line, or a body that fails to read, as a lost session", async () => {
+    http.putNdjson
+      .mockImplementationOnce(async () =>
+        (async function* () {
+          yield { type: "step", step: "views" };
+          throw new SyntaxError("Unexpected end of JSON input");
+        })(),
+      )
+      .mockImplementationOnce(async () =>
+        (async function* () {
+          yield* [];
+          throw new TypeError("network error");
+        })(),
+      );
+    http.postNdjson.mockResolvedValue(lines({ type: "result", result: opened }));
+
+    await expect(putRegistration("p", "v1", request)).rejects.toBeInstanceOf(LostSessionError);
+
+    expect(
+      http.putNdjson,
+      "each cut stream opens the session and repeats once",
+    ).toHaveBeenCalledTimes(2);
+    expect(http.postNdjson).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the error line of a stream as it is", async () => {
+    http.putNdjson.mockImplementation(async () =>
+      lines({ type: "error", step: "views", detail: "x" }),
+    );
+    await expect(putRegistration("p", "v1", request)).rejects.toBeInstanceOf(StreamError);
+    expect(http.putNdjson).toHaveBeenCalledTimes(1);
+  });
+
   it("fails when the stream is lost again after the repeat", async () => {
     http.putNdjson.mockImplementation(async () => lines());
     http.postNdjson.mockResolvedValue(lines({ type: "result", result: opened }));

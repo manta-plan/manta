@@ -92,10 +92,10 @@ class DatarecordSessionService:
         `health` step, and the result. A session that runs and answers answers the result alone.
 
         The first line is ready when this returns, so an unknown project, a project of another
-        user, or a failure to lock the session's row raises before it. The lines that follow
-        run in a database session of their own, which keeps the row locked until the last
-        line, and a failure then is an error line."""
-        self.user_service.get_owned_project(project_uuid, user)
+        user, or a failure to lock the session's row raises before it. The request's own
+        database session is never used, so no connection of the pool waits for a second. The
+        lines that follow run in a database session of their own, which keeps the row locked
+        until the last line, and a failure then is an error line."""
         return _error_line_after_first(self._open_in_own_session(project_uuid, user))
 
     def quack_upstream(
@@ -150,8 +150,9 @@ class DatarecordSessionService:
         calls to it that follow hold no lock. A project with no running session answers 409
         `no_session`: only `open` starts one."""
         session = self._check(project, user)
+        api = _api(session, project.uuid)
         self._touch(session)
-        return _api(session, project.uuid)
+        return api
 
     def commit(
         self, api: DatarecordSessionApiResult, request: dict[str, Any]
@@ -354,10 +355,10 @@ class DatarecordSessionService:
         instance = self.launcher.start(spec)
         session.instance_ref = instance.ref
         session.endpoint = instance.endpoint
-        yield DatarecordSessionStepLine(step="health")
         try:
+            yield DatarecordSessionStepLine(step="health")
             self._wait_until_healthy(session, project)
-        except Exception:
+        except BaseException:
             self.launcher.stop(instance.ref)
             raise
         session.status = DatarecordSessionStatus.ACTIVE

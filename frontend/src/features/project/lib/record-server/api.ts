@@ -136,6 +136,9 @@ async function readCall<T>(lines: AsyncIterable<unknown>, call: ProgressCall): P
       }
     }
     throw new LostSessionError();
+  } catch (error) {
+    if (error instanceof StreamError || error instanceof LostSessionError) throw error;
+    throw new LostSessionError();
   } finally {
     endProgress(id);
   }

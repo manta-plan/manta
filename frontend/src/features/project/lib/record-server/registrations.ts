@@ -36,8 +36,8 @@ export function diffRegistrationName(after: string, before: string): string {
 // What was registered in this page load, keyed by project and name, so a
 // revision is registered once and many readers share the answer. A failure is
 // forgotten so the next reader retries. A registration that answers after its
-// project's cache was cleared (its own call opened the session) is kept: the
-// session answered it after it started.
+// project's cache was cleared is not put back: it may belong to a session before
+// the one the cache now describes, so the next reader asks again.
 const registered = new Map<string, Promise<Registration>>();
 
 const keyOf = (project: string, name: string) => `${project}\n${name}`;
@@ -52,10 +52,7 @@ function register(
   let found = registered.get(key);
   if (!found) {
     const pending: Promise<Registration> = putRegistration(project, name, request, label).then(
-      (registration) => {
-        if (!registered.has(key)) registered.set(key, pending);
-        return registration;
-      },
+      (registration) => registration,
       (error: unknown) => {
         if (registered.get(key) === pending) registered.delete(key);
         throw error;
