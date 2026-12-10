@@ -5,9 +5,8 @@
 import pytest
 from fastapi import HTTPException
 from playbook.playbooks import parse_doc, resolve_inputs
-from playbook_library import library_catalogue
-from playbook_library.playbooks import library_playbooks
 
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.playbook_result import (
     PlaybookIssueResult,
@@ -25,12 +24,12 @@ _HIPO = {"solver": "hipo"}
 
 
 def _library_service() -> PlaybookService:
-    return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
+    return PlaybookService(playbooks=block_playbooks(), catalogue=block_catalogue())
 
 
 def _service_of(raw: dict) -> PlaybookService:
     doc = parse_doc(raw)
-    return PlaybookService(playbooks={doc.name: doc}, catalogue=library_catalogue())
+    return PlaybookService(playbooks={doc.name: doc}, catalogue=block_catalogue())
 
 
 def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
@@ -41,8 +40,8 @@ def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
     result = service.list_playbooks()
 
     # Then
-    assert result.total == len(library_playbooks())
-    assert [item.name for item in result.items] == list(library_playbooks())
+    assert result.total == len(block_playbooks())
+    assert [item.name for item in result.items] == list(block_playbooks())
     playbook = next(item for item in result.items if item.name == _LIBRARY_PLAYBOOK)
     assert [(step.id, step.kind, step.block) for step in playbook.steps] == [
         ("cluster", "block", "time_partition"),
@@ -55,8 +54,8 @@ def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
 def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
     # Given
     service = _library_service()
-    catalogue = library_catalogue()
-    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK]
+    catalogue = block_catalogue()
+    library_doc = block_playbooks()[_LIBRARY_PLAYBOOK]
 
     # When
     result = service.get_playbook(_LIBRARY_PLAYBOOK)
@@ -442,7 +441,7 @@ def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
     assert written["steps"] == [step]
 
 
-@pytest.mark.parametrize("name", list(library_playbooks()))
+@pytest.mark.parametrize("name", list(block_playbooks()))
 def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(name) -> None:
     # Given
     service = _library_service()

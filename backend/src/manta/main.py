@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from manta.config.app_config import app_host, app_port, forwarded_allow_ips
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.config.database_config import get_engine
 from manta.config.datarecord_session_config import datarecord_session_sweep_enabled
 from manta.config.example_data_config import example_data_seed_enabled, example_data_stores
@@ -61,6 +62,9 @@ def create_app() -> FastAPI:
             example_data.ensure_admin_project(
                 idp_source=well_known(get_keycloak_openid())["issuer"]
             )
+    logger.info("Loading block libraries...")
+    block_catalogue()
+    block_playbooks()
     logger.info("Ensuring Prefect is ready...")
     ensure_prefect_ready()
 

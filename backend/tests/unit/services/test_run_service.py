@@ -13,8 +13,6 @@ import pytest
 from botocore.exceptions import ClientError
 from fastapi import HTTPException
 from playbook.blocks import RevisionRef
-from playbook_library import library_catalogue
-from playbook_library.playbooks import library_playbooks
 from prefect.states import (
     Cancelled,
     Cancelling,
@@ -27,6 +25,7 @@ from prefect.states import (
 )
 from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
 
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
@@ -83,7 +82,7 @@ _LIBRARY_PLAYBOOK = "capacity-expansion"
 
 
 def _library_playbook_service() -> PlaybookService:
-    return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
+    return PlaybookService(playbooks=block_playbooks(), catalogue=block_catalogue())
 
 
 _MYOPIC_INPUTS = {"expansion_mode": "myopic"}
@@ -785,7 +784,7 @@ def _fake_playbook_flow_run(state_type: str, dispatched: dict):
         parameters={
             **dispatched,
             "revision": {"store": _STORE_URL, "id": str(_REVISION_UUID)},
-            "catalogue": catalogue_parameter(library_catalogue()),
+            "catalogue": catalogue_parameter(block_catalogue()),
         },
     )
 
@@ -1292,7 +1291,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     run = _existing_run(project)
     run.playbook = "cluster-expand-dispatch"
     run.settings = {"expansion_overnight": {"period": 2050}}
-    assert run.playbook not in library_playbooks()
+    assert run.playbook not in block_playbooks()
     cluster = {"name": "seg_730", "segments": 730}
     doc = {
         "name": run.playbook,

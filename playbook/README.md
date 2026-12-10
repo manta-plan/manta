@@ -136,7 +136,8 @@ register_lazy("shrink", "playbook_library.shrink:Shrink")
 ```
 
 The name becomes known everywhere; the import happens only where the block actually runs.
-A process learns which libraries to load from the `MANTA_BLOCK_SOURCES` environment variable (comma-separated module names), or is told explicitly via `load_block_sources([...])`.
+This package reads no setting to find block libraries: the process that uses it names them, with `load_block_sources([...])`, `known_catalogue([...])` or `known_playbooks([...])`.
+`known_catalogue(libraries)` and `known_playbooks(libraries)` merge the committed `catalogue.json` and the `playbooks/` of each library, without importing a block.
 
 Blocks that live in the same environment as the code using them can skip the indirection and use the `@register("name")` decorator on the class instead.
 
@@ -416,7 +417,7 @@ python -m playbook.blocks.run_one <block> --source <your library> \
 Plain arguments in, ordinary log output, and one final `PLAYBOOK_BLOCK_RESULT` line on stdout saying where the output revision landed; the exit code says whether the block succeeded.
 This is the whole contract between a block and whatever drives it, and the quickest way to try a block you are writing.
 
-`--source` names the library holding the block, since this package ships none itself; `MANTA_BLOCK_SOURCES` says the same thing for a process that takes no arguments.
+`--source` names the library holding the block, since this package ships none itself; it is required.
 Run it inside the environment the block needs.
 For the PyPSA blocks, that is `pixi run -e pypsa` in [`playbook-library`](../playbook-library).
 

@@ -69,7 +69,8 @@ A name is all a playbook needs, because no single Python environment can import 
 
 A block library registers each block with `register_lazy`, as a name and the module that holds it.
 Importing the library then makes every name known without importing a single block module.
-A process learns which libraries to import from the `MANTA_BLOCK_SOURCES` environment variable.
+`playbook` reads no setting to find libraries, so the process that uses it names them.
+The backend reads them from the `MANTA_BLOCK_SOURCES` environment variable at startup, and offers the blocks and playbooks of every library it names.
 So `playbook_library` imports in an environment with no PyPSA.
 Its `dev` test environment has no PyPSA on purpose, and its tests passing there show that a block's dependencies stay the block's own.
 

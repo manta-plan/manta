@@ -225,36 +225,20 @@ def block_loggers() -> str:
     return os.environ.get("MANTA_BLOCK_LOGGERS", "playbook_library")
 
 
-def block_sources() -> str:
-    """Which block library modules a job container should import, e.g. `playbook_library`.
-
-    Passed to every job container as `MANTA_BLOCK_SOURCES` (see
-    `job_environment`), which is exactly the environment variable
-    `playbook.blocks.registry.load_block_sources` reads by default. Without it, a
-    freshly started container has nothing importing the library that actually
-    registers the block being asked for, and `run_block` fails with
-    `BlockNotRegisteredError`.
-    """
-    load_dotenv()
-    return os.environ.get("MANTA_BLOCK_SOURCES", "playbook_library")
-
-
 def job_environment() -> dict[str, str]:
     """The environment every block container is started with.
 
     How to reach the Prefect API (the flow run reports its own state and ships
-    its logs), which block library to import before looking anything up, how long
-    the block may run, and how to reach the object store (blocks read and write
-    records through the standard AWS_* variables). Nothing else: a container that
-    runs modelling code —
-    eventually third-party code — gets no route to the app database or the
-    identity provider.
+    its logs), how long the block may run, and how to reach the object store
+    (blocks read and write records through the standard AWS_* variables). Nothing
+    else: a container that runs modelling code — eventually third-party code — gets
+    no route to the app database or the identity provider. Which block to import
+    arrives with each run, as a parameter of `run_block`.
     """
     access_key, secret_key = s3_credentials()
     return {
         "PREFECT_API_URL": prefect_api_url(),
         "PREFECT_LOGGING_EXTRA_LOGGERS": block_loggers(),
-        "MANTA_BLOCK_SOURCES": block_sources(),
         "MANTA_BLOCK_TIMEOUT_SECONDS": str(block_timeout_seconds()),
         "AWS_ACCESS_KEY_ID": access_key,
         "AWS_SECRET_ACCESS_KEY": secret_key,

@@ -27,12 +27,7 @@ from playbook.playbooks import (
 )
 from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, ListInput
 
-# TODO(post-MVP): a direct dependency on one concrete block library here is an
-# MVP corner-cut, not the intended shape — see the TODO on these two
-# dependencies in backend/pyproject.toml.
-from playbook_library import library_catalogue
-from playbook_library.playbooks import library_playbooks
-
+from manta.config.block_library_config import block_catalogue, block_playbooks
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
     ListPlaybooksResult,
@@ -174,8 +169,8 @@ def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
 class PlaybookService:
     def __init__(
         self,
-        playbooks: dict[str, PlaybookDoc] = Depends(library_playbooks),
-        catalogue: Catalogue = Depends(library_catalogue),
+        playbooks: dict[str, PlaybookDoc] = Depends(block_playbooks),
+        catalogue: Catalogue = Depends(block_catalogue),
     ) -> None:
         self.playbooks = playbooks
         self.catalogue = catalogue

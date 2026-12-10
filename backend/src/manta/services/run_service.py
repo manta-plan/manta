@@ -13,11 +13,6 @@ from uuid import UUID, uuid4
 from fastapi import Depends, HTTPException, status
 from playbook.blocks import RevisionRef
 from playbook.playbooks import BlockStep, Playbook, Step, parse_doc, plan, playbook_from_doc
-
-# TODO(post-MVP): a direct dependency on one concrete block library here is an
-# MVP corner-cut, not the intended shape — see the TODO on these two
-# dependencies in backend/pyproject.toml.
-from playbook_library import library_catalogue
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import (
     ArtifactFilter,
@@ -538,7 +533,7 @@ class RunService:
                 "playbook": run_document,
                 "inputs": inputs,
                 "revision": RevisionRef(store=store_url, id=revision_uuid).to_dict(),
-                "catalogue": catalogue_parameter(library_catalogue()),
+                "catalogue": catalogue_parameter(self.playbook_service.catalogue),
             },
             timeout=0,
         )

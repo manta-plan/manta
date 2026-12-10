@@ -4,8 +4,8 @@
 
 import httpx2
 from keycloak.openid_connection import KeycloakOpenID
-from playbook_library import library_catalogue
-from playbook_library.playbooks import library_playbooks
+
+from manta.config.block_library_config import block_catalogue, block_playbooks
 
 _LIBRARY_PLAYBOOK = "capacity-expansion"
 _CLUSTER = {"name": "seg_730", "segments": 730, "n_hours": None}
@@ -36,7 +36,7 @@ def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None
     # Then every library playbook is listed, each with its steps and their blocks
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == len(library_playbooks())
+    assert body["total"] == len(block_playbooks())
     playbook = next(item for item in body["items"] if item["name"] == _LIBRARY_PLAYBOOK)
     assert playbook["steps"] == [
         {"id": "cluster", "kind": "block", "block": "time_partition"},
@@ -103,7 +103,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             "with": {"optimize_config": _HIPO, "aggregation": _WRITTEN_AGGREGATION},
         },
     ]
-    catalogue = library_catalogue()
+    catalogue = block_catalogue()
     assert list(body["blocks"]) == [step["block"] for step in body["doc"]["steps"]]
     for name, block in body["blocks"].items():
         assert block == {

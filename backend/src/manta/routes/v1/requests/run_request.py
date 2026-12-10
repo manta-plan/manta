@@ -13,8 +13,8 @@ class PlaybookRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    """A library playbook's own name (playbook_library.playbooks.library_playbooks()
-    keys by this), not a file path or deployment name."""
+    """A library playbook's own name (playbook.playbooks.known_playbooks() keys by
+    this), not a file path or deployment name."""
 
     inputs: dict = Field(default_factory=dict)
     """The value of each input of the playbook that the run sets, by input name. An

@@ -79,7 +79,7 @@ class FilePlaybookLoader:
 
         try:
             raw = yaml.safe_load(path.read_text())
-        except OSError as exc:
+        except (OSError, yaml.YAMLError) as exc:
             raise PlaybookLoadError(f"could not read playbook file {path}: {exc}") from exc
         return LoadedPlaybook(
             key=str(path),

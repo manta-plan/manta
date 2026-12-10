@@ -24,7 +24,7 @@ import time
 from uuid import UUID
 
 from playbook.blocks import BlockSpec, Catalogue, RevisionRef
-from playbook.blocks.registry import get_block, load_block_sources
+from playbook.blocks.registry import import_block
 from playbook.playbooks import execute_playbook, parse_doc, playbook_from_doc
 from prefect import flow
 from prefect.artifacts import create_table_artifact
@@ -144,6 +144,7 @@ def set_block_log_levels() -> None:
 )
 def run_block(
     block: str,
+    locator: str,
     step_name: str,
     config: dict,
     revision: dict,
@@ -151,26 +152,23 @@ def run_block(
     """Run one block by name, in this container, and report where its result went.
 
     Every block shares the one deployment of this flow, so the block to run arrives as
-    a parameter. `step_name` is the path of the step that uses this block within its
+    a parameter: its name, and `locator`, the `module:Class` that the catalogue of the
+    dispatching process gives for it. Only that module is imported, so this container
+    loads no block library it was not asked for, and runs exactly the block the
+    catalogue describes. `step_name` is the path of the step that uses this block within its
     playbook, as ids joined by `/`. It differs from the name of the block, because
     more than one step can use the same block. `step_name` names the flow run above
     only, and plays no part in running the block.
 
     This is the only code in this runtime that runs inside a block's own
-    environment, and it does not import a block until asked for one by name.
+    environment, and it does not import a block until asked for one.
     """
     # Imported here: only a block's own image installs `playbook[run]`, and the
     # control image imports this module to dispatch at this flow.
     from playbook.blocks.run import run_block_on
 
-    # Nothing has imported this container's block library yet until this call
-    # does: MANTA_BLOCK_SOURCES (see config.block_sources) names it, but only
-    # importing it registers its blocks. Skipping this leaves every run failing
-    # with BlockNotRegisteredError.
-    load_block_sources()
     set_block_log_levels()
-    block_cls = get_block(block)
-    output = run_block_on(block_cls, config, RevisionRef.from_dict(revision)).to_dict()
+    output = run_block_on(import_block(locator), config, RevisionRef.from_dict(revision)).to_dict()
     create_table_artifact(table=[output], key=OUTPUT_ARTIFACT_KEY)
     return output
 
@@ -207,6 +205,7 @@ class PrefectBlockRunner:
             job_variables={"image": exec_image(block.env)},
             parameters={
                 "block": block.name,
+                "locator": block.description.module,
                 "step_name": step_name,
                 "config": config,
                 "revision": revision.to_dict(),

@@ -8,6 +8,8 @@ A reference need not be a file: the loader is the seam a block library or a data
 replaces, so the in-memory loader has to work exactly as the file one does.
 """
 
+from pathlib import Path
+
 import pytest
 
 from playbook.playbooks.syntax import PlaybookDoc
@@ -104,3 +106,9 @@ def test_the_same_playbook_used_twice_is_not_mistaken_for_a_loop(tmp_path):
 
     pb = load_playbook(tmp_path / "outer.yaml")
     assert [step.id for step in pb.steps] == ["step0", "step1"]
+
+
+def test_a_playbook_file_that_is_not_yaml_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "broken.yaml").write_text("name: broken\nsteps: [\n")
+    with pytest.raises(PlaybookLoadError, match="could not read playbook file"):
+        load_playbook(tmp_path / "broken.yaml")

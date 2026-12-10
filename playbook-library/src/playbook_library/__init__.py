@@ -20,10 +20,8 @@ The pypsa-marked test suite checks the committed file still matches the blocks, 
 stale catalogue fails there.
 """
 
-import json
-from importlib import resources
-
 from playbook.blocks import Catalogue, register_lazy
+from playbook.blocks import library_catalogue as _library_catalogue
 
 register_lazy("time_partition", "playbook_library.time_partition:TimePartition")
 register_lazy(
@@ -46,5 +44,4 @@ register_lazy(
 
 def library_catalogue() -> Catalogue:
     """The committed description of this library's blocks, importable anywhere."""
-    raw = (resources.files(__package__) / "catalogue.json").read_text()
-    return Catalogue.model_validate(json.loads(raw))
+    return _library_catalogue(__package__)

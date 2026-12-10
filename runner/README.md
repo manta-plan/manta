@@ -70,8 +70,9 @@ This cost a full debug cycle once — don't revert it.
 ### Job containers must import their block library before looking anything up
 
 `run-block` executes inside a fresh container that has a block library installed but has imported nothing yet.
-`MANTA_BLOCK_SOURCES` (set on every job container by `config.job_environment`) names that library; `run_block` calls `load_block_sources()` — which reads that same variable — before `get_block()`, every time.
-Skip that call and every run fails with `BlockNotRegisteredError`, since nothing has run the library's own `register_lazy` calls yet.
+`PrefectBlockRunner` passes the block's `module:Class` from the backend's catalogue as the `locator` parameter, and `run_block` imports that module and nothing else.
+So a block container needs no list of block libraries, and a library installed in one block image cannot break the blocks of another.
+The backend alone reads `MANTA_BLOCK_SOURCES`, at startup, to know which libraries' catalogues and playbooks to offer.
 
 ## Why block containers hold Prefect, and why the bare image still exists
 

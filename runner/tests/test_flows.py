@@ -65,6 +65,9 @@ class _RuntimeFake(Block[_FakeConfig]):
         return commit_step(base, f"{self.config.label}|")
 
 
+_LOCATOR = f"{_RuntimeFake.__module__}:{_RuntimeFake.__qualname__}"
+
+
 def _spec(name: str = "runtime_fake", env: str = "default") -> BlockSpec:
     return BlockSpec(BlockDescription(name=name, env=env, module="tests:_RuntimeFake"))
 
@@ -182,6 +185,7 @@ def test_the_block_flow_runs_the_named_block_with_its_config(
     # When: the flow's own body, as it runs inside the block's container
     result = flows.run_block.fn(
         block="runtime_fake",
+        locator=_LOCATOR,
         step_name="cluster",
         config=config,
         revision={**root, "selection": selection},
@@ -200,6 +204,7 @@ def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
     # When
     result = flows.run_block.fn(
         block="runtime_fake",
+        locator=_LOCATOR,
         step_name="cluster",
         config={},
         revision=root,
@@ -209,24 +214,21 @@ def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
     published.assert_called_once_with(table=[result], key=flows.OUTPUT_ARTIFACT_KEY)
 
 
-def test_the_block_flow_imports_the_job_containers_block_library_before_looking_anything_up(
-    monkeypatch: pytest.MonkeyPatch, root: dict
+def test_the_block_flow_runs_the_block_at_its_locator_without_a_block_library_loaded(
+    root: dict,
 ) -> None:
-    # A freshly started job container has imported nothing yet: MANTA_BLOCK_SOURCES
-    # names the library, but only importing it registers the block being asked for.
-    # Skipping this call is exactly the bug that left every run failing with
-    # BlockNotRegisteredError once the block library became a separate package.
-    load_sources = MagicMock()
-    monkeypatch.setattr(flows, "load_block_sources", load_sources)
-
-    flows.run_block.fn(
-        block="runtime_fake",
+    # A freshly started job container has imported no block library, so nothing has
+    # registered the block's name there; the locator from the dispatching process's
+    # catalogue is all it imports.
+    result = flows.run_block.fn(
+        block="registered_nowhere",
+        locator=_LOCATOR,
         step_name="cluster",
-        config={},
+        config={"label": "tidy"},
         revision=root,
     )
 
-    load_sources.assert_called_once_with()
+    assert steps(RevisionRef.from_dict(result)) == ["tidy|"]
 
 
 def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set(
@@ -237,7 +239,9 @@ def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set
     extra = f"{unset.name},{own.name}"
 
     with temporary_settings({PREFECT_LOGGING_LEVEL: "DEBUG", PREFECT_LOGGING_EXTRA_LOGGERS: extra}):
-        flows.run_block.fn(block="runtime_fake", step_name="cluster", config={}, revision=root)
+        flows.run_block.fn(
+            block="runtime_fake", locator=_LOCATOR, step_name="cluster", config={}, revision=root
+        )
 
     assert (unset.level, own.level) == (logging.DEBUG, logging.ERROR)
 
@@ -263,6 +267,7 @@ def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
     assert dispatch.call_args.kwargs["job_variables"] == {"image": "block-prefect-runtime:default"}
     assert dispatch.call_args.kwargs["parameters"] == {
         "block": "runtime_fake",
+        "locator": "tests:_RuntimeFake",
         "step_name": "plan/cluster",
         "config": {"label": "tidy"},
         "revision": {"store": STORE, "id": REVISION_ID},

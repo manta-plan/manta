@@ -16,13 +16,15 @@ without needing an environment that can import them all.
 
 Block libraries (such as `playbook_library`) announce their blocks by calling
 `register_lazy` when they are imported, naming the module each block lives in without
-importing it. Which libraries a process should know about is either said explicitly or
-read from the `MANTA_BLOCK_SOURCES` environment variable; see `load_block_sources`.
+importing it. A block library also ships `catalogue.json`, the committed description of
+its blocks, and may ship playbooks (see `playbook.playbooks.library`). Whoever drives
+this package names the libraries it wants; this package reads no setting to find them.
 """
 
 import importlib
-import os
+import json
 import re
+from importlib import resources
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
@@ -197,10 +199,6 @@ class BlockSpec:
 _REGISTRY: dict[str, type[Block]] = {}
 _LAZY: dict[str, str] = {}
 
-BLOCK_SOURCES_ENV_VAR = "MANTA_BLOCK_SOURCES"
-"""Comma-separated modules whose import registers blocks, e.g. `playbook_library`."""
-
-
 def register_lazy(name: str, locator: str) -> None:
     """Register a block as `module:Class` without importing it.
 
@@ -216,19 +214,12 @@ def register_lazy(name: str, locator: str) -> None:
     _LAZY[name] = locator
 
 
-def load_block_sources(sources: "Iterable[str] | None" = None) -> list[str]:
-    """Import the modules that register blocks, and return their names.
+def load_block_sources(sources: "Iterable[str]") -> list[str]:
+    """Import the block libraries, and return their names.
 
-    Without an argument, module names are read from the `MANTA_BLOCK_SOURCES`
-    environment variable (comma-separated); unset means there is nothing to load.
-    Importing a source module runs its `register_lazy` calls, which is all it takes
-    for its blocks to become known here.
+    Importing a library runs its `register_lazy` calls, which is all it takes for its
+    blocks to become known here.
     """
-    # TODO: replace with packaging entry points once block libraries are published
-    # packages, so installing a library is enough for its blocks to be found.
-    if sources is None:
-        raw = os.environ.get(BLOCK_SOURCES_ENV_VAR, "")
-        sources = (part.strip() for part in raw.split(",") if part.strip())
     loaded = []
     for module_name in sources:
         importlib.import_module(module_name)
@@ -261,21 +252,33 @@ def get_block(name: str) -> type[Block]:
         return _REGISTRY[name]
 
     if name in _LAZY:
-        module_name, _, class_name = _LAZY[name].partition(":")
-        try:
-            module = importlib.import_module(module_name)
-        except ImportError as exc:
-            raise BlockUnavailableError(
-                f"Block {name!r} could not be imported ({exc}). Is the "
-                "environment providing its ENV active?"
-            ) from exc
-        block = getattr(module, class_name)
+        block = import_block(_LAZY[name])
         _REGISTRY[name] = block
         return block
 
     raise BlockNotRegisteredError(
         f"No block registered under {name!r}. Available blocks: {sorted(available_blocks())}"
     )
+
+
+def import_block(locator: str) -> type[Block]:
+    """The block class at `locator`, written `module:Class` as a catalogue has it.
+
+    This needs no block library to be loaded first, so a process told which block to
+    run by its catalogue entry imports that block's module and nothing else.
+
+    Raises:
+        BlockUnavailableError: If the module cannot be imported here.
+    """
+    module_name, _, class_name = locator.partition(":")
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as exc:
+        raise BlockUnavailableError(
+            f"Block {locator!r} could not be imported ({exc}). Is the "
+            "environment providing its ENV active?"
+        ) from exc
+    return getattr(module, class_name)
 
 
 def block_name(cls: type[Block]) -> str:
@@ -345,6 +348,26 @@ def catalogue() -> Catalogue:
         spec = EnvironmentSpec.for_block(block)
         environments[spec.name] = spec
     return Catalogue(generated_in_env=current_env(), blocks=blocks, environments=environments)
+
+
+def library_catalogue(library: str) -> Catalogue:
+    """The committed `catalogue.json` of a block library, readable in any environment.
+
+    Raises:
+        BlockRegistrationError: If the library has no `catalogue.json`.
+    """
+    path = resources.files(library) / "catalogue.json"
+    if not path.is_file():
+        raise BlockRegistrationError(
+            f"block library {library!r} has no catalogue.json. Write one with "
+            f"`python -m playbook.blocks {library}` in each environment its blocks need"
+        )
+    return Catalogue.model_validate(json.loads(path.read_text()))
+
+
+def known_catalogue(libraries: "Iterable[str]") -> Catalogue:
+    """The merged catalogues of `libraries`."""
+    return merge_catalogues([library_catalogue(library) for library in libraries])
 
 
 def merge_catalogues(parts: "list[Catalogue] | tuple[Catalogue, ...]") -> Catalogue:

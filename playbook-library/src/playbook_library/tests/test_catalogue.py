@@ -5,7 +5,8 @@
 """The committed catalogue of this library's blocks.
 
 The file exists so that a process which cannot import the blocks, such as an
-orchestrator, can still describe them and check how a playbook wires them up. So most checks here run without PyPSA. The freshness
+orchestrator, can still describe them and check how a playbook wires them up. So most
+checks here run without PyPSA. The freshness
 check - does the file still match what the blocks actually declare - can only run
 where the blocks import, so it carries the pypsa marker.
 """

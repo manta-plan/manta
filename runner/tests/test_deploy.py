@@ -25,7 +25,6 @@ def _stack_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "S3_ACCESS_KEY": "key",
         "S3_SECRET_KEY": "secret",
         "MANTA_BLOCK_LOGGERS": "playbook_library",
-        "MANTA_BLOCK_SOURCES": "playbook_library",
         "MANTA_BLOCK_TIMEOUT_SECONDS": "600",
         "MANTA_PLAYBOOK_TIMEOUT_SECONDS": "1800",
     }.items():
@@ -148,8 +147,6 @@ def test_a_block_container_is_told_how_to_report_back_and_where_records_live() -
     # ...ships the modelling framework's own logging, which Prefect would
     # otherwise ignore (it captures only its own loggers and what is printed)...
     assert env["PREFECT_LOGGING_EXTRA_LOGGERS"] == "playbook_library"
-    # ...knows which block library to import before looking anything up...
-    assert env["MANTA_BLOCK_SOURCES"] == "playbook_library"
     # ...knows how long the block may run, as its own flow reads the timeout there...
     assert env["MANTA_BLOCK_TIMEOUT_SECONDS"] == "600"
     # ...and reaches the object store by service name, not the published host port.
@@ -164,7 +161,6 @@ def test_a_block_container_is_told_nothing_else() -> None:
     assert set(_defaults(deploy.docker_job_template())["env"]) == {
         "PREFECT_API_URL",
         "PREFECT_LOGGING_EXTRA_LOGGERS",
-        "MANTA_BLOCK_SOURCES",
         "MANTA_BLOCK_TIMEOUT_SECONDS",
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",

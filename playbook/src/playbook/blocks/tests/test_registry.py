@@ -70,14 +70,9 @@ def test_a_block_whose_environment_is_missing_says_so_when_asked_for():
         get_block("fake_lazy_elsewhere")
 
 
-def test_block_sources_are_read_from_the_environment(monkeypatch):
-    monkeypatch.setenv("MANTA_BLOCK_SOURCES", "playbook.blocks.tests.fakes")
-    assert load_block_sources() == ["playbook.blocks.tests.fakes"]
-
-
-def test_no_block_sources_configured_is_not_an_error(monkeypatch):
-    monkeypatch.delenv("MANTA_BLOCK_SOURCES", raising=False)
-    assert load_block_sources() == []
+@pytest.mark.parametrize("sources", [[], ["playbook.blocks.tests.fakes"]])
+def test_the_block_libraries_named_are_loaded(sources: list[str]) -> None:
+    assert load_block_sources(sources) == sources
 
 
 def test_register_rejects_duplicate_name():
