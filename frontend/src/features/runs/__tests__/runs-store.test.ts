@@ -60,6 +60,8 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
     playbook: playbook.name,
     status,
     created_at: "2026-11-01T10:00:00Z",
+    start_time: "2026-11-01T10:00:05Z",
+    end_time: "2026-11-01T10:02:10Z",
     inputs: {},
     settings: {},
   };
