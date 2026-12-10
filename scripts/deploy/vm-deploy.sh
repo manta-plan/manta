@@ -76,7 +76,9 @@ compose() {
   if [ -f "$INSTANCE_ENV" ]; then
     env_files+=(--env-file "$INSTANCE_ENV")
   fi
-  FRONTEND_PORT=$PORT \
+  GIT_COMMIT=$(git rev-parse HEAD) \
+    GIT_COMMIT_DATE=$(git log -1 --format=%cI) \
+    FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \

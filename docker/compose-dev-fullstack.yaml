@@ -21,6 +21,10 @@ services:
     image: ${MANTA_FRONTEND_IMAGE:-manta-frontend}:${IMAGE_TAG:-latest}
     build:
       context: ../frontend
+      args:
+        # Shown in the About dialog; set by scripts/deploy/vm-deploy.sh.
+        GIT_COMMIT: ${GIT_COMMIT:-}
+        GIT_COMMIT_DATE: ${GIT_COMMIT_DATE:-}
     environment:
       BACKEND_URL: http://backend:8000
       # Empty or unset: plain HTTP on :80 (local, or behind a load balancer
