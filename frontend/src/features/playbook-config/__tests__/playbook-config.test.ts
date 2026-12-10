@@ -4,7 +4,13 @@
 
 import { describe, expect, it } from "vitest";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
-import { collectGroups, groupLabel, resolveSchema, seedDefaults } from "../../../utils/jsonSchema";
+import {
+  collectGroups,
+  groupLabel,
+  resolveSchema,
+  seedDefaults,
+  type SchemaGroup,
+} from "../../../utils/jsonSchema";
 import { buildSettings } from "../buildSettings";
 import fixture from "../__fixtures__/playbook-detail.json";
 import { getInitialSettings, getPlaybookSteps } from "../steps";
@@ -13,6 +19,16 @@ import { validateStep } from "../validation";
 const playbook = fixture as unknown as PlaybookDetail;
 const steps = getPlaybookSteps(playbook);
 const step = (id: string) => steps.find((item) => item.id === id)!;
+
+/** The playbook with `written` as the `with` of its `cluster` step. */
+function withClusterWith(written: Record<string, unknown>): PlaybookDetail {
+  const [cluster, ...rest] = playbook.doc.steps;
+
+  return { ...playbook, doc: { ...playbook.doc, steps: [{ ...cluster, with: written }, ...rest] } };
+}
+
+const clusterWith = { name: "seg_${{ inputs.segments }}", segments: 12 };
+const clusterStep = getPlaybookSteps(withClusterWith(clusterWith))[0];
 
 describe("steps", () => {
   it("lists the top-level steps with the summary and schema of their block", () => {
@@ -24,6 +40,7 @@ describe("steps", () => {
     ]);
     expect(step("cluster").summary).toBe(playbook.blocks.time_partition.summary);
     expect(step("cluster").configSchema).toBe(playbook.blocks.time_partition.config_schema);
+    expect(step("dispatch").with).toBe(playbook.doc.steps[3].with);
   });
 
   it("gives a nested playbook step no block and no schema", () => {
@@ -32,7 +49,7 @@ describe("steps", () => {
       doc: {
         ...playbook.doc,
         steps: [
-          { id: "plan", if: null, playbook: playbook.doc, with: {}, inputs: "inherit" },
+          { id: "plan", if: null, playbook: playbook.doc, with: { mode: 1 }, inputs: "inherit" },
           ...playbook.doc.steps,
         ],
       },
@@ -43,6 +60,7 @@ describe("steps", () => {
       block: null,
       summary: null,
       configSchema: null,
+      with: { mode: 1 },
     });
   });
 
@@ -76,8 +94,9 @@ describe("schema resolution", () => {
   const optimize = defs.PyPSAOptimizeSchema.properties!;
 
   it("reads a typed list as an array and an untyped one as json", () => {
-    expect(resolveSchema("meshed_thresholds", optimize.meshed_thresholds, defs).kind).toBe("array");
-    expect(resolveSchema("piecewise_options", optimize.piecewise_options, defs).kind).toBe("json");
+    const typed = { type: "array" as const, items: { type: "integer" as const } };
+    expect(resolveSchema("periods", typed, {}).kind).toBe("array");
+    expect(resolveSchema("options", { type: "array", items: {} }, {}).kind).toBe("json");
   });
 
   it("reads a nullable $ref as a nullable object", () => {
@@ -88,8 +107,18 @@ describe("schema resolution", () => {
 
   it("seeds a nullable group from its defaults", () => {
     const seeded = seedDefaults(defs._PyPSAOptimizeTransmissionLossesSchema.properties!, defs);
-    expect(seeded).toMatchObject({ mode: "secant", max_segments: 20 });
-    expect(seeded).not.toHaveProperty("segments");
+    const seededAggregation = seedDefaults(defs.Aggregation.properties!, defs);
+    expect(seeded, "a constant is left out").toEqual({ segments: 2 });
+    expect(seededAggregation, "a null default is left out").toEqual({ ungrouped: "keep" });
+  });
+});
+
+describe("setting labels", () => {
+  it.each([
+    ["the title", { type: "boolean" as const, title: "Clip `p_max_pu`" }, "Clip `p_max_pu`"],
+    ["the humanised key without a title", { type: "boolean" as const }, "Clip P Max Pu"],
+  ])("use %s", (_case, property, label) => {
+    expect(resolveSchema("clip_p_max_pu", property, {}).label).toBe(label);
   });
 });
 
@@ -125,6 +154,39 @@ describe("validation", () => {
 
   it("does not require a setting the playbook sets with `with`", () => {
     expect(validateStep(step("dispatch"), {})).toEqual([]);
+    expect(validateStep(clusterStep, {})).toEqual([]);
+  });
+
+  it("checks the settings of a run together with the values that `with` writes out", () => {
+    const errors = validateStep(clusterStep, { n_hours: 3 });
+
+    expect(errors.map((e) => e.message)).toEqual(["Set exactly one of segments or n_hours"]);
+    expect(
+      validateStep(clusterStep, { n_hours: 3, segments: null }).map((e) => e.message),
+      "a run cannot replace a value that `with` writes out",
+    ).toEqual(["Set exactly one of segments or n_hours"]);
+  });
+
+  it("leaves a value that `with` sets through an expression to the backend", () => {
+    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
+    const [cluster] = getPlaybookSteps(withClusterWith(written));
+
+    expect(validateStep(cluster, {}), "the text of an expression is no integer").toEqual([]);
+  });
+
+  it.each<[string, Record<string, unknown> | undefined, string[]]>([
+    [
+      "counts an expression that gives a value as set",
+      { segments: 12 },
+      ["Set exactly one of segments or n_hours"],
+    ],
+    ["counts an expression that gives null as not set", { segments: null }, []],
+    ["waits for the backend to evaluate an expression", undefined, []],
+  ])("%s", (_case, resolved, messages) => {
+    const written = { name: "hourly", segments: "${{ inputs.segments }}" };
+    const [cluster] = getPlaybookSteps(withClusterWith(written));
+
+    expect(validateStep(cluster, { n_hours: 3 }, resolved).map((e) => e.message)).toEqual(messages);
   });
 });
 
@@ -141,13 +203,14 @@ describe("buildSettings", () => {
       cluster: { name: "hourly", segments: 5, bogus: 1 },
       expansion_overnight: {
         time_aggregation: "hourly",
+        aggregation: { snapshot: "hourly" },
         optimize_config: { solver_name: "highs", assign_all_duals: true },
       },
     };
     const built = buildSettings(playbook, settings);
     expect(built.cluster).toEqual({ name: "hourly", segments: 5 });
     expect(built.expansion_overnight).toEqual({
-      time_aggregation: "hourly",
+      aggregation: { snapshot: "hourly" },
       optimize_config: { assign_all_duals: true },
     });
     expect(Object.keys(built)).toEqual(Object.keys(settings));
@@ -168,20 +231,28 @@ describe("buildSettings", () => {
   it("sends the block's default for a playbook default the user reset", () => {
     const settings = {
       ...getInitialSettings(playbook),
-      // `segments` and the nested `horizon` are reset: the playbook's defaults set both.
+      // `segments` and the nested `horizon_hours` are reset: the playbook's defaults set both.
       cluster: { name: "hourly", n_hours: 3 },
-      dispatch: { optimize_config: { overlap: 12 }, load_shedding: null },
+      dispatch: { optimize_config: { overlap_hours: 12 }, preparation: { load_shedding: null } },
     };
     const built = buildSettings(playbook, settings);
     const horizon =
       playbook.blocks.rolling_horizon_dispatch.config_schema.$defs!
-        .PyPSAOptimizeRollingHorizonConfig.properties!.horizon;
+        .PyPSAOptimizeRollingHorizonConfig.properties!.horizon_hours;
 
     expect(built.cluster).toEqual({ name: "hourly", n_hours: 3, segments: null });
     expect(built.dispatch).toEqual({
-      optimize_config: { overlap: 12, horizon: horizon.default },
-      load_shedding: null,
+      optimize_config: { overlap_hours: 12, horizon_hours: horizon.default },
+      preparation: { load_shedding: null },
     });
+  });
+
+  it("leaves out the values that `with` sets", () => {
+    const built = buildSettings(withClusterWith({ name: "seg_${{ inputs.segments }}" }), {
+      cluster: { name: "hourly", segments: 24 },
+    });
+
+    expect(built.cluster).toEqual({ segments: 24 });
   });
 
   it("passes on settings for a key that is no block step", () => {
@@ -221,7 +292,7 @@ describe("group labels", () => {
     expect(label("dispatch", "optimize_config")).toBe("Rolling Horizon Optimisation");
 
     for (const name of ["expansion_overnight", "expansion_myopic", "dispatch"]) {
-      expect(label(name, "optimize_config", ["model_kwargs"])).toBe("Solver Interface");
+      expect(label(name, "optimize_config", ["solver_options"])).toBe("HiGHS Solver Options");
     }
   });
 
@@ -255,18 +326,41 @@ describe("collectGroups", () => {
     return collectGroups(schema.properties ?? {}, schema.$defs ?? {});
   };
 
-  it("makes every def its own flat group in dispatch", () => {
-    expect(groupsOf("dispatch").map((g) => [g.path.join("/"), groupLabel(g.resolved)])).toEqual([
-      ["load_shedding", "Load Shedding"],
-      ["optimize_config", "Rolling Horizon Optimisation"],
-      ["optimize_config/model_kwargs", "Solver Interface"],
-      ["optimize_config/transmission_losses", "Transmission Losses"],
+  type Tree = [string, string, Tree[]];
+  const tree = (groups: SchemaGroup[]): Tree[] =>
+    groups.map((g) => [g.path.join("/"), groupLabel(g.resolved), tree(g.children)]);
+
+  it("nests each def's groups inside it in dispatch, in the order the block declares them", () => {
+    expect(tree(groupsOf("dispatch"))).toEqual([
+      ["aggregation", "Model Aggregation", []],
+      ["preparation", "Model Preparation", [["preparation/load_shedding", "Load Shedding", []]]],
+      [
+        "optimize_config",
+        "Rolling Horizon Optimisation",
+        [
+          ["optimize_config/transmission_losses", "Transmission Losses", []],
+          ["optimize_config/solver_options", "HiGHS Solver Options", []],
+        ],
+      ],
     ]);
   });
 
-  it("gives expansion steps three groups and cluster none", () => {
-    expect(groupsOf("expansion_overnight")).toHaveLength(3);
-    expect(groupsOf("expansion_myopic")).toHaveLength(3);
+  it.each(["expansion_overnight", "expansion_myopic"])("nests the groups of %s", (name) => {
+    expect(tree(groupsOf(name))).toEqual([
+      ["aggregation", "Model Aggregation", []],
+      ["preparation", "Model Preparation", []],
+      [
+        "optimize_config",
+        "Optimisation",
+        [
+          ["optimize_config/transmission_losses", "Transmission Losses", []],
+          ["optimize_config/solver_options", "HiGHS Solver Options", []],
+        ],
+      ],
+    ]);
+  });
+
+  it("gives cluster no groups", () => {
     expect(groupsOf("cluster")).toHaveLength(0);
   });
 });

@@ -30,6 +30,7 @@ import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepsSection, RunStepsWarning } from "./run-steps";
+import { StopRunButton, StopRunError } from "./stop-run-button";
 
 // How long an error message stays on screen.
 const messageVisibilityMs = 10_000;
@@ -124,9 +125,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
   const planDraft = useRunsStore((s) => s.planDraft);
+  const resolveRunSettings = useRunsStore((s) => s.resolveRunSettings);
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
+  const resolvedSettings = useRunsStore((s) => s.resolvedSettings[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
@@ -204,6 +207,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     return () => clearTimeout(timer);
   }, [draftInputs, runId, planDraft]);
 
+  const hasRunDetail = selected?.kind === "run" && selected.detail !== null;
+
+  useEffect(() => {
+    if (hasRunDetail) {
+      void resolveRunSettings(runId);
+    }
+  }, [hasRunDetail, runId, resolveRunSettings]);
+
   const hasExpanded = expanded !== undefined;
 
   useEffect(() => {
@@ -262,7 +273,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const stepErrors =
     draft !== null && playbook !== undefined
-      ? getStepErrors(playbook, draft.settings, skippedStepIds)
+      ? getStepErrors(playbook, draft.settings, skippedStepIds, resolvedSettings)
       : null;
   const inputIssues =
     draft !== null && playbook !== undefined
@@ -316,7 +327,17 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             Why did this fail?
           </button>
         ) : null}
+        {selected.kind === "run" && runStatus !== null ? (
+          <StopRunButton
+            className="ml-auto"
+            runId={selected.run.id}
+            runName={selected.run.name}
+            status={runStatus}
+          />
+        ) : null}
       </div>
+
+      <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
       <div className="border-surface-600 shrink-0 border-b p-3">
         {draft !== null ? (

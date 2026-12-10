@@ -140,7 +140,7 @@ flowchart LR
 ```
 
 Two paths have to work for a step to read the step before it.
-The record, a store URL and a revision uuid, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
+The record, a store URL, a revision uuid and an optional selection, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
 The model data goes through the datarecord store, written by one container and read by the next.
 The model data is on the object store, because a shared volume would tie every container to one machine.
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.
@@ -166,6 +166,28 @@ With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the 
 The example run in a new account's Example project has no flow run.
 The backend seeded it from a finished run, and returns its state, steps and logs from a copy in its own database, paged in the same way.
 
+## Stopping a run
+
+`POST /v1/runs/{run_uuid}/cancel` stops a run for the user who owns it.
+The backend asks Prefect to cancel the `run-playbook` flow run and ends nothing itself, because only the worker can reach the processes of a run.
+
+Prefect sets a flow run that is still `SCHEDULED` to `CANCELLED` at once, because no worker has claimed it.
+It sets a claimed or running flow run to `CANCELLING`, and the playbook worker then ends the process of that run.
+On its way out, the process cancels the step it was waiting for, as it does [when the playbook timeout passes](orchestration.md#how-long-a-run-may-take).
+So the container of that step stops, the step ends as `CANCELLED`, and then the run does.
+If the process ends without cancelling its step, the `cancel-unawaited-playbook-steps` automation cancels the step after the heartbeat timeout.
+
+The worker misses a cancellation that arrives while it is starting the process of the run.
+That process refuses to run a flow that is being cancelled and exits, so nothing ends the flow run.
+The `finish-playbook-run-cancellations` automation therefore sets a `run-playbook` flow run to `CANCELLED` once it has been `CANCELLING` for 60 seconds.
+
+The endpoint returns the run as it is after the request, so its status is `CANCELLING` or `CANCELLED`.
+A second request for a run that is already `CANCELLING` changes nothing and returns the same.
+The backend refuses to stop a run that has finished with HTTP 409, and the same applies to a run that finishes before Prefect accepts the cancellation.
+
+A `CANCELLING` run still counts toward [its user's limit](orchestration.md#how-many-runs-one-user-has-at-once), because its step uses a container until it is `CANCELLED`.
+The revisions that finished steps wrote stay in the datarecord store.
+
 ## When something fails
 
 Each failure stops at a known point, and each has someone who notices it:
@@ -189,10 +211,11 @@ Manta runs it as a long-lived process worker rather than a container per run, wh
 
 ## What the user sees
 
-The user sees the run at four moments:
+The user sees the run at five moments:
 
 - When they start a run, they get HTTP 201 and the run's uuid at once, without waiting for any step.
 - While the run is going, they see its state and the state of each step.
+- When they stop the run, they see it as cancelling, and then as cancelled.
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 

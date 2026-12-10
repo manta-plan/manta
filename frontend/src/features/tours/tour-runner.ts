@@ -38,9 +38,15 @@ export function endTour() {
 
 /**
  * Starts the tour of `page` on the next frame, once the page has rendered, ending any other
- * tour first so two never overlap. Skipped when the user has left `page` by then.
+ * tour first so two never overlap. Skipped when the user has left `page` by then. A tour that
+ * paused for the user to act resumes at `firstStep`, so its step count carries on.
  */
-export function startTour(page: TourPage, steps: DriveStep[], onStarted?: () => void) {
+export function startTour(
+  page: TourPage,
+  steps: DriveStep[],
+  onStarted?: () => void,
+  firstStep = 0,
+) {
   endTour();
   const frame = window.requestAnimationFrame(() => {
     scheduled = null;
@@ -63,7 +69,7 @@ export function startTour(page: TourPage, steps: DriveStep[], onStarted?: () => 
       },
     });
     running = { page, tour };
-    tour.drive();
+    tour.drive(firstStep);
     onStarted?.();
   });
   scheduled = { page, frame };
