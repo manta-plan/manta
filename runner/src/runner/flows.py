@@ -18,6 +18,7 @@ revisions. A loaded model could never travel this way, which is exactly why bloc
 pass pointers to data rather than the data itself.
 """
 
+import hashlib
 import json
 import logging
 import time
@@ -26,19 +27,22 @@ from uuid import UUID
 from playbook.blocks import BlockSpec, Catalogue, RevisionRef
 from playbook.blocks.registry import get_block, load_block_sources
 from playbook.playbooks import execute_playbook, parse_doc, playbook_from_doc
-from prefect import flow
+from prefect import Task, flow, get_run_logger
 from prefect.artifacts import create_table_artifact
-from prefect.client.orchestration import get_client
+from prefect.client.orchestration import SyncPrefectClient, get_client
+from prefect.client.schemas.actions import ArtifactCreate
 from prefect.client.schemas.filters import (
     ArtifactFilter,
     ArtifactFilterFlowRunId,
     ArtifactFilterKey,
 )
-from prefect.client.schemas.objects import FlowRun
+from prefect.client.schemas.objects import Artifact, FlowRun
+from prefect.client.schemas.sorting import ArtifactSort
 from prefect.deployments import run_deployment
 from prefect.events import emit_event
+from prefect.runtime import flow_run as current_flow_run
 from prefect.settings import PREFECT_LOGGING_EXTRA_LOGGERS, PREFECT_LOGGING_LEVEL
-from prefect.states import Cancelling
+from prefect.states import Cancelling, Completed, Pending
 
 from runner.config import (
     block_timeout_seconds,
@@ -56,6 +60,28 @@ OUTPUT_ARTIFACT_KEY = "block-output"
 """The key of the one-row table artifact `run-block` publishes its output revision as.
 It is how that revision travels back out of the block's container: to the orchestrator,
 which hands it to the next step, and to Manta's backend, which reports it."""
+
+CACHE_ARTIFACT_PREFIX = "block-cache-"
+"""The start of the key of the artifact that records a step's output revision as the
+cached output of every later step with the same block, settings (defaults filled
+in), input and image (see `block_cache_key`). Each completed block run writes one;
+the latest of a key wins.
+
+An entry never points at a revision that is gone while its input is still there: a
+block writes its output into its input's store, and Manta deletes a store only whole,
+with its project, whose runs' artifacts go too (see the backend's `delete_flow_runs`).
+
+TODO(post-MVP): like the reading of a step's output in `_block_output`, this index
+lives in Prefect artifacts. Move it to a table in Manta's own Postgres, together with
+that output, once data records are tracked in Manta's own database."""
+
+CACHED_STATE_NAME = "Cached"
+"""The name of the `COMPLETED` state of a step that reused an earlier step's output
+rather than running its block."""
+
+CACHED_FROM_TAG_PREFIX = "cached-from:"
+"""The start of the tag that names, by its id, the `run-block` flow run that computed
+the output a step marked `CACHED_STATE_NAME` reused."""
 
 TIMED_OUT_STATE_NAME = "TimedOut"
 """The name Prefect gives the `FAILED` state of a flow run that exceeded its timeout,
@@ -198,19 +224,26 @@ class PrefectBlockRunner:
         revision: RevisionRef,
     ) -> RevisionRef:
         step_name = "/".join(step_path)
+        image = exec_image(block.env)
+        parameters = {
+            "block": block.name,
+            "step_name": step_name,
+            "config": config,
+            "revision": revision.to_dict(),
+        }
+        settings = _settings_with_defaults(block.config_schema, config)
+        cache_key = block_cache_key(block.name, settings, revision, image)
+        cached = _cached_output(cache_key)
+        if cached is not None:
+            return _reuse_output(*cached, image=image, parameters=parameters)
         # Dispatching from inside a flow makes the block run a child of the
         # playbook run, which is what groups a run's steps under it in Prefect.
         # Prefect records job_variables on the flow run, so which image ran a
         # given step stays answerable after the fact.
         flow_run = run_deployment(
             name=BLOCK_DEPLOYMENT,
-            job_variables={"image": exec_image(block.env)},
-            parameters={
-                "block": block.name,
-                "step_name": step_name,
-                "config": config,
-                "revision": revision.to_dict(),
-            },
+            job_variables={"image": image},
+            parameters=parameters,
             # Only create the flow run: `_wait_for_block_run` does the waiting, so
             # that the step can be cancelled if this playbook run stops waiting.
             timeout=0,
@@ -228,7 +261,135 @@ class PrefectBlockRunner:
                 f"{state.type.value if state else 'UNKNOWN'}; "
                 f"its log is on flow run {flow_run.id}"
             )
-        return _block_output(flow_run.id, step_name)
+        output = _block_output(flow_run.id, step_name)
+        with get_client(sync_client=True) as client:
+            _publish_revision(client, cache_key, flow_run.id, output)
+        return output
+
+
+def _settings_with_defaults(schema: dict, config: dict) -> dict:
+    """`config` as the block receives it: with every setting it leaves out that has a
+    default in the block's settings `schema` filled in.
+
+    The block's settings model cannot be imported here, so the defaults come from its
+    JSON schema, as pydantic writes it. Nested settings are filled too, whether given in
+    full, in part, or left out. A nested model left out has no `default` in the schema,
+    because pydantic gives it a default factory instead; it is filled from an empty one,
+    which describing a block in `playbook` checks is what the factory builds.
+    Of a union (`anyOf`), a given value is filled only from its one object branch, as in
+    the `Model | None` that pydantic writes for an optional nested model.
+    """
+    definitions = schema.get("$defs", {})
+
+    def resolved(node: dict) -> dict:
+        return definitions[node["$ref"].rpartition("/")[2]] if "$ref" in node else node
+
+    def model(node: dict) -> dict | None:
+        """The object schema `node` describes, directly or as the one object branch of a union."""
+        branches = [resolved(node), *map(resolved, resolved(node).get("anyOf", []))]
+        models = [branch for branch in branches if "properties" in branch]
+        return models[0] if len(models) == 1 else None
+
+    def fill(node: dict, value: object) -> object:
+        target = model(node)
+        if target is None or not isinstance(value, dict):
+            return value
+        filled = dict(value)
+        for key, child in target["properties"].items():
+            if key in value:
+                filled[key] = fill(child, value[key])
+            elif "default" in child:
+                filled[key] = fill(child, child["default"])
+            elif key not in target.get("required", []) and "properties" in resolved(child):
+                filled[key] = fill(child, {})
+        return filled
+
+    return fill(schema, config)
+
+
+def block_cache_key(block: str, config: dict, revision: RevisionRef, image: str) -> str:
+    """The key of the artifact that caches the output of running `block` with `config`
+    on `revision` in `image`.
+
+    `config` is the block's settings with their defaults filled in (see
+    `_settings_with_defaults`), so that two steps that spell out a default or leave it
+    out share a key. A hash of all four, so that a step reuses an earlier output only
+    when nothing that could change it differs. That holds because the blocks are deterministic,
+    and because `image` is pinned to a digest (see `deploy.pinned_exec_images`): it
+    names the block code exactly, where a tag could move on to a new build.
+    """
+    payload = {
+        "block": block,
+        "config": config,
+        "revision": revision.to_dict(),
+        "image": image,
+    }
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    return f"{CACHE_ARTIFACT_PREFIX}{digest}"
+
+
+def _cached_output(cache_key: str) -> tuple[RevisionRef, UUID] | None:
+    """The output revision cached under `cache_key` and the id of the `run-block` flow
+    run that computed it, or None if no step has written one."""
+    with get_client(sync_client=True) as client:
+        artifacts = client.read_artifacts(
+            artifact_filter=ArtifactFilter(key=ArtifactFilterKey(any_=[cache_key])),
+            sort=ArtifactSort.CREATED_DESC,
+            limit=1,
+        )
+    if not artifacts:
+        return None
+    [artifact] = artifacts
+    if artifact.flow_run_id is None:
+        raise RuntimeError(f"cache artifact {artifact.id} ({cache_key}) has no flow run")
+    return _artifact_revision(artifact), artifact.flow_run_id
+
+
+def _reuse_output(
+    cached: RevisionRef, source: UUID, *, image: str, parameters: dict
+) -> RevisionRef:
+    """Record a step as a `run-block` flow run that completed with the output `cached`,
+    which the `run-block` flow run `source` computed, without starting a container, and
+    return that output.
+
+    The flow run gets the parameters, image and `block-output` artifact a real run
+    of the step would have, and the playbook run as its parent, linked through a
+    task run of it as `run_deployment` links one. That is what Manta's backend reads
+    a run's steps from, so the step shows as completed with its output. Its
+    `CACHED_FROM_TAG_PREFIX` tag names `source`, which the backend links the step to.
+    """
+    step_name, block = parameters["step_name"], parameters["block"]
+    playbook_run_id = current_flow_run.id
+    if playbook_run_id is None:
+        raise RuntimeError(
+            f"step {step_name!r} can only reuse a cached output inside a {PLAYBOOK_FLOW_NAME} "
+            "flow run, which its flow run is recorded under"
+        )
+    message = (
+        f"step {step_name!r} ({block}) reuses revision {cached.id} of {cached.store}, "
+        "which an earlier run wrote from the same input, settings and image"
+    )
+    dispatch = Task(name=BLOCK_DEPLOYMENT, fn=lambda: None)
+    with get_client(sync_client=True) as client:
+        deployment = client.read_deployment_by_name(BLOCK_DEPLOYMENT)
+        parent = client.create_task_run(
+            task=dispatch,
+            flow_run_id=UUID(playbook_run_id),
+            dynamic_key=step_name,
+            state=Pending(),
+        )
+        flow_run = client.create_flow_run_from_deployment(
+            deployment.id,
+            parameters=parameters,
+            state=Completed(name=CACHED_STATE_NAME, message=message),
+            name=f"{step_name}[{block}]",
+            parent_task_run_id=parent.id,
+            job_variables={"image": image},
+            tags=[f"{CACHED_FROM_TAG_PREFIX}{source}"],
+        )
+        _publish_revision(client, OUTPUT_ARTIFACT_KEY, flow_run.id, cached)
+    get_run_logger().info(message)
+    return cached
 
 
 def emit_flow_run_event(event: str, flow_run: FlowRun, flow_name: str) -> None:
@@ -323,8 +484,29 @@ def _block_output(flow_run_id: UUID, step_name: str) -> RevisionRef:
             f"step {step_name!r} completed without publishing its output revision; "
             f"its log is on flow run {flow_run_id}"
         )
-    [row] = json.loads(artifacts[0].data)
+    return _artifact_revision(artifacts[0])
+
+
+def _artifact_revision(artifact: Artifact) -> RevisionRef:
+    """The revision in a one-row table artifact, as `run_block` and `_publish_revision`
+    write one."""
+    [row] = json.loads(artifact.data)
     return RevisionRef.from_dict(row)
+
+
+def _publish_revision(
+    client: SyncPrefectClient, key: str, flow_run_id: UUID, revision: RevisionRef
+) -> None:
+    """Publish `revision` as a one-row table artifact of the flow run `flow_run_id`, in
+    the form `run_block` publishes its output in."""
+    client.create_artifact(
+        ArtifactCreate(
+            key=key,
+            type="table",
+            data=json.dumps([revision.to_dict()]),
+            flow_run_id=flow_run_id,
+        )
+    )
 
 
 @flow(

@@ -4,9 +4,10 @@
 
 import json
 import logging
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
@@ -30,12 +31,16 @@ from prefect.client.schemas.filters import (
     FlowRunFilterStateType,
     LogFilter,
     LogFilterFlowRunId,
+    TaskRunFilter,
+    TaskRunFilterId,
 )
 from prefect.client.schemas.objects import TERMINAL_STATES, FlowRun, StateType
 from prefect.deployments import run_deployment
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 from runner.flows import (
+    CACHED_FROM_TAG_PREFIX,
+    CACHED_STATE_NAME,
     OUTPUT_ARTIFACT_KEY,
     PLAYBOOK_DEPLOYMENT,
     TIMED_OUT_STATE_NAME,
@@ -58,6 +63,7 @@ from manta.services.errors import AuthorizationError, StoreNotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.run_result import (
+    CachedFromResult,
     CreateRunResult,
     DataRecordResult,
     GetRunLogsResult,
@@ -94,6 +100,10 @@ RUN_LOG_PAGE_SIZE = 200
 """The most log lines one read of a run's logs returns. It is also the most Prefect
 returns for a read that names no limit, and it is named here so that a change to the
 Prefect server's settings cannot change what the endpoint returns."""
+
+PREFECT_PAGE_SIZE = 200
+"""The most flow runs or artifacts one read asks Prefect for, which is also the most it
+returns for a read that names no limit."""
 
 _RUN_LIMIT_LOCK_CLASS = 1
 """The first key of the advisory lock that admits one of a user's run requests at a time;
@@ -235,6 +245,17 @@ def _read_block_runs(client, flow_run_id: UUID) -> list[FlowRun]:
     )
 
 
+def _read_all_pages[T](read: Callable[..., list[T]], **filters: Any) -> list[T]:
+    """Everything the Prefect client method `read` returns for `filters`, read a page at
+    a time."""
+    items: list[T] = []
+    while True:
+        page = read(**filters, limit=PREFECT_PAGE_SIZE, offset=len(items))
+        items.extend(page)
+        if len(page) < PREFECT_PAGE_SIZE:
+            return items
+
+
 def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[FlowRun]]:
     """A playbook's flow run, plus the flow run of every block it has dispatched so far.
 
@@ -287,6 +308,63 @@ def _flow_run_status(flow_run: FlowRun) -> str:
     return state.type.value
 
 
+def _flow_run_cached(flow_run: FlowRun) -> bool:
+    """Whether a block run reused the output of an earlier run with the same block,
+    settings and input instead of running its block. Prefect has no state type for it:
+    the runner completes such a run in a state named CACHED_STATE_NAME."""
+    state = flow_run.state
+    return (
+        state is not None and state.type == StateType.COMPLETED and state.name == CACHED_STATE_NAME
+    )
+
+
+def _cached_source_id(block_run: FlowRun) -> UUID | None:
+    """The id of the block run that computed the output a cached block run reused, from
+    the tag the runner records it in. None for a block run cached before the runner
+    recorded it."""
+    sources = [
+        tag.removeprefix(CACHED_FROM_TAG_PREFIX)
+        for tag in block_run.tags
+        if tag.startswith(CACHED_FROM_TAG_PREFIX)
+    ]
+    if not sources:
+        return None
+    [source] = sources
+    return UUID(source)
+
+
+def _read_source_block_runs(block_run_ids: list[UUID]) -> dict[UUID, tuple[UUID, str]]:
+    """The playbook flow run and the step name of each of the block runs `block_run_ids`,
+    by block run id. Leaves out a block run Prefect no longer has.
+
+    A block run's parent is a task run of its playbook's flow run, as `run_deployment`
+    links one (see runner.flows.PrefectBlockRunner).
+    """
+    with get_client(sync_client=True) as client:
+        block_runs = client.read_flow_runs(
+            flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=block_run_ids))
+        )
+        parent_ids = [block_run.parent_task_run_id for block_run in block_runs]
+        task_runs = client.read_task_runs(
+            task_run_filter=TaskRunFilter(
+                id=TaskRunFilterId(any_=[parent for parent in parent_ids if parent is not None])
+            )
+        )
+    playbook_run_ids = {
+        task_run.id: task_run.flow_run_id
+        for task_run in task_runs
+        if task_run.flow_run_id is not None
+    }
+    return {
+        block_run.id: (
+            playbook_run_ids[block_run.parent_task_run_id],
+            block_run.parameters["step_name"],
+        )
+        for block_run in block_runs
+        if block_run.parent_task_run_id in playbook_run_ids
+    }
+
+
 def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
     # TODO(post-MVP): a shortcut for the MVP — the revision a run started from is read
     # back from the parameters Prefect stored on its flow run, since Manta doesn't
@@ -334,6 +412,8 @@ class _Snapshot:
         return [
             RunStepResult.model_validate(
                 {
+                    "cached": False,
+                    "cached_from": None,
                     **{key: value for key, value in step.items() if key != "logs"},
                     "output": None if step["output"] is None else self.record(step["output"]),
                 }
@@ -396,6 +476,7 @@ def _build_run_step_result(
     active_step_names: set[str],
     block_runs_by_step_name: dict[str, FlowRun],
     outputs: dict[UUID, DataRecordResult],
+    cached_from: dict[UUID, CachedFromResult],
 ) -> RunStepResult:
     block = step.block.name if isinstance(step, BlockStep) else None
     block_run = block_runs_by_step_name.get(step.id) if block is not None else None
@@ -416,6 +497,8 @@ def _build_run_step_result(
         name=step.id,
         block=block,
         status=status,
+        cached=block_run is not None and _flow_run_cached(block_run),
+        cached_from=cached_from.get(block_run.id) if block_run is not None else None,
         start_time=block_run.start_time if block_run is not None else None,
         end_time=block_run.end_time if block_run is not None else None,
         output=outputs.get(block_run.id) if block_run is not None else None,
@@ -755,8 +838,11 @@ class RunService:
 
     def delete_flow_runs(self, project: Project, user: AuthenticatedUserResult) -> None:
         """Deletes the Prefect flow run of each of the project's runs, together with the
-        block flow runs dispatched under it. A flow run that is already gone is skipped,
-        so a retry after a partial failure picks up where it stopped."""
+        block flow runs dispatched under it and the artifacts they published, which
+        Prefect keeps after their flow run is gone: each step's output and its entry in
+        the step cache (see runner.flows.CACHE_ARTIFACT_PREFIX). A flow run or artifact
+        that is already gone is skipped, so a retry after a partial failure picks up
+        where it stopped."""
         self.user_service.ensure_project_owner(project, user)
 
         flow_run_ids = _flow_run_ids(self._list_project_runs(project.id))
@@ -764,12 +850,20 @@ class RunService:
             return
         with get_client(sync_client=True) as client:
             for flow_run_id in flow_run_ids:
-                block_runs = client.read_flow_runs(
-                    flow_run_filter=FlowRunFilter(
-                        parent_flow_run_id=FlowRunFilterParentFlowRunId(any_=[flow_run_id])
-                    )
+                children = FlowRunFilterParentFlowRunId(any_=[flow_run_id])
+                block_runs = _read_all_pages(
+                    client.read_flow_runs,
+                    flow_run_filter=FlowRunFilter(parent_flow_run_id=children),
                 )
-                for doomed_id in [*(block_run.id for block_run in block_runs), flow_run_id]:
+                doomed_ids = [*(block_run.id for block_run in block_runs), flow_run_id]
+                of_doomed = ArtifactFilterFlowRunId(any_=doomed_ids)
+                artifacts = _read_all_pages(
+                    client.read_artifacts, artifact_filter=ArtifactFilter(flow_run_id=of_doomed)
+                )
+                for artifact in artifacts:
+                    with suppress(ObjectNotFound):
+                        client.delete_artifact(artifact.id)
+                for doomed_id in doomed_ids:
                     with suppress(ObjectNotFound):
                         client.delete_flow_run(doomed_id)
 
@@ -783,6 +877,39 @@ class RunService:
 
     def _read_project_flow_runs(self, runs: list[Run]) -> dict[UUID, FlowRun]:
         return _read_flow_runs(_flow_run_ids(runs))
+
+    def _read_cached_from(
+        self, project_id: int, block_runs: list[FlowRun]
+    ) -> dict[UUID, CachedFromResult]:
+        """The run and step that computed the output each cached block run reused, by
+        block run id. Leaves out a block run whose source is gone, or is not a run of the
+        project `project_id`, which its user may not open."""
+        source_ids = {
+            block_run.id: source
+            for block_run in block_runs
+            if _flow_run_cached(block_run) and (source := _cached_source_id(block_run)) is not None
+        }
+        if not source_ids:
+            return {}
+        sources = _read_source_block_runs(list(set(source_ids.values())))
+        playbook_run_ids = {playbook_run_id for playbook_run_id, _ in sources.values()}
+        run_uuids = dict(
+            self.db.execute(
+                select(Run.prefect_flow_run_id, Run.uuid).where(
+                    Run.project_id == project_id, Run.prefect_flow_run_id.in_(playbook_run_ids)
+                )
+            ).all()
+        )
+        cached_from = {}
+        for block_run_id, source_id in source_ids.items():
+            if source_id not in sources:
+                continue
+            playbook_run_id, step = sources[source_id]
+            if playbook_run_id in run_uuids:
+                cached_from[block_run_id] = CachedFromResult(
+                    run_uuid=run_uuids[playbook_run_id], step=step
+                )
+        return cached_from
 
     def _snapshot(self, run: Run, project_uuid: UUID) -> _Snapshot | None:
         if run.snapshot is None:
@@ -860,12 +987,16 @@ class RunService:
         planned = plan(playbook, flow_run.parameters["inputs"])
         active_step_names = {step.path[-1] for step in planned.steps}
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
-        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        latest_block_runs = list(block_runs_by_step_name.values())
+        outputs = _read_block_run_outputs(latest_block_runs)
+        cached_from = self._read_cached_from(run.project_id, latest_block_runs)
 
         return GetRunStepsResult(
             uuid=run.uuid,
             steps=[
-                _build_run_step_result(step, active_step_names, block_runs_by_step_name, outputs)
+                _build_run_step_result(
+                    step, active_step_names, block_runs_by_step_name, outputs, cached_from
+                )
                 for step in playbook.steps
             ],
             run_status=_flow_run_status(flow_run),

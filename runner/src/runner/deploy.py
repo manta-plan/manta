@@ -20,6 +20,10 @@ Two kinds of pool, because the two kinds of work want different things:
   container that would idle for hours waiting on its steps. This pool carries
   the limit on how many playbook runs go at once.
 
+It pins each block environment's image to a digest first, through the Docker
+daemon, and hands the pinned map to the playbook worker through the `run-playbook`
+deployment (see `pinned_exec_images`).
+
 It also registers the two automations that clear up after a playbook run whose
 process is gone: one ends the run as `CRASHED` once its heartbeats stop, the
 other cancels the step it was waiting for. docs/explanation/orchestration.md
@@ -34,6 +38,7 @@ same seam, changing the pool's type rather than anything above it.
 import logging
 from datetime import timedelta
 
+from prefect import Flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.actions import WorkPoolCreate, WorkPoolUpdate
 from prefect.client.schemas.filters import (
@@ -60,8 +65,8 @@ from runner.flows import (
     run_playbook,
 )
 
-logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
+logger.setLevel(logging.INFO)
 
 CODE_PATH = "/app"
 """Where the worker already has this package; matches the WORKDIR both
@@ -172,11 +177,40 @@ def ensure_process_pool(name: str, concurrency_limit: int) -> None:
             logger.info("Updated work pool %r, limited to %d runs at once", name, concurrency_limit)
 
 
-def deploy(flow, name: str, pool: str) -> str:
+def pinned_image(tag: str) -> str:
+    """The image `tag` names in the local Docker daemon, pinned so it cannot move.
+
+    Its registry digest (`repo@sha256:...`) if it has one for the tag's repository,
+    else its local image ID (`sha256:...`), which the docker pool can start as it
+    never pulls (see `docker_job_template`). Raises if the daemon has no such image.
+    """
+    import docker
+    from docker.utils import parse_repository_tag
+
+    image = docker.from_env().images.get(tag)
+    repository = parse_repository_tag(tag)[0]
+    return next(
+        (digest for digest in image.attrs["RepoDigests"] if digest.split("@", 1)[0] == repository),
+        image.id,
+    )
+
+
+def pinned_exec_images() -> dict[str, str]:
+    """Each image of `config.exec_images`, pinned (see `pinned_image`).
+
+    The playbook worker gets this in place of the tags, so the image of each step it
+    dispatches names the block code exactly, which the step cache relies on (see
+    `flows.block_cache_key`), without that worker having access to Docker.
+    """
+    return {env: pinned_image(tag) for env, tag in config.exec_images().items()}
+
+
+def deploy(flow: Flow, name: str, pool: str, job_variables: dict | None = None) -> str:
     """Create or update one of the two deployments a playbook run is made of."""
     deployment = flow.to_deployment(
         name=name,
         work_pool_name=pool,
+        job_variables=job_variables,
         # Record `runner.flows:<flow>` rather than a file path: whatever runs it
         # finds the flow by importing it from its own installed packages.
         entrypoint_type=EntrypointType.MODULE_PATH,
@@ -369,6 +403,8 @@ def main() -> None:
     # here, and the workers, which wait for this to succeed, never start.
     config.check_timeouts()
     config.check_heartbeat()
+    exec_images = ",".join(f"{env}={image}" for env, image in pinned_exec_images().items())
+    logger.info("Pinned block images: %s", exec_images)
 
     blocks_pool = config.blocks_pool()
     ensure_docker_pool(blocks_pool, docker_job_template())
@@ -376,7 +412,12 @@ def main() -> None:
 
     playbooks_pool = config.playbooks_pool()
     ensure_process_pool(playbooks_pool, config.max_concurrent_playbook_runs())
-    deploy(run_playbook, PLAYBOOK_FLOW_NAME, playbooks_pool)
+    deploy(
+        run_playbook,
+        PLAYBOOK_FLOW_NAME,
+        playbooks_pool,
+        job_variables={"env": {"MANTA_ENV_IMAGES": exec_images}},
+    )
 
     heartbeat_timeout = config.playbook_heartbeat_timeout_seconds()
     replace_automation(silent_run_automation(heartbeat_timeout))

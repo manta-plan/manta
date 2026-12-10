@@ -50,6 +50,13 @@ export type GetRunSummaryResponse = {
   statuses: Record<string, number>;
 };
 
+/** The run and step that computed the output a cached step reused. */
+export type CachedFrom = {
+  run_uuid: string;
+  /** The step's name in that run, which may differ from the cached step's own. */
+  step: string;
+};
+
 export type RunStep = {
   /** The step's id within the run's playbook. */
   name: string;
@@ -60,6 +67,16 @@ export type RunStep = {
    * for the run's inputs), NOT_STARTED, or UNKNOWN (it runs a nested playbook).
    */
   status: string;
+  /**
+   * Whether the step COMPLETED without running its block, because it reused the output of an
+   * earlier run with the same block, settings and input.
+   */
+  cached: boolean;
+  /**
+   * The run that computed the output a cached step reused; null for a step that is not cached,
+   * or whose source run is gone.
+   */
+  cached_from: CachedFrom | null;
   start_time: string | null;
   end_time: string | null;
   /** Why a failed step failed; null for a step that completed or has not run. */

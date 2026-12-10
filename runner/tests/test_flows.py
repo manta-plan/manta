@@ -12,12 +12,15 @@ flow through its undecorated function, the runner with `run_deployment` stubbed.
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
+from collections import defaultdict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from datarecord import Revision
@@ -26,11 +29,13 @@ from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
 from playbook.blocks.registry import BlockDescription, BlockSpec, register
 from playbook.blocks.tests.fakes import commit_root, commit_step, steps
 from playbook.playbooks import BlockStepDoc, PlaybookDoc
+from prefect.client.schemas.sorting import ArtifactSort
 from prefect.settings import (
     PREFECT_LOGGING_EXTRA_LOGGERS,
     PREFECT_LOGGING_LEVEL,
     temporary_settings,
 )
+from pydantic import BaseModel, Field
 
 from runner import flows
 from runner.config import UnknownEnvironmentError
@@ -39,6 +44,7 @@ from runner.flows import (
     BlockRunFailedError,
     BlockTimedOutError,
     PrefectBlockRunner,
+    block_cache_key,
     catalogue_parameter,
     parse_catalogue_parameter,
     run_playbook,
@@ -65,8 +71,14 @@ class _RuntimeFake(MantaBlock[_FakeConfig]):
         return commit_step(base, f"{self.config.label}|")
 
 
-def _spec(name: str = "runtime_fake", env: str = "default") -> BlockSpec:
-    return BlockSpec(BlockDescription(name=name, env=env, module="tests:_RuntimeFake"))
+def _spec(
+    name: str = "runtime_fake", env: str = "default", config_schema: dict | None = None
+) -> BlockSpec:
+    return BlockSpec(
+        BlockDescription(
+            name=name, env=env, module="tests:_RuntimeFake", config_schema=config_schema or {}
+        )
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -105,6 +117,20 @@ _STATE_CHANGES: list = []
 _EVENTS: list[dict] = []
 """Each event the runner sent to Prefect."""
 
+_CACHED_OUTPUTS: defaultdict[str, list[tuple[UUID, dict]]] = defaultdict(list)
+"""The output revisions cached under each cache artifact key, oldest first, each with
+the id of the flow run that computed it."""
+
+_CREATED_ARTIFACTS: list = []
+"""Each artifact the runner created, as its key, flow run id and one row."""
+
+_CREATED_RUNS: list[dict] = []
+"""Each task run and flow run the runner created itself, rather than by dispatch."""
+
+_BLOCK_DEPLOYMENT_ID = uuid4()
+_PLAYBOOK_RUN_ID = uuid4()
+_PARENT_TASK_RUN_ID = uuid4()
+
 
 class _FakePrefectClient:
     """Serves the flow runs and output artifacts of the steps the tests made up."""
@@ -124,11 +150,39 @@ class _FakePrefectClient:
     def set_flow_run_state(self, flow_run_id, state) -> None:
         _STATE_CHANGES.append((flow_run_id, state))
 
-    def read_artifacts(self, artifact_filter):
-        assert artifact_filter.key.any_ == [flows.OUTPUT_ARTIFACT_KEY]
-        [flow_run_id] = artifact_filter.flow_run_id.any_
-        output = _PUBLISHED_OUTPUTS.get(flow_run_id)
-        return [] if output is None else [SimpleNamespace(data=json.dumps([output]))]
+    def read_artifacts(self, artifact_filter, sort=None, limit=None):
+        [key] = artifact_filter.key.any_
+        if key.startswith(flows.CACHE_ARTIFACT_PREFIX):
+            outputs = _CACHED_OUTPUTS[key]
+            if sort == ArtifactSort.CREATED_DESC:
+                outputs = outputs[::-1]
+        else:
+            assert key == flows.OUTPUT_ARTIFACT_KEY
+            [flow_run_id] = artifact_filter.flow_run_id.any_
+            published = _PUBLISHED_OUTPUTS.get(flow_run_id)
+            outputs = [] if published is None else [(flow_run_id, published)]
+        return [
+            SimpleNamespace(id=uuid4(), flow_run_id=run_id, data=json.dumps([output]))
+            for run_id, output in outputs[:limit]
+        ]
+
+    def create_artifact(self, artifact) -> None:
+        [row] = json.loads(artifact.data)
+        _CREATED_ARTIFACTS.append((artifact.key, artifact.flow_run_id, row))
+        if artifact.key.startswith(flows.CACHE_ARTIFACT_PREFIX):
+            _CACHED_OUTPUTS[artifact.key].append((artifact.flow_run_id, row))
+
+    def read_deployment_by_name(self, name: str):
+        assert name == BLOCK_DEPLOYMENT
+        return SimpleNamespace(id=_BLOCK_DEPLOYMENT_ID)
+
+    def create_task_run(self, **task_run):
+        _CREATED_RUNS.append({"task_run": task_run})
+        return SimpleNamespace(id=_PARENT_TASK_RUN_ID)
+
+    def create_flow_run_from_deployment(self, deployment_id, **flow_run):
+        _CREATED_RUNS.append({"flow_run": {"deployment_id": deployment_id, **flow_run}})
+        return SimpleNamespace(id=uuid4())
 
 
 @pytest.fixture(autouse=True)
@@ -137,6 +191,9 @@ def _prefect_client(monkeypatch: pytest.MonkeyPatch) -> None:
     _POLLS.clear()
     _STATE_CHANGES.clear()
     _EVENTS.clear()
+    _CACHED_OUTPUTS.clear()
+    _CREATED_ARTIFACTS.clear()
+    _CREATED_RUNS.clear()
     monkeypatch.setattr(flows, "get_client", lambda sync_client: _FakePrefectClient())
     monkeypatch.setattr(flows, "emit_event", lambda **event: _EVENTS.append(event))
     # A step that is not final yet is asked for again without the real pause.
@@ -290,6 +347,7 @@ def test_a_step_that_did_not_complete_fails_the_playbook(
     assert "runtime_fake" in message
     assert "CRASHED" in message
     assert "flow-run-id" in message
+    assert _CREATED_ARTIFACTS == [], "a step that failed records no cached output"
 
 
 def test_a_step_is_dispatched_without_waiting_and_then_waited_for(
@@ -424,6 +482,7 @@ def test_a_step_that_timed_out_fails_the_playbook_as_a_timeout(
     assert "runtime_fake" in message
     assert "block timeout" in message
     assert "flow-run-id" in message
+    assert _CREATED_ARTIFACTS == [], "a step that failed records no cached output"
 
 
 class _PlaybookRunEnding(BaseException):
@@ -512,6 +571,7 @@ def test_a_step_that_completed_without_publishing_its_output_fails_the_playbook(
             config={},
             revision=RevisionRef(store=STORE, id=REVISION_ID),
         )
+    assert _CREATED_ARTIFACTS == [], "a step that failed records no cached output"
 
 
 def test_a_step_with_no_state_at_all_fails_rather_than_returning_nothing(
@@ -571,6 +631,240 @@ def test_a_step_needing_an_unconfigured_environment_says_so(
         )
     assert "julia" in str(exc_info.value)
     assert "MANTA_ENV_IMAGES" in str(exc_info.value)
+
+
+# --- The step cache ---
+
+
+@pytest.fixture
+def run_log(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture):
+    """Inside a playbook run: its flow run id, and its run logger, captured."""
+    monkeypatch.setenv("PREFECT__FLOW_RUN_ID", str(_PLAYBOOK_RUN_ID))
+    monkeypatch.setattr(flows, "get_run_logger", lambda: logging.getLogger("playbook-run"))
+    caplog.set_level(logging.INFO, logger="playbook-run")
+    return caplog
+
+
+def _run_step(
+    config: dict | None = None,
+    step_path: tuple[str, ...] = ("plan", "cluster"),
+    config_schema: dict | None = None,
+) -> RevisionRef:
+    return PrefectBlockRunner().run_block(
+        _spec(config_schema=config_schema),
+        step_path=step_path,
+        config=config or {"label": "tidy"},
+        revision=RevisionRef(store=STORE, id=REVISION_ID),
+    )
+
+
+def _step_cache_key() -> str:
+    """The cache key of the step `_run_step` runs."""
+    return block_cache_key(
+        "runtime_fake",
+        {"label": "tidy"},
+        RevisionRef(store=STORE, id=REVISION_ID),
+        "block-prefect-runtime:default",
+    )
+
+
+def test_a_step_that_ran_records_its_output_as_the_cached_output_of_the_same_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    ran = _completed({"store": STORE, "id": OUTPUT_ID})
+    monkeypatch.setattr(flows, "run_deployment", MagicMock(return_value=ran))
+
+    # When
+    _run_step()
+
+    # Then
+    key = _step_cache_key()
+    assert [(key, ran.id, {"store": STORE, "id": OUTPUT_ID})] == _CREATED_ARTIFACTS
+
+
+@pytest.mark.parametrize(
+    "again_at", [("plan", "cluster"), ("other", "partition")], ids=["same_step", "another_step"]
+)
+def test_a_block_run_again_on_the_same_input_reuses_its_output_without_a_container(
+    monkeypatch: pytest.MonkeyPatch, run_log: pytest.LogCaptureFixture, again_at: tuple[str, ...]
+) -> None:
+    # Given a step that ran once
+    ran = _completed({"store": STORE, "id": OUTPUT_ID})
+    dispatch = MagicMock(return_value=ran)
+    monkeypatch.setattr(flows, "run_deployment", dispatch)
+    first = _run_step()
+
+    # When its block is run again with the same settings, input and image, at any step
+    second = _run_step(step_path=again_at)
+
+    # Then: the earlier output, with no second dispatch, and a line saying so
+    assert second == first == RevisionRef(store=STORE, id=OUTPUT_ID)
+    assert dispatch.call_count == 1
+    [_, reused] = _CREATED_RUNS
+    assert reused["flow_run"]["tags"] == [f"cached-from:{ran.id}"], (
+        "names the block run that computed it"
+    )
+    assert [record.getMessage() for record in run_log.records] == [
+        f"step '{'/'.join(again_at)}' (runtime_fake) reuses revision {OUTPUT_ID} of {STORE}, "
+        "which an earlier run wrote from the same input, settings and image"
+    ]
+
+
+class _Losses(BaseModel):
+    segments: int = 3
+
+
+class _Optimize(BaseModel):
+    solver_name: Literal["highs"] = "highs"
+    threads: int = 1
+    losses: _Losses | None = None
+
+
+class _DefaultedConfig(BaseModel):
+    label: str
+    mode: str = "fast"
+    optimize: _Optimize = Field(default_factory=_Optimize)
+
+
+@pytest.mark.parametrize(
+    ("first_config", "second_config", "dispatches"),
+    [
+        ({"label": "tidy", "mode": "fast"}, {"label": "tidy"}, 1),
+        ({"label": "tidy", "optimize": {"solver_name": "highs"}}, {"label": "tidy"}, 1),
+        ({"label": "tidy", "optimize": {"threads": 1}}, {"label": "tidy", "optimize": {}}, 1),
+        (
+            {"label": "tidy", "optimize": {"losses": {"segments": 3}}},
+            {"label": "tidy", "optimize": {"losses": {}}},
+            1,
+        ),
+        ({"label": "tidy", "optimize": {"threads": 2}}, {"label": "tidy"}, 2),
+    ],
+    ids=[
+        "top-level",
+        "nested-model-left-out",
+        "nested-model-given-in-part",
+        "optional-model",
+        "non-default-runs-again",
+    ],
+)
+def test_a_step_reuses_an_output_only_if_its_settings_match_once_defaults_are_filled_in(
+    monkeypatch: pytest.MonkeyPatch,
+    run_log: pytest.LogCaptureFixture,
+    first_config: dict,
+    second_config: dict,
+    dispatches: int,
+) -> None:
+    # Given a step that ran with some settings written out
+    schema = _DefaultedConfig.model_json_schema()
+    dispatch = MagicMock(return_value=_completed({"store": STORE, "id": OUTPUT_ID}))
+    monkeypatch.setattr(flows, "run_deployment", dispatch)
+    _run_step(first_config, config_schema=schema)
+
+    # When its block is run again with those left out
+    _run_step(second_config, config_schema=schema)
+
+    # Then
+    assert dispatch.call_count == dispatches, "runs again only if the filled-in settings differ"
+
+
+def test_a_reused_step_is_recorded_as_a_cached_block_run_of_the_playbook_run(
+    monkeypatch: pytest.MonkeyPatch, run_log: pytest.LogCaptureFixture
+) -> None:
+    # Given an output cached for this step
+    dispatch = MagicMock()
+    monkeypatch.setattr(flows, "run_deployment", dispatch)
+    key = _step_cache_key()
+    source = uuid4()
+    _CACHED_OUTPUTS[key].append((source, {"store": STORE, "id": OUTPUT_ID}))
+
+    # When
+    _run_step()
+
+    # Then: a completed run-block flow run under the playbook run, as a dispatch
+    # makes one, with its output published as a block run publishes it
+    dispatch.assert_not_called()
+    [task_run, flow_run] = _CREATED_RUNS
+    assert task_run["task_run"]["flow_run_id"] == _PLAYBOOK_RUN_ID
+    created = flow_run["flow_run"]
+    state = created.pop("state")
+    assert (state.is_completed(), state.name) == (True, "Cached")
+    assert created == {
+        "deployment_id": _BLOCK_DEPLOYMENT_ID,
+        "parameters": {
+            "block": "runtime_fake",
+            "step_name": "plan/cluster",
+            "config": {"label": "tidy"},
+            "revision": {"store": STORE, "id": REVISION_ID},
+        },
+        "name": "plan/cluster[runtime_fake]",
+        "parent_task_run_id": _PARENT_TASK_RUN_ID,
+        "job_variables": {"image": "block-prefect-runtime:default"},
+        "tags": [f"cached-from:{source}"],
+    }
+    [(artifact_key, _, row)] = _CREATED_ARTIFACTS
+    assert (artifact_key, row) == (flows.OUTPUT_ARTIFACT_KEY, {"store": STORE, "id": OUTPUT_ID})
+
+
+def test_a_step_cached_more_than_once_reuses_the_latest_output(
+    monkeypatch: pytest.MonkeyPatch, run_log: pytest.LogCaptureFixture
+) -> None:
+    # Given two outputs cached for this step, the newer one last
+    monkeypatch.setattr(flows, "run_deployment", MagicMock())
+    older, newer = uuid4(), uuid4()
+    _CACHED_OUTPUTS[_step_cache_key()] += [
+        (older, {"store": STORE, "id": REVISION_ID}),
+        (newer, {"store": STORE, "id": OUTPUT_ID}),
+    ]
+
+    # When / Then
+    assert _run_step() == RevisionRef(store=STORE, id=OUTPUT_ID)
+    [_, created] = _CREATED_RUNS
+    assert created["flow_run"]["tags"] == [f"cached-from:{newer}"], (
+        "the newer output's run is the source"
+    )
+
+
+def test_a_step_reused_outside_a_playbook_run_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given an output cached for this step, and no playbook run to record it under
+    monkeypatch.delenv("PREFECT__FLOW_RUN_ID", raising=False)
+    monkeypatch.setattr(flows, "run_deployment", MagicMock())
+    _CACHED_OUTPUTS[_step_cache_key()].append((uuid4(), {"store": STORE, "id": OUTPUT_ID}))
+
+    # When / Then
+    with pytest.raises(RuntimeError, match="can only reuse a cached output inside a run-playbook"):
+        _run_step()
+    assert _CREATED_RUNS == [], "no flow run is recorded without a parent"
+
+
+_KEY_ARGS = {
+    "block": "runtime_fake",
+    "config": {"label": "tidy", "weights": {"a": 1, "b": 2}},
+    "revision": RevisionRef(store=STORE, id=REVISION_ID),
+    "image": "repo@sha256:aaaa",
+}
+
+
+@pytest.mark.parametrize(
+    ("changed", "same"),
+    [
+        ({"config": {"weights": {"b": 2, "a": 1}, "label": "tidy"}}, True),
+        ({"block": "other"}, False),
+        ({"config": {"label": "neat", "weights": {"a": 1, "b": 2}}}, False),
+        ({"revision": RevisionRef(store=STORE, id=OUTPUT_ID)}, False),
+        ({"revision": RevisionRef(store="s3://bucket/other", id=REVISION_ID)}, False),
+        ({"revision": RevisionRef(STORE, REVISION_ID, {"period": "2050"})}, False),
+        ({"image": "repo@sha256:bbbb"}, False),
+    ],
+    ids=["reordered-config", "block", "config", "revision-id", "store", "selection", "image"],
+)
+def test_the_cache_key_changes_with_anything_that_could_change_the_output(
+    changed: dict, same: bool
+) -> None:
+    key = block_cache_key(**_KEY_ARGS)
+
+    assert (block_cache_key(**{**_KEY_ARGS, **changed}) == key) is same
+    assert re.fullmatch(r"block-cache-[0-9a-f]{64}", key), "a valid Prefect artifact key"
 
 
 # --- The catalogue crossing Prefect as a JSON string ---

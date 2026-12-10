@@ -26,6 +26,8 @@ function runStep(name: string, status: string): RunStep {
     name,
     block: "b",
     status,
+    cached: false,
+    cached_from: null,
     start_time: null,
     end_time: null,
     message: null,

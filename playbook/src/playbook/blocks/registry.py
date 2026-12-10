@@ -23,11 +23,12 @@ read from the `MANTA_BLOCK_SOURCES` environment variable; see `load_block_source
 import importlib
 import os
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic.fields import FieldInfo
 
-from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
+from playbook.blocks.core import BlockDefinitionError, BlockDims, ConfigSchema, MantaBlock
 from playbook.blocks.environments import EnvironmentSpec, current_env
 
 if TYPE_CHECKING:
@@ -41,6 +42,44 @@ CATALOGUE_VERSION = 2
 
 def _snake_case(name: str) -> str:
     return _SNAKE_CASE_RE.sub("_", name).lower()
+
+
+def _nested_models(annotation: object) -> list[type[BaseModel]]:
+    """The settings models `annotation` names, itself or as one of its type arguments."""
+    candidates = (annotation, *get_args(annotation))
+    return [c for c in candidates if isinstance(c, type) and issubclass(c, BaseModel)]
+
+
+def _factory_overrides_defaults(field: FieldInfo, nested: type[BaseModel]) -> bool:
+    """Whether `field` is a `nested` model whose default factory builds it with values
+    other than its own defaults."""
+    if nested is not field.annotation or field.default_factory in (None, nested):
+        return False
+    return field.get_default(call_default_factory=True) != nested()
+
+
+def _check_default_factories(
+    model: type[BaseModel], seen: frozenset[type[BaseModel]] = frozenset()
+) -> None:
+    """Refuse a nested settings model whose default factory builds anything but the
+    model with its own defaults.
+
+    Pydantic writes no `default` into the JSON schema for a field with a default
+    factory. Whoever reads only the schema, such as the runner's output cache, can then
+    only take a nested model that is left out to be the model built empty.
+    """
+    seen = seen | {model}
+    for name, field in model.model_fields.items():
+        for nested in _nested_models(field.annotation):
+            if _factory_overrides_defaults(field, nested):
+                raise BlockDefinitionError(
+                    f"{model.__name__}.{name} defaults to something other than "
+                    f"{nested.__name__}() with its own defaults, which its JSON schema "
+                    f"cannot say. Use `default_factory={nested.__name__}` and change "
+                    f"the defaults on {nested.__name__} instead."
+                )
+            if nested not in seen:
+                _check_default_factories(nested, seen)
 
 
 class BlockRegistrationError(Exception):
@@ -97,6 +136,7 @@ class BlockDescription(BaseModel):
 
     @classmethod
     def for_block(cls, block: type[MantaBlock], name: str) -> "BlockDescription":
+        _check_default_factories(block.CONFIG)
         return cls(
             name=name,
             env=block.ENV,

@@ -78,6 +78,8 @@ A run that takes longer is stopped and has the status **Timed Out**, which tells
 A run whose service stopped before the run finished gets the status **Crashed** a few minutes later.
 A crashed run no longer counts toward your limit, so you can start it again.
 
+In the steps of a run, a step labelled **Reused** did not run its block: it took the output of an earlier run with the same block, settings, and input, and the label links to that run while it still exists.
+
 - To see the latest status of every run right away, select **Refresh**.
 - To list only runs with certain statuses, pick them from the **All statuses** list above the table.
 - To find one run, enter its run UUID, a long identifier shown in its details, in the search box.
