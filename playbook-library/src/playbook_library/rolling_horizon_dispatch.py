@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import math
 import threading
 
 import pypsa
@@ -124,15 +125,15 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
                 raise ValueError(f"The revision holds no results of the periods {unsolved}.")
         fit_capacities(self, n, base, decided)
 
-    def drop_split_global_constraints(self, n: pypsa.Network) -> None:
-        """Remove the limits over time of `n` other than 0 where `n` takes more than one window.
+    @staticmethod
+    def drop_split_global_constraints(n: pypsa.Network, window: dict[str, int]) -> None:
+        """Remove the limits over time of `n` other than 0 where its snapshots span several windows.
 
         A rolling horizon holds each global constraint within each window in full, so a
         limit over the whole horizon, such as on emissions, would apply to every window. A
         limit of 0 holds the same either way, and so does a limit on capacity, so those stay.
         """
-        config = self.config.optimize_config
-        if len(n.snapshots) <= config.horizon - config.overlap:
+        if len(n.snapshots) <= window["horizon"] - window["overlap"]:
             return
         static = n.c.global_constraints.static
         over_time = static["type"].isin(LIMITS_OVER_TIME) & (static["constant"] != 0)
@@ -179,6 +180,45 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
                     f"{restarting[restarting].index.tolist()}, which each window restarts"
                 )
 
+    def window(self, n: pypsa.Network) -> dict[str, int]:
+        """Return the `horizon` and `overlap` of PyPSA's rolling horizon, in snapshots of `n`.
+
+        Without a time aggregation, a snapshot lasts the hours of its `stores` weighting,
+        the hours that storage carries its state over. With one, `n` is clustered, and
+        `horizon_hours` and `overlap_hours` count its clusters as they are. Raises
+        `ValueError` if the snapshots do not all last the same hours, or if
+        `horizon_hours` or `overlap_hours` is not a whole number of snapshots.
+        """
+        if self.config.aggregation.snapshot is None:
+            length = self.snapshot_hours(n)
+            unit = f"snapshots of {length:g} hours"
+        else:
+            length, unit = 1.0, "clusters"
+        config = self.config.optimize_config
+        hours = {"horizon": config.horizon_hours, "overlap": config.overlap_hours}
+        for key, value in hours.items():
+            if not math.isclose(value / length, round(value / length)):
+                raise ValueError(
+                    f"`{key}_hours` is {value:g}, which is not a whole number of {unit}. "
+                    f"Set it to a multiple of {length:g}."
+                )
+        return {key: round(value / length) for key, value in hours.items()}
+
+    @staticmethod
+    def snapshot_hours(n: pypsa.Network) -> float:
+        """Return the hours that each snapshot of `n` lasts, by its `stores` weighting.
+
+        Raises `ValueError` if the snapshots do not all last the same hours.
+        """
+        lengths = sorted(n.snapshot_weightings["stores"].unique().tolist())
+        if len(lengths) != 1:
+            raise ValueError(
+                f"The snapshots last {lengths} hours, but a rolling horizon in hours needs "
+                "every snapshot to last the same. Dispatch a model at uniform resolution."
+            )
+        (length,) = lengths
+        return length
+
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
         """Solve `n` one window at a time, and return it.
 
@@ -187,7 +227,9 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         it are missing values. Raises `SolveError` at the first window that does not solve,
         which PyPSA itself only logs.
         """
-        self.drop_split_global_constraints(n)
+        window = self.window(n)
+        self.drop_split_global_constraints(n, window)
+        options = self.config.optimize_config.model_dump(exclude={"horizon_hours", "overlap_hours"})
         set_framework_log_levels()
         logger = logging.getLogger("pypsa.optimization.abstract")
         failed = FailedWindows()
@@ -195,7 +237,7 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
         logger.addHandler(failed)
         try:
-            n.optimize.optimize_with_rolling_horizon(**self.config.optimize_config.model_dump())
+            n.optimize.optimize_with_rolling_horizon(**options, **window)
         finally:
             logger.removeHandler(failed)
             logger.setLevel(level)

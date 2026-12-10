@@ -232,19 +232,19 @@ Each value, at any depth, is written in place, is an expression, or is text that
     block: rolling_horizon_dispatch
     with:
       optimize_config:
-        horizon: ${{ inputs.horizon }}
-        overlap: 24
+        horizon_hours: ${{ inputs.horizon }}
+        overlap_hours: 24
 ```
 
-Here `horizon` takes the value of the `horizon` input, and `overlap` is always 24.
+Here `horizon_hours` takes the value of the `horizon` input, and `overlap_hours` is always 24.
 
 A run gives settings of a block by step id, and `apply_settings(playbook, settings)` merges these into the `with` of a copy of the playbook.
-A setting of the run replaces a value that is written in place, so `{"dispatch": {"optimize_config": {"overlap": 48}}}` sets `overlap` to 48.
+A setting of the run replaces a value that is written in place, so `{"dispatch": {"optimize_config": {"overlap_hours": 48}}}` sets `overlap_hours` to 48.
 `apply_settings` refuses a setting that `with` sets through an expression.
-For the step above, the settings `{"dispatch": {"optimize_config": {"horizon": 48}}}` are refused with:
+For the step above, the settings `{"dispatch": {"optimize_config": {"horizon_hours": 48}}}` are refused with:
 
 ```text
-[config] step 'dispatch', setting 'optimize_config.horizon': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
+[config] step 'dispatch', setting 'optimize_config.horizon_hours': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
 ```
 
 A run can also give `optimize_config.solver_name`, which `with` does not set.
@@ -344,7 +344,7 @@ The issue gives the path to the misspelt key within the step's `with`.
 | `message` | What is wrong, in words. | `"there is no setting called 'n_hour'"` |
 | `step_path` | The step, as ids from the outermost playbook inwards. It is empty for the playbook as a whole. | `("plan", "expansion_myopic")` |
 | `input_path` | The input at fault, as a path of names, or `None`. | `("expansion_mode",)` |
-| `setting_path` | The setting at fault, as a path of keys and list indexes, or `None`. | `("optimize_config", "horizon")` |
+| `setting_path` | The setting at fault, as a path of keys and list indexes, or `None`. | `("optimize_config", "horizon_hours")` |
 
 The checks, by `kind`:
 

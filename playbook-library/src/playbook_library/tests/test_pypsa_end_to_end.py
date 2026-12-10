@@ -61,7 +61,10 @@ CHAINED_BLOCKS_OF_A_PERIOD = {
 TINY_NETWORK_SETTINGS = {
     "cluster": {"name": "agg_3h", "n_hours": 3},
     "expansion": {"aggregation": {"snapshot": "agg_3h"}},
-    "dispatch": {"preparation": {"load_shedding": {}}, "optimize_config": {"horizon": 4}},
+    "dispatch": {
+        "preparation": {"load_shedding": {}},
+        "optimize_config": {"horizon_hours": 4, "overlap_hours": 0},
+    },
 }
 ZONES_AND_CARRIERS = {"bus": "zone", "entity": "carrier"}
 ZONED_TINY_NETWORK_SETTINGS = {
@@ -70,7 +73,7 @@ ZONED_TINY_NETWORK_SETTINGS = {
     "dispatch": {
         "aggregation": ZONES_AND_CARRIERS,
         "preparation": {"load_shedding": {}},
-        "optimize_config": {"horizon": 4},
+        "optimize_config": {"horizon_hours": 4, "overlap_hours": 0},
     },
 }
 
@@ -131,7 +134,7 @@ def test_a_playbook_expands_and_dispatches_the_period_it_is_given(multi_period, 
     settings = {
         "cluster": {"name": "agg_2h", "n_hours": 2},
         "expansion": {"aggregation": {"snapshot": "agg_2h"}},
-        "dispatch": {"optimize_config": {"horizon": 4}},
+        "dispatch": {"optimize_config": {"horizon_hours": 4, "overlap_hours": 0}},
     }
     playbook = chained_blocks(settings, CHAINED_BLOCKS_OF_A_PERIOD)
     ref = playbook.run(RevisionRef.from_revision(multi_period), {"period": 2040})

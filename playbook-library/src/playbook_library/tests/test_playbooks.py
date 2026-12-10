@@ -42,7 +42,7 @@ def described_only(playbook: Playbook) -> Playbook:
 
 @pytest.fixture
 def as_the_backend_sees_it(tuned_playbook):
-    """Build a shipped playbook with its default settings and every block described only."""
+    """Build a shipped playbook with every block described only."""
 
     def build(name: str) -> Playbook:
         return described_only(tuned_playbook(name))
@@ -62,6 +62,7 @@ def test_the_library_ships_two_playbooks_that_start_by_clustering():
 
 
 SEG_730 = {"name": "seg_730", "segments": 730}
+SEGMENTS = {**SEG_730, "n_hours": None}
 COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
 SEG_730_COUNTRIES_AND_GROUPS = {"snapshot": "seg_730", **COUNTRIES_AND_GROUPS}
 HIGHS = {"solver_name": "highs"}
@@ -70,40 +71,21 @@ HIPO = {"solver_options": {"solver": "hipo"}}
 IPX = {"solver_options": {"solver": "ipx", "run_crossover": "on"}}
 SIMPLEX = {"solver_options": {"solver": "simplex"}}
 EXPANSION_SOLVERS = {"overnight": HIPO, "myopic": IPX, "perfect": HIPO}
+DISPATCH = {
+    "aggregation": {"snapshot": None, **COUNTRIES_AND_GROUPS},
+    "optimize_config": {**HIGHS, **SIMPLEX},
+    "preparation": {"load_shedding": {}},
+}
 
 
-@pytest.mark.parametrize(
-    ("name", "default_settings"),
-    [
-        (
-            "capacity-expansion",
-            {
-                "expansion_overnight": {"optimize_config": HIPO},
-                "expansion_myopic": {"optimize_config": IPX},
-                "expansion_perfect": {"optimize_config": HIPO},
-            },
-        ),
-        (
-            "capacity-expansion-plus-dispatch",
-            {
-                "expansion_overnight": {"optimize_config": HIPO},
-                "expansion_myopic": {"optimize_config": IPX},
-                "expansion_perfect": {"optimize_config": HIPO},
-                "dispatch": {
-                    "preparation": {"load_shedding": {}},
-                    "optimize_config": {"horizon": 168, "overlap": 24, **SIMPLEX},
-                },
-            },
-        ),
-    ],
-)
-def test_a_shipped_playbook_comes_with_its_default_settings(name, default_settings):
-    assert library_playbooks()[name].default_settings == default_settings
+@pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
+def test_a_shipped_playbook_ships_no_default_settings(name):
+    assert library_playbooks()[name].default_settings == {}
 
 
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
 @pytest.mark.parametrize("inputs", [None, {}])
-def test_a_shipped_playbook_has_no_issues_with_its_default_settings(
+def test_a_shipped_playbook_has_no_issues_with_its_default_inputs(
     as_the_backend_sees_it, name, inputs
 ):
     assert as_the_backend_sees_it(name).find_issues(inputs) == []
@@ -111,7 +93,7 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_settings(
 
 @pytest.mark.pypsa
 @pytest.mark.parametrize("name", SHIPPED_PLAYBOOKS)
-def test_a_shipped_playbook_has_no_issues_with_its_default_settings_where_its_blocks_import(
+def test_a_shipped_playbook_has_no_issues_with_its_default_inputs_where_its_blocks_import(
     tuned_playbook, name
 ):
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
@@ -147,7 +129,7 @@ def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_tec
 ):
     playbook = as_the_backend_sees_it("capacity-expansion")
     assert planned_settings(playbook, {"expansion_mode": mode}) == {
-        "cluster": SEG_730,
+        "cluster": SEGMENTS,
         f"expansion_{mode}": {
             "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
             "optimize_config": EXPANSION_SOLVERS[mode],
@@ -168,19 +150,16 @@ def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expa
     as_the_backend_sees_it, mode, inputs, period
 ):
     playbook = as_the_backend_sees_it("capacity-expansion-plus-dispatch")
-    assert planned_settings(playbook, {"expansion_mode": mode, **inputs}) == {
-        "cluster": SEG_730,
+    inputs = {"expansion_mode": mode, **inputs}
+    assert planned_settings(playbook, inputs) == {
+        "cluster": SEGMENTS,
         f"expansion_{mode}": {
             "aggregation": SEG_730_COUNTRIES_AND_GROUPS,
             "optimize_config": {**HIGHS, **EXPANSION_SOLVERS[mode]},
         },
-        "dispatch": {
-            "aggregation": COUNTRIES_AND_GROUPS,
-            "preparation": {"load_shedding": {}},
-            "optimize_config": {**HIGHS, "horizon": 168, "overlap": 24, **SIMPLEX},
-        },
+        "dispatch": DISPATCH,
     }
-    assert planned_selects(playbook, {"expansion_mode": mode, **inputs}) == {
+    assert planned_selects(playbook, inputs) == {
         "cluster": {},
         f"expansion_{mode}": overnight_select(mode, period),
         "dispatch": {"period": str(period)},
@@ -243,14 +222,14 @@ def test_an_input_value_the_playbook_does_not_offer_is_reported(
 
 @pytest.mark.pypsa
 def test_a_rule_a_block_writes_in_code_is_only_checked_where_the_block_imports(tuned_playbook):
-    # `time_partition` needs exactly one of `n_hours` and `segments`: a rule written in
-    # Python, which its JSON schema cannot carry. So the backend, knowing the block
-    # only from the catalogue, lets `n_hours` through beside the fixed `segments`; the
-    # block refuses it when it runs.
+    # `rolling_horizon_dispatch` needs `overlap_hours` below `horizon_hours`: a rule
+    # written in Python, which its JSON schema cannot carry. So the backend, knowing the
+    # block only from the catalogue, lets this through; the block refuses it when it runs.
     pytest.importorskip("pypsa", reason="checking with the blocks' own models means importing them")
-    tuned = tuned_playbook("capacity-expansion-plus-dispatch", {"cluster": {"n_hours": 3}})
+    settings = {"dispatch": {"optimize_config": {"horizon_hours": 24, "overlap_hours": 24}}}
+    tuned = tuned_playbook("capacity-expansion-plus-dispatch", settings)
 
     assert described_only(tuned).find_issues({}) == []
 
     issues = tuned.find_issues({})
-    assert [(i.kind, i.step_path) for i in issues] == [("config", ("cluster",))]
+    assert [(i.kind, i.step_path) for i in issues] == [("config", ("dispatch",))]

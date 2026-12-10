@@ -55,6 +55,7 @@ def _in(period: int) -> Selection:
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
+WINDOW_12H = {"optimize_config": {"horizon_hours": 12, "overlap_hours": 0}}
 
 
 def _snapshots(rev: Revision) -> pd.DataFrame:
@@ -132,7 +133,7 @@ def test_a_time_aggregation_is_named_and_made_one_way(config, match):
         TimePartition(config)
 
 
-DISPATCH = {"optimize_config": {"horizon": 4}}
+DISPATCH = {"optimize_config": {"horizon_hours": 4, "overlap_hours": 0}}
 AGGREGATED = [
     pytest.param(OvernightCapacityExpansion, {}, "single_period", {}, [0], id="overnight"),
     pytest.param(
@@ -574,7 +575,7 @@ def test_myopic_expansion_never_builds_a_cohort_before_the_first_period(
 def test_dispatch_runs_against_the_capacities_the_expansion_before_it_chose(single_period):
     expanded = _run(OvernightCapacityExpansion, {}, single_period)
 
-    result = _run(RollingHorizonDispatch, {"optimize_config": {"horizon": 12}}, expanded)
+    result = _run(RollingHorizonDispatch, WINDOW_12H, expanded)
     n = to_network(result)
 
     assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
@@ -623,7 +624,7 @@ def test_dispatch_refuses_an_extendable_asset_no_revision_decided(base_name, req
 
 
 def _dispatch(rev: Revision, selection: Selection | None = None, **config) -> Revision:
-    config = {"optimize_config": {"horizon": 4}, **config}
+    config = {"optimize_config": {"horizon_hours": 4, "overlap_hours": 0}, **config}
     return _run(RollingHorizonDispatch, config, rev, selection)
 
 
@@ -718,7 +719,8 @@ def test_dispatch_of_one_period_leaves_out_a_limit_over_time_only_over_several_w
         )
     expanded = _run(OvernightCapacityExpansion, {}, store_revision(n, "co2"), _in(2050))
 
-    result = _dispatch(expanded, _in(2050), optimize_config={"horizon": horizon})
+    window = {"horizon_hours": horizon, "overlap_hours": 0}
+    result = _dispatch(expanded, _in(2050), optimize_config=window)
 
     assert _periods(result) == [2050]
     assert ("global constraints ['CO2Limit-2050']" in caplog.text) == left_out
@@ -809,9 +811,8 @@ def test_dispatch_by_a_time_aggregation_starts_its_storage_at_its_initial_state(
     fixed_single_period, store_revision
 ):
     rev = _with_storage(fixed_single_period, store_revision, "Store", e_nom=100.0, e_initial=60.0)
-    config = {"optimize_config": {"horizon": 4}, "aggregation": {"snapshot": "agg_3h"}}
 
-    result = _run(RollingHorizonDispatch, config, rev)
+    result = _dispatch(rev, aggregation={"snapshot": "agg_3h"})
 
     first = _snapshots(rev)["snapshot"].min()
     e, p = (_stored(result, name).query("entity == 'storage'") for name in ("e", "p"))
@@ -826,9 +827,9 @@ def test_dispatch_by_a_time_aggregation_not_over_investment_periods_carries_stor
 ):
     storage = {"e_nom": 100.0, "e_initial": 60.0, "e_initial_per_period": True}
     rev = _with_storage(fixed_multi_period, store_revision, "Store", **storage)
-    config = {"optimize_config": {"horizon": 2}, "aggregation": {"snapshot": "agg_3h"}}
+    config = {"optimize_config": {"horizon_hours": 2, "overlap_hours": 0}}
 
-    result = _run(RollingHorizonDispatch, config, rev)
+    result = _dispatch(rev, aggregation={"snapshot": "agg_3h"}, **config)
 
     frame = _snapshots(rev)
     e, p = (_stored(result, name).query("entity == 'storage'") for name in ("e", "p"))
@@ -849,9 +850,8 @@ def test_dispatch_by_a_time_aggregation_refuses_storage_each_window_cycles(
     component, storage, fixed_single_period, store_revision
 ):
     rev = _with_storage(fixed_single_period, store_revision, component, **storage)
-    config = {"optimize_config": {"horizon": 4}, "aggregation": {"snapshot": "agg_3h"}}
     with pytest.raises(NotImplementedError, match="each window restarts"):
-        _run(RollingHorizonDispatch, config, rev)
+        _dispatch(rev, aggregation={"snapshot": "agg_3h"})
 
 
 @pytest.mark.parametrize(
@@ -870,8 +870,69 @@ def test_transmission_losses_take_power_from_the_lines_that_carry_it(
 
 
 def test_a_rolling_horizon_must_move_forward():
-    with pytest.raises(Exception, match="overlap"):
-        RollingHorizonDispatch({"optimize_config": {"horizon": 4, "overlap": 4}})
+    with pytest.raises(Exception, match="`overlap_hours` must be smaller than `horizon_hours`"):
+        RollingHorizonDispatch({"optimize_config": {"horizon_hours": 4, "overlap_hours": 4}})
+
+
+def _dispatch_block(
+    hours: tuple[float, float], time_aggregation: str | None
+) -> RollingHorizonDispatch:
+    optimize_config = {"horizon_hours": hours[0], "overlap_hours": hours[1]}
+    config = {"optimize_config": optimize_config, "aggregation": {"snapshot": time_aggregation}}
+    return RollingHorizonDispatch(config)
+
+
+def _window(hours, time_aggregation, weightings, network) -> dict[str, int]:
+    network.snapshot_weightings.loc[:, "stores"] = weightings
+    return _dispatch_block(hours, time_aggregation).window(network)
+
+
+@pytest.mark.parametrize(
+    ("hours", "time_aggregation", "weightings", "window"),
+    [
+        ((120, 96), None, [1.0] * 24, {"horizon": 120, "overlap": 96}),
+        ((120, 96), None, [3.0] * 24, {"horizon": 40, "overlap": 32}),
+        ((1.5, 0.5), None, [0.5] * 24, {"horizon": 3, "overlap": 1}),
+        ((0.3, 0.1), None, [0.1] * 24, {"horizon": 3, "overlap": 1}),
+        ((4, 1), "agg", [3.0] * 24, {"horizon": 4, "overlap": 1}),
+        ((4, 1), "agg", [1.0] * 23 + [2.0], {"horizon": 4, "overlap": 1}),
+    ],
+)
+def test_a_rolling_horizon_in_hours_spans_as_many_snapshots_or_as_many_clusters(
+    hours, time_aggregation, weightings, window, new_single_period_network
+):
+    n = new_single_period_network()
+    assert _window(hours, time_aggregation, weightings, n) == window
+
+
+@pytest.mark.parametrize(("length", "kept"), [(24, False), (4, True), (2, True)])
+def test_a_rolling_horizon_keeps_a_limit_over_time_only_where_its_snapshots_fit_one_window(
+    length, kept, new_single_period_network
+):
+    n = new_single_period_network()
+    n.set_snapshots(n.snapshots[:length])
+    n.add("Carrier", "gas", co2_emissions=1.0)
+    n.add("GlobalConstraint", "CO2Limit", carrier_attribute="co2_emissions", constant=1e6)
+    block = _dispatch_block((4, 0), None)
+    block.drop_split_global_constraints(n, block.window(n))
+    assert ("CO2Limit" in n.c.global_constraints.static.index) == kept
+
+
+@pytest.mark.parametrize(
+    ("hours", "time_aggregation", "weightings", "match"),
+    [
+        ((120, 96), None, [1.0] * 23 + [2.0], "The snapshots last \\[1.0, 2.0\\] hours"),
+        ((10, 0), None, [3.0] * 24, "`horizon_hours` is 10, .* whole number of snapshots"),
+        ((12, 4), None, [3.0] * 24, "`overlap_hours` is 4, .* whole number of snapshots"),
+        ((2.5, 0), "agg", [3.0] * 24, "`horizon_hours` is 2.5, .* whole number of clusters"),
+    ],
+)
+def test_a_rolling_horizon_in_hours_refuses_snapshots_it_cannot_count(
+    hours, time_aggregation, weightings, match, new_single_period_network
+):
+    n = new_single_period_network()
+    with pytest.raises(ValueError, match=match):
+        _window(hours, time_aggregation, weightings, n)
 
 
 @pytest.mark.parametrize(
@@ -883,8 +944,8 @@ def test_a_rolling_horizon_must_move_forward():
         ("optimize_config.solver_options.random_seed", 2**31),
         ("optimize_config.transmission_losses.segments", 0),
         ("optimize_config.transmission_losses.mode", "secants"),
-        ("optimize_config.horizon", 0),
-        ("optimize_config.overlap", -1),
+        ("optimize_config.horizon_hours", 0),
+        ("optimize_config.overlap_hours", -1),
         ("preparation.load_shedding.marginal_cost", -1.0),
         ("preparation.load_shedding.p_nom", -1.0),
         ("preparation.load_shedding.sign", 0.0),

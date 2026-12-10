@@ -211,7 +211,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
     inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
+    settings = {"expansion_overnight": {"aggregation": {"ungrouped": "drop"}}}
 
     # When
     service.create_run(
@@ -229,63 +229,66 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["inputs"] == inputs
     written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
-    assert written["expansion_overnight"]["aggregation"]["snapshot"] == "seg"
+    assert written["expansion_overnight"]["aggregation"]["ungrouped"] == "drop"
     # ...and the run keeps both as they were sent
     persisted_run = db.add.call_args.args[0]
     assert persisted_run.inputs == inputs
     assert persisted_run.settings == settings
 
 
-def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
+def test_create_run_merges_the_settings_into_with(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
-    # Given settings that replace part of the default settings of two steps
+    # Given settings that set the dispatch windows and replace the solver options of a
+    # step, next to an input that clusters by segments
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
+    windows = {"horizon_hours": 48, "overlap_hours": 24}
     settings = {
-        "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {"aggregation": {"snapshot": "seg_10"}},
-        "dispatch": {"optimize_config": {"horizon": 48}},
+        "expansion_overnight": {"optimize_config": {"solver_options": {"solver": "simplex"}}},
+        "dispatch": {"optimize_config": windows},
     }
 
     # When
     service.create_run(
         project_uuid=project.uuid,
         playbook="capacity-expansion-plus-dispatch",
-        inputs={},
+        inputs={"time_segments": 10},
         settings=settings,
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
     )
 
-    # Then each step gets its `with` as written, the default settings that the run
-    # leaves alone, and the settings of the run, which replace what `with` writes out
+    # Then each step gets its `with` as written, with the settings of the run merged in
     parameters = dispatch.call_args.kwargs["parameters"]
     written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
     countries_and_groups = {"bus": "country", "entity": "technology_group"}
-    seg_730 = {"snapshot": "seg_730", **countries_and_groups}
+    segments = {"snapshot": "seg_${{ inputs.time_segments }}", **countries_and_groups}
     solver = {"solver_name": "${{ inputs.solver_name }}"}
     hipo = {"solver_options": {"solver": "hipo"}}
     ipx = {"solver_options": {"solver": "ipx", "run_crossover": "on"}}
     assert written == {
-        "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {
-            "optimize_config": {**solver, **hipo},
-            "aggregation": {"snapshot": "seg_10", **countries_and_groups},
+        "cluster": {
+            "name": "seg_${{ inputs.time_segments }}",
+            "segments": "${{ inputs.time_segments }}",
+            "n_hours": None,
         },
-        "expansion_myopic": {"optimize_config": {**solver, **ipx}, "aggregation": seg_730},
-        "expansion_perfect": {"optimize_config": {**solver, **hipo}, "aggregation": seg_730},
+        "expansion_overnight": {
+            "optimize_config": {**solver, "solver_options": {"solver": "simplex"}},
+            "aggregation": segments,
+        },
+        "expansion_myopic": {"optimize_config": {**solver, **ipx}, "aggregation": segments},
+        "expansion_perfect": {"optimize_config": {**solver, **hipo}, "aggregation": segments},
         "dispatch": {
-            "aggregation": countries_and_groups,
+            "aggregation": {**countries_and_groups, "snapshot": None},
             "optimize_config": {
                 **solver,
-                "horizon": 48,
-                "overlap": 24,
                 "solver_options": {"solver": "simplex"},
+                **windows,
             },
             "preparation": {"load_shedding": {}},
         },
