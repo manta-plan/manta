@@ -18,4 +18,4 @@ def guest_logins_per_hour() -> int:
     the per-client limit, which can be dodged by rotating IPs, and which lumps every
     user into one client when the app sits behind a proxy it doesn't trust headers from."""
     load_dotenv()
-    return int(os.environ.get("GUEST_LOGINS_PER_HOUR", "100"))
+    return int(os.environ.get("GUEST_LOGINS_PER_HOUR", "300"))
