@@ -16,7 +16,14 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock("./record-server/api", () => api);
 
-import { hasUnsavableChange, referenceName, saveDraft, SaveFailure } from "./draft-save";
+import {
+  commitBatches,
+  hasUnsavableChange,
+  MAX_COMMIT_BYTES,
+  referenceName,
+  saveDraft,
+  SaveFailure,
+} from "./draft-save";
 
 const change: DraftAttributeChange = {
   id: "c1",
@@ -218,5 +225,76 @@ describe("saving a draft as a scenario", () => {
     await expect(saveDraft(request())).rejects.toThrow(/reload the page.*already exists/);
     expect(api.commitRevision).not.toHaveBeenCalled();
     expect(api.listRevisions, "there is no reference of ours to undo").not.toHaveBeenCalled();
+  });
+});
+
+const operation = (bytes: number) => ({
+  op: "set" as const,
+  name: "x".repeat(bytes),
+  at: {},
+  value: 1,
+});
+
+describe("the commits of a save", () => {
+  it("keeps the operations in order, in runs under the byte limit", () => {
+    const sizes = [3_000_000, 3_000_000, 3_000_000, 100, 7_000_000];
+    const batches = commitBatches(sizes.map(operation));
+
+    expect(batches.map((batch) => batch.length)).toEqual([2, 2, 1]);
+    for (const batch of batches)
+      expect(JSON.stringify(batch).length, "a run fits one commit").toBeLessThanOrEqual(
+        MAX_COMMIT_BYTES + batch.length,
+      );
+  });
+
+  it("gives an operation over the limit a commit of its own", () => {
+    expect(
+      commitBatches([operation(10), operation(MAX_COMMIT_BYTES + 1), operation(10)]),
+    ).toHaveLength(3);
+  });
+
+  const bigDraft = () =>
+    draft(
+      ["c1", "c2"].map((id) => ({
+        id,
+        kind: "attribute" as const,
+        attribute: "capital_cost",
+        target: { kind: "filter" as const, ctype: "Generator", carrier: null, location: null },
+        op: "set" as const,
+        value: 3,
+      })),
+    );
+  const bigRead = async () => ({
+    matches: { c1: ["a".repeat(5_000_000)], c2: ["b".repeat(5_000_000)] },
+    stored: {},
+  });
+
+  it("commits each run on the revision the one before made", async () => {
+    api.commitRevision.mockImplementation(async (_p, _s, commit) => {
+      calls.push("commit");
+      return { reference: reference(commit.reference, `rev-${calls.length}`) };
+    });
+
+    const saved = await saveDraft(request({ draft: bigDraft(), read: bigRead }));
+
+    expect(api.commitRevision.mock.calls.map(([, , commit]) => commit.expected_revision)).toEqual([
+      "rev-base",
+      "rev-2",
+    ]);
+    expect(saved.reference.revision, "the scenario is the last commit's revision").toBe("rev-3");
+  });
+
+  it("deletes the reference when a later commit fails, whatever it moved to", async () => {
+    api.commitRevision
+      .mockResolvedValueOnce({ reference: reference("cheaper-wind", "rev-1") })
+      .mockRejectedValueOnce(new Error("connection lost"));
+    api.listRevisions.mockResolvedValue(store([reference("cheaper-wind", "rev-1")]));
+
+    const failure = (await saveDraft(request({ draft: bigDraft(), read: bigRead })).catch(
+      (error: unknown) => error,
+    )) as SaveFailure;
+
+    expect(failure.kept, "a part of a scenario is no scenario").toBeNull();
+    expect(api.deleteReference).toHaveBeenCalledWith("p", "store", "cheaper-wind");
   });
 });

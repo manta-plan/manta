@@ -9,7 +9,7 @@ import {
   deleteReference,
   listRevisions,
 } from "./record-server/api";
-import type { StoreReference } from "./record-server/api";
+import type { SetOperation, StoreReference } from "./record-server/api";
 import { expandChanges, type DraftBase } from "./draft-expansion";
 import type { DraftScenario } from "./draft-scenarios";
 
@@ -45,6 +45,32 @@ export function referenceName(draftName: string, taken: Iterable<string>): strin
   const used = new Set([...taken].map((name) => name.toLowerCase()));
   if (!used.has(base)) return base;
   for (let n = 2; ; n++) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/**
+ * The most bytes of operations one commit carries. Caddy refuses a commit body
+ * over 10 MB, and what a commit adds around its operations is small, so a
+ * commit stays well under it.
+ */
+export const MAX_COMMIT_BYTES = 8_000_000;
+
+/**
+ * The operations in runs that each serialise to at most MAX_COMMIT_BYTES, in
+ * order. An operation larger than that is a run of its own.
+ */
+export function commitBatches(operations: SetOperation[]): SetOperation[][] {
+  const batches: SetOperation[][] = [];
+  let bytes = 0;
+  for (const operation of operations) {
+    const size = JSON.stringify(operation).length + 1;
+    if (batches.length === 0 || bytes + size > MAX_COMMIT_BYTES) {
+      batches.push([]);
+      bytes = 0;
+    }
+    batches[batches.length - 1].push(operation);
+    bytes += size;
+  }
+  return batches;
 }
 
 /** What a save needs: where the draft goes, the scenario it starts from, and how to read that scenario. */
@@ -89,27 +115,37 @@ function failureText(error: unknown): string {
 }
 
 /**
- * Deletes the reference the save made, unless it has moved off the parent's
- * revision: a commit whose answer failed may still have landed, and then the
- * reference holds the scenario. Resolves to whether it was deleted.
+ * Deletes the reference the save made after a failed commit, unless the failed
+ * commit was the last and the reference moved past the revisions the save
+ * knows: that commit may have landed although its answer failed, and then the
+ * reference holds the whole scenario. Any other reference holds none of it or
+ * only a part, so it is deleted. Resolves to whether it was deleted.
  */
-async function deleteUnmoved(
+async function deleteUnlessWhole(
   { project, store }: SaveRequest,
   name: string,
-  revision: string,
+  known: string[],
+  lastCommit: boolean,
 ): Promise<boolean> {
   const found = (await listRevisions(project, store)).references.find(
     (reference) => reference.name === name,
   );
-  if (!found || found.revision !== revision) return false;
+  if (!found) return true;
+  if (lastCommit && !known.includes(found.revision)) return false;
   await deleteReference(project, store, name);
   return true;
 }
 
-async function undoReference(request: SaveRequest, name: string, cause: unknown): Promise<never> {
+async function undoReference(
+  request: SaveRequest,
+  name: string,
+  cause: unknown,
+  known: string[],
+  lastCommit: boolean,
+): Promise<never> {
   const message = failureText(cause);
   try {
-    if (await deleteUnmoved(request, name, request.parent.id)) throw new SaveFailure(message);
+    if (await deleteUnlessWhole(request, name, known, lastCommit)) throw new SaveFailure(message);
   } catch (error) {
     if (error instanceof SaveFailure) throw error;
     throw new SaveFailure(
@@ -125,8 +161,9 @@ async function undoReference(request: SaveRequest, name: string, cause: unknown)
 
 /**
  * Saves the draft: expands its changes against the parent, makes the
- * reference, then commits. A failure after the reference was made deletes it
- * (see deleteUnmoved) and throws a SaveFailure; the caller keeps the draft.
+ * reference, then commits the operations in as many commits as the size limit
+ * needs. A failure after the reference was made deletes it (see
+ * deleteUnlessWhole) and throws a SaveFailure; the caller keeps the draft.
  */
 export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
   const { project, store, draft, parent } = request;
@@ -151,14 +188,20 @@ export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
   } catch (error) {
     throw new SaveFailure(failureText(error));
   }
-  try {
-    const { reference } = await commitRevision(project, store, {
-      reference: name,
-      expected_revision: parent.id,
-      changeset: { format: 1, operations },
-    });
-    return { reference, leftOut };
-  } catch (error) {
-    return undoReference(request, name, error);
+  const batches = commitBatches(operations);
+  const known = [parent.id];
+  let reference: StoreReference | null = null;
+  for (const [index, batch] of batches.entries()) {
+    try {
+      ({ reference } = await commitRevision(project, store, {
+        reference: name,
+        expected_revision: known[known.length - 1],
+        changeset: { format: 1, operations: batch },
+      }));
+      known.push(reference.revision);
+    } catch (error) {
+      return undoReference(request, name, error, known, index === batches.length - 1);
+    }
   }
+  return { reference: reference!, leftOut };
 }
