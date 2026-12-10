@@ -5,12 +5,12 @@
 """Blocks: single units of work on a model, and everything needed to describe them."""
 
 from playbook.blocks.core import (
+    Block,
     BlockDefinitionError,
     BlockDims,
     BlockRunError,
     ConfigSchema,
     DataRecordError,
-    MantaBlock,
     RevisionRef,
     Selection,
     SolveError,
@@ -56,7 +56,7 @@ __all__ = [
     "DataRecordError",
     "EnvironmentConflictError",
     "EnvironmentSpec",
-    "MantaBlock",
+    "Block",
     "RecordContents",
     "RecordDimCoord",
     "RecordProperty",
