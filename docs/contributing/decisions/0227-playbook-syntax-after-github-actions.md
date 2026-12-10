@@ -240,9 +240,9 @@ For instance, a label of `period` is a whole number, so `2030` can be used to se
 - A `coordinate` input names its dimension in `dim`, and the shape of its value in `shape`: `one` (the default), `list`, or `range`.
   For instance, `{type: coordinate, dim: period, shape: list}` takes `[2030, 2040]`.
   A `range` value is `{from: <label>, to: <label>}`, and includes both ends.
-- A block setting that names contents of the data record has an `x-manta-record` entry in its JSON schema.
+- A block setting that names contents of the data record has an `x-record` entry in its JSON schema.
   The entry has the dimension and the kind of content: a property, a coordinate, or a name of a property that the block creates.
-  For a coordinate, `RecordDimCoord` reads the shape from the annotated type and writes it into the `x-manta-record` entry.
+  For a coordinate, `RecordDimCoord` reads the shape from the annotated type and writes it into the `x-record` entry.
   `Annotated[int, RecordDimCoord("period")]` is `one`, `Annotated[list[int], RecordDimCoord("period")]` is `list`, and `Annotated[CoordRange, RecordDimCoord("timestep")]` is `range`.
 - A `coordinate` input of any shape can set a `select`, as in `select: {period: ${{ inputs.periods }}}`.
   The expression is the whole value, so `playbook` passes the run value to `select` unchanged: `2030`, `[2030, 2040]`, or `{from: 2030, to: 2050}`.
@@ -431,6 +431,8 @@ Checking a run, dispatching it, and listing its steps all use `plan`, so they ca
 `datarecord` writes what the block commits back at the selected members.
 Each block run has an address, which is the path of its step, such as `plan/expansion_myopic`.
 A `BlockRunner` raises one of four errors of `playbook` for a block that failed, crashed, timed out, or was cancelled.
+`record_contents` returns the labels of a dimension with their type, whether the dimension is ordered, and the parts of a compound label.
+It needs only `datarecord`, so the backend reads a record with it and does not import a block library.
 
 ### `playbook-library`
 
@@ -438,7 +440,6 @@ A `BlockRunner` raises one of four errors of `playbook` for a block that failed,
 A block has no setting that narrows its data to a member.
 It declares the dimensions it requires and excludes, and whether it runs under a `select`.
 A block states each rule between its settings in its JSON schema where the schema can express it, so the backend checks the rule without importing the block.
-`record_contents` returns the labels of a dimension with their type, whether the dimension is ordered, and the parts of a compound label.
 
 ### Runner
 

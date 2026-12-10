@@ -34,7 +34,7 @@ The table below shows the state of each element in `playbook` on 9 December 2026
 | Typed `inputs`, `id`, `if`, `with`, expressions, nested playbooks, `inputs: inherit` | Merged | #381 |
 | `inputs` and `settings` apart, a run replaces a written-out `with` value | Merged | #556 |
 | `plan` returns the skipped steps and the resolved settings | Merged | #561 |
-| Record references in block settings (`x-manta-record`, `RecordContents`) | Merged | #312 |
+| Record references in block settings (`x-record`, `RecordContents`, `record_contents`) | Merged | #312 |
 | Text with expressions, `format()`, operand-returning `&&` and `\|\|` | Open PR | #516 |
 | `select` as a label, with its `dims` issues | Open PR | #523 |
 | `coordinate`, `list`, and `dict` inputs | Open PR | #533 |
@@ -62,7 +62,7 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Check: a test for `case(inputs.years > 5, 'big', inputs.years > 2, 'mid', 'small')` with `years: 3` expects `'mid'`.
 2. Add the cut to #523.
    Files: `blocks/core.py`, `blocks/registry.py`, `blocks/run.py`, `playbooks/validation.py`, `playbooks/execution.py`, and a new `blocks/tests/test_run.py`.
-   `BlockDims` gains `excludes` and `selectable`; `MantaBlock.__init__` loses its `selection` argument.
+   `BlockDims` gains `excludes` and `selectable`; `Block.__init__` loses its `selection` argument.
    `run_block(block, revision, selection)` gives the block a revision without each selected dimension, and writes each attribute value that the block commits back at the selected member.
    It refuses a block that is not `selectable`, a dimension in `excludes` that still has labels, and a commit that wrote a dimension or a property.
    `LocalBlockRunner` in `playbooks/execution.py` calls `run_block`, where it now calls the `run` of the block itself.
@@ -139,7 +139,7 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
     Check: a test on the example playbook in the ADR's Decision section expects `{"cluster": {"name": ["segments"], "segments": ["segments"]}, "expansion": {"aggregation.snapshot": ["segments"]}}`.
 11. Refuse a playbook that does not end with a result block.
     Files: `blocks/core.py`, `blocks/registry.py`, `playbooks/validation.py`, and their tests.
-    `MantaBlock` gains `RESULT: ClassVar[bool] = False`, and the catalogue entry of a block gains `result`.
+    `Block` gains `RESULT: ClassVar[bool] = False`, and the catalogue entry of a block gains `result`.
     Raise `CATALOGUE_VERSION` by one.
     `find_playbook_issues` returns a `structure` issue when the last planned block step, nested steps included, has a block without `RESULT`.
     It checks the planned steps, so an `if` that skips the last result block also gives the issue.

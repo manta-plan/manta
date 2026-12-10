@@ -102,7 +102,7 @@ Each step also names what to see in the Run tab against a local stack.
    An input with `shape: list` on `period` is a multiselect, and one with `shape: range` on `timestep` is a slider.
 4. Add fields for settings that name record contents, and remove the copy of a block's rule.
    Files: `utils/jsonSchema.ts` (`resolveSchema`, `collectGroups`), `features/runs/components/playbook-config-form.tsx` (`Field`), `features/playbook-config/validation.ts`, `features/playbook-config/exclusiveSettings.ts`.
-   A setting with `x-manta-record` of the kind `coordinate` is the label picker of step 3, for the `dim` and the `shape` of its marker.
+   A setting with `x-record` of the kind `coordinate` is the label picker of step 3, for the `dim` and the `shape` of its marker.
    A setting of the kind `property` is a dropdown of the properties of its dimension.
    A name that an earlier step creates, through the kind `creates`, is an option of a later `property` field.
    `validation.ts` registers the keyword with Ajv, so that the local check accepts it.
