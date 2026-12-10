@@ -2,11 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyChanges,
   draftScenarioOptions,
   isChangeable,
+  loadProjectDrafts,
+  saveProjectDrafts,
   targetMatches,
   toChangeSet,
   type DraftScenario,
@@ -80,6 +82,38 @@ describe("toChangeSet", () => {
         values: { p_nom: 2 },
       },
     ]);
+  });
+});
+
+describe("draft storage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps a draft with a multiply, an add and a set change across a reload", () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+    });
+
+    const added: DraftScenario = {
+      ...draft,
+      changes: [
+        ...draft.changes,
+        {
+          id: "c4",
+          kind: "attribute",
+          attribute: "marginal_cost",
+          target: { kind: "filter", ctype: "Generator", carrier: "gas", location: null },
+          op: "add",
+          value: 4,
+        },
+      ],
+    };
+
+    saveProjectDrafts("project", [added]);
+
+    expect(loadProjectDrafts("project"), "the draft comes back as it was saved").toEqual([added]);
+    expect(loadProjectDrafts("other"), "another project has no drafts").toEqual([]);
   });
 });
 

@@ -8,13 +8,12 @@ import { toChangeSet } from "../../project/lib/draft-scenarios";
 import { useCopyToClipboard } from "../../project/lib/use-copy-to-clipboard";
 import { useProjectStore } from "../../project/store/project-store";
 import {
-  COMING_SOON_HINT,
-  ComingSoonNotice,
   DialogShell,
   Field,
   INPUT_CLASS,
   PRIMARY_BUTTON_CLASS,
-  SCENARIO_CREATION_NOTICE,
+  DRAFT_NOTICE,
+  DraftNotice,
   SECONDARY_BUTTON_CLASS,
 } from "./dialog-parts";
 
@@ -83,7 +82,7 @@ export function DraftScenarioDialog() {
           starting from <span className="text-surface-200">{parent?.label ?? "—"}</span>.
         </>
       }
-      notice={!editing && <ComingSoonNotice>{SCENARIO_CREATION_NOTICE}</ComingSoonNotice>}
+      notice={<DraftNotice>{DRAFT_NOTICE}</DraftNotice>}
       footer={
         <>
           {editing && (
@@ -100,13 +99,7 @@ export function DraftScenarioDialog() {
           <button type="button" onClick={close} className={`${SECONDARY_BUTTON_CLASS} ml-auto`}>
             Cancel
           </button>
-          <button
-            type="button"
-            onClick={save}
-            disabled={!canSave || !editing}
-            title={editing ? undefined : COMING_SOON_HINT}
-            className={PRIMARY_BUTTON_CLASS}
-          >
+          <button type="button" onClick={save} disabled={!canSave} className={PRIMARY_BUTTON_CLASS}>
             {editing ? "Save" : "Create"}
           </button>
         </>
@@ -115,7 +108,7 @@ export function DraftScenarioDialog() {
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (editing) save();
+          save();
         }}
         className="flex flex-col gap-3"
       >
