@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { DriveStep } from "driver.js";
 import { startTour, tourStep } from "../../tours/tour-runner";
 
 export function startProjectTour(onBuildStarted?: () => void) {
@@ -84,14 +85,38 @@ export function cancelDraftTour() {
   awaitingRunDraft = false;
 }
 
+const DRAFT_STEP = 2;
+
+/** Picks the Run tour up at the draft's steps, once the draft it paused for is open. */
 export function continueDraftTour() {
   if (!awaitingRunDraft) return;
   cancelDraftTour();
-  startTour("run", draftSteps());
+  startTour("run", runSteps(true), undefined, DRAFT_STEP);
 }
 
-function draftSteps() {
+/**
+ * The Run tour. Its last two steps point at an open draft, so with none open the tour pauses
+ * after Create a Run for the user to choose a playbook.
+ */
+function runSteps(isDraftOpen: boolean): DriveStep[] {
+  const create = tourStep(
+    "playbooks-panel",
+    "Create a Run",
+    "Choose a scenario, then an analysis playbook. A playbook is a preset analysis workflow that you can configure.",
+  );
+  if (!isDraftOpen) {
+    create.popover = {
+      ...create.popover,
+      nextBtnText: "Choose playbook",
+      onNextClick: (_element, _step, { driver }) => {
+        awaitingRunDraft = true;
+        driver.destroy();
+      },
+    };
+  }
   return [
+    tourStep(null, "Run", "Use the Run page to set up and run analysis workflows on your model."),
+    create,
     tourStep(
       "run-draft",
       "Configure your analysis",
@@ -107,31 +132,8 @@ function draftSteps() {
 
 export function startRunWorkspaceTour(onStarted?: () => void) {
   cancelDraftTour();
-  const create = tourStep(
-    "playbooks-panel",
-    "Create a Run",
-    "Choose a scenario, then an analysis playbook. A playbook is a preset analysis workflow that you can configure.",
-  );
-  const draftOpen = document.querySelector('[data-tour="run-draft"]') !== null;
-  if (!draftOpen) {
-    create.popover = {
-      ...create.popover,
-      doneBtnText: "Choose playbook",
-      onNextClick: (_element, _step, { driver }) => {
-        awaitingRunDraft = true;
-        driver.destroy();
-      },
-    };
-  }
-  startTour(
-    "run",
-    [
-      tourStep(null, "Run", "Use the Run page to set up and run analysis workflows on your model."),
-      create,
-      ...(draftOpen ? draftSteps() : []),
-    ],
-    onStarted,
-  );
+  const isDraftOpen = document.querySelector('[data-tour="run-draft"]') !== null;
+  startTour("run", runSteps(isDraftOpen), onStarted);
 }
 
 export function startFirstInspectTour(onStarted?: () => void) {

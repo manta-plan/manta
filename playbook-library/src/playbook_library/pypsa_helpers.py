@@ -11,15 +11,24 @@ same workspace. Both are confined to this module, so a change in how networks ar
 only ever changes it.
 """
 
-from collections.abc import Callable
-from typing import Any
+import logging
+from collections.abc import Callable, Mapping
+from enum import Enum
+from typing import Any, ClassVar
 
 import numpy as np
+import pandas as pd
 import pypsa
-from datarecord import Revision
+from datarecord import RecordLike, Revision, Selection
 from datarecord.tools.base import UnsupportedRecordError
 from datarecord.tools.pypsa import PyPSA
-from playbook.blocks.core import DataRecordError, SolveError
+from playbook.blocks.core import (
+    BlockDefinitionError,
+    ConfigSchema,
+    DataRecordError,
+    MantaBlock,
+    SolveError,
+)
 
 from playbook_library.pypsa_configs import (
     Aggregation,
@@ -31,8 +40,18 @@ from playbook_library.pypsa_spatial_aggregation import (
     dropped_assets,
     expand_network,
 )
-from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, write_expanded_results
+from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, unnarrowed, write_expanded_results
 from playbook_library.time_aggregation import carry_time_properties
+
+FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
+"""The level PyPSA and linopy log at in a block, whatever level the block's own loggers have."""
+
+
+def set_framework_log_levels() -> None:
+    """Set the loggers of PyPSA and linopy to `FRAMEWORK_LOG_LEVELS`, as a block solves."""
+    for framework, level in FRAMEWORK_LOG_LEVELS.items():
+        logging.getLogger(framework).setLevel(level)
+
 
 BUILT_COMPONENTS = ["Generator", "Link", "StorageUnit", "Store", "Line", "Transformer"]
 """The components whose capacity is built in one investment period and lasts into later ones."""
@@ -51,51 +70,90 @@ def nominal_attr(component_name: str) -> str:
     return {"Store": "e_nom", "Line": "s_nom", "Transformer": "s_nom"}.get(component_name, "p_nom")
 
 
-def to_network(rev: Revision, select: dict[str, Any] | None = None) -> pypsa.Network:
-    """Build the network stored in `rev`.
-
-    Every call builds the network from the store again, so a block gets a network of
-    its own and never has to copy one. `select` narrows what is built, such as a
-    single investment period.
-    """
+def _build(record: RecordLike) -> pypsa.Network:
     try:
-        return PyPSA.build(rev.record.select(**select) if select else rev.record)
+        return PyPSA.build(record)
     except UnsupportedRecordError as exc:
         raise DataRecordError(str(exc)) from exc
+
+
+def to_network(rev: Revision, periods: list[int] | None = None) -> pypsa.Network:
+    """Build the network stored in `rev`, narrowed to `periods`, if any.
+
+    Every call builds the network from the store again, so a block gets a network of
+    its own and never has to copy one.
+    """
+    return _build(rev.record.select(period=periods) if periods else rev.record)
+
+
+def whole_network(rev: Revision) -> pypsa.Network:
+    """Build the network stored in `rev` with every investment period.
+
+    Where a step narrowed `rev` to one period, this is the network of the revision it
+    narrowed, which `write_network` writes whole, every period included. A step that
+    narrowed `rev` along another dimension is refused (`unnarrowed`).
+    """
+    return _build(unnarrowed(rev))
+
+
+def selected_labels(rev: Revision) -> Mapping[str, Any]:
+    """The label of each dimension a step's `select` cut `rev` to, if any."""
+    return rev.record.labels if isinstance(rev.record, Selection) else {}
 
 
 def investment_periods(rev: Revision) -> list[int]:
     """The investment periods of the network in `rev`, read without building it.
 
-    A network without investment periods has none.
+    A revision that a step narrowed to one period has that period alone, though the
+    network built from it has none. Any other network without investment periods has
+    none.
     """
-    if "period" not in rev.record.dimensions:
-        return []
-    return [period for (period,) in rev.record.dimensions["period"].fetchall()]
+    record = rev.record
+    if "period" in record.dimensions:
+        return [period for (period,) in record.dimensions["period"].fetchall()]
+    labels = selected_labels(rev)
+    return [labels["period"]] if "period" in labels else []
 
 
 def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False) -> Revision:
     """Store `n` as a child revision of `parent`.
 
     Over a network with investment periods, `n` may have one period of it, and its
-    results are written to that period alone. The child keeps the snapshot properties of
-    `parent` that `n` does not declare, such as time aggregations.
+    results are written to that period alone. The results of `n` built from a `parent`
+    that a step narrowed are written at the members it selected. Anything else is written whole, as
+    `whole_network` builds it. The child keeps the snapshot properties of `parent` that
+    `n` does not declare, such as time aggregations.
     """
     con = parent.store.workspace.con
-    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=parent.record)
-    source = carry_time_properties(source, parent.record, con, PYPSA_LABELS)
+    base = parent.record if results_only else unnarrowed(parent)
+    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    source = carry_time_properties(source, base, con, PYPSA_LABELS)
     return parent.store.commit(source, parent=parent)
 
 
-def remove_unbuilt_cohorts(n: pypsa.Network) -> None:
-    """Remove the cohorts `n` could only have built before its one investment period.
+class Capacities(Enum):
+    """What a block that solves a PyPSA network makes of the capacities of earlier revisions.
+
+    Every such block declares one as `CAPACITIES`, and `fit_capacities` applies it.
+    `EXPAND` ignores every optimal capacity (`p_nom_opt` and the like) an earlier
+    revision holds, so each run of the block starts from the capacities that exist,
+    and two runs on different periods are independent. `FIXED` takes each optimal
+    capacity as the asset's fixed capacity, and refuses an asset without one.
+    """
+
+    EXPAND = "expand"
+    FIXED = "fixed"
+
+
+def remove_unbuilt_cohorts(n: pypsa.Network, period: int) -> None:
+    """Remove the cohorts `n` could only have built before `period`, the one it stands in.
 
     A cohort is an extendable asset of a finite lifetime. One of an earlier build year
-    that is active in the period but still extendable was not built in an earlier period
-    solved, if there was one, so it has no capacity to bring. An asset of an infinite
-    lifetime, such as a line, is not a cohort: it stays, and can still be built.
+    that is still extendable in `n` was built in no earlier period this block solved,
+    whatever an earlier revision holds as its optimal capacity, so it has no capacity
+    to bring. An asset of an infinite lifetime, such as a line, is not a cohort: it
+    stays, and can still be built. So does a cohort of `period` itself.
     """
-    (period,) = n.investment_periods
     for c in n.components[BUILT_COMPONENTS]:
         static = c.static
         earlier = static[nominal_attr(c.name) + "_extendable"] & (static.build_year < period)
@@ -111,10 +169,97 @@ def unscope_global_constraints(n: pypsa.Network) -> None:
     """
     if len(n.investment_periods) != 1:
         return
+    remove_other_period_constraints(n)
+    n.c.global_constraints.static["investment_period"] = np.nan
+
+
+def remove_other_period_constraints(n: pypsa.Network) -> None:
+    """Remove the global constraints of `n` scoped to a period other than its one period."""
     (period,) = n.investment_periods
     scoped = n.c.global_constraints.static["investment_period"]
     n.remove("GlobalConstraint", scoped.index[scoped.notna() & (scoped != period)])
-    n.c.global_constraints.static["investment_period"] = np.nan
+
+
+def decided_capacities(rev: Revision) -> pd.Series:
+    """Return the optimised capacity of each asset that `rev` has one for, by asset name.
+
+    It reads the revision, not a network built from it, because a network fills an
+    undecided capacity with 0.
+    """
+    names = {nominal_attr(c) + "_opt" for c in BUILT_COMPONENTS} & set(rev.record.attributes)
+    frames = [rev.record.attributes[name].df().set_index("entity")["value"] for name in names]
+    return pd.concat(frames) if frames else pd.Series(dtype=float)
+
+
+def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
+    """Fix in `n` the capacity of each asset that `decided` has one for, matched by name.
+
+    Each such asset takes its capacity as given and is not extendable, so a solve
+    cannot change it. An asset that `decided` lacks keeps its settings.
+    """
+    for c in n.components[BUILT_COMPONENTS]:
+        attr = nominal_attr(c.name)
+        static = c.static
+        fixed = static.index.intersection(decided.index)
+        static.loc[fixed, attr] = decided[fixed]
+        static.loc[fixed, attr + "_extendable"] = False
+
+
+def refuse_undecided_capacities(n: pypsa.Network) -> None:
+    """Raise `ValueError` if an asset of `n` is still extendable, its capacity undecided."""
+    undecided = {}
+    for c in n.components[BUILT_COMPONENTS]:
+        static = c.static
+        extendable = static.index[static[nominal_attr(c.name) + "_extendable"]]
+        if not extendable.empty:
+            undecided[c.name] = extendable.tolist()
+    if undecided:
+        raise ValueError(f"The revision decided no capacity of {undecided}")
+
+
+class PyPSABlock[CONFIG_T: ConfigSchema](MantaBlock[CONFIG_T]):
+    """Base class for a block that solves a PyPSA network.
+
+    A block subclassing it declares `CAPACITIES`, and calls `fit_capacities` on the
+    network before it solves it.
+    """
+
+    CAPACITIES: ClassVar[Capacities]
+    """What this block makes of the capacities of earlier revisions."""
+
+    def __init_subclass__(cls, **kwargs: object) -> None:
+        """Refuse a block that declares no `CAPACITIES`, as no default suits every block."""
+        super().__init_subclass__(**kwargs)
+        if cls.run is not MantaBlock.run and "CAPACITIES" not in dir(cls):
+            raise BlockDefinitionError(
+                f"{cls.__name__} solves a PyPSA network but declares no `CAPACITIES`: "
+                "set it to `Capacities.EXPAND` or `Capacities.FIXED`"
+            )
+
+
+def fit_capacities(
+    block: PyPSABlock, n: pypsa.Network, base: Revision, decided: pd.Series | None = None
+) -> None:
+    """Apply the `Capacities` of `block` to `n`, built from `base`.
+
+    `FIXED` first fixes the capacities `base` decided (`apply_decided_capacities`), or
+    `decided` where the block has read them already. Where a step's `select` cut `base`
+    to one period, the cohorts left extendable from an earlier build year are then
+    removed (`remove_unbuilt_cohorts`). A model of one investment period of its own
+    keeps them, as a model of several does. `FIXED` then refuses any asset still
+    extendable (`refuse_undecided_capacities`).
+
+    Raises:
+        ValueError: If `FIXED` leaves an asset of `n` without a decided capacity.
+    """
+    fixed = block.CAPACITIES is Capacities.FIXED
+    if fixed:
+        apply_decided_capacities(n, decided_capacities(base) if decided is None else decided)
+    labels = selected_labels(base)
+    if "period" in labels:
+        remove_unbuilt_cohorts(n, labels["period"])
+    if fixed:
+        refuse_undecided_capacities(n)
 
 
 def optimize_network(
@@ -128,6 +273,7 @@ def optimize_network(
 
     A solve that does not end optimal raises, so no block writes the results of one.
     """
+    set_framework_log_levels()
     status, condition = n.optimize(**{**config.model_dump(), **overrides})
     if condition != "optimal":
         raise SolveError(f"PyPSA could not solve the network: {status} ({condition})")

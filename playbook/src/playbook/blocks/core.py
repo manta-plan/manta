@@ -17,14 +17,18 @@ lives outside this package and can be swapped without touching a single block.
 """
 
 from abc import ABC, abstractmethod
+from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.dataclasses import dataclass
 
 if TYPE_CHECKING:
     from datarecord import Revision
+
+Selection = dict[str, str]
+"""The member of each named dimension that a revision is narrowed to."""
 
 
 class BlockDefinitionError(Exception):
@@ -59,14 +63,34 @@ class RevisionRef:
     processes and machines, which a loaded model could not survive. `store` names a
     datarecord store, either a local directory or an `s3://` address, and `id` names
     one revision in that store: the fields a datarecord `Revision` serialises to.
+    `selection` narrows the revision to one member of each named dimension, as the
+    `select` of a step names it.
     """
 
     store: str
     id: UUID
+    selection: Selection = Field(default_factory=dict)
+
+    def __hash__(self) -> int:
+        return hash((self.store, self.id, frozenset(self.selection.items())))
+
+    def select(self, dim: str, member: str) -> "RevisionRef":
+        """This pointer narrowed to `member` of `dim`.
+
+        Raises:
+            ValueError: If `dim` is already narrowed to another member.
+        """
+        held = self.selection.get(dim, member)
+        if held != member:
+            raise ValueError(
+                f"dimension {dim!r} is narrowed to {held!r}, so it cannot be narrowed to {member!r}"
+            )
+        return replace(self, selection={**self.selection, dim: member})
 
     def to_dict(self) -> dict:
         """Turn this pointer into plain data, for sending to another process."""
-        return {"store": self.store, "id": str(self.id)}
+        selection = {"selection": dict(self.selection)} if self.selection else {}
+        return {"store": self.store, "id": str(self.id), **selection}
 
     @classmethod
     def from_dict(cls, data: dict) -> "RevisionRef":
@@ -80,13 +104,21 @@ class RevisionRef:
 
 
 class BlockDims(BaseModel):
-    """Dimensions a block requires on, adds to, and removes from the model data."""
+    """Dimensions a block requires on, adds to, and removes from the model data.
+
+    `excludes` names the dimensions a block must not receive: a step running it selects
+    one member of each, so the block sees the data without that dimension. A block that
+    writes dimensions or properties is not `selectable`: what it writes cannot land at
+    the selected members, so it runs on no selection.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     requires: frozenset[str] = frozenset()
     adds: frozenset[str] = frozenset()
     removes: frozenset[str] = frozenset()
+    excludes: frozenset[str] = frozenset()
+    selectable: bool = True
 
     def apply(self, dims: frozenset[str]) -> frozenset[str]:
         """The dimensions left after this block has run on `dims`."""
@@ -144,7 +176,7 @@ class MantaBlock[CONFIG_T: ConfigSchema](ABC):
     """The settings class for this block."""
 
     DIMS: ClassVar[BlockDims] = BlockDims()
-    """The dimensions this block requires on, adds to, and removes from the model data."""
+    """The dimensions this block requires, adds, removes, and must not receive."""
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         """Check a new block class makes sense, as soon as it is written.
@@ -179,5 +211,7 @@ class MantaBlock[CONFIG_T: ConfigSchema](ABC):
         """Do this block's work on `base`, returning the revision holding the result.
 
         The result is committed through `base.store`, as a new revision in the input's
-        own store, so the caller never has to say where it should go.
+        own store, so the caller never has to say where it should go. On a step that
+        selects a member of a dimension, `base` lacks that dimension, and what the block
+        commits lands at that member.
         """

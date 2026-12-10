@@ -49,14 +49,7 @@ from playbook_library.time_partition import (
 
 pytestmark = pytest.mark.pypsa
 
-BEL_HOURLY = pytest.param("bel_hourly", marks=pytest.mark.slow)
-RECORDS = ["single_period", "multi_period", BEL_HOURLY]
-
-
-def _dynamic_data(n: pypsa.Network) -> dict[tuple[str, str], pd.DataFrame]:
-    return {
-        (c.name, attr): df for c in n.components for attr, df in c.dynamic.items() if not df.empty
-    }
+RECORDS = ["single_period", "multi_period"]
 
 
 def _positions(starts: DuckDBPyRelation) -> np.ndarray:
@@ -127,37 +120,6 @@ def test_segmenting_makes_as_many_segments_in_each_period(storage):
     assert (counts.clusters == 2).all()
 
 
-@pytest.mark.slow
-def test_segmenting_hourly_bel_makes_the_segments_of_pypsa_eur(bel_hourly, bel):
-    """Segmenting hourly BEL into 730 segments gives the network PyPSA-Eur segments with tsam.
-
-    PyPSA-Eur sets `p_max_pu` and similar series to 0 up to 0.01 when solving, so the test
-    does too. Averaging a constant cost or efficiency can be one unit in the last place off.
-    """
-    rev = _aggregated(bel_hourly, "seg", segment_starts, 730)
-    clustered = cluster_network(to_network(rev), rev, "seg")
-    for df in (
-        clustered.generators_t.p_max_pu,
-        clustered.generators_t.p_min_pu,
-        clustered.links_t.p_max_pu,
-        clustered.links_t.p_min_pu,
-        clustered.storage_units_t.inflow,
-    ):
-        df.where(df.abs() > 0.01, other=0.0, inplace=True)
-    expected = to_network(bel)
-    aggregated = _dynamic_data(clustered)
-    reference = _dynamic_data(expected)
-
-    assert clustered.snapshots.equals(expected.snapshots)
-    assert clustered.snapshot_weightings.equals(expected.snapshot_weightings)
-    assert aggregated.keys() == reference.keys()
-    for (name, attr), series in reference.items():
-        rtol = 1e-15 if attr in {"marginal_cost", "efficiency"} else 0.0
-        pd.testing.assert_frame_equal(
-            aggregated[name, attr], series, check_like=True, check_exact=False, rtol=rtol, atol=0
-        )
-
-
 @pytest.mark.parametrize("attribute", ["p_set", "p_max_pu"])
 def test_segmenting_reads_sparse_series_as_the_dense_ones(attribute, storage):
     sparse = _sparse(storage, attribute)
@@ -183,6 +145,85 @@ def _tsam_starts(matrix: np.ndarray, n_segments: int) -> np.ndarray:
 def test_segment_starts_are_those_of_tsam(seed, n_segments):
     matrix = np.random.default_rng(seed).random((200, 5))
     assert (_segment_starts(matrix, n_segments) == _tsam_starts(matrix, n_segments)).all()
+
+
+def _hourly_network(n_hours: int, periods: list[int] | None = None, seed: int = 0) -> pypsa.Network:
+    """Build a bus with solar following the sun, random wind and a random load, hourly.
+
+    Each investment period of `periods` repeats `n_hours` hours, with profiles drawn from
+    the period as seed. Without `periods`, the profiles are drawn from `seed`, so
+    `_hourly_network(n, seed=p)` holds period `p` of `_hourly_network(n, [..., p, ...])`.
+    """
+    hours = pd.date_range("2030-01-01", periods=n_hours, freq="h")
+    seeds = periods or [seed]
+    sun = np.tile(np.clip(np.sin(np.arange(n_hours) * 2 * np.pi / 24), 0.0, None), len(seeds))
+    wind, load = np.hstack([np.random.default_rng(s).random((2, n_hours)) for s in seeds])
+    n = pypsa.Network()
+    if periods:
+        n.set_snapshots(pd.MultiIndex.from_product([periods, hours], names=["period", "timestep"]))
+        n.investment_periods = periods
+    else:
+        n.set_snapshots(hours)
+    n.add("Bus", "bus")
+    for name, profile in {"solar": sun, "wind": wind}.items():
+        n.add("Generator", name, bus="bus", p_nom=100.0, p_max_pu=pd.Series(profile, n.snapshots))
+    n.add("Load", "load", bus="bus", p_set=pd.Series(50.0 + 20.0 * load, n.snapshots))
+    return n
+
+
+def _in_period(df: pd.DataFrame, period: int | None) -> pd.DataFrame:
+    return df if period is None else df.loc[period].rename_axis("snapshot")
+
+
+@pytest.mark.parametrize("periods", [None, [2030, 2040]])
+def test_segmenting_matches_pypsa_segmenting_each_period(periods, store_revision):
+    """PyPSA segments no network with investment periods, so each period is compared alone."""
+    rev = store_revision(_hourly_network(24 * 14, periods), "hourly")
+    widened = _aggregated(rev, "seg", segment_starts, 20)
+
+    clustered = cluster_network(to_network(widened), widened, "seg")
+    for period in periods or [None]:
+        segmented = _hourly_network(24 * 14, seed=period or 0).cluster.temporal.segment(20)
+        weightings = _in_period(clustered.snapshot_weightings, period)
+        pd.testing.assert_frame_equal(weightings, segmented.snapshot_weightings, check_dtype=False)
+        for c in segmented.components:
+            for attr, series in c.dynamic.items():
+                ours = _in_period(clustered.components[c.name].dynamic[attr], period)
+                pd.testing.assert_frame_equal(ours, series, check_freq=False, check_names=False)
+
+
+@pytest.mark.parametrize("periods", [None, [2030, 2040, 2050]])
+@pytest.mark.parametrize("n_hours", [3, 24])
+def test_resampling_a_year_matches_pypsa_resampling(n_hours, periods, store_revision):
+    n = _hourly_network(8760, periods)
+    rev = store_revision(n, "year")
+    widened = _aggregated(rev, "agg", resample_starts, n_hours)
+
+    clustered = cluster_network(to_network(widened), widened, "agg")
+    resampled = n.cluster.temporal.resample(f"{n_hours}h")
+    assert clustered.snapshots.equals(resampled.snapshots)
+    pd.testing.assert_frame_equal(
+        clustered.snapshot_weightings, resampled.snapshot_weightings, check_freq=False
+    )
+    for c in resampled.components:
+        for attr, series in c.dynamic.items():
+            ours = clustered.components[c.name].dynamic[attr]
+            pd.testing.assert_frame_equal(ours, series, check_freq=False)
+
+
+@pytest.mark.parametrize(
+    ("builder", "period", "count"),
+    [("new_single_period_network", 0, 24), ("new_multi_period_network", 2030, 4)],
+)
+def test_segmenting_refuses_more_segments_than_a_period_has_snapshots(
+    builder, period, count, store_revision, request
+):
+    n = request.getfixturevalue(builder)()
+    _with_solar(n, [1.0])
+    rev = store_revision(n, "solar")
+    match = f"Period {period} has {count} snapshots, so it cannot be split into 25 segments"
+    with pytest.raises(ValueError, match=match):
+        segment_starts(rev, 25)
 
 
 def test_segmenting_refuses_a_series_without_a_value_at_some_snapshots(storage):

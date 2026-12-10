@@ -14,7 +14,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -261,7 +263,11 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [
+          "period"
+        ],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -491,19 +497,6 @@
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema",
             "description": "How PyPSA builds and solves the optimisation problem."
-          },
-          "period": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The investment period to build for, in a model with investment periods.\n\nNone takes the last one. A model without investment periods is solved whole.",
-            "title": "Period"
           }
         },
         "title": "Overnight Capacity Expansion",
@@ -522,7 +515,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -769,7 +764,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -1000,19 +997,19 @@
                 "$ref": "#/$defs/HighsOptions",
                 "description": "Settings passed to the HiGHS solver."
               },
-              "horizon": {
-                "default": 100,
-                "description": "Number of snapshots to consider in each iteration.",
-                "minimum": 1,
-                "title": "Horizon",
-                "type": "integer"
+              "horizon_hours": {
+                "default": 336,
+                "description": "Hours of each window to solve at once.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, whose clusters can last different hours, it counts clusters instead,\nand must be a whole number.",
+                "exclusiveMinimum": 0,
+                "title": "Horizon Hours",
+                "type": "number"
               },
-              "overlap": {
-                "default": 0,
-                "description": "Snapshots shared by two windows. The later window's results replace the earlier ones.",
+              "overlap_hours": {
+                "default": 168,
+                "description": "Hours that each window shares with the next, so each window moves forward by\n`horizon_hours` less this.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, it counts clusters instead, as `horizon_hours` does. Results of the\noverlapping snapshots are superseded by those of the next window.",
                 "minimum": 0,
-                "title": "Overlap",
-                "type": "integer"
+                "title": "Overlap Hours",
+                "type": "number"
               }
             },
             "title": "Rolling Horizon Optimisation",
@@ -1053,23 +1050,6 @@
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig",
             "description": "How PyPSA builds and solves each window of the rolling horizon."
-          },
-          "periods": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Investment periods to dispatch. None dispatches all of them.",
-            "title": "Periods"
           }
         },
         "title": "Rolling Horizon Dispatch",
@@ -1087,7 +1067,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": false
       },
       "config_schema": {
         "additionalProperties": false,

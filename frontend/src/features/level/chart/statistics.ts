@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { NEGLIGIBLE } from "../../project/lib/negligible";
 import type { Level } from "../level";
 import type { QueryContext } from "../level-sql";
 import {
@@ -21,29 +22,18 @@ import {
 } from "./chart-sql";
 import { ACCENT, durationCurve, NEUTRAL, type ChartSpec, type SpecSeries } from "./spec";
 
-// The standard charts of each level (the handover's table, a starting
-// default until a settings page configures them): inputs everywhere, run
-// results on Inspect. A statistic is known by its base name, which stays
-// chosen across levels that have one of that name; "Starting"/"Actual"
-// statistics read existing capacity in Build and optimised capacity in a
-// run result.
-
 export interface CarrierLook {
   name: string;
   color: string;
 }
 
 export interface StatisticContext extends QueryContext {
-  /** A run result is shown: results are there, and "Actual" reads optimised capacity. */
-  inspect: boolean;
   carrier: (carrier: string | null) => CarrierLook;
   /** marginal_price's unit, as the record states it. */
   priceUnit: string;
 }
 
 export interface Statistic {
-  /** The name without "Starting"/"Actual": what's kept across levels. */
-  base: string;
   /** What the dropdown says. */
   label: string;
   /** What it shows, under the chart. */
@@ -65,15 +55,21 @@ const minus = (a: (number | null)[], b: (number | null)[]) =>
 const total = (values: (number | null)[]) =>
   values.reduce<number>((sum, value) => sum + Math.abs(value ?? 0), 0);
 
-/** Per-carrier series, largest first so the steadiest sit at the bottom of a stack; empty carriers dropped. */
-function carrierSeries(
+const peak = (values: (number | null)[]) =>
+  values.reduce<number>((largest, value) => Math.max(largest, Math.abs(value ?? 0)), 0);
+
+/**
+ * Per-carrier series, largest first so the steadiest sit at the bottom of a stack;
+ * carriers that never reach NEGLIGIBLE (in their own unit, before `factor`) dropped as solver noise.
+ */
+export function carrierSeries(
   lists: Map<string, (number | null)[]>,
   look: StatisticContext["carrier"],
   factor: number,
 ): SpecSeries[] {
   return [...lists.entries()]
+    .filter(([, values]) => peak(values) >= NEGLIGIBLE)
     .map(([carrier, values]) => ({ ...look(carrier || null), values: scale(values, factor) }))
-    .filter((series) => total(series.values) > 0)
     .sort((a, b) => total(b.values) - total(a.values));
 }
 
@@ -183,26 +179,24 @@ function stackedBars(
 
 // ------------------------------------------------------------ The statistics
 
-/** Starting in Build, Actual on a run result. */
-function qualified(base: string, inspect: boolean) {
-  return `${inspect ? "Actual" : "Starting"} ${lowerFirst(base)}`;
-}
-
 function input(base: string, note: string, load: Statistic["load"]): Statistic {
-  return { base, label: base, note, result: false, load };
+  return { label: base, note, result: false, load };
 }
 
-function capacityStatistic(
+function capacityVariants(
   base: string,
   inspect: boolean,
-  note: string,
-  load: Statistic["load"],
-): Statistic {
-  return { base, label: qualified(base, inspect), note, result: false, load };
+  note: (actual: boolean) => string,
+  load: (context: StatisticContext, actual: boolean) => Promise<ChartSpec | null>,
+): Statistic[] {
+  const name = lowerFirst(base);
+  const starting = input(`Starting ${name}`, note(false), (context) => load(context, false));
+  if (!inspect) return [starting];
+  return [result(`Actual ${name}`, note(true), (context) => load(context, true)), starting];
 }
 
 function result(base: string, note: string, load: Statistic["load"]): Statistic {
-  return { base, label: base, note, result: true, load };
+  return { label: base, note, result: true, load };
 }
 
 const capUnit = (ctype: string) =>
@@ -215,9 +209,9 @@ const capName = (ctype: string, inspect: boolean) => {
 
 async function loadVsRenewables(
   context: StatisticContext,
-  withResidual: "none" | "starting" | "actual",
+  actual: boolean,
+  withResidual: boolean,
 ): Promise<ChartSpec | null> {
-  const actual = withResidual === "actual" || (withResidual === "none" && context.inspect);
   const [axis, load, vre] = await Promise.all([
     loadAxis(context),
     loadTotalLoad(context),
@@ -227,10 +221,10 @@ async function loadVsRenewables(
   ]);
   const loadValues = load ?? axis.times.map(() => 0);
   const vreValues = vre.get("all") ?? axis.times.map(() => 0);
-  if (withResidual !== "none") {
+  if (withResidual) {
     return timeSpec(axis, "GW", [
       {
-        name: withResidual === "actual" ? "Actual residual load" : "Starting residual load",
+        name: actual ? "Actual residual load" : "Starting residual load",
         color: ACCENT,
         values: scale(minus(loadValues, vreValues), GW),
       },
@@ -248,11 +242,12 @@ async function loadVsRenewables(
 
 async function availableGeneration(
   context: StatisticContext,
+  actual: boolean,
   byCarrier: boolean,
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
     loadAxis(context),
-    loadAvailable(context, { optimised: context.inspect, vreOnly: false, byCarrier }),
+    loadAvailable(context, { optimised: actual, vreOnly: false, byCarrier }),
   ]);
   return byCarrierSpec(axis, "GW", lists, context, GW, byCarrier);
 }
@@ -324,12 +319,15 @@ async function curtailment(context: StatisticContext): Promise<ChartSpec | null>
   ]);
 }
 
-async function availabilityDuration(context: StatisticContext): Promise<ChartSpec | null> {
+async function availabilityDuration(
+  context: StatisticContext,
+  optimised: boolean,
+): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
     loadAxis(context),
     loadAttributeAggregate(
       context,
-      { ctype: "Generator", attribute: "p_max_pu", dim: "entity", optimised: context.inspect },
+      { ctype: "Generator", attribute: "p_max_pu", dim: "entity", optimised },
       "weighted",
     ),
   ]);
@@ -341,8 +339,9 @@ async function capacityBars(
   ctypes: string[] | null,
   by: "carrier" | "location",
   unit: string,
+  actual: boolean,
 ): Promise<ChartSpec | null> {
-  const rows = await loadCapacity(context, { ctypes, by, optimised: context.inspect });
+  const rows = await loadCapacity(context, { ctypes, by, optimised: actual });
   return categoryBars(rows, unit, context, by === "carrier" ? "carrier" : "none");
 }
 
@@ -367,8 +366,8 @@ async function optimisedMix(
   );
 }
 
-async function lineBars(context: StatisticContext): Promise<ChartSpec | null> {
-  const lines = (await loadLines(context, { optimised: context.inspect }))
+async function lineBars(context: StatisticContext, actual: boolean): Promise<ChartSpec | null> {
+  const lines = (await loadLines(context, { optimised: actual }))
     .filter((line) => line.capacity !== null)
     .sort((a, b) => (b.capacity ?? 0) - (a.capacity ?? 0))
     .slice(0, 12);
@@ -415,20 +414,23 @@ function capacityStatistics(
   ctypes: string[] | null,
 ): Statistic[] {
   const unit = ctype ? capUnit(ctype) : "MW";
-  const name = ctype ? capName(ctype, inspect) : inspect ? "p_nom_opt" : "p_nom";
+  const name = (actual: boolean) => capName(ctype ?? "Generator", actual);
   const out: Statistic[] = [];
   if (level.kind !== "carrier")
     out.push(
-      capacityStatistic("Capacity by carrier", inspect, `${name} per carrier, ${unit}`, (context) =>
-        capacityBars(context, ctypes, "carrier", unit),
+      ...capacityVariants(
+        "Capacity by carrier",
+        inspect,
+        (actual) => `${name(actual)} per carrier, ${unit}`,
+        (context, actual) => capacityBars(context, ctypes, "carrier", unit, actual),
       ),
     );
   out.push(
-    capacityStatistic(
+    ...capacityVariants(
       "Capacity by location",
       inspect,
-      `${name}, the 12 largest locations, ${unit}`,
-      (context) => capacityBars(context, ctypes, "location", unit),
+      (actual) => `${name(actual)}, the 12 largest locations, ${unit}`,
+      (context, actual) => capacityBars(context, ctypes, "location", unit, actual),
     ),
   );
   return out;
@@ -436,6 +438,13 @@ function capacityStatistics(
 
 /** The level's statistics, in dropdown order; none on a single entity. */
 export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
+  const statistics = levelStatistics(level, inspect);
+  return inspect
+    ? statistics.sort((a, b) => Number(b.result) - Number(a.result))
+    : statistics.filter((item) => !item.result);
+}
+
+function levelStatistics(level: Level, inspect: boolean): Statistic[] {
   switch (level.kind) {
     case "entity":
       return [];
@@ -444,26 +453,28 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
         input(
           "Starting residual load",
           "Summed p_set minus available wind and solar (p_nom × p_max_pu), GW",
-          (context) => loadVsRenewables(context, "starting"),
+          (context) => loadVsRenewables(context, false, true),
         ),
         result(
           "Actual residual load",
           "Summed p_set minus dispatched wind and solar (p), GW",
-          (context) => loadVsRenewables(context, "actual"),
+          (context) => loadVsRenewables(context, true, true),
         ),
-        capacityStatistic(
+        ...capacityVariants(
           "Load vs renewables",
           inspect,
-          inspect
-            ? "Summed p_set and dispatched wind and solar (p), GW"
-            : "Summed p_set and available wind and solar (p_nom × p_max_pu), GW",
-          (context) => loadVsRenewables(context, "none"),
+          (actual) =>
+            actual
+              ? "Summed p_set and dispatched wind and solar (p), GW"
+              : "Summed p_set and available wind and solar (p_nom × p_max_pu), GW",
+          (context, actual) => loadVsRenewables(context, actual, false),
         ),
-        capacityStatistic(
+        ...capacityVariants(
           "Available generation by carrier",
           inspect,
-          `${inspect ? "p_nom_opt" : "p_nom"} × p_max_pu (1 where none is given), stacked by carrier, GW`,
-          (context) => availableGeneration(context, true),
+          (actual) =>
+            `${actual ? "p_nom_opt" : "p_nom"} × p_max_pu (1 where none is given), stacked by carrier, GW`,
+          (context, actual) => availableGeneration(context, actual, true),
         ),
         input("Load duration curve", "Summed p_set, sorted, against hours, GW", loadDuration),
         result("Dispatch by carrier", "Generators’ p, stacked by carrier, GW", (context) =>
@@ -498,16 +509,17 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
       switch (ctype) {
         case "Generator":
           return [
-            capacityStatistic(
+            ...capacityVariants(
               "Available generation",
               inspect,
-              `${inspect ? "p_nom_opt" : "p_nom"} × p_max_pu${grouped ? ", stacked by carrier" : ""}, GW`,
-              (context) => availableGeneration(context, grouped),
+              (actual) =>
+                `${actual ? "p_nom_opt" : "p_nom"} × p_max_pu${grouped ? ", stacked by carrier" : ""}, GW`,
+              (context, actual) => availableGeneration(context, actual, grouped),
             ),
             input(
               "Availability duration curve",
               `Capacity-weighted mean p_max_pu (${inspect ? "p_nom_opt" : "p_nom"}), sorted, against hours`,
-              availabilityDuration,
+              (context) => availabilityDuration(context, inspect),
             ),
             ...capacityStatistics(level, ctype, inspect, ["Generator"]),
             result(
@@ -562,10 +574,10 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
           ];
         case "Line":
           return [
-            capacityStatistic(
+            ...capacityVariants(
               "Largest lines",
               inspect,
-              `The 12 largest by ${inspect ? "s_nom_opt" : "s_nom"}, MVA`,
+              (actual) => `The 12 largest by ${actual ? "s_nom_opt" : "s_nom"}, MVA`,
               lineBars,
             ),
             input("Length distribution", "Lines sorted by length, km", (context) =>
@@ -587,16 +599,17 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
       const perBus = level.kind === "all-locations" ? "per bus" : "per bus and component type";
       const by = level.kind === "all-locations" ? "bus" : "bus-ctype";
       const out: Statistic[] = [
-        capacityStatistic(
+        ...capacityVariants(
           "Load vs available generation",
           inspect,
-          `Summed p_set and available generation (${inspect ? "p_nom_opt" : "p_nom"} × p_max_pu), GW`,
-          async (context) => {
+          (actual) =>
+            `Summed p_set and available generation (${actual ? "p_nom_opt" : "p_nom"} × p_max_pu), GW`,
+          async (context, actual) => {
             const [axis, load, available] = await Promise.all([
               loadAxis(context),
               loadTotalLoad(context),
               loadAvailable(context, {
-                optimised: context.inspect,
+                optimised: actual,
                 vreOnly: false,
                 byCarrier: false,
               }),
@@ -609,11 +622,11 @@ export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
             return timeSpec(axis, "GW", series);
           },
         ),
-        capacityStatistic(
+        ...capacityVariants(
           "Capacity by carrier",
           inspect,
-          `Generators’ ${inspect ? "p_nom_opt" : "p_nom"} per carrier, MW`,
-          (context) => capacityBars(context, ["Generator"], "carrier", "MW"),
+          (actual) => `Generators’ ${actual ? "p_nom_opt" : "p_nom"} per carrier, MW`,
+          (context, actual) => capacityBars(context, ["Generator"], "carrier", "MW", actual),
         ),
         result("Dispatch", "Generators’ p, stacked by carrier, GW", (context) =>
           dispatch(context, ["Generator"], true, true),
