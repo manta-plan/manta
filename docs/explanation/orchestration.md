@@ -191,7 +191,7 @@ Either way the playbook run reaches a final state, which frees its slot in the p
 
 ### How much memory and CPU a block may use
 
-Each block container can have a memory limit and a CPU limit.
+One memory limit and one CPU limit apply to every block container, and no block has limits of its own.
 `python -m runner.deploy` reads them from two variables and sets them on the blocks pool:
 
 | Variable                      | Limit                                       | A block at the limit   |
@@ -220,7 +220,8 @@ A library that starts one thread per core then starts more threads than can run 
 So a block learns the limit in three ways:
 
 - `python -m runner.deploy` sets `OMP_NUM_THREADS` in the block's container to the whole CPUs of the limit, and the numerical libraries read it.
-- The blocks of `playbook-library` read the limit from their container, and pass it to HiGHS as its `threads` option.
+- The backend writes the whole CPUs of the limit into the `with` of each step that has the solver option `threads`, and HiGHS starts that many threads.
+  The run form shows the value greyed out, and a run that sends another value gets the value of the limit.
 - DuckDB, which reads and writes the data record, reads the limit from its container itself.
 
 ### What ends a run whose process is gone

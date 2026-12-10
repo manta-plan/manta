@@ -19,6 +19,9 @@ class HighsOptions(ConfigSchema):
     parallel: Literal["on", "off"] = "on"
     """Let HiGHS use several CPU threads, where its algorithm can."""
 
+    threads: int = Field(0, ge=0)
+    """The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine."""
+
     primal_feasibility_tolerance: float = Field(1.0e-05, ge=1.0e-10)
     """Largest amount by which the solution may break a constraint or bound. Smaller values
     give a more exact solution but a slower solve."""

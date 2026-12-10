@@ -45,7 +45,7 @@ The playbook timeout covers every step, so `deploy.py` refuses one that is not t
 
 That is why `PrefectBlockRunner` dispatches a step without waiting (`timeout=0`) and does the waiting itself: a wait inside `run_deployment` would give it no flow run to cancel when the wait is cut short.
 
-Each block container can have a memory limit, `MANTA_BLOCK_MEMORY_LIMIT_MB` in MiB, and a CPU limit, `MANTA_BLOCK_CPU_LIMIT` in CPUs.
+One memory limit, `MANTA_BLOCK_MEMORY_LIMIT_MB` in MiB, and one CPU limit, `MANTA_BLOCK_CPU_LIMIT` in CPUs, apply to every block container.
 `deploy.py` sets both on the blocks pool on every deploy, and `0` is no limit.
 
 - A block that needs more memory than its limit is killed, and the worker ends its flow run as `CRASHED`.

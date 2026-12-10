@@ -737,6 +737,7 @@ def test_a_rolling_horizon_must_move_forward():
         ("optimize_config.solver_options.dual_feasibility_tolerance", 1e-12),
         ("optimize_config.solver_options.random_seed", -1),
         ("optimize_config.solver_options.random_seed", 2**31),
+        ("optimize_config.solver_options.threads", -1),
         ("optimize_config.transmission_losses.segments", 0),
         ("optimize_config.transmission_losses.mode", "secants"),
         ("optimize_config.horizon", 0),

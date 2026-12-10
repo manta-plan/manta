@@ -13,8 +13,6 @@ only ever changes it.
 
 import logging
 from collections.abc import Callable
-from functools import cache
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -57,11 +55,6 @@ CLIPPED = {
 }
 """The time-varying attributes whose small values `clip_p_max_pu` sets to 0, as PyPSA-Eur
 clips them before solving."""
-
-CPU_LIMIT_FILE = Path("/sys/fs/cgroup/cpu.max")
-"""Where Linux shows a container its own CPU limit (cgroup v2): the CPU time it may use
-per period and the length of the period, both in microseconds, or `max` and the period
-without a limit."""
 
 
 def nominal_attr(component_name: str) -> str:
@@ -140,44 +133,6 @@ def remove_other_period_constraints(n: pypsa.Network) -> None:
     n.remove("GlobalConstraint", scoped.index[scoped.notna() & (scoped != period)])
 
 
-def read_cpu_limit(limit_file: Path) -> int | None:
-    """The whole CPUs the CPU limit in `limit_file` allows, and at least one.
-
-    None without a limit, and wherever the file is missing or reads differently, such
-    as outside a container or on another operating system.
-    """
-    try:
-        quota, period = limit_file.read_text().split()
-        return None if quota == "max" else max(1, int(quota) // int(period))
-    except (OSError, ValueError, ZeroDivisionError):
-        return None
-
-
-@cache
-def cpu_limit() -> int | None:
-    """The whole CPUs the CPU limit of this container allows, or None without one.
-
-    Read once per process: HiGHS refuses to solve with a thread count other than the
-    one of its first solve in the process, so every solve has to get the same.
-    """
-    return read_cpu_limit(CPU_LIMIT_FILE)
-
-
-def solve_settings(config: PyPSAOptimizeSchema) -> dict[str, Any]:
-    """The settings of `config` as PyPSA's optimise calls take them, with HiGHS told how
-    many threads the CPU limit of this container allows.
-
-    HiGHS takes its thread count from the cores of the machine, and a container under a
-    CPU limit still sees all of them. HiGHS would then start more threads than can run at
-    once, and solve slower for it. Without a limit the count is left to HiGHS.
-    """
-    settings = config.model_dump()
-    threads = cpu_limit()
-    if threads is not None:
-        settings["solver_options"]["threads"] = threads
-    return settings
-
-
 def optimize_network(
     n: pypsa.Network, config: PyPSAOptimizeSchema, **overrides: object
 ) -> pypsa.Network:
@@ -190,7 +145,7 @@ def optimize_network(
     A solve that does not end optimal raises, so no block writes the results of one.
     """
     set_framework_log_levels()
-    status, condition = n.optimize(**{**solve_settings(config), **overrides})
+    status, condition = n.optimize(**{**config.model_dump(), **overrides})
     if condition != "optimal":
         raise SolveError(f"PyPSA could not solve the network: {status} ({condition})")
     return n
