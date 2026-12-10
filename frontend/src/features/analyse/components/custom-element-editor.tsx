@@ -28,15 +28,21 @@ import {
   PLACEHOLDERS,
   PLACEHOLDER_COLUMNS,
   defaultQuery,
+  followsPlaceholder,
   isPlaceholderCondition,
+  exceptedFields,
+  LOADED_SQL,
   parseQuerySql,
   querySql,
   tablePlaceholders,
+  togglePlaceholderCondition,
   type Aggregate,
   type CustomQuery,
   type Placeholder,
+  type PlaceholderCondition,
   type QueryCondition,
 } from "../lib/custom-query";
+import { fieldLabel } from "../../level/snapshots";
 import { useColumnValues, useResultCatalogue } from "../lib/use-result-data";
 import { useShownResult } from "../lib/use-shown-result";
 import { useInspectFilters } from "../lib/inspect-filters";
@@ -61,10 +67,20 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "map", label: "Bus map", icon: LuMap },
 ];
 
-const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
-  period: "Period filter",
-  buses: "Bus filter",
-  carriers: "Carrier filter",
+const placeholderLabel = ({ column, placeholder }: PlaceholderCondition) =>
+  placeholder === "buses"
+    ? "Bus filter"
+    : placeholder === "carriers"
+      ? "Carrier filter"
+      : column === PLACEHOLDER_COLUMNS.snapshot
+        ? "Snapshot field filters"
+        : `${fieldLabel(column)} filter`;
+
+const PLACEHOLDER_HINTS: Record<Placeholder, string> = {
+  snapshot:
+    "snapshot IN {{snapshot}} follows every snapshot field's filter; snapshot EXCEPT (weather_year) IN {{snapshot}} every one but those listed; a field's own, such as period IN {{snapshot}}, follows that one",
+  buses: "bus IN {{buses}} follows the page's bus filter",
+  carriers: "carrier IN {{carriers}} follows the page's carrier filter",
 };
 
 type SortValue = "none" | "value-desc" | "value-asc" | "label-asc" | "label-desc";
@@ -264,15 +280,8 @@ function Builder({
       ),
     });
   const setWhere = (where: QueryCondition[]) => update({ where });
-  const togglePlaceholder = (placeholder: Placeholder, on: boolean) =>
-    setWhere(
-      on
-        ? [...query.where, { column: PLACEHOLDER_COLUMNS[placeholder], placeholder }]
-        : query.where.filter(
-            (condition) =>
-              !(isPlaceholderCondition(condition) && condition.placeholder === placeholder),
-          ),
-    );
+  const togglePlaceholder = (wanted: PlaceholderCondition, on: boolean) =>
+    setWhere(togglePlaceholderCondition(query, table.fields, wanted, on));
 
   // Some charts fix the query's shape: a number has no axis, a map has buses.
   const pickChart = (chart: CustomChart) => {
@@ -285,7 +294,8 @@ function Builder({
           ...query,
           groupBy: [
             table.columns.find(
-              (column) => column !== "snapshot" && column !== "bus" && column !== "period",
+              (column) =>
+                column !== "snapshot" && column !== "bus" && !table.fields.includes(column),
             ) ?? table.columns[0],
           ],
         },
@@ -392,22 +402,19 @@ function Builder({
       {placeholders.length > 0 && (
         <Field label="Follows the page's">
           <div className="flex flex-col gap-1">
-            {placeholders.map((placeholder) => (
+            {placeholders.map((condition) => (
               <label
-                key={placeholder}
+                key={`${condition.placeholder}:${condition.column}`}
                 className="text-surface-200 flex items-center gap-2 text-[12px]"
               >
                 <input
                   type="checkbox"
-                  checked={query.where.some(
-                    (condition) =>
-                      isPlaceholderCondition(condition) && condition.placeholder === placeholder,
-                  )}
-                  onChange={(event) => togglePlaceholder(placeholder, event.target.checked)}
+                  checked={followsPlaceholder(query, condition)}
+                  onChange={(event) => togglePlaceholder(condition, event.target.checked)}
                   className="accent-accent-500"
                 />
-                {PLACEHOLDER_LABELS[placeholder]}
-                <code className="text-surface-500 ml-auto font-mono text-[10px]">{`{{${placeholder}}}`}</code>
+                {placeholderLabel(condition)}
+                <code className="text-surface-500 ml-auto font-mono text-[10px]">{`${condition.column} IN {{${condition.placeholder}}}`}</code>
               </label>
             ))}
           </div>
@@ -528,7 +535,10 @@ function SqlEditor({
   const isChanged = draft !== state.sql;
 
   const run = () => {
-    const parsed = parseQuerySql(draft, tables);
+    const parsed = parseQuerySql(draft, tables, {
+      typed: true,
+      carried: exceptedFields(state.query),
+    });
     if (!parsed.ok) return setError(parsed.error);
     setError(null);
     onRun(draft, parsed.query);
@@ -594,7 +604,7 @@ function SqlEditor({
               key={placeholder}
               type="button"
               onClick={() => insert(`{{${placeholder}}}`)}
-              title={`Insert: ${PLACEHOLDER_COLUMNS[placeholder]} IN {{${placeholder}}} follows the page's ${PLACEHOLDER_COLUMNS[placeholder]} filter`}
+              title={`Insert: ${PLACEHOLDER_HINTS[placeholder]}`}
               className="border-surface-600 text-surface-300 hover:border-accent-500 hover:text-surface-50 rounded border px-1.5 py-0.5 font-mono text-[11px] outline-none"
             >
               {`{{${placeholder}}}`}
@@ -662,7 +672,7 @@ export function CustomElementEditor({
       return onChange({ mode });
     }
     // Back to the builder only with SQL it can read; it then takes over the SQL.
-    const parsed = parseQuerySql(state.sql, tables);
+    const parsed = parseQuerySql(state.sql, tables, LOADED_SQL);
     if (!parsed.ok) return setModeError(`The builder can't read this SQL: ${parsed.error}`);
     setModeError(null);
     onChange({ mode, query: parsed.query, sql: querySql(parsed.query) });

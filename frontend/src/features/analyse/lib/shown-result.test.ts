@@ -15,10 +15,8 @@ const result = (id: string): InspectResult => ({
   revision: id,
 });
 
-const catalogue: ResultCatalogue = {
+const catalogue: Pick<ResultCatalogue, "results"> = {
   results: [result("a"), result("b"), result("c")],
-  periods: [],
-  tables: [],
 };
 
 describe("resolveShownResult", () => {

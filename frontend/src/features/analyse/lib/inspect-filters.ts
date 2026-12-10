@@ -4,40 +4,51 @@
 
 import { createContext, useContext } from "react";
 
-// The filters a tab's filter elements apply: one set of period, bus, country
-// and carrier filters for the elements of the tab. An element's query follows the
-// ones it has a placeholder for ({{period}}, {{buses}}, {{carriers}}); a
-// country filter narrows the buses.
+// The filters a tab's filter elements apply: one set of snapshot field (period,
+// weather_year, …), bus, country and carrier filters for the elements of the
+// tab. An element's query follows the ones it has a placeholder for
+// ({{snapshot}}, {{buses}}, {{carriers}}); a country filter narrows the buses.
 
-export type FilterDimension = "period" | "bus" | "country" | "carrier";
+/** A filter on one snapshot field: `snapshot:period`, `snapshot:weather_year`. */
+export type SnapshotDimension = `snapshot:${string}`;
 
-export const FILTER_DIMENSIONS: FilterDimension[] = ["period", "carrier", "country", "bus"];
+export type FilterDimension = "bus" | "country" | "carrier" | SnapshotDimension;
 
-/** A bus property or a dimension of the results, for the label placeholder. */
-export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
-  period: "period",
-  bus: "bus",
-  country: "bus country",
-  carrier: "carrier",
-};
+const SNAPSHOT_PREFIX = "snapshot:";
 
-export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
-  period: "periods",
-  bus: "buses",
-  country: "countries",
-  carrier: "carriers",
-};
+export const snapshotDimension = (field: string): SnapshotDimension => `${SNAPSHOT_PREFIX}${field}`;
+
+/** The snapshot field a dimension filters, or null for the bus, country and carrier filters. */
+export function dimensionField(dimension: FilterDimension): string | null {
+  return dimension.startsWith(SNAPSHOT_PREFIX) ? dimension.slice(SNAPSHOT_PREFIX.length) : null;
+}
+
+/** What a filter element can filter by on a record with these snapshot fields. */
+export function filterDimensions(fields: string[]): FilterDimension[] {
+  return [...fields.map(snapshotDimension), "carrier", "country", "bus"];
+}
+
+/** A filter element saved as a legacy `period` filter filters the `period` field. */
+export function upgradeDimension(dimension: FilterDimension): FilterDimension {
+  return (dimension as string) === "period" ? snapshotDimension("period") : dimension;
+}
+
+/** How a snapshot field's filter combines its values besides keeping one: their weighted sum or weighted average. */
+export type FieldTotal = "sum" | "average";
+
+/** A snapshot field filter: one value, or the sum or average of all of them. */
+export type FieldFilter = { mode: "value"; value: string } | { mode: FieldTotal };
 
 export interface InspectFilters {
-  /** One investment period (`'2030'`), or null for all of them. */
-  period: string | null;
+  /** Each filtered snapshot field's filter (`{period: {mode: "value", value: "2030"}}`); a field left out keeps its first value. */
+  snapshot: Readonly<Record<string, FieldFilter>>;
   buses: string[];
   countries: string[];
   carriers: string[];
 }
 
 export const EMPTY_FILTERS: InspectFilters = {
-  period: null,
+  snapshot: {},
   buses: [],
   countries: [],
   carriers: [],
@@ -54,23 +65,34 @@ export const FILTER_CONTROL_LABELS: Record<FilterControl, string> = {
   slider: "Slider",
 };
 
-/** Whether a control fits a dimension: a period is one of an ordered few, the rest are unordered sets. */
+/** Whether a control fits a dimension: a snapshot field's value is one of an ordered few, the rest are unordered sets. */
 export function controlAvailable(dimension: FilterDimension, control: FilterControl): boolean {
-  if (dimension === "period") return control !== "multi";
+  if (dimensionField(dimension) !== null) return control !== "multi";
   return control !== "slider";
 }
 
 /** The first control that fits, for when a dimension change leaves the chosen one without. */
 export function fittingControl(dimension: FilterDimension, control: FilterControl): FilterControl {
   if (controlAvailable(dimension, control)) return control;
-  return dimension === "period" ? "slider" : "multi";
+  return dimensionField(dimension) !== null ? "slider" : "multi";
 }
 
 /**
  * What a filter element has picked: the values it keeps, null for all of
- * them, and an empty list for none.
+ * them, and an empty list for none. A snapshot field's filter keeps one value
+ * (null: its first), or picks a total of all of them.
  */
-export type FilterSelection = string[] | null;
+export type FilterSelection = string[] | FieldTotal | null;
+
+/** A bus, country or carrier selection: those have no totals. */
+export function listSelection(selection: FilterSelection): string[] | null {
+  if (typeof selection === "string")
+    throw new Error(`Only snapshot field filters take a ${selection}`);
+  return selection;
+}
+
+const sameFilter = (a: FieldFilter, b: FieldFilter) =>
+  a.mode === b.mode && (a.mode !== "value" || a.value === (b as typeof a).value);
 
 export interface DimensionFilter {
   dimension: FilterDimension;
@@ -91,27 +113,39 @@ function addList(current: string[], selection: string[]): string[] {
 export function combineFilters(filters: DimensionFilter[]): InspectFilters {
   return filters.reduce<InspectFilters>((combined, { dimension, selection }) => {
     if (selection === null) return combined;
+    const field = dimensionField(dimension);
+    if (field !== null) {
+      const next: FieldFilter =
+        typeof selection === "string"
+          ? { mode: selection }
+          : { mode: "value", value: selection[0] ?? NO_MATCH };
+      const current = combined.snapshot[field];
+      return {
+        ...combined,
+        snapshot: {
+          ...combined.snapshot,
+          [field]:
+            current === undefined || sameFilter(current, next)
+              ? next
+              : { mode: "value", value: NO_MATCH },
+        },
+      };
+    }
+    const list = listSelection(selection)!;
     switch (dimension) {
-      case "period": {
-        const period = selection[0] ?? NO_MATCH;
-        return {
-          ...combined,
-          period: combined.period === null || combined.period === period ? period : NO_MATCH,
-        };
-      }
       case "bus":
-        return { ...combined, buses: addList(combined.buses, selection) };
+        return { ...combined, buses: addList(combined.buses, list) };
       case "country":
-        return { ...combined, countries: addList(combined.countries, selection) };
-      case "carrier":
-        return { ...combined, carriers: addList(combined.carriers, selection) };
+        return { ...combined, countries: addList(combined.countries, list) };
+      default:
+        return { ...combined, carriers: addList(combined.carriers, list) };
     }
   }, EMPTY_FILTERS);
 }
 
 export function activeDimensions(filters: InspectFilters): FilterDimension[] {
   return [
-    ...(filters.period !== null ? ["period" as const] : []),
+    ...Object.keys(filters.snapshot).map(snapshotDimension),
     ...(filters.buses.length > 0 ? ["bus" as const] : []),
     ...(filters.countries.length > 0 ? ["country" as const] : []),
     ...(filters.carriers.length > 0 ? ["carrier" as const] : []),

@@ -29,13 +29,9 @@ import {
 } from "../lib/element-data";
 import type { CustomQuery } from "../lib/custom-query";
 import { formatAmount } from "../lib/format-amount";
-import {
-  activeDimensions,
-  FILTER_DIMENSION_DESCRIPTIONS,
-  useInspectFilters,
-  type FilterDimension,
-} from "../lib/inspect-filters";
+import { activeDimensions, useInspectFilters, type FilterDimension } from "../lib/inspect-filters";
 import { useReproducingSql } from "../lib/use-result-data";
+import { dimensionDescription } from "../lib/dimension-labels";
 import { showToast } from "../../../utils/toasts";
 
 export const DATA_DRAWER_MIN_HEIGHT = 160;
@@ -148,7 +144,7 @@ function FilterApplies({ filteredBy }: { filteredBy: FilterDimension[] }) {
   const applied = active.filter((dimension) => filteredBy.includes(dimension));
   const ignored = active.filter((dimension) => !filteredBy.includes(dimension));
   const names = (list: FilterDimension[]) =>
-    list.map((dimension) => FILTER_DIMENSION_DESCRIPTIONS[dimension]).join(" and ");
+    list.map((dimension) => dimensionDescription(dimension)).join(" and ");
   return (
     <span className="text-surface-400 text-[11px]">
       {active.length === 0

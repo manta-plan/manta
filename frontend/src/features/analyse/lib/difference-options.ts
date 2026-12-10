@@ -33,7 +33,7 @@ const query = (
   table,
   aggregate,
   groupBy,
-  where: follow("period", "buses", "carriers"),
+  where: follow("snapshot", "buses", "carriers"),
   orderBy: null,
   limit: null,
 });

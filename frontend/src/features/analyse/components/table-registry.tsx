@@ -97,9 +97,7 @@ function useRawGroups(withInputs: boolean): {
   const elementResultId = useContext(ResultContext);
   const results = useMemo(() => (info ? recordResults(info) : []), [info]);
   const result =
-    results.length > 0
-      ? resolveShownResult({ results, periods: [], tables: [] }, elementResultId, selection)
-      : null;
+    results.length > 0 ? resolveShownResult({ results }, elementResultId, selection) : null;
   const revision = info?.revisions.find((item) => item.name === result?.id) ?? null;
   // Which component types have each attribute, through the record cache (SWR); without it, everything groups under Other.
   const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);

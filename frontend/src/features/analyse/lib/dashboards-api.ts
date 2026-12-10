@@ -5,6 +5,7 @@
 import { deleteRequest, getJson, putJson } from "../../../api/manta";
 import type { Dashboard } from "../data/dashboards";
 import type { SavedElement } from "./element-library";
+import { upgradeItem } from "./element-sets";
 
 interface DashboardRecord {
   uuid: string;
@@ -29,7 +30,12 @@ const base = (projectId: string) => `/v1/projects/${projectId}`;
 
 function dashboardOf(record: DashboardRecord): LoadedDashboard {
   return {
-    dashboard: { ...record.content, id: record.uuid, name: record.name },
+    dashboard: {
+      ...record.content,
+      id: record.uuid,
+      name: record.name,
+      tabs: record.content.tabs.map((tab) => ({ ...tab, items: tab.items.map(upgradeItem) })),
+    },
     version: record.version,
   };
 }
@@ -66,7 +72,12 @@ export async function listSavedElements(projectId: string): Promise<SavedElement
   const { items } = await getJson<{ items: SavedElementRecord[] }>(
     `${base(projectId)}/saved-elements`,
   );
-  return items.map((record) => ({ ...record.content, id: record.uuid, title: record.title }));
+  return items.map((record) => ({
+    ...record.content,
+    id: record.uuid,
+    title: record.title,
+    item: upgradeItem(record.content.item),
+  }));
 }
 
 export async function putSavedElement(projectId: string, element: SavedElement): Promise<void> {

@@ -26,7 +26,9 @@ const table: ResultTableInfo = {
   unit: "TWh",
   valueLabel: "Supply",
   columns: ["carrier"],
+  fields: [],
   kind: "energy",
+  periodWeighting: "years",
   builtIn: true,
   defaultAggregate: "sum",
 };

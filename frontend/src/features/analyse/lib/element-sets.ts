@@ -3,8 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ViewState } from "../../project/store/types";
-import { querySql, type CustomQuery } from "./custom-query";
-import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
+import { querySql, upgradeQuery, type CustomQuery } from "./custom-query";
+import {
+  upgradeDimension,
+  type FilterControl,
+  type FilterDimension,
+  type FilterSelection,
+} from "./inspect-filters";
 import type { RunRefs } from "./run-source";
 
 // The elements on a dashboard tab: each item is one element and where it sits on the tab's grid.
@@ -31,7 +36,7 @@ export interface FilterSettings {
   control: FilterControl;
   /** Empty: the dimension's name. */
   label: string;
-  /** What the filter starts on: null for all values. */
+  /** What the filter starts on: null for all values, or for a snapshot field its first value. */
   selection: FilterSelection;
 }
 
@@ -80,6 +85,13 @@ export function newCustomItem(
     sql: querySql(state.query),
     ...state,
   };
+}
+
+/** A saved item as this version reads it: legacy period placeholders and filters follow the `period` field. */
+export function upgradeItem<T extends ElementSetItem>(item: T): T {
+  if (item.kind === "custom") return { ...item, query: upgradeQuery(item.query) };
+  if (item.kind === "filter") return { ...item, dimension: upgradeDimension(item.dimension) };
+  return item;
 }
 
 export function newNoteItem(): NoteItem {

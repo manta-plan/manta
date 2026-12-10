@@ -5,11 +5,15 @@
 import type { ViewState } from "../../project/store/types";
 import {
   PLACEHOLDERS,
+  PLACEHOLDER_COLUMNS,
   DEFAULT_QUERY,
+  exceptFields,
   type Aggregate,
   type CustomQuery,
   type Placeholder,
+  type PlaceholderCondition,
   type QueryCondition,
+  upgradeCondition,
 } from "./custom-query";
 import { newCustomItem, type CustomChart, type CustomItem } from "./element-sets";
 
@@ -92,9 +96,16 @@ function readViewState(value: unknown): ViewState | null {
 function readCondition(value: unknown): QueryCondition | null {
   if (!isRecord(value) || typeof value.column !== "string") return null;
   if (typeof value.placeholder === "string") {
-    return PLACEHOLDERS.includes(value.placeholder as Placeholder)
-      ? { column: value.column, placeholder: value.placeholder as Placeholder }
-      : null;
+    const condition = upgradeCondition({
+      column: value.column,
+      placeholder: value.placeholder as Placeholder,
+    }) as PlaceholderCondition;
+    if (!PLACEHOLDERS.includes(condition.placeholder)) return null;
+    if (value.except === undefined) return condition;
+    const except = isStringArray(value.except) ? exceptFields(value.except) : null;
+    const everyField =
+      condition.column === PLACEHOLDER_COLUMNS.snapshot && condition.placeholder === "snapshot";
+    return except && everyField ? { ...condition, except } : null;
   }
   return isStringArray(value.values) ? { column: value.column, values: value.values } : null;
 }

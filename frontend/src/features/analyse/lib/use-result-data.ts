@@ -14,6 +14,7 @@ import {
   reproducingSql,
 } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
+import type { SnapshotSpans } from "../../level/snapshots";
 import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
@@ -56,13 +57,12 @@ export type CatalogueState =
   | { status: "error"; error: string; retry: () => void }
   | { status: "ready"; catalogue: ResultCatalogue };
 
-const NO_PERIODS: string[] = [];
-const TABLES = BUILT_IN_QUERIES.map(queryTableInfo);
+const NO_SNAPSHOTS: SnapshotSpans = { fields: [], spans: [] };
 
 /**
  * The catalogue: the results of the project's record (loaded for the whole
- * project, see recordSlice), its investment periods, and the computed tables
- * elements read. The page calls this once and provides it below.
+ * project, see recordSlice), its snapshot fields and their values, and the
+ * computed tables elements read. The page calls this once and provides it below.
  */
 export function useLoadResultCatalogue(): CatalogueState {
   const recordInfo = useProjectStore((s) => s.record?.info ?? null);
@@ -70,20 +70,27 @@ export function useLoadResultCatalogue(): CatalogueState {
   const recordError = useProjectStore((s) => s.recordError);
   const reconnect = useProjectStore((s) => s.reconnect);
   const results = useMemo(() => (recordInfo ? recordResults(recordInfo) : null), [recordInfo]);
-  // Every result has the same periods; the first one's are read.
+  // Every result has the same snapshots; the first one's are read.
   const first = results?.[0] ?? null;
-  const periodsRead = useResultRead("periods", first, [], resultSource.loadPeriods);
-  // A record without results has nothing to read periods from, and nothing to show.
-  const periods = first ? periodsRead.data : NO_PERIODS;
+  const snapshotsRead = useResultRead("snapshots", first, [], resultSource.loadSnapshots);
+  // A record without results has nothing to read snapshots from, and nothing to show.
+  const snapshots = first ? snapshotsRead.data : NO_SNAPSHOTS;
   const catalogue = useMemo(
-    () => (results && periods ? { results, periods, tables: TABLES } : null),
-    [results, periods],
+    () =>
+      results && snapshots
+        ? {
+            results,
+            snapshots,
+            tables: BUILT_IN_QUERIES.map((query) => queryTableInfo(query, snapshots.fields)),
+          }
+        : null,
+    [results, snapshots],
   );
-  if (periodsRead.error !== undefined && !periodsRead.data)
+  if (snapshotsRead.error !== undefined && !snapshotsRead.data)
     return {
       status: "error",
-      error: errorMessage(periodsRead.error),
-      retry: () => void periodsRead.mutate(),
+      error: errorMessage(snapshotsRead.error),
+      retry: () => void snapshotsRead.mutate(),
     };
   if (recordStatus === "error")
     return {
@@ -133,9 +140,9 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
     ...(placeholders.has("buses")
       ? { buses: request.filters.buses, countries: request.filters.countries }
       : {}),
-    // Snapshot labels carry their period only while no single period is picked.
-    ...(placeholders.has("period") || request.query.groupBy.includes("snapshot")
-      ? { period: request.filters.period }
+    // Snapshot labels carry their field values unless every field has one value.
+    ...(placeholders.has("snapshot") || request.query.groupBy.includes("snapshot")
+      ? { snapshot: request.filters.snapshot }
       : {}),
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
   };

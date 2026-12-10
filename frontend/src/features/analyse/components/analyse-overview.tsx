@@ -12,6 +12,7 @@ import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { recordResults } from "../../project/lib/record-results";
 import { useLoadResultCatalogue } from "../lib/use-result-data";
+import { fieldLabel, fieldValues } from "../../level/snapshots";
 import { startAnalyseWorkspaceTour } from "../lib/analyse-tours";
 import { useProjectStore } from "../../project/store/project-store";
 import { OverviewSectionHeader, OverviewTourButton } from "./workspace-overview-parts";
@@ -119,15 +120,15 @@ function ResultsInRecord() {
   const info = useProjectStore((s) => s.record?.info ?? null);
   const results = useMemo(() => (info ? recordResults(info) : []), [info]);
   const catalogue = useLoadResultCatalogue();
-  const periods = catalogue.status === "ready" ? catalogue.catalogue.periods : [];
+  const snapshots = catalogue.status === "ready" ? catalogue.catalogue.snapshots : null;
   return (
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="Results in this record">
-        {periods.length > 0 && (
-          <span className="text-surface-400 text-[11px]">
-            Investment periods {periods.join(" · ")}
+        {snapshots?.fields.map((field) => (
+          <span key={field} className="text-surface-400 text-[11px]">
+            {fieldLabel(field)}s {fieldValues(snapshots, field).join(" · ")}
           </span>
-        )}
+        ))}
       </OverviewSectionHeader>
       {results.length === 0 ? (
         info ? (

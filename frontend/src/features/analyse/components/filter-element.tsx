@@ -11,17 +11,20 @@ import { itemHeight } from "../lib/dashboard-layout";
 import {
   CARRIER_GROUPS,
   FILTER_CONTROL_LABELS,
-  FILTER_DIMENSIONS,
-  FILTER_DIMENSION_DESCRIPTIONS,
-  FILTER_DIMENSION_PLURALS,
   controlAvailable,
+  dimensionField,
+  filterDimensions,
   fittingControl,
+  listSelection,
   useInspectFilters,
   type FilterControl,
+  type FieldTotal,
   type FilterDimension,
   type FilterSelection,
 } from "../lib/inspect-filters";
-import { elementsUsing } from "../lib/tab-filters";
+import { dimensionDescription, dimensionPlural } from "../lib/dimension-labels";
+import { fieldTotals, elementsUsing } from "../lib/tab-filters";
+import { fieldValues } from "../../level/snapshots";
 import { useCountries, useResultCatalogue } from "../lib/use-result-data";
 import { useElementItem } from "../lib/element-set-context";
 import type { FilterItem, ElementSetItem } from "../lib/element-sets";
@@ -48,17 +51,20 @@ function useDimensionOptions(
   dimension: FilterDimension,
   resultId: string,
 ): DimensionOption[] | null {
-  const { periods } = useResultCatalogue();
+  const { snapshots } = useResultCatalogue();
   const { allBuses } = useInspectFilters();
   const countries = useCountries(resultId, dimension === "country");
+  const field = dimensionField(dimension);
+  if (field !== null)
+    return snapshots.fields.includes(field)
+      ? fieldValues(snapshots, field).map((value) => ({ value, label: value }))
+      : [];
   switch (dimension) {
-    case "period":
-      return periods.map((period) => ({ value: period, label: period }));
     case "carrier":
       return CARRIER_GROUPS.map((group) => ({ value: group.id, label: group.label }));
     case "bus":
       return allBuses.map((bus) => ({ value: bus, label: bus }));
-    case "country":
+    default:
       return countries?.map((code) => ({ value: code, label: countryName(code) })) ?? null;
   }
 }
@@ -79,7 +85,7 @@ function MultiSelect({
   label,
 }: {
   options: DimensionOption[];
-  selection: FilterSelection;
+  selection: string[] | null;
   onChange: (selection: FilterSelection) => void;
   label: string;
 }) {
@@ -125,38 +131,77 @@ function MultiSelect({
   );
 }
 
+const totalLabel = (total: FieldTotal, plural: string) =>
+  `${total === "sum" ? "Sum" : "Average"} of all ${plural}`;
+
+interface FieldChoice {
+  selection: FilterSelection;
+  key: string;
+  label: string;
+}
+
+/** A snapshot field filter's choices, in the order a slider walks them: each value, then the totals of all of them it offers. */
+function fieldChoices(
+  options: DimensionOption[],
+  totals: FieldTotal[],
+  plural: string,
+): FieldChoice[] {
+  return [
+    ...options.map((option) => ({
+      selection: [option.value],
+      key: option.value,
+      label: option.label,
+    })),
+    ...totals.map((total) => ({
+      selection: total,
+      key: `__${total}__`,
+      label: totalLabel(total, plural),
+    })),
+  ];
+}
+
+/** The totals a control shows: those offered, and a stored one no longer offered, so the control shows what its elements fail on. */
+function shownTotals(totals: FieldTotal[], selection: FilterSelection): FieldTotal[] {
+  return typeof selection === "string" && !totals.includes(selection)
+    ? [selection, ...totals]
+    : totals;
+}
+
+/** The choice a snapshot field selection is: null is the first value; -1 for none. */
+function choiceIndex(choices: FieldChoice[], selection: FilterSelection): number {
+  if (selection === null) return 0;
+  return choices.findIndex((choice) =>
+    typeof selection === "string"
+      ? choice.selection === selection
+      : Array.isArray(choice.selection) && choice.selection[0] === selection[0],
+  );
+}
+
 function SliderControl({
-  options,
-  selection,
+  choices,
+  index,
   onChange,
-  allLabel,
   label,
 }: {
-  options: DimensionOption[];
-  selection: FilterSelection;
+  choices: FieldChoice[];
+  index: number;
   onChange: (selection: FilterSelection) => void;
-  allLabel: string;
   label: string;
 }) {
-  const index =
-    selection === null ? 0 : options.findIndex((option) => option.value === selection[0]) + 1;
   return (
     <div className="flex items-center gap-3">
       <input
         type="range"
         aria-label={label}
         min={0}
-        max={options.length}
+        max={choices.length - 1}
         step={1}
-        value={index}
-        onChange={(event) => {
-          const next = Number(event.target.value);
-          onChange(next === 0 ? null : [options[next - 1].value]);
-        }}
+        value={Math.max(index, 0)}
+        onChange={(event) => onChange(choices[Number(event.target.value)].selection)}
         className="accent-accent-500 min-w-0 flex-1"
       />
-      <span className="text-surface-200 w-28 shrink-0 text-[12px] tabular-nums">
-        {index === 0 ? allLabel : options[index - 1].label}
+      <span className="text-surface-200 w-40 shrink-0 text-[12px] tabular-nums">
+        {choices[index]?.label ?? "—"}
       </span>
     </div>
   );
@@ -165,6 +210,7 @@ function SliderControl({
 /** The control a visitor filters with, and the author sets a default on. */
 function DimensionControl({
   dimension,
+  totals,
   control,
   selection,
   onChange,
@@ -172,6 +218,8 @@ function DimensionControl({
   label,
 }: {
   dimension: FilterDimension;
+  /** The totals a snapshot field filter offers (see fieldTotals). */
+  totals: FieldTotal[];
   control: FilterControl;
   selection: FilterSelection;
   onChange: (selection: FilterSelection) => void;
@@ -179,41 +227,41 @@ function DimensionControl({
   label: string;
 }) {
   const options = useDimensionOptions(dimension, resultId);
-  const plural = FILTER_DIMENSION_PLURALS[dimension];
+  const plural = dimensionPlural(dimension);
   if (options === null)
     return <div className="text-surface-500 text-[12px]">Loading {plural}…</div>;
   if (options.length === 0)
     return <div className="text-surface-500 text-[12px]">This record has no {plural}.</div>;
+  if (dimensionField(dimension) !== null) {
+    const choices = fieldChoices(options, shownTotals(totals, selection), plural);
+    const index = choiceIndex(choices, selection);
+    if (control === "slider")
+      return <SliderControl choices={choices} index={index} onChange={onChange} label={label} />;
+    return (
+      <div className="w-64 max-w-full">
+        <FormSelect
+          ariaLabel={label}
+          value={choices[index]?.key ?? null}
+          onValueChange={(key) => onChange(choices.find((choice) => choice.key === key)!.selection)}
+          options={choices.map((choice) => ({ value: choice.key, label: choice.label }))}
+        />
+      </div>
+    );
+  }
+  const picked = listSelection(selection);
   if (control === "multi")
-    return (
-      <MultiSelect options={options} selection={selection} onChange={onChange} label={label} />
-    );
-  if (control === "slider")
-    return (
-      <SliderControl
-        options={options}
-        selection={selection}
-        onChange={onChange}
-        allLabel={`All ${plural}`}
-        label={label}
-      />
-    );
+    return <MultiSelect options={options} selection={picked} onChange={onChange} label={label} />;
   return (
     <div className="w-64 max-w-full">
       <FormSelect
         ariaLabel={label}
-        value={selection?.[0] ?? ALL_VALUE}
+        value={picked?.[0] ?? ALL_VALUE}
         onValueChange={(value) => onChange(value === ALL_VALUE ? null : [value])}
         options={[{ value: ALL_VALUE, label: `All ${plural}` }, ...options]}
       />
     </div>
   );
 }
-
-const DIMENSION_CHOICES = FILTER_DIMENSIONS.map((dimension) => ({
-  value: dimension,
-  label: sentenceCase(FILTER_DIMENSION_DESCRIPTIONS[dimension]),
-}));
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -226,14 +274,21 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function FilterSettingsForm({
   item,
+  totals,
   onChange,
   resultId,
 }: {
   item: FilterItem;
+  totals: FieldTotal[];
   onChange: (patch: Partial<FilterItem>) => void;
   resultId: string;
 }) {
-  const description = FILTER_DIMENSION_DESCRIPTIONS[item.dimension];
+  const { snapshots } = useResultCatalogue();
+  const description = dimensionDescription(item.dimension);
+  const choices = filterDimensions(snapshots.fields).map((dimension) => ({
+    value: dimension,
+    label: sentenceCase(dimensionDescription(dimension)),
+  }));
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -249,7 +304,7 @@ function FilterSettingsForm({
                 selection: null,
               });
             }}
-            options={DIMENSION_CHOICES}
+            options={choices}
           />
         </Field>
         <Field label="Label">
@@ -281,6 +336,7 @@ function FilterSettingsForm({
       <Field label="Default">
         <DimensionControl
           dimension={item.dimension}
+          totals={totals}
           control={item.control}
           selection={item.selection}
           onChange={(selection) => onChange({ selection })}
@@ -297,8 +353,12 @@ function FilterSettingsForm({
 }
 
 function summary(item: FilterItem, selection: FilterSelection, options: DimensionOption[] | null) {
-  const plural = FILTER_DIMENSION_PLURALS[item.dimension];
-  if (selection === null) return `All ${plural}`;
+  const plural = dimensionPlural(item.dimension);
+  if (typeof selection === "string") return totalLabel(selection, plural);
+  if (selection === null)
+    return dimensionField(item.dimension) === null
+      ? `All ${plural}`
+      : (options?.[0]?.label ?? `No ${plural}`);
   if (item.control === "multi") return `${selection.length} of ${options?.length ?? "?"} ${plural}`;
   const [value] = selection;
   return options?.find((option) => option.value === value)?.label ?? value ?? `No ${plural}`;
@@ -335,10 +395,12 @@ export function FilterElement({
 }) {
   const elementItem = useElementItem();
   const hasFixedHeight = elementItem !== null && itemHeight(elementItem.item) !== null;
-  const description = FILTER_DIMENSION_DESCRIPTIONS[item.dimension];
+  const { snapshots } = useResultCatalogue();
+  const description = dimensionDescription(item.dimension);
   const title = item.label.trim() || description;
   const options = useDimensionOptions(item.dimension, resultId);
-  const count = elementsUsing(items, item.dimension);
+  const count = elementsUsing(items, item.dimension, snapshots.fields);
+  const totals = fieldTotals(items, item.dimension, snapshots.fields);
   const applies =
     count === 0
       ? `No element on this tab uses ${description} yet`
@@ -353,11 +415,12 @@ export function FilterElement({
         <div className="text-surface-100 min-w-0 truncate text-[12px] font-medium">{title}</div>
       </div>
       {isEditing ? (
-        <FilterSettingsForm item={item} onChange={onChange} resultId={resultId} />
+        <FilterSettingsForm item={item} totals={totals} onChange={onChange} resultId={resultId} />
       ) : (
         <>
           <DimensionControl
             dimension={item.dimension}
+            totals={totals}
             control={item.control}
             selection={selection}
             onChange={onSelect}
