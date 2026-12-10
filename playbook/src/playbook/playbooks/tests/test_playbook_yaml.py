@@ -6,6 +6,7 @@ import json
 
 import pytest
 from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 
 from playbook.playbooks.playbook import Playbook, PlaybookStep
 from playbook.playbooks.schema import SCHEMA_PATH, schema_text
@@ -86,6 +87,11 @@ def test_a_step_is_written_without_the_keys_it_leaves_unset(capacity_expansion):
             "solver": "${{ inputs.solver }}",
         },
     }
+
+
+def test_a_step_built_in_memory_refuses_a_condition_with_text_around_it(capacity_expansion):
+    with pytest.raises(ValidationError, match="mixes an expression with other text"):
+        PlaybookStep(id="nested", playbook=capacity_expansion, if_="prefix ${{ false }}")
 
 
 def test_a_setting_added_in_place_is_kept_on_reading_and_on_writing(spec_catalogue):

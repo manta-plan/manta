@@ -40,8 +40,9 @@ def network():
 
 whole = pypsa_helpers.optimize_network(network(), PyPSAOptimizeSchema(solver_options=TWO_THREADS))
 windows = network()
-config = PyPSAOptimizeRollingHorizonConfig(horizon=12, solver_options=TWO_THREADS)
-windows.optimize.optimize_with_rolling_horizon(**config.model_dump())
+config = PyPSAOptimizeRollingHorizonConfig(solver_options=TWO_THREADS)
+options = config.model_dump(exclude={"horizon_hours", "overlap_hours"})
+windows.optimize.optimize_with_rolling_horizon(**options, horizon=12, overlap=0)
 print(whole.objective, windows.generators_t.p["gen"].sum())
 """
 

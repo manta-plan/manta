@@ -140,7 +140,7 @@ flowchart LR
 ```
 
 Two paths have to work for a step to read the step before it.
-The record, a store URL and a revision uuid, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
+The record, a store URL, a revision uuid and an optional selection, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
 The model data goes through the datarecord store, written by one container and read by the next.
 The model data is on the object store, because a shared volume would tie every container to one machine.
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.

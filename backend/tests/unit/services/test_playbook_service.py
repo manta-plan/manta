@@ -4,7 +4,7 @@
 
 import pytest
 from fastapi import HTTPException
-from playbook.playbooks import parse_doc
+from playbook.playbooks import parse_doc, resolve_inputs
 from playbook_library import library_catalogue
 from playbook_library.playbooks import LibraryPlaybook, library_playbooks
 
@@ -15,11 +15,13 @@ from manta.services.results.playbook_result import (
 )
 
 _LIBRARY_PLAYBOOK = "capacity-expansion"
-_CLUSTER = {"name": "seg_730", "segments": 730}
+_CLUSTER = {"name": "seg_730", "segments": 730, "n_hours": None}
 _COUNTRIES_AND_GROUPS = {"bus": "country", "entity": "technology_group"}
 _SEG_730_AGGREGATION = {"snapshot": "seg_730", **_COUNTRIES_AND_GROUPS}
+_SEGMENTS = "${{ inputs.time_segments }}"
+_WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
+_WRITTEN_AGGREGATION = {"snapshot": f"seg_{_SEGMENTS}", **_COUNTRIES_AND_GROUPS}
 _HIPO = {"solver": "hipo"}
-_IPX = {"solver": "ipx", "run_crossover": "on"}
 
 
 def _library_service() -> PlaybookService:
@@ -71,22 +73,28 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         "required": False,
         "description": "How to optimise capacities over the investment periods.",
     }
-    assert result.default_settings == {
-        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
-        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
-        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
-    }
+    assert result.default_settings == {}
 
     # ...the document has each step as the playbook writes it...
     assert result.doc == library_doc
     written = result.doc.model_dump(mode="json", by_alias=True)["steps"]
     assert written[:2] == [
-        {"id": "cluster", "block": "time_partition", "if": None, "with": _CLUSTER},
+        {
+            "id": "cluster",
+            "block": "time_partition",
+            "if": None,
+            "select": {},
+            "with": _WRITTEN_CLUSTER,
+        },
         {
             "id": "expansion_overnight",
             "block": "overnight_capacity_expansion",
             "if": "${{ inputs.expansion_mode == 'overnight' }}",
-            "with": {"aggregation": _SEG_730_AGGREGATION},
+            "select": {"period": "${{ inputs.period }}"},
+            "with": {
+                "optimize_config": {"solver_options": _HIPO},
+                "aggregation": _WRITTEN_AGGREGATION,
+            },
         },
     ]
 
@@ -108,19 +116,26 @@ def test_get_playbook_sets_the_solver_threads_under_a_cpu_limit(
 ) -> None:
     # Given a limit of two and a half CPUs on every block container
     monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "2.5")
-    threads = {"optimize_config": {"solver_options": {"threads": 2}}}
+    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK].doc
 
     # When
     written = _with_of(_library_service(), _LIBRARY_PLAYBOOK)
 
     # Then each step with a solver has the whole CPUs of the limit in its `with`, where
-    # the run form shows it greyed out, and a step without a solver is left as it is.
-    assert written == {
-        "cluster": _CLUSTER,
-        "expansion_overnight": {"aggregation": _SEG_730_AGGREGATION, **threads},
-        "expansion_myopic": {"aggregation": _SEG_730_AGGREGATION, **threads},
-        "expansion_perfect": {"aggregation": _SEG_730_AGGREGATION, **threads},
+    # the run form shows it greyed out, next to the solver options the playbook writes...
+    solver_options = {
+        step_id: settings["optimize_config"]["solver_options"]
+        for step_id, settings in written.items()
+        if "optimize_config" in settings
     }
+    assert solver_options == {
+        "expansion_overnight": {"solver": "hipo", "threads": 2},
+        "expansion_myopic": {"solver": "ipx", "run_crossover": "on", "threads": 2},
+        "expansion_perfect": {"solver": "hipo", "threads": 2},
+    }
+
+    # ...and a step without a solver is left as the playbook writes it.
+    assert written["cluster"] == library_doc.steps[0].with_
 
 
 def test_get_playbook_sets_the_solver_threads_next_to_what_with_sets(
@@ -135,7 +150,7 @@ def test_get_playbook_sets_the_solver_threads_next_to_what_with_sets(
     # Then
     assert written["dispatch"]["optimize_config"] == {
         "solver_name": "${{ inputs.solver_name }}",
-        "solver_options": {"threads": 4},
+        "solver_options": {"solver": "simplex", "threads": 4},
     }
 
 
@@ -152,7 +167,7 @@ def test_get_playbook_leaves_the_solver_threads_out_without_a_cpu_limit(
     assert result.doc == library_playbooks()[_LIBRARY_PLAYBOOK].doc, "no step is changed"
 
 
-def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> None:
+def test_get_playbook_offers_no_default_settings_for_a_library_playbook() -> None:
     # Given
     service = _library_service()
 
@@ -160,25 +175,9 @@ def test_get_playbook_offers_the_default_settings_without_what_with_sets() -> No
     result = service.get_playbook("capacity-expansion-plus-dispatch")
 
     # Then
-    assert result.default_settings == {
-        "expansion_overnight": {"optimize_config": {"solver_options": _HIPO}},
-        "expansion_myopic": {"optimize_config": {"solver_options": _IPX}},
-        "expansion_perfect": {"optimize_config": {"solver_options": _HIPO}},
-        "dispatch": {
-            "preparation": {"load_shedding": {}},
-            "optimize_config": {
-                "horizon": 168,
-                "overlap": 24,
-                "solver_options": {"solver": "simplex"},
-            },
-        },
-    }
+    assert result.default_settings == {}
     dispatch = result.doc.steps[-1]
-    assert dispatch.with_ == {
-        "periods": ["${{ inputs.dispatch_period }}"],
-        "optimize_config": {"solver_name": "${{ inputs.solver_name }}"},
-        "aggregation": _COUNTRIES_AND_GROUPS,
-    }
+    assert dispatch.with_["optimize_config"]["solver_name"] == "${{ inputs.solver_name }}"
 
 
 @pytest.mark.parametrize(
@@ -243,6 +242,79 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("spec", "fix"),
+    [
+        ({"type": "coordinate", "dim": "period"}, "Give the input a `default`"),
+        ({"type": "list", "items": {"type": "number"}}, "Give the input a `default`"),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
+            "Give each entry under `properties` a `default`",
+        ),
+        (
+            {"type": "dict", "properties": {"period": {"type": "coordinate", "dim": "period"}}},
+            "Give each entry under `properties` a `default`",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "request_playbook",
+    [
+        lambda service: service.get_playbook("structured"),
+        lambda service: service.validate_playbook_config("structured", {}, {}),
+        lambda service: service.find_config_issues("structured", {}, {}),
+    ],
+    ids=["detail", "validate", "check-before-run"],
+)
+@pytest.mark.parametrize("inherited", [False, True], ids=["own", "inherited"])
+def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
+    spec, fix, request_playbook, inherited
+) -> None:
+    # Given a playbook with a list, dict or coordinate input that has no default
+    declaring = {
+        "name": "declaring",
+        "inputs": {"value": spec},
+        "steps": [{"id": "cluster", "block": "time_partition"}],
+    }
+    nested = {"id": "nested", "playbook": declaring, "inputs": "inherit"}
+    raw = {"name": "structured", "steps": [nested]} if inherited else declaring
+    service = _service_of({**raw, "name": "structured"})
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        request_playbook(service)
+    assert exc_info.value.status_code == 501
+    assert exc_info.value.detail == (
+        f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
+        f"{spec['type']} input. {fix}."
+    )
+
+
+def test_get_playbook_gives_the_defaults_of_list_dict_and_coordinate_inputs() -> None:
+    # Given
+    service = _service_of(
+        {
+            "name": "structured",
+            "inputs": {
+                "period": {"type": "coordinate", "dim": "period", "default": 2050},
+                "years": {"type": "list", "items": {"type": "number"}, "default": [2030, 2050]},
+                "aggregate": {
+                    "type": "dict",
+                    "properties": {"bus": {"type": "string", "default": "busmap"}},
+                },
+            },
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
+
+    # When
+    resolved = resolve_inputs(service.get_playbook("structured").inputs, {})
+
+    # Then
+    expected = {"period": "2050", "years": [2030, 2050], "aggregate": {"bus": "busmap"}}
+    assert resolved == expected, "a run reads a member as text"
+
+
 def test_get_playbook_lists_a_block_used_by_two_steps_once() -> None:
     # Given a playbook using the same block twice, under two step ids
     service = _service_of(
@@ -275,7 +347,7 @@ def test_get_playbook_writes_out_a_nested_playbook_with_its_inputs_and_blocks() 
             {
                 "id": "dispatch",
                 "block": "rolling_horizon_dispatch",
-                "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
+                "with": {"optimize_config": {"horizon_hours": "${{ inputs.horizon }}"}},
             }
         ],
     }
@@ -305,7 +377,8 @@ def test_get_playbook_writes_out_a_nested_playbook_with_its_inputs_and_blocks() 
             "id": "dispatch",
             "block": "rolling_horizon_dispatch",
             "if": None,
-            "with": {"optimize_config": {"horizon": "${{ inputs.horizon }}"}},
+            "select": {},
+            "with": {"optimize_config": {"horizon_hours": "${{ inputs.horizon }}"}},
         }
     ]
 
@@ -469,6 +542,45 @@ def test_settings_that_replace_an_expression_in_with_are_an_issue_naming_the_inp
         ["optimize_config", "solver_name"],
     )
     assert "Set the input 'solver_name' instead" in issue.message
+
+
+def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
+    # Given a step that selects the member of `period` that an input gives
+    select = {"period": "${{ inputs.p }}"}
+    step = {
+        "id": "expand",
+        "block": "overnight_capacity_expansion",
+        "select": select,
+        "with": {"aggregation": {"snapshot": "seg"}},
+    }
+    raw = {
+        "name": "selecting",
+        "initial_data": {"dims": ["snapshot", "period"]},
+        "inputs": {"p": {"type": "number", "default": 2050}},
+        "steps": [step],
+    }
+    service = _service_of(raw)
+
+    # When
+    playbook = service.run_playbook("selecting", {})
+
+    # Then
+    assert service.find_config_issues("selecting", {"p": 2030}, {}) == []
+    written = playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True)
+    assert written["steps"] == [step]
+
+
+@pytest.mark.parametrize("name", list(library_playbooks()))
+def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(name) -> None:
+    # Given
+    service = _library_service()
+
+    # When
+    playbook = service.run_playbook(name, {})
+
+    # Then
+    assert playbook.name == name
+    assert service.validate_playbook_config(name, inputs={}, settings={}).valid
 
 
 def test_get_playbook_with_unknown_name_raises_404() -> None:
@@ -647,34 +759,31 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
 
 
 def test_validate_playbook_config_resolves_the_settings_each_block_step_receives() -> None:
-    # Given a run that sets one setting of a step, next to the default settings of the
-    # playbook and a `with` that sets the solver from an input
+    # Given a run that sets one setting of a step, next to a `with` that sets the solver
+    # and the time aggregation from inputs
     service = _library_service()
-    settings = {"dispatch": {"optimize_config": {"horizon": 48}}}
+    settings = {"dispatch": {"optimize_config": {"horizon_hours": 48}}}
 
     # When
     result = service.validate_playbook_config(
-        "capacity-expansion-plus-dispatch", inputs={}, settings=settings
+        "capacity-expansion-plus-dispatch", inputs={"time_segments": 10}, settings=settings
     )
 
     # Then
     assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
     assert result.resolved_settings == {
-        "cluster": _CLUSTER,
+        "cluster": {"name": "seg_10", "segments": 10, "n_hours": None},
         "expansion_overnight": {
-            "period": 2050,
+            "aggregation": {"snapshot": "seg_10", **_COUNTRIES_AND_GROUPS},
             "optimize_config": {"solver_name": "highs", "solver_options": _HIPO},
-            "aggregation": _SEG_730_AGGREGATION,
         },
         "dispatch": {
-            "periods": [2050],
+            "aggregation": {"snapshot": None, **_COUNTRIES_AND_GROUPS},
             "optimize_config": {
                 "solver_name": "highs",
-                "horizon": 48,
-                "overlap": 24,
                 "solver_options": {"solver": "simplex"},
+                "horizon_hours": 48,
             },
-            "aggregation": _COUNTRIES_AND_GROUPS,
             "preparation": {"load_shedding": {}},
         },
     }

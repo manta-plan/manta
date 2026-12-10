@@ -100,7 +100,9 @@ def _step(name: str, status: str, message: str | None = None, minutes: int = 2) 
         end_time=STARTED + timedelta(minutes=minutes) if ran and status != "RUNNING" else None,
         message=message,
         output=(
-            DataRecordResult(store_url=f"s3://{BUCKET}/project/store", revision_uuid=uuid4())
+            DataRecordResult(
+                store_url=f"s3://{BUCKET}/project/store", revision_uuid=uuid4(), selection={}
+            )
             if status == "COMPLETED"
             else None
         ),
@@ -219,7 +221,9 @@ def test_run_tool_cuts_a_result_to_the_tools_own_cap() -> None:
         playbook="expand",
         inputs={},
         settings={},
-        data_record=DataRecordResult(store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4()),
+        data_record=DataRecordResult(
+            store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4(), selection={}
+        ),
         status="FAILED",
         created_at=STARTED,
     )
@@ -452,9 +456,7 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
 
     # Then
     assert overview["inputs"]["expansion_mode"]["default"] == "overnight"
-    assert overview["default_settings"]["expansion_overnight"] == {
-        "optimize_config": {"solver_options": {"solver": "hipo"}}
-    }
+    assert overview["default_settings"] == {}, "a library playbook ships no default settings"
     assert [(s["step"], s["block"]) for s in overview["steps"]] == [
         ("cluster", "time_partition"),
         ("expansion_overnight", "overnight_capacity_expansion"),
@@ -469,11 +471,10 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     assert all(s["summary"] for s in overview["steps"]), "every block step has its summary"
     assert step["block"] == "rolling_horizon_dispatch"
     assert step["summary"] == overview["steps"][4]["summary"]
-    assert step["default_settings"]["optimize_config"] == {
-        "horizon": 168,
-        "solver_options": {"solver": "simplex"},
-        "overlap": 24,
-    }, "mirrors the library playbook's dispatch defaults"
+    assert step["with"]["optimize_config"]["solver_options"] == {"solver": "simplex"}, (
+        "the `with` is as the playbook writes it"
+    )
+    assert step["default_settings"] == {}
     assert step["settings_schema"]["type"] == "object"
 
 
