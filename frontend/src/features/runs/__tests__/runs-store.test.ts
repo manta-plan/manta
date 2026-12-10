@@ -271,11 +271,11 @@ describe("drafts", () => {
 
   it("forgets the settings resolved for the old inputs", () => {
     const draft = newDraft();
-    useRunsStore.setState({ draftResolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
+    useRunsStore.setState({ resolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
 
     useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
 
-    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toBeUndefined();
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toBeUndefined();
   });
 
   it("deletes a draft", () => {
@@ -312,7 +312,7 @@ describe("planDraft", () => {
       resolved_settings: resolved,
     });
     await useRunsStore.getState().planDraft(draft.id);
-    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
 
     const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
     const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
@@ -327,7 +327,7 @@ describe("planDraft", () => {
 
     const state = useRunsStore.getState();
     expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
-    expect(state.draftResolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
+    expect(state.resolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
       "a config issue is about the settings the check leaves out",
@@ -355,7 +355,7 @@ describe("planDraft", () => {
 
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
     expect(
-      useRunsStore.getState().draftResolvedSettings[draft.id],
+      useRunsStore.getState().resolvedSettings[draft.id],
       "no setting is resolved for the current inputs",
     ).toBeUndefined();
   });
@@ -376,7 +376,7 @@ describe("planDraft", () => {
     failEarlier();
     await earlier;
 
-    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
   });
 
   it("ignores the plan of a draft that was deleted while it was checked", async () => {
@@ -635,6 +635,31 @@ describe("run details", () => {
     await useRunsStore.getState().refreshRunDetails("a");
 
     expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
+  });
+
+  it("asks the backend what each step of the loaded run received", async () => {
+    const started = { ...run("a"), inputs: { solver_name: "highs" }, settings: { cluster: {} } };
+    const resolved = { expansion_overnight: { optimize_config: { solver_name: "highs" } } };
+    vi.mocked(runsApi.getRun).mockResolvedValue(started);
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_settings: resolved,
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    await useRunsStore.getState().resolveRunSettings("a");
+
+    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
+      inputs: started.inputs,
+      settings: started.settings,
+    });
+    expect(useRunsStore.getState().resolvedSettings.a).toEqual(resolved);
   });
 
   describe("logs", () => {

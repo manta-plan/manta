@@ -5,12 +5,15 @@
 from datetime import datetime
 from uuid import UUID
 
+from playbook.blocks import Selection
 from pydantic import BaseModel
 
 
 class DataRecordResult(BaseModel):
     store_url: str
     revision_uuid: UUID
+    selection: Selection
+    """The member of each dimension the revision is narrowed to, empty for the whole revision."""
 
 
 class CreateRunResult(BaseModel):

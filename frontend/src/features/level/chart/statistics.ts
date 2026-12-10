@@ -439,7 +439,9 @@ function capacityStatistics(
 /** The level's statistics, in dropdown order; none on a single entity. */
 export function statisticsFor(level: Level, inspect: boolean): Statistic[] {
   const statistics = levelStatistics(level, inspect);
-  return inspect ? statistics.sort((a, b) => Number(b.result) - Number(a.result)) : statistics;
+  return inspect
+    ? statistics.sort((a, b) => Number(b.result) - Number(a.result))
+    : statistics.filter((item) => !item.result);
 }
 
 function levelStatistics(level: Level, inspect: boolean): Statistic[] {

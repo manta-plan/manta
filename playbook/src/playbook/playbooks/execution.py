@@ -14,12 +14,18 @@ blocks in this process, which is what tests and plain local use want. An orchest
 manages - a container, a cluster job - and this package never learns which
 orchestration tool that is.
 
+The `select` of a step narrows the revision to one member of each dimension it names,
+for that step and every step inside it. A block receives the revision without those
+dimensions, and what it writes lands at the selected members (see `blocks.run`). Once a
+step ends, the engine narrows its result back to the selection of the revision the step
+received, so the next step gets that selection.
+
 `plan` decides once, before the first step, which steps run (see `planner`). No step
 runs unless the playbook passes every check against its inputs (see `validation`). A
 run that cannot work therefore stops before its first step.
 """
 
-from contextlib import closing
+from dataclasses import replace
 from typing import Protocol
 
 from playbook.blocks import BlockSpec, RevisionRef
@@ -62,13 +68,9 @@ class LocalBlockRunner:
     ) -> RevisionRef:
         # Imported here: only running a block in this process opens stores, which
         # needs the `playbook[run]` extra; driving one elsewhere does not.
-        from datarecord import Workspace
+        from playbook.blocks.run import run_block_on
 
-        from playbook.blocks.run import open_revision
-
-        instance = block.block_class()(config)
-        with closing(Workspace()) as workspace:
-            return RevisionRef.from_revision(instance.run(open_revision(workspace, revision)))
+        return run_block_on(block.block_class(), config, revision)
 
 
 def execute_playbook(
@@ -81,18 +83,23 @@ def execute_playbook(
     """Run `playbook` with `inputs`, and return the revision of the last step.
 
     Raises:
-        PlaybookHasIssuesError: If the playbook fails a check against `inputs`. No step
-            runs, and the error lists every issue.
+        PlaybookHasIssuesError: If the playbook fails a check against `inputs`, or a
+            step selects another member than `revision` is narrowed to. No step runs,
+            and the error lists every issue.
     """
-    raise_for_playbook_issues(playbook, inputs)
+    raise_for_playbook_issues(playbook, inputs, selection=revision.selection)
     return _run(plan(playbook, inputs), revision, runner or LocalBlockRunner())
 
 
 def _run(step: Planned, revision: RevisionRef, runner: BlockRunner) -> RevisionRef:
+    result = revision
+    for dim, member in step.select.items():
+        result = result.select(dim, member)
     if isinstance(step, PlannedBlock):
-        return runner.run_block(
-            step.block, step_path=step.path, config=step.settings, revision=revision
+        result = runner.run_block(
+            step.block, step_path=step.path, config=step.settings, revision=result
         )
-    for inner in step.steps:
-        revision = _run(inner, revision, runner)
-    return revision
+    else:
+        for inner in step.steps:
+            result = _run(inner, result, runner)
+    return replace(result, selection=revision.selection)

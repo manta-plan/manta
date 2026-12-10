@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { listRevisions } from "./api";
+import { pickStore } from "../default-store";
+import { listRevisions, listStores } from "./api";
 import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
 import { registerDiff, registerView } from "./registrations";
 import type { Manifest, RecordInfo, Revision } from "./types";
@@ -98,6 +99,26 @@ export async function loadRecordInfo(
       ...(registration.manifest.schema as object),
     } as unknown as Manifest,
   };
+}
+
+/**
+ * A project's store as the app sees it, with its default scenario registered: the one `store`
+ * names, else the one pickStore chooses. The home page runs it to prepare a project before it is
+ * opened, and the registration is shared with the load that follows.
+ */
+export async function loadProjectRecordInfo(
+  project: string,
+  store: string | null,
+  signal: AbortSignal,
+): Promise<RecordInfo> {
+  const stores = await listStores(project);
+  signal.throwIfAborted();
+  // A store the project no longer has (a name from before stores were copied into projects) is
+  // replaced like an unnamed one: see pickStore.
+  const name = pickStore(stores, store);
+  const summary = stores.find((item) => item.name === name);
+  if (!summary) throw new Error("The project has no data store.");
+  return loadRecordInfo(project, summary, signal);
 }
 
 /**

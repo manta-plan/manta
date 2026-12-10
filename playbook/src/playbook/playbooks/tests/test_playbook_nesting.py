@@ -70,6 +70,7 @@ def test_expand_and_dispatch_inherits_the_inputs_of_the_capacity_expansion_it_ne
 ):
     assert list(effective_inputs(expand_and_dispatch)) == [
         "dispatch_resolution",
+        "period",
         "snapshot",
         "bus",
         "resolution",

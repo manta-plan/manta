@@ -14,6 +14,10 @@ def one_step(step: dict) -> dict:
     return {"name": "x", "steps": [step]}
 
 
+def one_select(select: dict) -> dict:
+    return one_step({"id": "a", "block": "b", "select": select})
+
+
 def one_input(spec: dict) -> dict:
     return {"name": "x", "inputs": {"value": spec}, "steps": [{"id": "a", "block": "b"}]}
 
@@ -21,7 +25,9 @@ def one_input(spec: dict) -> dict:
 @pytest.mark.parametrize("name", SPEC_PLAYBOOKS)
 def test_a_spec_playbook_survives_being_written_out_and_read_back(name):
     doc = spec_doc(name)
-    written = doc.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    written = doc.model_dump(
+        mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
+    )
     assert PlaybookDoc.model_validate(written) == doc
 
 
@@ -38,6 +44,14 @@ def test_each_kind_of_step_is_told_apart():
     assert isinstance(partition, BlockStepDoc)
 
 
+@pytest.mark.parametrize("member", ["w1", 2050, "${{ inputs.period }}", "w${{ inputs.week }}"])
+@pytest.mark.parametrize("kind", [{"block": "b"}, {"playbook": "c"}])
+def test_a_step_selects_a_member_as_written(kind, member):
+    step = {"id": "a", "select": {"period": member}, **kind}
+    [parsed] = PlaybookDoc.model_validate(one_step(step)).steps
+    assert parsed.select == {"period": member}
+
+
 @pytest.mark.parametrize(
     "doc",
     [
@@ -51,8 +65,8 @@ def test_each_kind_of_step_is_told_apart():
         pytest.param(one_step({"name": "a", "block": "b"}), id="name-not-id"),
         pytest.param(one_step({"id": "a", "block": "b", "if": "inputs.x"}), id="if-not-expr"),
         pytest.param(
-            one_step({"id": "a", "block": "b", "with": {"x": "at ${{ inputs.x }}"}}),
-            id="with-partial-expr",
+            one_step({"id": "a", "block": "b", "if": "at ${{ inputs.x }}"}),
+            id="if-partial-expr",
         ),
         pytest.param(
             one_step({"id": "a", "block": "b", "with": {"x": ["${{ matrix.x }}"]}}),
@@ -72,6 +86,12 @@ def test_each_kind_of_step_is_told_apart():
             one_step({"id": "a", "playbook": "c", "with": "${{ steps.c.record }}"}),
             id="playbook-with-steps",
         ),
+        pytest.param(one_select({"period": "${{ inputs.x"}), id="select-bad-expr"),
+        pytest.param(one_select({"period": "${{ steps.c.record }}"}), id="select-steps"),
+        pytest.param(one_select({"period": True}), id="select-bool"),
+        pytest.param(one_select({"period": 20.5}), id="select-fraction"),
+        pytest.param(one_select({"period": [2030, 2050]}), id="select-list"),
+        pytest.param(one_select({"a-b": 1}), id="select-bad-name"),
         pytest.param(one_input({"type": "text"}), id="unknown-input-type"),
         pytest.param(one_input({"default": 1}), id="input-without-type"),
         pytest.param(one_input({"type": "string", "default": 1}), id="string-default-number"),
@@ -89,6 +109,54 @@ def test_each_kind_of_step_is_told_apart():
             id="required-with-default",
         ),
         pytest.param(one_input({"type": "string", "required": "yes"}), id="required-not-bool"),
+        pytest.param(one_input({"type": "coordinate", "default": 2050}), id="coordinate-no-dim"),
+        pytest.param(
+            one_input({"type": "coordinate", "dim": "period", "default": 20.5}),
+            id="coordinate-default-fraction",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "string"}, "default": "a"}),
+            id="list-default-text",
+        ),
+        pytest.param(one_input({"type": "list", "default": [1]}), id="list-no-items"),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number"}, "default": [1, "a"]}),
+            id="list-default-entry-wrong-type",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number"}, "default": [None]}),
+            id="list-default-entry-null",
+        ),
+        pytest.param(
+            one_input(
+                {"type": "list", "items": {"type": "choice", "options": ["a"]}, "default": ["b"]}
+            ),
+            id="list-default-entry-not-an-option",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "coordinate"}}),
+            id="list-coordinate-no-dim",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "list", "items": {"type": "number"}}}),
+            id="list-of-lists",
+        ),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "number", "default": 1}}),
+            id="list-item-default",
+        ),
+        pytest.param(one_input({"type": "dict", "properties": {}}), id="dict-no-properties"),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "dict"}}}), id="dict-in-dict"
+        ),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "string"}}, "default": {}}),
+            id="dict-default",
+        ),
+        pytest.param(
+            one_input({"type": "dict", "properties": {"a": {"type": "string"}}, "required": True}),
+            id="dict-required",
+        ),
         pytest.param(
             {
                 "name": "x",
@@ -109,6 +177,35 @@ def test_a_malformed_document_is_refused(doc):
     [
         ({"type": "number", "default": 3}, "default", 3),
         ({"type": "choice", "options": [1, 2.5, "a"], "default": 1}, "options", [1, 2.5, "a"]),
+        ({"type": "coordinate", "dim": "period", "default": 2050}, "default", 2050),
+        ({"type": "list", "items": {"type": "number"}, "default": [1, 2.5]}, "default", [1, 2.5]),
+        (
+            {"type": "list", "items": {"type": "coordinate", "dim": "period"}, "default": [2050]},
+            "items",
+            {"type": "coordinate", "dim": "period"},
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
+            "properties",
+            {
+                "bus": {
+                    "type": "string",
+                    "default": "busmap",
+                    "description": None,
+                    "required": False,
+                }
+            },
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "default": "busmap"}}},
+            "default",
+            {"bus": "busmap"},
+        ),
+        (
+            {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
+            "required",
+            True,
+        ),
     ],
 )
 def test_an_input_keeps_its_values_as_written(spec, field, value):
