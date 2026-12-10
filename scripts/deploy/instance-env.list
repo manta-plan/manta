@@ -20,3 +20,13 @@ GUEST_LOGIN_ENABLED
 # the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
+# The AI chat, which is off unless CHAT_ENABLED is true. On a VM it calls
+# Vertex AI as the VM's service account (CHAT_AUTH_MODE=gcp_service_account),
+# so none of these is a secret: set them as variables. The base URLs name the
+# hosting project. See the README, under "AI chat".
+CHAT_ENABLED
+CHAT_AUTH_MODE
+CHAT_BASE_URL
+CHAT_MODEL
+CHAT_EMBED_BASE_URL
+CHAT_EMBED_MODEL
