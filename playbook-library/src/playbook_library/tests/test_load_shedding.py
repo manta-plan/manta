@@ -94,24 +94,26 @@ def test_writing_one_investment_period_keeps_the_load_shed_of_the_others(multi_p
 
 
 @pytest.mark.parametrize(
-    ("expansion", "base_name", "selection", "expected"),
+    ("expansion", "block", "base_name", "selection", "expected"),
     [
-        (OvernightCapacityExpansion, "single_period", {}, None),
+        (OvernightCapacityExpansion, RollingHorizonDispatch(WINDOW), "single_period", {}, None),
+        (OvernightCapacityExpansion, OvernightCapacityExpansion({}), "single_period", {}, None),
         (
             PerfectCapacityExpansion,
+            RollingHorizonDispatch(WINDOW),
             "multi_period",
             {"period": "2040"},
             {2030: 10.0, 2040: 0.0, 2050: 12.0},
         ),
     ],
 )
-def test_dispatch_without_load_shedding_sheds_none(
-    expansion, base_name, selection, expected, request
+def test_a_solve_without_load_shedding_sheds_none(
+    expansion, block, base_name, selection, expected, request
 ):
     solved = expansion({}).run(request.getfixturevalue(base_name))
     rev = _written_shed(solved, None, 1.0)
 
-    result = run_block(RollingHorizonDispatch(WINDOW), rev, selection)
+    result = run_block(block, rev, selection)
 
     rows = series_frame(result.record, P_SHED)
     assert len(rows) == len(series_frame(rev.record, P_SHED)), "a row at every bus and snapshot"
@@ -131,7 +133,7 @@ def test_a_bus_sheds_at_most_its_own_active_demand():
     n.add("Load", "off", bus="c", p_set=10.0, active=False)
     n.add("Generator", "idle", bus="c", p_nom=0.0, marginal_cost=1.0)
 
-    n.optimize(extra_functionality=shed_load(1e5, multi_investment_periods=False))
+    n.optimize(extra_functionality=shed_load(1e5))
 
     shed = n.c.buses.dynamic[P_SHED].reindex(columns=n.buses.index, fill_value=0.0)
     assert shed["a"].to_numpy() == pytest.approx([2.0, 0.0, 2.0])
@@ -140,6 +142,21 @@ def test_a_bus_sheds_at_most_its_own_active_demand():
     bound = n.model.variables[f"Bus-{P_SHED}"].upper.to_pandas()
     expected = pd.DataFrame({"a": [5.0, 0.0, 2.0]}, index=n.snapshots)
     pd.testing.assert_frame_equal(bound, expected, check_names=False, check_index_type=False)
+
+
+@pytest.mark.parametrize("buses", [["z", "a"], ["a", "z"]])
+def test_load_is_shed_at_the_bus_whose_demand_is_unmet(buses):
+    n = pypsa.Network()
+    n.set_snapshots(range(2))
+    n.add("Bus", buses)
+    n.add("Load", ["lz", "la"], bus=["z", "a"], p_set=[10.0, 1.0])
+    n.add("Generator", ["gz", "ga"], bus=["z", "a"], p_nom=[100.0, 0.0], marginal_cost=1.0)
+
+    n.optimize(extra_functionality=shed_load(1e5))
+
+    shed = n.c.buses.dynamic[P_SHED]
+    assert shed["a"].to_numpy() == pytest.approx([1.0, 1.0]), "a has no generation"
+    assert (shed["z"] == 0).all(), "z generates its demand"
 
 
 @pytest.mark.parametrize(
@@ -196,5 +213,20 @@ def test_dispatch_over_merged_buses_writes_the_shed_of_each_bus_by_its_demand(sh
         check_index_type=False,
         check_column_type=False,
     )
-    assert (shed["c"] == 0).all(), "a bus without demand sheds none"
+    assert "c" not in shed, "a bus without a load has no rows"
     assert shed["b"].to_numpy() == pytest.approx(2 * shed["a"].to_numpy()), "a:b demand is 1:2"
+
+
+@pytest.mark.parametrize("aggregation", [{}, {"bus": "zone"}])
+def test_dispatch_writes_load_shed_only_at_buses_with_a_load(short_zoned, aggregation):
+    block = RollingHorizonDispatch(
+        {
+            "optimize_config": {"horizon_hours": 3, "overlap_hours": 0},
+            "preparation": {"load_shedding": {}},
+            "aggregation": aggregation,
+        }
+    )
+
+    rows = series_frame(block.run(short_zoned).record, P_SHED)
+
+    assert rows.groupby("bus").size().to_dict() == {"a": 6, "b": 6, "d": 6}

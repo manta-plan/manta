@@ -43,18 +43,9 @@ def _is_nodal_balance(constraint: str) -> bool:
     return constraint.startswith("Bus-") and constraint.endswith("nodal_balance")
 
 
-def _objective_weightings(
-    n: pypsa.Network, sns: pd.Index, multi_investment_periods: bool
-) -> xr.DataArray:
-    """Return the weight of each snapshot of `sns` in the objective, as PyPSA weighs operation.
-
-    Solved over investment periods, it includes the weighting of each snapshot's period.
-    """
-    weightings = n.snapshot_weightings.objective.loc[sns]
-    if multi_investment_periods:
-        periods = n.investment_period_weightings.objective
-        weightings = weightings * periods.loc[sns.get_level_values("period")].to_numpy()
-    return xr.DataArray(weightings.to_numpy(), coords=[sns])
+def load_buses(n: pypsa.Network) -> pd.Index:
+    """Return the buses of `n` with a load, the only buses that `p_shed` holds rows at."""
+    return pd.Index(n.c.loads.static["bus"].unique(), name="bus")
 
 
 def bus_demand(n: pypsa.Network, loads: pd.Index) -> pd.DataFrame:
@@ -69,16 +60,14 @@ def bus_demand(n: pypsa.Network, loads: pd.Index) -> pd.DataFrame:
     return (-p_set * static["sign"]).T.groupby(static["bus"]).sum().T
 
 
-def shed_load(
-    marginal_cost: float, multi_investment_periods: bool
-) -> Callable[[pypsa.Network, pd.Index], None]:
+def shed_load(marginal_cost: float) -> Callable[[pypsa.Network, pd.Index], None]:
     """Return PyPSA extra functionality that lets each bus with demand shed load.
 
     It adds the variable `Bus-p_shed`, at least zero and at most the demand of the bus at
     each snapshot as `bus_demand` gives it, at each bus with demand at some snapshot of
     `sns`, to every nodal balance of those buses, and its cost of `marginal_cost` per MWh to
-    the objective, weighted as PyPSA weighs operation. Solved over investment periods if
-    `multi_investment_periods`. Raises `NotImplementedError` for a stochastic network.
+    the objective, weighted as PyPSA weighs operation of a solve without investment periods.
+    Raises `NotImplementedError` for a stochastic network.
     """
 
     def add(n: pypsa.Network, sns: pd.Index) -> None:
@@ -91,8 +80,8 @@ def shed_load(
         shed = m.add_variables(lower=0, upper=upper, name=f"Bus-{P_SHED}")
         for name in filter(_is_nodal_balance, list(m.constraints)):
             balance = m.constraints[name]
-            balance.update(lhs=balance.lhs + shed)
-        weightings = _objective_weightings(n, sns, multi_investment_periods)
+            balance.update(lhs=balance.lhs.add(shed, join="left"))
+        weightings = xr.DataArray(n.snapshot_weightings.objective.loc[sns].to_numpy(), coords=[sns])
         m.objective = m.objective + (shed * weightings * marginal_cost).sum()
 
     return add
@@ -156,7 +145,9 @@ def with_load_shed(source: RecordLike, rows: DuckDBPyRelation) -> RecordLike:
     return _WithLoadShed(source, long)
 
 
-def commit_over(parent: Revision, source: RecordLike) -> Revision:
+def commit_over(
+    parent: Revision | NarrowedRevision, source: RecordLike
+) -> Revision | NarrowedRevision:
     """Commit `source` as a child revision of `parent`, materialised if it adds an attribute.
 
     A revision whose layer adds an attribute that an ancestor layer's schema lacks, such as

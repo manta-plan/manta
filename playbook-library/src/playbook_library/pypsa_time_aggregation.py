@@ -25,7 +25,12 @@ from duckdb.sqltypes import DuckDBPyType
 from playbook.blocks.core import DataRecordError
 from playbook.blocks.run import NarrowedRevision
 
-from playbook_library.pypsa_load_shedding import P_SHED, commit_over, with_load_shed
+from playbook_library.pypsa_load_shedding import (
+    P_SHED,
+    commit_over,
+    load_buses,
+    with_load_shed,
+)
 from playbook_library.time_aggregation import (
     Overlay,
     TimeAxis,
@@ -186,11 +191,12 @@ def _shed_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd
 
     `labelled` is the record `n` was built from, its snapshots labelled as in `whole`. At
     a snapshot of `n`, it is the shed of `n`, and none where `n` has no series of it.
-    Elsewhere it is the shed `whole` holds, and none where `whole` holds none.
+    Elsewhere it is the shed `whole` holds, and none where `whole` holds none. It has rows
+    only at the buses of `n` with a load (`load_buses`).
     """
     frame = _held_frame(n, labelled)
     labels = pd.Series(frame["snapshot"].to_numpy(), index=_network_snapshots(n, frame))
-    buses = n.c.buses.static.index
+    buses = load_buses(n)
     own = n.c.buses.dynamic[P_SHED] if P_SHED in n.c.buses.dynamic else pd.DataFrame()
     own = own.reindex(index=n.snapshots, columns=buses, fill_value=0.0)
     snapshots = pd.Index(labels.loc[n.snapshots].to_list(), tupleize_cols=False, name="snapshot")
@@ -209,10 +215,10 @@ def network_record(
     """Return `n` as `PyPSA.to_datarecord` presents it over `base`, with the load shed of `n`.
 
     `base` is the record of `parent` that `n` is written over. The load shed is the
-    attribute `p_shed`, at every bus and snapshot of the record `unnarrowed` gives, if `n`
-    has the bus series of it or `base` declares it. Like the results of `n`, it replaces
-    that of `parent` only at the snapshots of `n`, so a step narrowed along another
-    dimension than `period` cannot write it.
+    attribute `p_shed`, at every bus with a load and snapshot of the record `unnarrowed`
+    gives, if `n` has the bus series of it or `base` declares it. Like the results of `n`,
+    it replaces that of `parent` only at the snapshots of `n`, so a step narrowed along
+    another dimension than `period` cannot write it.
     """
     con = parent.store.workspace.con
     shedding = P_SHED in n.c.buses.dynamic or P_SHED in base.schema.attributes

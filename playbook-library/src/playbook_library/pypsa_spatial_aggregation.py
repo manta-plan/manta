@@ -61,7 +61,7 @@ from pypsa.geo import haversine_pts
 from pypsa.network.power_flow import apply_line_types
 
 from playbook_library.pypsa_configs import Aggregation
-from playbook_library.pypsa_load_shedding import P_SHED, bus_demand, split_shed
+from playbook_library.pypsa_load_shedding import P_SHED, bus_demand, load_buses, split_shed
 from playbook_library.pypsa_time_aggregation import cluster_network
 
 ONE_PORTS = ["Generator", "Load", "StorageUnit", "Store"]
@@ -985,7 +985,7 @@ def _expand_buses(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) -> 
         shed = n_c.c.buses.dynamic[P_SHED]
         loads = n_t.c.loads.static.index.difference(maps.dropped)
         demand = bus_demand(n_t, loads).clip(lower=0.0)
-        n_t.c.buses.dynamic[P_SHED] = split_shed(shed, maps.buses, demand)
+        n_t.c.buses.dynamic[P_SHED] = split_shed(shed, maps.buses, demand)[load_buses(n_t)]
 
 
 def _expand_branches(
