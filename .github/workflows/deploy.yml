@@ -121,6 +121,12 @@ jobs:
     name: Preflight
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # For the variables of the VM's environment, such as a GCP_ZONE of its own:
+    # the checks then look where the deploy job will. Not a deployment, so it
+    # stays out of the environment's history.
+    environment:
+      name: ${{ inputs.vm_name }}
+      deployment: false
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
     steps:
@@ -172,6 +178,18 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          # The action exports GCP_PROJECT to the later steps, over the one
+          # set above: without this, as the service account's own project.
+          project_id: ${{ inputs.gcp_project }}
+
+      - name: Check that the project is the one asked for
+        env:
+          ASKED_PROJECT: ${{ inputs.gcp_project }}
+        run: |
+          if [ "$GCP_PROJECT" != "$ASKED_PROJECT" ]; then
+            echo "::error::The steps after this one would act on the GCP project '$GCP_PROJECT', not on '$ASKED_PROJECT' as asked. The authentication step sets GCP_PROJECT for them: check its project_id."
+            exit 1
+          fi
 
       - uses: google-github-actions/setup-gcloud@v3
 
@@ -233,6 +251,18 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          # The action exports GCP_PROJECT to the later steps, over the one
+          # set above: without this, as the service account's own project.
+          project_id: ${{ inputs.gcp_project }}
+
+      - name: Check that the project is the one asked for
+        env:
+          ASKED_PROJECT: ${{ inputs.gcp_project }}
+        run: |
+          if [ "$GCP_PROJECT" != "$ASKED_PROJECT" ]; then
+            echo "::error::The steps after this one would act on the GCP project '$GCP_PROJECT', not on '$ASKED_PROJECT' as asked. The authentication step sets GCP_PROJECT for them: check its project_id."
+            exit 1
+          fi
 
       - uses: google-github-actions/setup-gcloud@v3
 
