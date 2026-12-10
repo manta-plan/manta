@@ -51,4 +51,4 @@ This includes a decision made for the MVP and revisited after it.
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
 | [616](0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md) | Send the logs and metrics of a deployed instance to Google Cloud | Proposed |
 | [637](0637-publish-the-results-of-a-finished-run-as-references.md) | Publish the results of a finished run as references | Accepted |
-| [680](0680-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md) | Call Vertex AI as the VM's service account for the chat of a deployed instance | Proposed |
+| [708](0708-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md) | Call Vertex AI as the VM's service account for the chat of a deployed instance | Proposed |

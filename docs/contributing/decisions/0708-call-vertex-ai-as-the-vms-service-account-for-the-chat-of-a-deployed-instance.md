@@ -3,16 +3,16 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# ADR NNNN: Call Vertex AI as the VM's service account for the chat of a deployed instance
+# ADR 708: Call Vertex AI as the VM's service account for the chat of a deployed instance
 
-| ADR        | NNNN                                                    |
+| ADR        | 708                                                     |
 | ---------- | ------------------------------------------------------- |
 | Status     | Proposed, 10 December 2026                              |
-| Decided in | the PR that adds this ADR, linked once it has a number  |
+| Decided in | [#708](https://github.com/manta-plan/manta/pull/708)    |
 
 > [!NOTE]
 > This ADR was drafted with AI assistance.
-> The author reviews it, writes the motivation below in their own words, and replaces `NNNN` with the number of the PR that adds it, here, in the file name, in the [index](index.md), and in `mkdocs.yml`.
+> The author reviews it, and writes the motivation below in their own words.
 
 ## Context
 

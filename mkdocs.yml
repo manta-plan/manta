@@ -177,4 +177,4 @@ nav:
           - contributing/decisions/0497-inject-instance-settings-from-github.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
           - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
-          - contributing/decisions/0680-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md
+          - contributing/decisions/0708-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md
