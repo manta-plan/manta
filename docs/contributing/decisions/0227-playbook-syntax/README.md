@@ -11,12 +11,12 @@ SPDX-License-Identifier: CC-BY-4.0
 ## Goal
 
 Build what [ADR 227](../0227-playbook-syntax-after-github-actions.md) decides, in every part of Manta.
-A user then starts `cluster-expand-dispatch-period` with a period from the project's data record, sees every problem on its field while they edit, and sees why a failed step failed.
+A user then starts `capacity-expansion` with a period from the project's data record, sees every problem on its field while they edit, and sees why a failed step failed.
 Each element of the ADR links to the PR that builds it, or to the issue that tracks it.
 
 Out of scope: block internals such as rolling horizon windows (manta-plan/manta#362), and the Kubernetes executor (manta-plan/manta#77, manta-plan/manta#190).
 
-[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb`, and refreshed on 2026-12-06 and on 2026-12-09 against `origin/main` at `54d61402`.
+[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb`, and refreshed on 2026-12-06, on 2026-12-09 against `origin/main` at `54d61402`, and on 2026-12-10 against `origin/main` at `d5d623de` for #516, #523, #533, #547, #585, #586, #660, #665, #677, and the stack of #685, #686, and #694.
 It lists every PR and issue, the before state, the after state, and the gaps.
 
 ## Decision outline
@@ -28,30 +28,30 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | Element | Decision | Status | Built or tracked in |
 | --- | --- | --- | --- |
 | Overall format | Steps, `id`, `if`, `with` and `${{ }}` expressions, after GitHub Actions | Decided, merged | #381, closes #227 |
-| Typed `inputs` | `string`, `number`, `boolean`, `choice`; then `coordinate`, `list`, `dict` | Decided; the four scalar types merged, the other three in an open PR | #381, #533 (#528) |
-| Bounds on `number` inputs | `minimum` and `maximum`, both inclusive; `playbook` checks every value through a strict pydantic type built from the input; the shipped expansion playbooks cap their time segments at 1000 | Decided 2026-12-09, built on `playbook/feat/time-segments-cap`, no PR yet | No PR yet |
+| Typed `inputs` | `string`, `number`, `boolean`, `choice`; then `coordinate`, `list`, `dict`, and `range` | Decided, merged; `coordinate`, `list`, and `dict` on 2026-12-10; `range` decided 2026-12-10, no PR yet | #381, #533 (#528) |
+| Bounds on `number` inputs | `minimum` and `maximum`, both inclusive; `playbook` checks every value through a strict pydantic type built from the input; the shipped expansion playbooks cap their time segments at 1000; `minimum` and `maximum` are to sit on `NumberItem`, so that a `list` of numbers takes them too | Decided 2026-12-09, built on `playbook/feat/time-segments-cap`, no PR yet | No PR yet |
 | Conditional inputs | An input may have an `if` that reads other inputs; validation returns `skipped_inputs`; `playbook` ignores the value of a skipped input | Proposed in this ADR | No PR yet |
 | Nested playbooks | `playbook` step, `with` sets child inputs, `inputs: inherit` promotes unset ones | Decided, merged | #381, #232 |
 | Conditions | `if` reads inputs only, so the plan is fixed before any step runs | Decided, merged; data-reading conditions open | #381; `open-questions.md` |
 | Step wiring | `${steps.<id>.output}` removed; each step receives the previous step's revision | Decided, merged | #381 |
-| Text with expressions, `format()`, operand-returning `&&`/`\|\|` | As GitHub Actions | Decided, open PR | #516 (#477) |
-| `case()` | Main route for conditional values, in place of `a && b \|\| c` | Decided in the #516 thread, no PR yet | #516 |
-| `select` | Cuts the data: one label removes the dimension, a list or a range of labels narrows it, and `playbook` writes results back at the selected labels | Decided 2026-12-04; `select` as a label in an open PR, the cut in no PR; lists and ranges proposed in this ADR | #523 (#522) |
+| Text with expressions, `format()`, `&&`/`\|\|`/`!` | As GitHub Actions, except that `&&`, `\|\|`, and `!` return a boolean, not an operand | Decided, merged 2026-12-10 | #516 (#477) |
+| `case()` | The one route for conditional values | Decided in the #516 thread, merged 2026-12-10 | #516 |
+| `select` | Cuts the data: one label removes the dimension, a list or a range of labels narrows it, and `playbook` writes results back at the selected labels | Decided 2026-12-04; `select` as a label and the cut merged 2026-12-10; lists and ranges proposed in this ADR | #523 (#522) |
 | Types of dimension labels | A member has the type of its dimension's labels; the type comes from the manifest of the data record; the frontend reads labels through the datarecord session, into one label picker for inputs and settings, chosen by the dimension and the shape; a playbook names a part of a compound dimension (`timestep`, `period`), and the PyPSA tool of `datarecord` is to build `snapshot` as compound in every record | Decided 2026-12-04 and 2026-12-06 | #529, #530, #531, #532, #426, #269 |
-| Shapes of labels | A `coordinate` input, a `RecordDimCoord` setting, and a `select` name one label, a list, or a `{from, to}` range, with `shape` in the input and in the `x-record` marker; a range needs an ordered dimension of numbers or dates | Proposed in this ADR | No PR yet |
-| Blocks and dimensions | A block declares `requires`, `adds`, `removes`, and the dimensions it must not receive (`excludes`); period settings leave the blocks | Decided 2026-12-04, no PR has it | #523 |
-| `selectable` on `BlockDims` | A block that writes dimensions or properties cannot run under a `select` | Decided in the #523 review, built in #523 | #523 |
-| Capacities between steps | The shipped expansion blocks ignore every optimised capacity of earlier revisions; the shipped dispatch blocks fix them and refuse undecided assets. Each block declares its rule; a block may follow other logic; a run cannot change it | Decided in the #523 review, built in #523 | #523 |
-| `CAPACITIES` flag | Each block of `playbook-library` that solves a PyPSA network declares `Capacities.EXPAND` or `Capacities.FIXED`; no default, and a solving block without it fails; not in the engine or the catalogue | Decided in the #523 review, built in #523 | #523 |
-| `time_partition` under `select` | Cannot run under any `select`, because it writes `snapshot.<name>` on the axis that every member shares; `selectable=False` marks it | Decided in the #523 review, built in #523 | #523 |
+| Shapes of labels | An input names one label with `coordinate`, a list with a `list` of coordinate `items`, and a `{from, to}` range with a `range` input of coordinate `items`; a `RecordDimCoord` setting carries `shape` in its `x-record` marker, read from the Python type; a `select` takes any of the three; a range needs an ordered dimension of numbers or dates | One label and a list merged in #533; the `range` input and no input `shape` decided 2026-12-10 | #533; no PR yet for `range` |
+| Blocks and dimensions | A block declares `requires`, `adds`, `removes`, and the dimensions it must not receive (`excludes`); period settings leave the blocks | Decided 2026-12-04, merged 2026-12-10 | #523 |
+| `selectable` on `BlockDims` | A block that writes dimensions or properties cannot run under a `select` | Decided in the #523 review, merged 2026-12-10 | #523 |
+| Capacities between steps | The shipped expansion blocks ignore every optimised capacity of earlier revisions; the shipped dispatch blocks fix them and refuse undecided assets. Each block declares its rule; a block may follow other logic; a run cannot change it | Decided in the #523 review, merged 2026-12-10 | #523 |
+| `CAPACITIES` flag | Each block of `playbook-library` that solves a PyPSA network declares `Capacities.EXPAND` or `Capacities.FIXED`; no default, and a solving block without it fails; not in the engine or the catalogue | Decided in the #523 review, merged 2026-12-10 | #523 |
+| `time_partition` under `select` | Cannot run under any `select`, because it writes `snapshot.<name>` on the axis that every member shares; `selectable=False` marks it | Decided in the #523 review, merged 2026-12-10 | #523 |
 | A select-time rule per dimension | Rejected: "built" differs per block, and the PyPSA tool of `datarecord` already drops inactive assets | Rejected in the #523 review | #523 |
 | Putting a selected dimension back on write | `Selection.lift` of `datarecord`, which rebuilds a part of a compound label; the PyPSA tool still refuses a full export over a selection | Decided 2026-12-07; results written today, full export waits on `datarecord` | `datarecord` issue not yet raised |
-| The member a block was cut to | The block reads `labels` on the `Selection` it receives, which `datarecord` has today; until then `playbook-library` reads past the cut | Decided 2026-12-07, no PR has it | #523 |
+| The member a block was cut to | The block reads `labels` on the `Selection` it receives, which `datarecord` has today; until then `playbook-library` reads past the cut | Decided 2026-12-07; #523 merged with blocks that still read past the cut | No PR yet |
 | Dimensions and parts of a store in validation | The backend reads them from the manifest of the data record, and `playbook` checks the dimensions of each step against them | Decided 2026-12-07, no PR has it | #269 |
-| Default config files | Removed; values become block defaults or required inputs | Decided, open PR | #547 (#464) |
+| Default config files | Removed; values become block defaults or required inputs | Decided, merged 2026-12-10; the last readers of `default_settings` in an open PR | #547 (#464), #685 |
 | Record references in settings | `x-record` on block settings | Decided, merged 2026-12-04; frontend and backend use not started | #312 (#311), #426 |
-| Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it cannot replace a value that `with` sets; a flag for advanced users, not built, will unlock written-out values; the backend stores both as sent | Two mappings merged 2026-12-04; the lock on written-out values decided 2026-12-08, and #556 still lets a run replace them | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
-| Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps`, `resolved_settings`, and the inputs that each expression in a `with` value reads | Decided, merged 2026-12-04; the inputs of an expression decided 2026-12-09, and #635 reads them with regexes in the frontend | #561 (#481), #635 |
+| Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it cannot replace a value that `with` sets; a flag for advanced users, not built, will unlock written-out values; the backend stores both as sent, and the resolved settings of each step | Two mappings merged 2026-12-04; the lock on written-out values decided 2026-12-08, and #556 still lets a run replace them; the resolved settings of each step on the run decided 2026-12-10 | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
+| Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps`, `resolved_settings`, and the inputs that each expression in a `with` value reads | Decided, merged 2026-12-04; the inputs of an expression decided 2026-12-09, and #635 reads them with regexes in the frontend | #561 (#481), #635, #677 |
 | Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
 | Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=` | Decided 2026-12-06 | #556, #561 threads, #480 |
 | Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record; `check-settings` at the start of a run | Proposed in this ADR | #485, #269, #489 |
@@ -76,15 +76,19 @@ The steps of the five plans fall into two stages.
 A stage ends with an app that still works, so each stage can be released on its own.
 A stage may add syntax to `playbook` that the backend and the frontend do not support yet, as long as no shipped playbook needs that support to run.
 
-1. The syntax of the open PRs.
-   `playbook` steps 1 to 4, `playbook-library` steps 1 to 3, runner step 1, backend step 1, and frontend step 10.
-   After this stage, `main` has `case()`, the cut of `select`, the three new input types, and no files of default settings.
+1. The syntax of #516, #523, and #533, merged on 2026-12-10.
+   `playbook` step 3 is still open, because #533 merged without typed members.
+   `playbook` steps 1 to 4, `playbook-library` steps 1 and 2, runner step 1, backend step 1, and frontend step 10.
+   After this stage, `main` has `case()`, the cut of `select`, the three new input types, and no reader of `default_settings`.
    The run form cannot enter a `coordinate`, `list`, or `dict` input yet.
-   The shipped `cluster-expand-dispatch-period` gives its `coordinate` input a default, so it runs; the backend answers 501 for a playbook with a required input of those types.
+   The shipped `capacity-expansion` and `capacity-expansion-plus-dispatch` give their `coordinate` inputs a default, so they run.
+   Until the first steps of stage 2, the backend answers 501 on the detail, validation, and run requests for a playbook with a `coordinate` or `list` input without a default, or a `dict` entry that needs a value, inherited inputs included.
 2. Early checks, errors, and the web app for that syntax.
-   `playbook` steps 5 to 13, `playbook-library` steps 4 to 8, runner steps 2 to 4, backend steps 2 to 10 and 12 to 15, and frontend steps 1 to 8 and 11 to 16.
+   `playbook` steps 5 to 13, `playbook-library` steps 4 to 8, runner steps 2 to 4, backend steps 2 to 10 and 12 to 16, and frontend steps 1 to 8 and 11 to 17.
+   It starts with frontend steps 1 and 3 and then backend step 12, so that a playbook author can ship a `coordinate`, `list`, or `dict` input without a default before the rest of the stage merges.
+   Backend step 2 comes next, because every later backend step raises the error classes that it adds.
    A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
-   After this stage, a user starts `cluster-expand-dispatch-period` with a period from the project's record, and sees every problem on its field while they edit.
+   After this stage, a user starts `capacity-expansion` with a period from the project's record, and sees every problem on its field while they edit.
    A playbook can name a list or a range of labels wherever it names one label.
    The run form hides an input whose `if` is false.
    A failed run shows which step failed, why, and its log.
@@ -115,12 +119,18 @@ The last PR to merge rewrites the Design section of the ADR as built and deletes
 - The PRs move while the ADR is in review.
   The refresh of 2026-12-06 found #551 to #573 and #312 merged since the survey.
   The refresh of 2026-12-09 found #572, #592, #618, #619, #635, #642, #645, and #649 merged.
+  The refresh of 2026-12-10 found #516, #523, #533, #547, and #677 merged, and #685, #686, and #694 open.
+  It covers every PR merged up to `d5d623de` that touches ADR 227, #585, #586, #660, and #665 included.
+  The decision outline and the state tables of the part plans follow that refresh.
   Before the ADR is accepted, refresh PR states again with `gh pr list --repo manta-plan/manta --state all --search "playbook"` and update `sources.md` and the state columns of the ADR.
-- The ADR decides the cut of `select`, `excludes`, and `selectable`, and no PR has them yet.
-  The head of #523 (`ae5584c8`) still has blocks that read `self.selection`.
-  Read the #523 diff again once it has the cut, and correct the `playbook` and `playbook-library` parts of the ADR's Design where they differ.
+- The ADR decided the cut of `select`, `excludes`, and `selectable` before #523 merged.
+  On 2026-12-10, `main` at `d5d623de` has `excludes` and `selectable` on `BlockDims`, `run_block` with a selection, and `CAPACITIES` on each solving block.
+  It does not have typed members, which the plans had placed in #533, and #533 merged without `cluster-expand-dispatch-period`, which the plans no longer need.
+  The rest of the ADR's Design has not been compared with the merged diff of #523 (`f73215e4`).
+  Read that diff against the `playbook` and `playbook-library` parts of the Design before the ADR is accepted, and correct them where they differ.
 - The example playbook in the ADR's Decision section has not been run.
-  No PR has `case()`, the cut, and the `coordinate` input together; run the example once #533 is rebased onto #523.
+  `main` has had `case()`, the cut, and the `coordinate` input together since 2026-12-10, but it refuses `minimum` and `maximum` on a `number` input until `playbook/feat/time-segments-cap` merges.
+  Run `find_playbook_issues` on the example once that branch merges.
 - The statuses of a step may grow beyond those of a line of steps.
   The frontend shows a status that it does not know by its name, so a new status needs no change to the frontend before it has a label.
 - Stage 2 is large, and its backend and frontend steps change response shapes.

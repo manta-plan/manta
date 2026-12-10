@@ -27,23 +27,25 @@ We do not add a second evaluator.
 
 ## State
 
-The table below shows the state of each element in `playbook` on 9 December 2026.
+The table below shows the state of each element in `playbook` on 9 December 2026, with #516, #523, #533, #547, and the stack of #685, #686, and #694 as of 10 December.
 
 | Element | State | Where |
 | --- | --- | --- |
 | Typed `inputs`, `id`, `if`, `with`, expressions, nested playbooks, `inputs: inherit` | Merged | #381 |
 | `inputs` and `settings` apart, a run replaces a written-out `with` value | Merged | #556 |
 | `plan` returns the skipped steps and the resolved settings | Merged | #561 |
-| Record references in block settings (`x-record`, `RecordContents`, `record_contents`) | Merged | #312 |
-| Text with expressions, `format()`, operand-returning `&&` and `\|\|` | Open PR | #516 |
-| `select` as a label, with its `dims` issues | Open PR | #523 |
-| `coordinate`, `list`, and `dict` inputs | Open PR | #533 |
-| `case()`, the cut, `excludes`, `selectable`, typed members | Steps 1 to 3 | No PR has them |
+| Record references in block settings (`x-record`, `RecordContents`) | Merged | #312 |
+| `record_contents` in `blocks/record_refs.py`, and `known_catalogue` and `known_playbooks` for the block libraries that a caller names | Open PR | #694 |
+| Text with expressions, `format()`, and `&&`, `\|\|`, and `!` that return a boolean | Merged | #516 |
+| `select` as a label, with its `dims` issues | Merged | #523 |
+| `coordinate`, `list`, and `dict` inputs, with a list of labels as a `list` of coordinate `items` | Merged | #533 |
+| `case()`, the cut, `excludes`, `selectable` | Merged | #516, #523 |
+| Typed members, and the check of a `coordinate` input against its `select` | Step 3 | No PR has them; `inputs.py` and the planner give every member as text |
 | Issues from every layer, with codes, and checks against the record | Steps 5 and 6 | No PR has them |
 | The address of a block run, its four errors, and the display `name` | Steps 7 and 8 | No PR has them |
 | The inputs that each expression in a `with` value reads | Step 10 | #635 finds them with regular expressions in the frontend |
-| A list or a range of labels in an input, a setting, and a `select` | Step 12 | No PR has them |
-| `minimum` and `maximum` on a `number` input, with every value checked through a pydantic type | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| A `range` input, a list or a range of labels in a setting and a `select` | Step 12 | No PR has them |
+| `minimum` and `maximum` on a `number` input, with every value checked through a pydantic type; they are to sit on `NumberItem`, so that a `list` of numbers takes them too | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
 | An `if` on an input | Step 13 | No PR has it |
 
 ## Steps
@@ -54,35 +56,39 @@ A step that changes `playbooks/syntax.py` also runs `uv run python -m playbook.p
 It also runs `pixi run docs-playbook-schema` in the repository root to check the reference page, which Git ignores, so the page is not committed.
 A step that changes what a user writes updates `docs/reference/playbook/syntax.md` in the same PR.
 
-1. Add `case()` to #516 and merge it.
+1. Add `case()` to #516. Done in #516.
    Files: `playbooks/expressions.py`, `playbooks/tests/test_expressions.py`, `playbooks/tests/test_planner.py`.
    `case` takes an odd number of arguments, at least three, as pairs of a condition and a value and then a default.
    Each condition must be a boolean.
    `case` evaluates only up to the first true condition.
    Check: a test for `case(inputs.years > 5, 'big', inputs.years > 2, 'mid', 'small')` with `years: 3` expects `'mid'`.
-2. Add the cut to #523.
+2. Add the cut to #523. Done in #523.
    Files: `blocks/core.py`, `blocks/registry.py`, `blocks/run.py`, `playbooks/validation.py`, `playbooks/execution.py`, and a new `blocks/tests/test_run.py`.
-   `BlockDims` gains `excludes` and `selectable`; `Block.__init__` loses its `selection` argument.
+   `BlockDims` gains `excludes` and `selectable`.
    `run_block(block, revision, selection)` gives the block a revision without each selected dimension, and writes each attribute value that the block commits back at the selected member.
-   It refuses a block that is not `selectable`, a dimension in `excludes` that still has labels, and a commit that wrote a dimension or a property.
-   `LocalBlockRunner` in `playbooks/execution.py` calls `run_block`, where it now calls the `run` of the block itself.
+   It refuses a block that is not `selectable`, and a dimension in `excludes` that still has labels.
+   It commits the whole record when the block keeps every member of each selected dimension, and otherwise refuses a commit that wrote a dimension or a property, or an attribute that the record does not declare or declares with breakpoints.
+   `LocalBlockRunner` in `playbooks/execution.py` calls `run_block_on`, which opens the `RevisionRef` and calls `run_block` with its selection.
    Step 1 of the [plan for the runner](runner.md) makes the same change in the `run-block` flow, in the same PR.
    `find_playbook_issues` and `raise_for_playbook_issues` take the selection of the starting revision.
    The `dims` check removes each selected dimension for the step and adds it back after the step.
    `_records_by_path` in `playbooks/validation.py` calls `RecordContents.without_dim` for each dimension that a step selects, as it now does only for the dimensions that a block removes.
-   A setting marked `RecordDimCoord` or `RecordProperty` on a selected dimension is then a `config` issue, because the block receives no such dimension.
-   Its message names the `select` of the step, and says to remove the setting or the selection.
-   Raise `CATALOGUE_VERSION` in `blocks/registry.py` from 2 to 3, because every block entry gains two keys.
+   With a `record`, a setting marked `RecordDimCoord` or `RecordProperty` on a selected dimension is then a `config` issue, because the record that the step receives has no such dimension.
+   Its message is the one of a value that the record does not have; it does not name the `select`.
+   A step that selects a different member from an enclosing `select`, or from the starting revision, is a `dims` issue.
+   `CATALOGUE_VERSION` in `blocks/registry.py` stays at 2, although every block entry gains two keys, because no code reads the version.
    Check: a test runs a block under `select` on a store with two members, and expects the other member unchanged.
    A second test gives a block a `RecordDimCoord("period")` setting under `select: {period: 2030}`, and expects one `config` issue at that setting.
-3. Rebase #533 onto #523 and onto the `inputs` and `settings` API of `main`, and keep the type of a member.
-   Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`.
-   Drop the commit of #533 that makes blocks read their selection.
-   The planner keeps a member as the whole number or the text that the document or the input gave, where it now turns every member into text.
-   A `coordinate` input whose value a `select` reads must name the dimension of that `select` in `dim`, or `find_playbook_issues` returns a `reference` issue.
-   Check: `find_playbook_issues` on `cluster-expand-dispatch-period` with `period: 2030` returns no issue, and `plan` gives the member as the whole number 2030.
-4. Merge #516, #523, and #533 in that order, each after the review of its own PR.
-   Check: `main` has `case()`, the cut, and the three input types, and the example playbook in the ADR's Decision section has no issue from `find_playbook_issues`.
+3. Keep the type of a member, which #533 merged without.
+   Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`, and their tests.
+   Today two places turn a member into text: `_resolve_item` in `playbooks/inputs.py` gives `str(value)` for a coordinate item, and `_selection` in `playbooks/planner.py` does the same for a `select`.
+   `_typed_labels` in `blocks/run.py` converts the text back when the block runs.
+   This step keeps the whole number or the text that the document or the input gave, in both places.
+   A `coordinate` input whose value a `select` reads must name the dimension of that `select` in `dim`, or `find_playbook_issues` returns a `dims` issue.
+   Check: `resolve_inputs` on `capacity-expansion` with `period: 2030` gives the whole number 2030, `find_playbook_issues` returns no issue, and `plan` gives the member as the whole number 2030.
+4. Merge #516, #523, and #533 in that order, each after the review of its own PR. Merged on 2026-12-10, without step 3.
+   Check: `main` has `case()`, the cut, and the three input types.
+   Once `playbook/feat/time-segments-cap` merges, the example playbook in the ADR's Decision section has no issue from `find_playbook_issues`; until then, `main` refuses its `minimum` and `maximum`.
 5. Return the issues of every layer, each with a code.
    Files: `playbooks/issues.py`, `playbooks/validation.py`, `playbooks/planner.py`, `playbooks/settings.py`, `playbooks/expressions.py`, `playbooks/inputs.py`, and their tests.
    `find_playbook_issues` now stops at the first input issue, so one wrong input hides every settings and `dims` issue.
@@ -140,18 +146,20 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
 11. Refuse a playbook that does not end with a result block.
     Files: `blocks/core.py`, `blocks/registry.py`, `playbooks/validation.py`, and their tests.
     `Block` gains `RESULT: ClassVar[bool] = False`, and the catalogue entry of a block gains `result`.
-    Raise `CATALOGUE_VERSION` by one.
     `find_playbook_issues` returns a `structure` issue when the last planned block step, nested steps included, has a block without `RESULT`.
     It checks the planned steps, so an `if` that skips the last result block also gives the issue.
     The message names the step and says that a playbook must end with a block whose output is a result, such as a capacity expansion or a dispatch.
     Step 7 of the [plan for `playbook-library`](playbook-library.md) sets the flag, in the same PR.
     Check: a test with `time_partition` as the last step expects one `structure` issue at that step.
     A second test with `if: ${{ inputs.run_dispatch }}` on the last step of the ADR's example expects no issue, because `expansion` is then the last planned step.
-12. Name a list or a range of labels in an input, a setting, and a `select`.
+12. Name a range of labels in an input, and a list or a range of labels in a setting and a `select`.
     Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`, `blocks/record_refs.py`, `blocks/run.py`, `blocks/registry.py`, and their tests.
-    A `coordinate` input gains `shape`, which is `one`, `list`, or `range`, with `one` as the default.
-    A `range` value is `{from, to}`, and includes both ends.
+    #533 already takes a list of labels as `{type: list, items: {type: coordinate, dim: period}}`, and no input gains a `shape` key.
+    A new input type `range` has `items`, which accepts only `{type: coordinate, dim: ...}` for now.
+    Its value is `{from, to}`, and includes both ends.
+    `inputs.py` refuses a `from` after its `to`, and checks each end as one label of the dimension.
     A new pydantic model `CoordRange` in `blocks/record_refs.py` has `from` and `to`, with an alias for `from`, which is a Python keyword.
+    Each bound has the type of the labels of its dimension: a whole number, or a date that JSON gives as ISO 8601 text, which `playbook` converts when it validates the value.
     `RecordDimCoord` reads the shape from the annotated type, `int`, `list[int]`, or `CoordRange`, and writes it into the marker as `{"kind": "coordinate", "dim": ..., "shape": ...}`.
     Today the marker has no shape, and `_check` takes one text value, although the docstring says that each item of a list is checked.
     `_check` is to check each item of a list and both ends of a range.
@@ -161,20 +169,20 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
     `datarecord` 0.1.0a3 takes both, and `Selection.lift` puts back a narrowed dimension, so `datarecord` needs no change.
     The `dims` check removes a dimension only for a `select` of one label; a list or a range keeps it.
     A dimension in `excludes` that a list or a range narrows is therefore a `dims` issue.
-    A `select` set by a `coordinate` input takes its shape from the declaration of the input, so this check needs no run value.
-    A `select` set by an input whose `dim` is not the dimension of the `select` is a `dims` issue.
+    A `select` can be set by a `coordinate` input, a `list` input of coordinates, or a `range` input, and takes its shape from the type of the input, so this check needs no run value.
+    A `select` set by an input whose `dim`, or the `dim` of whose `items`, is not the dimension of the `select` is a `dims` issue.
     A list or a range written out in a `select` with an expression in it is a `dims` issue; the value is labels only, or one whole expression.
     `_records_by_path` keeps only the selected labels of a narrowed dimension.
     With `record`, `find_playbook_issues` refuses a range on a dimension that is not ordered or whose labels are not numbers or dates.
-    The issue is `inputs` for an input, `config` for a setting, and `dims` for a `select` written out.
+    The issue is `inputs` for a `range` input, `config` for a setting, and `dims` for a `select` written out.
     Each label of a list or a range has the type of the labels of its dimension, as step 6 checks for one label.
-    Raise `CATALOGUE_VERSION` by one, because the marker of every coordinate setting gains `shape`.
     The catalogue of `playbook-library` is regenerated in the same PR.
     Check: a test runs a block under `select: {period: [2030, 2040]}` on a store with three periods, and expects the third unchanged.
     A second test gives a range input to a `select` on a dimension of names, and expects one `inputs` issue.
     A third test expects `shape: list` in the marker of `Annotated[list[int], RecordDimCoord("period")]`.
-    A fourth test gives `select: {period: ${{ inputs.periods }}}` with `periods` of shape `list` to a block that excludes `period`, without run values, and expects one `dims` issue.
-    A fifth test expects one `dims` issue each for an input on `weather_year` that sets a `select` on `period`, and for `select: {period: [${{ inputs.p }}, 2050]}`.
+    A fourth test gives `select: {period: "${{ inputs.periods }}"}` with `periods` declared as `{type: list, items: {type: coordinate, dim: period}}` to a block that excludes `period`, without run values, and expects one `dims` issue.
+    A fifth test expects one `dims` issue each for an input on `weather_year` that sets a `select` on `period`, and for `select: {period: ["${{ inputs.p }}", 2050]}`.
+    A sixth test expects one `inputs` issue for the range value `{from: 2050, to: 2030}` on `period`.
 13. Skip an input whose `if` is false.
     Files: `playbooks/syntax.py`, `playbooks/inputs.py`, `playbooks/planner.py`, `playbooks/validation.py`, `playbooks/playbook.schema.json`, and their tests.
     `_Input` gains `if_`, with the alias `if`, which is one expression that `check_expression` checks, as for the `if` of a step.

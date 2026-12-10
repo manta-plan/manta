@@ -19,6 +19,7 @@ Out of scope: playbooks stored in the database (manta-plan/manta#187).
 ## Decision
 
 The backend calls `playbook` for every answer about a playbook: `effective_inputs`, `apply_settings`, `find_playbook_issues`, and `plan`.
+It reads the playbooks and the catalogue of each block library that `MANTA_BLOCK_SOURCES` names once, at startup, through `known_playbooks` and `known_catalogue` of `playbook`, and imports no block library.
 For the MVP, it keeps reading a run from Prefect itself, in `services/run_service.py`, with two fixes.
 It reads only the `run-block` children of a playbook run, and one module has the names of Prefect states.
 It reads them without paging, because no playbook of the MVP has 200 block runs, the most that Prefect returns for one request.
@@ -26,10 +27,11 @@ After the MVP, the backend is to read the steps, failures, and logs of a run fro
 It gains one new source, the data record that a run starts from, which it reads for the dimensions, the labels, and the type of the labels.
 It reads the record in its own process with `datarecord`, which it already depends on, and only for a project that the user may read.
 We do not read labels through the datarecord session container, because that container has no endpoint for them and would need a new one.
+Only the frontend calls validation, so the check against the record can later move to that container to make it faster, without a change to the request or the answer.
 
 ## State
 
-The table below shows the state of each element in the backend on 9 December 2026.
+The table below shows the state of each element in the backend on 9 December 2026, with #547 and the stack of #685, #686, and #694 as of 10 December.
 
 | Element | State | Where |
 | --- | --- | --- |
@@ -40,11 +42,14 @@ The table below shows the state of each element in the backend on 9 December 202
 | The log of one step, for top-level steps only | Merged | #572 |
 | The cancel of a run, as Stop | Merged | #642 |
 | The results of a finished run as `result` references in `store.json` | Merged | #649 |
+| No `default_settings` in the playbook detail, and none merged into a run | Open PR | #685 |
+| Blocks and playbooks from each block library that `MANTA_BLOCK_SOURCES` names, read at startup | Open PR | #694 |
 | One error shape, and validation against the data record | Steps 2 to 4 | manta-plan/manta#269 |
 | Selections, and the steps, failures, logs, and output of a run | Steps 5 to 10 | manta-plan/manta#529, manta-plan/manta#480, manta-plan/manta#537, manta-plan/manta#370 |
-| No answer 501 for an input, the inputs that each expression reads, and the shape of a `coordinate` input | Steps 12 to 14 | manta-plan/manta#531 |
+| No answer 501 for an input, the inputs that each expression reads, and the `dim` and `items` of each input | Steps 12 to 14 | manta-plan/manta#531 |
 | `minimum` and `maximum` of a `number` input in the playbook detail | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
 | The skipped inputs of a draft | Step 15 | No PR has it |
+| The resolved settings of each step, stored on the run | Step 16 | No PR has it; #677 validates a loaded run against today's playbook in the frontend |
 
 The table below shows what each request of the playbook syntax returns on `main`.
 
@@ -57,7 +62,7 @@ The table below shows what each request of the playbook syntax returns on `main`
 
 `doc` is the playbook as written, with each nested playbook written out in place and no expression evaluated.
 `blocks` has the summary and the settings schema of each block that a step runs.
-`default_settings` has the default settings of a playbook by step id, until #547 removes their files.
+`default_settings` is empty for every playbook since #547 removed their files, and #685 removes the key.
 The validation and run requests take the same two mappings: `inputs` by input name, and `settings` by step path.
 The backend refuses any other key with HTTP 422, and stores `inputs` and `settings` in two JSONB columns of the `runs` table, as the request gave them.
 
@@ -70,11 +75,12 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
 1. Follow the open `playbook` PRs as they merge.
    Files: `services/playbook_service.py`, `services/results/playbook_result.py`, `tests/unit/services/test_playbook_service.py`.
    After #533, `GetPlaybookResult.inputs` returns `coordinate` inputs with their `dim`, and `list` and `dict` inputs.
-   An issue about one entry of a `dict` has an `input_path` of two parts (manta-plan/manta#531).
-   After #547, the playbook detail drops `default_settings`, and `PlaybookService.run_playbook` calls `apply_settings` once, with the settings of the run.
-   Check: a test gets the detail of `cluster-expand-dispatch-period` and expects `{"type": "coordinate", "dim": "period"}` in `inputs`.
-2. Answer every refused request in one shape.
-   Files: the exception handlers of the app, `services/playbook_service.py`, `services/run_service.py`, the request models under `routes/v1/requests/`, and their tests.
+   Since #533, an issue about one entry of a `dict` or a `list` has an `input_path` of two parts, and of three for a list inside a `dict`.
+   The frontend's `splitInputIssues` still drops a longer path, which step 2 of the [plan for the frontend](frontend.md) covers.
+   #685 drops `default_settings` from the playbook detail, and `PlaybookService.run_playbook` calls `apply_settings` once, with the settings of the run.
+   Check: a test gets the detail of `capacity-expansion` and expects `{"type": "coordinate", "dim": "period"}` in `inputs`.
+2. Answer every refused request in one shape, from one set of error classes.
+   Files: a new `errors.py`, the exception handlers of the app, `services/playbook_service.py`, `services/run_service.py`, the request models under `routes/v1/requests/`, and their tests.
    Today a refused run has an object with `message` and `issues`.
    A missing revision and a run limit have plain text.
    A misspelt key has a list from pydantic.
@@ -82,7 +88,12 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    Each issue has the `code` of step 5 of the [plan for `playbook`](playbook.md).
    A key that a request does not have becomes an issue with the path of that key.
    The codes include `run.limit_reached`, `record.revision_missing`, and `record.unreadable`.
+   `errors.py` has a base class `MantaError` with a `code`, a `message`, and optional `issues`, and one subclass for each HTTP status that the backend answers with, such as `NotFoundError` for 404, `ConflictError` for 409, `InvalidRequestError` for 422, and `NotSupportedError` for 501.
+   One exception handler, registered on the app, turns any `MantaError` into the answer above, and sends no traceback.
+   Services raise these errors in place of `HTTPException`, as `_step_not_found` in `services/run_service.py` does today, so a route maps no error itself.
+   Any other exception is a 500 with the code `internal.error` and a fixed message, and its traceback goes to the log only.
    Check: a test for each of the four cases above expects a `code` and a `message`, and no text from pydantic.
+   A second test raises each subclass of `MantaError` in a service, and expects its status and its `code`, and no traceback.
 3. Read a data record for validation.
    Files: `services/datarecord_store_service.py`, and its tests.
    A new method opens the revision with `open_revision` and the workspace of `config/datarecord_config.py`.
@@ -110,20 +121,25 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    `ValidatePlaybookConfigResult` gains `resolved_select`, with the selection of each block step by step path and every expression evaluated.
    It is `null` when validation finds an issue of a kind that stops the plan.
    This step closes manta-plan/manta#529, with the `select` of a run step in step 6.
-   Check: a test with the input `period: 2030` expects `{"expansion": {"period": 2030}, "dispatch": {"period": 2030}}`.
+   Check: a test validates `capacity-expansion-plus-dispatch` with `dispatch_period: 2030`, and expects `{"expansion_overnight": {"period": 2030}, "dispatch": {"period": 2030}}`.
 6. List the steps of a run by step path.
-   Files: `services/run_service.py`, a new `services/prefect_states.py`, `services/results/run_result.py`, `tests/unit/services/test_run_service.py`, `tests/integration/routes/v1/test_run_route.py`.
-   `get_run_steps` builds its rows from the `run-block` flow runs under the playbook run and from `walk_planned`, so it returns one row for each block step, nested steps included.
+   Files: `services/run_service.py`, a new `services/prefect_states.py`, `services/results/run_result.py`, `config/example_run.json`, a new migration under `migrations/versions/`, `tests/unit/services/test_run_service.py`, `tests/integration/routes/v1/test_run_route.py`.
+   `get_run_steps` builds its rows from the `run-block` flow runs under the playbook run and from `walk_planned`, so it returns one row for each planned block step, nested steps included.
+   A step whose `if` is false has no row; step 5 of the [plan for the frontend](frontend.md) lists it from the playbook document, greyed out.
    It filters the child flow runs by the name of the `run-block` flow, so a `check-settings` flow run is not a row.
-   It matches a block run to its step by the `step_path` parameter.
-   A block run that was started before step 2 of the [plan for the runner](runner.md) has only `step_name`, which it reads in its place.
+   It matches a block run to its step by its `step_name` parameter, which the runner already sets to the step path joined with `/`.
+   Today `_step_block_run` and the rows of `run_service.py` look a block run up by the `id` of a top-level step, which is why a nested step shows as `UNKNOWN`.
    A row has `path` in place of `name`, the `select` of its step, and no row has the status `UNKNOWN`.
    `prefect_states.py` maps the names of Prefect states to the statuses of Manta.
    It is the only module that names a Prefect state, such as the `TimedOut` name that `run_service.py` imports today.
    A `path` is text joined with `/`, where manta-plan/manta#480 asks for a list.
    This step closes that issue.
+   The example run that every new project starts with is served from `Run.snapshot`, not from Prefect, and stores each step as a row with `name`.
+   The step rewrites `config/example_run.json` with `path` in place of `name`, and adds an Alembic migration that renames the key in the `steps` of every `runs.snapshot`.
+   Every step of the example run is a top-level step, so its `path` is its old `name`, and the run does not need to be recorded again.
    Check: a test with a nested playbook expects a row with the path `plan/expansion_myopic` and the status of its block run.
-   A second test with one `run-block` child and one `check-settings` child expects no row for `check-settings`.
+   A second test with one `run-block` child and one `check-settings` child expects no row for `check-settings`, and no row for a skipped nested step.
+   A third test seeds the example project and expects the rows of its run with `path`, and a test of the migration expects `path` in a snapshot stored with `name`.
 7. Return why a run or a step failed.
    Files: `services/results/run_result.py`, `services/run_service.py`, `services/prefect_states.py`, and their tests.
    `GetRunResult` and each run step gain `failure`, with a `code`, a `message`, and `issues` in the shape of the issues of validation.
@@ -153,9 +169,11 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
    After step 11 of the [plan for `playbook`](playbook.md), `publish_results` reads the `result` flag of each block from the catalogue, and `RESULT_BLOCKS` goes.
    Each reference has `kind`, `run`, and `step`, and all have the same weight.
    `StoreReference` gains an optional `role`, which is `output` for the last published step of the run and `intermediate` for an earlier one.
+   A run published before this step keeps references without a `role`, and the Inspect tab lists them without an output.
    The published references are where the results of a run live, so this step adds no migration and no table.
    It closes manta-plan/manta#370.
    Check: a test publishes a completed run of three steps and expects one reference with the role `output` for the third step, and the role `intermediate` on the others.
+   `services/example_data_service.py` copies the `store.json` of the example project from the example data folder, so a `result` reference of the example run has no `role` until that copy is updated, and the Inspect tab lists it without an output, as for any run published before this step.
 10. Write a step path in one format.
     Files: `services/playbook_service.py`, `services/results/playbook_result.py`, `services/results/run_result.py`, and their tests.
     `skipped_steps`, the `step_path` of an issue, and the `path` of a run step are text joined with `/`.
@@ -166,22 +184,24 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
     The state message is "Stopped by the user.", and the run has no `failure`.
     The route answers 409 for a run that has finished.
 12. Remove the answer 501 for an input that the run form cannot enter.
-    File: `services/playbook_service.py` (`_check_input`, which #533 adds).
+    File: `services/playbook_service.py` (`_check_input` and `_lacks_default`, which #533 added).
+    Today the backend answers 501 on the detail, validation, and run requests for a playbook with a `coordinate` or `list` input without a default, or a `dict` entry that needs a value, inherited inputs included.
     This step follows step 3 of the [plan for the frontend](frontend.md).
-    Check: a playbook with a required `coordinate` input returns its detail with status 200.
+    Check: a playbook with a `coordinate` input without a default returns its detail with status 200.
 13. Return the inputs that each expression in a `with` value reads.
     Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
     `ValidatePlaybookConfigResult` and `GetPlaybookResult` gain `expression_inputs`, from `expression_inputs` of step 10 of the [plan for `playbook`](playbook.md).
     It is by step path and then by setting path, and it does not depend on the inputs of a draft.
     The frontend then reads it, and parses no expression.
     Check: a test gets the detail of `capacity-expansion-plus-dispatch` and expects `["solver_name"]` at `optimize_config.solver_name` of `expansion_overnight`.
-14. Return the shape of each `coordinate` input and record reference.
+14. Return the type and the dimension of each input that names labels, and the shape of each record reference.
     Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
-    `GetPlaybookResult.inputs` returns each `coordinate` input with its `dim` and its `shape`.
+    `GetPlaybookResult.inputs` returns each input with its type, its `dim`, and its `items`, which include the `range` input of step 12 of the [plan for `playbook`](playbook.md).
+    No input has a `shape`; the frontend reads the shape from the type.
     The catalogue schema of a setting keeps the `x-record` marker with its `shape`, as step 12 of the [plan for `playbook`](playbook.md) writes it.
     Validation returns the issue of a range on a dimension that is not ordered, or whose labels are not numbers or dates, at its input or setting.
     This step follows step 12 of the [plan for `playbook`](playbook.md).
-    Check: a test gets the detail of a playbook with `{type: coordinate, dim: period, shape: list}` and expects that `shape` in `inputs`.
+    Check: a test gets the detail of a playbook with `{type: range, items: {type: coordinate, dim: period}}` and expects that input in `inputs`.
     A second test validates a range on a dimension of names and expects one `inputs` issue at that input.
 15. Return the skipped inputs of a draft.
     Files: `services/results/playbook_result.py`, `services/playbook_service.py`, and their tests.
@@ -192,6 +212,16 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
     Regenerate `docs/reference/backend/openapi.json` with `pixi run docs-openapi`.
     This step follows step 13 of the [plan for `playbook`](playbook.md).
     Check: a test validates `capacity-expansion` with `expansion_mode: myopic` and `period: 2030`, and expects no issue and `["period"]` in `skipped_inputs`.
+16. Store the resolved settings of each step on a run.
+    Files: `entities/run.py`, a new migration under `migrations/versions/`, `services/playbook_service.py` (`run_playbook`), `services/run_service.py`, `services/results/run_result.py`, and their tests.
+    Since #677, the frontend validates a loaded run against today's playbook to show its settings, which can differ from what its blocks received.
+    The backend already calls `apply_settings` and validation before it starts a run.
+    When it creates the run, it stores the resolved settings of each step, by step path, in a new JSONB column of the `runs` table.
+    `GetRunResult` returns them as `resolved_settings`.
+    This covers a step that never started, and needs no read from Prefect.
+    The step adds a field and removes none, so it is not a breaking change.
+    Check: a test creates a run of `capacity-expansion` with `period: 2030`, and expects `resolved_settings` on the run with the settings of `expansion_overnight`.
+    A second test changes the playbook after the run, and expects the `resolved_settings` of the run unchanged.
 
 ## Risks
 
@@ -199,9 +229,9 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
   Step 4 reads only the dimensions that the playbook refers to, and keeps each by revision id and dimension.
 - Steps 2, 6, and 10 change the shape of a response, so each is a breaking change with a `feat!` title.
   The frontend step that follows each one merges in the same release.
-- A run from before step 6 has block runs without `step_path`.
-  Step 6 reads `step_name` for those.
-  A run in the `when` and `globals` format is deleted by a script that the PR of step 6 adds and documents.
+- A run in the `when` and `globals` format is deleted by a script that the PR of step 6 adds and documents.
+- The results of a run may later be found from the output revision ids that the metadata of its Prefect runs holds, and not from `result` references.
+  Step 9 keeps the `role` on the references, so that change would replace only the reader of the references.
 - The backend depends on the names of the runner's flows and parameters.
   Step 6 keeps those names as constants in `prefect_states.py`, so a rename in the runner changes one module of the backend.
 
@@ -209,7 +239,7 @@ A step that changes a route, a request, or a result also runs `pixi run docs-ope
 
 - `uv run pytest` passes in `backend/`.
 - `docs/reference/backend/openapi.json` is current.
-- For `cluster-expand-dispatch-period`, validation returns `resolved_select`.
+- For `capacity-expansion-plus-dispatch`, validation returns `resolved_select`.
   The steps of a run return one row per block step by path.
 - No row in the steps of a run has the status `UNKNOWN`.
 - Every failed run and failed step has a `failure` with a code.

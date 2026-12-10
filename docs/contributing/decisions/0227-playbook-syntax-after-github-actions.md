@@ -61,8 +61,8 @@ For instance, we keep a data record as the input and output of every step.
 We also add a `select` key that filters this data record.
 The playbook below shows the syntax:
 
-```yaml title="cluster_expand_dispatch_period.yaml"
-name: cluster-expand-dispatch-period
+```yaml title="example.yaml"
+name: example-expand-dispatch-period
 
 inputs:
   period:
@@ -121,8 +121,10 @@ The user sets every other setting for one run.
 - The path of a step is the `id` of each step around it and its own, joined with `/`, such as `plan/expansion_myopic`.
   The API writes a step path as this text in every place.
 - A playbook declares its `inputs`, each with a type, and optionally a default and a description.
-  The types are `string`, `number`, `boolean`, `choice`, `coordinate`, `list`, and `dict`.
-  A `coordinate` input names one label, a list of labels, or a range of labels of a dimension, as [Types of dimension labels](#types-of-dimension-labels) describes.
+  The types are `string`, `number`, `boolean`, `choice`, `coordinate`, `list`, `dict`, and `range`.
+  A `list` input declares the type of its entries in `items`.
+  A `dict` input declares its entries under `properties`, each with its own type and default, and has no default of its own.
+  A `coordinate` input names one label of a dimension, a `list` of coordinates names a list of labels, and a `range` input names a range of labels, as [Types of dimension labels](#types-of-dimension-labels) describes.
 - A `number` input can set `minimum` and `maximum`, both inclusive, and `playbook` refuses a value outside them before the run starts.
   An author uses them to keep the time and memory of a run within limits, such as `maximum: 1000` on time segments.
   `playbook` refuses a playbook whose `minimum` is greater than its `maximum`, or whose `default` is outside them.
@@ -145,16 +147,19 @@ The user sets every other setting for one run.
 A run can take hours, so Manta reports as many problems as possible before any block starts.
 The steps that run, and the settings of each, therefore follow from values that are known before the run.
 
-- The `if` of a step is one expression that refers only to inputs, and the step runs only when the expression is true.
+- The `if` of a step is one expression that refers only to inputs.
+  `playbook` leaves the step out when the value of its `if` is `false`, `0`, `''`, or `null`.
 - The `if` of an input refers only to other inputs, and `playbook` refuses a playbook whose inputs refer to each other in a cycle.
   An input whose `if` is false is skipped: `playbook` checks no value for it and gives it to no expression.
   `playbook` ignores a value that a run gives a skipped input, so a draft keeps the value while the user switches between options.
   A step that runs and reads a skipped input is an issue of the playbook.
 - An expression has comparisons, `&&`, `||`, `!`, brackets, literals, and the functions `format()` and `case()`.
-- `format(f_string, ref)` completes a format string with the value of a referenced item, as in `format('seg_{0}', inputs.segments)`.
+- `format(text, value, …)` replaces each `{n}` in `text` with the value at position `n`, as in `format('seg_{0}', inputs.segments)`.
+  `{{` and `}}` stand for literal braces.
 - `case(condition, value, …, default)` returns the value of the first condition that is true, as in `case(inputs.segments != null, format('seg_{0}', inputs.segments), null)`.
-- `&&` and `||` return one of their operands, as they do in GitHub Actions, so `a && b || c` also gives a conditional value.
-  It gives `c` whenever `b` is `false`, `0`, `''`, or `null`, so `case(a, b, c)` is the form to use for a conditional value.
+  It is the only way to write a conditional value.
+- `&&`, `||`, and `!` return `true` or `false`, and treat `false`, `0`, `''`, and `null` as false.
+  In GitHub Actions, `&&` and `||` return one of their operands; a playbook departs from that, so `a && b || c` is a condition and never a value.
 - Only `playbook` evaluates an expression.
   The backend and the runner call `playbook`; the frontend asks the backend which steps and inputs a run leaves out.
   The backend also returns the inputs that each expression in a `with` value reads, so the frontend parses no expression.
@@ -200,7 +205,7 @@ Examples are `select: {period: 2030}`, `select: {period: [2030, 2040]}`, and `se
   With a list or a range, the block receives the dimension with only the selected members.
 - A block that needs the member reads it from `labels` on the `Selection` of `datarecord` that it receives as its record.
   `overnight_capacity_expansion` reads the year this way, to remove the cohorts that are not built in it.
-- `datarecord` writes what the block commits back at the selected members, through `Selection.lift`, and leaves the data at every other member as it was.
+- `run_block` of `playbook` writes what the block commits back at the selected members, through `Selection.lift` of `datarecord`, and leaves the data at every other member as it was.
   The one exception is an attribute that no selected dimension indexes: it has one value for every member, so a block that writes it changes it at every member.
   `lift` also puts back a dimension that is a part of a compound label, such as `period` inside `snapshot`.
 - When the step ends, the selected dimension is back in the data.
@@ -216,11 +221,13 @@ Examples are `select: {period: 2030}`, `select: {period: [2030, 2040]}`, and `se
   A list or a range of periods leaves `period` in the data, so it does not meet `excludes`.
   `rolling_horizon_dispatch` runs with or without `period`.
 - A block that writes a dimension or a property declares that it is not `selectable`, and cannot run under a `select`.
+- A step that selects a different member from an enclosing `select`, or from the selection of the starting revision, is a `dims` issue.
 
 `playbook` checks the dimensions that every step receives before the run, from the declarations of the blocks alone.
 
 Currently the PyPSA tool of `datarecord` writes the results of a network over a selection, but refuses a full export over one.
-A block that adds components under a `select`, as the dispatch block does when it adds load shedding, needs that full export (`datarecord` issue not yet raised).
+Until it accepts one, `whole_network` and `write_network` of `playbook-library` undo a selection of `period` alone (`datarecord` issue not yet raised).
+A block that adds components, as the dispatch block does when it adds load shedding, therefore runs under a `select` on `period`, and is refused under a `select` on any other dimension.
 
 ### Capacities between steps
 
@@ -234,31 +241,39 @@ A run cannot change the rule of a block.
 
 ### Types of dimension labels
 
-A `coordinate` input, a `select`, and a block setting that names a label all need the labels of a dimension and their type.
+An input, a `select`, and a block setting that name a label all need the labels of a dimension and their type.
 For instance, a label of `period` is a whole number, so `2030` can be used to select it but `'2030'` cannot.
 
-- A `coordinate` input names its dimension in `dim`, and the shape of its value in `shape`: `one` (the default), `list`, or `range`.
-  For instance, `{type: coordinate, dim: period, shape: list}` takes `[2030, 2040]`.
-  A `range` value is `{from: <label>, to: <label>}`, and includes both ends.
+- An input names one label, a list of labels, or a range of labels through its type, and no input has a `shape` key.
+  `{type: coordinate, dim: period}` takes one label, such as `2030`.
+  `{type: list, items: {type: coordinate, dim: period}}` takes a list of labels, such as `[2030, 2040]`.
+  `{type: range, items: {type: coordinate, dim: period}}` takes a range of labels, such as `{from: 2030, to: 2050}`, which includes both ends.
+  The `items` of a `range` input are currently always a `coordinate`.
+- Validation refuses a `range` input whose dimension is not ordered or whose labels are not numbers or dates, and a value whose `from` comes after its `to`.
+  It checks each end as one label of that dimension.
+- In JSON, a date label is ISO 8601 text, such as `"2026-01-01T00:00:00"`; `playbook` converts each label to the type of its dimension when it validates the value, so `select` receives a date.
 - A block setting that names contents of the data record has an `x-record` entry in its JSON schema.
   The entry has the dimension and the kind of content: a property, a coordinate, or a name of a property that the block creates.
   For a coordinate, `RecordDimCoord` reads the shape from the annotated type and writes it into the `x-record` entry.
   `Annotated[int, RecordDimCoord("period")]` is `one`, `Annotated[list[int], RecordDimCoord("period")]` is `list`, and `Annotated[CoordRange, RecordDimCoord("timestep")]` is `range`.
-- A `coordinate` input of any shape can set a `select`, as in `select: {period: ${{ inputs.periods }}}`.
+  Nobody writes the marker by hand.
+- A `coordinate` input, a `list` input of coordinates, or a `range` input can set a `select`, as in `select: {period: "${{ inputs.periods }}"}`.
   The expression is the whole value, so `playbook` passes the run value to `select` unchanged: `2030`, `[2030, 2040]`, or `{from: 2030, to: 2050}`.
-  The `dim` of the input must be the dimension that the `select` names; otherwise `find_playbook_issues` returns a `dims` issue.
-  The shape of the selection is the shape that the input declares, so the `excludes` check runs before any value is given.
+  The `dim` of the input, or of its `items`, must be the dimension that the `select` names; otherwise `find_playbook_issues` returns a `dims` issue.
+  The type of the input gives the shape of the selection, so the `excludes` check runs before any value is given.
 - A list or a range written out in a `select` contains labels only, and no expression.
-  `find_playbook_issues` returns a `dims` issue for `select: {period: {from: ${{ inputs.start }}, to: 2050}}`; an input of shape `range` sets that selection instead.
+  `find_playbook_issues` returns a `dims` issue for `select: {period: {from: "${{ inputs.start }}", to: 2050}}`; a `range` input sets that selection instead.
 - Every label in a list or a range has the type of the labels of its dimension, as one label does.
 - A range needs an ordered dimension whose labels are numbers or dates.
-  On any other dimension, `find_playbook_issues` returns an issue: `inputs` for an input, `config` for a setting, and `dims` for a `select` written out.
+  On any other dimension, `find_playbook_issues` returns an issue: `inputs` for a `range` input, `config` for a setting, and `dims` for a `select` written out.
 - The type comes from the schema in the manifest of the data record that a run starts from, and never from the playbook.
 - The backend reads the dimensions, the labels, and their type from that record for validation.
   Validation refuses a member or a coordinate value that the record does not have, and a comparison between values of two types.
 - The frontend reads the labels for a field of the run form through the datarecord session of the project, which it already uses to show results.
-- The frontend has one label picker for inputs and settings, and its field depends on the shape.
-  For `one` it is a dropdown that filters as the user types, for `list` a multiselect, and for `range` a slider over the ordered labels.
+- The frontend has one label picker for inputs and settings, and its field depends on the dimension and the shape.
+  For an input, the type gives the shape: a `coordinate` is `one`, a `list` of coordinates is `list`, and a `range` is `range`.
+  For a setting, the `x-record` marker gives it.
+  For `one` the field is a dropdown that filters as the user types, for `list` a multiselect, and for `range` a slider over the ordered labels.
   For a long dimension of names, the dropdown or the multiselect can open a table instead.
 
 A playbook may name a part of a compound dimension, but never the compound dimension itself.
@@ -271,13 +286,14 @@ A `select` or a `coordinate` input on `timestep` therefore works only on a recor
 
 The output of a run is the revision that its last step returned.
 After steps that select one member after another, it has the results at every selected member.
+A myopic step gives one result: since [#660][], `myopic_capacity_expansion` aggregates once, solves every period on the merged network, and writes one revision with every period.
 The revision of each earlier step is an intermediate result.
 When a run has completed, the backend publishes its results as references of the kind `result` in the store's `store.json`.
 [ADR 637][adr-637] decides this, and [#649][] builds it.
 It publishes each step whose block declares `RESULT`, such as the capacity expansion and dispatch blocks.
 The flag replaces the constant `RESULT_BLOCKS` of the backend, as ADR 637 proposes.
 A playbook must end with such a block: `playbook` refuses one whose last planned step has a block without `RESULT`, with a `structure` issue.
-The output of a run is therefore always published.
+The output of a run is therefore published, unless a user deletes its reference, which the routes of [#585][] allow for any reference but `base`.
 Each reference has a `role`, which is `output` for the last step and `intermediate` for an earlier one.
 Manta adds no table to Postgres for results.
 The frontend lists the intermediate results under the output of the run, with less weight, so that a user can inspect any of them.
@@ -287,6 +303,7 @@ The frontend lists the intermediate results under the output of the run, with le
 A user sees most problems while they edit a run, not after they press Start.
 
 - The validation endpoint of the backend is the one check of a draft, and the frontend calls it after every change to an input or a setting.
+  Since [#677][], the frontend also validates a loaded run against today's playbook, until it reads the resolved settings of the run from the backend.
 - `find_playbook_issues` returns the issues of every layer at once, so a wrong input does not hide a wrong setting.
 - A block states each rule of its settings in its JSON schema where the schema can express it, so the backend checks the rule without importing the block.
   The frontend has no copy of a block's rule.
@@ -356,11 +373,13 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - Manta could read `timestep` as `snapshot` in a record without investment periods.
   That is logic for one dimension of one tool.
   The tool that builds the record is the place that knows the difference.
-- `list` and `dict` inputs could name several labels and a range.
-  The frontend then cannot tell a list or a dict that names labels from one that does not.
-  A setting would also need a description other than that of an input.
-- A separate `range` input type and a separate `RecordDimRange` could describe a range.
-  Inputs and settings would then describe the same thing in two ways.
+- A `coordinate` input could take a `shape` key of `one`, `list`, or `range`.
+  [#533][] already writes a list of labels as a `list` input with coordinate `items`.
+  Two forms for one list would each need their own checks and their own field in the run form.
+- A `range` input could also take a range of plain numbers.
+  We leave that for when a block needs one.
+- A separate `RecordDimRange` could describe a range in a block setting.
+  `RecordDimCoord` already reads the shape from the Python type, so a second marker would describe the same thing twice.
 - A member could travel as text.
   `playbook` then cannot check it against the type of its dimension; both `2030` and `'2030'` pass the check.
 - A playbook could declare the type of the labels of each dimension in `initial_data`.
@@ -369,9 +388,11 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - A second evaluator in the frontend could show which steps run without a request.
   Manta would have two evaluators, in Python and in TypeScript.
   Wherever they differ the frontend shows steps that the run does not run.
-- The backend could store the resolved settings of a run, or read its inputs and settings back from Prefect.
-  The resolved settings include the values that `with` sets through an expression, which the backend refuses for a new run.
-  Prefect has the playbook document with the settings already merged, so it cannot show what the caller sent.
+- The backend could store only the resolved settings of a run, or read its inputs and settings back from Prefect.
+  The resolved settings include the values that `with` sets through an expression, which the backend refuses for a new run, so "Run again" cannot post them.
+  Prefect has the playbook document with the settings already merged, so it cannot show what the caller sent, and it has nothing for a step that never started.
+- The frontend could validate a loaded run against today's playbook to show its settings, as [#677][] does.
+  A change to the playbook after the run then changes the settings that the run shows.
 - The frontend could find the setting at fault in the text of an error message.
   Each block words its messages in its own way, so the frontend would match text that changes without notice.
 - The frontend could keep a copy of each rule of a block, to check it without a request.
@@ -428,15 +449,18 @@ Checking a run, dispatching it, and listing its steps all use `plan`, so they ca
 
 `run_block` gives a block the revision cut to the selection of its step.
 `run_block` passes a list of members as a list, and a range as a `slice` with both ends included, which `select` of `datarecord` takes today.
-`datarecord` writes what the block commits back at the selected members.
+`run_block` writes what the block commits back at the selected members, through `Selection.lift` of `datarecord`.
 Each block run has an address, which is the path of its step, such as `plan/expansion_myopic`.
 A `BlockRunner` raises one of four errors of `playbook` for a block that failed, crashed, timed out, or was cancelled.
 `record_contents` returns the labels of a dimension with their type, whether the dimension is ordered, and the parts of a compound label.
 It needs only `datarecord`, so the backend reads a record with it and does not import a block library.
+`playbook` reads no setting to find a block library, so its caller names the libraries.
+`known_catalogue` and `known_playbooks` read the committed catalogue and the playbooks of each library that the caller names, without importing a block ([#694][]).
 
 ### `playbook-library`
 
 `playbook-library` contains the blocks, their catalogue, and the playbooks that Manta ships.
+It is one block library; an instance can name others beside it.
 A block has no setting that narrows its data to a member.
 It declares the dimensions it requires and excludes, and whether it runs under a `select`.
 A block states each rule between its settings in its JSON schema where the schema can express it, so the backend checks the rule without importing the block.
@@ -445,16 +469,19 @@ A block states each rule between its settings in its JSON schema where the schem
 
 The backend starts a `run-playbook` flow run with the playbook document and the input values.
 Before the first block, the playbook worker starts one `check-settings` flow run per block environment, which builds the settings model of every planned block.
-It then starts one `run-block` flow run for each block, with its settings, the `RevisionRef` with the selection of its step, and the step path.
-A failed block publishes the class and the message of its error, and the setting at fault where the block names one, without the traceback.
+It then starts one `run-block` flow run for each block, with its settings, the `RevisionRef` with the selection of its step, the step path, and the `module:Class` of the block from the catalogue.
+The block container imports that module and no other, so it needs no list of block libraries ([#694][]).
+A failed block publishes the message of a `BlockRunError` and the setting at fault where the block names one; any other error publishes a fixed message that points to its log.
 A cancel of the run also cancels the block run in flight.
 
 ### Backend
 
 The backend is the one place where the frontend learns what a playbook does with a set of values.
+At startup, it reads the playbooks and the catalogue of each block library that `MANTA_BLOCK_SOURCES` names, through `known_playbooks` and `known_catalogue`.
 It calls `playbook` for every answer, and reads the dimensions, the labels, and their type from the data record of the project for validation.
 A validation request and a run request take the same two mappings: `inputs` by input name, and `settings` by step path.
-The backend stores both on the run as sent.
+The backend stores both on the run as sent, with the resolved settings of each step by step path, and returns those as `resolved_settings` with the run.
+A refused request comes from one error class of the backend, which has one HTTP status and one `code`, and one exception handler writes the answer without a traceback.
 It lists the steps of a run by step path, from the `run-block` flow runs in Prefect.
 Every refused request and every failure has a `code` and a `message`.
 Where a problem has a place, it also has `issues` with the path of the step and of the input or setting at fault.
@@ -498,9 +525,11 @@ Each step receives the revision of the step before it; it cannot read the result
 A playbook follows the syntax of a GitHub Actions workflow, but it has no `on` and no `jobs`.
 GitHub Actions cannot run it.
 
-### A step with `select` writes at the selected members only
+### A step with `select` writes indexed attributes at the selected members only
 
-A block under a `select` cannot write a dimension or a property, because every member shares them.
+A block under a `select` writes attributes at the selected members, because every member shares a dimension or a property.
+It may also commit the whole record, as long as the record keeps every member of each selected dimension, which is how the dispatch block adds load shedding.
+`run_block` refuses any other write of a dimension or a property, and an attribute that the record does not declare or declares with breakpoints.
 An attribute that no selected dimension indexes also has one value for every member, so a block that writes it changes it at every member.
 The results of a step with `select` exist only at the members that it selects.
 The Inspect tab therefore offers only the periods that a run solved ([#545][]).
@@ -518,7 +547,8 @@ Once the backend reads the record, `initial_data` is deprecated, and `playbook` 
 The frontend has no evaluator, so it asks the backend which steps a run leaves out.
 While the inputs have an issue, the backend returns no plan.
 The frontend then shows every step.
-The backend stores the inputs and settings that the caller sent, not the settings that each block received.
+The backend stores the inputs and settings that the caller sent, and the resolved settings of each step, which it works out before it starts the run.
+A past run therefore shows the settings that its blocks received, even after the playbook changes, and even for a step that never started.
 For the MVP, it reads the steps, failures, and logs of a run from Prefect, without paging.
 No playbook of the MVP has 200 block runs, which is the most that Prefect returns for one request ([#572][]).
 A PR that renames a flow or a parameter of the runner changes the backend too.
@@ -546,13 +576,18 @@ Read this ADR again then, because its run request sends the inputs and settings 
 [#488]: https://github.com/manta-plan/manta/issues/488
 [#516]: https://github.com/manta-plan/manta/pull/516
 [#523]: https://github.com/manta-plan/manta/pull/523
+[#533]: https://github.com/manta-plan/manta/pull/533
 [#545]: https://github.com/manta-plan/manta/issues/545
 [#551]: https://github.com/manta-plan/manta/pull/551
 [#556]: https://github.com/manta-plan/manta/pull/556
 [#561]: https://github.com/manta-plan/manta/pull/561
 [#572]: https://github.com/manta-plan/manta/pull/572
+[#585]: https://github.com/manta-plan/manta/pull/585
 [#614]: https://github.com/manta-plan/manta/pull/614
 [#642]: https://github.com/manta-plan/manta/pull/642
 [#649]: https://github.com/manta-plan/manta/pull/649
+[#660]: https://github.com/manta-plan/manta/pull/660
+[#677]: https://github.com/manta-plan/manta/pull/677
+[#694]: https://github.com/manta-plan/manta/pull/694
 [adr-637]: 0637-publish-the-results-of-a-finished-run-as-references.md
 [datarecord#205]: https://github.com/energy-models/datarecord/issues/205
