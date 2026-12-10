@@ -21,27 +21,18 @@ describe("statistics per level", () => {
     expect(statisticsFor({ kind: "entity", entity: "g" }, true)).toEqual([]);
   });
 
-  it("defaults to run results in Inspect and keeps starting statistics available", () => {
+  it("shows only inputs in Build and defaults to run results in Inspect", () => {
     const level: Level = { kind: "all-entities" };
     const build = statisticsFor(level, false);
     const inspect = statisticsFor(level, true);
-    expect(build[0].result).toBe(false);
     expect(inspect[0].result).toBe(true);
-    expect(inspect.filter((s) => !s.result).map((s) => s.label)).toEqual(
-      build.filter((s) => !s.result).map((s) => s.label),
-    );
+    expect(inspect.filter((s) => !s.result).map((s) => s.label)).toEqual(build.map((s) => s.label));
     expect(inspect).toContainEqual(
       expect.objectContaining({ label: "Starting load vs renewables", result: false }),
     );
     expect(inspect).toContainEqual(
       expect.objectContaining({ label: "Actual load vs renewables", result: true }),
     );
-  });
-
-  it("marks run result statistics, which Build greys out", () => {
-    const all = statisticsFor({ kind: "all-entities" }, false);
-    expect(all.find((s) => s.label === "Dispatch by carrier")?.result).toBe(true);
-    expect(all.find((s) => s.label === "Load duration curve")?.result).toBe(false);
   });
 
   it("drops capacity by carrier on a carrier level", () => {

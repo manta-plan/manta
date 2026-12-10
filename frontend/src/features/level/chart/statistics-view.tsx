@@ -22,11 +22,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const setChosen = useLevelStore((s) => s.setChartStatistic);
   const record = useProjectStore((s) => s.record);
   const statistics = useMemo(() => statisticsFor(level, inspect), [level, inspect]);
-  const statistic =
-    statistics.find((item) => item.label === chosen) ??
-    statistics.find((item) => !item.result || inspect) ??
-    null;
-  const blocked = statistic !== null && statistic.result && !inspect;
+  const statistic = statistics.find((item) => item.label === chosen) ?? statistics[0];
 
   const carriers = record?.carriers;
   const carrier = useCallback<StatisticContext["carrier"]>(
@@ -39,7 +35,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const priceUnit = record?.info.manifest.attributes.marginal_price?.unit ?? "€/MWh";
   const data = useShownData(
     "level-chart-statistic",
-    scope && statistic && !blocked ? [scopeKey(scope), statistic.label, inspect] : null,
+    scope && statistic ? [scopeKey(scope), statistic.label, inspect] : null,
     (handle) => statistic!.load({ handle, scope: scope!, carrier, priceUnit }),
   );
 
@@ -47,31 +43,15 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
     value: item.label,
     label: item.label,
     group: item.result ? "Run results" : "Inputs",
-    disabled: item.result && !inspect,
-    hint: "Available in Inspect",
   }));
   const spec = data.status === "ready" ? data.data : null;
 
   let body;
-  if (statistics.length === 0)
+  if (!statistic)
     body = (
       <ChartEmpty
         title="No statistics here"
         detail="Switch to Attributes to chart a time series of the entities above."
-      />
-    );
-  else if (!statistic)
-    body = (
-      <ChartEmpty
-        title="No statistic selected"
-        detail="Choose a statistic, or switch to Attributes."
-      />
-    );
-  else if (blocked)
-    body = (
-      <ChartEmpty
-        title={`${statistic.label} needs a run result`}
-        detail="Available in Inspect. Pick an input statistic to see it here."
       />
     );
   else if (data.status === "error")
