@@ -88,7 +88,9 @@ RecordHandle.serverQuery
 - `POST .../datarecord-session` loses `skipped_registrations` and its 207.
   It keeps `generation`, which the backend increases with every start.
 - Only `POST .../datarecord-session` starts a session.
-  When no session runs, the three registration routes and the commit of a revision answer 409 with the `code` `no_session`, as the Quack check does today.
+  When no session runs, the three registration routes and the commit of a revision answer 409 with the `code` `no_session`.
+  The Quack check answers 409 today too, with a plain-text `detail`, and gains the same `code`.
+  The browser's DuckDB reports only the status of that answer, so the Quack path in the frontend keeps recovering from the status alone.
   The `code` sets this 409 apart from the 409 of a commit whose reference has moved.
   Today `PUT`, `GET`, and the commit start a stopped session themselves.
   The commit checks for a running session before it claims the new revision, so a 409 leaves nothing in the store, and the frontend can send the same commit again.
@@ -198,9 +200,12 @@ The first read of each revision after a restart pays for its registration, where
 The base registration that the home page prepares in [#659](https://github.com/manta-plan/manta/pull/659) lasts only while the session runs, which is 10 minutes after its last use.
 The frontend is now the only side that registers, so a read that skips `RecordHandle` and its registration step fails after a restart.
 
-The decision changes the backend's session service, its registration routes, the result model `DatarecordSessionRegistrationResult`, and the schema in Postgres.
+The decision changes the backend's session service, its registration routes, the Quack check, the result model `DatarecordSessionRegistrationResult`, and the schema in Postgres.
 It changes `registrations.ts`, `handle.ts`, `api.ts`, and the retry in `client.ts` in the frontend.
 The datarecord session itself does not change.
 The optional progress indicators change the session's registration route and `create_summary`, the backend's routes to open a session and to put a registration, the Caddy route to the backend, and add the indicator in the frontend.
+
+This ADR does not settle all of [#373](https://github.com/manta-plan/manta/issues/373).
+Two parts stay open there: the clean-up of sessions on logout and on the deletion of a user or a project ([#139](https://github.com/manta-plan/manta/issues/139), [#335](https://github.com/manta-plan/manta/issues/335)), and the documentation of the frontend's part in the lifecycle of a session.
 
 Revisit the deletion of registrations by the frontend if a running session holds so many that its memory or its catalog becomes a problem.
