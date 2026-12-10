@@ -40,13 +40,12 @@ function NestedPlaybookInputs({ step }: { step: PlaybookStep }) {
   );
 }
 
-// The settings of one block of the open run, in the right drawer. A draft can be edited here
-// (what Start will send); a run that has started shows what it was started with, read-only.
 export function RunNodeConfigForm() {
   const { detailId } = useParams<{ detailId?: string }>();
   const stepName = useProjectStore((s) => s.configuringRunNodeId);
   const selected = useSelectedRun(detailId);
   const setDraftStepSettings = useRunsStore((s) => s.setDraftStepSettings);
+  const startIssues = useRunsStore((s) => s.startIssues);
   const skippedStepIds = useRunsStore((s) =>
     detailId === undefined ? undefined : s.draftSkippedSteps[detailId],
   );
@@ -107,61 +106,72 @@ export function RunNodeConfigForm() {
   const errors =
     draft === null
       ? undefined
-      : getStepErrors(playbook, draft.settings, skippedStepIds ?? [], resolvedSettings).get(
-          step.id,
-        );
+      : [
+          ...(getStepErrors(playbook, draft.settings, skippedStepIds ?? [], resolvedSettings).get(
+            step.id,
+          ) ?? []),
+          ...startIssues.flatMap((issue) =>
+            issue.step_path.length === 1 &&
+            issue.step_path[0] === step.id &&
+            issue.setting_path?.length
+              ? [{ path: issue.setting_path.join("/"), message: issue.message }]
+              : [],
+          ),
+        ];
   // The backend lets a run replace a value that `with` writes out. A started run that did so
   // shows that value as its own, so `with` is passed on without it.
   const written =
     draft === null && isObject(stepValue) ? withoutFixed(stepValue, step.with) : step.with;
 
   return (
-    <div className="text-surface-100 flex min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto px-4 py-3">
-      <div className="border-surface-600 bg-surface-900 rounded border p-2">
-        <div className="text-surface-400 text-[11px] font-medium">
-          {step.block ?? "Nested playbook"}
+    <div className="text-surface-100 flex min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 py-3">
+      <div className="flex w-full max-w-3xl flex-1 flex-col gap-3">
+        <div className="border-surface-600 bg-surface-900 rounded border p-2">
+          <div className="text-surface-400 text-[11px] font-medium">
+            {step.block ?? "Nested playbook"}
+          </div>
+          <div className="text-surface-100 mt-1 text-[13px] font-medium">{humanize(step.id)}</div>
+          {step.summary ? (
+            <div className="text-surface-500 mt-1 text-[11px]">{step.summary}</div>
+          ) : null}
         </div>
-        <div className="text-surface-100 mt-1 text-[13px] font-medium">{humanize(step.id)}</div>
-        {step.summary ? (
-          <div className="text-surface-500 mt-1 text-[11px]">{step.summary}</div>
+
+        {step.configSchema === null ? (
+          <>
+            <p className={noteClassName}>
+              This step runs a nested playbook and has no settings of its own.
+            </p>
+            <NestedPlaybookInputs step={step} />
+          </>
+        ) : settings === null ? (
+          <p className={noteClassName}>Loading the settings of this run...</p>
+        ) : (
+          // A fieldset disables every input in it: a started run's settings only show.
+          <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
+            <PlaybookConfigForm
+              defaults={playbook.default_settings[step.id]}
+              errors={errors}
+              exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
+              idPrefix={step.id}
+              // A fresh form per step, so inputs with local state don't carry over.
+              key={step.id}
+              onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
+              resolved={resolvedSettings?.[step.id]}
+              schema={step.configSchema}
+              value={isObject(stepValue) ? stepValue : {}}
+              written={written}
+            />
+          </fieldset>
+        )}
+
+        {draft === null ? (
+          <div className="border-surface-600/60 mt-auto flex flex-col gap-2 border-t pt-3">
+            <p className="text-surface-400 text-[11px]">
+              This run has already started, so its parameters are read-only.
+            </p>
+          </div>
         ) : null}
       </div>
-
-      {step.configSchema === null ? (
-        <>
-          <p className={noteClassName}>
-            This step runs a nested playbook and has no settings of its own.
-          </p>
-          <NestedPlaybookInputs step={step} />
-        </>
-      ) : settings === null ? (
-        <p className={noteClassName}>Loading the settings of this run...</p>
-      ) : (
-        // A fieldset disables every input in it: a started run's settings only show.
-        <fieldset className="min-w-0 border-0 p-0" disabled={draft === null}>
-          <PlaybookConfigForm
-            defaults={playbook.default_settings[step.id]}
-            errors={errors}
-            exclusive={step.block === null ? undefined : exactlyOneOf[step.block]}
-            idPrefix={step.id}
-            // A fresh form per step, so inputs with local state don't carry over.
-            key={step.id}
-            onChange={(next) => draft !== null && setDraftStepSettings(draft.id, step.id, next)}
-            resolved={resolvedSettings?.[step.id]}
-            schema={step.configSchema}
-            value={isObject(stepValue) ? stepValue : {}}
-            written={written}
-          />
-        </fieldset>
-      )}
-
-      {draft === null ? (
-        <div className="border-surface-600/60 mt-auto flex flex-col gap-2 border-t pt-3">
-          <p className="text-surface-400 text-[11px]">
-            This run has already started, so its parameters are read-only.
-          </p>
-        </div>
-      ) : null}
     </div>
   );
 }

@@ -5,7 +5,7 @@
 import { continueDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect, useRef, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
-import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
+import { LuArrowLeft, LuCircleDashed, LuCirclePlay, LuX } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import type { PlaybookIssue } from "../../../utils/playbookTypes";
 import { splitInputIssues } from "../../playbook-config/inputs";
@@ -28,6 +28,7 @@ import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
+import { RunNodeConfigForm } from "./run-node-config-form";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepsSection, RunStepsWarning } from "./run-steps";
 import { StopRunButton, StopRunError } from "./stop-run-button";
@@ -167,6 +168,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     closeRunNodeConfigDrawer();
   }, [runId, closeRunNodeConfigDrawer]);
 
+  const flowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (configuringRunNodeId !== null) {
+      flowRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [configuringRunNodeId]);
+
   // Not on the loaded page: the backend is asked once.
   useEffect(() => {
     if (kind === "loading") {
@@ -276,6 +285,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       : playbook === undefined
         ? "The playbook is still loading."
         : describeStepErrors(stepErrors ?? new Map());
+  const settingsOpen = steps.some((step) => step.id === configuringRunNodeId);
   const isStartDisabled = startingDraftId !== null || blockedReason !== null;
 
   async function handleStart() {
@@ -289,6 +299,25 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       navigate(projectRunHref(projectId, uuid));
     }
   }
+
+  const startTitle =
+    blockedReason ??
+    (startPhase === "validating"
+      ? "Checking the settings..."
+      : startPhase === "submitting"
+        ? "Starting the run..."
+        : "Start run");
+  const startMessages =
+    draft === null ? null : startError !== null ? (
+      <div className="grid gap-2 text-[12px] text-red-300" role="alert">
+        <p>{startError}</p>
+        {startIssues.length > 0 ? <IssueList issues={startIssues} /> : null}
+      </div>
+    ) : blockedReason !== null ? (
+      <p className="text-[12px] text-red-300" role="alert">
+        {blockedReason}
+      </p>
+    ) : null;
 
   return (
     <div
@@ -326,135 +355,189 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             status={runStatus}
           />
         ) : null}
-      </div>
-
-      <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
-
-      <div className="border-surface-600 shrink-0 border-b p-3">
-        {draft !== null ? (
-          <div className="border-surface-600 bg-surface-800/50 text-surface-400 flex items-center gap-2 rounded-lg border border-dashed p-3 text-[12px]">
-            <LuCircleDashed className="text-surface-500 shrink-0" size={16} aria-hidden="true" />
-            Not started yet — review the Planned Flow, then Start.
-          </div>
-        ) : selected.kind === "run" ? (
-          <dl className="border-surface-700 bg-surface-800 grid grid-cols-2 gap-3 rounded-lg border p-3 lg:grid-cols-4">
-            <div>
-              <dt className={cardLabelClassName}>Status</dt>
-              <dd className="mt-1">
-                {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
-                {statusHint === null ? null : (
-                  <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{statusHint}</p>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className={cardLabelClassName}>Started</dt>
-              <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
-                {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className={cardLabelClassName}>Run UUID</dt>
-              <dd
-                className="text-surface-50 mt-1 truncate font-mono text-[12px]"
-                title={selected.run.id}
-              >
-                {selected.run.id}
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className={cardLabelClassName}>Playbook</dt>
-              <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
-                {selected.run.playbook}
-              </dd>
-            </div>
-          </dl>
+        {draft !== null && settingsOpen ? (
+          <button
+            data-tour="start-run"
+            className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
+            disabled={isStartDisabled}
+            onClick={() => void handleStart()}
+            title={startTitle}
+            type="button"
+          >
+            {startPhase === null ? (
+              <LuCirclePlay size={15} aria-hidden="true" />
+            ) : (
+              <FiRefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
+            )}
+            Start run
+          </button>
         ) : null}
       </div>
 
-      <div className="border-surface-600 shrink-0 border-b p-3">
-        <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
-          <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
-          <dl className="flex flex-col gap-1 text-[12px]">
-            {draft !== null ? (
-              <>
-                <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                <InputRow label="Playbook" value={draft.playbook} />
-                <InputRow label="Data record" value={draft.dataRecord.name} />
-              </>
-            ) : selected.kind === "run" ? (
-              <>
-                {/* The backend does not keep the scenario of a run. */}
-                <InputRow label="Scenario" value="Not recorded for started runs" />
-                <InputRow label="Playbook" value={selected.run.playbook} />
-              </>
-            ) : null}
-          </dl>
-          {draft !== null && playbook !== undefined && inputIssues !== null ? (
-            <>
-              {Object.keys(playbook.inputs).length === 0 ? null : (
-                <div className="border-surface-700 mt-3 border-t pt-3">
-                  <PlaybookInputsForm
-                    className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-                    idPrefix="draft-input"
-                    issues={inputIssues.byInput}
-                    onChange={(next) => setDraftInputs(draft.id, next)}
-                    specs={playbook.inputs}
-                    value={draft.inputs}
-                  />
-                </div>
-              )}
-              {inputIssues.other.length === 0 ? null : (
-                <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
-                  <p>Manta cannot tell which steps run with these inputs, so the flow shows all:</p>
-                  <IssueList issues={inputIssues.other} />
-                </div>
-              )}
-            </>
+      <div className={settingsOpen ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "contents"}>
+        <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
+
+        <div className="border-surface-600 shrink-0 border-b p-3">
+          {draft !== null ? (
+            <div className="border-surface-600 bg-surface-800/50 text-surface-400 flex items-center gap-2 rounded-lg border border-dashed p-3 text-[12px]">
+              <LuCircleDashed className="text-surface-500 shrink-0" size={16} aria-hidden="true" />
+              Not started yet — review the Planned Flow, then Start.
+            </div>
+          ) : selected.kind === "run" ? (
+            <dl className="border-surface-700 bg-surface-800 grid grid-cols-2 gap-3 rounded-lg border p-3 lg:grid-cols-4">
+              <div>
+                <dt className={cardLabelClassName}>Status</dt>
+                <dd className="mt-1">
+                  {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
+                  {statusHint === null ? null : (
+                    <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{statusHint}</p>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className={cardLabelClassName}>Started</dt>
+                <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
+                  {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className={cardLabelClassName}>Run UUID</dt>
+                <dd
+                  className="text-surface-50 mt-1 truncate font-mono text-[12px]"
+                  title={selected.run.id}
+                >
+                  {selected.run.id}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className={cardLabelClassName}>Playbook</dt>
+                <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
+                  {selected.run.playbook}
+                </dd>
+              </div>
+            </dl>
           ) : null}
         </div>
+
+        <div className="border-surface-600 shrink-0 border-b p-3">
+          <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
+            <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
+            <dl className="flex flex-col gap-1 text-[12px]">
+              {draft !== null ? (
+                <>
+                  <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
+                  <InputRow label="Playbook" value={draft.playbook} />
+                  <InputRow label="Data record" value={draft.dataRecord.name} />
+                </>
+              ) : selected.kind === "run" ? (
+                <>
+                  {/* The backend does not keep the scenario of a run. */}
+                  <InputRow label="Scenario" value="Not recorded for started runs" />
+                  <InputRow label="Playbook" value={selected.run.playbook} />
+                </>
+              ) : null}
+            </dl>
+            {draft !== null && playbook !== undefined && inputIssues !== null ? (
+              <>
+                {Object.keys(playbook.inputs).length === 0 ? null : (
+                  <div className="border-surface-700 mt-3 border-t pt-3">
+                    <PlaybookInputsForm
+                      className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                      idPrefix="draft-input"
+                      issues={inputIssues.byInput}
+                      onChange={(next) => setDraftInputs(draft.id, next)}
+                      specs={playbook.inputs}
+                      value={draft.inputs}
+                    />
+                  </div>
+                )}
+                {inputIssues.other.length === 0 ? null : (
+                  <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
+                    <p>
+                      Manta cannot tell which steps run with these inputs, so the flow shows all:
+                    </p>
+                    <IssueList issues={inputIssues.other} />
+                  </div>
+                )}
+              </>
+            ) : null}
+          </div>
+        </div>
+
+        {selected.kind === "run" && isPlaybookMissing ? (
+          <div className="border-surface-600 text-surface-400 flex max-h-64 shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 text-[12px]">
+            <p>
+              The library no longer has the playbook {playbookName}, so the flow of this run cannot
+              be drawn.
+              {selected.detail === null ? null : " It was started with these inputs and settings:"}
+            </p>
+            {selected.detail === null ? null : (
+              <pre className="text-surface-200 font-mono text-[11px] whitespace-pre-wrap">
+                {JSON.stringify(
+                  { inputs: selected.detail.inputs, settings: selected.detail.settings },
+                  null,
+                  2,
+                )}
+              </pre>
+            )}
+          </div>
+        ) : playbookError !== undefined ? (
+          <div
+            className="shrink-0 border-b border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-300"
+            role="alert"
+          >
+            {playbookError}
+          </div>
+        ) : playbook === undefined || isLoadingRunSteps ? (
+          <div className="text-surface-400 border-surface-600 flex h-64 shrink-0 items-center justify-center gap-2 border-b text-[12px]">
+            <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
+            {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
+          </div>
+        ) : (
+          <div className="shrink-0" ref={flowRef}>
+            <RunFlowSnapshot
+              onSelectStep={openRunNodeConfigDrawer}
+              selectedStepName={settingsOpen ? configuringRunNodeId : null}
+              status={nodeStatus}
+              stepStatuses={runSteps === null ? undefined : toStepStatuses(runSteps)}
+              steps={steps}
+            />
+          </div>
+        )}
       </div>
 
-      {selected.kind === "run" && isPlaybookMissing ? (
-        <div className="border-surface-600 text-surface-400 flex max-h-64 shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 text-[12px]">
-          <p>
-            The library no longer has the playbook {playbookName}, so the flow of this run cannot be
-            drawn.
-            {selected.detail === null ? null : " It was started with these inputs and settings:"}
-          </p>
-          {selected.detail === null ? null : (
-            <pre className="text-surface-200 font-mono text-[11px] whitespace-pre-wrap">
-              {JSON.stringify(
-                { inputs: selected.detail.inputs, settings: selected.detail.settings },
-                null,
-                2,
-              )}
-            </pre>
-          )}
-        </div>
-      ) : playbookError !== undefined ? (
-        <div
-          className="shrink-0 border-b border-red-500/40 bg-red-500/10 p-3 text-[12px] text-red-300"
-          role="alert"
+      {settingsOpen ? (
+        <section
+          aria-labelledby="run-block-settings"
+          className="border-surface-600 bg-surface-800 flex h-[55%] min-h-56 shrink-0 flex-col border-t shadow-[0_-8px_16px_-12px_rgb(0_0_0/0.35)]"
         >
-          {playbookError}
-        </div>
-      ) : playbook === undefined || isLoadingRunSteps ? (
-        <div className="text-surface-400 border-surface-600 flex h-64 shrink-0 items-center justify-center gap-2 border-b text-[12px]">
-          <FiRefreshCw className="size-4 animate-spin" aria-hidden="true" />
-          {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
-        </div>
-      ) : (
-        <RunFlowSnapshot
-          onSelectStep={openRunNodeConfigDrawer}
-          selectedStepName={configuringRunNodeId}
-          status={nodeStatus}
-          stepStatuses={runSteps === null ? undefined : toStepStatuses(runSteps)}
-          steps={steps}
-        />
-      )}
-
-      <div className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 pb-24 font-mono text-[11px]">
+          <header className="border-surface-600 flex h-9 shrink-0 items-center justify-between gap-3 border-b px-3">
+            <h2 id="run-block-settings" className={cardLabelClassName}>
+              Block settings
+            </h2>
+            <button
+              type="button"
+              aria-label="Close block settings"
+              onClick={closeRunNodeConfigDrawer}
+              className="text-surface-300 hover:text-surface-50 hover:bg-surface-700 focus-visible:outline-accent-400 rounded p-1 focus-visible:outline-2"
+            >
+              <LuX size={16} />
+            </button>
+          </header>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <RunNodeConfigForm key={configuringRunNodeId} />
+          </div>
+          {startMessages === null ? null : (
+            <div className="border-surface-600 bg-surface-900 max-h-32 shrink-0 overflow-y-auto border-t px-4 py-2">
+              {startMessages}
+            </div>
+          )}
+        </section>
+      ) : null}
+      <div
+        className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 pb-24 font-mono text-[11px]"
+        hidden={settingsOpen}
+      >
         {draft !== null ? (
           <div className="text-surface-500">No log yet — this run hasn&apos;t started.</div>
         ) : expanded === undefined || (expanded.isLoading && expanded.logs === null) ? (
@@ -498,34 +581,19 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             />
           </>
         )}
-        {draft !== null && startError !== null ? (
-          <div className="mt-3 grid gap-2 text-[12px] text-red-300" role="alert">
-            <p>{startError}</p>
-            {startIssues.length > 0 ? <IssueList issues={startIssues} /> : null}
-          </div>
-        ) : null}
-        {draft !== null && blockedReason !== null && startError === null ? (
-          <p className="mt-3 text-[12px] text-red-300" role="alert">
-            {blockedReason}
-          </p>
-        ) : null}
+        {settingsOpen || startMessages === null ? null : (
+          <div className="mt-3">{startMessages}</div>
+        )}
       </div>
 
-      {draft !== null ? (
+      {draft !== null && !settingsOpen ? (
         <button
           data-tour="start-run"
           aria-label="Start run"
           className="bg-accent-600 shadow-accent-600/40 hover:bg-accent-500 focus-visible:ring-accent-300 absolute bottom-5 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full text-white shadow-xl transition-transform outline-none hover:scale-105 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
           disabled={isStartDisabled}
           onClick={() => void handleStart()}
-          title={
-            blockedReason ??
-            (startPhase === "validating"
-              ? "Checking the settings..."
-              : startPhase === "submitting"
-                ? "Starting the run..."
-                : "Start run")
-          }
+          title={startTitle}
           type="button"
         >
           {startPhase === null ? (
