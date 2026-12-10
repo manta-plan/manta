@@ -63,7 +63,7 @@ Build tab                     backend                              session
 The frontend makes the reference first, because a commit needs one, and then commits.
 A commit that fails leaves a reference at the parent's revision, which is a scenario with no changes.
 So when the commit is refused or fails, the frontend deletes the reference it made and keeps the draft, with the failure shown on it.
-The commit of a failed connection may have succeeded, as for any commit ([ADR 373](0373-keep-registrations-only-in-the-running-session.md)), so the frontend reads the reference before it deletes it, and keeps it when it has moved.
+The commit of a failed connection may have succeeded, as for any commit ([#674](https://github.com/manta-plan/manta/pull/674)), so the frontend reads the reference before it deletes it, and keeps it when it has moved.
 
 **Names.**
 The reference name comes from the draft's name, in the characters that a reference name allows, with a short suffix when a reference of that name exists.
