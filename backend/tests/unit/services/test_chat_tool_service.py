@@ -21,6 +21,7 @@ from manta.services.playbook_service import PlaybookService
 from manta.services.results.chat_result import ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.run_result import (
+    CachedFromResult,
     DataRecordResult,
     GetRunLogsResult,
     GetRunResult,
@@ -90,12 +91,20 @@ def _payload(result: ChatToolResult):
     return json.loads(body)
 
 
-def _step(name: str, status: str, message: str | None = None, minutes: int = 2) -> RunStepResult:
+def _step(
+    name: str,
+    status: str,
+    message: str | None = None,
+    minutes: int = 2,
+    cached_from: CachedFromResult | None = None,
+) -> RunStepResult:
     ran = status not in ("NOT_STARTED", "SKIPPED")
     return RunStepResult(
         name=name,
         block=f"{name}_block",
         status=status,
+        cached=cached_from is not None,
+        cached_from=cached_from,
         start_time=STARTED if ran else None,
         end_time=STARTED + timedelta(minutes=minutes) if ran and status != "RUNNING" else None,
         message=message,
@@ -365,12 +374,14 @@ def test_run_tools_ask_for_a_run_when_there_is_none() -> None:
 
 def test_get_run_steps_lists_the_steps_without_where_their_output_is_stored() -> None:
     # Given
-    run_uuid = uuid4()
+    run_uuid, source_uuid = uuid4(), uuid4()
+    source = CachedFromResult(run_uuid=source_uuid, step="aggregate_all")
     run_service = MagicMock(spec=RunService)
     run_service.get_run_steps.return_value = GetRunStepsResult(
         uuid=run_uuid,
         steps=[
             _step("cluster", "COMPLETED", minutes=3),
+            _step("aggregate", "COMPLETED", minutes=0, cached_from=source),
             _step("dispatch", "RUNNING"),
             _step("report", "SKIPPED"),
         ],
@@ -383,10 +394,21 @@ def test_get_run_steps_lists_the_steps_without_where_their_output_is_stored() ->
     # Then
     payload = _payload(result)
     assert payload["run_status"] == "RUNNING"
-    assert [(s["step"], s["block"], s["status"], s["seconds"]) for s in payload["steps"]] == [
-        ("cluster", "cluster_block", "COMPLETED", 180),
-        ("dispatch", "dispatch_block", "RUNNING", None),
-        ("report", "report_block", "SKIPPED", None),
+    assert [
+        (s["step"], s["block"], s["status"], s["cached"], s["cached_from"], s["seconds"])
+        for s in payload["steps"]
+    ] == [
+        ("cluster", "cluster_block", "COMPLETED", False, None, 180),
+        (
+            "aggregate",
+            "aggregate_block",
+            "COMPLETED",
+            True,
+            {"run_uuid": str(source_uuid), "step": "aggregate_all"},
+            0,
+        ),
+        ("dispatch", "dispatch_block", "RUNNING", False, None, None),
+        ("report", "report_block", "SKIPPED", False, None, None),
     ]
     assert "s3://" not in result.content
     assert "output" not in payload["steps"][0]

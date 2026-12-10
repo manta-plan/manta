@@ -1925,6 +1925,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "docker", marker = "extra == 'docker'", specifier = ">=7.1" },
     { name = "playbook", editable = "../playbook" },
     { name = "prefect", specifier = "==3.8.3" },
     { name = "prefect-docker", marker = "extra == 'docker'", specifier = ">=0.6" },

@@ -147,11 +147,14 @@ A running system changes in four ways, and each costs a different amount:
 | Change                                    | What it needs today                                                                                           |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | A new or changed playbook                 | A new `playbook-library` in the backend. No image, pool, worker or deployment changes.                        |
-| A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image and a new `playbook-library` in the backend. No pool, worker or deployment changes. |
-| A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, and a restart of the playbook worker. |
-| A new version of an environment's dependencies | A rebuilt block image under the same tag.                                                              |
+| A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image, a rerun of `playbooks-provision`, and a new `playbook-library` in the backend. No pool or worker changes. |
+| A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, and a rerun of `playbooks-provision`. |
+| A new version of an environment's dependencies | A rebuilt block image under the same tag and a rerun of `playbooks-provision`.                          |
 
-No change needs a new deployment, because both deployments take the block and the playbook as parameters.
+`playbooks-provision` pins each `MANTA_ENV_IMAGES` tag to the digest of the image built under it, and gives the pinned images to the `run-playbook` deployment.
+A step then runs in the exact build that provisioning pinned, which lets Manta [reuse an earlier output](run-lifecycle.md#reusing-an-earlier-output) of the same block.
+So every change but a playbook needs `playbooks-provision` to rerun: until it does, steps keep running the images it pinned last.
+`docker compose up` and `vm-deploy.sh` both rerun it.
 No change needs a new pool or worker, because one docker pool serves every environment.
 The cost that remains comes from the block library sitting in this repository, so the backend and the images change with it.
 [Planned changes](planned-changes.md#block-libraries-outside-this-repository) describes how a block library is meant to reach a running system on its own.

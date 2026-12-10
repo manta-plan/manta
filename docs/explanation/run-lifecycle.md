@@ -21,6 +21,9 @@ The `MANTA_ENV_IMAGES` variable maps each environment name to its image.
 
 The second is the work pools and the deployments.
 The one-shot `playbooks-provision` service runs `python -m runner.deploy`, which creates or updates all of them.
+It also pins each image in `MANTA_ENV_IMAGES` to its digest, and gives the pinned images to the `run-playbook` deployment.
+A tag such as `block-prefect-runtime:pypsa` moves to each new build, but a digest identifies one build.
+So the image of a step identifies the block code that ran in it.
 The two workers start once it has finished.
 
 The third is the catalogue.
@@ -112,6 +115,29 @@ It gets no object store credentials in its environment, and reads each returned 
 
 A nested playbook runs inside the same `run-playbook` flow run.
 Its blocks become child flow runs of the top-level run, each named after its path of step ids and its block.
+
+### Reusing an earlier output
+
+Manta does not run a step again when an earlier run already wrote its output.
+Before the worker starts a `run-block` flow run, it looks for an output of the same block, written with the same settings from the same input record, in the same image.
+If it finds one, it takes that output as the input record of the next step and starts no container.
+So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
+A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.
+The settings are compared after the block's defaults are filled in, as the block receives them.
+A step that leaves a setting out therefore matches a step that writes out its default value, also inside nested groups of settings.
+Defaults inside a list of settings groups, or inside a setting that takes one of several groups, are not filled in, so there a left-out default and a written-out one run separately.
+
+Manta currently treats every block as deterministic: the same block code, settings, and input record give the same output.
+A record never changes once it is written, and provisioning pins each image to a digest, so these four things identify an output exactly.
+A block whose output varies from run to run would therefore be reused when it should run again.
+One example is a block that samples at random without a seed among its settings.
+
+A reused step appears among the run's steps as a completed `run-block` flow run with the state name `Cached`, and with the output artifact of the step that wrote the output.
+The REST API reports it as a `COMPLETED` step with `cached: true`, and the Run tab labels it **Reused**, with a link to the run that computed the output.
+The worker finds earlier outputs through table artifacts in Prefect.
+After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input record, and the image.
+It publishes none for a step that fails.
+Deleting a project deletes these artifacts with its runs, as it deletes the data records the outputs are stored in.
 
 ## Inside a block container
 

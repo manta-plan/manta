@@ -2577,6 +2577,26 @@
         ],
         "title": "BooleanItem"
       },
+      "CachedFromResult": {
+        "properties": {
+          "run_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Uuid"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_uuid",
+          "step"
+        ],
+        "title": "CachedFromResult",
+        "description": "The run and step that computed the output a cached step reused."
+      },
       "ChatMessageRequest": {
         "properties": {
           "role": {
@@ -4729,6 +4749,20 @@
             "type": "string",
             "title": "Status"
           },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          },
+          "cached_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CachedFromResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "start_time": {
             "anyOf": [
               {
@@ -4780,6 +4814,8 @@
           "name",
           "block",
           "status",
+          "cached",
+          "cached_from",
           "start_time",
           "end_time",
           "message",

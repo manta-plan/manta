@@ -72,6 +72,14 @@ class ListUserRunsResult(BaseModel):
     """Newest first."""
 
 
+class CachedFromResult(BaseModel):
+    """The run and step that computed the output a cached step reused."""
+
+    run_uuid: UUID
+    step: str
+    """The name of the step in that run, which may differ from the cached step's own."""
+
+
 class RunStepResult(BaseModel):
     name: str
     """The step's own id within its playbook, e.g. `dispatch` (see
@@ -90,6 +98,16 @@ class RunStepResult(BaseModel):
       earlier step failed.
     - UNKNOWN: it runs a nested playbook, whose own steps aren't tracked here yet.
     """
+
+    cached: bool
+    """Whether the step's block run COMPLETED without running its block, because it
+    reused the output of an earlier run with the same block, settings and input. False
+    for a step with no block run, and for a snapshot run recorded without it."""
+
+    cached_from: CachedFromResult | None
+    """The run and step that computed the output a cached step reused. None for a step
+    that is not cached, and for a cached step whose source run is gone or is not a run
+    of the same project."""
 
     start_time: datetime | None
     end_time: datetime | None

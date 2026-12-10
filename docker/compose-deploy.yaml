@@ -81,6 +81,8 @@ services:
   block-image-builder-pypsa:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-block-pypsa:${IMAGE_TAG:?}
 
+  # Pins these images to their digests (see runner.deploy.pinned_image), through
+  # the Docker socket compose-dev-services.yaml mounts into it.
   playbooks-provision:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-runner:${IMAGE_TAG:?}
     environment: *env-images
@@ -92,7 +94,6 @@ services:
   playbook-worker:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-runner:${IMAGE_TAG:?}
     restart: unless-stopped
-    environment: *env-images
 
   # Reports the memory and CPU of every container on the VM: the services
   # above, each user's datarecord session and each block of a playbook run.
