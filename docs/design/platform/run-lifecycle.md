@@ -218,7 +218,7 @@ The block worker starts a fresh container from the image that the flow run was s
 The process in that container is the first to import the block's class.
 It is also the only process that can.
 
-`run-block` imports the libraries listed in `MANTA_BLOCK_SOURCES` and looks the block up by name.
+`run-block` imports the block's class from the module that the catalogue lists for it, and no other block module.
 It checks the settings against the block's configuration, creates a fresh instance of the block, and calls `run` with the input record.
 The block reads its input revision from the store, does its work, and writes its result as a new revision.
 `run-block` then publishes the new record as a table artifact on its flow run, through the Prefect API.

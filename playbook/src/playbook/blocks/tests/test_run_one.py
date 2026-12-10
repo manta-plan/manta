@@ -21,6 +21,8 @@ from playbook.blocks.registry import BlockNotRegisteredError
 from playbook.blocks.run_one import RESULT_MARKER, main, parse_result_line, result_line
 from playbook.blocks.tests.fakes import steps
 
+_FAKES = ["--source", "playbook.blocks.tests.fakes"]
+
 
 def _result_from(capsys) -> RevisionRef:
     lines = capsys.readouterr().out.splitlines()
@@ -32,17 +34,14 @@ def _result_from(capsys) -> RevisionRef:
 @pytest.mark.parametrize(
     ("selection", "label"), [({}, "ran"), ({"period": 2050}, "ran[no period]")]
 )
-@pytest.mark.parametrize("source", [[], ["--source", "playbook.blocks.tests.fakes"]])
 def test_a_block_runs_and_reports_where_its_result_went(
-    capsys, initial_revision, source, selection, label
+    capsys, initial_revision, selection, label
 ):
-    # The library holding a block can be named on the command line (or in
-    # MANTA_BLOCK_SOURCES); either way it is loaded before the block is looked up.
     revision = replace(initial_revision, selection=selection)
     exit_code = main(
         [
             "fake_passthrough",
-            *source,
+            *_FAKES,
             "--revision",
             json.dumps(revision.to_dict()),
             "--config",
@@ -75,7 +74,12 @@ def test_a_revision_ref_refuses_a_member_that_is_neither_text_nor_a_whole_number
 
 def test_an_unknown_block_fails_rather_than_guessing():
     with pytest.raises(BlockNotRegisteredError):
-        main(["no_such_block", "--revision", "{}"])
+        main(["no_such_block", *_FAKES, "--revision", "{}"])
+
+
+def test_a_block_with_no_library_named_is_refused(initial_revision):
+    with pytest.raises(SystemExit):
+        main(["fake_passthrough", "--revision", json.dumps(initial_revision.to_dict())])
 
 
 def test_an_unknown_block_library_is_reported_rather_than_ignored(initial_revision):
@@ -101,7 +105,7 @@ def test_a_revision_pointing_at_nothing_raises_a_datarecord_error(
 ):
     ref = RevisionRef(store=initial_revision.store + suffix, id=revision_id or initial_revision.id)
     with pytest.raises(DataRecordError, match="No revision"):
-        main(["fake_passthrough", "--revision", json.dumps(ref.to_dict())])
+        main(["fake_passthrough", *_FAKES, "--revision", json.dumps(ref.to_dict())])
 
 
 @pytest.mark.parametrize("selection", [{}, {"period": 2050}])
