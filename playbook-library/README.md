@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 # playbook-library
 
-The blocks **and** playbooks that Manta ships, built on [PyPSA](https://pypsa.org).
+Energy modelling blocks **and** playbooks built on [PyPSA](https://pypsa.org).
 
 The framework next door ([`playbook`](../playbook)) defines what a block and a playbook *are*, and runs them.
 This is the content: the ready-made pieces of energy-model work a user can actually pick and run.
@@ -33,7 +33,8 @@ Both playbooks set their aggregation in the `with` of each step: buses merged by
 Both also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
-> This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
+> This directory is developed inside the `manta` monorepo for now, but it is written as a standalone package.
+> Because it is also the reference for anyone who writes their own library of blocks and playbooks, it depends only on `playbook`, never on an application that runs it.
 
 ## Layout
 
@@ -98,7 +99,7 @@ That `dev` has no PyPSA and its tests still pass is the check that a block's dep
 
 ## Adding a block
 
-1. Write it in its own module, as a `MantaBlock` subclass — see [the framework's README](../playbook/README.md#writing-a-block) for what a block declares, and `time_partition.py` for the shortest real example.
+1. Write it in its own module, as a `Block` subclass — see [the framework's README](../playbook/README.md#writing-a-block) for what a block declares, and `time_partition.py` for the shortest real example.
 2. Register it in `__init__.py` with `register_lazy("your_block", "playbook_library.your_module:YourBlock")`.
    Registering the location rather than importing the class is what keeps this package importable without PyPSA.
 3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.

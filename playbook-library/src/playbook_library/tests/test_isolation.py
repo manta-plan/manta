@@ -5,8 +5,8 @@
 """What this library is allowed to depend on.
 
 Modelling code may use whatever it needs to do modelling. What it may not do is learn
-how Manta runs it: a block that imports an orchestration tool no longer runs anywhere
-but inside Manta, and can no longer be tested without it. The same check lives in the
+how it is run. A block that imports an orchestration tool runs only inside that
+tool, so nobody can test it without that tool. The same check lives in the
 framework next door, because both packages are written to stand alone.
 """
 

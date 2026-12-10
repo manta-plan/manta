@@ -25,7 +25,7 @@ from duckdb import ConstantExpression as lit
 from duckdb import DuckDBPyRelation
 from duckdb import FunctionExpression as fn
 from playbook.blocks import CreatesProperty
-from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
+from playbook.blocks.core import Block, BlockDims, ConfigSchema
 from pydantic import ConfigDict, Field, field_validator, model_validator
 from scipy.sparse import diags
 from sklearn.cluster import AgglomerativeClustering
@@ -286,7 +286,7 @@ class TimePartitionConfig(ConfigSchema):
         return self
 
 
-class TimePartition(MantaBlock[TimePartitionConfig]):
+class TimePartition(Block[TimePartitionConfig]):
     """Group a model's snapshots into clusters, so later blocks can solve a smaller model.
 
     A cluster is a contiguous stretch of snapshots within one investment period. The

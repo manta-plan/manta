@@ -29,7 +29,7 @@ from uuid import UUID
 from datarecord import RecordLike, Revision, Schema, Selection, Store, WorkingRecord, Workspace
 from duckdb import DuckDBPyRelation
 
-from playbook.blocks.core import ConfigSchema, DataRecordError, MantaBlock, RevisionRef
+from playbook.blocks.core import Block, ConfigSchema, DataRecordError, RevisionRef
 from playbook.blocks.core import Selection as Members
 
 
@@ -256,7 +256,7 @@ def _holds(record: RecordLike, dim: str) -> bool:
     return dim in record.dimensions and bool(record.dimensions[dim].limit(1).fetchall())
 
 
-def run_block(block: MantaBlock, revision: Revision, selection: Members) -> Revision:
+def run_block(block: Block, revision: Revision, selection: Members) -> Revision:
     """Run `block` on `revision` narrowed to `selection`, and return the revision it produced.
 
     Without a selection the block reads `revision` itself. With one, it reads
@@ -285,7 +285,7 @@ def run_block(block: MantaBlock, revision: Revision, selection: Members) -> Revi
 
 
 def run_block_on(
-    block_cls: type[MantaBlock], config: ConfigSchema | dict, revision: RevisionRef
+    block_cls: type[Block], config: ConfigSchema | dict, revision: RevisionRef
 ) -> RevisionRef:
     """Run `block_cls` with `config` on `revision`, in this process, as `run_block` does."""
     with closing(Workspace()) as workspace:

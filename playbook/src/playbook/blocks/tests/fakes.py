@@ -30,7 +30,7 @@ from datarecord import (
 )
 from duckdb import DuckDBPyConnection, DuckDBPyRelation
 
-from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock, RevisionRef
+from playbook.blocks.core import Block, BlockDims, ConfigSchema, RevisionRef
 from playbook.blocks.record_refs import CreatesProperty, RecordDimCoord, RecordProperty
 from playbook.blocks.registry import BlockSpec, register
 from playbook.blocks.run import NarrowedRevision, open_revision
@@ -157,7 +157,7 @@ class FakeConfig(ConfigSchema):
     label: str = ""
 
 
-class FakeBlock(MantaBlock[FakeConfig]):
+class FakeBlock(Block[FakeConfig]):
     """Commits a labelled revision on top of its input, and nothing else."""
 
     ENV = "default"

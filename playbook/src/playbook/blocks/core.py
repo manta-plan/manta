@@ -151,14 +151,14 @@ class ConfigSchema(BaseModel):
     )
 
 
-class MantaBlock[CONFIG_T: ConfigSchema](ABC):
+class Block[CONFIG_T: ConfigSchema](ABC):
     """Base class for every block.
 
     To write a block, subclass this, point `CONFIG` at your settings class, and put
     the work in `run`.
 
     Give your settings class as the type parameter too, e.g.
-    `class MyBlock(MantaBlock[MyBlockConfig]): CONFIG = MyBlockConfig`, so that
+    `class MyBlock(Block[MyBlockConfig]): CONFIG = MyBlockConfig`, so that
     `self.config` is known to be `MyBlockConfig` throughout the subclass.
     """
 
@@ -168,8 +168,7 @@ class MantaBlock[CONFIG_T: ConfigSchema](ABC):
     MANIFEST: ClassVar[str | None] = None
     """Third-party blocks only: where to find the environment named by `ENV`.
 
-    Blocks shipped with Manta leave this as `None`, meaning the environment is one of
-    the ones Manta itself provides.
+    `None` means the environment is one the orchestrator already provides.
     """
 
     CONFIG: ClassVar[type[ConfigSchema]]

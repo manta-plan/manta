@@ -22,7 +22,7 @@ from uuid import uuid4
 import pytest
 from datarecord import Revision
 from playbook.blocks import Catalogue, RevisionRef
-from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
+from playbook.blocks.core import Block, BlockDims, ConfigSchema
 from playbook.blocks.registry import BlockDescription, BlockSpec, register
 from playbook.blocks.tests.fakes import commit_root, commit_step, steps
 from playbook.playbooks import BlockStepDoc, PlaybookDoc
@@ -54,7 +54,7 @@ class _FakeConfig(ConfigSchema):
 
 
 @register("runtime_fake")
-class _RuntimeFake(MantaBlock[_FakeConfig]):
+class _RuntimeFake(Block[_FakeConfig]):
     """Records what it was given, so the transport can be checked end to end."""
 
     ENV = "default"

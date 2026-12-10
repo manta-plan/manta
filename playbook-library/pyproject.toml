@@ -9,7 +9,7 @@ build-backend = "hatchling.build"
 [project]
 name = "playbook-library"
 version = "0.1.0"
-description = "The blocks and playbooks Manta ships: energy-model work built on PyPSA."
+description = "Energy-model blocks and playbooks built on PyPSA."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"

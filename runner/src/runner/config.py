@@ -58,7 +58,7 @@ def exec_images() -> dict[str, str]:
     a PR against this codebase and a rebuild of its images. One possible
     direction — not a decision — is per-step, run-time resolution instead: a
     playbook names the blocks it needs and its container fetches exactly those
-    from whichever library publishes them (see `MantaBlock.MANIFEST` /
+    from whichever library publishes them (see `Block.MANIFEST` /
     `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted
     library could change per run with no image rebuild. That would need real
     design work of its own — a fetch mechanism, and a cached or prebuilt

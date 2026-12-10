@@ -101,7 +101,7 @@ TODO(post-MVP): this file bakes one specific block library into the image at bui
 Two things should change together, post-MVP, once `playbook` is published and a block library can be its own, separately versioned thing:
 
 - `docker/block-image.Dockerfile`'s `bare` stage belongs in the library's own repo — it should build and publish its own bare image, and this file should only build `block-prefect-runtime`, `FROM` whatever the library publishes.
-- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: a playbook names the blocks it needs, and the container fetches exactly those from whichever library publishes them (see `MantaBlock.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
+- Per-step, run-time resolution could replace the static `MANTA_ENV_IMAGES` mapping entirely: a playbook names the blocks it needs, and the container fetches exactly those from whichever library publishes them (see `Block.MANIFEST` / `EnvironmentSpec.manifest` / `.image`, unused today), so the targeted library could change per run with no image rebuild.
   Not a decision, just one option — it would need real design work of its own, a fetch mechanism, and a cached or prebuilt environment layer underneath it, since installing a solver stack from scratch at container start takes minutes, not seconds.
 
 Neither is done now because `playbook` isn't published yet — a library's own build still needs `playbook`'s source copied in alongside it, so the two can't really be built or resolved independently until that changes.

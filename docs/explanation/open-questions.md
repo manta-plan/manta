@@ -96,7 +96,7 @@ A third party who adds a modelling framework therefore needs a change to Manta's
 
 One option is to resolve each step's environment when it runs.
 A step's container would fetch exactly the blocks its playbook names, from whichever library publishes them.
-`MantaBlock.MANIFEST`, `EnvironmentSpec.manifest` and `EnvironmentSpec.image` exist for this, and nothing uses them yet.
+`Block.MANIFEST`, `EnvironmentSpec.manifest` and `EnvironmentSpec.image` exist for this, and nothing uses them yet.
 It needs a way to fetch a library, and a cached environment underneath, because installing a solver stack takes minutes.
 Once every environment is an image, `MANIFEST` could be dropped, or read as where to build the image from.
 `runner.config.exec_image` is the one place an environment name becomes an image, so either choice changes one function.

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
-from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
+from playbook.blocks.core import Block, BlockDims, ConfigSchema
 from playbook.blocks.environments import EnvironmentSpec, current_env
 
 if TYPE_CHECKING:
@@ -96,7 +96,7 @@ class BlockDescription(BaseModel):
         }
 
     @classmethod
-    def for_block(cls, block: type[MantaBlock], name: str) -> "BlockDescription":
+    def for_block(cls, block: type[Block], name: str) -> "BlockDescription":
         return cls(
             name=name,
             env=block.ENV,
@@ -132,9 +132,7 @@ class BlockSpec:
     that is not available says so plainly.
     """
 
-    def __init__(
-        self, description: BlockDescription, block_cls: type[MantaBlock] | None = None
-    ) -> None:
+    def __init__(self, description: BlockDescription, block_cls: type[Block] | None = None) -> None:
         self.description = description
         self._block_cls = block_cls
 
@@ -175,7 +173,7 @@ class BlockSpec:
         """The block's settings class, if the block can be imported here."""
         return self._block_cls.CONFIG if self._block_cls is not None else None
 
-    def block_class(self) -> type[MantaBlock]:
+    def block_class(self) -> type[Block]:
         """The real block class, for running it."""
         if self._block_cls is None:
             raise BlockUnavailableError(
@@ -196,7 +194,7 @@ class BlockSpec:
         return f"BlockSpec({self.name!r})"
 
 
-_REGISTRY: dict[str, type[MantaBlock]] = {}
+_REGISTRY: dict[str, type[Block]] = {}
 _LAZY: dict[str, str] = {}
 
 BLOCK_SOURCES_ENV_VAR = "MANTA_BLOCK_SOURCES"
@@ -245,7 +243,7 @@ def register(name: str | None = None):
     `my_block`.
     """
 
-    def _decorate(cls: type[MantaBlock]) -> type[MantaBlock]:
+    def _decorate(cls: type[Block]) -> type[Block]:
         registered_name = name or _snake_case(cls.__name__)
         if registered_name in _REGISTRY or registered_name in _LAZY:
             raise BlockRegistrationError(
@@ -257,7 +255,7 @@ def register(name: str | None = None):
     return _decorate
 
 
-def get_block(name: str) -> type[MantaBlock]:
+def get_block(name: str) -> type[Block]:
     """The block class registered under `name`, imported now if not already."""
     if name in _REGISTRY:
         return _REGISTRY[name]
@@ -280,7 +278,7 @@ def get_block(name: str) -> type[MantaBlock]:
     )
 
 
-def block_name(cls: type[MantaBlock]) -> str:
+def block_name(cls: type[Block]) -> str:
     """The registered name of a block class.
 
     A block that was never registered has no name to deploy or dispatch it under, so
@@ -306,7 +304,7 @@ def available_blocks() -> dict[str, str]:
     return known
 
 
-def describe_block(cls: type[MantaBlock], name: str | None = None) -> BlockSpec:
+def describe_block(cls: type[Block], name: str | None = None) -> BlockSpec:
     """Describe an imported block class, for use as a playbook step."""
     resolved = name or block_name(cls)
     return BlockSpec(BlockDescription.for_block(cls, resolved), cls)

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-"""The blocks that ship with Manta, run against a real but tiny network.
+"""The blocks of this library, run against a real but tiny network.
 
 Each test builds a network small enough to solve in a moment, stores it as the root
 revision of a datarecord store, and runs a block on it. A block reads one revision and

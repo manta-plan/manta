@@ -4,7 +4,7 @@
 
 """The playbooks that ship with the library, found, read and checked without PyPSA.
 
-Anything driving Manta - the backend, a UI - lists playbooks from here, in an
+An orchestrator, such as a web backend or a UI, lists playbooks from here, in an
 environment that cannot import the blocks they name. So most tests here only read
 documents, and check each playbook against the committed catalogue, the way the
 backend does. The few that need the blocks themselves carry the pypsa marker.
@@ -24,7 +24,7 @@ SHIPPED_PLAYBOOKS = sorted(library_playbooks())
 def described_only(playbook: Playbook) -> Playbook:
     """`playbook` with every block known only from the committed catalogue.
 
-    That is all Manta's backend has, since it cannot import the blocks. Swapping each
+    That is all an orchestrator has, since it cannot import the blocks. Swapping each
     block for its catalogue entry makes it so here too, even where PyPSA is installed,
     so settings are checked against the blocks' JSON schemas, as the backend checks
     them.

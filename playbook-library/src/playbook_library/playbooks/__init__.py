@@ -9,8 +9,8 @@ name written inside the document, so what a user picks is what the document says
 not what a file happens to be called. The default of each input is in the playbook
 itself.
 
-Reading a playbook from here does not import the blocks it names, so anything driving
-Manta can list and offer them without a modelling environment.
+Reading a playbook from here does not import the blocks it names, so an orchestrator
+can list and offer them without a modelling environment.
 """
 
 from importlib import resources

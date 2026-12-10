@@ -19,7 +19,7 @@ from jsonschema import Draft202012Validator
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
 from pydantic.fields import FieldInfo
 
-RECORD_MARKER = "x-manta-record"
+RECORD_MARKER = "x-record"
 """Marks a setting that names a property or coordinate of a record's dimension."""
 
 SHOWN_OPTIONS = 10
@@ -170,7 +170,7 @@ def record_schema(schema: dict, contents: RecordContents) -> dict:
     """Replace record references in a block's settings schema with the values a record allows.
 
     Each `RecordProperty` / `RecordDimCoord` setting becomes `{"type": "string", "enum": [...]}`
-    (on `items` for a list), so a form can offer the values without knowing about Manta's markers.
+    (on `items` for a list), so a form can offer the values without knowing about record markers.
     `CreatesProperty` settings stay free text.
 
     Args:
@@ -178,7 +178,7 @@ def record_schema(schema: dict, contents: RecordContents) -> dict:
         contents (RecordContents): names available to the playbook step that the schema belongs to.
 
     Returns:
-        dict: copy of `schema` with no `x-manta-record` markers.
+        dict: copy of `schema` with no `x-record` markers.
     """
     return _with_options(schema, contents)
 

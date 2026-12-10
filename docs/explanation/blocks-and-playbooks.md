@@ -27,12 +27,12 @@ The block layer never imports the playbook layer, so a block library depends on 
 
 ## A block describes itself on its class
 
-A block is a subclass of [`MantaBlock`](../reference/playbook/api.md), with its work in a `run` method.
+A block is a subclass of [`Block`](../reference/playbook/api.md), with its work in a `run` method.
 Everything else a block states about itself is a class attribute.
 These attributes set its environment, its settings model, and its dimensions.
 Tools read these attributes without calling `run`, and the catalogue holds them without importing the class at all.
 
-`MantaBlock` checks a new subclass as soon as Python creates it.
+`Block` checks a new subclass as soon as Python creates it.
 The subclass has to set its environment in `ENV` and its settings model in `CONFIG`.
 So a block that leaves out either fails when Python imports it, not partway through a run.
 

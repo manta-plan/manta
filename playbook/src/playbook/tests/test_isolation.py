@@ -18,7 +18,7 @@ import pytest
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
 ORCHESTRATION = {"prefect", "docker", "kubernetes", "celery", "airflow", "manta"}
-"""Nothing here may know what runs a block, or that Manta exists at all."""
+"""Nothing here may know what runs a block, or which application drives it."""
 
 
 def source_files() -> list[Path]:
@@ -45,7 +45,7 @@ def test_there_are_source_files_to_check():
 def test_nothing_imports_an_orchestration_tool(path: Path):
     # Running a block is a plain method call. What schedules that call lives outside
     # this package, behind the BlockRunner protocol, and must stay there: it is what
-    # lets a modeller test a block without any of Manta's infrastructure.
+    # lets a modeller test a block without any orchestration infrastructure.
     assert not (imported_roots(path) & ORCHESTRATION)
 
 
