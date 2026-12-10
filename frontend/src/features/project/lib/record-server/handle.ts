@@ -4,14 +4,22 @@
 
 import type { Registration } from "./api";
 import { serverQuery } from "./client";
-import { registerView, registrationPrefix } from "./registrations";
+import { diffPrefix, registerDiff, registerView, registrationPrefix } from "./registrations";
 import { viewName } from "./view-names";
+
+/** The two revisions a diff registration compares. */
+export interface DiffPair {
+  after: string;
+  before: string;
+}
 
 /**
  * One shown revision of a loaded record: the project whose session holds it,
- * the store, the revision it reads and the prefixes
+ * the store, the revision it reads and the revisions
  * of its scenarios' diff registrations. Every read of the record goes
- * through one, so a read can't mix two revisions or two projects. Once
+ * through one, so a read can't mix two revisions or two projects, and the
+ * registrations a read needs are made before it runs: the session holds them
+ * only while it runs, so a read after a restart registers them again. Once
  * `signal` aborts (another record was loaded), its reads fail before they
  * attach the session again.
  */
@@ -19,14 +27,14 @@ export class RecordHandle {
   readonly project: string;
   readonly store: string;
   readonly revision: string;
-  readonly diffs: ReadonlyMap<string, string>;
+  readonly diffs: ReadonlyMap<string, DiffPair>;
   readonly signal: AbortSignal | undefined;
 
   constructor(
     project: string,
     store: string,
     revision: string,
-    diffs: ReadonlyMap<string, string>,
+    diffs: ReadonlyMap<string, DiffPair>,
     signal?: AbortSignal,
   ) {
     this.project = project;
@@ -51,15 +59,26 @@ export class RecordHandle {
     return viewName(view, this.prefix);
   }
 
+  /** Registers the revision and each diff `sql` reads: one request each per page load. */
+  private registerReads(sql: string): Promise<unknown> {
+    const diffs = [...this.diffs.values()].filter(({ after, before }) =>
+      sql.includes(diffPrefix(after, before)),
+    );
+    return Promise.all([
+      this.register(),
+      ...diffs.map(({ after, before }) => registerDiff(this.project, this.store, after, before)),
+    ]);
+  }
+
   serverQuery<T>(sql: string): Promise<T[]> {
-    return serverQuery<T>(this.project, sql, this.signal);
+    return serverQuery<T>(this.project, sql, this.signal, () => this.registerReads(sql));
   }
 
   /** The prefix of a scenario's diff registration: what it changed against the scenario it was made from. */
   diff(scenario: string): string {
-    const prefix = this.diffs.get(scenario);
-    if (!prefix) throw new Error(`The changes of ${scenario} are not registered.`);
-    return prefix;
+    const pair = this.diffs.get(scenario);
+    if (!pair) throw new Error(`The changes of ${scenario} are not registered.`);
+    return diffPrefix(pair.after, pair.before);
   }
 
   /** Whether `other` reads the same revision of the same project: what recordKey keys a read by. */

@@ -7,7 +7,10 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { runResultSql } from "./record-result-source";
 
-const api = vi.hoisted(() => ({ putRegistration: vi.fn() }));
+const api = vi.hoisted(() => ({
+  putRegistration: vi.fn(),
+  onSessionOpened: vi.fn(() => () => {}),
+}));
 vi.mock("../../project/lib/record-server/api", () => api);
 
 describe("result reads", () => {

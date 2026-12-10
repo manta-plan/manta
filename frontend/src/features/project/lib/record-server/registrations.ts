@@ -2,14 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { putRegistration } from "./api";
+import { onSessionOpened, putRegistration } from "./api";
 import type { Registration } from "./api";
-import { onSessionRestarted } from "./client";
 
 // A registration exposes one revision of a store, or the changes between two,
 // to SQL under a name. The names derive from the revisions, so a reference
 // that moves to a new revision is a new registration and the old one is just
-// left in the session, which is dropped when it idles.
+// left in the session. Registrations live only in the running session, so a
+// session that started again has none: see onSessionOpened below.
 
 const PACKS = ["pypsa-eur"];
 
@@ -24,13 +24,20 @@ export function registrationPrefix(revision: string): string {
   return `manta."${viewRegistrationName(revision)}"`;
 }
 
+/** The SQL prefix of a diff registration. */
+export function diffPrefix(after: string, before: string): string {
+  return `manta."${diffRegistrationName(after, before)}"`;
+}
+
 export function diffRegistrationName(after: string, before: string): string {
   return `d${compact(after, 20)}-${compact(before, 20)}`;
 }
 
 // What was registered in this page load, keyed by project and name, so a
 // revision is registered once and many readers share the answer. A failure is
-// forgotten so the next reader retries.
+// forgotten so the next reader retries. A registration that answers after its
+// project's cache was cleared (its own call opened the session) is kept: the
+// session answered it after it started.
 const registered = new Map<string, Promise<Registration>>();
 
 const keyOf = (project: string, name: string) => `${project}\n${name}`;
@@ -43,10 +50,17 @@ function register(
   const key = keyOf(project, name);
   let found = registered.get(key);
   if (!found) {
-    found = putRegistration(project, name, request).catch((error: unknown) => {
-      registered.delete(key);
-      throw error;
-    });
+    const pending: Promise<Registration> = putRegistration(project, name, request).then(
+      (registration) => {
+        if (!registered.has(key)) registered.set(key, pending);
+        return registration;
+      },
+      (error: unknown) => {
+        if (registered.get(key) === pending) registered.delete(key);
+        throw error;
+      },
+    );
+    found = pending;
     registered.set(key, found);
   }
   return found;
@@ -79,8 +93,14 @@ export function registerDiff(
   });
 }
 
-// A session that started again replays its registrations; those it skipped are
-// registered again on their next use.
-onSessionRestarted((project, skipped) => {
-  for (const name of skipped) registered.delete(keyOf(project, name));
+const generations = new Map<string, number>();
+
+// A session that started again has none of what was registered in the one
+// before, whichever registrations were cached, so all of the project's are
+// forgotten when its generation is not the one remembered.
+onSessionOpened((project, generation) => {
+  if (generations.get(project) === generation) return;
+  generations.set(project, generation);
+  for (const key of [...registered.keys()])
+    if (key.startsWith(`${project}\n`)) registered.delete(key);
 });
