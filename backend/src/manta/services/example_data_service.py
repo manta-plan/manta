@@ -233,6 +233,7 @@ class ExampleDataService:
         return DataRecordResult(
             store_url=f"s3://{self.bucket}/{prefix}",
             revision_uuid=references[ROOT_REFERENCE]["revision"],
+            selection={},
         )
 
     def _fill_project(self, project_uuid: UUID) -> list[str]:
