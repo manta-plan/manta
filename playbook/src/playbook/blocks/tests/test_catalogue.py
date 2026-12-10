@@ -5,8 +5,10 @@
 import json
 
 import pytest
+from pydantic import ConfigDict, Field
 
 from playbook.blocks import registry
+from playbook.blocks.core import ConfigSchema
 from playbook.blocks.registry import (
     CATALOGUE_VERSION,
     BlockDescription,
@@ -41,8 +43,8 @@ def test_catalogue_records_the_environments_its_blocks_need():
 
 
 def test_catalogue_json_is_stable_between_runs():
-    first = json.dumps(catalogue().model_dump(mode="json"), sort_keys=True)
-    second = json.dumps(catalogue().model_dump(mode="json"), sort_keys=True)
+    first = json.dumps(catalogue().model_dump(mode="json"))
+    second = json.dumps(catalogue().model_dump(mode="json"))
     assert first == second
 
 
@@ -95,3 +97,25 @@ def test_a_block_that_cannot_be_imported_here_is_left_out(monkeypatch):
 def test_a_block_that_can_be_imported_here_is_described_from_the_real_class():
     entry = catalogue().blocks["fake_passthrough"]
     assert entry.module.endswith(FakePassthrough.__qualname__)
+
+
+class DocumentedConfig(ConfigSchema):
+    model_config = ConfigDict(title="Documented Settings")
+
+    marginal_cost: int = 1
+    """Help text."""
+
+    clip_p_max_pu: float = Field(0.0, title="Clip `p_max_pu`")
+
+
+@pytest.mark.parametrize(
+    ("field", "title"), [("marginal_cost", "Marginal Cost"), ("clip_p_max_pu", "Clip `p_max_pu`")]
+)
+def test_a_setting_has_a_generated_title_unless_its_field_sets_one(field, title):
+    assert DocumentedConfig.model_json_schema()["properties"][field]["title"] == title
+
+
+def test_the_docstring_under_a_setting_is_its_description():
+    schema = DocumentedConfig.model_json_schema()
+    assert schema["properties"]["marginal_cost"]["description"] == "Help text."
+    assert schema["title"] == "Documented Settings", "a subclass keeps its own title"

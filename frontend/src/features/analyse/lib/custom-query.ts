@@ -5,7 +5,7 @@
 import type { FilterDimension } from "./inspect-filters";
 import type { ResultTableInfo } from "./result-source";
 
-// A custom widget's query: one aggregate of `value` from one result table,
+// A custom element's query: one aggregate of `value` from one result table,
 // grouped by up to two columns (the X axis, then the series). The builder
 // edits it field by field; the SQL editor reads and writes it as SQL.
 //
@@ -66,7 +66,7 @@ export function tablePlaceholders(table: ResultTableInfo): Placeholder[] {
   );
 }
 
-/** What a new custom widget starts with: supply by carrier, following every page filter. */
+/** What a new custom element starts with: supply by carrier, following every page filter. */
 export const DEFAULT_QUERY: CustomQuery = {
   table: "supply",
   aggregate: "sum",
@@ -104,10 +104,15 @@ export function defaultQuery(table: ResultTableInfo): CustomQuery {
   };
 }
 
+/** The dimensions a query follows: a query that follows the buses follows their country too. */
 export function queryFilteredBy(query: CustomQuery): FilterDimension[] {
   return query.where
     .filter(isPlaceholderCondition)
-    .map((condition) => PLACEHOLDER_DIMENSIONS[condition.placeholder]);
+    .flatMap((condition): FilterDimension[] =>
+      condition.placeholder === "buses"
+        ? ["bus", "country"]
+        : [PLACEHOLDER_DIMENSIONS[condition.placeholder]],
+    );
 }
 
 // ---------------------------------------------------------------- SQL text

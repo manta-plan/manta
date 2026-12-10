@@ -10,7 +10,7 @@ import { useShownData } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { isLevelOfPageId, levelPageId, type Level } from "../level";
 import { SEARCH_ENTITIES, SEARCH_LOCATIONS, searchEntities, treeCounts } from "./tree-queries";
-import { SkeletonRows } from "../../../components/widget-states";
+import { SkeletonRows } from "../../../components/element-states";
 
 // How long typing pauses before the server is asked.
 const DEBOUNCE_MS = 200;
@@ -142,13 +142,13 @@ export function RecordSearchResults({ term, period }: { term: string; period: st
     return () => clearTimeout(timer);
   }, [term]);
   // The tree's own read (same key): cached by the time a search is typed.
-  const countsState = useShownData("tree-counts", [period], () => treeCounts(period));
+  const countsState = useShownData("tree-counts", [period], (handle) => treeCounts(handle, period));
   const counts = useMemo(
     () => (countsState.status === "ready" ? countsState.data : []),
     [countsState],
   );
-  const state = useShownData("tree-search", settled ? [period, settled] : null, () =>
-    searchEntities(period, settled),
+  const state = useShownData("tree-search", settled ? [period, settled] : null, (handle) =>
+    searchEntities(handle, period, settled),
   );
 
   // Types and groups from the tree's counts, locations from the record: no server trip.

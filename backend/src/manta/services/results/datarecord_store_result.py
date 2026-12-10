@@ -7,9 +7,13 @@ from typing import Any, Literal, Self
 from uuid import UUID
 
 from datarecord import Claim, Revision
-from pydantic import BaseModel
+from pydantic import BaseModel, JsonValue
 
 _MANTA = "manta."
+KIND = f"{_MANTA}kind"
+CREATED_BY = f"{_MANTA}created_by"
+COMMITTED_AT = f"{_MANTA}committed_at"
+SCENARIO = "scenario"
 
 
 class DatarecordStoreResult(BaseModel):
@@ -20,6 +24,15 @@ class DatarecordStoreResult(BaseModel):
 
 class ListDatarecordStoresResult(BaseModel):
     items: list[DatarecordStoreResult]
+
+
+class ManifestSummary(BaseModel):
+    """The fields of a revision's `manifest.json` that the backend reads, beside its schema
+    and files."""
+
+    id: UUID
+    parent: UUID | None
+    meta: dict[str, JsonValue]
 
 
 class DatarecordRevisionResult(BaseModel):
@@ -35,7 +48,7 @@ class DatarecordRevisionResult(BaseModel):
     meta: dict[str, Any]
 
     @classmethod
-    def from_revision(cls, revision: Revision, created_at: datetime) -> Self:
+    def from_revision(cls, revision: Revision | ManifestSummary, created_at: datetime) -> Self:
         return cls._from_entry(revision, "committed", created_at)
 
     @classmethod
@@ -45,7 +58,7 @@ class DatarecordRevisionResult(BaseModel):
     @classmethod
     def _from_entry(
         cls,
-        entry: Revision | Claim,
+        entry: Revision | ManifestSummary | Claim,
         status: Literal["claimed", "committed"],
         created_at: datetime,
     ) -> Self:
@@ -68,16 +81,24 @@ class DatarecordRevisionResult(BaseModel):
         )
 
 
-class DatarecordReferenceResult(BaseModel):
+class StoreReferenceResult(BaseModel):
     name: str
-    kind: str | None
     revision: UUID
     base: str | None
     label: str
     description: str | None
 
 
+class DatarecordReferenceResult(StoreReferenceResult):
+    kind: str | None
+
+
 class ListDatarecordRevisionsResult(BaseModel):
     store: str
     revisions: list[DatarecordRevisionResult]
     references: list[DatarecordReferenceResult]
+
+
+class CommitDatarecordRevisionResult(BaseModel):
+    revision: DatarecordRevisionResult
+    reference: StoreReferenceResult

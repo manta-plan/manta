@@ -6,17 +6,24 @@
 
 This is the end-to-end check: a network revision goes in, each block writes a new
 revision into the same store, and the last revision holds the finished result. The
-playbooks are the ones this library ships.
+shipped playbooks fix an aggregation that only a real model fits, so the tiny networks
+run a playbook of the same blocks whose settings are left free.
 """
+
+import json
+from uuid import UUID
 
 import pytest
 
 pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA installed")
 
+import pandas as pd
 from datarecord import Revision
 from playbook.blocks.core import RevisionRef
-from playbook.blocks.run import open_revision
+from playbook.blocks.run import open_revision, run_block
+from playbook.playbooks import Playbook, apply_settings, parse_doc, playbook_from_doc
 
+from playbook_library import library_catalogue
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
@@ -31,41 +38,79 @@ def network(store_revision, new_single_period_network) -> Revision:
     return store_revision(new_single_period_network(), "start")
 
 
+CHAINED_BLOCKS = {
+    "name": "chained-blocks",
+    "initial_data": {"dims": ["snapshot"]},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {"id": "expansion", "block": "overnight_capacity_expansion"},
+        {"id": "dispatch", "block": "rolling_horizon_dispatch"},
+    ],
+}
+PERIOD_SELECTED = {"period": "${{ inputs.period }}"}
+CHAINED_BLOCKS_OF_A_PERIOD = {
+    "name": "chained-blocks-of-a-period",
+    "initial_data": {"dims": ["period", "snapshot"]},
+    "inputs": {"period": {"type": "number", "default": 2050}},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {"id": "expansion", "block": "overnight_capacity_expansion", "select": PERIOD_SELECTED},
+        {"id": "dispatch", "block": "rolling_horizon_dispatch", "select": PERIOD_SELECTED},
+    ],
+}
+CHAINED_WATER_VALUE_BLOCKS = {
+    "name": "chained-water-value-blocks",
+    "initial_data": {"dims": ["snapshot"]},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {"id": "cluster_2h", "block": "time_partition"},
+        {"id": "expansion", "block": "overnight_capacity_expansion"},
+        {"id": "water_value", "block": "water_value_calculation"},
+        {"id": "dispatch", "block": "rolling_horizon_dispatch"},
+    ],
+}
 TINY_NETWORK_SETTINGS = {
-    "cluster": {"name": "agg_3h", "n_hours": 3, "segments": None},
-    "expansion_overnight": {"aggregation": {"snapshot": "agg_3h"}},
-    "expansion_myopic": {"aggregation": {"snapshot": "agg_3h"}},
-    "dispatch": {"aggregation": {}, "optimize_config": {"horizon": 4}},
+    "cluster": {"name": "agg_3h", "n_hours": 3},
+    "expansion": {"aggregation": {"snapshot": "agg_3h"}},
+    "dispatch": {
+        "preparation": {"load_shedding": {}},
+        "optimize_config": {"horizon_hours": 4, "overlap_hours": 0},
+    },
 }
 ZONED_TINY_NETWORK_SETTINGS = {
     **TINY_NETWORK_SETTINGS,
-    "expansion_overnight": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
-    "expansion_myopic": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
+    "expansion": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
     "dispatch": {
         "aggregation": ZONES_AND_CARRIERS,
-        "load_shedding": {},
-        "optimize_config": {"horizon": 4},
+        "preparation": {"load_shedding": {}},
+        "optimize_config": {"horizon_hours": 4, "overlap_hours": 0},
     },
 }
 
 
-def test_the_expand_playbook_runs_from_one_network_to_another(network, workspace, tuned_playbook):
-    ref = tuned_playbook("expand").run(RevisionRef.from_revision(network), {})
+def chained_blocks(settings: dict[str, dict], doc: dict = CHAINED_BLOCKS) -> Playbook:
+    playbook = playbook_from_doc(parse_doc(doc), catalogue=library_catalogue())
+    return apply_settings(playbook, settings)
+
+
+def test_the_capacity_expansion_playbook_optimises_a_real_network_by_country_and_technology_group(
+    hrv_svn_aggregated, workspace, tuned_playbook
+):
+    start = hrv_svn_aggregated
+    ref = tuned_playbook("capacity-expansion").run(RevisionRef.from_revision(start), {})
     result = open_revision(workspace, ref)
 
-    assert result.store is network.store
-    assert result.ancestry() == [network.id, result.id]
-    n = to_network(result)
-    assert len(n.snapshots) == 24
-    assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
+    assert result.store is start.store
+    root, _cluster, expansion = result.ancestry()
+    assert (root, expansion) == (start.id, result.id)
+    n = to_network(result, periods=[2050])
+    assert len(n.snapshots) == 730, "results are spread back over every snapshot of the period"
+    assert n.generators.p_nom_opt[n.generators.p_nom_extendable].notna().all()
+    assert n.generators_t.p.notna().all().all()
 
 
-def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
-    network, workspace, tuned_playbook
-):
-    ref = tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(network), {}
-    )
+def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(network, workspace):
+    ref = chained_blocks(TINY_NETWORK_SETTINGS).run(RevisionRef.from_revision(network), {})
     result = open_revision(workspace, ref)
 
     assert result.store is network.store
@@ -78,13 +123,9 @@ def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(
     assert n.generators.p_nom_opt["gen"] == pytest.approx(50.0, rel=1e-3)
 
 
-def test_a_playbook_of_chained_blocks_solves_merged_buses_and_assets(
-    store_revision, workspace, tuned_playbook
-):
+def test_a_playbook_of_chained_blocks_solves_merged_buses_and_assets(store_revision, workspace):
     rev = store_revision(new_zoned_network(), "zoned")
-    ref = tuned_playbook("cluster-expand-dispatch", ZONED_TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(rev), {}
-    )
+    ref = chained_blocks(ZONED_TINY_NETWORK_SETTINGS).run(RevisionRef.from_revision(rev), {})
 
     n = to_network(open_revision(workspace, ref))
     assert list(n.buses.index) == ["a", "b", "c", "d"]
@@ -92,35 +133,26 @@ def test_a_playbook_of_chained_blocks_solves_merged_buses_and_assets(
     assert n.generators_t.p.notna().all().all()
 
 
-def test_the_network_the_playbook_started_from_is_left_alone(network, tuned_playbook):
-    tuned_playbook("cluster-expand-dispatch", TINY_NETWORK_SETTINGS).run(
-        RevisionRef.from_revision(network), {}
-    )
+def test_the_network_the_playbook_started_from_is_left_alone(network):
+    chained_blocks(TINY_NETWORK_SETTINGS).run(RevisionRef.from_revision(network), {})
     n = to_network(network)
     assert len(n.snapshots) == 24
     assert n.generators.p_nom_extendable["gen"]
 
 
-def test_water_values_chain_from_the_expansion_into_the_dispatch(
-    store_revision, workspace, tuned_playbook
-):
+def test_water_values_chain_from_the_expansion_into_the_dispatch(store_revision, workspace):
     rev = store_revision(new_zoned_network(), "zoned")
     settings = {
-        "cluster": ZONED_TINY_NETWORK_SETTINGS["cluster"],
-        "expansion_overnight": ZONED_TINY_NETWORK_SETTINGS["expansion_overnight"],
-        "dispatch": {**ZONED_TINY_NETWORK_SETTINGS["dispatch"], "periods": None},
-        "cluster_monthly": {"name": "agg_2h", "n_hours": 2},
+        **ZONED_TINY_NETWORK_SETTINGS,
+        "cluster_2h": {"name": "agg_2h", "n_hours": 2},
         "water_value": {
-            "periods": None,
             "carriers": ["battery"],
             "aggregation": {"snapshot": "agg_2h", **ZONES_AND_CARRIERS},
-            "load_shedding": {},
+            "preparation": {"load_shedding": {}},
         },
     }
-
-    ref = tuned_playbook("expand-water-value-dispatch", settings).run(
-        RevisionRef.from_revision(rev), {}
-    )
+    playbook = chained_blocks(settings, CHAINED_WATER_VALUE_BLOCKS)
+    ref = playbook.run(RevisionRef.from_revision(rev), {})
 
     n = to_network(open_revision(workspace, ref))
     assert n.stores_t.marginal_cost[["st_c", "st_d"]].ge(0).all().all()
@@ -128,119 +160,101 @@ def test_water_values_chain_from_the_expansion_into_the_dispatch(
     assert n.generators_t.p.notna().all().all()
 
 
-BUILT_CARRIERS = [
-    "Generator CCGT",
-    "Generator biomass",
-    "Generator OCGT",
-    "Generator offwind-ac",
-    "Generator offwind-dc",
-    "Generator offwind-float",
-    "Generator oil",
-    "Generator onwind",
-    "Generator solar",
-    "Generator solar-hsat",
-    "Generator waste",
-    "Link H2 Electrolysis",
-    "Link H2 Fuel Cell",
-    "StorageUnit battery",
-    "Store H2",
-    "Line AC",
-]
-PYPSA_EUR_BUILT: dict[tuple[str, int | None], list[float]] = {
-    ("perfect", None): [
-        7406.1, 113.0, 1818.4, 871.0, 1565.0, 21.3, 130.2, 15287.4, 103508.8, 7017.2, 293.8,
-        8537.2, 21852.5, 13644.7, 13191293.9, 25409.0,
-    ],
-    ("overnight2050", 2050): [
-        0.0, 0.0, 0.0, 174.2, 0.0, 21.3, 0.0, 12890.4, 103288.4, 0.0, 0.0,
-        6139.5, 14591.2, 17694.7, 13046611.8, 23773.4,
-    ],
-    ("myopic", 2030): [
-        6634.2, 113.0, 876.6, 871.0, 1565.0, 0.0, 130.2, 15287.4, 49690.6, 0.0, 293.8,
-        0.0, 0.0, 11084.1, 0.1, 25642.3,
-    ],
-    ("myopic", 2040): [
-        3088.5, 0.0, 1342.6, 984.6, 1429.0, 0.0, 0.0, 21825.5, 54054.7, 0.0, 0.0,
-        4186.6, 6526.1, 11084.1, 5075397.6, 25642.3,
-    ],
-    ("myopic", 2050): [
-        2213.5, 0.0, 1342.6, 522.5, 0.0, 0.0, 0.0, 24515.2, 61247.2, 0.0, 0.0,
-        6227.3, 15107.7, 11084.1, 9157711.1, 25642.3,
-    ],
-}  # fmt: skip
-PYPSA_EUR_OBJECTIVE: dict[tuple[str, int | None], float] = {
-    ("perfect", None): 2.0088690824e11,
-    ("overnight2050", 2050): 6.8943088274e10,
-    ("myopic", 2030): 5.2184445142e10,
-    ("myopic", 2040): 2.9012039811e10,
-    ("myopic", 2050): 1.9758761984e10,
-}
+def test_a_playbook_expands_and_dispatches_the_period_it_is_given(multi_period, workspace):
+    settings = {
+        "cluster": {"name": "agg_2h", "n_hours": 2},
+        "expansion": {"aggregation": {"snapshot": "agg_2h"}},
+        "dispatch": {"optimize_config": {"horizon_hours": 4, "overlap_hours": 0}},
+    }
+    playbook = chained_blocks(settings, CHAINED_BLOCKS_OF_A_PERIOD)
+    ref = playbook.run(RevisionRef.from_revision(multi_period), {"period": 2040})
+    result = open_revision(workspace, ref)
+
+    n = to_network(result)
+    dispatched = n.generators_t.p.sum(axis=1).groupby(level="period").sum()
+    assert len(result.ancestry()) == 4
+    assert list(dispatched.index[dispatched > 0]) == [2040]
+    assert n.generators.p_nom_opt["gen-2040"] == pytest.approx(50.0, rel=1e-3)
 
 
-def _built(n: pypsa.Network) -> dict[str, float]:
-    totals = {}
+def _built(n: pypsa.Network) -> pd.Series:
+    """Sum the optimal capacity of each component and carrier of `n`."""
+    totals = []
     for c in n.components[BUILT_COMPONENTS]:
-        if c.empty:
-            continue
-        active = c.static[c.get_active_assets(n.investment_periods)]
-        built = active.groupby("carrier")[nominal_attr(c.name) + "_opt"].sum()
-        totals |= built.add_prefix(f"{c.name} ").to_dict()
-    return {carrier: totals.pop(carrier, 0.0) for carrier in BUILT_CARRIERS} | totals
+        if not c.empty:
+            built = c.static.groupby("carrier")[nominal_attr(c.name) + "_opt"].sum()
+            totals.append(built.rename(lambda carrier, c=c: f"{c.name} {carrier}"))
+    return pd.concat(totals).sort_index()
+
+
+def _period_weighting(rev: Revision, selection: dict[str, str]) -> float:
+    """The objective weighting of the period `selection` cuts `rev` to, or 1 without one.
+
+    A network cut to one period has no investment periods, so its objective lacks the
+    weighting a multi-period solve applies.
+    """
+    if "period" not in selection:
+        return 1.0
+    return to_network(rev).investment_period_weightings.objective[int(selection["period"])]
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    ("block_cls", "mode", "periods", "dispatched"),
+    ("block_cls", "selection", "dispatched", "objectives"),
     [
         pytest.param(
-            PerfectCapacityExpansion,
-            "perfect",
-            [None],
-            [2030, 2040, 2050],
-            id="pypsa-eur-test-elec-preaggregated-perfect-datarecords-perfect",
+            PerfectCapacityExpansion, {}, [2030, 2040, 2050], [2.260016202e10], id="perfect"
         ),
         pytest.param(
             OvernightCapacityExpansion,
-            "overnight2050",
+            {"period": "2050"},
             [2050],
-            [2050],
-            id="pypsa-eur-test-elec-preaggregated-perfect-datarecords-overnight2050",
+            [9.445219081e9],
+            id="overnight2050",
         ),
         pytest.param(
             MyopicCapacityExpansion,
-            "myopic",
+            {},
             [2030, 2040, 2050],
-            [2030, 2040, 2050],
-            id="pypsa-eur-test-elec-preaggregated-perfect-datarecords-myopic",
+            [5.274919030e9, 4.901029120e9, 7.143927801e9],
+            id="myopic",
         ),
     ],
 )
-def test_expansion_of_a_real_network_matches_the_pypsa_eur_reference(
-    block_cls, mode, periods, dispatched, bel
+def test_expansion_of_a_real_network_solves_to_the_objectives_it_solved_to_before(
+    block_cls, selection, dispatched, objectives, hrv_svn_aggregated
 ):
-    objectives = []
+    """The objectives were recorded on 9 December 2026 from the `base` revision of
+    `HRV-SVN-aggregated`, and its `base/perfect` results come from the same perfect solve."""
+    solved = []
+    weighting = _period_weighting(hrv_svn_aggregated, selection)
 
     class Recorded(block_cls):
         def optimize(self, n: pypsa.Network) -> pypsa.Network:
-            solved = super().optimize(n)
-            objectives.append(solved.objective)
-            return solved
+            result = super().optimize(n)
+            solved.append(result.objective * weighting)
+            return result
 
-    result = Recorded({}).run(bel)
-    root, *revisions = result.ancestry()
+    result = run_block(Recorded({}), hrv_svn_aggregated, selection)
 
-    assert result.store is bel.store
-    assert root == bel.id
-    assert revisions[-1] == result.id
-    expected = [PYPSA_EUR_OBJECTIVE[mode, period] for period in periods]
-    assert objectives == pytest.approx(expected, rel=1e-5)
-    for revision_id, period in zip(revisions, periods, strict=True):
-        select = None if period is None else {"period": [period]}
-        n = to_network(result.store.revision(revision_id), select=select)
-        built = dict(zip(BUILT_CARRIERS, PYPSA_EUR_BUILT[mode, period], strict=True))
-        assert _built(n) == pytest.approx(built, rel=1e-3, abs=1.0)
-
+    assert result.store is hrv_svn_aggregated.store
+    assert result.ancestry() == [hrv_svn_aggregated.id, result.id]
+    assert solved == pytest.approx(objectives, rel=1e-5)
     n = to_network(result)
     assert list(n.investment_periods) == [2030, 2040, 2050]
     dispatch = n.c.generators.dynamic.p.sum(axis=1).groupby(level="period").sum()
     assert list(dispatch.index[dispatch > 0]) == dispatched
+
+
+@pytest.mark.slow
+def test_perfect_expansion_of_a_real_network_builds_what_its_published_results_hold(
+    hrv_svn_aggregated, public_store, workspace
+):
+    store_dir = public_store("HRV-SVN-aggregated")
+    references = json.loads((store_dir / "store.json").read_text())["references"]
+    published = RevisionRef(store=str(store_dir), id=UUID(references["base/perfect"]["revision"]))
+
+    result = PerfectCapacityExpansion({}).run(hrv_svn_aggregated)
+
+    expected = _built(to_network(open_revision(workspace, published)))
+    pd.testing.assert_series_equal(_built(to_network(result)), expected, rtol=1e-3, atol=1.0)

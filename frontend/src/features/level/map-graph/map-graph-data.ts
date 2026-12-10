@@ -4,15 +4,12 @@
 
 import { useMemo } from "react";
 import { useShownData } from "../../project/lib/record-data";
-import {
-  recordCatalog,
-  serverName,
-  serverQuery,
-  sqlString,
-} from "../../project/lib/record-server/client";
+import { sqlString } from "../../project/lib/record-server/client";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { parseWktLineString, parseWktPolygonal, type WktPolygonal } from "../../project/lib/wkt";
 import { ALL_ENTITIES, levelPageId, type Level } from "../level";
-import { levelCtes, scopeKey, type LevelQueryScope } from "../level-sql";
+import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
+import { NO_SELECTION, type Selection } from "../level-store";
 
 // What the map and the graph read: the record's places (buses, regions,
 // branches between locations, active in the period), what the level
@@ -54,23 +51,24 @@ export function baseScope(scope: LevelQueryScope): LevelQueryScope {
     period: scope.period,
     timeWindow: scope.timeWindow,
     locations: [],
+    lines: [],
     filter: null,
   };
 }
 
-/** The level without the map's location selection: what the map highlights. */
+/** The level without the map's location selection: what the map frames, so a selection never moves it. */
 export function levelOnlyScope(scope: LevelQueryScope): LevelQueryScope {
-  return { ...scope, locations: [] };
+  return { ...scope, locations: [], lines: [] };
 }
 
 const num = (value: unknown) => (value === null || value === undefined ? null : Number(value));
 
-function loadBuses(): Promise<BusRow[]> {
-  return serverQuery<BusRow>(`
-    SELECT bus, carrier, location, x, y FROM ${serverName("manta.bus_location")}
-    WHERE NOT virtual ORDER BY location, bus`).then((rows) =>
-    rows.map((row) => ({ ...row, x: Number(row.x), y: Number(row.y) })),
-  );
+function loadBuses(handle: RecordHandle): Promise<BusRow[]> {
+  return handle
+    .serverQuery<BusRow>(`
+    SELECT bus, carrier, location, x, y FROM ${handle.name("manta.bus_location")}
+    WHERE NOT virtual ORDER BY location, bus`)
+    .then((rows) => rows.map((row) => ({ ...row, x: Number(row.x), y: Number(row.y) })));
 }
 
 /** Every real bus (virtual ones, such as EU, aren't places). */
@@ -78,14 +76,14 @@ export function useBuses() {
   return useShownData("side-buses", [], loadBuses);
 }
 
-async function loadRegions(): Promise<RegionRow[]> {
-  const rows = await serverQuery<{
+async function loadRegions(handle: RecordHandle): Promise<RegionRow[]> {
+  const rows = await handle.serverQuery<{
     entity: string;
     component: string | null;
     location: string | null;
     bus: string | null;
     wkt: string;
-  }>(`SELECT entity, component, location, bus, wkt FROM ${serverName("manta.regions")}`);
+  }>(`SELECT entity, component, location, bus, wkt FROM ${handle.name("manta.regions")}`);
   return rows.flatMap((row) => {
     const geometry = row.wkt ? parseWktPolygonal(row.wkt) : null;
     return geometry
@@ -106,26 +104,30 @@ export function useRegions() {
   return useShownData("side-regions", [], loadRegions);
 }
 
-function loadBranches(scope: LevelQueryScope): Promise<BranchRow[]> {
-  return serverQuery<BranchRow>(`
-    WITH ${levelCtes(scope)}
+function loadBranches(context: QueryContext): Promise<BranchRow[]> {
+  return context.handle
+    .serverQuery<BranchRow>(`
+    WITH ${levelCtes(context)}
     SELECT b.entity, b.ctype, b.carrier, b.bus0, b.bus1, b.location0, b.location1, e.capacity, e.capacity_opt
-    FROM ${serverName("manta.branches")} b
+    FROM ${context.handle.name("manta.branches")} b
     JOIN entities e ON e.entity = b.entity AND e.in_period
     WHERE b.scope = 'between'
-    ORDER BY b.entity`).then((rows) =>
-    rows.map((row) => ({
-      ...row,
-      capacity: num(row.capacity),
-      capacity_opt: num(row.capacity_opt),
-    })),
-  );
+    ORDER BY b.entity`)
+    .then((rows) =>
+      rows.map((row) => ({
+        ...row,
+        capacity: num(row.capacity),
+        capacity_opt: num(row.capacity_opt),
+      })),
+    );
 }
 
 /** Branches between locations, active in the period. */
 export function useBranches(scope: LevelQueryScope | null) {
   const base = scope && baseScope(scope);
-  return useShownData("side-branches", base ? [base.period] : null, () => loadBranches(base!));
+  return useShownData("side-branches", base ? [base.period] : null, (handle) =>
+    loadBranches({ handle, scope: base! }),
+  );
 }
 
 // ------------------------------------------------------------ Highlight
@@ -133,12 +135,14 @@ export function useBranches(scope: LevelQueryScope | null) {
 export interface Highlight {
   /** Everything is highlighted (All entities, All locations). */
   all: boolean;
-  /** Highlighted locations (the members' own, or the level's). */
+  /** Highlighted locations (the selected ones, the members' own, or the level's). */
   locations: Set<string>;
   /** Highlighted real buses. */
   buses: Set<string>;
   /** Lines that are members. */
   lines: Set<string>;
+  /** The end locations of the selected lines and links: lit on the map like `locations`, but not part of the selection, so nothing else counts them. */
+  lineEndLocations: Set<string>;
   /** Members at the level. */
   members: number;
 }
@@ -150,41 +154,75 @@ interface HighlightRow {
   members: number;
 }
 
-function loadHighlight(scope: LevelQueryScope): Promise<HighlightRow> {
-  return serverQuery<HighlightRow>(`
-    WITH ${levelCtes(scope)},
+function loadHighlight(context: QueryContext): Promise<HighlightRow> {
+  return context.handle
+    .serverQuery<HighlightRow>(`
+    WITH ${levelCtes(context)},
     nonline AS (SELECT * FROM members WHERE ctype <> 'Line')
     SELECT
       (SELECT list(DISTINCT location) FROM nonline WHERE location IS NOT NULL) AS locations,
       (SELECT list(DISTINCT u.bus) FROM (SELECT unnest(buses) AS bus FROM nonline) u
-         JOIN ${serverName("manta.bus_location")} b ON b.bus = u.bus WHERE NOT b.virtual) AS buses,
+         JOIN ${context.handle.name("manta.bus_location")} b ON b.bus = u.bus WHERE NOT b.virtual) AS buses,
       (SELECT list(entity) FROM members WHERE ctype = 'Line') AS lines,
-      (SELECT count(*) FROM members)::INTEGER AS members`).then(
-    (rows) => rows[0] ?? { locations: [], buses: [], lines: [], members: 0 },
-  );
+      (SELECT count(*) FROM members)::INTEGER AS members`)
+    .then((rows) => rows[0] ?? { locations: [], buses: [], lines: [], members: 0 });
 }
 
-/** What the level highlights on the map: its members' buses and lines (the level's own location or bus in location mode). */
+const NONE: readonly string[] = [];
+
+/**
+ * What the map highlights: the scope's selection (locations and lines) when
+ * it has one, else the level's members' buses and lines (the level's own
+ * location or bus in location mode).
+ */
 export function useHighlight(
   level: Level,
   scope: LevelQueryScope | null,
   buses: BusRow[] | null,
   branches: BranchRow[] | null,
 ): Highlight | null {
-  const own = scope && levelOnlyScope(scope);
-  const data = useShownData("side-highlight", own ? [scopeKey(own)] : null, () =>
-    loadHighlight(own!),
+  const data = useShownData("side-highlight", scope ? [scopeKey(scope)] : null, (handle) =>
+    loadHighlight({ handle, scope: scope! }),
   );
   const row = data.status === "ready" ? data.data : null;
   const key = levelPageId(level);
+  const locations = scope?.locations ?? NONE;
+  const lines = scope?.lines ?? NONE;
   // One object while nothing changed: the map rebuilds its features from it.
   return useMemo(
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    () => (row && buses ? highlightOf(level, row, buses, branches) : null),
+    () => (row && buses ? highlightOf(level, row, buses, branches, { locations, lines }) : null),
     // level is new each render; its page id says when it changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key, row, buses, branches],
+    [key, row, buses, branches, locations, lines],
   );
+}
+
+/**
+ * Whatever the level, a selection lights its own locations, their buses and
+ * the members' lines there, and the selected lines themselves with the
+ * locations at their ends (`lineEndLocations`, for the map's look only).
+ */
+function selectionHighlight(
+  row: HighlightRow,
+  buses: BusRow[],
+  branches: BranchRow[] | null,
+  selection: Selection,
+): Highlight {
+  const locations = new Set(selection.locations);
+  const selectedLines = new Set(selection.lines);
+  return {
+    all: false,
+    locations,
+    buses: new Set(buses.filter((bus) => locations.has(bus.location)).map((bus) => bus.bus)),
+    lines: new Set([...(row.lines ?? []), ...selection.lines]),
+    lineEndLocations: new Set(
+      (branches ?? [])
+        .filter((branch) => selectedLines.has(branch.entity))
+        .flatMap((branch) => [branch.location0, branch.location1]),
+    ),
+    members: row.members,
+  };
 }
 
 export function highlightOf(
@@ -192,7 +230,10 @@ export function highlightOf(
   row: HighlightRow,
   buses: BusRow[],
   branches: BranchRow[] | null,
+  selection: Selection = NO_SELECTION,
 ): Highlight {
+  if (selection.locations.length > 0 || selection.lines.length > 0)
+    return selectionHighlight(row, buses, branches, selection);
   const all = level.kind === "all-entities" || level.kind === "all-locations";
   if (all)
     return {
@@ -200,6 +241,7 @@ export function highlightOf(
       locations: new Set(buses.map((bus) => bus.location)),
       buses: new Set(buses.map((bus) => bus.bus)),
       lines: new Set(branches?.filter((b) => b.ctype === "Line").map((b) => b.entity)),
+      lineEndLocations: new Set(),
       members: row.members,
     };
   const real = new Set(buses.map((bus) => bus.location));
@@ -224,14 +266,21 @@ export function highlightOf(
       busSet.add(line.bus1);
     }
   }
-  return { all, locations, buses: busSet, lines: new Set(row.lines ?? []), members: row.members };
+  return {
+    all,
+    locations,
+    buses: busSet,
+    lines: new Set(row.lines ?? []),
+    lineEndLocations: new Set(),
+    members: row.members,
+  };
 }
 
 // ------------------------------------------------------------ Entity geometry
 
 // manta.entity_geometry (entity, ctype, carrier, kind 'point' | 'route' |
-// 'area', wkt, lon, lat) is new on the server: a catalog without it has no
-// siting, and says so once.
+// 'area', wkt, lon, lat) is new on the server: a registration without it has
+// no siting, and says so once.
 const missingGeometry = new Set<string>();
 
 /** Whether a query failed because the relation isn't there (an older server), not because of a timeout or the like. */
@@ -240,15 +289,15 @@ export function isMissingRelation(error: unknown): boolean {
   return /does not exist|not found/i.test(message) && /entity_geometry/i.test(message);
 }
 
-async function readGeometry<T>(sql: string): Promise<T[] | null> {
-  const catalog = recordCatalog() ?? "";
-  if (missingGeometry.has(catalog)) return null;
+async function readGeometry<T>(handle: RecordHandle, sql: string): Promise<T[] | null> {
+  const key = `${handle.project}\n${handle.prefix}`;
+  if (missingGeometry.has(key)) return null;
   try {
-    return await serverQuery<T>(sql);
+    return await handle.serverQuery<T>(sql);
   } catch (error) {
     // Anything but a missing relation (a timeout...) is thrown, so a later fetch retries.
     if (!isMissingRelation(error)) throw error;
-    missingGeometry.add(catalog);
+    missingGeometry.add(key);
     console.warn("No manta.entity_geometry in the record: the map shows no entity siting.", error);
     return null;
   }
@@ -264,22 +313,26 @@ export interface SiteRow {
   lat: number;
 }
 
-function loadSites(scope: LevelQueryScope): Promise<SiteRow[] | null> {
-  return readGeometry<SiteRow>(`
-    WITH ${levelCtes(scope)}
+function loadSites(context: QueryContext): Promise<SiteRow[] | null> {
+  return readGeometry<SiteRow>(
+    context.handle,
+    `
+    WITH ${levelCtes(context)}
     SELECT g.entity, m.ctype, m.carrier, m.location, g.lon, g.lat
-    FROM ${serverName("manta.entity_geometry")} g
+    FROM ${context.handle.name("manta.entity_geometry")} g
     JOIN members m USING (entity)
     WHERE g.kind = 'point' AND g.lon IS NOT NULL AND g.lat IS NOT NULL
-    ORDER BY g.entity`).then(
+    ORDER BY g.entity`,
+  ).then(
     (rows) => rows && rows.map((row) => ({ ...row, lon: Number(row.lon), lat: Number(row.lat) })),
   );
 }
 
-/** The level's entities with a location of their own; null when the record has none to give. */
+/** The scope's entities with a location of their own; null when the record has none to give. */
 export function useSites(scope: LevelQueryScope | null) {
-  const own = scope && levelOnlyScope(scope);
-  return useShownData("side-sites", own ? [scopeKey(own)] : null, () => loadSites(own!));
+  return useShownData("side-sites", scope ? [scopeKey(scope)] : null, (handle) =>
+    loadSites({ handle, scope: scope! }),
+  );
 }
 
 /** A LINESTRING's or MULTILINESTRING's points, parts joined end to end: enough to draw a route. */
@@ -289,9 +342,10 @@ export function routePoints(wkt: string): [number, number][] {
   return parts.flatMap((part) => parseWktLineString(`LINESTRING${part}`));
 }
 
-async function loadRoutes(): Promise<Map<string, [number, number][]>> {
+async function loadRoutes(handle: RecordHandle): Promise<Map<string, [number, number][]>> {
   const rows = await readGeometry<{ entity: string; wkt: string }>(
-    `SELECT entity, wkt FROM ${serverName("manta.entity_geometry")} WHERE kind = 'route' AND wkt IS NOT NULL`,
+    handle,
+    `SELECT entity, wkt FROM ${handle.name("manta.entity_geometry")} WHERE kind = 'route' AND wkt IS NOT NULL`,
   );
   const routes = new Map<string, [number, number][]>();
   for (const row of rows ?? []) {
@@ -317,14 +371,17 @@ export interface FocusTarget {
   site: [number, number] | null;
 }
 
-async function loadFocus(scope: LevelQueryScope, entity: string): Promise<FocusTarget | null> {
+async function loadFocus(context: QueryContext, entity: string): Promise<FocusTarget | null> {
   const [rows, sites] = await Promise.all([
-    serverQuery<Omit<FocusTarget, "site">>(`
-      WITH ${levelCtes(scope)}
+    context.handle.serverQuery<Omit<FocusTarget, "site">>(`
+      WITH ${levelCtes(context)}
       SELECT entity, ctype, carrier, location, location1 FROM entities WHERE entity = ${sqlString(entity)}`),
-    readGeometry<{ lon: number; lat: number }>(`
-      SELECT lon, lat FROM ${serverName("manta.entity_geometry")}
-      WHERE entity = ${sqlString(entity)} AND kind = 'point' AND lon IS NOT NULL AND lat IS NOT NULL LIMIT 1`),
+    readGeometry<{ lon: number; lat: number }>(
+      context.handle,
+      `
+      SELECT lon, lat FROM ${context.handle.name("manta.entity_geometry")}
+      WHERE entity = ${sqlString(entity)} AND kind = 'point' AND lon IS NOT NULL AND lat IS NOT NULL LIMIT 1`,
+    ),
   ]);
   const row = rows[0];
   if (!row) return null;
@@ -335,17 +392,19 @@ async function loadFocus(scope: LevelQueryScope, entity: string): Promise<FocusT
 /** Where the entity the table asked about is: its site, its bus's location, a branch's ends. */
 export function useFocusTarget(scope: LevelQueryScope | null, entity: string | null) {
   const base = scope && baseScope(scope);
-  return useShownData("side-focus", base && entity ? [base.period, entity] : null, () =>
-    loadFocus(base!, entity!),
+  return useShownData("side-focus", base && entity ? [base.period, entity] : null, (handle) =>
+    loadFocus({ handle, scope: base! }, entity!),
   );
 }
 
 // ------------------------------------------------------------ Area name
 
-async function loadAreaName(): Promise<string | null> {
-  const rows = await serverQuery<{ country: string }>(
-    `SELECT DISTINCT country FROM ${serverName("properties.bus")} WHERE country IS NOT NULL AND country <> ''`,
-  ).catch(() => []);
+async function loadAreaName(handle: RecordHandle): Promise<string | null> {
+  const rows = await handle
+    .serverQuery<{ country: string }>(
+      `SELECT DISTINCT country FROM ${handle.name("properties.bus")} WHERE country IS NOT NULL AND country <> ''`,
+    )
+    .catch(() => []);
   if (rows.length !== 1) return null;
   try {
     return new Intl.DisplayNames(["en"], { type: "region" }).of(rows[0].country) ?? rows[0].country;

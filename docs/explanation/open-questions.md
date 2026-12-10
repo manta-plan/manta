@@ -13,7 +13,7 @@ The questions come first by how much they hold up other work.
 
 ### Who names a record, and who deletes it? {#who-owns-a-record}
 
-A record is a store URL and a revision uuid, and `playbook-library` reads and writes it through the datarecord package.
+A record is a store URL, a revision uuid and an optional selection, and `playbook-library` reads and writes it through the datarecord package.
 Nobody has decided who names a record, which project it belongs to, and when it can be deleted.
 The likely split is that Manta owns a record's identity and lifetime, and a block library owns how a block reads and writes one.
 The contract between the two is then the URL scheme and the way credentials reach a block.
@@ -49,7 +49,7 @@ But they shape the architecture more than any other security question, and answe
 
 ### Should Manta store a run's final record, and what writes it? {#storing-a-runs-final-record}
 
-Run state and logs stay in Prefect.
+Run state and logs stay in Prefect, except for the example run, whose row holds a snapshot of them.
 A finished run also produces a record, and that record is arguably part of the user's work rather than a detail of the run.
 Prefect's retention eventually removes the flow run that knows about it, while the user expects the result to stay.
 

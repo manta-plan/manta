@@ -7,20 +7,117 @@
 name: expand-water-value-dispatch
 
 initial_data:
-  dims: [snapshot]
+  dims: [bus, carrier, connection, entity, period, port, snapshot, timestep]
+
+inputs:
+  expansion_mode:
+    type: choice
+    options: [overnight, myopic, perfect]
+    default: overnight
+    description: How to optimise capacities over the investment periods.
+  dispatch_period:
+    type: coordinate
+    dim: period
+    default: 2050
+    description: >-
+      The investment period to dispatch, price the hydrogen stores of, and the one
+      that overnight expansion builds for.
+  solver_name:
+    type: choice
+    options: [highs]
+    default: highs
+    description: The solver that every optimisation of this playbook uses.
+  time_segments:
+    type: number
+    default: 730
+    description: Group each period into this many stretches of similar conditions, and solve capacity expansion by them. Each period needs at least this many snapshots.
 
 steps:
   - id: cluster
     block: time_partition
+    with:
+      name: seg_${{ inputs.time_segments }}
+      segments: ${{ inputs.time_segments }}
+      n_hours: null
 
   - id: cluster_monthly
     block: time_partition
+    with:
+      name: month
+      segments: null
+      n_hours: 730
 
   - id: expansion_overnight
     block: overnight_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'overnight' }}
+    select:
+      period: ${{ inputs.dispatch_period }}
+    with:
+      optimize_config:
+        solver_name: ${{ inputs.solver_name }}
+        solver_options:
+          solver: hipo
+      aggregation:
+        snapshot: seg_${{ inputs.time_segments }}
+        bus: country
+        entity: technology_group
+
+  - id: expansion_myopic
+    block: myopic_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'myopic' }}
+    with:
+      optimize_config:
+        solver_name: ${{ inputs.solver_name }}
+        solver_options:
+          solver: ipx
+          run_crossover: "on"
+      aggregation:
+        snapshot: seg_${{ inputs.time_segments }}
+        bus: country
+        entity: technology_group
+
+  - id: expansion_perfect
+    block: perfect_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'perfect' }}
+    with:
+      optimize_config:
+        solver_name: ${{ inputs.solver_name }}
+        solver_options:
+          solver: hipo
+      aggregation:
+        snapshot: seg_${{ inputs.time_segments }}
+        bus: country
+        entity: technology_group
 
   - id: water_value
     block: water_value_calculation
+    select:
+      period: ${{ inputs.dispatch_period }}
+    with:
+      carriers: [H2]
+      optimize_config:
+        solver_name: ${{ inputs.solver_name }}
+        solver_options:
+          solver: simplex
+      aggregation:
+        snapshot: month
+        bus: country
+        entity: technology_group
+      preparation:
+        load_shedding: {}
 
   - id: dispatch
     block: rolling_horizon_dispatch
+    select:
+      period: ${{ inputs.dispatch_period }}
+    with:
+      optimize_config:
+        solver_name: ${{ inputs.solver_name }}
+        solver_options:
+          solver: simplex
+      aggregation:
+        snapshot: null
+        bus: country
+        entity: technology_group
+      preparation:
+        load_shedding: {}

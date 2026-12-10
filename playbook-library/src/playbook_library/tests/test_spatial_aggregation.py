@@ -20,17 +20,13 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 import numpy as np
 import pandas as pd
 from datarecord import Revision, Workspace
+from playbook.blocks.run import run_block
 from pypsa.clustering.spatial import aggregateoneport
 from pypsa.geo import haversine_pts
 
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.pypsa_configs import Aggregation, PyPSAOptimizeSchema
-from playbook_library.pypsa_helpers import (
-    fix_capacities,
-    optimize_network,
-    to_network,
-    write_aggregated_results,
-)
+from playbook_library.pypsa_helpers import optimize_network, to_network, write_aggregated_results
 from playbook_library.pypsa_spatial_aggregation import (
     HELD,
     SpatialMaps,
@@ -55,6 +51,7 @@ pytestmark = pytest.mark.pypsa
 SPATIAL = Aggregation(bus="zone", entity="carrier")
 ZONES = Aggregation(bus="zone")
 CARRIERS = Aggregation(entity="carrier")
+BY_CARRIER = Aggregation(bus="carrier", entity="carrier")
 UNTYPED = {"check_names": False, "check_index_type": False, "check_column_type": False}
 """Compare frames by their labels and values, whatever type of index holds the labels."""
 
@@ -73,12 +70,6 @@ def zoned_record(store_revision) -> Revision:
     return store_revision(new_zoned_network(), "zoned")
 
 
-@pytest.fixture
-def bel_status_record(bel, store_revision) -> Revision:
-    """Store BEL with each extendable asset a candidate and each other existing."""
-    return store_revision(set_status(to_network(bel)), "bel")
-
-
 def _run(block_cls, config: dict, rev: Revision) -> Revision:
     return block_cls(config).run(rev)
 
@@ -95,7 +86,7 @@ def test_merging_by_carrier_matches_pypsa_one_port_aggregation(ctype, zoned_reco
     static = merged.components[ctype].static
     labels = static["bus"] + " " + static["carrier"]
     defaults = merged.components[ctype].defaults.index
-    columns = expected.columns.intersection(defaults)
+    columns = expected.columns.intersection(defaults).difference(["control"])
     actual = static.set_axis(labels).loc[expected.index, columns]
     pd.testing.assert_frame_equal(actual, expected[columns], check_dtype=False, **UNTYPED)
     for attr, frame in series.items():
@@ -157,6 +148,9 @@ def test_merging_by_entity_merges_parallel_lines_exactly_and_leaves_bare_links(
 LINE_TYPE = "Al/St 240/40 4-bundle 380.0"
 """A standard line type of PyPSA, of 0.03 ohm/km resistance and 0.246 ohm/km reactance."""
 
+OTHER_TYPE = "Al/St 240/40 2-bundle 220.0"
+"""Another standard line type of PyPSA."""
+
 DETOURS = {"ab": 1.0, "ab2": 1.4, "ac": 1.0, "db": 1.4, "cd": 1.0, "ce": 1.0}
 """How many times the distance between its buses each line runs."""
 
@@ -167,24 +161,31 @@ def _span(n: pypsa.Network, lines: pd.Index) -> np.ndarray:
     return haversine_pts(*ends)
 
 
-def _typed_network(other_type: str = LINE_TYPE) -> pypsa.Network:
-    """Build the parallel network with lines of `LINE_TYPE` and text PyPSA does not know.
+def _typed_network() -> pypsa.Network:
+    """Build the parallel network with lines of `LINE_TYPE` and attributes to merge, which
+    members agree or differ on.
 
-    Bus `e`, alone in zone east, joins `c` by line `ce`. Line `db`, which merges with `ac`
-    by zone, and `ab2`, which merges with `ab` by carrier, are of `other_type`. Each line
-    runs `DETOURS` times the distance between its buses.
+    Bus `e`, alone in zone east, joins `c` by line `ce`. Line `db` merges with `ac` by zone,
+    and `ab2` with `ab` by carrier. Each line runs `DETOURS` times the distance between its
+    buses.
     """
     n = new_parallel_network()
     n.add("Bus", "e", x=2, y=0, carrier="AC")
     n.buses.loc["e", "zone"] = "east"
     n.add("Line", "ce", bus0="c", bus1="e", s_nom=100.0, carrier="AC")
     n.lines["type"] = LINE_TYPE
-    n.lines.loc[["db", "ab2"], "type"] = other_type
     n.lines["num_parallel"] = 2.0
     n.lines["length"] = _span(n, n.lines.index) * pd.Series(DETOURS)[n.lines.index]
     n.lines["tags"] = "line " + n.lines.index
     n.lines["underground"] = True
+    n.lines["owner"] = "TSO"
     n.buses["symbol"] = "bus " + n.buses.index
+    n.buses["country"] = "XX"
+    n.buses["location"] = "site " + n.buses.index
+    n.buses["elevation"] = np.arange(len(n.buses), dtype=float)
+    n.generators["fleet"] = "utility"
+    n.generators["technology"] = "tech " + n.generators.index
+    n.generators["rating"] = np.arange(len(n.generators), dtype=float)
     return set_status(n)
 
 
@@ -196,24 +197,59 @@ def typed_record(module_store) -> Revision:
 @pytest.mark.parametrize(
     ("aggregation", "ctype", "attr", "label", "expected"),
     [
-        pytest.param(ZONES, "Bus", "symbol", "a", None, id="merged-bus"),
+        pytest.param(ZONES, "Bus", "symbol", "north AC", None, id="bus-text-differs"),
+        pytest.param(ZONES, "Bus", "country", "north AC", "XX", id="bus-text-agrees"),
+        pytest.param(ZONES, "Bus", "location", "north AC", "", id="bus-pypsa-text-differs"),
+        pytest.param(ZONES, "Bus", "elevation", "north AC", None, id="bus-number-differs"),
         pytest.param(ZONES, "Bus", "symbol", "e", "bus e", id="lone-bus"),
-        pytest.param(ZONES, "Line", "tags", "ac", None, id="merged-line-by-zone"),
+        pytest.param(ZONES, "Line", "tags", "ac", None, id="line-text-differs-by-zone"),
+        pytest.param(ZONES, "Line", "owner", "ac", "TSO", id="line-text-agrees-by-zone"),
+        pytest.param(ZONES, "Line", "underground", "ac", True, id="line-flag-agrees-by-zone"),
         pytest.param(ZONES, "Line", "tags", "ce", "line ce", id="lone-line-by-zone"),
-        pytest.param(CARRIERS, "Line", "tags", "ab", None, id="merged-line-by-carrier"),
+        pytest.param(CARRIERS, "Line", "tags", "ab", None, id="line-text-differs-by-carrier"),
+        pytest.param(CARRIERS, "Line", "owner", "ab", "TSO", id="line-text-agrees-by-carrier"),
         pytest.param(CARRIERS, "Line", "tags", "ac", "line ac", id="lone-line-by-carrier"),
-        pytest.param(ZONES, "Line", "underground", "ac", None, id="merged-flag-by-zone"),
-        pytest.param(ZONES, "Line", "underground", "ce", True, id="lone-flag-by-zone"),
-        pytest.param(CARRIERS, "Line", "underground", "ab", None, id="merged-flag-by-carrier"),
+        pytest.param(SPATIAL, "Generator", "technology", "solar_a", None, id="asset-text-differs"),
+        pytest.param(SPATIAL, "Generator", "fleet", "solar_a", "utility", id="asset-text-agrees"),
+        pytest.param(SPATIAL, "Generator", "rating", "solar_a", None, id="asset-number-differs"),
     ],
 )
-def test_merged_buses_and_lines_leave_text_pypsa_does_not_know_unset(
+def test_merged_attributes_keep_only_the_value_all_members_agree_on(
     aggregation, ctype, attr, label, expected, typed_record
 ):
     merged = aggregate_network(to_network(typed_record), typed_record, aggregation)
     value = merged.components[ctype].static.loc[label, attr]
 
-    assert value == expected if expected else pd.isna(value)
+    assert pd.isna(value) if expected is None else value == expected
+
+
+@pytest.mark.parametrize(
+    ("aggregation", "ctype", "member", "attr", "value", "merged"),
+    [
+        pytest.param(ZONES, "Line", "db", "carrier", "hydro", "ac", id="line-carrier-by-zone"),
+        pytest.param(ZONES, "Line", "db", "type", OTHER_TYPE, "ac", id="line-type-by-zone"),
+        pytest.param(CARRIERS, "Line", "ab2", "type", OTHER_TYPE, "ab", id="line-type-by-carrier"),
+    ],
+)
+def test_merging_members_that_differ_in_what_pypsa_needs_raises(
+    aggregation, ctype, member, attr, value, merged, store_revision
+):
+    n = _typed_network()
+    n.components[ctype].static.loc[member, attr] = value
+    rev = store_revision(n, "mixed")
+    match = rf"{ctype} \{{'{merged}': \['{attr}'\]\}}"
+
+    with pytest.raises(ValueError, match=match):
+        aggregate_network(to_network(rev), rev, aggregation)
+
+
+def test_merging_keeps_assets_of_different_carriers_apart(store_revision):
+    n = _typed_network()
+    n.generators.loc["solar_b", "carrier"] = "hydro"
+    rev = store_revision(n, "mixed_carriers")
+    merged = aggregate_network(to_network(rev), rev, Aggregation(bus="zone", entity="fleet"))
+
+    assert merged.generators.loc[["solar_a", "solar_b"], "carrier"].tolist() == ["solar", "hydro"]
 
 
 @pytest.mark.parametrize(
@@ -260,16 +296,6 @@ def test_merged_untyped_lines_scale_their_impedances_and_cost_with_their_length(
     }
 
     assert merged.lines.loc["ac", list(expected)].to_dict() == pytest.approx(expected)
-
-
-@pytest.mark.parametrize(
-    ("aggregation", "line"),
-    [pytest.param(ZONES, "ac", id="by-zone"), pytest.param(CARRIERS, "ab", id="by-carrier")],
-)
-def test_merging_lines_of_different_types_raises(aggregation, line, store_revision):
-    rev = store_revision(_typed_network("Al/St 240/40 2-bundle 220.0"), "mixed_types")
-    with pytest.raises(ValueError, match=rf"Lines of different types merge into \['{line}'\]"):
-        aggregate_network(to_network(rev), rev, aggregation)
 
 
 @pytest.mark.parametrize(
@@ -365,7 +391,8 @@ def test_merged_buses_add_up_their_limits_per_carrier(store_revision):
     rev = store_revision(n, "bus_limits")
     merged = aggregate_network(to_network(rev), rev, ZONES)
     expected = pd.DataFrame(
-        {"nom_max_solar": [400.0, np.nan], "nom_min_solar": [3.0, 5.0]}, index=["a", "c"]
+        {"nom_max_solar": [400.0, np.nan], "nom_min_solar": [3.0, 5.0]},
+        index=["north AC", "south AC"],
     )
 
     pd.testing.assert_frame_equal(merged.buses[expected.columns], expected, **UNTYPED)
@@ -382,12 +409,12 @@ def _transformer_record(store_revision, carrier: str, zone: str = "north") -> Re
 def test_merging_by_entity_refuses_transformers_with_a_value(store_revision):
     rev = _transformer_record(store_revision, "AC")
     with pytest.raises(NotImplementedError, match="Entity aggregation of transformers"):
-        aggregate_network(to_network(rev), rev, Aggregation(entity="carrier"))
+        aggregate_network(to_network(rev), rev, CARRIERS)
 
 
 def test_merging_by_entity_keeps_transformers_without_a_value(store_revision):
     rev = _transformer_record(store_revision, "")
-    merged = aggregate_network(to_network(rev), rev, Aggregation(entity="carrier"))
+    merged = aggregate_network(to_network(rev), rev, CARRIERS)
 
     assert list(merged.transformers.index) == ["t"]
 
@@ -501,7 +528,7 @@ def test_dropped_one_ports_carry_no_flow_at_any_snapshot_of_a_time_aggregation(s
 def test_parallel_line_flows_and_capacity_split_by_capacity(store_revision):
     rev = store_revision(new_parallel_network(), "parallel")
     n = to_network(rev)
-    aggregation = Aggregation(entity="carrier")
+    aggregation = CARRIERS
     n_c = optimize_network(aggregate_network(n, rev, aggregation), PyPSAOptimizeSchema())
     _, result = write_aggregated_results(n_c, n, rev, aggregation, False)
     flows = to_network(result).lines_t.p0[["ab", "ab2"]]
@@ -537,18 +564,18 @@ COHORTS = [2030, 2040, 2050]
     ("aggregation", "expected"),
     [
         pytest.param(
-            Aggregation(entity="carrier"),
+            CARRIERS,
             {f"gen-{y}{s}": (b, y) for y in COHORTS for s, b in [("", "bus"), ("-bus2", "bus2")]},
             id="entities",
         ),
         pytest.param(
             Aggregation(bus="carrier"),
-            {f"gen-{y}{s}": ("bus", y) for y in COHORTS for s in ["", "-bus2"]},
+            {f"gen-{y}{s}": ("AC AC", y) for y in COHORTS for s in ["", "-bus2"]},
             id="buses",
         ),
         pytest.param(
-            Aggregation(bus="carrier", entity="carrier"),
-            {f"gen-{y}": ("bus", y) for y in COHORTS},
+            BY_CARRIER,
+            {f"gen-{y}": ("AC AC", y) for y in COHORTS},
             id="both",
         ),
     ],
@@ -595,7 +622,7 @@ def vintage_record(module_store, new_multi_period_network) -> Revision:
     ("aggregation", "expected"),
     [
         pytest.param(
-            Aggregation(entity="carrier"),
+            CARRIERS,
             {
                 "on_a": ("bus", 2010, 23.0, 30.0),
                 "on_c": ("bus2", 2010, 30.0, 30.0),
@@ -605,11 +632,11 @@ def vintage_record(module_store, new_multi_period_network) -> Revision:
             id="entities",
         ),
         pytest.param(
-            Aggregation(bus="carrier", entity="carrier"),
+            BY_CARRIER,
             {
-                "on_a": ("bus", 2010, 23.0, 60.0),
-                "on_d": ("bus", 2015, 30.0, 40.0),
-                "on_e": ("bus", 2010, 30.0, 50.0),
+                "on_a": ("AC AC", 2010, 23.0, 60.0),
+                "on_d": ("AC AC", 2015, 30.0, 40.0),
+                "on_e": ("AC AC", 2010, 30.0, 50.0),
             },
             id="both",
         ),
@@ -686,11 +713,31 @@ def test_merging_keeps_candidates_apart_from_existing_assets_of_their_cohort(sto
     }
 
 
+@pytest.mark.parametrize(
+    ("statuses", "expected"),
+    [
+        pytest.param(("existing", "estimate"), "existing", id="existing-wins"),
+        pytest.param(("estimate", "estimate"), "estimate", id="agreed"),
+        pytest.param(("estimate", "planned"), "existing", id="other-statuses-differ"),
+    ],
+)
+def test_merged_status_is_existing_if_any_member_is_set_and_not_a_candidate(
+    statuses, expected, store_revision, new_multi_period_network
+):
+    """`on_a` and `on_b` merge, so the merged asset takes the status of the two."""
+    n = _vintage_network(new_multi_period_network)
+    n.generators.loc[["on_a", "on_b"], "asset_status"] = statuses
+    rev = store_revision(n, "statuses")
+    merged = aggregate_network(to_network(rev), rev, CARRIERS)
+
+    assert merged.generators.loc["on_a", "asset_status"] == expected
+
+
 def test_merging_by_bus_keeps_line_cohorts_apart(store_revision):
     n = new_zoned_network()
     n.lines.loc["db", "build_year"] = 2025
     rev = store_revision(n, "line_cohorts")
-    merged = aggregate_network(to_network(rev), rev, Aggregation(bus="zone"))
+    merged = aggregate_network(to_network(rev), rev, ZONES)
 
     assert merged.lines["build_year"].to_dict() == {"ac": 0, "db": 2025}
 
@@ -698,7 +745,7 @@ def test_merging_by_bus_keeps_line_cohorts_apart(store_revision):
 @pytest.mark.parametrize(
     ("aggregation", "match"),
     [
-        (Aggregation(bus="zone"), "no bus property 'zone'"),
+        (ZONES, "no bus property 'zone'"),
         (Aggregation(entity="zone"), "no entity property 'zone'"),
     ],
 )
@@ -728,7 +775,7 @@ def test_merging_by_entity_needs_the_asset_status(unset, match, store_revision):
     unset(n)
     rev = store_revision(n, "statusless")
     with pytest.raises(ValueError, match=match):
-        aggregate_network(to_network(rev), rev, Aggregation(entity="carrier"))
+        aggregate_network(to_network(rev), rev, CARRIERS)
 
 
 HYDRO_ATTRIBUTES = {
@@ -871,11 +918,15 @@ def existing_record(module_store) -> Revision:
         ("existing_record", SPATIAL, "Generator"),
         ("existing_record", SPATIAL, "StorageUnit"),
         ("existing_record", SPATIAL, "Store"),
-        ("existing_record", Aggregation(entity="carrier"), "Generator"),
-        ("existing_record", Aggregation(entity="carrier"), "StorageUnit"),
-        ("existing_record", Aggregation(entity="carrier"), "Store"),
-        ("vintage_record", Aggregation(entity="carrier"), "Generator"),
-        ("vintage_record", Aggregation(bus="carrier", entity="carrier"), "Generator"),
+        ("existing_record", CARRIERS, "Generator"),
+        ("existing_record", CARRIERS, "StorageUnit"),
+        ("existing_record", CARRIERS, "Store"),
+        ("vintage_record", CARRIERS, "Generator"),
+        (
+            "vintage_record",
+            BY_CARRIER,
+            "Generator",
+        ),
         ("staggered_record", CARRIERS, "Generator"),
     ],
 )
@@ -897,7 +948,7 @@ def test_merged_existing_assets_are_one_per_group_with_their_capacity_in_each_pe
 def solved_vintages(vintage_record) -> tuple[pypsa.Network, pypsa.Network]:
     """Return the vintage network merged by carrier and solved over its periods, and the
     network with its buses and assets expanded."""
-    aggregation = Aggregation(entity="carrier")
+    aggregation = CARRIERS
     n = to_network(vintage_record)
     n_c = aggregate_network(n, vintage_record, aggregation)
     optimize_network(n_c, PyPSAOptimizeSchema(), multi_investment_periods=True)
@@ -938,8 +989,8 @@ def solved(module_store) -> tuple[pypsa.Network, pypsa.Network]:
 @pytest.mark.parametrize(
     ("ctype", "attr", "member", "representative", "source"),
     [
-        ("Bus", "marginal_price", "b", "a", "marginal_price"),
-        ("Bus", "marginal_price", "d", "c", "marginal_price"),
+        ("Bus", "marginal_price", "b", "north AC", "marginal_price"),
+        ("Bus", "marginal_price", "d", "south AC", "marginal_price"),
         ("Generator", "mu_upper", "solar_b", "solar_a", "mu_upper"),
         ("Line", "mu_upper", "ac", "ac", "mu_upper"),
         ("Line", "mu_upper", "db", "ac", "mu_lower"),
@@ -1158,17 +1209,19 @@ def land_use_record(module_store, new_multi_period_network) -> Revision:
     return module_store(n, "land_use")
 
 
-MERGED_LIMITS = {"land_use gas bus 2030": 30.0, "land_use gas bus 2050": 110.0}
+MERGED_LIMITS = {"land_use gas AC AC 2030": 30.0, "land_use gas AC AC 2050": 110.0}
 """The limits of `PERIOD_LIMITS` merged by bus, without 2040, where `bus2` has none."""
 
 
 @pytest.mark.parametrize(
     ("aggregation", "expected"),
     [
-        pytest.param(Aggregation(bus="carrier", entity="carrier"), MERGED_LIMITS, id="both"),
+        pytest.param(BY_CARRIER, MERGED_LIMITS, id="both"),
         pytest.param(Aggregation(bus="carrier"), MERGED_LIMITS, id="buses"),
         pytest.param(
-            Aggregation(entity="carrier"), PERIOD_LIMITS["constant"].to_dict(), id="entities"
+            CARRIERS,
+            PERIOD_LIMITS["constant"].to_dict(),
+            id="entities",
         ),
     ],
 )
@@ -1177,17 +1230,19 @@ def test_land_use_limits_of_merged_buses_add_up(aggregation, expected, land_use_
     limits = n_c.global_constraints
 
     assert list(limits["constant"].items()) == [*expected.items(), ("co2", 1000.0)]
-    assert limits.loc[list(expected), "bus"].tolist() == [name.split()[2] for name in expected]
+    located = limits.loc[list(expected), ["bus", "investment_period"]].itertuples(index=False)
+    names = [f"land_use gas {bus} {period:.0f}" for bus, period in located]
+    assert names == list(expected), "each limit is named after its merged bus"
 
 
 def test_land_use_limits_without_a_period_add_up_the_tightest_of_each_bus(land_use_record):
     """PyPSA bounds the capacity of every period by each limit of a bus without a period."""
     n = to_network(land_use_record)
     n.global_constraints.loc[PERIOD_LIMITS.index, "investment_period"] = np.nan
-    n_c = aggregate_network(n, land_use_record, Aggregation(bus="carrier", entity="carrier"))
+    n_c = aggregate_network(n, land_use_record, BY_CARRIER)
 
     assert n_c.global_constraints["constant"].to_dict() == {
-        "land_use gas bus 2030": 30.0,
+        "land_use gas AC AC 2030": 30.0,
         "co2": 1000.0,
     }
 
@@ -1234,9 +1289,9 @@ def test_buses_of_one_zone_merge_only_with_those_of_their_carrier(store_revision
     rev = store_revision(n, "two_carriers")
     merged = aggregate_network(to_network(rev), rev, ZONES)
 
-    assert merged.buses["carrier"].to_dict() == {"a": "AC", "h2_a": "H2"}
-    assert merged.links.loc["electrolysis", ["bus0", "bus1"]].tolist() == ["a", "h2_a"]
-    assert merged.loads.loc["h2_demand", "bus"] == "h2_a"
+    assert merged.buses["carrier"].to_dict() == {"one AC": "AC", "one H2": "H2"}
+    assert merged.links.loc["electrolysis", ["bus0", "bus1"]].tolist() == ["one AC", "one H2"]
+    assert merged.loads.loc["h2_demand", "bus"] == "one H2"
 
 
 def test_merged_buses_drop_a_land_use_limit_one_of_them_has_not(store_revision):
@@ -1307,17 +1362,7 @@ def test_merged_land_use_limits_bound_what_their_members_did(
 def test_land_use_limits_without_extendable_generators_are_dropped(land_use_record):
     n = to_network(land_use_record)
     n.generators["p_nom_extendable"] = False
-    n_c = aggregate_network(n, land_use_record, Aggregation(entity="carrier"))
-    assert n_c.global_constraints.index.tolist() == ["co2"]
-
-
-def test_fixed_capacities_leave_no_land_use_limit_to_merge(land_use_record):
-    expanded = _run(OvernightCapacityExpansion, {}, land_use_record)
-    n = to_network(expanded, select={"period": [2050]})
-    fix_capacities(n, expanded, [2050])
-
-    n_c = aggregate_network(n, land_use_record, Aggregation(entity="carrier"))
-
+    n_c = aggregate_network(n, land_use_record, CARRIERS)
     assert n_c.global_constraints.index.tolist() == ["co2"]
 
 
@@ -1337,10 +1382,10 @@ def test_land_use_limits_hold_the_dual_of_the_limit_stated_for_their_merged_bus(
 ):
     """`land_use gas bus 2040` was dropped, as `bus2` has no limit in 2040, so it holds none."""
     n = to_network(land_use_record)
-    aggregation = Aggregation(bus="carrier", entity="carrier")
+    aggregation = BY_CARRIER
     n_c = aggregate_network(n, land_use_record, aggregation)
     n_c.global_constraints["mu"] = pd.Series(
-        {"land_use gas bus 2030": 3.0, "land_use gas bus 2050": 5.0, "co2": 7.0}
+        {"land_use gas AC AC 2030": 3.0, "land_use gas AC AC 2050": 5.0, "co2": 7.0}
     )
 
     expanded = expand_network(n_c, n, land_use_record, aggregation)
@@ -1351,7 +1396,7 @@ def test_land_use_limits_hold_the_dual_of_the_limit_stated_for_their_merged_bus(
 @pytest.fixture
 def spaced_land_use(store_revision) -> pd.Series:
     """Return how zones merge land-use limits per period at buses `BE0 0` and `BE0 1` in
-    zone west, after `BE0 0`, and at `BE0 10` alone in zone east, as PyPSA-Eur names them."""
+    zone west, and at `BE0 10` alone in zone east, as PyPSA-Eur names them."""
     n = new_zoned_network()
     n.add("Bus", ["BE0 0", "BE0 1", "BE0 10"], carrier="AC")
     n.buses.loc[["BE0 0", "BE0 1", "BE0 10"], "zone"] = ["west", "west", "east"]
@@ -1374,10 +1419,10 @@ def spaced_land_use(store_revision) -> pd.Series:
 @pytest.mark.parametrize(
     ("member", "merged"),
     [
-        ("land_use solar BE0 1 2030", "land_use solar BE0 0 2030"),
-        ("land_use solar BE0 0 2030", "land_use solar BE0 0 2030"),
-        ("land_use solar BE0 1 2040", "land_use solar BE0 0 2040"),
-        ("land_use solar BE0 0 2040", "land_use solar BE0 0 2040"),
+        ("land_use solar BE0 1 2030", "land_use solar west AC 2030"),
+        ("land_use solar BE0 0 2030", "land_use solar west AC 2030"),
+        ("land_use solar BE0 1 2040", "land_use solar west AC 2040"),
+        ("land_use solar BE0 0 2040", "land_use solar west AC 2040"),
         ("land_use solar BE0 10 2030", "land_use solar BE0 10 2030"),
     ],
 )
@@ -1466,29 +1511,33 @@ def _imbalance(n: pypsa.Network, segments: np.ndarray) -> pd.Series:
 
 
 @pytest.mark.parametrize(
-    ("record_name", "spatial", "n_hours", "balanced"),
+    ("record_name", "selection", "spatial", "n_hours"),
     [
-        pytest.param("zoned_record", {"bus": "zone", "entity": "carrier"}, 3, True, id="zoned"),
+        pytest.param("zoned_record", {}, {"bus": "zone", "entity": "carrier"}, 3, id="zoned"),
         pytest.param(
-            "bel_status_record",
-            {"bus": "carrier", "entity": "carrier"},
+            "hrv_svn_aggregated",
+            {"period": "2050"},
+            {"bus": "country", "entity": "technology_group"},
             72,
-            False,
             marks=pytest.mark.slow,
-            id="pypsa-eur-test-elec-preaggregated-perfect-datarecords",
+            id="hrv-svn-aggregated",
         ),
     ],
 )
 def test_solving_by_every_aggregation_writes_results_as_solving_by_time_alone(
-    record_name, spatial, n_hours, balanced, request
+    record_name, selection, spatial, n_hours, request
 ):
-    """The expanded results balance every bus over each stretch of time, unless `balanced`
-    is false: BEL's results of a time aggregation alone do not balance by `_imbalance`."""
+    """The expanded results balance every bus over each stretch of time as the results of
+    the time aggregation alone do."""
     rev = _run(
         TimePartition, {"name": "agg", "n_hours": n_hours}, request.getfixturevalue(record_name)
     )
-    by_time = _run(OvernightCapacityExpansion, {"aggregation": {"snapshot": "agg"}}, rev)
-    merged = _run(OvernightCapacityExpansion, {"aggregation": {"snapshot": "agg", **spatial}}, rev)
+    by_time = run_block(
+        OvernightCapacityExpansion({"aggregation": {"snapshot": "agg"}}), rev, selection
+    )
+    merged = run_block(
+        OvernightCapacityExpansion({"aggregation": {"snapshot": "agg", **spatial}}), rev, selection
+    )
 
     assert merged.ancestry() == [*rev.ancestry(), merged.id]
     assert len(snapshot_frame(merged.record)) == len(to_network(rev).snapshots)
@@ -1496,58 +1545,7 @@ def test_solving_by_every_aggregation_writes_results_as_solving_by_time_alone(
         assert _keys(merged, name) == _keys(by_time, name)
     expanded, alone = to_network(merged), to_network(by_time)
     segments = snapshot_frame(merged.record)["agg"].to_numpy()
-    if balanced:
-        np.testing.assert_allclose(_imbalance(expanded, segments), 0.0, atol=1e-3)
-    pd.testing.assert_frame_equal(expanded.loads_t.p, alone.loads_t.p, check_names=False)
-
-
-def _clipped_network() -> pypsa.Network:
-    """Give the zoned network a static `p_max_pu` of 0.1 at `hydro_a`, and the solar profile
-    of `solar_a` as the inflow of `bat_a` and, negated, as the `p_min_pu` of link `dc`."""
-    n = new_zoned_network()
-    profile = n.generators_t.p_max_pu["solar_a"]
-    n.generators.loc["hydro_a", "p_max_pu"] = 0.1
-    n.storage_units_t.inflow["bat_a"] = profile
-    n.links_t.p_min_pu["dc"] = -profile
-    return n
-
-
-@pytest.mark.parametrize("bus", [None, "zone"])
-@pytest.mark.parametrize(
-    ("threshold", "expected"),
-    [
-        pytest.param(None, [0.0, 0.5, 1.0, 0.5, 0.0, 0.2], id="unset"),
-        pytest.param(0.2, [0.0, 0.5, 1.0, 0.5, 0.0, 0.0], id="at-threshold"),
-        pytest.param(0.5, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0], id="above-threshold"),
-    ],
-)
-def test_clipping_sets_small_time_varying_limits_to_zero(bus, threshold, expected, store_revision):
-    rev = store_revision(_clipped_network(), "clipped")
-    n = to_network(rev)
-    merged = aggregate_network(n, rev, Aggregation(bus=bus, clip_p_max_pu=threshold))
-
-    np.testing.assert_allclose(merged.generators_t.p_max_pu["solar_a"], expected)
-    np.testing.assert_allclose(merged.storage_units_t.inflow["bat_a"], expected)
-    np.testing.assert_allclose(merged.links_t.p_min_pu["dc"], np.negative(expected))
-    assert merged.generators.loc["hydro_a", "p_max_pu"] == 0.1
-    np.testing.assert_allclose(n.generators_t.p_max_pu["solar_a"], [0.0, 0.5, 1.0, 0.5, 0.0, 0.2])
-
-
-def test_clipping_applies_to_the_profiles_a_time_aggregation_averages(store_revision):
-    """Averaged over 3 hours, the profile of `solar_a` is 0.5 and 0.23, below 0.3."""
-    rev = _run(
-        TimePartition,
-        {"name": "agg", "n_hours": 3},
-        store_revision(_clipped_network(), "clipped_time"),
+    np.testing.assert_allclose(
+        _imbalance(expanded, segments), _imbalance(alone, segments), rtol=1e-6, atol=1e-3
     )
-    aggregation = Aggregation(snapshot="agg", clip_p_max_pu=0.3)
-    merged = aggregate_network(to_network(rev), rev, aggregation)
-
-    np.testing.assert_allclose(merged.generators_t.p_max_pu["solar_a"], [0.5, 0.0])
-    np.testing.assert_allclose(merged.storage_units_t.inflow["bat_a"], [0.5, 0.0])
-    np.testing.assert_allclose(merged.links_t.p_min_pu["dc"], [-0.5, 0.0])
-
-
-def test_clipping_refuses_a_negative_threshold():
-    with pytest.raises(ValueError, match="greater than or equal to 0"):
-        Aggregation(clip_p_max_pu=-0.01)
+    pd.testing.assert_frame_equal(expanded.loads_t.p, alone.loads_t.p, check_names=False)

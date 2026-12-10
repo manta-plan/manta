@@ -14,10 +14,12 @@ import { Header } from "./header";
 import { RightDrawer } from "./right-drawer";
 import { Sidebar } from "./sidebar";
 import { AnalyseSidebar } from "../../analyse/components/analyse-sidebar";
-import { NewInspectionDrawer } from "../../analyse/components/new-inspection-drawer";
-import { NewReportDrawer } from "../../analyse/components/new-report-drawer";
-import { PROJECT_INSPECTIONS_STORAGE_KEY } from "../../analyse/lib/project-inspections";
-import { PROJECT_REPORTS_STORAGE_KEY } from "../../analyse/lib/project-reports";
+import {
+  dashboardSync,
+  flushPendingSaves,
+  setReloadedHandler,
+  elementSync,
+} from "../../analyse/lib/dashboard-sync";
 
 // The frame of a project: header, sidebar, the active tab in the middle, the
 // scenario change drawer that opens over it, and the footer.
@@ -26,36 +28,36 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
   const setCurrentProjectId = useProjectStore((s) => s.setCurrentProjectId);
   const closePageDrawers = useProjectStore((s) => s.closePageDrawers);
   const loadProjectDrafts = useProjectStore((s) => s.loadProjectDrafts);
-  const loadProjectInspections = useProjectStore((s) => s.loadProjectInspections);
-  const loadProjectReports = useProjectStore((s) => s.loadProjectReports);
+  const loadProjectDashboards = useProjectStore((s) => s.loadProjectDashboards);
   const [location] = useLocation();
   const activeTab = getActiveProjectTab(location);
 
   useEffect(() => {
     setCurrentProjectId(projectId);
     loadProjectDrafts(projectId);
-    loadProjectInspections(projectId);
-    loadProjectReports(projectId);
+    loadProjectDashboards(projectId);
     useLevelStore.getState().resetForProject();
-  }, [
-    projectId,
-    setCurrentProjectId,
-    loadProjectDrafts,
-    loadProjectInspections,
-    loadProjectReports,
-  ]);
+  }, [projectId, setCurrentProjectId, loadProjectDrafts, loadProjectDashboards]);
 
-  // Another tab of the app saved this project's views or reports: show them here too.
   useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (
-        event.key === PROJECT_INSPECTIONS_STORAGE_KEY ||
-        event.key === PROJECT_REPORTS_STORAGE_KEY
-      )
-        useProjectStore.getState().refreshFromStorage();
+    setReloadedHandler(({ dashboard }) => useProjectStore.getState().replaceDashboard(dashboard));
+    const unsubscribe = useProjectStore.subscribe((state) => {
+      const syncedProjectId =
+        state.dashboardsStatus === "ready" && state.dashboardsProjectId === state.currentProjectId
+          ? state.currentProjectId
+          : null;
+      dashboardSync.update(state.dashboards, syncedProjectId);
+      elementSync.update(state.myElements, syncedProjectId);
+    });
+    const onHide = () => {
+      if (document.visibilityState === "hidden") void flushPendingSaves();
     };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onHide);
+      void flushPendingSaves();
+    };
   }, []);
 
   // The scenario change table belongs to the tab that opened it; leaving the tab (or project) shouldn't carry it along.
@@ -67,7 +69,7 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
     <div className="bg-surface-900 flex h-svh w-full flex-col">
       <Header />
       <div className="flex flex-1 overflow-hidden">
-        {/* Build and Inspect: the record's scenarios over its tree. Run: the runs and the playbooks to run. Analyse: its data, views and reports. */}
+        {/* Build and Inspect: the record's scenarios over its tree. Run: the runs and the playbooks to run. Analyse: its data and dashboards. */}
         {(activeTab === "build" || activeTab === "inspect" || activeTab === "run") && <Sidebar />}
         {activeTab === "analyse" && <AnalyseSidebar />}
         <main data-tour="run-main-section" className="relative flex-1 overflow-hidden">
@@ -78,8 +80,6 @@ export function ProjectLayout({ children }: { children: ReactNode }) {
       <Footer />
       {(activeTab === "build" || activeTab === "inspect") && <ScenarioChangeDrawer />}
       {(activeTab === "build" || activeTab === "inspect") && <ScenarioDialogs />}
-      {activeTab === "analyse" && <NewReportDrawer />}
-      {activeTab === "analyse" && <NewInspectionDrawer />}
     </div>
   );
 }

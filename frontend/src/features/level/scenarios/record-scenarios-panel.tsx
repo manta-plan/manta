@@ -16,7 +16,7 @@ import {
   LuTrash2,
   LuX,
 } from "react-icons/lu";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { formatRatio } from "../../project/lib/record-format";
 import type { Revision } from "../../project/lib/record-server/types";
 import { isRunResult, runResultsOf, shortLabel } from "../../project/lib/record-scenarios";
@@ -33,6 +33,7 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { COMING_SOON_HINT } from "./dialog-parts";
 import { beforeAfter, useDraftFigures } from "./use-draft-figures";
 import { useRecordDrafts, useShownDraft } from "../../project/lib/use-shown-draft";
 import { useOpenRecordPage } from "../../project/lib/use-record-page";
@@ -148,10 +149,6 @@ export function RecordScenariosPanel({
           const ownDrafts = withDrafts
             ? drafts.filter((draft) => draft.parent === scenario.name)
             : [];
-          const clickScenario = () => {
-            if (scenario.catalog) showScenario(scenario.name);
-            else if (childCount > 0) toggle(key);
-          };
           // One of its run results is shown, but not listed here: say which.
           const hiddenRunResult =
             isRunResult(shown) &&
@@ -172,12 +169,12 @@ export function RecordScenariosPanel({
           return (
             <div key={scenario.name}>
               <div
-                onClick={isBuild ? clickScenario : undefined}
+                onClick={isBuild ? () => showScenario(scenario.name) : undefined}
                 title={
                   [
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
-                    isBuild && scenario.catalog && !isShown && "Click to show it",
+                    isBuild && !isShown && "Click to show it",
                   ]
                     .filter(Boolean)
                     .join("\n") || undefined
@@ -319,21 +316,21 @@ function DraftRows({
   const deleteDraft = useProjectStore((s) => s.deleteDraft);
   const openScenarioDialog = useProjectStore((s) => s.openScenarioDialog);
   const openChangeDialog = useProjectStore((s) => s.openChangeDialog);
-  const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
   const [isOpen, setIsOpen] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
   const count = draft.changes.length;
-  const action = (label: string, Icon: typeof LuPlus, onClick: () => void) => (
+  const action = (label: string, Icon: typeof LuPlus, onClick?: () => void) => (
     <button
       type="button"
-      aria-label={label}
-      title={label}
+      aria-label={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      aria-disabled={!onClick || undefined}
+      title={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
       onClick={(event) => {
         event.stopPropagation();
-        onClick();
+        onClick?.();
       }}
-      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 rounded p-0.5 outline-none"
+      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 aria-disabled:hover:text-surface-400 rounded p-0.5 outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
     >
       <Icon size={12} />
     </button>
@@ -369,7 +366,7 @@ function DraftRows({
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
           {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
-          {action("Add an entity", LuPackagePlus, () => openEntityDialog({ draftId: draft.id }))}
+          {action("Add an entity", LuPackagePlus)}
           {action("Rename or describe", LuPencil, () =>
             openScenarioDialog({ mode: "edit", draftId: draft.id }),
           )}

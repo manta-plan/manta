@@ -37,28 +37,30 @@ Nothing runs and no solver starts while a user prepares a run.
 The backend serves everything from the catalogue, without importing a block.
 
 `GET /v1/playbooks` lists the playbooks `playbook-library` ships.
-`GET /v1/playbooks/{playbook_name}` returns one, with each step's block summary, settings schema and condition, and the default settings.
+`GET /v1/playbooks/{playbook_name}` returns one: its inputs, its default settings, its steps as written in the playbook, and the summary and settings schema of each block.
 
-`POST /v1/playbooks/{playbook_name}/validate` checks a set of settings and returns every issue it finds.
+`POST /v1/playbooks/{playbook_name}/validate` checks a set of input values and settings, and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types and issues are the expected answer.
 Each issue names its step path and, where one is at fault, its settings path.
 So an editor can mark the right step and the right field.
+When it finds no issues, it also returns the plan of the run: the steps that the input values leave out, and the settings that each remaining block step receives.
+Only the backend evaluates the `if` and the `${{ }}` expressions of a step, so an editor gets both from this answer.
 
-The web app does not use these endpoints yet: it starts the `expand` playbook with its default settings, as [Start and follow a run](../user-guide/run.md) states.
+The web app does not use these endpoints yet: it starts the playbook you pick with its default settings, as [Start and follow a run](../howto/start-and-follow-a-run.md) states.
 
 ## When a run starts
 
 `POST /v1/runs` does six things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
-2. It finds the playbook by name in `playbook-library`, and takes the playbook's default config when the request has none.
-   A config has the input values under `inputs`, and the settings of each step under its id.
-3. It merges the settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
+2. It finds the playbook by name in `playbook-library`.
+   The request has the input values under `inputs`, and the settings of each step under `settings`, by step path such as `plan/expansion_myopic`.
+3. It merges the playbook's default settings and then the request's settings into each step's `with` with `apply_settings`, and checks the playbook against the input values.
    It refuses the run with HTTP 422 and every issue if any are found.
 4. It counts the user's active runs, and refuses the run with HTTP 429 if they already have as many as one user may have at once.
 5. It starts a `run-playbook` flow run, without waiting for it.
    The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-6. It inserts a `runs` row that links the project and the playbook name to the flow run id.
+6. It inserts a `runs` row that links the project and the playbook name to the flow run id, with the inputs and settings as the request gave them.
 
 The request names the starting record itself, as a store URL and a revision uuid.
 The backend does not yet look up a project's model for itself.
@@ -82,7 +84,7 @@ Manta checks a run's playbook and settings in three places, each with what it ca
 
 The backend checks first so that a run which cannot work is refused before anything is queued.
 The input values decide which steps run, and so which checks apply.
-A check without the run's exact config could pass a run that then fails, so the backend checks the config the run carries.
+A check without the run's exact inputs and settings could pass a run that then fails, so the backend checks the ones the run carries.
 
 `run-playbook` checks again because `execute_playbook` always checks before it runs anything.
 So any caller that dispatches a playbook gets the same check, whether or not it is Manta's backend.
@@ -138,7 +140,7 @@ flowchart LR
 ```
 
 Two paths have to work for a step to read the step before it.
-The record, a store URL and a revision uuid, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
+The record, a store URL, a revision uuid and an optional selection, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
 The model data goes through the datarecord store, written by one container and read by the next.
 The model data is on the object store, because a shared volume would tie every container to one machine.
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.
@@ -154,7 +156,37 @@ A run or a step that exceeded its timeout is `TIMED_OUT`, not `FAILED`, so a cal
 Because each step keeps the name it has in the playbook, a drawing of the playbook can show the state of each step.
 
 `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run, with the run's state, so a caller knows whether the log is still growing.
-Each block's own log stays on its `run-block` flow run, which this endpoint does not read yet.
+Each block's own log stays on its `run-block` flow run.
+With `?step=<name>`, the endpoint returns the log of that step's flow run instead, such as the solver log or a traceback.
+A step with no flow run yet has no lines, and a name the playbook has no step of is a `404`.
+
+One request returns at most 200 lines.
+With `?offset=<n>`, it leaves out the first `n` lines, so a caller asks for the lines after those it has until a request returns none.
+
+The example run in a new account's Example project has no flow run.
+The backend seeded it from a finished run, and returns its state, steps and logs from a copy in its own database, paged in the same way.
+
+## Stopping a run
+
+`POST /v1/runs/{run_uuid}/cancel` stops a run for the user who owns it.
+The backend asks Prefect to cancel the `run-playbook` flow run and ends nothing itself, because only the worker can reach the processes of a run.
+
+Prefect sets a flow run that is still `SCHEDULED` to `CANCELLED` at once, because no worker has claimed it.
+It sets a claimed or running flow run to `CANCELLING`, and the playbook worker then ends the process of that run.
+On its way out, the process cancels the step it was waiting for, as it does [when the playbook timeout passes](orchestration.md#how-long-a-run-may-take).
+So the container of that step stops, the step ends as `CANCELLED`, and then the run does.
+If the process ends without cancelling its step, the `cancel-unawaited-playbook-steps` automation cancels the step after the heartbeat timeout.
+
+The worker misses a cancellation that arrives while it is starting the process of the run.
+That process refuses to run a flow that is being cancelled and exits, so nothing ends the flow run.
+The `finish-playbook-run-cancellations` automation therefore sets a `run-playbook` flow run to `CANCELLED` once it has been `CANCELLING` for 60 seconds.
+
+The endpoint returns the run as it is after the request, so its status is `CANCELLING` or `CANCELLED`.
+A second request for a run that is already `CANCELLING` changes nothing and returns the same.
+The backend refuses to stop a run that has finished with HTTP 409, and the same applies to a run that finishes before Prefect accepts the cancellation.
+
+A `CANCELLING` run still counts toward [its user's limit](orchestration.md#how-many-runs-one-user-has-at-once), because its step uses a container until it is `CANCELLED`.
+The revisions that finished steps wrote stay in the datarecord store.
 
 ## When something fails
 
@@ -179,15 +211,16 @@ Manta runs it as a long-lived process worker rather than a container per run, wh
 
 ## What the user sees
 
-The user sees the run at four moments:
+The user sees the run at five moments:
 
 - When they start a run, they get HTTP 201 and the run's uuid at once, without waiting for any step.
 - While the run is going, they see its state and the state of each step.
+- When they stop the run, they see it as cancelling, and then as cancelled.
 - When a step fails, its state names it as the failed step.
 - When the run ends, they see its final state, and the result is the last revision in the datarecord store.
 
-The web app today shows the run's state and log only, as [Start and follow a run](../user-guide/run.md) describes.
-[Planned changes](planned-changes.md) lists the parts still to come: the log of each step, and the run's result served as a record.
+The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../howto/start-and-follow-a-run.md) describes.
+[Planned changes](planned-changes.md) lists the parts still to come, such as the run's result served as a record.
 
 From these stages you can judge where a new kind of failure is caught.
 A problem the catalogue can describe is caught before the run starts, and one only the block can see is caught in its container.

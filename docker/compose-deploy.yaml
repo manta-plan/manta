@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: CC0-1.0
 
 # Layered on compose-dev-fullstack.yaml by scripts/deploy/vm-deploy.sh, for a
-# deployed instance. It does three things the dev files leave out on purpose:
+# deployed instance. It adds what the dev files leave out on purpose:
 #
 # - Runs prebuilt images from a registry, tagged with a commit SHA, instead of
 #   building them (publish-images.yml pushes them). Needs MANTA_IMAGE_PREFIX
 #   (e.g. ghcr.io/manta-plan) and IMAGE_TAG, and `up --no-build`.
-# - Publishes nothing but the frontend's Caddy (ports 80 and 443, on BIND_IP).
+# - Publishes nothing to the network but the frontend's Caddy (ports 80 and
+#   443, on BIND_IP).
 #   The dev files publish every service's port on the host for local work; on
 #   an instance those would be Postgres, S3, Prefect, Keycloak and the backend
 #   with default credentials, one firewall mistake from the internet. The
@@ -26,6 +27,8 @@
 #   vm-deploy.sh also hands the file to Compose, so a ${NAME:-default} in the
 #   compose files, such as GUEST_LOGIN_ENABLED, resolves from it. A value that
 #   a compose file sets without such a substitution is out of its reach.
+# - Measures the memory and CPU of every container (cadvisor), for the
+#   monitoring that scripts/deploy/vm-deploy.sh sets up on the VM.
 #
 # A new service needs a line here, with `ports: !reset []` when it publishes a
 # port, and a matching entry in publish-images.yml if it has its own image.
@@ -50,6 +53,10 @@ services:
     ports: !reset []
 
   keycloak:
+    restart: unless-stopped
+    ports: !reset []
+
+  vector-postgres:
     restart: unless-stopped
     ports: !reset []
 
@@ -86,3 +93,41 @@ services:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-runner:${IMAGE_TAG:?}
     restart: unless-stopped
     environment: *env-images
+
+  # Reports the memory and CPU of every container on the VM: the services
+  # above, each user's datarecord session and each block of a playbook run.
+  # The VM's Ops Agent reads the numbers every 10 seconds
+  # (docker/conf/ops-agent.yaml) and sends them to Cloud Monitoring. A
+  # third-party image, pulled from its own registry, so it has no entry in
+  # publish-images.yml. It reaches the Docker socket, so the digest pins the
+  # exact image.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
+    restart: unless-stopped
+    # On the VM's own network and on loopback alone, where only the Ops Agent
+    # reads it: off the compose network, a block's container cannot reach it.
+    # 4194 is the port Kubernetes used to serve cAdvisor on.
+    network_mode: host
+    command:
+      - --listen_ip=127.0.0.1
+      - --port=4194
+      - --docker_only=true
+      - --housekeeping_interval=10s
+      - --enable_metrics=cpu,memory,oom_event
+      # Only the labels that say whose container it is: a session's user and
+      # project, a block's flow run in Prefect, a service's name.
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service,manta.datarecord-session.session,manta.datarecord-session.user,manta.datarecord-session.project,io.prefect.flow-run-id,io.prefect.flow-run-name
+    volumes:
+      # The sockets of Docker and containerd, for each container's name and
+      # labels, and the kernel's own accounting of its memory and CPU.
+      - /var/run:/var/run:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /sys:/sys:ro
+    # The kernel log is where cAdvisor learns that a container was killed for
+    # running out of memory. The device and the capability give it that log
+    # without running the container privileged.
+    devices:
+      - /dev/kmsg
+    cap_add:
+      - SYSLOG

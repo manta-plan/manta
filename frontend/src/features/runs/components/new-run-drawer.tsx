@@ -6,16 +6,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { FiLoader } from "react-icons/fi";
 import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
-import { humanize } from "../../../utils/jsonSchema";
-import type { NewRunDrawerProps } from "../../../utils/playbookTypes";
+import type { NewRunDrawerProps, RunInputs } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
-import { rootRevision } from "../../project/lib/record-server/record-info";
+import { lineageOf, rootOf } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
-import { deriveGlobalFields, getIn, setAtPath } from "../../playbook-config/conditions";
+import { getInitialInputs } from "../../playbook-config/inputs";
+import { getInitialSettings } from "../../playbook-config/steps";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { listRecordScenarios } from "../list-record-scenarios";
 import { useRunsStore } from "../store/runs-store";
+import { PlaybookInputsForm } from "./playbook-inputs-form";
 
 const noScenario = "__none__";
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -76,10 +77,13 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
     () => useRunsStore.getState().selectedPlaybook,
   );
   const dataRecordName = record?.info.id ?? null;
+  // null until the user edits an input: the playbook's defaults apply meanwhile. The edits are
+  // of one playbook, so picking another starts from that one's defaults.
+  const [editedInputs, setEditedInputs] = useState<{ playbook: string; inputs: RunInputs } | null>(
+    null,
+  );
   const [isResolvingRecord, setIsResolvingRecord] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // The global fields the user changed, by dotted path, on top of the playbook's defaults.
-  const [globalEdits, setGlobalEdits] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
     void loadPlaybooks();
@@ -93,16 +97,13 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
   const detail = playbook === null ? undefined : playbookDetails[playbook];
   const detailError = playbook === null ? undefined : playbookDetailErrors[playbook];
+  const inputs =
+    editedInputs !== null && editedInputs.playbook === playbook
+      ? editedInputs.inputs
+      : detail === undefined
+        ? {}
+        : getInitialInputs(detail);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
-  // They decide which blocks are active, so they are chosen here, before the blocks are shown.
-  const globalFields = detail === undefined ? [] : deriveGlobalFields(detail);
-  const config =
-    detail === undefined
-      ? {}
-      : Object.entries(globalEdits).reduce(
-          (current, [path, value]) => setAtPath(current, path, value),
-          structuredClone(detail.default_config),
-        );
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
     playbook === null
@@ -124,22 +125,17 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
     setSubmitError(null);
     setIsResolvingRecord(true);
-    let revisionUuid: string | undefined;
+    let revisionUuid: string;
 
     try {
-      // The run starts from the store's root scenario: the revision that no other reference
-      // is based on.
-      revisionUuid = rootRevision((await listRevisions(projectId, dataRecordName)).references);
+      // The run starts from the store's root scenario: the one scenario without a base.
+      const found = await listRevisions(projectId, dataRecordName);
+      revisionUuid = rootOf(found.references, lineageOf(found)).revision;
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;
     } finally {
       setIsResolvingRecord(false);
-    }
-
-    if (revisionUuid === undefined) {
-      setSubmitError(`The data record "${dataRecordName}" has no root scenario.`);
-      return;
     }
 
     const dataRecord = { name: dataRecordName, revision_uuid: revisionUuid };
@@ -151,7 +147,8 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
       dataRecord,
       scenarioId: scenario?.name ?? null,
       scenarioLabel: scenario?.label ?? null,
-      config,
+      inputs,
+      settings: getInitialSettings(detail),
     });
 
     onClose();
@@ -197,10 +194,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           ) : (
             <FormSelect
               ariaLabel="Playbook"
-              onValueChange={(value) => {
-                setPlaybook(value);
-                setGlobalEdits({});
-              }}
+              onValueChange={setPlaybook}
               options={playbooks.map((item) => ({ label: item.name, value: item.name }))}
               placeholder="Select a playbook"
               value={playbook}
@@ -213,32 +207,14 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           )}
         </div>
 
-        {globalFields.map((field) => {
-          const current = getIn(config, field.path.split("."));
-          const label = humanize(field.path.split(".").pop() ?? "");
-
-          return (
-            <div className="flex flex-col gap-1" key={field.path}>
-              <span className={labelClassName}>{label}</span>
-              <FormSelect
-                ariaLabel={label}
-                onValueChange={(next) =>
-                  setGlobalEdits((edits) => ({
-                    ...edits,
-                    // Keeps the option's own type (a number stays a number).
-                    [field.path]: field.options.find((option) => String(option) === next),
-                  }))
-                }
-                options={field.options.map((option) => ({
-                  label: String(option),
-                  value: String(option),
-                }))}
-                placeholder="—"
-                value={current === undefined ? null : String(current)}
-              />
-            </div>
-          );
-        })}
+        {playbook === null || detail === undefined ? null : (
+          <PlaybookInputsForm
+            idPrefix="new-run-input"
+            onChange={(next) => setEditedInputs({ playbook, inputs: next })}
+            specs={detail.inputs}
+            value={inputs}
+          />
+        )}
 
         <div className="border-surface-600 bg-surface-900 rounded border p-2">
           <div className={labelClassName}>Execution</div>

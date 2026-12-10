@@ -2,39 +2,27 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from collections.abc import Sequence
 from typing import Annotated, Literal, Self
 
-from playbook.blocks import ConfigSchema, RecordDimCoord, RecordProperty
-from pydantic import ConfigDict, Field, computed_field, model_validator
+from playbook.blocks import ConfigSchema, RecordProperty
+from pydantic import ConfigDict, Field, model_validator
 
 from playbook_library import linopy_configs
 
 
 class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
-    # TODO: separate into different pydantic models per mode, which we can switch between
     model_config = ConfigDict(title="Transmission Losses")
 
-    mode: Literal["secant", "tangent"] = "secant"
-    """Linear approximation method."""
+    mode: Literal["tangents"] = "tangents"
+    """How PyPSA approximates the losses, which grow with the square of the flow. Currently
+    only `tangents`: straight lines that touch the loss curve, which underestimate the
+    losses between the points they touch."""
 
-    atol: float = 1.0
-    """Absolute tolerance in `secant` mode."""
-
-    rtol: float = 0.1
-    """Relative tolerance in `secant` mode."""
-
-    max_segments: int = 20
-    """Maximum number of segments in `secant` mode."""
-
-    segments: int | None = None
-    """Exact number of segments in `tangent` mode"""
-
-    @model_validator(mode="after")
-    def tangent_mode_must_have_segments(self: Self) -> Self:
-        if self.mode == "tangent" and self.segments is None:
-            raise ValueError("Must define number of segments in `tangent` mode.")
-        return self
+    segments: int = Field(2, ge=1)
+    """Number of straight lines per flow direction. Each adds two constraints per line or
+    transformer and snapshot, so fewer segments give a smaller model but a rougher
+    approximation. A line that carries less than 1/(2 × `segments`) of its largest
+    possible flow has no losses: with 2 segments, less than a quarter."""
 
 
 class PyPSAOptimizeSchema(ConfigSchema):
@@ -42,49 +30,24 @@ class PyPSAOptimizeSchema(ConfigSchema):
     # signature, so that we don't have to maintain it manually.
     model_config = ConfigDict(title="Optimisation")
 
-    # we will handle snapshot filtering in the block config, not the optimize config
-    # snapshots: Sequence | None = None
-    # """Snapshots to solve, a subset of the model's snapshots. None solves all of them."""
-
-    multi_investment_periods: bool = False
-    """Solve all investment periods together. Needs a model with a `period` dimension."""
-
     transmission_losses: _PyPSAOptimizeTransmissionLossesSchema | None = None
-    """Approximate transmission losses on passive branches (go.pypsa.org/transmission-losses)."""
-
-    linearized_unit_commitment: bool = False
-    """Use the linearised unit commitment formulation."""
-
-    model_kwargs: linopy_configs.LinopyModelSchema = Field(
-        default_factory=linopy_configs.LinopyModelSchema
-    )
-    """Keyword arguments passed to the `linopy` `Model` instantiation."""
-
-    # extra_functionality: Callable | None = None # we do not allow this in blocks
+    """Add the power lost on AC lines and transformers, approximated by straight lines.
+    An extendable line or transformer then needs a finite `s_nom_max`. None leaves losses out
+    (see https://go.pypsa.org/transmission-losses)."""
 
     assign_all_duals: bool = False
-    """Keep every dual value, not only those the network has a place for."""
+    """Keep the dual value (shadow price) of every constraint in the results, not only those
+    PyPSA stores by default, such as the marginal price at each bus."""
 
     solver_name: Literal["highs"] = "highs"
-    """Name of the solver to use."""
-
-    # log_to_console: bool | None = None, # we do not allow this in blocks
-
-    # compute_infeasibilities: bool = False # we do not allow this in MVP blocks
+    """The solver to use. Currently only HiGHS."""
 
     include_objective_constant: bool = True
-    """Include the capital cost of existing assets in the objective."""
+    """Include the capital cost of existing assets in the objective. It does not change the
+    optimal capacities or dispatch; leaving it out can help the solver numerically."""
 
-    committable_big_m: float | None = None
-    """Big-M for committable, extendable assets without `p_nom_max`. None lets PyPSA infer it."""
-
-    meshed_thresholds: Sequence[int] = Field(default_factory=lambda: [30, 100, 400])
-    """Bus connectivity thresholds that group the nodal balance constraints."""
-
-    @computed_field
-    def solver_options(self) -> linopy_configs.HighsOptions:
-        """Settings to pass to the solver."""
-        return linopy_configs.HighsOptions()
+    solver_options: linopy_configs.HighsOptions = Field(default_factory=linopy_configs.HighsOptions)
+    """Settings passed to the HiGHS solver."""
 
 
 class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
@@ -93,16 +56,27 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # to maintain it manually.
     model_config = ConfigDict(title="Rolling Horizon Optimisation")
 
-    horizon: int = 100
-    """Number of snapshots to consider in each iteration."""
+    horizon_hours: float = Field(default=336, gt=0)
+    """Hours of each window to solve at once.
 
-    overlap: int = 0
-    """Snapshots shared by two windows. The later window's results replace the earlier ones."""
+    It must be a whole number of snapshots of the network solved. Solved by a time
+    aggregation, whose clusters can last different hours, it counts clusters instead,
+    and must be a whole number.
+    """
+
+    overlap_hours: float = Field(default=168, ge=0)
+    """Hours that each window shares with the next, so each window moves forward by
+    `horizon_hours` less this.
+
+    It must be a whole number of snapshots of the network solved. Solved by a time
+    aggregation, it counts clusters instead, as `horizon_hours` does. Results of the
+    overlapping snapshots are superseded by those of the next window.
+    """
 
     @model_validator(mode="after")
     def overlap_must_be_shorter_than_horizon(self: Self) -> Self:
-        if self.overlap >= self.horizon:
-            raise ValueError("`overlap` must be smaller than `horizon`.")
+        if self.overlap_hours >= self.horizon_hours:
+            raise ValueError("`overlap_hours` must be smaller than `horizon_hours`.")
         return self
 
 
@@ -110,20 +84,20 @@ class Aggregation(ConfigSchema):
     model_config = ConfigDict(title="Model Aggregation")
 
     snapshot: Annotated[str, RecordProperty("snapshot")] | None = None
-    """Time aggregation to solve by: the `name` of an earlier `time_partition` step."""
+    """Time aggregation to solve by: the `name` of an earlier `time_partition` step.
+    None solves every snapshot."""
 
     bus: Annotated[str, RecordProperty("bus")] | None = None
-    """Bus property to merge buses of one carrier by, such as `country`."""
+    """Bus property to merge buses of one carrier by, such as `country`.
+    None keeps every bus."""
 
     entity: Annotated[str, RecordProperty("entity")] | None = None
-    """Entity property to merge assets by, such as `carrier`."""
+    """Asset property to merge assets at one bus by, such as `carrier`.
+    None keeps every asset."""
 
     ungrouped: Literal["keep", "drop"] = "keep"
-    """What to do with an asset that has no `entity` value: solve it alone, or leave it out."""
-
-    clip_p_max_pu: float | None = Field(None, ge=0.0)
-    """Set time-varying `p_max_pu` and `p_min_pu` values and storage unit `inflow` at or below
-    this threshold, by absolute value, to 0, as PyPSA-Eur does."""
+    """What to do with an asset that has no value for the `entity` property: `keep` solves it
+    on its own, `drop` leaves it out. Applies to the entity aggregation only."""
 
     @model_validator(mode="after")
     def drop_needs_entity(self: Self) -> Self:
@@ -132,32 +106,48 @@ class Aggregation(ConfigSchema):
         return self
 
 
+class Preparation(ConfigSchema):
+    model_config = ConfigDict(title="Model Preparation")
+
+    clip_p_max_pu: float | None = Field(None, ge=0.0, title="Clip `p_max_pu`")
+    """Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below
+    this value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow
+    the solver. None changes nothing."""
+
+
 class PyPSAOptimizeBlockConfig(ConfigSchema):
     model_config = ConfigDict(title="Optimisation & Aggregation")
 
-    optimize_config: PyPSAOptimizeSchema = Field(default_factory=PyPSAOptimizeSchema)
     aggregation: Aggregation = Field(default_factory=Aggregation)
-    """Merge buses, assets and snapshots before solving. Results cover the full model."""
+    """Merge snapshots, buses and assets before solving, so the solver handles a smaller
+    model. Results cover the full model."""
+
+    preparation: Preparation = Field(default_factory=Preparation)
+    """Changes applied to the model after aggregation and before solving."""
+
+    optimize_config: PyPSAOptimizeSchema = Field(default_factory=PyPSAOptimizeSchema)
+    """How PyPSA builds and solves the optimisation problem."""
 
 
 class LoadSheddingConfig(ConfigSchema):
     model_config = ConfigDict(title="Load Shedding")
 
-    marginal_cost: float = 100.0
-    """The cost of shedding one unit of load, in the unit `sign` sets."""
+    marginal_cost: float = Field(100.0, ge=0.0)
+    """Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:
+    with the default `sign`, per kWh."""
 
-    p_nom: float = 1e9
-    """The most load each bus can shed, in the unit `sign` sets."""
+    p_nom: float = Field(1e9, ge=0.0, title="Capacity (`p_nom`)")
+    """Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW."""
 
-    sign: float = 1e-3
-    """Scale of shed load against the model's power unit; 1e-3 turns MW into kW."""
+    sign: float = Field(1e-3, gt=0.0)
+    """Scale of shed load against the model's power unit. The default 1e-3 measures shed load
+    in kW where the model uses MW."""
 
 
-class PyPSAFixedCapacityBlockConfig(PyPSAOptimizeBlockConfig):
-    periods: list[Annotated[int, RecordDimCoord("period")]] | None = Field(
-        default=None, min_length=1
-    )
-    """Investment periods to solve. None solves all of them."""
-
+class DispatchPreparation(Preparation):
     load_shedding: LoadSheddingConfig | None = None
-    """Let each bus shed load at a cost. None adds no load shedding."""
+    """Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.
+
+    A value adds a load-shedding generator at every bus, with this cost and size, before
+    the block solves. None adds no load shedding.
+    """

@@ -19,8 +19,28 @@ services:
       timeout: 2s
       retries: 20
 
+  # Only the chat's docs index (doc_chunks, see
+  # backend/src/manta/migrations_vector), kept apart from the app database. Its
+  # content is regenerated from the docs, so the volume can be dropped any time.
+  vector-postgres:
+    image: pgvector/pgvector:pg17
+    env_file: ../backend/.env
+    environment:
+      POSTGRES_USER: ${VECTOR_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${VECTOR_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${VECTOR_POSTGRES_DB}
+    ports:
+      - "${VECTOR_POSTGRES_PORT}:5432"
+    volumes:
+      - vector-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${VECTOR_POSTGRES_USER} -d ${VECTOR_POSTGRES_DB}"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
   seaweedfs:
-    image: chrislusf/seaweedfs:4.05
+    image: chrislusf/seaweedfs:4.56
     # "mini" runs master+volume+filer+S3 gateway+WebDAV+Admin UI in one
     # process, with defaults auto-tuned for dev/small-scale use — SeaweedFS's
     # own purpose-built command for local S3-compatible storage.
@@ -33,7 +53,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
     ports:
       - "${S3_PORT}:8333"
-      - "${SEAWEEDFS_ADMIN_PORT}:23646" # Admin UI — cluster status, bucket/object browser
+      - "${SEAWEEDFS_ADMIN_PORT}:12535" # Admin UI — cluster status, bucket/object browser
     volumes:
       - seaweedfs-data:/data
     healthcheck:
@@ -306,6 +326,7 @@ services:
 
 volumes:
   postgres-data:
+  vector-postgres-data:
   seaweedfs-data:
 
 networks:

@@ -11,12 +11,13 @@ import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId, type Level } from "../level";
-import { levelFilterTarget, useLevelChangeTarget } from "./level-target";
+import { COMING_SOON_HINT } from "./dialog-parts";
+import { useLevelChangeTarget } from "./level-target";
 
 // The open level's actions on Build, in the header's toolbar left of the
 // project-wide ones: "Change…" opens the change dialog on the level (its
 // entity, or the entities it groups), "Add entity…" the new entity dialog
-// with the level's type and carrier. Neither shows on Inspect, nor beside a
+// with the level's type and carrier (off for now: coming soon). Neither shows on Inspect, nor beside a
 // comparison.
 
 export function LevelToolbarActions() {
@@ -29,7 +30,7 @@ export function LevelToolbarActions() {
   return (
     <>
       <Toolbar.Group className="flex items-center gap-0.5">
-        <AddEntityButton level={level} />
+        <AddEntityButton />
         <ChangeButton level={level} />
       </Toolbar.Group>
       <Toolbar.Separator className="bg-surface-600 mx-1 h-5 w-px" />
@@ -51,31 +52,12 @@ function ChangeButton({ level }: { level: Level }) {
   );
 }
 
-function AddEntityButton({ level }: { level: Level }) {
-  const shownDraft = useShownDraft();
-  const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
-  // An entity level adds a sibling of the same type, once its type is read.
-  const target = useLevelChangeTarget(level.kind === "entity" ? level : null);
-  const seed = level.kind === "entity" ? target : levelFilterTarget(level);
-  const ctype =
-    level.kind === "component" || level.kind === "carrier"
-      ? level.ctype
-      : level.kind === "entity"
-        ? seed?.ctype
-        : undefined;
-  const carrier =
-    level.kind === "carrier"
-      ? level.carrier
-      : level.kind === "entity"
-        ? (seed?.carrier ?? null)
-        : null;
-  const location = seed?.location ?? undefined;
+function AddEntityButton() {
   return (
     <ToolbarIconButton
       icon={LuPackagePlus}
-      label={`Add ${ctype ? `a ${ctype}` : "an entity"}… (${shownDraft ? `to ${shownDraft.name}` : "in a draft scenario"})`}
-      disabled={level.kind === "entity" && !target}
-      onClick={() => openEntityDialog({ draftId: shownDraft?.id, ctype, carrier, location })}
+      label={`Add an entity… (${COMING_SOON_HINT.toLowerCase()})`}
+      disabled
     />
   );
 }

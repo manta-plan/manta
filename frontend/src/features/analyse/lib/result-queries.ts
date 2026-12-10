@@ -6,8 +6,8 @@ import { viewName } from "../../project/lib/record-server/view-names";
 
 // The Analyse page's computed tables: our SQL that prepares a solved
 // result's raw tables (attributes.p, marginal_price, p_nom_opt, …) into tables
-// widgets can chart. Each is plain SQL over the record's views, written
-// without a catalog (`attributes.p`, `dimensions.snapshot`); it runs against
+// elements can chart. Each is plain SQL over the record's views, written
+// without a prefix (`attributes.p`, `dimensions.snapshot`); it runs against
 // whichever result the page shows. They're listed, with their SQL and
 // assumptions, under Computed in the table registry.
 //
@@ -50,7 +50,7 @@ export const VALUE_KINDS: { id: ValueKind; label: string; detail: string }[] = [
 ];
 
 export interface ResultQuery {
-  /** The SQL name widgets read it by: FROM supply. */
+  /** The SQL name elements read it by: FROM supply. */
   name: string;
   label: string;
   description: string;
@@ -446,19 +446,17 @@ export function builtInQuery(name: string): BuiltInQuery | undefined {
 
 // ------------------------------------------------------------ Running a query's SQL
 
-/** The record's schemas a query reads; each name is qualified with the result's catalog. */
+/** The record's schemas a query reads; each name is qualified with the result's prefix. */
 const SCHEMAS = ["attributes", "dimensions", "properties", "manta"];
 const SCHEMA_REFERENCE = new RegExp(`(?<![\\w."'])(${SCHEMAS.join("|")})\\.(\\w*)`, "g");
 
-/** The SQL with every record view in `catalog`, the prefix of a registration: `attributes.p` → `<catalog>.attributes.p`, `manta.locations` → `<catalog>."pypsa-eur".locations`. Strings and comments are left alone. */
-export function qualify(sql: string, catalog: string): string {
+/** The SQL with every record view in `prefix`, a registration's: `attributes.p` → `<prefix>.attributes.p`, `manta.locations` → `<prefix>."pypsa-eur".locations`. Strings and comments are left alone. */
+export function qualify(sql: string, prefix: string): string {
   return splitCode(sql)
     .map((part) =>
       part.code
         ? part.text.replace(SCHEMA_REFERENCE, (_, schema: string, view: string) =>
-            schema === "manta"
-              ? viewName(`manta.${view}`, catalog)
-              : `${catalog}.${schema}.${view}`,
+            schema === "manta" ? viewName(`manta.${view}`, prefix) : `${prefix}.${schema}.${view}`,
           )
         : part.text,
     )
@@ -525,22 +523,22 @@ function referencedQueries(sql: string, queries: ResultQuery[]): ResultQuery[] {
 /**
  * The SQL ready to run for one result: computed tables it reads by name
  * become CTEs before it, and every record view is qualified with the
- * result's catalog. (Computed tables read only the record, never each other.)
+ * result's prefix. (Computed tables read only the record, never each other.)
  */
 export function compileQuerySql(
   sql: string,
-  catalog: string,
+  prefix: string,
   queries: ResultQuery[] = BUILT_IN_QUERIES,
   hasPeriods = true,
 ): string {
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, queries);
-  if (used.length === 0) return resolveSnapshotParts(qualify(body, catalog), hasPeriods);
-  // Inlined, not materialised, so a widget's filters reach into each table.
+  if (used.length === 0) return resolveSnapshotParts(qualify(body, prefix), hasPeriods);
+  // Inlined, not materialised, so an element's filters reach into each table.
   const ctes = used.map(
     (query) => `${query.name} AS NOT MATERIALIZED (\n${query.sql.trim().replace(/;\s*$/, "")}\n)`,
   );
-  return resolveSnapshotParts(qualify(`WITH ${ctes.join(",\n")}\n${body}`, catalog), hasPeriods);
+  return resolveSnapshotParts(qualify(`WITH ${ctes.join(",\n")}\n${body}`, prefix), hasPeriods);
 }
 
 // ------------------------------------------------------------ The output contract

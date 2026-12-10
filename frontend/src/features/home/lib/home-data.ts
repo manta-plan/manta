@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { useEffect } from "react";
+import useSWR, { useSWRConfig } from "swr";
+import { useSessionUser } from "../../auth/session";
+import { listStores } from "../../project/lib/record-server/api";
+import type { StoreSummary } from "../../project/lib/record-server/api";
+import { loadProjectRecordInfo } from "../../project/lib/record-server/record-info";
+import { listProjects } from "../api";
+import type { ProjectResponse } from "../api";
+import { useAppStore } from "../store";
+
+/**
+ * The home page's reads, cached first: the cached copy is the source of truth
+ * and is only replaced when a local change asks for it (`useProjectsCache`).
+ */
+const CACHE_FIRST = {
+  revalidateOnFocus: false,
+  revalidateOnReconnect: false,
+  revalidateIfStale: false,
+  shouldRetryOnError: false,
+};
+
+/** What a home section has of its data: nothing yet, a failure with a way to retry, or the data. */
+export type HomeData<T> =
+  | { status: "loading" }
+  | { status: "error"; error: string; retry: () => void }
+  | { status: "ready"; data: T };
+
+/** The stores of one project, by the project's uuid. */
+export type ProjectStores = { project: string; stores: StoreSummary[] };
+
+/** The cache key of a user's projects; the user is part of it so a second sign-in never reads the first's. */
+export function projectsKey(user: string) {
+  return ["home", "projects", user] as const;
+}
+
+/** The cache key of the stores of a user's projects, which a renamed project leaves unchanged. */
+export function projectStoresKey(user: string, projectUuids: string[]) {
+  return ["home", "project-stores", user, ...projectUuids] as const;
+}
+
+/** The cache key of whether a project's default scenario is registered, so the project opens at once. */
+export function projectReadyKey(user: string, projectUuid: string) {
+  return ["home", "project-ready", user, projectUuid] as const;
+}
+
+function homeData<T>(data: T | undefined, error: unknown, retry: () => void): HomeData<T> {
+  if (data !== undefined) return { status: "ready", data };
+  if (error !== undefined)
+    return {
+      status: "error",
+      error: error instanceof Error ? error.message : String(error),
+      retry,
+    };
+  return { status: "loading" };
+}
+
+function useUserId(): string | null {
+  return useSessionUser()?.claims.sub ?? null;
+}
+
+/**
+ * The signed-in user's projects, read once and then served from the cache.
+ * The app store is brought in line with them, cached or not, because the
+ * project pages read a project from the store.
+ */
+export function useProjects(): HomeData<ProjectResponse[]> {
+  const user = useUserId();
+  const syncProjects = useAppStore((state) => state.syncProjects);
+  const { data, error, mutate } = useSWR(
+    user === null ? null : projectsKey(user),
+    async () => (await listProjects()).items,
+    CACHE_FIRST,
+  );
+  useEffect(() => {
+    if (data !== undefined) syncProjects(data);
+  }, [data, syncProjects]);
+  return homeData(data, error, () => void mutate());
+}
+
+/** The data stores of `projects`, read once per set of projects; loading while `projects` is undefined. */
+export function useProjectStores(
+  projects: ProjectResponse[] | undefined,
+): HomeData<ProjectStores[]> {
+  const user = useUserId();
+  const uuids = projects?.map((project) => project.uuid);
+  const { data, error, mutate } = useSWR(
+    user === null || uuids === undefined ? null : projectStoresKey(user, uuids),
+    () =>
+      Promise.all(
+        (uuids ?? []).map(async (project) => ({ project, stores: await listStores(project) })),
+      ),
+    CACHE_FIRST,
+  );
+  return homeData(data, error, () => void mutate());
+}
+
+/**
+ * Prepares a project for opening: registers its default scenario in its session, the step the
+ * project page would otherwise wait for. The registration is shared with the page's own load.
+ * Ready once it is registered; a failure leaves the project open to enter, where the page
+ * loads the record itself.
+ */
+export function useProjectReadiness(projectUuid: string): HomeData<true> {
+  const user = useUserId();
+  const { data, error, mutate } = useSWR(
+    user === null ? null : projectReadyKey(user, projectUuid),
+    async () => {
+      await loadProjectRecordInfo(projectUuid, null, new AbortController().signal);
+      return true as const;
+    },
+    CACHE_FIRST,
+  );
+  return homeData(data, error, () => void mutate());
+}
+
+/** The changes a create, rename or delete makes to the cached projects. */
+export function useProjectsCache() {
+  const user = useUserId();
+  const { mutate } = useSWRConfig();
+  const change = (update: (projects: ProjectResponse[]) => ProjectResponse[]) => {
+    if (user === null) return;
+    void mutate<ProjectResponse[]>(
+      projectsKey(user),
+      (projects) => (projects === undefined ? undefined : update(projects)),
+      { revalidate: false },
+    );
+  };
+  return {
+    /** Reads the list again, for a new project whose place in it the backend decides. */
+    refresh: () => {
+      if (user !== null) void mutate(projectsKey(user));
+    },
+    replace: (saved: ProjectResponse) =>
+      change((projects) =>
+        projects.map((project) => (project.uuid === saved.uuid ? saved : project)),
+      ),
+    remove: (uuid: string) =>
+      change((projects) => projects.filter((project) => project.uuid !== uuid)),
+  };
+}

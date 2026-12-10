@@ -42,24 +42,34 @@ export function Footer() {
   const cursorPosition = useProjectStore((s) => s.cursorPosition);
   const viewState = useProjectStore((s) => s.viewState);
   const statusMessage = useAppStore((s) => s.statusMessage);
+  const footerHint = useProjectStore((s) => s.footerHint);
   const username = useSessionUser()?.username;
 
   const mainView = useWorkspaceView().isMapShown ? "map" : "blank";
 
   return (
-    <footer className="border-surface-600 bg-surface-800 text-surface-400 flex h-6 shrink-0 items-center justify-between border-t px-3 text-[11px]">
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-1.5">
-          <LuCloud size={12} />
-          <span>{statusMessage}</span>
-        </div>
-        <span className="text-surface-600">|</span>
+    <footer className="border-surface-600 bg-surface-800 text-surface-400 flex min-h-6 shrink-0 flex-wrap items-center justify-between gap-x-4 border-t px-3 text-[11px]">
+      <div className="flex min-w-0 items-center gap-4">
         <div className="flex items-center gap-1.5">
           <LuCircleUser size={12} />
           <span>{username}</span>
         </div>
+        <span className="text-surface-600">|</span>
+        <div className="flex items-center gap-1.5">
+          <LuCloud size={12} className="shrink-0" />
+          <span>MVP hosting has limited capacity. Pages may load slowly and runs may queue.</span>
+        </div>
       </div>
-      <div className="flex items-center gap-4">
+      {statusMessage && <span role="status">{statusMessage}</span>}
+      <div className="flex min-w-0 items-center gap-4">
+        {footerHint && (
+          <>
+            <span className="truncate" title={footerHint}>
+              {footerHint}
+            </span>
+            <span className="text-surface-600">|</span>
+          </>
+        )}
         {mainView === "map" ? (
           <>
             <span>

@@ -1,0 +1,166 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import type { RunRefs } from "../lib/run-source";
+import type { ElementSetItem } from "../lib/element-sets";
+
+/** One tab of a dashboard: a label and its elements, in the order the grid flows them. */
+export interface DashboardTab extends RunRefs {
+  id: string;
+  label: string;
+  items: ElementSetItem[];
+}
+
+/** What a frozen dashboard keeps besides its content: where it came from and when, and the names of its runs. */
+export interface FrozenInfo {
+  /** The dashboard it was frozen from, which may since be deleted. */
+  parentId: string;
+  /** ISO time of the freeze. */
+  frozenAt: string;
+  note: string;
+  /** Run id to run name as they were at the freeze, for when a run is no longer listed. */
+  runLabels: Record<string, string>;
+}
+
+/**
+ * A page of tabs of elements. `result` and `comparison` name the runs it shows:
+ * `latest:<scenario>` for the newest run of a scenario, or a run's id.
+ */
+export interface Dashboard {
+  id: string;
+  name: string;
+  result: string;
+  comparison: string | null;
+  tabs: DashboardTab[];
+  /** Set on a frozen copy, whose layout and runs never change. */
+  frozen?: FrozenInfo;
+}
+
+/** What an edit of a dashboard can change, and so what undo restores. */
+export type DashboardContent = Pick<Dashboard, "name" | "tabs" | "result" | "comparison">;
+
+export const DEFAULT_RESULT_REF = "latest:base";
+
+/** Built-in dashboards: fixed pages every project has, copied to the user's own before any change. */
+export interface BuiltInDashboard extends Dashboard {
+  description: string;
+}
+
+function builtInTab(
+  dashboardId: string,
+  label: string,
+  elementIds: string[],
+  cols: Record<string, number> = {},
+): DashboardTab {
+  const id = label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  return {
+    id,
+    label,
+    items: elementIds.map((elementId) => ({
+      id: `${dashboardId}:${id}:${elementId}`,
+      kind: "preset" as const,
+      elementId,
+      ...(cols[elementId] ? { cols: cols[elementId] } : {}),
+    })),
+  };
+}
+
+function builtInDashboard(
+  id: string,
+  name: string,
+  description: string,
+  tabs: Array<[label: string, elementIds: string[], cols?: Record<string, number>]>,
+): BuiltInDashboard {
+  return {
+    id,
+    name,
+    description,
+    result: DEFAULT_RESULT_REF,
+    comparison: null,
+    tabs: tabs.map(([label, elementIds, cols]) => builtInTab(id, label, elementIds, cols)),
+  };
+}
+
+export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
+  builtInDashboard(
+    "energy-system",
+    "Energy system",
+    "The pre-built overview, from investments to impacts",
+    [
+      ["Investment decisions", ["installed-capacity", "energy-capacity"]],
+      ["Energy balance", ["generator-supply", "withdrawal"]],
+      ["Dispatch decisions", ["dispatch-stack", "load"]],
+      ["Economic impact", ["cost-by-component", "cost-by-carrier"]],
+      ["Auxiliary impacts", ["emissions-by-carrier", "curtailment"]],
+    ],
+  ),
+  builtInDashboard(
+    "system-overview",
+    "System Overview",
+    "Capacity, supply, withdrawal and prices across the system",
+    [
+      [
+        "Overview",
+        [
+          "installed-capacity",
+          "energy-capacity",
+          "generator-supply",
+          "withdrawal",
+          "bus-price-map",
+        ],
+      ],
+    ],
+  ),
+  builtInDashboard("system-costs", "System Costs", "Where the money goes: capex and opex", [
+    ["Overview", ["cost-by-component", "cost-by-carrier"]],
+  ]),
+  builtInDashboard("power-dispatch", "Power Dispatch", "Dispatch, demand and curtailment", [
+    ["Overview", ["dispatch-stack", "load", "curtailment"]],
+  ]),
+  builtInDashboard("emissions", "Emissions & Policy", "CO2 by carrier", [
+    ["Overview", ["emissions-by-carrier"]],
+  ]),
+];
+
+export function builtInDashboardById(id: string | null) {
+  return BUILT_IN_DASHBOARDS.find((dashboard) => dashboard.id === id) ?? null;
+}
+
+/** A run reference as people read it: "Latest Base" for `latest:base`, otherwise as given. */
+export function runRefLabel(ref: string): string {
+  if (!ref.startsWith("latest:")) return ref;
+  const scenario = ref.slice("latest:".length).replace(/[-_]+/g, " ").trim();
+  return `Latest ${scenario ? scenario[0].toUpperCase() + scenario.slice(1) : ""}`.trim();
+}
+
+/** A tab id no other tab of the dashboard has. */
+export function newTabId(): string {
+  return `tab-${crypto.randomUUID()}`;
+}
+
+/** The longest name the backend keeps for a dashboard or a saved element. */
+export const MAX_NAME_LENGTH = 256;
+
+/** A dashboard id; the backend keeps a dashboard under the id it was made with, so it is a UUID. */
+export function newDashboardId(): string {
+  return crypto.randomUUID();
+}
+
+export function newDashboard(name = "Untitled dashboard"): Dashboard {
+  return {
+    id: newDashboardId(),
+    name,
+    result: DEFAULT_RESULT_REF,
+    comparison: null,
+    tabs: [{ id: newTabId(), label: "Overview", items: [] }],
+  };
+}
+
+/** The tab a dashboard shows: the one chosen in `activeTabIds`, else its first. */
+export function activeTabOf(
+  dashboard: Dashboard,
+  activeTabIds: Record<string, string>,
+): DashboardTab {
+  return dashboard.tabs.find((tab) => tab.id === activeTabIds[dashboard.id]) ?? dashboard.tabs[0];
+}

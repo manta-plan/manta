@@ -3,20 +3,23 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { ApiError, getJson, postJson } from "../../api/manta";
-import type { PlaybookConfig } from "../../utils/playbookTypes";
+import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
 import type {
   CreateRunResponse,
   DataRecordChoice,
   GetRunLogsResponse,
   GetRunResponse,
+  GetRunStepsResponse,
   GetRunSummaryResponse,
   ListRunsResponse,
+  PublishRunResultsResponse,
   RunStatus,
 } from "./types";
 
 type CreateRunOptions = {
   playbook: string;
-  config: PlaybookConfig;
+  inputs: RunInputs;
+  settings: RunSettings;
   dataRecord: DataRecordChoice;
 };
 
@@ -52,7 +55,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
   try {
     return await postJson<CreateRunResponse>("/v1/runs", {
       project_uuid: projectUuid,
-      playbook: { name: options.playbook, config: options.config },
+      playbook: { name: options.playbook, inputs: options.inputs, settings: options.settings },
       data_record: {
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
         revision_uuid: options.dataRecord.revision_uuid,
@@ -108,6 +111,58 @@ export function getRun(runId: string) {
   return getJson<GetRunResponse>(`/v1/runs/${runId}`);
 }
 
-export function getRunLogs(runId: string) {
-  return getJson<GetRunLogsResponse>(`/v1/runs/${runId}/logs`);
+/**
+ * Asks the backend to stop a run that has not finished. Returns the run as it is then:
+ * cancelled if it was still queued, and else cancelling until its step has been stopped.
+ */
+export function cancelRun(runId: string) {
+  return postJson<GetRunResponse>(`/v1/runs/${runId}/cancel`, {});
+}
+
+/** Has the backend list a finished run's result steps as references of the project's store. */
+export function publishRunResults(projectUuid: string, runId: string) {
+  return postJson<PublishRunResultsResponse>(
+    `/v1/projects/${projectUuid}/runs/${runId}/results`,
+    {},
+  );
+}
+
+export function getRunSteps(runId: string) {
+  return getJson<GetRunStepsResponse>(`/v1/runs/${runId}/steps`);
+}
+
+type RunLogsParams = {
+  /** A step's name, for the log of its block; null for the log of the playbook's own run. */
+  step: string | null;
+  /** How many lines the caller already has; the lines after them are returned. */
+  offset: number;
+};
+
+/**
+ * Every line of a log after the first `offset`. The backend returns a log one page at a time,
+ * and an empty page says there are no more lines so far.
+ */
+export async function getRunLogs(
+  runId: string,
+  { step, offset }: RunLogsParams,
+): Promise<GetRunLogsResponse> {
+  const lines: string[] = [];
+
+  for (;;) {
+    const searchParams = new URLSearchParams({ offset: String(offset + lines.length) });
+
+    if (step !== null) {
+      searchParams.set("step", step);
+    }
+
+    const page = await getJson<GetRunLogsResponse>(
+      `/v1/runs/${runId}/logs?${searchParams.toString()}`,
+    );
+
+    if (page.logs.length === 0) {
+      return { ...page, logs: lines };
+    }
+
+    lines.push(...page.logs);
+  }
 }

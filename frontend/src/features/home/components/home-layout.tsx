@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { ReactNode } from "react";
+import { DocumentationLink } from "../../../components/documentation-link";
+import { useEffect, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { Link, useLocation } from "wouter";
 import { LuLogOut, LuMoon, LuSun, LuX } from "react-icons/lu";
@@ -18,7 +19,10 @@ import { GradientWashBackground } from "./gradient-wash-background";
 import { NewProjectDrawer } from "./new-project-drawer";
 import { RenameProjectDrawer } from "./rename-project-drawer";
 import { HOME_ROUTES } from "../routes";
+import { useProjects } from "../lib/home-data";
 import { startHomeTour } from "../lib/tours";
+import { firstUnseenTour, markTourSeen, useTourUserId } from "../../tours/first-use";
+import { enterTourPage, isTourRunning, leaveTourPage } from "../../tours/tour-runner";
 
 function initials(name: string) {
   return name
@@ -41,14 +45,34 @@ export function HomeLayout({ children }: HomeLayoutProps) {
   // The router only renders this layout for signed-in users, and signing out
   // sends them back to the login page.
   const username = useSessionUser()?.username ?? "";
+  const tourUserId = useTourUserId();
+  const projects = useProjects();
+  const homeReady = location === "/" && projects.status === "ready";
+
+  useEffect(() => {
+    enterTourPage("home");
+    return () => leaveTourPage("home");
+  }, []);
+
+  useEffect(() => {
+    if (
+      !homeReady ||
+      !tourUserId ||
+      isTourRunning() ||
+      firstUnseenTour(tourUserId, ["home"]) === null
+    )
+      return;
+    startHomeTour(() => markTourSeen(tourUserId, "home"));
+  }, [tourUserId, homeReady]);
 
   return (
     <div className="bg-surface-900 flex h-svh w-full flex-col">
       <header className="border-surface-600 bg-surface-800 flex h-11 shrink-0 items-center justify-between border-b px-4">
         <MantaLogo />
         <div className="flex items-center gap-1">
+          <DocumentationLink />
           <button
-            onClick={startHomeTour}
+            onClick={() => startHomeTour()}
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 w-7 items-center justify-center rounded"
             aria-label="Start tour"
             title="Start tour"

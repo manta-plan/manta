@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# yaml-language-server: $schema=../../../../playbook/src/playbook/playbooks/playbook.schema.json
+
+name: capacity-expansion
+
+initial_data:
+  dims: [bus, carrier, connection, entity, period, port, snapshot, timestep]
+
+inputs:
+  expansion_mode:
+    type: choice
+    options: [overnight, myopic, perfect]
+    default: overnight
+    description: How to optimise capacities over the investment periods.
+  period:
+    type: coordinate
+    dim: period
+    default: 2050
+    description: The investment period that overnight expansion decides what to build for.
+  time_segments:
+    type: number
+    default: 730
+    description: Group each period into this many stretches of similar conditions, and solve capacity expansion by them. Each period needs at least this many snapshots.
+
+steps:
+  - id: cluster
+    block: time_partition
+    with:
+      name: seg_${{ inputs.time_segments }}
+      segments: ${{ inputs.time_segments }}
+      n_hours: null
+
+  - id: expansion_overnight
+    block: overnight_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'overnight' }}
+    select:
+      period: ${{ inputs.period }}
+    with:
+      optimize_config:
+        solver_options:
+          solver: hipo
+      aggregation:
+        snapshot: seg_${{ inputs.time_segments }}
+        bus: country
+        entity: technology_group
+
+  - id: expansion_myopic
+    block: myopic_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'myopic' }}
+    with:
+      optimize_config:
+        solver_options:
+          solver: ipx
+          run_crossover: "on"
+      aggregation:
+        snapshot: seg_${{ inputs.time_segments }}
+        bus: country
+        entity: technology_group
+
+  - id: expansion_perfect
+    block: perfect_capacity_expansion
+    if: ${{ inputs.expansion_mode == 'perfect' }}
+    with:
+      optimize_config:
+        solver_options:
+          solver: hipo
+      aggregation:
+        snapshot: seg_${{ inputs.time_segments }}
+        bus: country
+        entity: technology_group
