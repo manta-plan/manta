@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from botocore.exceptions import ClientError
 from fastapi import HTTPException
+from playbook.blocks import RevisionRef
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 from prefect.states import (
@@ -86,6 +87,7 @@ def _library_playbook_service() -> PlaybookService:
 
 
 _MYOPIC_INPUTS = {"expansion_mode": "myopic"}
+_UNOFFERED_INPUTS = {"expansion_mode": "greenfield"}
 
 
 def _dispatched(inputs: dict | None = None) -> dict:
@@ -209,7 +211,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
     inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"period": 2050}}
+    settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
 
     # When
     service.create_run(
@@ -227,7 +229,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["inputs"] == inputs
     written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
-    assert written["expansion_overnight"]["period"] == 2050
+    assert written["expansion_overnight"]["aggregation"]["snapshot"] == "seg"
     # ...and the run keeps both as they were sent
     persisted_run = db.add.call_args.args[0]
     assert persisted_run.inputs == inputs
@@ -272,14 +274,12 @@ def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
     assert written == {
         "cluster": {"name": "seg_10", "segments": 10},
         "expansion_overnight": {
-            "period": "${{ inputs.dispatch_period }}",
             "optimize_config": {**solver, **hipo},
             "aggregation": {"snapshot": "seg_10", **countries_and_groups},
         },
         "expansion_myopic": {"optimize_config": {**solver, **ipx}, "aggregation": seg_730},
         "expansion_perfect": {"optimize_config": {**solver, **hipo}, "aggregation": seg_730},
         "dispatch": {
-            "periods": ["${{ inputs.dispatch_period }}"],
             "aggregation": countries_and_groups,
             "optimize_config": {
                 **solver,
@@ -395,7 +395,7 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            inputs={"expansion_mode": "greenfield"},
+            inputs=_UNOFFERED_INPUTS,
             settings={},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
@@ -413,6 +413,7 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
     assert issue["step_path"] == []
     assert issue["input_path"] == ["expansion_mode"]
     assert issue["setting_path"] is None
+    assert "'greenfield'" in issue["message"]
     # ...and no run was minted, dispatched or persisted.
     mint_run_uuid.assert_not_called()
     dispatch.assert_not_called()
@@ -491,7 +492,7 @@ def test_get_run_returns_dto_for_a_known_run(
     user = _existing_user()
     run = _existing_run(project)
     run.inputs = {"expansion_mode": "overnight"}
-    run.settings = {"expansion_overnight": {"period": 2050}}
+    run.settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
     db = mock_db_class(query_results={Run: run, Project: project})
     fake_client = MagicMock(read_flow_run=MagicMock(return_value=_fake_flow_run("COMPLETED")))
     _patch_get_client(monkeypatch, fake_client)
@@ -506,9 +507,9 @@ def test_get_run_returns_dto_for_a_known_run(
     assert result.playbook == _LIBRARY_PLAYBOOK
     # The inputs and settings are what the run was created with, as they were sent.
     assert result.inputs == {"expansion_mode": "overnight"}
-    assert result.settings == {"expansion_overnight": {"period": 2050}}
+    assert result.settings == {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
     assert result.data_record == DataRecordResult(
-        store_url=_STORE_URL, revision_uuid=_REVISION_UUID
+        store_url=_STORE_URL, revision_uuid=_REVISION_UUID, selection={}
     )
     assert result.status == "COMPLETED"
     assert result.created_at == run.created_at
@@ -918,8 +919,9 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     assert step.start_time == second
 
 
+@pytest.mark.parametrize("selection", [{}, {"period": "2030"}], ids=["whole", "selected"])
 def test_get_run_steps_reports_the_output_record_each_block_run_published(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, selection: dict[str, str]
 ) -> None:
     # Given a run whose overnight expansion has completed, writing a new revision
     project = _existing_project()
@@ -936,7 +938,14 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
         monkeypatch,
         _fake_playbook_flow_run("COMPLETED", _dispatched()),
         [block_run],
-        [_fake_output_artifact(block_run, {"store": _store_url(project), "id": str(output_uuid)})],
+        [
+            _fake_output_artifact(
+                block_run,
+                RevisionRef(
+                    store=_store_url(project), id=output_uuid, selection=selection
+                ).to_dict(),
+            )
+        ],
     )
     service = RunService(db=db, user_service=UserService(db))
 
@@ -946,7 +955,7 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
     # Then the completed step reports its record, and the steps that never ran none
     outputs = {step.name: step.output for step in result.steps}
     assert outputs.pop("expansion_overnight") == DataRecordResult(
-        store_url=_store_url(project), revision_uuid=output_uuid
+        store_url=_store_url(project), revision_uuid=output_uuid, selection=selection
     )
     assert set(outputs.values()) == {None}
     # ...read in one call, for the run's own block runs' output artifacts only
@@ -1729,6 +1738,7 @@ def _snapshot_record(project: Project, revision: str) -> DataRecordResult:
     return DataRecordResult(
         store_url=f"s3://{_BUCKET}/{project.uuid}/{EXAMPLE_RUN['store']}",
         revision_uuid=UUID(revision),
+        selection={},
     )
 
 
@@ -1859,7 +1869,7 @@ def test_list_runs_mixes_snapshot_runs_with_runs_read_from_prefect(
     assert [run.status for run in result.items] == ["COMPLETED", "RUNNING"]
     assert [run.data_record for run in result.items] == [
         _snapshot_record(project, EXAMPLE_RUN["revision"]),
-        DataRecordResult(store_url=_STORE_URL, revision_uuid=_REVISION_UUID),
+        DataRecordResult(store_url=_STORE_URL, revision_uuid=_REVISION_UUID, selection={}),
     ]
     assert result.summary.statuses == {"COMPLETED": 1, "RUNNING": 1}
     client.read_flow_run.assert_called_once_with(prefect_run.prefect_flow_run_id)

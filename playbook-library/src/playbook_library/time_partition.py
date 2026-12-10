@@ -284,12 +284,13 @@ class TimePartition(MantaBlock[TimePartitionConfig]):
     A cluster is a contiguous stretch of snapshots within one investment period. The
     record keeps this time aggregation under its `name`, alongside the full time series.
     Only the blocks whose `aggregation.snapshot` names it solve by it, and their results
-    cover every snapshot.
+    cover every snapshot. The time aggregation is a property of `snapshot`, so no step
+    can run this block on a selection.
     """
 
     ENV = "pypsa"
     CONFIG = TimePartitionConfig
-    DIMS = BlockDims(requires=frozenset({"snapshot"}))
+    DIMS = BlockDims(requires=frozenset({"snapshot"}), selectable=False)
 
     def run(self, base: Revision) -> Revision:
         if self.config.segments is not None:

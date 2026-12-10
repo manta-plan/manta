@@ -19,9 +19,6 @@ _LIBRARY_PLAYBOOK = "capacity-expansion"
 """Runs cluster and expansion_overnight with the library's own default inputs
 (inputs.expansion_mode: overnight) — two real blocks, a real PyPSA/HiGHS solve,
 dispatched through the actual docker work pool."""
-_ONE_PERIOD = {"expansion_overnight": {"period": 2050}}
-"""The settings every run here is started with: an overnight expansion of 2050 alone, so
-a run solves one investment period of the example network instead of all three."""
 _STEP_NAMES = ["cluster", "expansion_overnight", "expansion_myopic", "expansion_perfect"]
 """Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
 and perfect branches, which its default inputs skip."""
@@ -95,14 +92,14 @@ def _create_run(
     example_store: Callable[[str], dict[str, dict[str, str]]],
     headers: dict[str, str],
     inputs: dict | None = None,
-    settings: dict = _ONE_PERIOD,
+    settings: dict | None = None,
 ) -> dict:
     payload = {
         "project_uuid": project_uuid,
         "playbook": {
             "name": _LIBRARY_PLAYBOOK,
             "inputs": inputs or {},
-            "settings": settings,
+            "settings": settings or {},
         },
         **example_store(project_uuid),
     }
@@ -282,7 +279,7 @@ def test_create_and_run_a_playbook(
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
     assert run_body["playbook"] == _LIBRARY_PLAYBOOK
     assert run_body["inputs"] == {}
-    assert run_body["settings"] == _ONE_PERIOD
+    assert run_body["settings"] == {}
     assert run_body["data_record"] == data_record
 
     # And the Run row is persisted with the right linkage
@@ -415,8 +412,9 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
         f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
     )
     assert [
-        (issue["kind"], issue["step_path"], issue["input_path"]) for issue in detail["issues"]
-    ] == [("inputs", [], ["expansion_mode"])]
+        (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
+        for issue in detail["issues"]
+    ] == [("inputs", [], ["expansion_mode"], None)]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     assert _count_playbook_flow_runs(prefect_service) == flow_runs_before
     runs_response = httpx2.get(
@@ -441,7 +439,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     payloads = [
         {
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
+            "playbook": {"name": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         }
         for project_uuid in projects
@@ -527,7 +525,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "settings": _ONE_PERIOD},
+            "playbook": {"name": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -574,7 +572,7 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"period": 2050}}
+    settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg_730"}}}
     run_uuid = _create_run(
         app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
     )["uuid"]

@@ -86,7 +86,8 @@ We maintain the following core blocks and playbooks in the Manta project:
   It converts a data record to a PyPSA model to undertake this optimisation.
   Its output is one result layer with the capacity investment and timeseries dispatch decision result attributes of every investment period.
 - `overnight_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over a single investment period using _overnight_ (a.k.a. end-state) capacity expansion.
-  That is, a single future investment period (e.g. 2050) is optimised with only information about capacities installed today.
+  That is, a single future investment period is optimised with only information about capacities installed today.
+  It cannot run on a model with investment periods, so a playbook step that runs it selects one period, such as 2050, with [`select`](../reference/playbook/syntax.md#select).
   Decisions made in intermediate periods are not considered as only the end state of the system is being optimised.
   It converts a data record to a PyPSA model to undertake this optimisation.
   Its output is single-period capacity investment and timeseries dispatch decision result attributes.
@@ -94,7 +95,8 @@ We maintain the following core blocks and playbooks in the Manta project:
   That is, all investment periods are optimised together, with perfect knowledge of the system state and constraints between periods; e.g., a decision in 2050 can influence one in 2030 and vice-versa.
   It converts a data record to a PyPSA model to undertake this optimisation.
   Its output is per-period capacity investment and timeseries dispatch decision result attributes.
-- `rolling_horizon_dispatch`: This block optimises the dispatch (and, optionally, unit commitment) decisions of assets with pre-defined capacities within a single investment period.
+- `rolling_horizon_dispatch`: This block optimises the dispatch (and, optionally, unit commitment) decisions of assets with pre-defined capacities.
+  In a model with investment periods, it dispatches every period, unless a playbook step selects one period with [`select`](../reference/playbook/syntax.md#select).
   It runs small snapshots in time over a rolling horizon, where each optimisation is undertaken with a limited foresight window (e.g. one week) before locking in the immediate dispatch decisions (e.g. one day) and shifting the window forward by that same amount.
   It converts a data record to a PyPSA model to undertake this optimisation.
   Its output is timeseries dispatch decision result attributes.

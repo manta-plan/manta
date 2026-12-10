@@ -14,7 +14,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -261,7 +263,11 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [
+          "period"
+        ],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -491,19 +497,6 @@
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeSchema",
             "description": "How PyPSA builds and solves the optimisation problem."
-          },
-          "period": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "The investment period to build for, in a model with investment periods.\n\nNone takes the last one. A model without investment periods is solved whole.",
-            "title": "Period"
           }
         },
         "title": "Overnight Capacity Expansion",
@@ -522,7 +515,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -769,7 +764,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": true
       },
       "config_schema": {
         "$defs": {
@@ -1053,23 +1050,6 @@
           "optimize_config": {
             "$ref": "#/$defs/PyPSAOptimizeRollingHorizonConfig",
             "description": "How PyPSA builds and solves each window of the rolling horizon."
-          },
-          "periods": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Investment periods to dispatch. None dispatches all of them.",
-            "title": "Periods"
           }
         },
         "title": "Rolling Horizon Dispatch",
@@ -1087,7 +1067,9 @@
           "snapshot"
         ],
         "adds": [],
-        "removes": []
+        "removes": [],
+        "excludes": [],
+        "selectable": false
       },
       "config_schema": {
         "additionalProperties": false,

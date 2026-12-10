@@ -16,8 +16,10 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 
 import numpy as np
 import pandas as pd
-from datarecord import Revision
-from playbook.blocks.core import SolveError
+from datarecord import Revision, WorkingRecord
+from playbook.blocks import Selection
+from playbook.blocks.core import BlockDefinitionError, DataRecordError, SolveError
+from playbook.blocks.run import narrowed, run_block
 from pydantic import ValidationError
 
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
@@ -25,6 +27,9 @@ from playbook_library.overnight_capacity_expansion import OvernightCapacityExpan
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
+    PyPSABlock,
+    apply_decided_capacities,
+    fit_capacities,
     nominal_attr,
     prepare_network,
     remove_unbuilt_cohorts,
@@ -39,9 +44,14 @@ from playbook_library.time_partition import TimePartition
 pytestmark = pytest.mark.pypsa
 
 
-def _run(block_cls, config: dict, base: Revision) -> Revision:
-    """Run a block on `base`, inside the test's own workspace."""
-    return block_cls(config).run(base)
+def _run(block_cls, config: dict, base: Revision, selection: Selection | None = None) -> Revision:
+    """Run a block on `base`, narrowed to `selection`, inside the test's own workspace."""
+    return run_block(block_cls(config), base, selection or {})
+
+
+def _in(period: int) -> Selection:
+    """The selection of a step that selects `period`."""
+    return {"period": str(period)}
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
@@ -94,6 +104,11 @@ def test_a_record_can_be_clustered_again_by_a_name_its_store_holds(single_period
     assert [f["agg_3h"].nunique() for f in frames] == [8, 4]
 
 
+def test_clustering_refuses_a_selected_period(multi_period):
+    with pytest.raises(DataRecordError, match="run it on a step without a select"):
+        _run(TimePartition, CLUSTER, multi_period, _in(2030))
+
+
 def test_clustering_leaves_the_network_it_read_alone(single_period):
     before = _snapshots(single_period)
     _run(TimePartition, CLUSTER, single_period)
@@ -117,24 +132,27 @@ def test_a_time_aggregation_is_named_and_made_one_way(config, match):
         TimePartition(config)
 
 
+DISPATCH = {"optimize_config": {"horizon": 4}}
 AGGREGATED = [
-    pytest.param(OvernightCapacityExpansion, {}, "single_period", [0], id="overnight"),
-    pytest.param(OvernightCapacityExpansion, {}, "multi_period", [2050], id="overnight-last"),
+    pytest.param(OvernightCapacityExpansion, {}, "single_period", {}, [0], id="overnight"),
     pytest.param(
-        OvernightCapacityExpansion,
-        {"period": 2030},
-        "multi_period",
-        [2030],
-        id="overnight-2030",
+        OvernightCapacityExpansion, {}, "multi_period", _in(2050), [2050], id="overnight-2050"
     ),
-    pytest.param(MyopicCapacityExpansion, {}, "multi_period", [2030, 2040, 2050], id="myopic"),
-    pytest.param(PerfectCapacityExpansion, {}, "multi_period", [2030, 2040, 2050], id="perfect"),
+    pytest.param(
+        OvernightCapacityExpansion, {}, "multi_period", _in(2030), [2030], id="overnight-2030"
+    ),
+    pytest.param(MyopicCapacityExpansion, {}, "multi_period", {}, [2030, 2040, 2050], id="myopic"),
+    pytest.param(
+        PerfectCapacityExpansion, {}, "multi_period", {}, [2030, 2040, 2050], id="perfect"
+    ),
+    pytest.param(RollingHorizonDispatch, DISPATCH, "fixed_single_period", {}, [0], id="dispatch"),
     pytest.param(
         RollingHorizonDispatch,
-        {"optimize_config": {"horizon": 4}},
-        "single_period",
-        [0],
-        id="dispatch",
+        DISPATCH,
+        "fixed_multi_period",
+        _in(2040),
+        [2040],
+        id="dispatch-2040",
     ),
 ]
 
@@ -160,9 +178,9 @@ def _twinned(n: pypsa.Network) -> pypsa.Network:
     ],
     ids=["time", "time-buses-assets"],
 )
-@pytest.mark.parametrize(("block_cls", "config", "base_name", "solved"), AGGREGATED)
+@pytest.mark.parametrize(("block_cls", "config", "base_name", "selection", "solved"), AGGREGATED)
 def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
-    block_cls, config, base_name, solved, aggregation, twinned, request, store_revision
+    block_cls, config, base_name, selection, solved, aggregation, twinned, request, store_revision
 ):
     """Merged by bus and asset, each generator merges with its twin, of no limit either, so
     they split their flows evenly. The flows of a line, at each of its ends, are left out."""
@@ -171,7 +189,7 @@ def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
         base = store_revision(_twinned(to_network(base)), "twinned")
     rev = _run(TimePartition, CLUSTER, base)
 
-    result = _run(block_cls, {**config, "aggregation": aggregation}, rev)
+    result = _run(block_cls, {**config, "aggregation": aggregation}, rev, selection)
 
     frame = _snapshots(result)
     snapshots = frame["snapshot"][frame["period"].isin(solved)]
@@ -187,19 +205,21 @@ def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
         np.testing.assert_allclose(flows[twins], flows[twins.str.removesuffix(TWIN)])
 
 
-@pytest.mark.parametrize(("block_cls", "config", "base_name", "_"), AGGREGATED)
-def test_a_block_needs_the_time_aggregation_it_is_given(block_cls, config, base_name, _, request):
+@pytest.mark.parametrize(("block_cls", "config", "base_name", "selection", "_"), AGGREGATED)
+def test_a_block_needs_the_time_aggregation_it_is_given(
+    block_cls, config, base_name, selection, _, request
+):
     rev = request.getfixturevalue(base_name)
     with pytest.raises(ValueError, match="no time aggregation snapshot.agg_3h"):
-        _run(block_cls, {**config, "aggregation": {"snapshot": "agg_3h"}}, rev)
+        _run(block_cls, {**config, "aggregation": {"snapshot": "agg_3h"}}, rev, selection)
 
 
 @pytest.mark.parametrize("name", ["p", "marginal_price"])
 def test_expanding_one_period_leaves_the_others_as_solving_it_in_full_does(name, multi_period):
     rev = _run(TimePartition, CLUSTER, multi_period)
     solved = _run(PerfectCapacityExpansion, {}, rev)
-    configs = [{"period": 2030}, {"period": 2030, "aggregation": {"snapshot": "agg_3h"}}]
-    full, aggregated = (_run(OvernightCapacityExpansion, c, solved) for c in configs)
+    configs = [{}, {"aggregation": {"snapshot": "agg_3h"}}]
+    full, aggregated = (_run(OvernightCapacityExpansion, c, solved, _in(2030)) for c in configs)
 
     frame = _snapshots(solved)
     elsewhere = frame["snapshot"][frame["period"] != 2030]
@@ -277,16 +297,18 @@ def test_myopic_expansion_by_a_time_aggregation_starts_storage_each_period_at_it
 @pytest.mark.parametrize(
     ("period", "built"),
     [
-        (None, {"gen-2030": 0.0, "gen-2040": 0.0, "gen-2050": 100.0}),
+        (2050, {"gen-2030": 0.0, "gen-2040": 0.0, "gen-2050": 100.0}),
         (2030, {"gen-2030": 50.0}),
     ],
 )
-def test_overnight_expansion_builds_one_period_from_what_exists(period, built, multi_period):
-    result = _run(OvernightCapacityExpansion, {"period": period}, multi_period)
-    solved = 2050 if period is None else period
-    n = to_network(result, select={"period": [solved]})
+def test_overnight_expansion_builds_the_selected_period_from_what_exists(
+    period, built, multi_period
+):
+    result = _run(OvernightCapacityExpansion, {}, multi_period, _in(period))
+    n = to_network(result, periods=[period])
 
     assert result.ancestry() == [multi_period.id, result.id]
+    assert _periods(result) == [period]
     assert n.generators.p_nom_opt.to_dict() == pytest.approx(built, abs=1e-3)
 
 
@@ -329,9 +351,18 @@ def test_perfect_expansion_solves_as_pypsa_solves_every_period_at_once(
     assert built.filter(like="solar").sum() > 0
 
 
-def test_overnight_expansion_needs_the_period_it_is_given(multi_period):
-    with pytest.raises(ValueError, match="no investment period 2045"):
-        _run(OvernightCapacityExpansion, {"period": 2045}, multi_period)
+def test_overnight_expansion_refuses_a_model_with_investment_periods(multi_period):
+    with pytest.raises(DataRecordError, match="select one member of each on its step"):
+        _run(OvernightCapacityExpansion, {}, multi_period)
+
+
+@pytest.mark.parametrize(
+    ("selection", "match"),
+    [(_in(2045), "names a label the axis lacks"), ({"weather_year": "2010"}, "no dimension")],
+)
+def test_a_selection_the_revision_lacks_is_refused(selection, match, multi_period):
+    with pytest.raises(DataRecordError, match=match):
+        _run(OvernightCapacityExpansion, {}, multi_period, selection)
 
 
 def test_a_failed_solve_raises_a_solve_error(store_revision, new_single_period_network):
@@ -439,8 +470,91 @@ def test_brownfield_fixes_what_the_previous_period_built(lifetime, component):
 @pytest.mark.parametrize(("lifetime", "kept"), [(30.0, ["new"]), (float("inf"), ["built", "new"])])
 def test_cohorts_built_before_the_period_are_removed(lifetime, kept):
     n = _assets(2040, lifetime)
-    remove_unbuilt_cohorts(n)
+    remove_unbuilt_cohorts(n, 2040)
     assert n.generators.index.tolist() == kept
+    assert n.generators.p_nom_extendable.all(), "what stays can still be built"
+
+
+@pytest.fixture
+def cohorts(store_revision) -> Revision:
+    """Extendable generators of 30 years and an extendable line, narrowed to 2040.
+
+    Earlier revisions decided 40 of `built`, 0 of `zero`, 10 of `current` and 5 of
+    `line`, and none of `unbuilt`.
+    """
+    n = pypsa.Network()
+    periods = [2030, 2040, 2050]
+    n.set_snapshots(
+        pd.MultiIndex.from_product(
+            [periods, pd.date_range("2030-01-01", periods=1, freq="h")],
+            names=["period", "timestep"],
+        )
+    )
+    n.investment_periods = periods
+    n.add("Bus", ["a", "b"])
+    names = ["built", "zero", "unbuilt", "current", "later"]
+    build_years = [2030, 2030, 2030, 2040, 2050]
+    n.add("Generator", names, bus="a", p_nom_extendable=True, build_year=build_years, lifetime=30)
+    n.add("Line", "line", bus0="a", bus1="b", x=0.1, s_nom_extendable=True, build_year=2030)
+    n.generators.loc[["built", "current"], "p_nom_opt"] = [40.0, 10.0]
+    n.lines.loc["line", "s_nom_opt"] = 5.0
+    rev = store_revision(n, "cohorts")
+    decided = WorkingRecord(rev.record)
+    decided.set("p_nom_opt", 0.0, entity="zero")
+    return narrowed(rev.store.commit(decided), {"period": "2040"})
+
+
+@pytest.mark.parametrize(
+    ("block_cls", "generators", "line"),
+    [
+        (OvernightCapacityExpansion, {"current": (0.0, True)}, (0.0, True)),
+        (
+            RollingHorizonDispatch,
+            {"built": (40.0, False), "zero": (0.0, False), "current": (10.0, False)},
+            (5.0, False),
+        ),
+    ],
+)
+def test_a_period_starts_from_the_capacities_its_block_takes(block_cls, generators, line, cohorts):
+    n = to_network(cohorts)
+
+    fit_capacities(block_cls({}), n, cohorts)
+
+    fitted = n.generators[["p_nom", "p_nom_extendable"]].itertuples(name=None)
+    assert {name: (p_nom, extendable) for name, p_nom, extendable in fitted} == generators
+    assert tuple(n.lines.loc["line", ["s_nom", "s_nom_extendable"]]) == line
+
+
+@pytest.mark.parametrize(
+    ("block_cls", "selection", "kept"),
+    [
+        pytest.param(PerfectCapacityExpansion, {}, ["built", "new"], id="perfect-one-period"),
+        pytest.param(OvernightCapacityExpansion, _in(2040), ["new"], id="overnight-selected"),
+    ],
+)
+def test_only_a_selected_period_loses_its_unbuilt_cohorts(
+    block_cls, selection, kept, store_revision
+):
+    n = _assets(2040, 30.0)
+    n.set_snapshots(pd.MultiIndex.from_product([[2040], pd.date_range("2040-01-01", periods=1)]))
+    rev = store_revision(n, "one-period")
+    base = narrowed(rev, selection) if selection else rev
+    n = to_network(base)
+
+    fit_capacities(block_cls({}), n, base)
+
+    assert n.generators.index.tolist() == kept
+
+
+def test_a_block_declaring_no_capacities_is_refused():
+    with pytest.raises(BlockDefinitionError, match="_Undeclared .* declares no `CAPACITIES`"):
+
+        class _Undeclared(PyPSABlock[PyPSAOptimizeBlockConfig]):
+            ENV = "pypsa"
+            CONFIG = PyPSAOptimizeBlockConfig
+
+            def run(self, base: Revision) -> Revision:
+                return base
 
 
 def test_myopic_expansion_never_builds_a_cohort_before_the_first_period(
@@ -452,7 +566,7 @@ def test_myopic_expansion_never_builds_a_cohort_before_the_first_period(
 
     result = _run(MyopicCapacityExpansion, {}, rev)
 
-    dispatch = to_network(result, select={"period": [2050]}).generators_t.p.sum().to_dict()
+    dispatch = to_network(result, periods=[2050]).generators_t.p.sum().to_dict()
     expected = {"gen-2020": 0.0, "gen-2030": 200.0, "gen-2040": 0.0, "gen-2050": 200.0}
     assert dispatch == pytest.approx(expected, abs=1e-3)
 
@@ -471,29 +585,46 @@ def test_dispatch_fixes_only_the_capacities_its_revision_decided(component):
     attr = nominal_attr(component)
     n = _assets(2030, 30.0, component)
 
-    RollingHorizonDispatch.apply_decided_capacities(n, pd.Series({"built": 40.0}))
+    apply_decided_capacities(n, pd.Series({"built": 40.0}))
 
     static = n.c[component].static
     assert static.loc["built", attr] == 40.0
     assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 
-def test_dispatch_can_run_on_its_own(single_period, store_revision):
-    n = to_network(single_period)
-    n.generators.loc["gen", "p_nom_extendable"] = False
-    n.generators.loc["gen", "p_nom"] = 100.0
-    rev = store_revision(n, "fixed")
-
-    result = _run(
-        RollingHorizonDispatch,
-        {"optimize_config": {"horizon": 12}},
-        rev,
-    )
-    assert to_network(result).generators.p_nom["gen"] == pytest.approx(100.0)
+def _fixed(base: Revision, store_revision) -> Revision:
+    """Store the network of `base` with every generator fixed at 100, so it dispatches alone."""
+    n = to_network(base)
+    n.generators["p_nom_extendable"] = False
+    n.generators["p_nom"] = 100.0
+    return store_revision(n, "fixed")
 
 
-def _dispatch(rev: Revision, **config) -> Revision:
-    return _run(RollingHorizonDispatch, {"optimize_config": {"horizon": 4}, **config}, rev)
+@pytest.fixture
+def fixed_single_period(single_period, store_revision) -> Revision:
+    return _fixed(single_period, store_revision)
+
+
+@pytest.fixture
+def fixed_multi_period(multi_period, store_revision) -> Revision:
+    return _fixed(multi_period, store_revision)
+
+
+@pytest.mark.parametrize("base_name", ["fixed_single_period", "fixed_multi_period"])
+def test_dispatch_runs_on_its_own_on_fixed_capacities(base_name, request):
+    result = _dispatch(request.getfixturevalue(base_name))
+    assert to_network(result).generators.p_nom.eq(100.0).all()
+
+
+@pytest.mark.parametrize("base_name", ["single_period", "multi_period"])
+def test_dispatch_refuses_an_extendable_asset_no_revision_decided(base_name, request):
+    with pytest.raises(ValueError, match="decided no capacity of {'Generator'"):
+        _dispatch(request.getfixturevalue(base_name))
+
+
+def _dispatch(rev: Revision, selection: Selection | None = None, **config) -> Revision:
+    config = {"optimize_config": {"horizon": 4}, **config}
+    return _run(RollingHorizonDispatch, config, rev, selection)
 
 
 def _periods(rev: Revision) -> list[int]:
@@ -502,62 +633,67 @@ def _periods(rev: Revision) -> list[int]:
     return sorted(frame["period"][solved].unique())
 
 
-@pytest.mark.parametrize("periods", [[2040], [2030, 2050]])
-def test_dispatch_writes_the_periods_it_is_given_and_leaves_the_others(periods, multi_period):
+@pytest.mark.parametrize(
+    ("selection", "dispatched"),
+    [({}, [2030, 2040, 2050]), (_in(2040), [2040]), (_in(2030), [2030])],
+)
+def test_dispatch_writes_the_periods_it_is_given_and_leaves_the_others(
+    selection, dispatched, multi_period
+):
     solved = _run(PerfectCapacityExpansion, {}, multi_period)
 
-    again = _dispatch(solved, periods=periods)
+    again = _dispatch(solved, selection)
 
     frame = _snapshots(solved)
-    elsewhere = frame["snapshot"][~frame["period"].isin(periods)]
+    elsewhere = frame["snapshot"][~frame["period"].isin(dispatched)]
     keys = ["entity", "snapshot"]
     rows = [_stored(r, "p") for r in (solved, again)]
     rows = [r[r["snapshot"].isin(elsewhere)].sort_values(keys, ignore_index=True) for r in rows]
     assert to_network(again).snapshots.equals(to_network(solved).snapshots)
+    assert _periods(again) == [2030, 2040, 2050]
     pd.testing.assert_frame_equal(rows[1], rows[0])
 
 
 @pytest.mark.parametrize(
-    ("periods", "match"),
+    ("selection", "match"),
     [
-        ([2045], "no investment periods \\[2045\\]"),
-        (None, "no results of the periods \\[2030, 2040\\]"),
+        ({}, "no results of the periods \\[2030, 2040\\]"),
+        (_in(2040), "no results of the periods \\[2040\\]"),
     ],
 )
-def test_dispatch_refuses_periods_its_model_or_results_lack(periods, match, multi_period):
-    expanded = _run(OvernightCapacityExpansion, {}, multi_period)
+def test_dispatch_refuses_periods_its_results_lack(selection, match, multi_period):
+    expanded = _run(OvernightCapacityExpansion, {}, multi_period, _in(2050))
     with pytest.raises(ValueError, match=match):
-        _dispatch(expanded, periods=periods)
+        _dispatch(expanded, selection)
 
 
-def test_dispatch_refuses_periods_of_a_model_without_them(single_period):
-    with pytest.raises(ValueError, match="no investment periods to dispatch"):
-        _dispatch(single_period, periods=[2030])
-
-
-@pytest.mark.parametrize("period", [2030, 2050])
+@pytest.mark.parametrize("period", [2030, 2040, 2050])
 def test_dispatch_runs_the_period_overnight_expansion_built_for(period, multi_period):
-    expanded = _run(OvernightCapacityExpansion, {"period": period}, multi_period)
+    expanded = _run(OvernightCapacityExpansion, {}, multi_period, _in(period))
 
-    result = _dispatch(expanded, periods=[period])
+    result = _dispatch(expanded, _in(period))
 
-    n = to_network(result, select={"period": [period]})
+    n = to_network(result, periods=[period])
     assert _periods(result) == [period]
     assert n.generators_t.p.sum(axis=1).to_numpy() == pytest.approx(n.loads_t.p.sum(axis=1))
 
 
 @pytest.mark.parametrize(
-    "block_cls",
-    [OvernightCapacityExpansion, MyopicCapacityExpansion, PerfectCapacityExpansion],
+    ("block_cls", "selection"),
+    [
+        (OvernightCapacityExpansion, _in(2050)),
+        (MyopicCapacityExpansion, {}),
+        (PerfectCapacityExpansion, {}),
+    ],
 )
 def test_dispatch_of_the_last_period_keeps_the_capacities_each_expansion_mode_optimised(
-    block_cls, multi_period
+    block_cls, selection, multi_period
 ):
-    expanded = _run(block_cls, {}, multi_period)
+    expanded = _run(block_cls, {}, multi_period, selection)
 
-    result = _dispatch(expanded, periods=[2050])
+    result = _dispatch(expanded, _in(2050))
 
-    before, after = (to_network(r, select={"period": [2050]}) for r in (expanded, result))
+    before, after = (to_network(r, periods=[2050]) for r in (expanded, result))
     assert after.generators.p_nom_opt.to_dict() == pytest.approx(
         before.generators.p_nom_opt.to_dict()
     )
@@ -580,13 +716,9 @@ def test_dispatch_of_one_period_leaves_out_a_limit_over_time_only_over_several_w
             constant=1e6,
             investment_period=period,
         )
-    expanded = _run(OvernightCapacityExpansion, {"period": 2050}, store_revision(n, "co2"))
+    expanded = _run(OvernightCapacityExpansion, {}, store_revision(n, "co2"), _in(2050))
 
-    result = _run(
-        RollingHorizonDispatch,
-        {"optimize_config": {"horizon": horizon}, "periods": [2050]},
-        expanded,
-    )
+    result = _dispatch(expanded, _in(2050), optimize_config={"horizon": horizon})
 
     assert _periods(result) == [2050]
     assert ("global constraints ['CO2Limit-2050']" in caplog.text) == left_out
@@ -600,7 +732,7 @@ def test_dispatch_of_one_period_keeps_the_cohorts_myopic_expansion_built(
     rev = store_revision(n, "early-cohort")
     expanded = _run(MyopicCapacityExpansion, {}, rev)
 
-    result = _dispatch(expanded, periods=[2050])
+    result = _dispatch(expanded, _in(2050))
 
     frame = _snapshots(result)
     in_2050 = frame["snapshot"][frame["period"] == 2050]
@@ -628,16 +760,16 @@ TECHNOLOGY_GROUPS = {"entity": "technology_group", "ungrouped": "drop"}
 
 
 @pytest.mark.parametrize(
-    ("base_name", "config", "shed"),
+    ("base_name", "config", "selection", "shed"),
     [
-        ("single_period", {}, 720.0),
-        ("single_period", {"aggregation": {"snapshot": "agg_3h"}}, 720.0),
-        ("single_period", {"aggregation": TECHNOLOGY_GROUPS}, 720.0),
-        ("multi_period", {"periods": [2050]}, 320.0),
+        ("single_period", {}, {}, 720.0),
+        ("single_period", {"aggregation": {"snapshot": "agg_3h"}}, {}, 720.0),
+        ("single_period", {"aggregation": TECHNOLOGY_GROUPS}, {}, 720.0),
+        ("multi_period", {}, _in(2050), 320.0),
     ],
 )
 def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
-    base_name, config, shed, store_revision, request
+    base_name, config, selection, shed, store_revision, request
 ):
     n = to_network(request.getfixturevalue(base_name))
     n.generators["p_nom_extendable"] = False
@@ -646,12 +778,24 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
     n.loads["technology_group"] = "demand"
     rev = _run(TimePartition, CLUSTER, store_revision(n, "short"))
     with pytest.raises(SolveError, match="could not solve a window"):
-        _dispatch(rev, **config)
+        _dispatch(rev, selection, **config)
 
-    result = _dispatch(rev, preparation={"load_shedding": {}}, **config)
+    result = _dispatch(rev, selection, preparation={"load_shedding": {}}, **config)
 
     p = _stored(result, "p").query("entity == 'bus load shedding'")
     assert p["value"].sum() * 1e-3 == pytest.approx(shed)
+
+
+def test_load_shedding_refuses_a_revision_selected_to_a_scenario(
+    new_single_period_network, store_revision
+):
+    n = new_single_period_network()
+    n.generators.loc["gen", ["p_nom_extendable", "p_nom"]] = [False, 20.0]
+    n.set_scenarios({"low": 0.5, "high": 0.5})
+    rev = store_revision(n, "scenarios")
+
+    with pytest.raises(DataRecordError, match=r"narrowed at \['scenario'\] cannot be built"):
+        _dispatch(rev, {"scenario": "low"}, preparation={"load_shedding": {}})
 
 
 def _with_storage(rev: Revision, store_revision, component: str, **storage) -> Revision:
@@ -662,9 +806,9 @@ def _with_storage(rev: Revision, store_revision, component: str, **storage) -> R
 
 
 def test_dispatch_by_a_time_aggregation_starts_its_storage_at_its_initial_state(
-    single_period, store_revision
+    fixed_single_period, store_revision
 ):
-    rev = _with_storage(single_period, store_revision, "Store", e_nom=100.0, e_initial=60.0)
+    rev = _with_storage(fixed_single_period, store_revision, "Store", e_nom=100.0, e_initial=60.0)
     config = {"optimize_config": {"horizon": 4}, "aggregation": {"snapshot": "agg_3h"}}
 
     result = _run(RollingHorizonDispatch, config, rev)
@@ -678,10 +822,10 @@ def test_dispatch_by_a_time_aggregation_starts_its_storage_at_its_initial_state(
 
 
 def test_dispatch_by_a_time_aggregation_not_over_investment_periods_carries_storage_across_them(
-    multi_period, store_revision
+    fixed_multi_period, store_revision
 ):
     storage = {"e_nom": 100.0, "e_initial": 60.0, "e_initial_per_period": True}
-    rev = _with_storage(multi_period, store_revision, "Store", **storage)
+    rev = _with_storage(fixed_multi_period, store_revision, "Store", **storage)
     config = {"optimize_config": {"horizon": 2}, "aggregation": {"snapshot": "agg_3h"}}
 
     result = _run(RollingHorizonDispatch, config, rev)
@@ -702,9 +846,9 @@ def test_dispatch_by_a_time_aggregation_not_over_investment_periods_carries_stor
     ],
 )
 def test_dispatch_by_a_time_aggregation_refuses_storage_each_window_cycles(
-    component, storage, single_period, store_revision
+    component, storage, fixed_single_period, store_revision
 ):
-    rev = _with_storage(single_period, store_revision, component, **storage)
+    rev = _with_storage(fixed_single_period, store_revision, component, **storage)
     config = {"optimize_config": {"horizon": 4}, "aggregation": {"snapshot": "agg_3h"}}
     with pytest.raises(NotImplementedError, match="each window restarts"):
         _run(RollingHorizonDispatch, config, rev)
@@ -755,9 +899,13 @@ def test_a_setting_the_solve_would_refuse_is_refused_as_config(setting, value):
         RollingHorizonDispatch(config)
 
 
-def test_dispatch_refuses_an_empty_list_of_periods():
-    with pytest.raises(Exception, match="periods"):
-        RollingHorizonDispatch({"periods": []})
+@pytest.mark.parametrize(
+    ("block_cls", "setting"),
+    [(OvernightCapacityExpansion, "period"), (RollingHorizonDispatch, "periods")],
+)
+def test_a_period_is_chosen_by_a_select_not_a_setting(block_cls, setting):
+    with pytest.raises(Exception, match=setting):
+        block_cls({setting: 2050})
 
 
 def _clipped_network() -> pypsa.Network:

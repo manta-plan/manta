@@ -90,6 +90,7 @@ def test_a_problem_with_the_playbook_itself_is_found_without_inputs(
         (block("a", **{"if": "${{ inputs.nope }}"}), "no input 'nope'"),
         (block("a", **{"with": {"label": "${{ inputs.mode.x }}"}}), "does not have"),
         (block("a", **{"with": {"label": "${{ inputs }}"}}), "as a whole"),
+        (block("a", select={"period": "${{ inputs.nope }}"}), "no input 'nope'"),
     ],
 )
 def test_an_expression_reading_something_that_does_not_exist_is_reported(
@@ -164,6 +165,7 @@ def test_settings_come_from_the_inputs_before_they_are_checked(build_playbook):
     assert [i.setting_path for i in pb.find_issues({"size": 1.5})] == [("required_field",)]
 
 
+NUMBER = {"type": "number", "default": 2050}
 UNEVALUABLE_IF = block("a", **{"if": "${{ inputs.hours > 1 }}"})
 
 
@@ -249,6 +251,149 @@ def test_a_dimension_the_data_lacks_when_a_step_runs_is_reported(build_playbook,
     assert message in issue.message
 
 
+def inside_2050(member: object) -> dict:
+    inner = with_period(steps(block("d", select={"period": member})))
+    return with_period(steps({"id": "n", "select": {"period": 2050}, "playbook": inner}))
+
+
+@pytest.mark.parametrize(
+    ("doc", "issues"),
+    [
+        pytest.param(
+            with_period(steps(block("a", select={"period": "${{ inputs.p }}"}), p=NUMBER)),
+            [],
+            id="member",
+        ),
+        pytest.param(steps(block("a", select={"period": 2050})), [("dims", ("a",))], id="no-dim"),
+        pytest.param(
+            with_period(steps(block("a", select={"period": "${{ inputs.p > 1 }}"}), p=NUMBER)),
+            [("inputs", ("a",))],
+            id="not-a-member",
+        ),
+        pytest.param(
+            inside_2050(2030),
+            [("dims", ("n", "d"))],
+            id="another-member-than-around-it",
+        ),
+        pytest.param(inside_2050("2050"), [], id="same-member-as-text"),
+    ],
+)
+def test_a_selected_member_is_checked_against_the_dimensions_and_the_steps_around_it(
+    build_playbook, doc, issues
+):
+    assert found(build_playbook(doc), {}) == issues
+
+
+def selecting_2050(*inner: dict) -> dict:
+    return {"id": "n", "select": {"period": 2050}, "playbook": steps(*inner)}
+
+
+@pytest.mark.parametrize(
+    ("chain", "message"),
+    [
+        pytest.param(
+            [block("needs", "fake_requires_period", select={"period": 2050})],
+            "which its own select removes",
+            id="by-its-own-select",
+        ),
+        pytest.param(
+            [selecting_2050(block("needs", "fake_requires_period"))],
+            "which the data does not have at this point (it has: [])",
+            id="inside-a-selecting-step",
+        ),
+        pytest.param(
+            [block("excluding", "fake_excludes_period")],
+            "select one member of 'period' on this step",
+            id="excluded-and-present",
+        ),
+    ],
+)
+def test_a_step_sees_no_dimension_its_select_removes(build_playbook, chain, message):
+    [issue] = build_playbook(with_period(steps(*chain))).find_issues({})
+    assert issue.kind == "dims"
+    assert message in issue.message
+
+
+@pytest.mark.parametrize(
+    "chain",
+    [
+        pytest.param(
+            [block("excluding", "fake_excludes_period", select={"period": 2050})], id="selected"
+        ),
+        pytest.param([selecting_2050(block("excluding", "fake_excludes_period"))], id="nested"),
+        pytest.param(
+            [
+                block("a", select={"period": 2050}),
+                selecting_2050(block("b")),
+                block("needs", "fake_requires_period"),
+            ],
+            id="back-after-the-step",
+        ),
+    ],
+)
+def test_a_selected_dimension_is_absent_within_its_step_only(build_playbook, chain):
+    assert build_playbook(with_period(steps(*chain))).find_issues({}) == []
+
+
+@pytest.mark.parametrize(
+    ("chain", "selection", "issues"),
+    [
+        pytest.param([block("u", "fake_unselectable")], None, [], id="unselected"),
+        pytest.param(
+            [block("u", "fake_unselectable", select={"period": 2050})],
+            None,
+            [("dims", ("u",))],
+            id="selected",
+        ),
+        pytest.param(
+            [selecting_2050(block("u", "fake_unselectable"))],
+            None,
+            [("dims", ("n", "u"))],
+            id="nested",
+        ),
+        pytest.param(
+            [block("u", "fake_unselectable")],
+            {"period": 2050},
+            [("dims", ("u",))],
+            id="selected-revision",
+        ),
+    ],
+)
+def test_a_block_that_is_not_selectable_runs_inside_no_selection(
+    build_playbook, chain, selection, issues
+):
+    found = find_playbook_issues(
+        build_playbook(with_period(steps(*chain))), {}, selection=selection
+    )
+    assert [(i.kind, i.step_path) for i in found] == issues
+
+
+@pytest.mark.parametrize(
+    ("selection", "issues"),
+    [
+        pytest.param(None, [("dims", ("excluding",))], id="whole-revision"),
+        pytest.param({"period": 2050}, [], id="selected-revision"),
+    ],
+)
+def test_a_revision_selected_to_a_member_lacks_its_dimension(build_playbook, selection, issues):
+    pb = build_playbook(with_period(steps(block("excluding", "fake_excludes_period"))))
+    found = find_playbook_issues(pb, {}, selection=selection)
+    assert [(i.kind, i.step_path) for i in found] == issues
+
+
+@pytest.mark.parametrize(
+    ("member", "issues"),
+    [
+        pytest.param("2050", [], id="same-member"),
+        pytest.param("2030", [("dims", ("a",))], id="another-member"),
+    ],
+)
+def test_a_step_may_select_again_the_member_its_revision_is_cut_to(build_playbook, member, issues):
+    pb = build_playbook(with_period(steps(block("a", select={"period": member}))))
+    found = find_playbook_issues(pb, {}, selection={"period": "2050"})
+    assert [(i.kind, i.step_path) for i in found] == issues
+
+
 def test_a_dimension_the_data_starts_with_is_there(build_playbook):
     pb = build_playbook(with_period(steps(block("needs", "fake_requires_period"))))
     assert pb.find_issues({}) == []
@@ -303,6 +448,25 @@ def test_a_setting_naming_part_of_the_record_must_name_something_in_it(
 def test_without_a_record_a_name_missing_from_it_is_not_reported(build_playbook):
     doc = steps(block("read", "fake_reads_record", **{"with": {"by": "country"}}))
     assert build_playbook(doc).find_issues({}) == []
+
+
+@pytest.mark.parametrize(
+    "listed",
+    [
+        [block("read", "fake_reads_record", select={"bus": "a"}, **{"with": {"by": "zone"}})],
+        [
+            {
+                "id": "n",
+                "select": {"bus": "a"},
+                "playbook": steps(block("read", "fake_reads_record", **{"with": {"by": "zone"}})),
+            }
+        ],
+    ],
+)
+def test_a_setting_cannot_name_a_dimension_its_step_selects(build_playbook, listed):
+    pb = build_playbook({**steps(*listed), "initial_data": {"dims": ["bus"]}})
+    issues = pb.find_issues({}, RECORD)
+    assert [(i.kind, i.setting_path) for i in issues] == [("config", ("by",))]
 
 
 MAKE_REGION = block("make", "fake_creates_bus_property", **{"with": {"name": "region"}})

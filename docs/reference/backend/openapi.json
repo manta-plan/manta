@@ -2485,6 +2485,23 @@
             ],
             "title": "If"
           },
+          "select": {
+            "patternProperties": {
+              "^[A-Za-z_]\\w*$": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Select"
+          },
           "block": {
             "type": "string",
             "title": "Block"
@@ -2869,12 +2886,20 @@
             "type": "string",
             "format": "uuid",
             "title": "Revision Uuid"
+          },
+          "selection": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Selection"
           }
         },
         "type": "object",
         "required": [
           "store_url",
-          "revision_uuid"
+          "revision_uuid",
+          "selection"
         ],
         "title": "DataRecordResult"
       },
@@ -4027,6 +4052,23 @@
               }
             ],
             "title": "If"
+          },
+          "select": {
+            "patternProperties": {
+              "^[A-Za-z_]\\w*$": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Select"
           },
           "playbook": {
             "anyOf": [

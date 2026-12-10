@@ -100,7 +100,9 @@ def _step(name: str, status: str, message: str | None = None, minutes: int = 2) 
         end_time=STARTED + timedelta(minutes=minutes) if ran and status != "RUNNING" else None,
         message=message,
         output=(
-            DataRecordResult(store_url=f"s3://{BUCKET}/project/store", revision_uuid=uuid4())
+            DataRecordResult(
+                store_url=f"s3://{BUCKET}/project/store", revision_uuid=uuid4(), selection={}
+            )
             if status == "COMPLETED"
             else None
         ),
@@ -219,7 +221,9 @@ def test_run_tool_cuts_a_result_to_the_tools_own_cap() -> None:
         playbook="expand",
         inputs={},
         settings={},
-        data_record=DataRecordResult(store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4()),
+        data_record=DataRecordResult(
+            store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4(), selection={}
+        ),
         status="FAILED",
         created_at=STARTED,
     )

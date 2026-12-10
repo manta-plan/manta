@@ -7,7 +7,7 @@
 name: capacity-expansion-plus-dispatch
 
 initial_data:
-  dims: [period, snapshot]
+  dims: [bus, carrier, connection, entity, period, port, snapshot, timestep]
 
 inputs:
   expansion_mode:
@@ -37,8 +37,9 @@ steps:
   - id: expansion_overnight
     block: overnight_capacity_expansion
     if: ${{ inputs.expansion_mode == 'overnight' }}
-    with:
+    select:
       period: ${{ inputs.dispatch_period }}
+    with:
       optimize_config:
         solver_name: ${{ inputs.solver_name }}
       aggregation:
@@ -70,9 +71,9 @@ steps:
 
   - id: dispatch
     block: rolling_horizon_dispatch
+    select:
+      period: ${{ inputs.dispatch_period }}
     with:
-      periods:
-        - ${{ inputs.dispatch_period }}
       optimize_config:
         solver_name: ${{ inputs.solver_name }}
       aggregation:

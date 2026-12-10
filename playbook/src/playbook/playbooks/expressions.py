@@ -179,6 +179,21 @@ def _takes(name: str, count: int) -> bool:
     return False
 
 
+def _unclosed(text: str, piece: str) -> ExpressionError:
+    """The error for `text`, whose expression opened in `piece` never ends.
+
+    An odd number of `'` after the `${{` leaves a string open, which swallows any `}}`.
+    """
+    if piece[piece.index(EXPRESSION_START) :].count("'") % 2:
+        return ExpressionError(
+            f"{text!r} opens a string with `'` that no `'` closes. "
+            f"Close it with `'`, and write a `'` inside it as `''`."
+        )
+    return ExpressionError(
+        f"{text!r} opens an expression with `${{{{` that no `}}}}` closes. Close it with `}}}}`."
+    )
+
+
 def _split(text: str) -> Iterator[Node]:
     position = 0
     while (start := text.find(EXPRESSION_START, position)) != -1:
@@ -186,10 +201,7 @@ def _split(text: str) -> Iterator[Node]:
             yield Const(text[position:start])
         body = _BODY.match(text, start + len(EXPRESSION_START))
         if body is None:
-            raise ExpressionError(
-                f"{text!r} opens an expression with `${{{{` that no `}}}}` closes. "
-                f"Close it with `}}}}`."
-            )
+            raise _unclosed(text, text[start:])
         yield _parse_body(body.group(1))
         position = body.end()
     if position < len(text):
