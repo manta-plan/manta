@@ -300,8 +300,7 @@ const CASES: Case[] = [
     {
       context: "average of 2030–2050, unweighted",
       contains: [
-        `SELECT _r."carrier", sum(_r.value * 1) / nullif(any_value(_d.d), 0) AS value`,
-        `CROSS JOIN (SELECT sum(1) AS d FROM (VALUES ('2030'), ('2040'), ('2050')) _k("period")) _d`,
+        `SELECT _r."carrier", sum(_r.value * 1) / nullif(sum(1), 0) AS value`,
       ],
       lacks: ["_pw", "period_weighting"],
     },
@@ -325,8 +324,7 @@ const CASES: Case[] = [
     {
       context: "sum of 2030–2040, weighted by years · average of wy2010–wy2020",
       contains: [
-        `SELECT _r."period", sum(_r.value * 1) / nullif(any_value(_d.d), 0) AS value`,
-        `JOIN (SELECT _k."period", sum(1) AS d FROM (VALUES ('2030', 'wy2010'), ('2030', 'wy2020'), ('2040', 'wy2010'), ('2040', 'wy2020')) _k("period", "weather_year") GROUP BY ALL) _d ON _d."period" = _r."period"`,
+        `SELECT _r."period", sum(_r.value * 1) / nullif(sum(1), 0) AS value`,
         `SELECT sum(_r.value * ${PERIOD_WEIGHT}`,
         YEARS,
       ],
@@ -342,8 +340,7 @@ const CASES: Case[] = [
       context: "average of 2030–2040, weighted by years · wy2020",
       contains: [
         `"weather_year" = 'wy2020'`,
-        `(SELECT sum(${PERIOD_WEIGHT}`,
-        `FROM (VALUES ('2030'), ('2040')) _k("period") LEFT JOIN`,
+        `/ nullif(sum(${PERIOD_WEIGHT}`,
       ],
       lacks: [`"period" =`],
     },
@@ -357,7 +354,7 @@ const CASES: Case[] = [
       context: "2030 · average of wy2010, wy2012",
       contains: [
         `"period" = '2030'`,
-        `CROSS JOIN (SELECT sum(1) AS d FROM (VALUES ('wy2010'), ('wy2012')) _k("weather_year")) _d`,
+        `SELECT _r."carrier", sum(_r.value * 1) / nullif(sum(1), 0) AS value`,
       ],
       lacks: ["wy2013", "wy2019"],
     },
@@ -381,9 +378,9 @@ const CASES: Case[] = [
     {
       context: "sum of 2030–2040, weighted by years · average of wy2010–wy2019",
       contains: [
-        `FROM (VALUES ('2030', 'wy2010'), ('2030', 'wy2012'), ('2040', 'wy2013'), ('2040', 'wy2019')) _k("period", "weather_year") GROUP BY ALL) _d ON _d."period" = _r."period"`,
+        `SELECT _r."period", sum(_r.value * 1) / nullif(sum(1), 0) AS value`,
       ],
-      lacks: [`"weather_year" =`],
+      lacks: [`"weather_year" =`, "VALUES"],
     },
   ],
   [

@@ -21,7 +21,6 @@ import {
 } from "./inspect-filters";
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import type { SnapshotSelection } from "../../level/level-sql";
 import { fieldValues, loadSnapshots, type SnapshotSpans } from "../../level/snapshots";
 import {
   BUILT_IN_QUERIES,
@@ -220,12 +219,6 @@ function conditions({ query, filters }: QueryRequest): string[] {
 /** How an element takes one snapshot field, and the values it keeps (in span order): each group its own, one value, or their sum or average. */
 export type FieldUse = { field: string; values: string[] } & ({ mode: "group" } | FieldFilter);
 
-/** How an element takes each snapshot field of its table, and the field combinations that remain under its picks and conditions. */
-export interface FieldUses {
-  uses: FieldUse[];
-  combinations: SnapshotSelection[];
-}
-
 /**
  * How an element takes each snapshot field of its table: a field it groups by
  * shows every value, whatever its filter; one it follows the filter of takes
@@ -237,7 +230,7 @@ export function fieldUses(
   picked: InspectFilters["snapshot"],
   table: ResultTableInfo,
   snapshots: SnapshotSpans,
-): FieldUses {
+): FieldUse[] {
   const keeps = (field: string, value: string) =>
     query.where.every(
       (condition) =>
@@ -269,12 +262,11 @@ export function fieldUses(
     narrow(field, value);
     return { mode: "value" as const, value };
   });
-  const uses = table.fields.map((field, index): FieldUse => ({
+  return table.fields.map((field, index): FieldUse => ({
     field,
     values: [...new Set(combinations.map((snapshot) => snapshot[field]))],
     ...filters[index],
   }));
-  return { uses, combinations };
 }
 
 /** Each period's weight in `table`, joined as `_pw` on the period in `period`: 1 for every period when the record has none, an error for a period it lacks. */
@@ -296,54 +288,19 @@ function rowWeight(
     : { join: "", weight: "1" };
 }
 
-/**
- * What an average over `fields` divides by, per values of the fields `by`:
- * the summed weights of the field combinations that remain, so a value
- * without rows counts as zero; a price's, those of the rows it has.
- */
-function averageDivisor(
-  fields: FieldUse[],
-  by: string[],
-  combinations: SnapshotSelection[],
-  source: ResultQuery,
-): { join: string; value: string } {
-  if (source.kind === "price")
-    return { join: "", value: `sum(${rowWeight("_r", fields, source).weight})` };
-  const columns = [...by, ...fields.map((use) => use.field)];
-  const names = columns.map(sqlName);
-  const rows = new Set(
-    combinations.map(
-      (snapshot) => `(${columns.map((field) => sqlString(snapshot[field])).join(", ")})`,
-    ),
-  );
-  const kept =
-    rows.size > 0
-      ? `(VALUES ${[...rows].join(", ")}) _k(${names.join(", ")})`
-      : `(SELECT ${names.map((name) => `NULL AS ${name}`).join(", ")} WHERE false) _k`;
-  const { join, weight } = rowWeight("_k", fields, source);
-  const keys = by.map((field) => `_k.${sqlName(field)}`);
-  const divisors = `SELECT ${[...keys, `sum(${weight}) AS d`].join(", ")} FROM ${kept}${join ? ` ${join}` : ""}${keys.length > 0 ? " GROUP BY ALL" : ""}`;
-  const on = by.map((field) => `_d.${sqlName(field)} = _r.${sqlName(field)}`).join(" AND ");
-  return {
-    join: by.length > 0 ? `JOIN (${divisors}) _d ON ${on}` : `CROSS JOIN (${divisors}) _d`,
-    value: "any_value(_d.d)",
-  };
-}
-
-/** `rows` summed over the values of `fields`, per `keys`, each row weighted (see rowWeight), and divided by `divisor` for an average. */
+/** `rows` summed over the values of `fields`, per `keys`, each row weighted (see rowWeight); for an average, divided by the summed weights of the rows each key has, so a field combination without rows doesn't count. */
 function totalSql(
   rows: string,
   keys: string[],
   fields: FieldUse[],
   source: ResultQuery,
-  divisor: { join: string; value: string } | null,
+  average: boolean,
 ): string {
   const { join, weight } = rowWeight("_r", fields, source);
   const sum = `sum(_r.value * ${weight})`;
-  const value = divisor ? `${sum} / nullif(${divisor.value}, 0)` : sum;
-  const joins = [join, divisor?.join ?? ""].filter((part) => part !== "");
+  const value = average ? `${sum} / nullif(sum(${weight}), 0)` : sum;
   const selects = [...keys.map((key) => `_r.${key}`), `${value} AS value`];
-  return `SELECT ${selects.join(", ")} FROM (${rows}) _r${joins.map((part) => ` ${part}`).join("")}${keys.length > 0 ? " GROUP BY ALL" : ""}`;
+  return `SELECT ${selects.join(", ")} FROM (${rows}) _r${join ? ` ${join}` : ""}${keys.length > 0 ? " GROUP BY ALL" : ""}`;
 }
 
 /**
@@ -359,7 +316,7 @@ export function snapshotContext(
   snapshots: SnapshotSpans,
 ): string | null {
   const aggregate = effectiveAggregate(table.kind, query.aggregate);
-  const parts = fieldUses(query, picked, table, snapshots).uses.flatMap((use): string[] => {
+  const parts = fieldUses(query, picked, table, snapshots).flatMap((use): string[] => {
     if (use.mode === "group") return [];
     if (use.mode === "value") return [use.value];
     const all = fieldValues(snapshots, use.field);
@@ -415,7 +372,7 @@ function elementSql(
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
-  const { uses, combinations } = fieldUses(query, request.filters.snapshot, table, snapshots);
+  const uses = fieldUses(query, request.filters.snapshot, table, snapshots);
   const where = [
     ...conditions(request),
     ...uses.flatMap((use) =>
@@ -446,14 +403,10 @@ function elementSql(
     const averaged = totals.filter((use) => use.mode === "average");
     const summed = totals.filter((use) => use.mode === "sum");
     const sumKeys = summed.map((use) => sqlName(use.field));
-    const by = [...uses.filter((use) => use.mode === "group"), ...summed].map((use) => use.field);
-    if (averaged.length > 0) {
-      const divisor = averageDivisor(averaged, by, combinations, source);
-      rows = totalSql(rows, [...labels, ...sumKeys], averaged, source, divisor);
-    }
+    if (averaged.length > 0) rows = totalSql(rows, [...labels, ...sumKeys], averaged, source, true);
     if (summed.length > 0) {
       if (normalisedUnit(source.unit)) throw new Error(unsummable(source, summed[0].field));
-      rows = totalSql(rows, labels, summed, source, null);
+      rows = totalSql(rows, labels, summed, source, false);
     }
   }
   const withFields = !uses.every((use) => use.mode === "value");
