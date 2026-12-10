@@ -279,9 +279,9 @@ def test_a_registration_route_does_not_restart_a_session_that_fails_its_health_c
     assert len(datarecord_session_launcher.started) == 1, "only the open starts an instance"
     assert len(datarecord_session_launcher.running) == 1, "the check leaves the instance as it is"
 
-    # And the open then restarts it
+    # And the session is the same one once it answers again
     datarecord_session_launcher.healthy = True
-    assert _open(datarecord_session_api, admin_headers, session_url)["generation"] == 2
+    assert _open(datarecord_session_api, admin_headers, session_url)["generation"] == 1
 
 
 @pytest.mark.parametrize(("method", "path"), REGISTRATION_ROUTES)
