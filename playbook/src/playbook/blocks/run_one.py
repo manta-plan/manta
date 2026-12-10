@@ -61,8 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
         metavar="MODULE",
         help=(
-            "a block library whose import registers blocks, e.g. playbook_library; "
-            "may be repeated"
+            "a block library whose import registers blocks, e.g. playbook_library; may be repeated"
         ),
     )
     args = parser.parse_args(argv)
