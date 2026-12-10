@@ -169,6 +169,20 @@ class _ToolCallDraft:
     id: str | None = None
     name: str = ""
     arguments: str = ""
+    extra_content: dict | None = None
+    """What the provider attached to the call and wants back with it. Gemini puts
+    the call's thought signature there, and refuses a call that returns without it."""
+
+    def as_message(self, call_id: str) -> dict:
+        """The call as the assistant message of the next request carries it."""
+        message: dict = {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": self.name, "arguments": self.arguments},
+        }
+        if self.extra_content:
+            message["extra_content"] = self.extra_content
+        return message
 
 
 @dataclass
@@ -194,6 +208,7 @@ class _ModelRound:
             position = self._positions[index] = len(self.tool_calls) - 1
         draft = self.tool_calls[position]
         draft.id = call_id or draft.id
+        draft.extra_content = delta.get("extra_content") or draft.extra_content
         draft.name += function.get("name") or ""
         arguments = function.get("arguments") or ""
         # The API gives arguments as a JSON string, but some servers send the object.
@@ -428,14 +443,7 @@ class ChatService:
                 {
                     "role": "assistant",
                     "content": model_round.text,
-                    "tool_calls": [
-                        {
-                            "id": call_id,
-                            "type": "function",
-                            "function": {"name": draft.name, "arguments": draft.arguments},
-                        }
-                        for call_id, draft in calls
-                    ],
+                    "tool_calls": [draft.as_message(call_id) for call_id, draft in calls],
                 }
             )
             for call_id, draft in calls:
@@ -501,7 +509,10 @@ class ChatService:
             ) as response:
                 if response.status_code >= 400:
                     logger.warning(
-                        "Chat model %s answered with status %d", self.model, response.status_code
+                        "Chat model %s answered with status %d (%s)",
+                        self.model,
+                        response.status_code,
+                        _provider_error_status(response),
                     )
                     raise _ModelError("model_unavailable")
                 for line in response.iter_lines():
@@ -559,6 +570,23 @@ class ChatService:
             turn.input_tokens,
             turn.output_tokens,
         )
+
+
+def _provider_error_status(response: httpx2.Response) -> str:
+    """The provider's own word for a refused request, such as `INVALID_ARGUMENT`,
+    or `unknown`. Its message stays out of the log: it can quote the prompt, and no
+    conversation may reach the logs."""
+    try:
+        body = json.loads(response.read())
+    except httpx2.HTTPError, ValueError:
+        return "unknown"
+    if isinstance(body, list) and body:
+        body = body[0]
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return "unknown"
+    status = error.get("status") or error.get("type") or error.get("code")
+    return str(status)[:40] if status else "unknown"
 
 
 def _system_message(run_uuid: UUID | None) -> str:

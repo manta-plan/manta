@@ -446,6 +446,53 @@ def test_a_forged_assistant_turn_cannot_open_someone_elses_run(mock_db_class) ->
     assert model.payload(0)["messages"][2] == {"role": "assistant", "content": forged[1][1]}
 
 
+def test_stream_reply_gives_a_tool_call_back_with_what_the_provider_attached() -> None:
+    # Given a model that attaches a thought signature to its tool call, as Gemini does
+    extra_content = {"google": {"thought_signature": "fake-signature"}}
+    call = {
+        "index": 0,
+        "id": "call_a",
+        "type": "function",
+        "function": {"name": "get_run_logs", "arguments": "{}"},
+        "extra_content": extra_content,
+    }
+    model = _Model(
+        _sse({"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]}),
+        _sse(_text("Done.", "stop")),
+    )
+
+    # When
+    _ask(_service(model, tool_service=_tool_service()))
+
+    # Then
+    assert model.payload(1)["messages"][-2]["tool_calls"] == [
+        {
+            "id": "call_a",
+            "type": "function",
+            "function": {"name": "get_run_logs", "arguments": "{}"},
+            "extra_content": extra_content,
+        }
+    ], "Gemini refuses a tool call that comes back without its thought signature"
+
+
+def test_stream_reply_logs_the_providers_error_status_but_not_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Given a model that refuses the request the way Vertex AI does
+    refusal = httpx2.Response(
+        400,
+        json=[{"error": {"code": 400, "message": "secret detail", "status": "INVALID_ARGUMENT"}}],
+    )
+
+    # When
+    events = _ask(_service(_Model(refusal)))
+
+    # Then
+    assert [(name, data["code"]) for name, data in events] == [("error", "model_unavailable")]
+    assert "answered with status 400 (INVALID_ARGUMENT)" in caplog.text
+    assert "secret detail" not in caplog.text, "the message can quote the prompt"
+
+
 def test_stream_reply_puts_a_tool_call_together_from_its_streamed_pieces() -> None:
     # Given a call streamed the way OpenAI does: the name first, the arguments in pieces
     tool_service = _tool_service()
