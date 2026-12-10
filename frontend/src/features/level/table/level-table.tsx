@@ -9,7 +9,9 @@ import { useProjectStore } from "../../project/store/project-store";
 import type { Level } from "../level";
 import { useLevelPage } from "../level-page-context";
 import { scopeKey, windowKey, type LevelQueryScope } from "../level-sql";
-import { AttributesTable } from "./attributes-table";
+import { useShownDraft } from "../../project/lib/use-shown-draft";
+import { useLevelChangeTarget } from "../scenarios/level-target";
+import { AttributesTable, type AttributeChangeRequest } from "./attributes-table";
 import { useCarrierInfo } from "./format";
 import type { TableColumn } from "./columns";
 import { DataTable } from "./data-table";
@@ -84,6 +86,20 @@ export function LevelTable() {
   const carrierInfo = useCarrierInfo();
   const regionOf = useRegionOf(record);
   const inspect = stage === "inspect" && result !== null;
+  const shownDraft = useShownDraft();
+  const openChangeDialog = useProjectStore((s) => s.openChangeDialog);
+  const changeTarget = useLevelChangeTarget(level);
+  const changeAttribute =
+    stage === "build" && changeTarget?.kind === "entity"
+      ? ({ attribute, value, series }: AttributeChangeRequest) =>
+          openChangeDialog({
+            draftId: shownDraft?.id,
+            target: changeTarget,
+            attribute,
+            op: series ? "multiply" : "set",
+            value: value ?? "",
+          })
+      : null;
 
   const results = useMemo(() => {
     if (!inspect || !record) return new Set<string>();
@@ -134,6 +150,7 @@ export function LevelTable() {
         hours={hours}
         changes={ctx?.changes ?? null}
         parentLabel={ctx?.parentLabel ?? ""}
+        onChange={changeAttribute}
       />
     );
   const title = level.kind === "all-locations" ? "Locations" : "Entities";

@@ -188,7 +188,7 @@ That has consequences for what you see:
 2. **Open the existing project**, "Example project", from the Projects page.
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
-4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it.
+4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it. On an entity's page, the pencil beside an attribute in the Attributes table opens the same dialog for that entity and attribute, with its current value filled in.
    It appears as a draft, kept in your browser until you save it.
    Hover the draft and click **Save to the project** to make it a scenario of the project.
    The scenario then shows in the Scenarios panel, and the draft is removed.

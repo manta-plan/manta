@@ -386,6 +386,8 @@ export interface ChangeDialogSeed {
   change?: DraftAttributeChange;
   target?: DraftChangeTarget;
   attribute?: string;
+  op?: DraftChangeOp;
+  value?: string;
 }
 
 /** What the New entity dialog opens with: a draft to add to (else it asks), a new entity to edit, or what to prefill. */

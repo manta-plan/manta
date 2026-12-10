@@ -128,8 +128,8 @@ export function DraftChangeDialog() {
     setCarrier(target?.carrier ?? ANY);
     setLocation(target?.location ?? ANY);
     setAttribute(seed.change?.attribute ?? seed.attribute ?? "");
-    setOp(seed.change?.op ?? (seed.attribute ? "set" : "multiply"));
-    setValue(seed.change ? String(seed.change.value) : "");
+    setOp(seed.change?.op ?? seed.op ?? (seed.attribute ? "set" : "multiply"));
+    setValue(seed.change ? String(seed.change.value) : (seed.value ?? ""));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
 
