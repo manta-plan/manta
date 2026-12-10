@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 from playbook.playbooks import parse_doc, resolve_inputs
 from playbook_library import library_catalogue
-from playbook_library.playbooks import LibraryPlaybook, library_playbooks
+from playbook_library.playbooks import library_playbooks
 
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.playbook_result import (
@@ -28,10 +28,9 @@ def _library_service() -> PlaybookService:
     return PlaybookService(playbooks=library_playbooks(), catalogue=library_catalogue())
 
 
-def _service_of(raw: dict, default_settings: dict | None = None) -> PlaybookService:
+def _service_of(raw: dict) -> PlaybookService:
     doc = parse_doc(raw)
-    playbooks = {doc.name: LibraryPlaybook(doc=doc, default_settings=default_settings or {})}
-    return PlaybookService(playbooks=playbooks, catalogue=library_catalogue())
+    return PlaybookService(playbooks={doc.name: doc}, catalogue=library_catalogue())
 
 
 def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
@@ -65,7 +64,7 @@ def test_list_and_get_playbook_give_the_id_name_and_description(
 ) -> None:
     # Given
     service = _library_service()
-    description = library_playbooks()[playbook_id].doc.description
+    description = library_playbooks()[playbook_id].description
     assert description, "a library playbook says what it does"
 
     # When
@@ -87,7 +86,7 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
     # Given
     service = _library_service()
     catalogue = library_catalogue()
-    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK].doc
+    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK]
 
     # When
     result = service.get_playbook(_LIBRARY_PLAYBOOK)
@@ -103,7 +102,6 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         "required": False,
         "description": "How to optimise capacities over the investment periods.",
     }
-    assert result.default_settings == {}
 
     # ...the document has each step as the playbook writes it...
     assert result.doc == library_doc
@@ -146,7 +144,7 @@ def test_get_playbook_sets_the_solver_threads_under_a_cpu_limit(
 ) -> None:
     # Given a limit of two and a half CPUs on every block container
     monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "2.5")
-    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK].doc
+    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK]
 
     # When
     written = _with_of(_library_service(), _LIBRARY_PLAYBOOK)
@@ -194,20 +192,7 @@ def test_get_playbook_leaves_the_solver_threads_out_without_a_cpu_limit(
     result = _library_service().get_playbook(_LIBRARY_PLAYBOOK)
 
     # Then
-    assert result.doc == library_playbooks()[_LIBRARY_PLAYBOOK].doc, "no step is changed"
-
-
-def test_get_playbook_offers_no_default_settings_for_a_library_playbook() -> None:
-    # Given
-    service = _library_service()
-
-    # When
-    result = service.get_playbook("capacity-expansion-plus-dispatch")
-
-    # Then
-    assert result.default_settings == {}
-    dispatch = result.doc.steps[-1]
-    assert dispatch.with_["optimize_config"]["solver_name"] == "${{ inputs.solver_name }}"
+    assert result.doc == library_playbooks()[_LIBRARY_PLAYBOOK], "no step is changed"
 
 
 @pytest.mark.parametrize(
@@ -503,19 +488,6 @@ def test_run_playbook_merges_settings_by_step_path_into_with() -> None:
     }
 
 
-def test_run_playbook_merges_the_settings_of_a_run_over_the_default_settings() -> None:
-    # Given default settings for two settings of a step, and a run that sets one of them
-    service = _service_of(_NESTING, default_settings={"cluster": {"segments": 730, "n_hours": 3}})
-
-    # When
-    playbook = service.run_playbook("nesting", {"cluster": {"segments": 20}})
-
-    # Then
-    assert playbook.steps[0].with_ == {"name": "seg_10", "segments": 20, "n_hours": 3}, (
-        "the run replaces one default, and the step keeps the other default and its `with`"
-    )
-
-
 def test_run_playbook_keeps_the_solver_threads_of_the_cpu_limit_over_those_of_a_run(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -631,7 +603,7 @@ def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(playb
     playbook = service.run_playbook(playbook_id, {})
 
     # Then
-    assert playbook.name == library_playbooks()[playbook_id].doc.name
+    assert playbook.name == library_playbooks()[playbook_id].name
     assert service.validate_playbook_config(playbook_id, inputs={}, settings={}).valid
 
 

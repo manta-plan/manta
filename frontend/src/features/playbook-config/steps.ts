@@ -40,13 +40,13 @@ export function getPlaybookSteps(detail: PlaybookDetail): PlaybookStep[] {
   });
 }
 
-/** The settings a new run starts from: the playbook's defaults of each top-level block step. */
+/** The settings a new run starts from: no settings for each top-level block step. */
 export function getInitialSettings(detail: PlaybookDetail): RunSettings {
   const settings: RunSettings = {};
 
   for (const step of getPlaybookSteps(detail)) {
     if (step.block !== null) {
-      settings[step.id] = structuredClone(detail.default_settings[step.id] ?? {});
+      settings[step.id] = {};
     }
   }
 

@@ -214,7 +214,7 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     # as a JSON string (never a dict — see runner.flows.catalogue_parameter).
     assert dispatch.call_args.args[0] == run_service_module.PLAYBOOK_DEPLOYMENT
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["name"] == library_playbooks()[_LIBRARY_PLAYBOOK].doc.name
+    assert parameters["playbook"]["name"] == library_playbooks()[_LIBRARY_PLAYBOOK].name
     assert parameters["inputs"] == {}
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
