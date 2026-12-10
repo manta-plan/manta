@@ -82,18 +82,22 @@ RecordHandle.serverQuery
 - The three registration routes pass their call through to the session.
   `PUT` sends the body to the session, `GET` and `DELETE` call the session's route of the same name, and each answer comes from the session's description of the registration.
   That description already lists the kind, store, revision or revisions, packs, prefix, manifest, and views.
-- The registration routes take no lock on the session's row, because the lock kept the table in step with the session.
-  Like the Quack check, they look up the active session, mark it as used, and call it.
-  The backend keeps the lock only where the status of a session changes: when it opens, suspends, or sweeps a session.
 - `POST .../datarecord-session` loses `skipped_registrations` and its 207.
   It keeps `generation`, which the backend increases with every start.
 - Only `POST .../datarecord-session` starts a session.
-  When no session runs, the three registration routes and the commit of a revision answer 409 with the `code` `no_session`.
-  The Quack check answers 409 today too, with a plain-text `detail`, and gains the same `code`.
+  It keeps the meaning of today's `_ensure`: start a stopped session, and restart one that fails its health check.
+- The three registration routes and the commit of a revision check the session instead.
+  They take a shared lock on the session's row (`FOR SHARE`), which waits until a start in progress ends, and release it after the check.
+  When the session is stopped, or fails its health check, they answer 409 with the `code` `no_session`, and leave the row as it is.
+  Otherwise they mark the session as used, and call it with no lock held.
+  Today the registration routes hold the lock through their call, to keep the table in step with the session, and `PUT`, `GET`, and the commit start a stopped session themselves.
+  The backend holds the lock through a call only where the status of a session changes: when it opens, suspends, or sweeps a session.
+- The `code` sets this 409 apart from the 409 of a commit whose reference has moved.
+  The commit checks the session before it claims the new revision, so a 409 leaves nothing in the store, and the frontend can send the same commit again.
+- A registration route whose call then fails to reach the session, or gets no answer, also answers 409 `no_session`, because the frontend can repeat a registration.
+  A commit whose call fails that way keeps its answer of 502 or 504, because the session may have committed the revision already.
+- The Quack check answers 409 today too, with a plain-text `detail`, and gains the same `code`.
   The browser's DuckDB reports only the status of that answer, so the Quack path in the frontend keeps recovering from the status alone.
-  The `code` sets this 409 apart from the 409 of a commit whose reference has moved.
-  Today `PUT`, `GET`, and the commit start a stopped session themselves.
-  The commit checks for a running session before it claims the new revision, so a 409 leaves nothing in the store, and the frontend can send the same commit again.
 - Suspending a session keeps its answer of 204 (success with no body) when no session runs.
 - [Datarecord session errors](../../reference/backend/datarecord-session-errors.md) drops the rows about the replay and the rows where the backend and the session disagree.
 
