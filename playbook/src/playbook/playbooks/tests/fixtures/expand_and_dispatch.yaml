@@ -5,10 +5,11 @@
 name: expand_and_dispatch
 
 initial_data:
-  dims: [snapshot]
+  dims: [snapshot, period]
 
 inputs:
   dispatch_resolution: {type: string, required: true}
+  period: {type: number, default: 2050}
 
 steps:
   - id: plan
@@ -24,6 +25,8 @@ steps:
 
   - id: dispatch
     block: dispatch_optimisation
+    select:
+      period: ${{ inputs.period }}
     with:
       aggregation:
         snapshot: weekly

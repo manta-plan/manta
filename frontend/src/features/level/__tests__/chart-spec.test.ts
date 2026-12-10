@@ -66,4 +66,15 @@ describe("chart spec helpers", () => {
       (0.123).toLocaleString(undefined, { maximumFractionDigits: 3 }),
     );
   });
+
+  it("never prints a nonzero number as 0: solver noise reads ≈0", () => {
+    expect(formatNumber(0)).toBe("0");
+    expect(formatNumber(-0), "negative zero is still zero").toBe("0");
+    expect(formatNumber(1e-7), "a tick or tooltip of noise").toBe("≈0");
+    expect(formatNumber(-1e-7)).toBe("≈0");
+    expect(formatNumber(0.001), "NEGLIGIBLE itself is a quantity").toBe(
+      (0.001).toLocaleString(undefined, { maximumFractionDigits: 3 }),
+    );
+    expect(formatNumber(0.5)).toBe((0.5).toLocaleString(undefined, { maximumFractionDigits: 3 }));
+  });
 });

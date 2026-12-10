@@ -161,6 +161,7 @@ nav:
       - playbook: reference/playbook/api.md
       - runner: reference/runner/api.md
       - REST API: reference/backend/rest-api.md
+      - Datarecord session errors: reference/backend/datarecord-session-errors.md
   - Contributing:
       - contributing/index.md
       - Backend: contributing/backend.md
@@ -175,4 +176,5 @@ nav:
           - contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
-          - contributing/decisions/NNNN-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md
+          - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
+          - contributing/decisions/0680-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md

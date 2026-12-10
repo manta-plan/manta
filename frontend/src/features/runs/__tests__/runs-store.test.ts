@@ -14,6 +14,7 @@ import type {
 import type { GetRunResponse, ListRunsResponse } from "../types";
 
 vi.mock("../api", () => ({
+  cancelRun: vi.fn(),
   createRun: vi.fn(),
   getProjectRun: vi.fn(),
   getRun: vi.fn(),
@@ -21,6 +22,7 @@ vi.mock("../api", () => ({
   getRunSteps: vi.fn(),
   getRunSummary: vi.fn(),
   listRuns: vi.fn(),
+  publishRunResults: vi.fn(),
 }));
 vi.mock("../../playbooks/api", () => ({
   getPlaybook: vi.fn(),
@@ -95,6 +97,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   useRunsStore.setState({ ...initialState, projectId: project }, true);
   vi.mocked(runsApi.getRunSummary).mockResolvedValue({ total: 0, statuses: {} });
+  vi.mocked(runsApi.publishRunResults).mockResolvedValue({ results: [] });
 });
 
 describe("loading runs", () => {
@@ -266,6 +269,15 @@ describe("drafts", () => {
     expect(useRunsStore.getState().startError).toBeNull();
   });
 
+  it("forgets the settings resolved for the old inputs", () => {
+    const draft = newDraft();
+    useRunsStore.setState({ resolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
+
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
+
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toBeUndefined();
+  });
+
   it("deletes a draft", () => {
     const draft = newDraft();
 
@@ -294,8 +306,13 @@ describe("planDraft", () => {
 
   it("drops the last plan when the answer has issues, and keeps the issues about the draft", async () => {
     const draft = newDraft();
-    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue(validPlan);
+    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_settings: resolved,
+    });
     await useRunsStore.getState().planDraft(draft.id);
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
 
     const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
     const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
@@ -310,6 +327,7 @@ describe("planDraft", () => {
 
     const state = useRunsStore.getState();
     expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
+    expect(state.resolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
       "a config issue is about the settings the check leaves out",
@@ -336,6 +354,29 @@ describe("planDraft", () => {
     await useRunsStore.getState().planDraft(draft.id);
 
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+    expect(
+      useRunsStore.getState().resolvedSettings[draft.id],
+      "no setting is resolved for the current inputs",
+    ).toBeUndefined();
+  });
+
+  it("keeps the resolved settings when a check of earlier inputs fails", async () => {
+    const draft = newDraft();
+    const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
+    let failEarlier = () => {};
+    vi.mocked(playbooksApi.validatePlaybookConfig)
+      .mockImplementationOnce(
+        () => new Promise((_resolve, reject) => (failEarlier = () => reject(new Error("offline")))),
+      )
+      .mockResolvedValueOnce({ ...validPlan, resolved_settings: resolved });
+
+    const earlier = useRunsStore.getState().planDraft(draft.id);
+    useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "overnight" });
+    await useRunsStore.getState().planDraft(draft.id);
+    failEarlier();
+    await earlier;
+
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
   });
 
   it("ignores the plan of a draft that was deleted while it was checked", async () => {
@@ -451,6 +492,34 @@ describe("startDraft", () => {
     expect(runsApi.createRun).not.toHaveBeenCalled();
     expect(useRunsStore.getState().startingDraftId).toBeNull();
   });
+
+  it.each([
+    [
+      "neither",
+      { name: "hourly" },
+      null,
+      "Resolve the settings of Cluster before starting the run.",
+    ],
+    ["n_hours", { name: "hourly", n_hours: 3 }, "run-1", null],
+  ])(
+    "checks what an expression resolves to before it creates the run, with %s set",
+    async (_label, cluster, expectedUuid, expectedError) => {
+      ready();
+      const [clusterStep, ...rest] = playbook.doc.steps;
+      const steps = [{ ...clusterStep, with: { segments: "${{ inputs.segments }}" } }, ...rest];
+      useRunsStore.setState({
+        playbookDetails: { [playbook.name]: { ...playbook, doc: { ...playbook.doc, steps } } },
+      });
+      vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+        ...validPlan,
+        resolved_settings: { cluster: { ...cluster, segments: null } },
+      });
+      const draft = newDraft({ ...defaultSettings, cluster });
+
+      expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
+      expect(useRunsStore.getState().startError).toBe(expectedError);
+    },
+  );
 
   it("waits for the playbook", async () => {
     const draft = newDraft();
@@ -568,6 +637,31 @@ describe("run details", () => {
     expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
   });
 
+  it("asks the backend what each step of the loaded run received", async () => {
+    const started = { ...run("a"), inputs: { solver_name: "highs" }, settings: { cluster: {} } };
+    const resolved = { expansion_overnight: { optimize_config: { solver_name: "highs" } } };
+    vi.mocked(runsApi.getRun).mockResolvedValue(started);
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_settings: resolved,
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    await useRunsStore.getState().resolveRunSettings("a");
+
+    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
+      inputs: started.inputs,
+      settings: started.settings,
+    });
+    expect(useRunsStore.getState().resolvedSettings.a).toEqual(resolved);
+  });
+
   describe("logs", () => {
     const logs = (lines: string[]) => ({ uuid: "a", logs: lines, run_status: "RUNNING" });
 
@@ -665,6 +759,84 @@ describe("run details", () => {
   });
 });
 
+describe("stopRun", () => {
+  async function listed(...items: GetRunResponse[]) {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page(items));
+    await useRunsStore.getState().init(project, "ada");
+  }
+
+  it("shows the status the backend answers with, then reads the list again", async () => {
+    await listed(run("a", "RUNNING"));
+    vi.mocked(runsApi.cancelRun).mockResolvedValue(run("a", "CANCELLING"));
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "CANCELLED")]));
+    let statusAfterAnswer: string | undefined;
+    vi.mocked(runsApi.listRuns).mockImplementationOnce(async () => {
+      statusAfterAnswer = useRunsStore.getState().runs[0].status;
+      return page([run("a", "CANCELLED")]);
+    });
+
+    await useRunsStore.getState().stopRun("a");
+
+    expect(runsApi.cancelRun).toHaveBeenCalledWith("a");
+    expect(statusAfterAnswer, "the answer shows before the list is read again").toBe("CANCELLING");
+    expect(useRunsStore.getState().runs[0].status).toBe("CANCELLED");
+    expect(useRunsStore.getState().stoppingRunIds).toEqual({});
+    expect(useRunsStore.getState().stopError).toBeNull();
+  });
+
+  it("shows the new status on the open run page as well", async () => {
+    await listed(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "RUNNING"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "RUNNING" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "RUNNING",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+    vi.mocked(runsApi.cancelRun).mockResolvedValue(run("a", "CANCELLING"));
+    // The reads after the stop fail, so what shows is what the stop itself stored.
+    vi.mocked(runsApi.getRun).mockRejectedValue(new Error("backend down"));
+
+    await useRunsStore.getState().stopRun("a");
+
+    const expanded = useRunsStore.getState().expandedRuns.a;
+    expect(expanded.detail?.status).toBe("CANCELLING");
+    expect(expanded.logs?.run_status).toBe("CANCELLING");
+  });
+
+  it("reports a refusal, and still reads the list again for the run's real status", async () => {
+    await listed(run("a", "RUNNING"));
+    vi.mocked(runsApi.cancelRun).mockRejectedValue(
+      new ApiError(409, "The run has already finished (COMPLETED), so it cannot be stopped"),
+    );
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "COMPLETED")]));
+
+    await useRunsStore.getState().stopRun("a");
+
+    expect(useRunsStore.getState().stopError).toEqual({
+      runId: "a",
+      message: "The run has already finished (COMPLETED), so it cannot be stopped",
+    });
+    expect(useRunsStore.getState().runs[0].status).toBe("COMPLETED");
+    expect(useRunsStore.getState().stoppingRunIds).toEqual({});
+  });
+
+  it("sends one request for a run that is already being stopped", async () => {
+    await listed(run("a", "RUNNING"));
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.cancelRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const first = useRunsStore.getState().stopRun("a");
+    expect(useRunsStore.getState().stoppingRunIds).toEqual({ a: true });
+    await useRunsStore.getState().stopRun("a");
+    answer(run("a", "CANCELLING"));
+    await first;
+
+    expect(runsApi.cancelRun).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("playbooks", () => {
   it("loads the list once", async () => {
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
@@ -726,5 +898,16 @@ describe("prepareNewRun", () => {
     const second = useRunsStore.getState();
     expect([second.selectedScenario, second.selectedPlaybook]).toEqual([null, null]);
     expect(second.newRunSession).toBe(first.newRunSession + 1);
+  });
+});
+
+describe("publishing results of completed runs", () => {
+  it("posts for a run first seen as completed in a loaded page", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("done"), run("busy", "RUNNING")]));
+
+    await useRunsStore.getState().refresh();
+
+    expect(runsApi.publishRunResults).toHaveBeenCalledWith(project, "done");
+    expect(runsApi.publishRunResults).not.toHaveBeenCalledWith(project, "busy");
   });
 });

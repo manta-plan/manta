@@ -117,6 +117,40 @@ def test_list_revisions_shows_a_new_revision_at_the_next_listing(
     assert after.revisions == [*before.revisions[:-1], committed]
 
 
+def test_list_revisions_reports_the_kind_of_the_reference_before_that_of_the_revision(
+    workspace, project, tmp_path, mock_db_class, build_datarecord_store
+) -> None:
+    # Given
+    store = workspace.store(f"{tmp_path}/{project.uuid}/store")
+    expected = build_datarecord_store(workspace, store.uri)
+    base = store.revision(expected.revisions[0].id)
+    bare = store.claim(parent=base)
+    bare.commit(base.record)
+    run = uuid4()
+    store_file = tmp_path / str(project.uuid) / "store" / "store.json"
+    file = json.loads(store_file.read_text())
+    file["references"]["bare"] = {
+        "revision": str(bare.id),
+        "base": "base",
+        "label": "Bare",
+        "kind": "result",
+        "run": str(run),
+        "step": "solve",
+    }
+    store_file.write_text(json.dumps(file))
+    service = _service(workspace, tmp_path, project, mock_db_class)
+
+    # When
+    result = service.list_revisions(project.uuid, "store", user=_user())
+
+    # Then
+    kinds = {reference.name: reference.kind for reference in result.references}
+    assert kinds == {"base": "scenario", "solved": "result", "bare": "result"}, (
+        "the reference carries its own kind and the others keep that of their revision"
+    )
+    assert next(r for r in result.revisions if r.id == bare.id).kind is None
+
+
 def test_list_revisions_of_an_unknown_store_is_not_found(
     workspace, project, tmp_path, mock_db_class
 ) -> None:
