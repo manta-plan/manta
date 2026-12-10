@@ -85,11 +85,11 @@ RecordHandle.serverQuery
 - `POST .../datarecord-session` loses `skipped_registrations` and its 207.
   It keeps `generation`, which the backend increases with every start.
 - Only `POST .../datarecord-session` starts a session.
-  It keeps the meaning of today's `_ensure`: start a stopped session, and restart one that fails its health check.
-- The three registration routes and the commit of a revision check the session instead.
-  They take a shared lock on the session's row (`FOR SHARE`), which waits until a start in progress ends, and release it after the check.
-  When the session is stopped, or fails its health check, they answer 409 with the `code` `no_session`, and leave the row as it is.
-  Otherwise they mark the session as used, and call it with no lock held.
+  It is the only caller of `_ensure`, which stays as it is: it starts a stopped session, and restarts one that fails its health check.
+- The three registration routes and the commit of a revision call a new `_check` in place of `_ensure`.
+  `_check` takes a shared lock on the session's row (`FOR SHARE`), which waits until a start in progress ends.
+  When the session is stopped, or fails its health check, `_check` raises 409 with the `code` `no_session`, and leaves the row as it is.
+  Otherwise it marks the session as used, and returns it with the lock released, so the caller calls the session with no lock held.
   Today the registration routes hold the lock through their call, to keep the table in step with the session, and `PUT`, `GET`, and the commit start a stopped session themselves.
   The backend holds the lock through a call only where the status of a session changes: when it opens, suspends, or sweeps a session.
 - The `code` sets this 409 apart from the 409 of a commit whose reference has moved.
