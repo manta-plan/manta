@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Header, Response, Security, status
 
 from manta.routes.v1.datarecord_session_responses import (
     DELETE_REGISTRATION_RESPONSES,
+    NO_SESSION_RESPONSE,
     REGISTRATION_RESPONSES,
     SESSION_RESPONSES,
 )
@@ -30,28 +31,13 @@ router = APIRouter(
 quack_auth_router = APIRouter(prefix="/datarecord-session", tags=["datarecord-session"])
 
 
-@router.post(
-    "",
-    response_model=OpenDatarecordSessionResult,
-    responses={
-        status.HTTP_207_MULTI_STATUS: {
-            "model": OpenDatarecordSessionResult,
-            "description": "The session is open, but the replay skipped the registrations "
-            "in `skipped_registrations`",
-        },
-        **SESSION_RESPONSES,
-    },
-)
+@router.post("", response_model=OpenDatarecordSessionResult, responses=SESSION_RESPONSES)
 def open_datarecord_session(
     project_uuid: UUID,
-    response: Response,
     service: DatarecordSessionService = Depends(),
     current_user: AuthenticatedUserResult = Security(authenticated_user),
 ) -> OpenDatarecordSessionResult:
-    result = service.open(project_uuid, user=current_user)
-    if result.skipped_registrations:
-        response.status_code = status.HTTP_207_MULTI_STATUS
-    return result
+    return service.open(project_uuid, user=current_user)
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT)
@@ -114,9 +100,7 @@ def delete_datarecord_session_registration(
         status.HTTP_204_NO_CONTENT: {
             "headers": {"X-Session-Upstream": {"schema": {"type": "string"}}}
         },
-        status.HTTP_409_CONFLICT: {
-            "description": "The project has no active session: open it with POST first"
-        },
+        status.HTTP_409_CONFLICT: NO_SESSION_RESPONSE,
     },
 )
 def check_datarecord_session_quack_auth(

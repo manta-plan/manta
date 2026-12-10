@@ -6,7 +6,6 @@ from manta.entities.base import Base, VectorBase
 from manta.entities.dashboard import Dashboard
 from manta.entities.datarecord_session import (
     DatarecordSession,
-    DatarecordSessionRegistration,
     DatarecordSessionStatus,
 )
 from manta.entities.doc_chunk import DocChunk
@@ -19,7 +18,6 @@ __all__ = [
     "Base",
     "Dashboard",
     "DatarecordSession",
-    "DatarecordSessionRegistration",
     "DatarecordSessionStatus",
     "DocChunk",
     "Project",

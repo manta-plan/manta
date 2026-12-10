@@ -26,12 +26,10 @@ from manta.config.datarecord_session_config import (
 from manta.config.s3_config import project_read_credential, s3_bucket_name
 from manta.entities import (
     DatarecordSession,
-    DatarecordSessionRegistration,
     DatarecordSessionStatus,
     Project,
 )
 from manta.routes.v1.requests.datarecord_session_request import (
-    PutDatarecordSessionDiffRequest,
     PutDatarecordSessionRegistrationRequest,
 )
 from manta.services.datarecord_session_launcher import (
@@ -58,6 +56,7 @@ QUACK_URI = "/quack"
 HEALTH_TIMEOUT = 30.0
 HEALTH_INTERVAL = 0.2
 _PASSED_THROUGH_STATUS_CODES = (404, 422)
+NO_SESSION_CODE = "no_session"
 SWEEP_INTERVAL = 60.0
 QUACK_TOUCH_INTERVAL = timedelta(minutes=1)
 _STARTING_LOCK = 4_172_903_516
@@ -81,12 +80,12 @@ class DatarecordSessionService:
     def open(
         self, project_uuid: UUID, user: AuthenticatedUserResult
     ) -> OpenDatarecordSessionResult:
-        session, skipped = self.ensure_datarecord_session(project_uuid, user)
+        project = self.user_service.get_owned_project(project_uuid, user)
+        session = self._ensure(project, user)
         result = OpenDatarecordSessionResult(
             status=session.status,
             generation=session.generation,
             quack=QuackConnectionResult(uri=QUACK_URI, token=session.quack_token),
-            skipped_registrations=skipped,
         )
         self.db.commit()
         return result
@@ -95,32 +94,8 @@ class DatarecordSessionService:
         self, project_uuid: UUID, user: AuthenticatedUserResult
     ) -> QuackUpstreamResult:
         project = self.user_service.get_owned_project(project_uuid, user)
-        session = (
-            self.db.query(DatarecordSession)
-            .filter_by(
-                user_id=user.id, project_id=project.id, status=DatarecordSessionStatus.ACTIVE
-            )
-            .one_or_none()
-        )
-        if session is None:
-            raise HTTPException(
-                status_code=409,
-                detail=f"No active datarecord session for project {project_uuid}, "
-                f"open it with POST /v1/projects/{project_uuid}/datarecord-session",
-            )
-        now = datetime.now(UTC)
-        unlocked = (
-            select(DatarecordSession.id)
-            .filter_by(id=session.id)
-            .where(DatarecordSession.last_used_at < now - QUACK_TOUCH_INTERVAL)
-            .with_for_update(skip_locked=True)
-        )
-        self.db.execute(
-            update(DatarecordSession)
-            .where(DatarecordSession.id.in_(unlocked))
-            .values(last_used_at=now)
-        )
-        self.db.commit()
+        session = self._active(project, user)
+        self._touch(session)
         _, endpoint = _instance(session)
         return QuackUpstreamResult(upstream=f"{endpoint}:{DATARECORD_SESSION_QUACK_PORT}")
 
@@ -139,67 +114,33 @@ class DatarecordSessionService:
         name: str,
         request: PutDatarecordSessionRegistrationRequest,
     ) -> DatarecordSessionRegistrationResult:
-        session, _ = self.ensure_datarecord_session(project_uuid, user)
-        registration = self._find_registration(session, name)
-        if registration is None:
-            registration = DatarecordSessionRegistration(
-                datarecord_session_id=session.id, name=name
-            )
-            self.db.add(registration)
-        registration.kind = request.kind
-        registration.store = request.store
-        if isinstance(request, PutDatarecordSessionDiffRequest):
-            registration.revision_uuid = request.after
-            registration.before_revision_uuid = request.before
-            registration.packs = []
-        else:
-            registration.revision_uuid = request.revision
-            registration.before_revision_uuid = None
-            registration.packs = request.packs
-        self.db.flush()
-        result = DatarecordSessionRegistrationResult.from_session(
-            registration, self._apply(session, registration).json()
+        api = self._running(project_uuid, user)
+        response = self._request(
+            api, "PUT", f"/registrations/{name}", json=request.model_dump(mode="json")
         )
-        self.db.commit()
-        return result
+        return _registration(api, response)
 
     def get_registration(
         self, project_uuid: UUID, user: AuthenticatedUserResult, name: str
     ) -> DatarecordSessionRegistrationResult:
-        session, _ = self.ensure_datarecord_session(project_uuid, user)
-        registration = self._get_registration(session, name)
-        response = self._request(session, "GET", f"/registrations/{name}")
-        result = DatarecordSessionRegistrationResult.from_session(registration, response.json())
-        self.db.commit()
-        return result
+        api = self._running(project_uuid, user)
+        return _registration(api, self._request(api, "GET", f"/registrations/{name}"))
 
     def delete_registration(
         self, project_uuid: UUID, user: AuthenticatedUserResult, name: str
     ) -> None:
-        project = self.user_service.get_owned_project(project_uuid, user)
-        session = self._locked_session(project, user)
-        self.db.delete(self._get_registration(session, name))
-        self.db.flush()
-        if session.status == DatarecordSessionStatus.ACTIVE and not self._is_healthy(session):
-            logger.warning("Datarecord session %s does not answer, stopping it", session.uuid)
-            self._stop(session)
-        if session.status == DatarecordSessionStatus.ACTIVE:
-            try:
-                self._request(session, "DELETE", f"/registrations/{name}")
-            except HTTPException as error:
-                if error.status_code != 404:
-                    raise
-        self.db.commit()
+        api = self._running(project_uuid, user)
+        self._request(api, "DELETE", f"/registrations/{name}")
 
     def running(
         self, project: Project, user: AuthenticatedUserResult
     ) -> DatarecordSessionApiResult:
-        """The API of the session of `project`, started if need be and marked used, with its
-        row released: the calls to it that follow hold no lock."""
-        session, _ = self._ensure(project, user)
-        api = _api(session)
-        self.db.commit()
-        return api
+        """The API of the active session of `project`, marked used, with no row locked: the
+        calls to it that follow hold no lock. A project with no active session answers 409
+        `no_session`: only `open` starts one."""
+        session = self._active(project, user)
+        self._touch(session)
+        return _api(session, project.uuid)
 
     def commit(
         self, api: DatarecordSessionApiResult, request: dict[str, Any]
@@ -215,10 +156,10 @@ class DatarecordSessionService:
         try:
             response = self._send(api, "POST", "/commits", json=request)
         except httpx2.TransportError as error:
-            raise _unanswered(
-                error,
-                f"The datarecord session {api.session} did not answer the commit of claim "
-                f"{claim}, so revision {claim} may still be committed",
+            raise BackendError(
+                status_code=504 if isinstance(error, httpx2.ReadTimeout) else 502,
+                detail=f"The datarecord session {api.session} did not answer the commit of claim "
+                f"{claim}, so revision {claim} may still be committed: {error!r}",
             ) from error
         detail = _json_detail(response) if response.status_code == 422 else None
         if isinstance(detail, dict) and detail.get("code") is not None:
@@ -238,25 +179,53 @@ class DatarecordSessionService:
         self._stop_unused(unused_since)
         self._remove_orphans()
 
-    def ensure_datarecord_session(
+    def _running(
         self, project_uuid: UUID, user: AuthenticatedUserResult
-    ) -> tuple[DatarecordSession, list[str]]:
-        return self._ensure(self.user_service.get_owned_project(project_uuid, user), user)
+    ) -> DatarecordSessionApiResult:
+        return self.running(self.user_service.get_owned_project(project_uuid, user), user)
 
-    def _ensure(
-        self, project: Project, user: AuthenticatedUserResult
-    ) -> tuple[DatarecordSession, list[str]]:
+    def _active(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSession:
+        session = (
+            self.db.query(DatarecordSession)
+            .filter_by(
+                user_id=user.id, project_id=project.id, status=DatarecordSessionStatus.ACTIVE
+            )
+            .one_or_none()
+        )
+        if session is None:
+            raise no_session(project.uuid)
+        return session
+
+    def _touch(self, session: DatarecordSession) -> None:
+        """Mark `session` used, unless another request holds its row or marked it within
+        `QUACK_TOUCH_INTERVAL`, and release the row."""
+        now = datetime.now(UTC)
+        unlocked = (
+            select(DatarecordSession.id)
+            .filter_by(id=session.id)
+            .where(DatarecordSession.last_used_at < now - QUACK_TOUCH_INTERVAL)
+            .with_for_update(skip_locked=True)
+        )
+        self.db.execute(
+            update(DatarecordSession)
+            .where(DatarecordSession.id.in_(unlocked))
+            .values(last_used_at=now)
+        )
+        self.db.commit()
+
+    def _ensure(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSession:
         session = self._locked_session(project, user)
-        if session.status == DatarecordSessionStatus.ACTIVE and not self._is_healthy(session):
+        if session.status == DatarecordSessionStatus.ACTIVE and not self._is_healthy(
+            session, project
+        ):
             logger.warning("Datarecord session %s does not answer, restarting it", session.uuid)
             self._stop(session)
-        skipped: list[str] = []
         while session.status == DatarecordSessionStatus.STOPPED:
-            skipped = self._start(session, project, user)
+            self._start(session, project, user)
             self.db.commit()
             session = self._locked_session(project, user)
         session.last_used_at = datetime.now(UTC)
-        return session, skipped
+        return session
 
     def _locked_session(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSession:
         query = (
@@ -315,7 +284,7 @@ class DatarecordSessionService:
 
     def _start(
         self, session: DatarecordSession, project: Project, user: AuthenticatedUserResult
-    ) -> list[str]:
+    ) -> None:
         self.db.execute(select(func.pg_advisory_xact_lock_shared(_STARTING_LOCK)))
         spec = DatarecordSessionSpec(
             session_uuid=session.uuid,
@@ -330,8 +299,7 @@ class DatarecordSessionService:
         session.instance_ref = instance.ref
         session.endpoint = instance.endpoint
         try:
-            self._wait_until_healthy(session)
-            skipped = self._replay(session, project)
+            self._wait_until_healthy(session, project)
         except Exception:
             self.launcher.stop(instance.ref)
             raise
@@ -341,7 +309,6 @@ class DatarecordSessionService:
         logger.info(
             "Started datarecord session %s (generation %d)", session.uuid, session.generation
         )
-        return skipped
 
     def _stop(self, session: DatarecordSession) -> None:
         ref, _ = _instance(session)
@@ -350,81 +317,40 @@ class DatarecordSessionService:
         session.instance_ref = None
         session.endpoint = None
 
-    def _replay(self, session: DatarecordSession, project: Project) -> list[str]:
-        registrations = (
-            self.db.query(DatarecordSessionRegistration)
-            .filter_by(datarecord_session_id=session.id)
-            .order_by(DatarecordSessionRegistration.id)
-            .all()
-        )
-        skipped: list[str] = []
-        for registration in registrations:
-            try:
-                self._apply(session, registration)
-            except HTTPException as error:
-                if error.status_code not in _PASSED_THROUGH_STATUS_CODES:
-                    raise
-                logger.warning(
-                    "Skipped registration %r of project %s on replay, the session answered %d: %s",
-                    registration.name,
-                    project.uuid,
-                    error.status_code,
-                    error.detail,
-                )
-                skipped.append(registration.name)
-        return skipped
-
-    def _is_healthy(self, session: DatarecordSession) -> bool:
+    def _is_healthy(self, session: DatarecordSession, project: Project) -> bool:
         try:
-            response = self._send(_api(session), "GET", "/health")
+            response = self._send(_api(session, project.uuid), "GET", "/health")
         except httpx2.HTTPError:
             return False
         return response.is_success
 
-    def _wait_until_healthy(self, session: DatarecordSession) -> None:
+    def _wait_until_healthy(self, session: DatarecordSession, project: Project) -> None:
         deadline = time.monotonic() + HEALTH_TIMEOUT
-        while not self._is_healthy(session):
+        while not self._is_healthy(session, project):
             if time.monotonic() > deadline:
                 raise BackendError(
                     status_code=503, detail="The datarecord session did not become healthy"
                 )
             time.sleep(HEALTH_INTERVAL)
 
-    def _apply(
-        self, session: DatarecordSession, registration: DatarecordSessionRegistration
-    ) -> httpx2.Response:
-        if registration.kind == "diff":
-            body = {
-                "kind": "diff",
-                "store": registration.store,
-                "after": str(registration.revision_uuid),
-                "before": str(registration.before_revision_uuid),
-            }
-        else:
-            body = {
-                "kind": registration.kind,
-                "store": registration.store,
-                "revision": str(registration.revision_uuid),
-                "packs": registration.packs,
-            }
-        return self._request(session, "PUT", f"/registrations/{registration.name}", json=body)
-
     def _request(
-        self, session: DatarecordSession, method: str, path: str, json: Any = None
+        self, api: DatarecordSessionApiResult, method: str, path: str, json: Any = None
     ) -> httpx2.Response:
-        """Call `session`, passing on its 404 and 422."""
+        """Call the session at `api`, passing on its 404 and 422."""
         try:
-            response = self._send(_api(session), method, path, json=json)
+            response = self._send(api, method, path, json=json)
         except httpx2.TransportError as error:
             raise _unanswered(
-                error, f"The datarecord session {session.uuid} did not answer {method} {path}"
+                error,
+                f"The datarecord session {api.session} did not answer {method} {path}",
+                project=api.project,
             ) from error
         if response.status_code in _PASSED_THROUGH_STATUS_CODES:
             detail = _json_detail(response)
             if detail is None:
                 raise BackendError(
                     status_code=502,
-                    detail=f"The datarecord session {session.uuid} answered {method} {path} "
+                    detail=f"The datarecord session {api.session} answered {method} {path} "
                     f"with {response.status_code} but no JSON detail: {response.text}",
                 )
             raise HTTPException(status_code=response.status_code, detail=detail)
@@ -440,23 +366,6 @@ class DatarecordSessionService:
             json=json,
             headers={"Authorization": f"Bearer {api.secret}"},
         )
-
-    def _find_registration(
-        self, session: DatarecordSession, name: str
-    ) -> DatarecordSessionRegistration | None:
-        return (
-            self.db.query(DatarecordSessionRegistration)
-            .filter_by(datarecord_session_id=session.id, name=name)
-            .one_or_none()
-        )
-
-    def _get_registration(
-        self, session: DatarecordSession, name: str
-    ) -> DatarecordSessionRegistration:
-        registration = self._find_registration(session, name)
-        if registration is None:
-            raise HTTPException(status_code=404, detail=f"Registration {name!r} not found")
-        return registration
 
 
 async def run_datarecord_session_sweeps() -> None:
@@ -492,18 +401,48 @@ def _instance(session: DatarecordSession) -> tuple[str, str]:
     return session.instance_ref, session.endpoint
 
 
-def _api(session: DatarecordSession) -> DatarecordSessionApiResult:
+def _api(session: DatarecordSession, project_uuid: UUID) -> DatarecordSessionApiResult:
     _, endpoint = _instance(session)
     return DatarecordSessionApiResult(
         session=session.uuid,
+        project=project_uuid,
         url=f"http://{endpoint}:{DATARECORD_SESSION_API_PORT}",
         secret=session.api_secret,
     )
 
 
-def _unanswered(error: httpx2.TransportError, detail: str) -> BackendError:
-    timed_out = isinstance(error, httpx2.ReadTimeout)
-    return BackendError(status_code=504 if timed_out else 502, detail=f"{detail}: {error!r}")
+def no_session(project_uuid: UUID) -> HTTPException:
+    """The 409 of a project with no running session, which `detail.code` sets apart from
+    the 409 of a commit whose reference moved."""
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": NO_SESSION_CODE,
+            "message": f"No active datarecord session for project {project_uuid}, "
+            f"open it with POST /v1/projects/{project_uuid}/datarecord-session",
+        },
+    )
+
+
+def _unanswered(error: httpx2.TransportError, detail: str, project: UUID) -> HTTPException:
+    """The answer to a failed call of the session: 504 when it is busy, else 409 `no_session`,
+    because a session that refuses or drops the connection is gone."""
+    if isinstance(error, httpx2.ReadTimeout):
+        return BackendError(status_code=504, detail=f"{detail}: {error!r}")
+    return no_session(project)
+
+
+def _registration(
+    api: DatarecordSessionApiResult, response: httpx2.Response
+) -> DatarecordSessionRegistrationResult:
+    try:
+        return DatarecordSessionRegistrationResult.from_session(response.json())
+    except (ValueError, ValidationError) as error:
+        raise BackendError(
+            status_code=502,
+            detail=f"The datarecord session {api.session} answered a registration "
+            f"the backend cannot read: {error}",
+        ) from error
 
 
 def _json_detail(response: httpx2.Response) -> JsonValue:

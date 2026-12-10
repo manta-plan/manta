@@ -529,16 +529,6 @@
               }
             }
           },
-          "207": {
-            "description": "The session is open, but the replay skipped the registrations in `skipped_registrations`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OpenDatarecordSessionResult"
-                }
-              }
-            }
-          },
           "502": {
             "description": "The datarecord session failed: retry"
           },
@@ -645,6 +635,9 @@
               }
             }
           },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+          },
           "404": {
             "description": "The project, registration, store or revision does not exist"
           },
@@ -731,6 +724,9 @@
               }
             }
           },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+          },
           "404": {
             "description": "The project, registration, store or revision does not exist"
           },
@@ -788,6 +784,9 @@
           "404": {
             "description": "The project or registration does not exist"
           },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+          },
           "422": {
             "description": "The request is invalid"
           },
@@ -836,7 +835,7 @@
             }
           },
           "409": {
-            "description": "The project has no active session: open it with POST first"
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
           },
           "422": {
             "description": "Validation Error",
@@ -1014,7 +1013,7 @@
             "description": "The project, store or reference does not exist, see the reference page Datarecord session errors"
           },
           "409": {
-            "description": "The reference moved or is not an edited scenario, see the reference page Datarecord session errors"
+            "description": "The project has no running session (`detail.code` is `no_session`), the reference moved, or it is not an edited scenario, see the reference page Datarecord session errors"
           },
           "413": {
             "description": "The reverse proxy refuses a body over 10 MB, so split the changeset into commits"
@@ -3134,7 +3133,8 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Packs"
+            "title": "Packs",
+            "default": []
           },
           "manifest": {
             "additionalProperties": true,
@@ -3158,10 +3158,6 @@
           "prefix",
           "kind",
           "store",
-          "revision",
-          "after",
-          "before",
-          "packs",
           "manifest",
           "views"
         ],
@@ -3808,21 +3804,13 @@
           },
           "quack": {
             "$ref": "#/components/schemas/QuackConnectionResult"
-          },
-          "skipped_registrations": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Skipped Registrations"
           }
         },
         "type": "object",
         "required": [
           "status",
           "generation",
-          "quack",
-          "skipped_registrations"
+          "quack"
         ],
         "title": "OpenDatarecordSessionResult"
       },

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -15,13 +15,13 @@ import httpx2
 import pytest
 from datarecord_session_fake import FakeDatarecordSessionLauncher
 from dotenv import dotenv_values
+from fastapi import HTTPException
 from sqlalchemy import Engine, select, update
 from sqlalchemy.orm import Session
 
 from manta.config.datarecord_session_config import datarecord_session_max_idle
 from manta.entities import (
     DatarecordSession,
-    DatarecordSessionRegistration,
     DatarecordSessionStatus,
     Project,
     User,
@@ -90,112 +90,8 @@ def _status(
         return query.one().status
 
 
-def _suspended_with_registrations(
-    db_engine: Engine,
-    launcher: FakeDatarecordSessionLauncher,
-    project: Project,
-    user: AuthenticatedUserResult,
-) -> None:
-    with _service(db_engine, launcher) as service:
-        for store in sorted(launcher.stores):
-            service.put_registration(project.uuid, user, store, _view(store))
-        service.suspend(project.uuid, user)
-
-
 def _view(store: str) -> PutDatarecordSessionViewRequest:
     return PutDatarecordSessionViewRequest(kind="view", store=store, revision=uuid4())
-
-
-def _registration_names(
-    db_engine: Engine, project: Project, user: AuthenticatedUserResult
-) -> set[str]:
-    query = (
-        select(DatarecordSessionRegistration.name)
-        .join(DatarecordSession)
-        .filter_by(user_id=user.id, project_id=project.id)
-    )
-    with Session(db_engine) as db:
-        return set(db.scalars(query))
-
-
-@pytest.mark.parametrize("status", [404, 422])
-def test_replay_skips_a_registration_the_session_refuses(
-    db_engine: Engine,
-    project_and_owner: tuple[Project, AuthenticatedUserResult],
-    caplog: pytest.LogCaptureFixture,
-    status: int,
-) -> None:
-    # Given a suspended session with three registrations, two of stores the session refuses
-    launcher = FakeDatarecordSessionLauncher(stores={"gone", "kept", "lost"})
-    project, owner = project_and_owner
-    _suspended_with_registrations(db_engine, launcher, project, owner)
-    launcher.refusals.update(gone=status, lost=status)
-
-    # When the session opens again
-    with _service(db_engine, launcher) as service:
-        result = service.open(project.uuid, owner)
-
-    # Then it starts with the other registration, names and warns about the refused ones,
-    # and keeps them
-    (instance,) = launcher.running.values()
-    assert result.generation == 2
-    assert result.skipped_registrations == ["gone", "lost"]
-    assert set(instance.registrations) == {"kept"}
-    assert f"'gone' of project {project.uuid}" in caplog.text
-    assert f"answered {status}: Store gone refused" in caplog.text
-    assert _registration_names(db_engine, project, owner) == {"gone", "kept", "lost"}
-
-
-def test_replay_aborts_the_start_on_another_answer(
-    db_engine: Engine, project_and_owner: tuple[Project, AuthenticatedUserResult]
-) -> None:
-    # Given a suspended session with a registration, and a session that fails it
-    launcher = FakeDatarecordSessionLauncher(stores={"broken"})
-    project, owner = project_and_owner
-    _suspended_with_registrations(db_engine, launcher, project, owner)
-    launcher.refusals["broken"] = 500
-
-    # When the session opens again
-    with _service(db_engine, launcher) as service, pytest.raises(httpx2.HTTPStatusError):
-        service.open(project.uuid, owner)
-
-    # Then no instance runs
-    assert launcher.running == {}
-
-
-def _unreachable(request: httpx2.Request) -> httpx2.Response:
-    raise httpx2.ConnectError("the instance is not reachable", request=request)
-
-
-@pytest.mark.parametrize(
-    "health",
-    [_unreachable, lambda request: httpx2.Response(503, text="Service Unavailable")],
-    ids=["unreachable", "failing"],
-)
-def test_delete_stops_a_session_that_does_not_answer(
-    health: Callable[[httpx2.Request], httpx2.Response],
-    db_engine: Engine,
-    project_and_owner: tuple[Project, AuthenticatedUserResult],
-) -> None:
-    # Given an open session with two registrations, whose health check fails for a moment
-    launcher = FakeDatarecordSessionLauncher(stores={"gone", "kept"})
-    project, owner = project_and_owner
-    with _service(db_engine, launcher) as service:
-        for store in ("gone", "kept"):
-            service.put_registration(project.uuid, owner, store, _view(store))
-    launcher.answers["/health"] = health
-
-    # When one registration is deleted, and the session opens once the check passes again
-    with _service(db_engine, launcher) as service:
-        service.delete_registration(project.uuid, owner, "gone")
-    del launcher.answers["/health"]
-    with _service(db_engine, launcher) as service:
-        result = service.open(project.uuid, owner)
-
-    # Then the session was stopped, and the restarted instance serves only the other registration
-    (instance,) = launcher.running.values()
-    assert result.generation == 2
-    assert set(instance.registrations) == {"kept"}
 
 
 @pytest.mark.parametrize("suspended", [False, True], ids=["new", "suspended"])
@@ -247,7 +143,7 @@ def test_sweep_stops_a_session_unused_for_longer_than_the_limit(
     # When the sessions are swept, maybe while a request uses the session
     with _service(db_engine, launcher) as request:
         if in_use:
-            request.ensure_datarecord_session(project.uuid, owner)
+            request.db.execute(select(DatarecordSession).with_for_update()).all()
         _sweep(db_engine, launcher)
 
     # Then only the expired session without a request is stopped
@@ -255,7 +151,7 @@ def test_sweep_stops_a_session_unused_for_longer_than_the_limit(
     assert len(launcher.running) == (status == DatarecordSessionStatus.ACTIVE)
 
 
-def test_open_after_a_forced_stop_restarts_the_session_with_its_registrations(
+def test_open_after_a_forced_stop_restarts_the_session_without_its_registrations(
     db_engine: Engine,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
     project_and_owner: tuple[Project, AuthenticatedUserResult],
@@ -264,6 +160,7 @@ def test_open_after_a_forced_stop_restarts_the_session_with_its_registrations(
     launcher = datarecord_session_launcher
     project, owner = project_and_owner
     store = next(iter(launcher.stores))
+    _open(db_engine, launcher, project, owner)
     with _service(db_engine, launcher) as service:
         service.put_registration(project.uuid, owner, "base", _view(store))
     _last_used(db_engine, project, owner, datarecord_session_max_idle() + timedelta(minutes=2))
@@ -272,10 +169,41 @@ def test_open_after_a_forced_stop_restarts_the_session_with_its_registrations(
     # When the session opens again
     generation = _open(db_engine, launcher, project, owner)
 
-    # Then a new instance of the next generation runs, with the registration replayed
+    # Then a new instance of the next generation runs, and it holds no registration
     (instance,) = launcher.running.values()
     assert generation == 2
-    assert instance.registrations["base"]["store"] == store
+    assert instance.registrations == {}
+
+
+@pytest.mark.parametrize("method", ["running", "put_registration", "get_registration"])
+def test_a_stopped_session_is_not_started_by_a_call_that_needs_it(
+    method: str,
+    db_engine: Engine,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    project_and_owner: tuple[Project, AuthenticatedUserResult],
+) -> None:
+    # Given a session stopped by the sweep
+    launcher = datarecord_session_launcher
+    project, owner = project_and_owner
+    store = next(iter(launcher.stores))
+    _open(db_engine, launcher, project, owner)
+    _last_used(db_engine, project, owner, datarecord_session_max_idle() + timedelta(minutes=2))
+    _sweep(db_engine, launcher)
+
+    # When a call that needs the session runs
+    with _service(db_engine, launcher) as service, pytest.raises(HTTPException) as refused:
+        if method == "running":
+            service.running(project, owner)
+        elif method == "put_registration":
+            service.put_registration(project.uuid, owner, "base", _view(store))
+        else:
+            service.get_registration(project.uuid, owner, "base")
+
+    # Then it answers 409 no_session, and no instance started
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "no_session"
+    assert len(launcher.started) == 1
+    assert _status(db_engine, project, owner) == DatarecordSessionStatus.STOPPED
 
 
 def test_sweep_removes_orphaned_containers_and_keeps_active_ones(
@@ -329,6 +257,7 @@ def test_an_open_does_not_wait_for_a_slow_commit(
     # Given a session that holds each commit until it is released
     launcher = datarecord_session_launcher
     project, owner = project_and_owner
+    _open(db_engine, launcher, project, owner)
     committing, released = Event(), Event()
     manifest = {"id": str(uuid4()), "parent": None, "meta": {}}
 
