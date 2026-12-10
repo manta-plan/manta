@@ -13,7 +13,7 @@ The questions come first by how much they hold up other work.
 
 ### Who names a record, and who deletes it? {#who-owns-a-record}
 
-A record is a store URL and a revision uuid, and `playbook-library` reads and writes it through the datarecord package.
+A record is a store URL, a revision uuid and an optional selection, and `playbook-library` reads and writes it through the datarecord package.
 Nobody has decided who names a record, which project it belongs to, and when it can be deleted.
 The likely split is that Manta owns a record's identity and lifetime, and a block library owns how a block reads and writes one.
 The contract between the two is then the URL scheme and the way credentials reach a block.

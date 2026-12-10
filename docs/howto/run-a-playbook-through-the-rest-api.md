@@ -59,14 +59,14 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
 5. Check the inputs and settings of a run before you start it.
    The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.
-   These inputs ask for an expansion mode that the playbook does not offer.
-   The answer has `"valid": false` and one `inputs` issue at the input `expansion_mode`:
+   This request sets `expansion_mode` to `monthly`, which is not one of the playbook's expansion modes.
+   The answer has `"valid": false` and one `inputs` issue on `expansion_mode`, which lists the modes it accepts:
 
    ```bash
    curl -s -X POST http://localhost:8000/v1/playbooks/capacity-expansion/validate \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"inputs": {"expansion_mode": "greenfield"}}'
+     -d '{"inputs": {"expansion_mode": "monthly"}}'
    ```
 
    Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
@@ -76,11 +76,11 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
-   `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
+   By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
-   `playbook.settings` has the settings of a step under its step path, such as `expansion_overnight`, and they are merged over the `default_settings`.
+   `playbook.settings` has the settings of a step under its step path, such as `expansion`, and they are merged over the `default_settings`.
    Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
 
    ```bash
@@ -102,7 +102,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s http://localhost:8000/v1/runs/RUN_UUID -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/steps -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/logs -H "Authorization: Bearer $TOKEN"
-   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion_overnight" -H "Authorization: Bearer $TOKEN"
+   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion" -H "Authorization: Bearer $TOKEN"
    ```
 
    Repeat them until the run's `status` is `COMPLETED`.

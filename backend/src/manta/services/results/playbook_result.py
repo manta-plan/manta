@@ -90,7 +90,7 @@ class PlaybookIssueResult(BaseModel):
 
     setting_path: list[str | int] | None
     """Where in the settings of the step at `step_path` the problem is, as keys (and
-    list indexes) from the top of those settings, e.g. `["optimize_config", "horizon"]`.
+    list indexes) from the top of those settings, e.g. `["optimize_config", "horizon_hours"]`.
     None for a problem that is not about one setting, such as a missing dimension."""
 
 

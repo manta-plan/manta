@@ -545,6 +545,7 @@ class ChatToolService:
                 "step": step.id,
                 "block": step.block,
                 "summary": block.summary,
+                "with": step.with_,
                 "default_settings": playbook.default_settings.get(step.id, {}),
                 "settings_schema": block.config_schema,
             }

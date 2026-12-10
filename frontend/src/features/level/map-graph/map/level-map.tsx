@@ -13,7 +13,7 @@ import Map, {
   type ViewStateChangeEvent,
 } from "react-map-gl/maplibre";
 import "../../../../utils/maplibre-setup";
-import type { GeoJSONSource } from "maplibre-gl";
+import type { GeoJSONSource, SymbolLayerSpecification } from "maplibre-gl";
 import { Toolbar } from "@base-ui/react/toolbar";
 import {
   LuBan,
@@ -61,10 +61,10 @@ import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-c
 import {
   LEVEL_PADDING,
   boundsOf,
+  cameraBounds,
   locationPoints,
   padBounds,
   selectionBounds,
-  type Bounds,
   type LngLat,
 } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
@@ -96,6 +96,8 @@ const LAYER = {
   siteLinks: "level-site-links",
   points: "level-points",
   sites: "level-sites",
+  clusters: "level-site-clusters",
+  focusedSite: "level-focused-site",
   pulse: "level-pulse",
   labels: "level-labels",
 };
@@ -103,11 +105,20 @@ const NO_REGIONS: RegionRow[] = [];
 const PULSE_SOURCE = "level-pulse-source";
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
 const CLICK_LAYERS: ClickLayer[] = [
+  { id: LAYER.focusedSite, kind: "entity", property: "entity" },
   { id: LAYER.sites, kind: "entity", property: "entity" },
   { id: LAYER.points, kind: "location", property: "location" },
   { id: LAYER.branchHit, kind: "line", property: "entity" },
   { id: LAYER.regionFill, kind: "location", property: "location" },
 ];
+
+const SITE_CLUSTER_MAX_ZOOM = 10;
+const SITE_LAYOUT: SymbolLayerSpecification["layout"] = {
+  "icon-image": ["get", "icon"],
+  "icon-size": ["get", "size"],
+  "icon-allow-overlap": true,
+  "icon-ignore-placement": true,
+};
 
 const MEASURE_OPTIONS: ToolbarModeOption<ToolId>[] = [
   { value: "select", label: "Off", icon: LuBan },
@@ -387,7 +398,11 @@ export function LevelMap() {
           geometry: line([target.site, bus]),
         });
     }
-    return { diamonds: collection(diamonds), links: collection(links) };
+    return {
+      diamonds: collection(diamonds.filter((site) => site.properties.entity !== focusEntity)),
+      focused: collection(diamonds.filter((site) => site.properties.entity === focusEntity)),
+      links: collection(links),
+    };
   }, [sites, layers.showSiting, layers.showTopology, focusEntity, carrierColor, points, target]);
 
   // The focused route (a branch), or the pulsing ring at the focused entity's site or bus.
@@ -447,8 +462,10 @@ export function LevelMap() {
     return found && padBounds(found, 0.04);
   }, [points]);
 
-  const levelBounds = useMemo((): Bounds | null => {
-    if (!zoomable || !levelHighlight) return null;
+  const levelBounds = useMemo(() => {
+    if (!zoomable) return null;
+    if (!levelHighlight || levelSitesData.status === "loading" || branchesData.status === "loading")
+      return "loading" as const;
     const lit: LngLat[] = [];
     for (const location of [...levelHighlight.locations, ...lineEndsOf(levelHighlight, lines)]) {
       const at = points.get(location);
@@ -457,10 +474,26 @@ export function LevelMap() {
     for (const site of levelSites ?? []) lit.push([site.lon, site.lat]);
     const found = boundsOf(lit);
     return found && padBounds(found, LEVEL_PADDING);
-  }, [zoomable, levelHighlight, lines, points, levelSites]);
+  }, [
+    zoomable,
+    levelHighlight,
+    lines,
+    points,
+    levelSites,
+    levelSitesData.status,
+    branchesData.status,
+  ]);
 
-  const focusBounds = useMemo((): Bounds | null => {
-    if (!mapFocus || !target) return null;
+  const focusBounds = useMemo(() => {
+    if (!mapFocus) return null;
+    if (focusData.status === "loading") return "loading" as const;
+    if (!target) return null;
+    if (busesData.status === "loading") return "loading" as const;
+    if (
+      mapFocus.kind === "route" &&
+      (branchesData.status === "loading" || routesData.status === "loading")
+    )
+      return "loading" as const;
     const at: LngLat[] = [];
     for (const location of [target.location, target.location1]) {
       const found = location ? points.get(location) : undefined;
@@ -473,9 +506,18 @@ export function LevelMap() {
       at.push(coordinates);
     const found = boundsOf(at);
     return found && padBounds(found, 0.35, 0.05);
-  }, [mapFocus, target, points, routeFeatures]);
+  }, [
+    mapFocus,
+    target,
+    points,
+    routeFeatures,
+    focusData.status,
+    busesData.status,
+    branchesData.status,
+    routesData.status,
+  ]);
 
-  const wanted = focusBounds ?? (fit === "level" && levelBounds ? levelBounds : allBounds);
+  const wanted = cameraBounds(focusBounds, fit === "level" ? levelBounds : null, allBounds);
   const wantedKey = wanted
     ? wanted
         .flat()
@@ -551,6 +593,16 @@ export function LevelMap() {
   const onClick = (event: MapLayerMouseEvent) => {
     if (measureMode) return;
     const click = mapClick(event.features ?? [], CLICK_LAYERS);
+    const cluster = event.features?.find((feature) => feature.layer.id === LAYER.clusters);
+    if (click.kind !== "entity" && cluster?.geometry.type === "Point") {
+      const [lng, lat] = cluster.geometry.coordinates;
+      mapRef.current?.easeTo({
+        center: [lng, lat],
+        zoom: Math.min(Math.floor(viewState.zoom) + 2, SITE_CLUSTER_MAX_ZOOM + 1),
+        duration: 400,
+      });
+      return;
+    }
     if (click.kind === "none") setSelection(NO_SELECTION);
     else if (click.kind === "entity") openLevel({ kind: "entity", entity: click.name });
     else {
@@ -626,6 +678,8 @@ export function LevelMap() {
         ...(showLines ? [LAYER.branchHit] : []),
         ...(layers.showTopology ? [LAYER.points] : []),
         LAYER.sites,
+        LAYER.focusedSite,
+        LAYER.clusters,
       ];
   const hovered = showLines && !measureMode && !layers.isSelecting ? hoveredLine : null;
 
@@ -782,7 +836,15 @@ export function LevelMap() {
             paint={{
               "line-color": ["get", "color"],
               "line-width": ["case", ["get", "focused"], 2, 1.1],
-              "line-opacity": ["case", ["get", "focused"], 1, 0.75],
+              "line-opacity": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                SITE_CLUSTER_MAX_ZOOM - 2,
+                ["case", ["get", "focused"], 1, 0.12],
+                SITE_CLUSTER_MAX_ZOOM + 1,
+                ["case", ["get", "focused"], 1, 0.75],
+              ],
               "line-dasharray": [3, 2.5],
             }}
           />
@@ -828,17 +890,47 @@ export function LevelMap() {
           />
         </Source>
 
-        <Source id="level-sites" type="geojson" data={siteFeatures.diamonds}>
+        <Source
+          id="level-sites"
+          type="geojson"
+          data={siteFeatures.diamonds}
+          cluster
+          clusterRadius={32}
+          clusterMaxZoom={SITE_CLUSTER_MAX_ZOOM}
+        >
+          <Layer
+            id={LAYER.clusters}
+            type="circle"
+            filter={["has", "point_count"]}
+            paint={{
+              "circle-color": "#2456aa",
+              "circle-radius": ["step", ["get", "point_count"], 10, 10, 13, 100, 16],
+              "circle-stroke-color": "#fff",
+              "circle-stroke-width": 1,
+            }}
+          />
+          <Layer
+            id="level-site-cluster-count"
+            type="symbol"
+            filter={["has", "point_count"]}
+            layout={{
+              "text-field": ["to-string", ["get", "point_count_abbreviated"]],
+              "text-size": 11,
+              "text-allow-overlap": true,
+              "text-ignore-placement": true,
+            }}
+            paint={{ "text-color": "#fff" }}
+          />
           <Layer
             id={LAYER.sites}
             type="symbol"
-            layout={{
-              "icon-image": ["get", "icon"],
-              "icon-size": ["get", "size"],
-              "icon-allow-overlap": true,
-              "icon-ignore-placement": true,
-            }}
+            filter={["!", ["has", "point_count"]]}
+            layout={SITE_LAYOUT}
           />
+        </Source>
+
+        <Source id="level-focused-site" type="geojson" data={siteFeatures.focused}>
+          <Layer id={LAYER.focusedSite} type="symbol" layout={SITE_LAYOUT} />
         </Source>
 
         {pulseAt && (

@@ -5,17 +5,17 @@
 """Plan the steps a playbook runs with given input values, without reading any data.
 
 `plan` resolves the inputs, removes each step whose `if` is false, evaluates every
-expression in `with`, and expands each nested playbook into a group of its own steps.
+expression in `with` and `select`, and expands each nested playbook into a group of its own steps.
 
 `find_playbook_issues`, `execute_playbook`, and any caller that lists the steps of a
 run all call `plan`. The steps that are checked are therefore the steps that run.
 """
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
-from playbook.blocks import BlockSpec
+from playbook.blocks import BlockSpec, Selection
 from playbook.playbooks.expressions import ExpressionError, evaluate, parse, substitute
 from playbook.playbooks.inputs import effective_inputs, resolve_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue
@@ -31,6 +31,8 @@ class PlannedBlock:
     path: tuple[str, ...]
     block: BlockSpec
     settings: dict
+    select: Selection = field(default_factory=dict)
+    """The member of each dimension that the block runs on, evaluated."""
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,8 @@ class PlannedGroup:
     steps: tuple["Planned", ...]
     initial_dims: frozenset[str] = frozenset()
     """The dimensions that `initial_data` states for the playbook of these steps."""
+    select: Selection = field(default_factory=dict)
+    """The member of each dimension that these steps run on, evaluated."""
 
 
 Planned = PlannedBlock | PlannedGroup
@@ -59,8 +63,9 @@ def plan(playbook: Playbook, inputs: Mapping[str, object]) -> PlannedGroup:
 
     Raises:
         PlaybookHasIssuesError: If an input value does not fit, for `playbook` or for a
-            nested playbook whose inputs a step sets, or if the `if` or `with` of a step
-            cannot be evaluated with the input values.
+            nested playbook whose inputs a step sets, if the `if`, `with` or `select` of a
+            step cannot be evaluated with the input values, or if a member in `select` is
+            neither text nor a whole number.
     """
     steps = _plan_playbook(playbook, inputs, ())
     return PlannedGroup(path=(), steps=steps, initial_dims=playbook.initial_dims)
@@ -99,12 +104,23 @@ def _runs(step: Step, scope: Scope) -> bool:
 
 
 def _plan_step(step: Step, scope: Scope, path: tuple[str, ...]) -> Planned:
+    select = _selection(substitute(step.select, scope))
     match step:
         case BlockStep():
-            return PlannedBlock(path, step.block, substitute(step.with_, scope))
+            return PlannedBlock(path, step.block, substitute(step.with_, scope), select)
         case PlaybookStep():
             given = substitute(step.with_, scope)
             unset = effective_inputs(step.playbook).keys() - step.with_.keys()
             inherited = {name: scope["inputs"][name] for name in unset} if step.inherit else {}
             steps = _plan_playbook(step.playbook, {**inherited, **given}, path)
-            return PlannedGroup(path, steps, step.playbook.initial_dims)
+            return PlannedGroup(path, steps, step.playbook.initial_dims, select)
+
+
+def _selection(select: Mapping[str, object]) -> Selection:
+    """Each member of `select` as text, refusing one that is neither text nor a whole number."""
+    for dim, member in select.items():
+        if isinstance(member, bool) or not isinstance(member, str | int):
+            raise ExpressionError(
+                f"selects {member!r} of {dim!r}, but a member is text or a whole number"
+            )
+    return {dim: str(member) for dim, member in select.items()}
