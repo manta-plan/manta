@@ -140,7 +140,7 @@ Keep PyPSA imports inside the block modules.
    Anything that offers playbooks to a user cannot import the blocks they name.
    So most of those tests run without PyPSA, and check against the catalogue.
 
-Playbooks are found by the name written inside the document, not by filename, so two playbooks claiming one name is an error.
+Playbooks are found by the stem of their filename, such as `capacity-expansion` for `capacity-expansion.yaml`. The `name` inside the document is only what people read.
 
 ## The catalogue
 
