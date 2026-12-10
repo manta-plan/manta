@@ -10,14 +10,17 @@ These are checked against a record when it is passed as validation context:
 `context={"record": RecordContents(...)}`.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Literal
 
 from annotated_types import GroupedMetadata
 from jsonschema import Draft202012Validator
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo
 from pydantic.fields import FieldInfo
+
+if TYPE_CHECKING:
+    from datarecord import Revision
 
 RECORD_MARKER = "x-record"
 """Marks a setting that names a property or coordinate of a record's dimension."""
@@ -32,9 +35,8 @@ RecordRefKind = Literal["property", "coordinate", "creates"]
 class RecordContents(BaseModel):
     """Names in a record that settings can refer to, per dimension.
 
-    Built by a block library that can read records
-    (e.g., `playbook_library.datarecord_helpers.record_contents`),
-    so that the playbook package can check settings without reading a record itself.
+    Built by `record_contents` where a record can be read, so that a process that cannot
+    read it can still check settings against it.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -261,3 +263,42 @@ def created_properties(schema: dict, values: object) -> Iterator[tuple[str, str]
                 yield from walk(node["items"], item)
 
     return walk(schema, values)
+
+
+def record_contents(rev: "Revision", coordinate_dims: Iterable[str]) -> RecordContents:
+    """Read the names in `rev` that block settings can refer to.
+
+    Property names come from the record schema alone (i.e., the revision manifest).
+    Coordinates are read from the record data, so only those of `coordinate_dims` are read.
+
+    Args:
+        rev (Revision): revision to read.
+        coordinate_dims (Iterable[str]):
+            dimensions whose coordinates to read (e.g., `carrier`).
+            Use `playbook.blocks.record_refs.referenced_dims` to find those a block needs.
+
+    Returns:
+        RecordContents: property names of every dimension and coordinates of `coordinate_dims`,
+            each coordinate written with `str` (e.g., the period `2030` as `"2030"`).
+
+    Raises:
+        TypeError: If a dimension of `coordinate_dims` has multi-part coordinates
+            (e.g., `snapshot` with investment periods), since a setting cannot name them yet.
+    """
+    base = rev.record
+    return RecordContents(
+        coordinates={dim: _coordinate_texts(rev, dim) for dim in coordinate_dims},
+        properties={dim: frozenset(names) for dim, names in base.schema.properties.items()},
+    )
+
+
+def _coordinate_texts(rev: "Revision", dim: str) -> frozenset[str]:
+    """Read the coordinates of `dim` as text, which a multi-part coordinate has no form for yet."""
+    coords = [coord for (coord,) in rev.record.dimensions[dim].fetchall()]
+    multi = next((coord for coord in coords if isinstance(coord, dict)), None)
+    if multi is not None:
+        raise TypeError(
+            f"settings cannot name multi-part coordinates yet, but {dim!r} has coordinates "
+            f"like {multi!r}"
+        )
+    return frozenset(str(coord) for coord in coords)

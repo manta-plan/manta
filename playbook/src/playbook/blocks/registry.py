@@ -199,6 +199,7 @@ class BlockSpec:
 _REGISTRY: dict[str, type[Block]] = {}
 _LAZY: dict[str, str] = {}
 
+
 def register_lazy(name: str, locator: str) -> None:
     """Register a block as `module:Class` without importing it.
 

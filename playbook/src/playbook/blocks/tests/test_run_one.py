@@ -33,9 +33,7 @@ def _result_from(capsys) -> RevisionRef:
 @pytest.mark.parametrize(
     ("selection", "label"), [({}, "ran"), ({"period": "2050"}, "ran[no period]")]
 )
-def test_a_block_runs_and_reports_where_its_result_went(
-    capsys, initial_revision, selection, label
-):
+def test_a_block_runs_and_reports_where_its_result_went(capsys, initial_revision, selection, label):
     revision = replace(initial_revision, selection=selection)
     exit_code = main(
         [

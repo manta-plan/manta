@@ -8,7 +8,8 @@ import pytest
 
 pytest.importorskip("pypsa", reason="reading a record needs datarecord")
 
-from playbook_library.datarecord_helpers import record_contents
+from playbook.blocks import record_contents
+
 from playbook_library.tests.networks import new_zoned_network
 from playbook_library.tests.test_playbooks import described_only
 
