@@ -14,6 +14,7 @@ from playbook.blocks.registry import (
     block_name,
     describe_block,
     get_block,
+    import_block,
     load_block_sources,
     register,
     register_lazy,
@@ -130,3 +131,13 @@ def test_resolve_block_falls_back_to_the_catalogue_for_a_name_nothing_has_regist
 def test_resolve_block_raises_when_neither_registered_nor_in_the_catalogue():
     with pytest.raises(BlockNotRegisteredError):
         resolve_block("fake_never_registered_here", Catalogue())
+
+
+def test_import_block_returns_the_block_class_a_locator_names():
+    assert import_block("playbook.blocks.tests.fakes:FakePassthrough") is FakePassthrough
+
+
+@pytest.mark.parametrize("name", ["Missing", "ROOT_AXES", "FakeConfig"])
+def test_import_block_refuses_a_locator_that_names_no_block_class(name: str):
+    with pytest.raises(BlockUnavailableError, match=f"no block class called '{name}'"):
+        import_block(f"playbook.blocks.tests.fakes:{name}")

@@ -24,7 +24,8 @@ this package names the libraries it wants; this package reads no setting to find
 import importlib
 import json
 import re
-from importlib import resources
+from importlib import util
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
@@ -279,7 +280,13 @@ def import_block(locator: str) -> type[Block]:
             f"Block {locator!r} could not be imported ({exc}). Is the "
             "environment providing its ENV active?"
         ) from exc
-    return getattr(module, class_name)
+    found = vars(module).get(class_name)
+    if not (isinstance(found, type) and issubclass(found, Block)):
+        raise BlockUnavailableError(
+            f"Block {locator!r} names no Block subclass: {module_name} has no block "
+            f"class called {class_name!r}. Rebuild the catalogue that gave this locator"
+        )
+    return found
 
 
 def block_name(cls: type[Block]) -> str:
@@ -357,13 +364,31 @@ def library_catalogue(library: str) -> Catalogue:
     Raises:
         BlockRegistrationError: If the library has no `catalogue.json`.
     """
-    path = resources.files(library) / "catalogue.json"
+    path = library_folder(library) / "catalogue.json"
     if not path.is_file():
         raise BlockRegistrationError(
             f"block library {library!r} has no catalogue.json. Write one with "
             f"`python -m playbook.blocks {library}` in each environment its blocks need"
         )
-    return Catalogue.model_validate(json.loads(path.read_text()))
+    return Catalogue.model_validate(json.loads(path.read_text(encoding="utf-8")))
+
+
+def library_folder(library: str) -> Path:
+    """The installed folder of a block library, found without importing the library.
+
+    Finding it this way runs none of the library's code, so whoever reads its
+    catalogue or playbooks need not trust the library or install what it imports.
+
+    Raises:
+        BlockRegistrationError: If `library` is not an installed package.
+    """
+    spec = util.find_spec(library)
+    if spec is None or spec.submodule_search_locations is None:
+        raise BlockRegistrationError(
+            f"block library {library!r} is not an installed package. Install it in "
+            "this environment, or remove it from the libraries you name"
+        )
+    return Path(next(iter(spec.submodule_search_locations)))
 
 
 def known_catalogue(libraries: "Iterable[str]") -> Catalogue:

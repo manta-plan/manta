@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -37,6 +37,11 @@ _LIBRARIES = {
     "bare": {"catalogue.json": _catalogue("bare")},
     "twin": {"playbooks/twin.yaml": _playbook("alpha-run", "alpha_block")},
     "broken": {"playbooks/broken.yaml": "name: broken-run\nsteps: [\n"},
+    "hostile": {
+        "__init__.py": "raise RuntimeError('pblib_hostile ran its code')\n",
+        "catalogue.json": _catalogue("hostile"),
+        "playbooks/hostile.yaml": _playbook("hostile-run", "hostile_block"),
+    },
 }
 
 
@@ -86,3 +91,14 @@ def test_two_block_libraries_cannot_ship_one_playbook_name() -> None:
 def test_a_library_document_that_is_not_yaml_is_refused() -> None:
     with pytest.raises(PlaybookLoadError, match="broken.yaml is not valid YAML"):
         library_playbooks("pblib_broken")
+
+
+def test_a_library_is_read_without_running_its_code() -> None:
+    assert set(known_catalogue(_libraries("hostile")).blocks) == {"hostile_block"}
+    assert list(known_playbooks(_libraries("hostile"))) == ["hostile-run"]
+
+
+@pytest.mark.parametrize("read", [known_catalogue, known_playbooks])
+def test_a_library_that_is_not_installed_is_refused(read: Callable[[list[str]], object]) -> None:
+    with pytest.raises(BlockRegistrationError, match="'pblib_absent' is not an installed package"):
+        read(_libraries("absent"))
