@@ -153,6 +153,23 @@ op run --env-file=chat.op.env -- uv run manta
 
 `load_dotenv()` does not override a variable that is already set, so the keys from `op run` win over the empty `CHAT_API_KEY=` and `CHAT_EMBED_API_KEY=` in `backend/.env`.
 
+### Without a key, on Vertex AI
+
+`CHAT_AUTH_MODE` chooses how the backend and `manta-ingest-docs` authenticate:
+
+| `CHAT_AUTH_MODE` | Credential | Where |
+| --- | --- | --- |
+| `api_key` (default) | the key in `CHAT_API_KEY` and `CHAT_EMBED_API_KEY`, sent in the header `CHAT_AUTH_HEADER` names | local development |
+| `gcp_service_account` | a short-lived token from Application Default Credentials, and both keys are ignored | a deployed instance on a GCP VM |
+
+With `gcp_service_account` the two base URLs point to Vertex AI's OpenAI-compatible API, `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi`, and the model names take the prefix `google/`.
+On a GCP VM the credentials are those of the VM's service account.
+The [README](../README.md#ai-chat) has the roles it needs and the settings of a deployed instance.
+On your own machine, `gcloud auth application-default login` gives a backend on the host your own credentials in the same mode, so `op run` is not needed.
+A backend in a container does not see them.
+
+A deployed instance does not use `compose-dev-chat.yaml`: `compose-deploy.yaml` has its own `docs-ingest`, which runs on every deployment of an instance with `CHAT_ENABLED=true`.
+
 ### Chat docs index
 
 `manta-ingest-docs ingest` splits each docs page into chunks, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
