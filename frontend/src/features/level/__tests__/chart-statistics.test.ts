@@ -26,9 +26,7 @@ describe("statistics per level", () => {
     const build = statisticsFor(level, false);
     const inspect = statisticsFor(level, true);
     expect(inspect[0].result).toBe(true);
-    expect(inspect.filter((s) => !s.result).map((s) => s.label)).toEqual(
-      build.map((s) => s.label),
-    );
+    expect(inspect.filter((s) => !s.result).map((s) => s.label)).toEqual(build.map((s) => s.label));
     expect(inspect).toContainEqual(
       expect.objectContaining({ label: "Starting load vs renewables", result: false }),
     );
