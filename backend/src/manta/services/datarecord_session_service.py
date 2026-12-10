@@ -135,10 +135,10 @@ class DatarecordSessionService:
     def running(
         self, project: Project, user: AuthenticatedUserResult
     ) -> DatarecordSessionApiResult:
-        """The API of the active session of `project`, marked used, with no row locked: the
-        calls to it that follow hold no lock. A project with no active session answers 409
+        """The API of the healthy session of `project`, marked used, with no row locked: the
+        calls to it that follow hold no lock. A project with no running session answers 409
         `no_session`: only `open` starts one."""
-        session = self._active(project, user)
+        session = self._check(project, user)
         self._touch(session)
         return _api(session, project.uuid)
 
@@ -193,6 +193,28 @@ class DatarecordSessionService:
             .one_or_none()
         )
         if session is None:
+            raise no_session(project.uuid)
+        return session
+
+    def _check(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSession:
+        """The session of `project` while it runs and answers, its row held in shared mode.
+
+        The shared lock waits until a start in progress ends. A stopped session, or one that
+        fails its health check, answers 409 `no_session` and its row stays as it is: only
+        `open` restarts a session."""
+        session = (
+            self.db.query(DatarecordSession)
+            .filter_by(user_id=user.id, project_id=project.id)
+            .with_for_update(read=True)
+            .populate_existing()
+            .one_or_none()
+        )
+        if (
+            session is None
+            or session.status != DatarecordSessionStatus.ACTIVE
+            or not self._is_healthy(session, project)
+        ):
+            self.db.rollback()
             raise no_session(project.uuid)
         return session
 
@@ -286,6 +308,7 @@ class DatarecordSessionService:
         self, session: DatarecordSession, project: Project, user: AuthenticatedUserResult
     ) -> None:
         self.db.execute(select(func.pg_advisory_xact_lock_shared(_STARTING_LOCK)))
+        session.quack_token = secrets.token_urlsafe(32)
         spec = DatarecordSessionSpec(
             session_uuid=session.uuid,
             user_uuid=user.uuid,

@@ -63,7 +63,9 @@ The HTTP client of the backend waits 60 seconds for an answer of the session.
 ### No running session
 
 The three registration routes, the commit of a revision, and the Quack auth check answer the same 409 when the project has no running session. A connection that fails while a registration route calls the session answers it too, but a commit whose connection fails answers 502, because the session may have committed it.
-This is the case when the session was never opened, was suspended, was stopped by the idle sweep, or dropped the connection of the call.
+This is the case when the session was never opened, was suspended, was stopped by the idle sweep, failed its health check, or dropped the connection of the call.
+The registration routes and the commit check the health of the session and leave it as it is: only [open a session](#open-a-session) restarts one.
+Every start of a session hands out a new Quack token, so a browser that attaches again with the token of the session before is refused with `Authentication failed`, and opens the session again.
 The `detail` is an object, which sets this 409 apart from the other 409 answers of the commit by its `code`:
 
 ```json

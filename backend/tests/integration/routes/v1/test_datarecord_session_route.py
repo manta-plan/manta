@@ -229,11 +229,59 @@ def test_a_dead_instance_is_restarted_by_open_without_its_registrations(
     assert session.registrations == {}
 
 
+def test_every_start_has_a_new_quack_token(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    session_url: str,
+) -> None:
+    # Given an open session, then suspended
+    first = _open(datarecord_session_api, admin_headers, session_url)
+    datarecord_session_api.delete(session_url, headers=admin_headers)
+
+    # When the session is opened again
+    second = _open(datarecord_session_api, admin_headers, session_url)
+
+    # Then the new start hands out a new token, so an attach with the old one fails
+    tokens = [spec.quack_token for spec in datarecord_session_launcher.started]
+    assert tokens == [first["quack"]["token"], second["quack"]["token"]]
+    assert tokens[0] != tokens[1], "a restart must not keep the token of the session before"
+
+
 REGISTRATION_ROUTES = [
     ("PUT", "/registrations/base"),
     ("GET", "/registrations/base"),
     ("DELETE", "/registrations/base"),
 ]
+
+
+@pytest.mark.parametrize(("method", "path"), REGISTRATION_ROUTES)
+def test_a_registration_route_does_not_restart_a_session_that_fails_its_health_check(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    project_uuid: str,
+    session_url: str,
+    method: str,
+    path: str,
+) -> None:
+    # Given an open session whose instance stops answering
+    _open(datarecord_session_api, admin_headers, session_url)
+    datarecord_session_launcher.healthy = False
+
+    # When a registration route is called
+    response = datarecord_session_api.request(
+        method, f"{session_url}{path}", json=REGISTRATION, headers=admin_headers
+    )
+
+    # Then the answer is the 409 no_session, and nothing restarted or stopped the instance
+    _assert_no_session(response, project_uuid)
+    assert len(datarecord_session_launcher.started) == 1, "only the open starts an instance"
+    assert len(datarecord_session_launcher.running) == 1, "the check leaves the instance as it is"
+
+    # And the open then restarts it
+    datarecord_session_launcher.healthy = True
+    assert _open(datarecord_session_api, admin_headers, session_url)["generation"] == 2
 
 
 @pytest.mark.parametrize(("method", "path"), REGISTRATION_ROUTES)
