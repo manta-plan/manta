@@ -21,6 +21,7 @@ Out of scope: an editor for playbooks (manta-plan/manta#18), and settings that a
 
 The frontend shows what the backend returns, and has no evaluator and no copy of a block's rules.
 It keeps one check of a draft, which is the last answer of the validation endpoint: issues, skipped steps, resolved settings, and resolved selections.
+Since #677, it also validates a loaded run against today's playbook to get its resolved settings, until step 17 reads `resolved_settings` from the run.
 Every part of the Run tab reads that check, so the run form, the flow view, and the settings panel cannot disagree.
 A draft stores only the settings that the user changed, by step path.
 A change to a block default or to a `with` value then reaches every draft that did not touch that setting.
@@ -29,7 +30,7 @@ With an issue, the validation answer has no plan, so the frontend shows every st
 
 ## State
 
-The table below shows the state of each element in the frontend on 9 December 2026.
+The table below shows the state of each element in the frontend on 9 December 2026, with #547 and the stack of #685, #686, and #694 as of 10 December.
 
 | Element | State | Where |
 | --- | --- | --- |
@@ -46,6 +47,9 @@ The table below shows the state of each element in the frontend on 9 December 20
 | The output of a run, "Run again", the display `name`, and the inputs of an expression from the backend | Steps 11 to 13 and 15 | manta-plan/manta#545 |
 | `minimum` and `maximum` on the field of a `number` input | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
 | Inputs hidden from `skipped_inputs` | Step 16 | No PR has it |
+| No `default_settings` in the playbook detail type, the first settings of a draft, or `buildSettings` | Open PR | #685 |
+| `resolvedSettings` of a loaded run from the validation endpoint, against today's playbook | Merged | #677 |
+| `resolvedSettings` of a loaded run from the run itself | Step 17 | No PR has it |
 
 ## Steps
 
@@ -55,16 +59,17 @@ Each step also names what to see in the Run tab against a local stack.
 
 1. Extend the types as each backend step merges.
    Files: `utils/playbookTypes.ts`, `features/runs/types.ts`, `features/playbook-config/__fixtures__/`.
-   `InputSpec` gains `coordinate`, `list`, and `dict`; a `coordinate` input has `dim` and `shape`, after step 14 of the [plan for the backend](backend.md).
+   `InputSpec` gains `coordinate` with `dim`, `list` with `items`, `dict` with `properties`, and `range` with `items`, after step 14 of the [plan for the backend](backend.md).
+   No input has a `shape`; the label picker reads the shape from the type.
    `StepDoc` gains `select` and `name`.
    `ValidatePlaybookConfigResponse` gains `resolved_select`.
    `RunStep` gains `path`, `select`, and `failure`, and a run gains `failure` and `output`.
    A run status and a step status are a union of the known names and `string`, so that a status the frontend does not know still has a type.
-   Check: `pnpm build` passes with a fixture of `cluster-expand-dispatch-period`.
+   Check: `pnpm build` passes with a fixture of `capacity-expansion-plus-dispatch`.
 2. Check a draft while the user edits, and show every problem where it is.
    Files: `features/runs/store/runs-store.ts` (`planDraft`), `features/runs/components/run-detail-view.tsx`, `features/runs/components/playbook-inputs-form.tsx`, `features/runs/components/playbook-config-form.tsx`, `features/playbook-config/inputs.ts` (`splitInputIssues`), `api/manta.ts` (`getResponseErrorMessage`), `features/runs/__tests__/runs-store.test.ts`.
    `planDraft` sends the inputs, the settings from `buildSettings`, the project, and its data record, 300 ms after the last change to an input or a setting.
-   It aborts a request that a newer one replaces, and keeps the answer as one check object in place of `draftSkippedSteps`, `draftPlanIssues`, and `draftResolvedSettings`.
+   It aborts a request that a newer one replaces, and keeps the answer as one check object in place of `draftSkippedSteps`, `draftPlanIssues`, and `resolvedSettings`, which #677 also fills for a loaded run until step 17 replaces that.
    The check has four states that the Run tab shows: checking, checked, out of date, and failed with a retry button.
    Today a failed validation request is dropped without a word.
    A refused request shows as "Unprocessable Entity".
@@ -79,7 +84,7 @@ Each step also names what to see in the Run tab against a local stack.
    This step closes manta-plan/manta#485.
    Check: with a number setting set to text, its field shows the issue within a second.
    Start is disabled.
-3. Add fields for `coordinate`, `list`, and `dict` inputs.
+3. Add fields for `coordinate`, `list`, `dict`, and `range` inputs.
    Files: `features/runs/components/playbook-inputs-form.tsx`, `features/playbook-config/inputs.ts`, a new label picker component in `features/playbook-config/`, `features/playbook-config/__tests__/inputs.test.ts`.
    The label picker reads the labels of a dimension and their type through the datarecord session of the project, as the Analyse tab reads `dimensions.snapshot` today.
    It registers the revision with `registerView` of `features/project/lib/record-server/registrations.ts`, and reads `dimensions.<dim>` with SQL.
@@ -87,19 +92,20 @@ Each step also names what to see in the Run tab against a local stack.
    The picker finds the compound dimension from the type of each dimension's labels, as `snapshotHasPeriods` in `features/analyse/lib/record-result-source.ts` reads the type of `snapshot` today.
    It then reads the part with `SELECT DISTINCT snapshot.period FROM dimensions.snapshot`, which keeps the type of the labels.
    A record where no dimension has the part offers no labels, and the field shows the `dims` issue of validation.
-   The field depends on the shape.
+   The field depends on the dimension and the shape.
+   For an input the type gives the shape: a `coordinate` is `one`, a `list` of coordinates is `list`, and a `range` is `range`.
    For `one` it is a dropdown that filters as the user types, for `list` a multiselect, and for `range` a slider over the ordered labels.
    A slider gives `{from, to}`, with both ends included.
    For a long dimension of names, the dropdown or the multiselect can open a table instead.
    A dimension with compound labels has one selector for each part of a label.
    Each selector sets a `select` or an input on that part.
-   A `coordinate` input is a label picker for its `dim` and `shape`; each label in its value has the type of the labels.
-   A `list` input has rows that a user adds and removes.
+   A `coordinate` input, a `list` input of coordinates, and a `range` input are label pickers for the `dim` of the input or of its `items`; each label in the value has the type of the labels.
+   Any other `list` input has rows that a user adds and removes.
    A `dict` input is a group of the fields of its properties.
    This step closes manta-plan/manta#532.
-   Check: the run form of `cluster-expand-dispatch-period` offers the periods of the project's record, read from the `period` part of `snapshot`, as whole numbers.
+   Check: the run form of `capacity-expansion` offers the periods of the project's record, read from the `period` part of `snapshot`, as whole numbers.
    The run starts with the chosen one.
-   An input with `shape: list` on `period` is a multiselect, and one with `shape: range` on `timestep` is a slider.
+   A `list` input of coordinates on `period` is a multiselect, and a `range` input on `timestep` is a slider.
 4. Add fields for settings that name record contents, and remove the copy of a block's rule.
    Files: `utils/jsonSchema.ts` (`resolveSchema`, `collectGroups`), `features/runs/components/playbook-config-form.tsx` (`Field`), `features/playbook-config/validation.ts`, `features/playbook-config/exclusiveSettings.ts`.
    A setting with `x-record` of the kind `coordinate` is the label picker of step 3, for the `dim` and the `shape` of its marker.
@@ -145,7 +151,7 @@ Each step also names what to see in the Run tab against a local stack.
    A node shows its selection, such as `period: 2050` or `period: [2030, 2040]`, from `resolved_select` for a draft and from the row of the step for a run.
    The settings panel has the same line, read-only, and names the input that sets the member.
    This step closes manta-plan/manta#530.
-   Check: after a change of the `period` input, both nodes of `cluster-expand-dispatch-period` show the new period.
+   Check: after a change of the `dispatch_period` input, the `expansion_overnight` and `dispatch` nodes of `capacity-expansion-plus-dispatch` show the new period.
 9. Show the values that `with` sets. Done in #635.
    Files: a new `features/playbook-config/overrides.ts`, `features/runs/components/playbook-config-form.tsx`, `features/runs/components/run-node-config-form.tsx`, `features/playbook-config/buildSettings.ts`, `features/playbook-config/steps.ts`, `features/playbook-config/validation.ts`.
    Every value that `with` sets is read-only.
@@ -157,8 +163,8 @@ Each step also names what to see in the Run tab against a local stack.
 10. Follow the removal of period settings and of default settings.
     Files: `features/playbook-config/steps.ts` (`getInitialSettings`), `features/playbook-config/buildSettings.ts`, `features/runs/components/run-node-config-form.tsx`, `features/runs/draft-storage.ts`, `utils/playbookTypes.ts`.
     #588 removed the "Use defaults" button.
-    `getInitialSettings`, `buildSettings.ts`, `run-node-config-form.tsx` and the `PlaybookDetail` type are the last readers of `default_settings`; each drops it.
-    After #547, a draft starts from the defaults of each block and the `with` of each step.
+    #685 drops `default_settings` from `getInitialSettings`, `buildSettings.ts`, `run-node-config-form.tsx`, and the `PlaybookDetail` type.
+    A draft then starts from the defaults of each block and the `with` of each step.
     A stored draft drops a setting that its block no longer describes, such as `period`, when it loads.
     Check: a draft saved with `period: 2050` on the expansion step loads without an issue.
 11. Open the output of a run and its intermediate results.
@@ -167,10 +173,13 @@ Each step also names what to see in the Run tab against a local stack.
     The run page shows the reference with the role `output`, and opens it in the Inspect and Analyse tabs.
     The Inspect page lists the references with the role `intermediate` under the output of the run, nested and with less weight.
     A user can then open an intermediate result, such as the capacities before a dispatch.
-    The Inspect tab offers only the periods that the run solved, from the selections of its steps.
+    The Inspect tab offers only the periods that the run solved: the periods that its steps select, and every period of the record for a result step without a `select` on `period`.
     A period is a whole number in a selection and text in the Inspect filters today, so the filter compares them as the type of the dimension.
+    A run published before step 9 of the [plan for the backend](backend.md) keeps references without a `role`, and the Inspect tab lists them without an output.
+    A myopic step gives one result, because since #660 `myopic_capacity_expansion` writes one revision with every period.
     This step follows step 9 of the [plan for the backend](backend.md), and closes manta-plan/manta#545.
     Check: after a run with `period: 2030`, the Inspect tab offers 2030 alone.
+    After a myopic run on a record with 2030 and 2040, the Inspect tab offers both.
     A run of three steps lists two intermediate results under its output.
 12. Repeat a run.
     Files: `features/runs/components/run-detail-view.tsx`, `features/runs/store/runs-store.ts`.
@@ -201,6 +210,12 @@ Each step also names what to see in the Run tab against a local stack.
     The draft keeps the value of a hidden input and sends it, so the value comes back when the user switches back.
     This step follows step 15 of the [plan for the backend](backend.md).
     Check: in `capacity-expansion`, choosing `myopic` hides `period`, and choosing `overnight` again shows the value the user set before.
+17. Read the resolved settings of a loaded run from the run.
+    Files: `features/runs/store/runs-store.ts`, `features/runs/types.ts`, `features/runs/__tests__/runs-store.test.ts`.
+    #677 validates a loaded run against today's playbook to fill `resolvedSettings`, so a change to the playbook changes the settings that a past run shows.
+    A loaded run is to read `resolved_settings` from the run, which step 16 of the [plan for the backend](backend.md) stores, in place of that validation call.
+    This step follows step 16 of the [plan for the backend](backend.md).
+    Check: a run started before a change to the playbook shows the settings it ran with.
 
 ## Risks
 
