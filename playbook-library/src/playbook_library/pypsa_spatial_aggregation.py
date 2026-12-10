@@ -61,6 +61,7 @@ from pypsa.geo import haversine_pts
 from pypsa.network.power_flow import apply_line_types
 
 from playbook_library.pypsa_configs import Aggregation
+from playbook_library.pypsa_load_shedding import P_SHED, bus_demand, load_buses, split_shed
 from playbook_library.pypsa_time_aggregation import cluster_network
 
 ONE_PORTS = ["Generator", "Load", "StorageUnit", "Store"]
@@ -980,6 +981,11 @@ def _expand_buses(n_c: pypsa.Network, n_t: pypsa.Network, maps: SpatialMaps) -> 
     for attr, frame in n_c.c.buses.dynamic.items():
         if attr in output_attrs(n_c.components["Bus"]) and not frame.empty:
             n_t.c.buses.dynamic[attr] = _at(frame, maps.buses)
+    if P_SHED in n_c.c.buses.dynamic:
+        shed = n_c.c.buses.dynamic[P_SHED]
+        loads = n_t.c.loads.static.index.difference(maps.dropped)
+        demand = bus_demand(n_t, loads).clip(lower=0.0)
+        n_t.c.buses.dynamic[P_SHED] = split_shed(shed, maps.buses, demand)[load_buses(n_t)]
 
 
 def _expand_branches(
@@ -1077,7 +1083,9 @@ def expand_network(
     aggregation, it is `n_c`. Results are spread over the members of each merged bus,
     line or asset by these rules:
 
-    - A bus takes the results of the bus it merged into.
+    - A bus takes the results of the bus it merged into, but for the load it sheds: its
+      share of the demand of its merged bus at each snapshot, so a bus without demand sheds
+      none.
     - A line between merged buses, or merged in parallel, takes the flows and capacity of
       the merged line in proportion to its share of their `s_nom`, and its duals. A line
       or transformer within a merged bus keeps its capacity and carries no flow.

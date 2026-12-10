@@ -284,7 +284,7 @@ describe("columns per level", () => {
     expect(geo.value({ ...mixed, geometry: null })).toBeNull();
   });
 
-  it("makes a location table with a region, buses count and, on Inspect, the price series", () => {
+  it("makes a location table with a region, buses count and, on Inspect, the price and shed series", () => {
     const location: LocationRow = {
       location: "BE0 0",
       buses: [{ bus: "BE0 0", carrier: "AC" }],
@@ -296,6 +296,7 @@ describe("columns per level", () => {
       lines: 1,
       demand_load: "load 1",
       price_bus: "BE0 0",
+      shed_bus: "BE0 0",
     };
     const build = locationColumns(context(false));
     expect(build.map((c) => c.key)).not.toContain("marginal_price");
@@ -309,5 +310,13 @@ describe("columns per level", () => {
       ctype: "Bus",
       attribute: "marginal_price",
     });
+    const shed = inspect.find((c) => c.key === "p_shed")!;
+    expect(shed.header).toBe("p_shed [MW]");
+    expect(shed.series?.(location)).toMatchObject({
+      ctype: "Bus",
+      attribute: "p_shed",
+      unit: "MW",
+    });
+    expect(shed.series?.({ ...location, shed_bus: null })).toBeNull();
   });
 });

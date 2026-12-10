@@ -105,7 +105,7 @@ def test_a_playbook_of_chained_blocks_runs_from_one_network_to_another(network, 
 
     assert result.store is network.store
     lineage = result.ancestry()
-    assert len(lineage) == 5, "cluster, expansion, load shedding and dispatch each write a revision"
+    assert len(lineage) == 4, "cluster, expansion and dispatch each write a revision"
     assert lineage[0] == network.id
 
     n = to_network(result)

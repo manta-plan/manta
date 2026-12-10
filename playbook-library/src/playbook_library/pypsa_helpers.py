@@ -35,12 +35,18 @@ from playbook_library.pypsa_configs import (
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeSchema,
 )
+from playbook_library.pypsa_load_shedding import P_SHED, commit_over
 from playbook_library.pypsa_spatial_aggregation import (
     aggregate_network,
     dropped_assets,
     expand_network,
 )
-from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, unnarrowed, write_expanded_results
+from playbook_library.pypsa_time_aggregation import (
+    PYPSA_LABELS,
+    network_record,
+    unnarrowed,
+    write_expanded_results,
+)
 from playbook_library.time_aggregation import carry_time_properties
 
 FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
@@ -86,16 +92,6 @@ def to_network(rev: Revision, periods: list[int] | None = None) -> pypsa.Network
     return _build(rev.record.select(period=periods) if periods else rev.record)
 
 
-def whole_network(rev: Revision) -> pypsa.Network:
-    """Build the network stored in `rev` with every investment period.
-
-    Where a step narrowed `rev` to one period, this is the network of the revision it
-    narrowed, which `write_network` writes whole, every period included. A step that
-    narrowed `rev` along another dimension is refused (`unnarrowed`).
-    """
-    return _build(unnarrowed(rev))
-
-
 def selected_labels(rev: Revision) -> Mapping[str, Any]:
     """The label of each dimension a step's `select` cut `rev` to, if any."""
     return rev.record.labels if isinstance(rev.record, Selection) else {}
@@ -120,15 +116,15 @@ def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False
 
     Over a network with investment periods, `n` may have one period of it, and its
     results are written to that period alone. The results of `n` built from a `parent`
-    that a step narrowed are written at the members it selected. Anything else is written whole, as
-    `whole_network` builds it. The child keeps the snapshot properties of `parent` that
-    `n` does not declare, such as time aggregations.
+    that a step narrowed are written at the members it selected. Anything else is written
+    whole, every investment period included. The child keeps the snapshot properties of
+    `parent` that `n` does not declare, such as time aggregations.
     """
     con = parent.store.workspace.con
     base = parent.record if results_only else unnarrowed(parent)
-    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    source = network_record(n, parent, base, results_only)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
-    return parent.store.commit(source, parent=parent)
+    return commit_over(parent, source)
 
 
 class Capacities(Enum):
@@ -191,18 +187,26 @@ def decided_capacities(rev: Revision) -> pd.Series:
     return pd.concat(frames) if frames else pd.Series(dtype=float)
 
 
-def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
-    """Fix in `n` the capacity of each asset that `decided` has one for, matched by name.
+def pin_capacity(static: pd.DataFrame, attr: str, capacity: pd.Series) -> None:
+    """Fix each asset of `static` that `capacity` names at that capacity of `attr`.
 
-    Each such asset takes its capacity as given and is not extendable, so a solve
-    cannot change it. An asset that `decided` lacks keeps its settings.
+    The asset is no longer extendable, so a solve cannot change it. Its minimum and maximum
+    capacity become that capacity too, so no bound it was decided within can sit a rounding
+    error away from it.
+    """
+    for column in [attr, attr + "_min", attr + "_max"]:
+        static.loc[capacity.index, column] = capacity
+    static.loc[capacity.index, attr + "_extendable"] = False
+
+
+def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
+    """Pin in `n` the capacity of each asset that `decided` has one for, matched by name.
+
+    An asset that `decided` lacks keeps its settings.
     """
     for c in n.components[BUILT_COMPONENTS]:
-        attr = nominal_attr(c.name)
-        static = c.static
-        fixed = static.index.intersection(decided.index)
-        static.loc[fixed, attr] = decided[fixed]
-        static.loc[fixed, attr + "_extendable"] = False
+        fixed = c.static.index.intersection(decided.index)
+        pin_capacity(c.static, nominal_attr(c.name), decided[fixed])
 
 
 def refuse_undecided_capacities(n: pypsa.Network) -> None:
@@ -295,11 +299,14 @@ def prepare_network(
 ) -> pypsa.Network:
     """Return the network to solve: `n`, built from `rev`, merged by `config.aggregation`.
 
-    Then `clip_p_max_pu` clips it by `config.preparation.clip_p_max_pu`, if set, with or
-    without any aggregation. Results split back over merged assets are judged against their
-    unclipped values, so a dispatch may fall below an unclipped `p_min_pu` by up to the
-    threshold. `n` itself is never changed, and without either it is returned as it is.
+    First `n` drops the load shed `rev` holds, so a solve writes its own shed at its
+    snapshots, and none without load shedding. Then `clip_p_max_pu` clips it by
+    `config.preparation.clip_p_max_pu`, if set, with or without any aggregation. Results
+    split back over merged assets are judged against their unclipped values, so a dispatch
+    may fall below an unclipped `p_min_pu` by up to the threshold. `n` itself is otherwise
+    never changed, and without either it is returned as it is.
     """
+    n.c.buses.dynamic.pop(P_SHED, None)
     prepared = aggregate_network(n, rev, config.aggregation)
     if config.preparation.clip_p_max_pu is None:
         return prepared

@@ -865,7 +865,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value adds a load-shedding generator at every bus, with this cost and size, before\nthe block dispatches. None adds no load shedding."
+                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value lets each bus with a load shed it at this cost, as the result `p_shed`, in MW.\nNone sheds no load."
               }
             },
             "title": "Model Preparation",
@@ -935,24 +935,10 @@
             "additionalProperties": false,
             "properties": {
               "marginal_cost": {
-                "default": 100.0,
-                "description": "Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:\nwith the default `sign`, per kWh.",
-                "minimum": 0.0,
-                "title": "Marginal Cost",
-                "type": "number"
-              },
-              "p_nom": {
-                "default": 1000000000.0,
-                "description": "Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW.",
-                "minimum": 0.0,
-                "title": "Capacity (`p_nom`)",
-                "type": "number"
-              },
-              "sign": {
-                "default": 0.001,
-                "description": "Scale of shed load against the model's power unit. The default 1e-3 measures shed load\nin kW where the model uses MW.",
+                "default": 100000.0,
+                "description": "Cost of shedding load, in the model's currency per MWh.",
                 "exclusiveMinimum": 0.0,
-                "title": "Sign",
+                "title": "Marginal Cost",
                 "type": "number"
               }
             },

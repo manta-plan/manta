@@ -9,6 +9,7 @@ import type { RecordHandle } from "../../project/lib/record-server/handle";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
+  queriesFor,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -43,29 +44,61 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Running SQL
 
+/** `read`'s answer for a result, read once per result. */
+async function oncePerResult<T>(
+  cache: Map<string, T>,
+  handle: RecordHandle,
+  read: () => Promise<T>,
+): Promise<T> {
+  const key = `${handle.project}\n${handle.revision}`;
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const found = await read();
+  cache.set(key, found);
+  return found;
+}
+
 const periodShapes = new Map<string, boolean>();
 
-/** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
-async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
-  const key = `${handle.project}\n${handle.revision}`;
-  const known = periodShapes.get(key);
-  if (known !== undefined) return known;
-  const [row] = await handle.serverQuery<{ type: string }>(
-    compileQuerySql(
-      "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-      handle.prefix,
-    ),
-  );
-  const shape = row === undefined || row.type.startsWith("STRUCT");
-  periodShapes.set(key, shape);
-  return shape;
+/** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp. */
+function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
+  return oncePerResult(periodShapes, handle, async () => {
+    const [row] = await handle.serverQuery<{ type: string }>(
+      compileQuerySql(
+        "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
+        handle.prefix,
+      ),
+    );
+    return row === undefined || row.type.startsWith("STRUCT");
+  });
+}
+
+const storedSets = new Map<string, Set<string>>();
+
+/** The attributes a result stores rows of: the raw tables it can be read from. */
+export async function loadStoredAttributes(handle: RecordHandle): Promise<Set<string>> {
+  await handle.register();
+  return oncePerResult(storedSets, handle, async () => {
+    const rows = await handle.serverQuery<{ attribute: string }>(
+      compileQuerySql("SELECT DISTINCT attribute FROM manta.attribute_summary", handle.prefix),
+    );
+    return new Set(rows.map((row) => row.attribute));
+  });
+}
+
+/** `sql` ready to run on one result, with the built-in queries as that result can answer them. */
+async function compileForResult(handle: RecordHandle, sql: string): Promise<string> {
+  await handle.register();
+  const [hasPeriods, stored] = await Promise.all([
+    snapshotHasPeriods(handle),
+    loadStoredAttributes(handle),
+  ]);
+  return compileQuerySql(sql, handle.prefix, queriesFor(stored), hasPeriods);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
 export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
-  await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods));
+  return handle.serverQuery<T>(await compileForResult(handle, sql));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -261,9 +294,7 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(elementSql(source, request), handle.prefix, BUILT_IN_QUERIES, hasPeriods);
+  return compileForResult(handle, elementSql(source, request));
 }
 
 function roundValue(value: number) {

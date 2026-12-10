@@ -15,8 +15,10 @@ import {
   loadOptimisedMix,
   loadPeakByLocation,
   loadPower,
+  loadShed,
   loadStateOfCharge,
   loadTotalLoad,
+  SHED,
   type Axis,
   type CategoryValue,
 } from "./chart-sql";
@@ -83,7 +85,11 @@ function timeSpec(
   return { kind: "time", unit, times: axis.times, series, stacked };
 }
 
-/** One line, or one series per carrier stacked: a carrier level shows its one carrier as a line. */
+/** The load shed as a series (GW) to stack on supply; none where nothing is shed. */
+const shedSeries = (shed: (number | null)[] | null): SpecSeries[] =>
+  shed && total(shed) > 0 ? [{ name: SHED, color: RED, values: scale(shed, GW) }] : [];
+
+/** One line, or one series per carrier stacked (then `extra` on top): a carrier level shows its one carrier as a line. */
 function byCarrierSpec(
   axis: Axis,
   unit: string,
@@ -91,8 +97,9 @@ function byCarrierSpec(
   context: StatisticContext,
   factor: number,
   stacked: boolean,
+  extra: SpecSeries[] = [],
 ): ChartSpec | null {
-  const series = carrierSeries(lists, context.carrier, factor);
+  const series = [...carrierSeries(lists, context.carrier, factor), ...extra];
   return timeSpec(axis, unit, series, stacked && series.length > 1);
 }
 
@@ -164,7 +171,7 @@ function stackedBars(
     stacked: true,
     categories: categories.map((category) => (label ? label(category) : category)),
     series: carriers.map((carrier) => {
-      const look = context.carrier(carrier || null);
+      const look = carrier === SHED ? { name: SHED, color: RED } : context.carrier(carrier || null);
       const values = categories.map((category) =>
         rows
           .filter(
@@ -252,17 +259,25 @@ async function availableGeneration(
   return byCarrierSpec(axis, "GW", lists, context, GW, byCarrier);
 }
 
+/** Power of `ctypes`; `withShed` stacks the load shed at the level's buses on top. */
 async function dispatch(
   context: StatisticContext,
   ctypes: string[],
   byCarrier: boolean,
   stacked: boolean,
+  withShed = false,
 ): Promise<ChartSpec | null> {
-  const [axis, lists] = await Promise.all([
+  const [axis, lists, shed] = await Promise.all([
     loadAxis(context),
     loadPower(context, ctypes, { byCarrier }),
+    withShed ? loadShed(context) : null,
   ]);
-  return byCarrierSpec(axis, "GW", lists, context, GW, stacked);
+  return byCarrierSpec(axis, "GW", lists, context, GW, stacked, shedSeries(shed));
+}
+
+async function loadShedding(context: StatisticContext): Promise<ChartSpec | null> {
+  const [axis, shed] = await Promise.all([loadAxis(context), loadShed(context)]);
+  return timeSpec(axis, "GW", shedSeries(shed));
 }
 
 async function loadDuration(context: StatisticContext): Promise<ChartSpec | null> {
@@ -477,9 +492,12 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
           (context, actual) => availableGeneration(context, actual, true),
         ),
         input("Load duration curve", "Summed p_set, sorted, against hours, GW", loadDuration),
-        result("Dispatch by carrier", "Generators’ p, stacked by carrier, GW", (context) =>
-          dispatch(context, ["Generator"], true, true),
+        result(
+          "Dispatch by carrier",
+          "Generators’ p, stacked by carrier, with p_shed of the buses on top, GW",
+          (context) => dispatch(context, ["Generator"], true, true, true),
         ),
+        result("Load shedding", "p_shed summed over the buses, GW", loadShedding),
         result("Mean bus price", "marginal_price averaged over the AC buses", (context) =>
           meanPrice(context, false, "Mean price"),
         ),
@@ -498,7 +516,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
         ),
         result(
           "Optimised dispatch by component",
-          "Output (positive p; a link’s delivery at its output) summed over the time window, weighted by snapshot hours, per component type, stacked by carrier, GWh. Stores, lines and loads left out",
+          "Output (positive p; a link’s delivery at its output) and the buses’ p_shed summed over the time window, weighted by snapshot hours, per component type, stacked by carrier, GWh. Stores, lines and loads left out",
           (context) => optimisedMix(context, "output", "ctype"),
         ),
       ];
@@ -628,8 +646,15 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
           (actual) => `Generators’ ${actual ? "p_nom_opt" : "p_nom"} per carrier, MW`,
           (context, actual) => capacityBars(context, ["Generator"], "carrier", "MW", actual),
         ),
-        result("Dispatch", "Generators’ p, stacked by carrier, GW", (context) =>
-          dispatch(context, ["Generator"], true, true),
+        result(
+          "Dispatch",
+          "Generators’ p, stacked by carrier, with p_shed of the buses on top, GW",
+          (context) => dispatch(context, ["Generator"], true, true, true),
+        ),
+        result(
+          "Load shedding",
+          level.kind === "bus" ? "p_shed, GW" : "p_shed summed over the buses here, GW",
+          loadShedding,
         ),
         result(
           "Optimised capacity by bus",
@@ -638,7 +663,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
         ),
         result(
           "Optimised dispatch by bus",
-          `Output (positive p; a link’s delivery at its output) summed over the time window, weighted by snapshot hours, ${perBus}, stacked by carrier, GWh. Stores, lines and loads left out; links count at bus0`,
+          `Output (positive p; a link’s delivery at its output) and p_shed summed over the time window, weighted by snapshot hours, ${perBus}, stacked by carrier, GWh. Stores, lines and loads left out; links count at bus0`,
           (context) => optimisedMix(context, "output", by),
         ),
       ];

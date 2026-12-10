@@ -20,6 +20,7 @@ import {
   loadPicked,
   loadPower,
   levelBusesSql,
+  loadShed,
 } from "../chart/chart-sql";
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
@@ -170,7 +171,7 @@ describe("chart SQL", () => {
     await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
     await loadOptimisedMix(query, "capacity", "ctype");
     await loadOptimisedMix(query, "output", "bus");
-    for (const sql of queries) {
+    for (const sql of queries.filter((sql) => sql.includes("GROUP BY"))) {
       expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
         `> ${NEGLIGIBLE}`,
       );
@@ -186,5 +187,35 @@ describe("chart SQL", () => {
     expect(sql).toContain("WHEN m.ctype = 'StorageUnit' THEN greatest(p.value, 0)");
     expect(sql).toContain("WHEN m.ctype = 'Line' THEN abs(p.value)");
     expect(sql).toContain("WHEN m.ctype = 'Generator' THEN p.value");
+  });
+
+  const storesShed = (found: boolean) =>
+    vi.mocked(handle.serverQuery).mockImplementationOnce(async (sql: string) => {
+      queries.push(sql);
+      return [{ found }] as never[];
+    });
+
+  it.each([
+    ["the shed load", () => loadShed(query)],
+    ["the dispatch by bus", () => loadOptimisedMix(query, "output", "bus")],
+  ])("reads p_shed into %s only where the result stores it", async (_name, load) => {
+    const shedView = `${handle.prefix}.attributes."p_shed"`;
+    storesShed(false);
+    await load();
+    expect(queries[0]).toContain("attribute = 'p_shed'");
+    expect(queries.join("\n")).not.toContain(shedView);
+    queries.length = 0;
+    storesShed(true);
+    await load();
+    expect(queries.at(-1)).toContain(shedView);
+    expect(queries.at(-1)).toContain("bus_location");
+  });
+
+  it("stacks the shed load per bus, weighted by snapshot hours", async () => {
+    storesShed(true);
+    await loadOptimisedMix(query, "output", "bus-ctype");
+    const sql = queries.at(-1)!;
+    expect(sql).toContain("s.bus || ' · ' || 'Load shedding' AS category");
+    expect(sql).toContain("sum(s.value * coalesce(w.value, 1))");
   });
 });

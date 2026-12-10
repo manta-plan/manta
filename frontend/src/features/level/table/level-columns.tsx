@@ -640,32 +640,52 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
       value: (row) => row.gen_capacity_opt,
       render: (row) => formatCell(row.gen_capacity_opt),
     });
-    const price = (row: LocationRow): PickedSeries | null =>
-      row.price_bus
-        ? {
-            entity: row.price_bus,
-            ctype: "Bus",
-            attribute: "marginal_price",
-            bus: row.price_bus,
-            unit: "€/MWh",
-          }
-        : null;
-    columns.push({
-      key: "marginal_price",
-      header: "marginal_price [€/MWh]",
-      description: "The price at the location’s own bus, from the run result",
-      kind: "series",
-      series: price,
-      value: (row) => (price(row) ? SERIES_VALUE : null),
-      render: (row) => {
-        const series = price(row);
-        return series ? (
-          <SeriesChip series={series} hours={ctx.hours} />
-        ) : (
-          <span className="text-surface-500">—</span>
-        );
-      },
-    });
+    columns.push(
+      busSeriesColumn(
+        ctx,
+        "marginal_price",
+        "€/MWh",
+        "The price at the location’s own bus, from the run result",
+        (row) => row.price_bus,
+      ),
+      busSeriesColumn(
+        ctx,
+        "p_shed",
+        "MW",
+        "The load shed at the location’s own bus, from the run result",
+        (row) => row.shed_bus,
+      ),
+    );
   }
   return columns;
+}
+
+/** A series column of the location's own bus: a chip where `busOf` names one storing `attribute`. */
+function busSeriesColumn(
+  ctx: ColumnContext,
+  attribute: string,
+  unit: string,
+  description: string,
+  busOf: (row: LocationRow) => string | null,
+): TableColumn<LocationRow> {
+  const pick = (row: LocationRow): PickedSeries | null => {
+    const bus = busOf(row);
+    return bus ? { entity: bus, ctype: "Bus", attribute, bus, unit } : null;
+  };
+  return {
+    key: attribute,
+    header: withUnit(attribute, unit),
+    description,
+    kind: "series",
+    series: pick,
+    value: (row) => (pick(row) ? SERIES_VALUE : null),
+    render: (row) => {
+      const series = pick(row);
+      return series ? (
+        <SeriesChip series={series} hours={ctx.hours} />
+      ) : (
+        <span className="text-surface-500">—</span>
+      );
+    },
+  };
 }
