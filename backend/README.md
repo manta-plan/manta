@@ -145,6 +145,7 @@ Never add a line for a new finding; remove the secret instead.
 
 The only real secret the backend needs is the Gemini API key for the chat.
 It goes in your 1password secret manager, never in git.
+A deployed instance needs no key at all: with `CHAT_AUTH_MODE=gcp_service_account` the backend calls Vertex AI with a short-lived token from Application Default Credentials (see [AI chat](../docker/README.md#ai-chat)).
 
 ## Testing
 

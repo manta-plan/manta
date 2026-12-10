@@ -337,7 +337,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already, and so are the settings of the [AI chat](#ai-chat).
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -407,7 +407,8 @@ A playbook run has no container of its own: the process that runs its steps one 
 
 #### Prepare a project
 
-A VM sends logs and metrics as a service account of its hosting project, `manta-vm-monitoring`, which may write logs and metrics and nothing else.
+A VM sends logs and metrics as a service account of its hosting project, `manta-vm-monitoring`, which may write logs and metrics.
+It may do nothing else, unless the project also lets it call Vertex AI for the [AI chat](#ai-chat).
 Every project that hosts a VM needs that service account once, before the first deployment that creates a VM there.
 The Deploy workflow may not create service accounts or grant roles, so someone who administers IAM in the project runs these commands, with their own `gcloud` login:
 
@@ -499,11 +500,58 @@ To add it, stop the VM, give it the service account, start it, and deploy again:
 gcloud compute instances stop <vm_name> --zone <zone> --project <project>
 gcloud compute instances set-service-account <vm_name> --zone <zone> --project <project> \
   --service-account manta-vm-monitoring@<project>.iam.gserviceaccount.com \
-  --scopes logging-write,monitoring-write
+  --scopes cloud-platform
 gcloud compute instances start <vm_name> --zone <zone> --project <project>
 ```
 
 The instance is down while the VM is stopped, and its address and data stay as they are.
+With the `cloud-platform` scope, the roles of the service account alone decide what the VM may do.
+
+### AI chat
+
+The chat is off on an instance unless you turn it on.
+On a VM it runs on Gemini through Vertex AI, and calls it as the VM's service account, with Application Default Credentials.
+No API key and no key file are involved.
+
+#### Prepare a project
+
+Someone who administers IAM in the hosting project runs these commands once, after the ones under [Monitoring](#monitoring):
+
+```bash
+project=<project>
+account="manta-vm-monitoring@$project.iam.gserviceaccount.com"
+
+gcloud services enable aiplatform.googleapis.com --project "$project"
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/aiplatform.user
+```
+
+The first command turns Vertex AI on in the project.
+The second lets the service account call its models, and gives it no other right.
+
+The VM also needs the access scope `cloud-platform`.
+A VM that the workflow creates has it.
+A VM created earlier has the scopes `logging-write` and `monitoring-write` only: change them with the commands under [Add monitoring to an existing VM](#add-monitoring-to-an-existing-vm).
+
+Every container on the VM can get a token of the service account, and that includes the containers that run a user's playbook.
+So set a budget alert on the project.
+
+#### Turn the chat on
+
+Set these variables on the VM's environment in GitHub (see [Instance settings](#instance-settings)), then deploy.
+None is a secret.
+
+| Variable                               | Value                                                                                        |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `CHAT_ENABLED`                         | `true`                                                                                       |
+| `CHAT_AUTH_MODE`                       | `gcp_service_account`                                                                        |
+| `CHAT_BASE_URL`, `CHAT_EMBED_BASE_URL` | `https://aiplatform.googleapis.com/v1/projects/<project>/locations/global/endpoints/openapi` |
+| `CHAT_MODEL`                           | the model that answers, such as `google/gemini-3.5-flash-lite`                               |
+| `CHAT_EMBED_MODEL`                     | the model that embeds the docs and the questions, such as `google/gemini-embedding-2`        |
+
+With `CHAT_ENABLED` set to `true`, every deployment also runs `docs-ingest` ([`docker/compose-deploy.yaml`](docker/compose-deploy.yaml)), which brings the chat's docs index in line with the `docs/` folder of the deployed commit.
+It embeds new and changed pages, deletes removed ones, and skips the rest.
+If it fails, the deployment still succeeds and the workflow shows a warning: `docker logs manta-docs-ingest-1` on the VM has the reason.
 
 ### Summary
 
