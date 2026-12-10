@@ -156,7 +156,8 @@ Every stream ends with exactly one `result` or one `error` line.
 The 200 goes out before the call ends, so a failure after the first line reports itself only in the `error` line.
 A failure before the first line still answers its status code, such as 404, 409, or 422.
 The backend and Caddy pass each line on as it arrives, with no buffering of the response.
-The backend's wait of 60 seconds for the session then applies between two lines, not to the whole call.
+The backend's wait of 60 seconds for the session then applies between two chunks of the response, not to the whole call.
+A session start makes its own lines, so that wait does not bound it.
 A stream that ends without a `result` or `error` line is a lost session for the frontend, which opens the session again.
 A small indicator in the frontend shows the step of each call in flight.
 
@@ -172,7 +173,10 @@ The backend streams the steps of `POST .../datarecord-session` as it takes them.
 
 - `start` is the start of the container, and `health` is the wait of up to 30 seconds for its health check.
 - When a session runs already, the answer is its `result` line alone.
-- The backend holds the lock on the session's row for the whole start, as it does today, so a second `POST` waits for the lock and then answers the `result` line alone.
+- A start that fails after the first line answers 200 and ends in an `error` line, in place of the 503 it answers without this section.
+- A client that disconnects during the start can leave a container that no row names, until the sweep of orphans removes it.
+- The backend holds the lock on the session's row for the whole start, as it does today, in a database session of its own, so a second `POST` waits for the lock and then answers the `result` line alone.
+  A `PUT` of a registration holds no lock on the row while it passes the lines on.
 - The indicator shows "Starting the session", then "Waiting for the session".
 
 ### Progress of a registration
@@ -181,18 +185,21 @@ The session streams the steps of a `PUT` as each step of the build starts.
 
 ```text
 {"type": "step", "step": "views"}
-{"type": "step", "step": "packs"}
+{"type": "step", "step": "static"}
 {"type": "step", "step": "summary", "done": 12, "total": 40}
+{"type": "step", "step": "packs"}
 {"type": "result", "result": {"name": "...", "prefix": "...", "manifest": {...}, "views": {...}}}
 ```
 
 - The `result` is the description of the registration, which `GET` also answers.
   A request that the session refuses, or a revision that the store does not have, answers 404 or 422 before any line.
+- A diff streams a `diff` step in place of `views`.
 - `create_summary` fills `attribute_summary` with one statement per attribute, in place of one statement for all attributes, so the session can count `done` out of `total`.
-- A `PUT` of a name that the session is building joins that build, and streams its lines from the current step on.
+- A `PUT` that repeats the request of the build in progress for its name joins that build, and streams its lines from the current step on.
+  A `PUT` of the same name with another request waits for that build, and then builds its own.
   A `PUT` of a name that is ready answers its `result` line at once.
 - `registrations.ts` reads the lines of each `PUT` in flight and publishes its step.
-  The indicator shows it, such as "Preparing Base case: summary 12 of 40", and the progress bar of [#659](https://github.com/manta-plan/manta/pull/659) can show `done` out of `total` in place of its eased value.
+  The indicator shows it, such as "Preparing a revision: summary 12 of 40", with the name of the scenario or result once a caller passes it, and the progress bar of [#659](https://github.com/manta-plan/manta/pull/659) can show `done` out of `total` in place of its eased value.
 
 ### Other options
 
