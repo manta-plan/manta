@@ -11,6 +11,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+POOL_SIZE = 20
+"""How many connections the engine keeps open between requests."""
+
+MAX_OVERFLOW = 20
+"""How many more connections the engine opens under load. With `POOL_SIZE` that is one
+for each of the 40 threads Starlette runs the routes on. A request keeps its connection
+while it waits on Keycloak, S3 or Docker, so SQLAlchemy's default of 15 ran out once more
+than 15 such requests overlapped, and each further request failed after 30 seconds."""
+
 
 def database_url() -> str:
     load_dotenv()
@@ -24,7 +33,7 @@ def database_url() -> str:
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(database_url())
+    return create_engine(database_url(), pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW)
 
 
 def get_db_session() -> Generator[Session]:
