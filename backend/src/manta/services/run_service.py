@@ -125,7 +125,7 @@ class PrefectUnavailableError(Exception):
 
 
 def ensure_prefect_ready() -> None:
-    """Called once at app startup (see main.create_app()) — confirms the
+    """Called once at app startup (see main.prepare()) — confirms the
     configured Prefect API (PREFECT_API_URL) is actually reachable, the same
     way S3FileStorageService.ensure_bucket_exists() confirms S3 is."""
     with get_client(sync_client=True) as client:

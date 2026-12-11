@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 497                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------- |
-| Status     | Implemented in [#498](https://github.com/manta-plan/manta/pull/498), 2 December 2026   |
+| Status     | Implemented in [#498](https://github.com/manta-plan/manta/pull/498), 2 December 2026. [ADR 666](0666-let-a-deploy-run-override-the-settings-of-an-instance.md) supersedes the order in which a value is looked up. |
 | Decided in | _To be filled in by the author: the issue, meeting or PR where this was decided._      |
 
 > [!NOTE]

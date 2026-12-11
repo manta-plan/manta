@@ -112,6 +112,13 @@
                 "title": "Parallel",
                 "type": "string"
               },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
+              },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
@@ -363,6 +370,13 @@
                 "title": "Parallel",
                 "type": "string"
               },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
+              },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
@@ -612,6 +626,13 @@
                 ],
                 "title": "Parallel",
                 "type": "string"
+              },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
               },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
@@ -894,6 +915,13 @@
                 ],
                 "title": "Parallel",
                 "type": "string"
+              },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
               },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,

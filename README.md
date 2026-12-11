@@ -127,6 +127,8 @@ uv run uvicorn manta.main:app --reload --host 0.0.0.0 --port 8000
 
 On startup the backend applies database migrations, creates the storage bucket and checks that Prefect is reachable, then serves the API on `localhost:8000`.
 `--reload` restarts it whenever you save a file under `backend/`.
+This command runs one process, whatever `APP_WORKERS` sets.
+To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
 
 #### 3. Start the frontend
 
@@ -300,6 +302,7 @@ The inputs are:
 | `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
 | `gcp_project`  | GCP project that hosts the VM                                                       |
 | `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
+| `disk_size_gb` | boot disk size of a new VM, in GB (default 100)                                     |
 | `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
 | `reset_data`   | delete the instance's data (database, files, users) first                           |
 | `dry_run`      | only check the configuration, authentication and permissions                        |
@@ -312,10 +315,61 @@ The older series that accept Persistent Disk, such as E2 and N2, get `pd-balance
 Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
 So does a bare metal machine type of any series, such as `c3-standard-192-metal`.
 
+`disk_size_gb` also applies only when the workflow creates the VM.
+If the VM already exists, it keeps its boot disk, and the workflow warns when you enter a different size.
+To give an existing VM more disk, resize the disk in GCP.
+
 The workflow creates a VM in the zone of the repository variable `GCP_ZONE`.
 To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment.
 The workflow looks for a VM only in that zone, so if you change the zone of an existing VM, the next deployment creates a second VM there.
 The [user sync](tools/user-sync/README.md) takes the zone from the VM's entry in `USER_SYNC_INSTANCES`, so set `zone` there too.
+
+Below `dry_run`, the form has one optional input for each limit of the instance, and one for the number of backend workers.
+The table below shows them.
+
+| Input                                | Setting it overrides                                             |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| `manta_block_memory_limit_mb`        | memory limit of a block container, in MiB (`0` is no limit)      |
+| `manta_block_cpu_limit`              | CPU limit of a block container, such as `4` or `2.5` (`0` is no limit) |
+| `datarecord_session_memory_limit_mb` | memory limit of a datarecord session container, in MiB (`0` is no limit) |
+| `datarecord_session_cpu_limit`       | CPU limit of a datarecord session container (`0` is no limit)    |
+| `manta_max_concurrent_playbook_runs` | runs that go at once on the instance                             |
+| `manta_max_concurrent_runs_per_user` | active runs one user may have                                    |
+| `guest_logins_per_client_per_hour`   | guest sign-ins per hour from one address                         |
+| `guest_logins_per_hour`              | guest sign-ins per hour in total                                 |
+| `manta_block_timeout_seconds`        | longest time one block may run, in seconds                       |
+| `manta_playbook_timeout_seconds`     | longest time a playbook run may take, in seconds                 |
+| `datarecord_session_max_idle_minutes` | minutes an unused datarecord session is kept                    |
+| `app_workers`                        | processes that serve the backend                                 |
+
+Each input has the name of its setting in [`backend/.env`](backend/.env), in lower case.
+If you leave an input empty, the instance uses its [instance setting](#instance-settings) of that name, or the default in `backend/.env`.
+An input applies to that deployment only: the next deployment that leaves it empty goes back to the instance setting or the default.
+So use an input to try a value, and an instance setting to keep it.
+The workflow checks that each input is a number before it builds anything, and lists the inputs you filled in on the run's summary page.
+
+The defaults in `backend/.env` are for a `c4-highmem-4` VM, which has 4 virtual cores and 31 GB of memory.
+If you deploy to another machine type, consider other values for the settings that depend on the machine.
+The table below shows those settings, with the values for two larger machine types.
+It also has the memory limit of a session, which is the same on every machine.
+
+| Setting                              | `c4-highmem-4`, the default | `c4-highmem-48` | `c4-highmem-96` |
+| ------------------------------------ | --------------------------- | --------------- | --------------- |
+| Virtual cores and memory             | 4 and 31 GB                 | 48 and 372 GB   | 96 and 744 GB   |
+| `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` | 2                           | 24              | 48              |
+| `MANTA_MAX_CONCURRENT_RUNS_PER_USER` | 1                           | 2               | 2               |
+| `MANTA_BLOCK_MEMORY_LIMIT_MB`        | 10240                       | 12288           | 12288           |
+| `MANTA_BLOCK_CPU_LIMIT`              | 1                           | 1               | 1               |
+| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 1536                        | 1536            | 1536            |
+| `DATARECORD_SESSION_CPU_LIMIT`       | 1                           | 2               | 2               |
+| `GUEST_LOGINS_PER_HOUR`              | 60                          | 300             | 600             |
+| `APP_WORKERS`                        | 2                           | 4               | 4               |
+
+Only the values for the `c4-highmem-48` are measured: in the stress tests of [#328](https://github.com/manta-plan/manta/issues/328), that VM held 100 active users with them.
+The values for the other two machine types are scaled from those measurements, and are not measured on those machines.
+As a rule, allow one run at once for each physical core of the machine, which is half of its virtual cores.
+On the `c4-highmem-48`, eight backend workers were no faster than four, so the `c4-highmem-96` keeps four.
+The workflow adds a notice to a run that names another machine type and leaves one of these inputs empty.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
@@ -343,6 +397,7 @@ A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
    `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   So are the settings that the [Deploy form](#deploying) has an input for.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -353,6 +408,7 @@ A deployment injects them into the backend from GitHub:
 
 A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
+An input of the Deploy form that is filled in wins over the secret or variable of the same name, for that deployment.
 A value must not contain a single quote or a line break.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
 

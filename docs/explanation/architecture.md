@@ -182,7 +182,10 @@ Two one-shot services run when the stack starts and then exit.
 
 ## Inside the backend
 
-The backend is one FastAPI process.
+The backend is one FastAPI app.
+The `manta` command, which the backend image runs, serves it from as many worker processes as `APP_WORKERS` sets.
+Under `uvicorn --reload`, as in local development, the backend is one process.
+The workers count the guest sign-in limits and the chat limits together, in files that they share ([ADR 328](../contributing/decisions/0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md)).
 Each route checks its request and hands it to one service, and each service holds the logic for one kind of thing.
 
 ```mermaid

@@ -16,8 +16,9 @@ from manta.routes.v1.requests.datarecord_session_request import (
     PutDatarecordSessionRegistrationRequest,
     RegistrationName,
 )
-from manta.services.auth_service import authenticated_user
+from manta.services.auth_service import authenticated_user, oauth2_scheme
 from manta.services.datarecord_session_service import DatarecordSessionService
+from manta.services.quack_auth_service import QuackAuthService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_session_result import (
     DatarecordSessionRegistrationResult,
@@ -121,10 +122,10 @@ def delete_datarecord_session_registration(
 )
 def check_datarecord_session_quack_auth(
     x_manta_project: Annotated[UUID, Header()],
-    service: DatarecordSessionService = Depends(),
-    current_user: AuthenticatedUserResult = Security(authenticated_user),
+    service: QuackAuthService = Depends(),
+    token: str = Security(oauth2_scheme),
 ) -> Response:
-    result = service.quack_upstream(x_manta_project, user=current_user)
+    upstream = service.upstream(x_manta_project, token)
     return Response(
-        status_code=status.HTTP_204_NO_CONTENT, headers={"X-Session-Upstream": result.upstream}
+        status_code=status.HTTP_204_NO_CONTENT, headers={"X-Session-Upstream": upstream}
     )
