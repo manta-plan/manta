@@ -13,6 +13,7 @@ import {
   LuPencil,
   LuPencilLine,
   LuPlus,
+  LuSave,
   LuTrash2,
   LuX,
 } from "react-icons/lu";
@@ -24,6 +25,7 @@ import { skeletonWidth } from "../../project/lib/skeleton";
 import { useProjectStore } from "../../project/store/project-store";
 import { SidebarEmptyState } from "../../project/components/sidebar-empty-state";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
+import { hasUnsavableChange, NEW_ENTITY_UNSAVABLE } from "../../project/lib/draft-save";
 import {
   describeNewEntity,
   describeOp,
@@ -33,7 +35,9 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
+import { loadDraftBase } from "./save-sql";
 import { beforeAfter, useDraftFigures } from "./use-draft-figures";
 import { useRecordDrafts, useShownDraft } from "../../project/lib/use-shown-draft";
 import { useOpenRecordPage } from "../../project/lib/use-record-page";
@@ -297,6 +301,34 @@ export function RecordScenariosPanel({
           );
         })}
       </div>
+      <SaveNote />
+    </div>
+  );
+}
+
+// What the last save left out: shown under the list until dismissed.
+function SaveNote() {
+  const note = useProjectStore((s) => s.draftSaveNote);
+  const dismiss = useProjectStore((s) => s.dismissDraftSaveNote);
+  if (!note || note.leftOut === 0) return null;
+  return (
+    <div
+      role="status"
+      className="border-surface-700 text-surface-300 flex shrink-0 items-start gap-2 border-t px-3 py-2 text-[11px] leading-4"
+    >
+      <span className="min-w-0 flex-1">
+        Saved “{note.label}”. {plural(note.leftOut, "entity had", "entities had")} no value to
+        change and {note.leftOut === 1 ? "was" : "were"} left out.
+      </span>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onClick={dismiss}
+        className="text-surface-500 hover:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+      >
+        <LuX size={11} />
+      </button>
     </div>
   );
 }
@@ -319,13 +351,24 @@ function DraftRows({
   const [isOpen, setIsOpen] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
+  const saveDraftToProject = useProjectStore((s) => s.saveDraftToProject);
+  const dismissDraftSave = useProjectStore((s) => s.dismissDraftSave);
+  const save = useProjectStore((s) => s.draftSaves[draft.id]);
+  const { period } = usePeriods();
+  const saving = save?.saving === true;
+  const unsavable = hasUnsavableChange(draft);
   const count = draft.changes.length;
-  const action = (label: string, Icon: typeof LuPlus, onClick?: () => void) => (
+  const action = (
+    label: string,
+    Icon: typeof LuPlus,
+    onClick?: () => void,
+    unavailable = COMING_SOON_HINT.toLowerCase(),
+  ) => (
     <button
       type="button"
-      aria-label={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      aria-label={onClick ? label : `${label} (${unavailable})`}
       aria-disabled={!onClick || undefined}
-      title={onClick ? label : `${label} (${COMING_SOON_HINT.toLowerCase()})`}
+      title={onClick ? label : `${label} (${unavailable})`}
       onClick={(event) => {
         event.stopPropagation();
         onClick?.();
@@ -362,7 +405,7 @@ function DraftRows({
           Draft
         </span>
         <span className="text-surface-500 ml-auto shrink-0 text-[11px] group-focus-within:hidden group-hover:hidden">
-          {plural(count, "change", "changes")}
+          {saving ? "Saving…" : plural(count, "change", "changes")}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
           {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
@@ -370,9 +413,60 @@ function DraftRows({
           {action("Rename or describe", LuPencil, () =>
             openScenarioDialog({ mode: "edit", draftId: draft.id }),
           )}
+          {action(
+            saving ? "Saving to the project…" : "Save to the project",
+            LuSave,
+            unsavable || saving || period === null || count === 0
+              ? undefined
+              : () =>
+                  void saveDraftToProject(draft.id, (handle) =>
+                    loadDraftBase(handle, draft.changes, period),
+                  ),
+            saving
+              ? "in progress"
+              : unsavable
+                ? NEW_ENTITY_UNSAVABLE
+                : count === 0
+                  ? "the draft has no changes"
+                  : "reading the period",
+          )}
           {action("Delete the draft", LuTrash2, () => setIsDeleting(true))}
         </span>
       </div>
+      {save?.confirm && (
+        <div role="alert" className="text-surface-300 py-1 pr-2 pl-11 text-[11px] leading-4">
+          {save.confirm}{" "}
+          <button
+            type="button"
+            className="text-accent-400 hover:text-accent-300 underline outline-none"
+            onClick={() =>
+              void saveDraftToProject(
+                draft.id,
+                (handle) => loadDraftBase(handle, draft.changes, period!),
+                true,
+              )
+            }
+          >
+            Save anyway
+          </button>
+          {" · "}
+          <button
+            type="button"
+            className="text-surface-400 hover:text-surface-200 underline outline-none"
+            onClick={() => dismissDraftSave(draft.id)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {save?.error && (
+        <div
+          role="alert"
+          className="text-danger-400 py-1 pr-2 pl-11 text-[11px] leading-4 break-words"
+        >
+          Not saved: {save.error}
+        </div>
+      )}
       {isOpen &&
         draft.changes.map((change, index) => (
           <DraftChangeRow

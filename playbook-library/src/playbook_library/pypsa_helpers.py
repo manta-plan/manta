@@ -191,18 +191,26 @@ def decided_capacities(rev: Revision) -> pd.Series:
     return pd.concat(frames) if frames else pd.Series(dtype=float)
 
 
-def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
-    """Fix in `n` the capacity of each asset that `decided` has one for, matched by name.
+def pin_capacity(static: pd.DataFrame, attr: str, capacity: pd.Series) -> None:
+    """Fix each asset of `static` that `capacity` names at that capacity of `attr`.
 
-    Each such asset takes its capacity as given and is not extendable, so a solve
-    cannot change it. An asset that `decided` lacks keeps its settings.
+    The asset is no longer extendable, so a solve cannot change it. Its minimum and maximum
+    capacity become that capacity too, so no bound it was decided within can sit a rounding
+    error away from it.
+    """
+    for column in [attr, attr + "_min", attr + "_max"]:
+        static.loc[capacity.index, column] = capacity
+    static.loc[capacity.index, attr + "_extendable"] = False
+
+
+def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
+    """Pin in `n` the capacity of each asset that `decided` has one for, matched by name.
+
+    An asset that `decided` lacks keeps its settings.
     """
     for c in n.components[BUILT_COMPONENTS]:
-        attr = nominal_attr(c.name)
-        static = c.static
-        fixed = static.index.intersection(decided.index)
-        static.loc[fixed, attr] = decided[fixed]
-        static.loc[fixed, attr + "_extendable"] = False
+        fixed = c.static.index.intersection(decided.index)
+        pin_capacity(c.static, nominal_attr(c.name), decided[fixed])
 
 
 def refuse_undecided_capacities(n: pypsa.Network) -> None:

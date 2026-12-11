@@ -5,7 +5,7 @@
 import { useContext, useMemo, useState } from "react";
 import { BUILT_IN_ELEMENT_SPECS } from "../lib/built-in-element-specs";
 import { DIFFERENCE_ELEMENT_ID } from "../lib/difference-options";
-import { querySql } from "../lib/custom-query";
+import { querySql, type Resolution } from "../lib/custom-query";
 import { ResultContext } from "../lib/result-comparison";
 import type { CustomItem } from "../lib/element-sets";
 import type { ViewState } from "../../project/store/types";
@@ -49,6 +49,8 @@ function QueryBuiltInElement({
   );
   // The read-only editor's tab (Builder or SQL); nothing else about a built-in changes.
   const [mode, setMode] = useState<CustomItem["mode"]>("builder");
+  // The one setting a reader of a built-in changes: how finely its snapshot axis is grouped.
+  const [resolution, setResolution] = useState<Resolution | undefined>(undefined);
   const item = useMemo<CustomItem>(
     () => ({
       id: elementId,
@@ -57,11 +59,14 @@ function QueryBuiltInElement({
       sql: querySql(spec.query),
       title: spec.label,
       subtitle: spec.subtitle,
-      query: spec.query,
+      query: resolution ? { ...spec.query, resolution } : spec.query,
       chart: spec.chart,
+      options: spec.options,
       mapViewState,
+      overlay: spec.overlay,
+      mapScale: spec.mapScale,
     }),
-    [elementId, spec, mode, mapViewState],
+    [elementId, spec, mode, mapViewState, resolution],
   );
   const result = useMemo(() => ({ id: resultId, label: resultName }), [resultId, resultName]);
   return (
@@ -71,6 +76,7 @@ function QueryBuiltInElement({
       onChange={(patch) => {
         if (patch.mapViewState) setMapViewState(patch.mapViewState);
         if (patch.mode) setMode(patch.mode);
+        if (patch.query) setResolution(patch.query.resolution);
       }}
       onDuplicate={noop}
       selectedRun={result}

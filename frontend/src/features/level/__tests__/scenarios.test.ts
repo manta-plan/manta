@@ -2,11 +2,13 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyChanges,
   draftScenarioOptions,
   isChangeable,
+  loadProjectDrafts,
+  saveProjectDrafts,
   targetMatches,
   toChangeSet,
   type DraftScenario,
@@ -15,6 +17,7 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Revision } from "../../project/lib/record-server/types";
 import { loadDraftFigures, loadMatches } from "../scenarios/change-sql";
 import { filterWords, opWords, plural } from "../scenarios/change-wording";
+import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
 
 const draft: DraftScenario = {
@@ -80,6 +83,38 @@ describe("toChangeSet", () => {
         values: { p_nom: 2 },
       },
     ]);
+  });
+});
+
+describe("draft storage", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps a draft with a multiply, an add and a set change across a reload", () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+    });
+
+    const added: DraftScenario = {
+      ...draft,
+      changes: [
+        ...draft.changes,
+        {
+          id: "c4",
+          kind: "attribute",
+          attribute: "marginal_cost",
+          target: { kind: "filter", ctype: "Generator", carrier: "gas", location: null },
+          op: "add",
+          value: 4,
+        },
+      ],
+    };
+
+    saveProjectDrafts("project", [added]);
+
+    expect(loadProjectDrafts("project"), "the draft comes back as it was saved").toEqual([added]);
+    expect(loadProjectDrafts("other"), "another project has no drafts").toEqual([]);
   });
 });
 
@@ -191,5 +226,62 @@ describe("change SQL", () => {
     expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");
+  });
+});
+
+describe("draftParent", () => {
+  const revision = (name: string, kind: Revision["kind"], parent: string | null) =>
+    ({
+      name,
+      id: name,
+      kind,
+      parent,
+      label: name,
+      description: "",
+      open: true,
+      results: [],
+    }) as Revision;
+  const revisions = [
+    revision("base", "scenario", null),
+    revision("wind", "scenario", "base"),
+    revision("run-1", "result", "wind"),
+    revision("orphan-run", "result", null),
+  ];
+
+  it("starts a draft from the scenario shown, or the one a run result ran", () => {
+    expect(draftParent(revisions, "wind")?.name).toBe("wind");
+    expect(draftParent(revisions, "run-1")?.name, "a result's own scenario").toBe("wind");
+  });
+
+  it("offers no parent when the shown revision is a result without a scenario, or unknown", () => {
+    expect(draftParent(revisions, "orphan-run")).toBeNull();
+    expect(draftParent(revisions, "missing")).toBeNull();
+    expect(draftParent(revisions, null)).toBeNull();
+  });
+
+  it("gives the dialog's scenario list the same current scenario the save uses", () => {
+    const mine = {
+      id: "d1",
+      recordId: "r",
+      parent: "wind",
+      name: "Mine",
+      description: "",
+      changes: [],
+    } as unknown as DraftScenario;
+    const current = draftParent(revisions, "run-1")?.name ?? null;
+    const field = draftScenarioOptions([mine], {
+      recordId: "r",
+      revisions,
+      shown: current,
+      newValue: "new",
+    });
+    expect(
+      field.options.find((option) => option.value === "new")?.disabled,
+      "new from wind",
+    ).toBeUndefined();
+    expect(
+      field.usable.map((item) => item.id),
+      "the draft on wind is usable from its result",
+    ).toEqual(["d1"]);
   });
 });

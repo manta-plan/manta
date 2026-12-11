@@ -65,7 +65,9 @@ Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **C
 
 ## Follow a run
 
-The **Recent runs** table lists each run with its status and the time it started.
+The **Recent runs** table lists each run with its status, the time you created it, and its duration.
+The duration counts from when the run began to run, not from when you created it, so the time a run spent queued is not part of it.
+For a run that is still running, the duration is the time it has taken so far.
 The counters above the table show how many runs the project has, and how many are running, completed, or scheduled.
 
 Manta runs a limited number of playbooks at once.
@@ -108,3 +110,5 @@ If the run finished before Manta could stop it, Manta shows a message that says 
 4. To fetch the latest lines of the log you have open, select **Refresh** in the details.
 
 Each log lists its messages in the order the run wrote them.
+Each message starts with the time the run wrote it, in UTC, such as `[2026-12-09 08:07:59 UTC]`.
+The run that comes with the **Example project** is the exception: its log has no times.

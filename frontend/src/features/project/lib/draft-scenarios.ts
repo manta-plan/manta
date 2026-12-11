@@ -7,7 +7,7 @@ import { sqlString } from "./record-server/client";
 import type { RecordHandle } from "./record-server/handle";
 
 // Draft scenarios: made on the Build tab, kept in the browser per project
-// until the backend can write them into the record as layers. A draft starts
+// until they are saved to the project (see draft-save). A draft starts
 // from one of the record's scenarios (its parent) and lists changes to its
 // inputs, applied in order: an attribute changed (`set` on an attribute, for
 // one entity or those matching some properties, in the vocabulary of
@@ -386,6 +386,8 @@ export interface ChangeDialogSeed {
   change?: DraftAttributeChange;
   target?: DraftChangeTarget;
   attribute?: string;
+  op?: DraftChangeOp;
+  value?: string;
 }
 
 /** What the New entity dialog opens with: a draft to add to (else it asks), a new entity to edit, or what to prefill. */
