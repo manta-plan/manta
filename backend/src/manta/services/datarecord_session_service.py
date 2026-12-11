@@ -154,6 +154,17 @@ class DatarecordSessionService:
         self._touch(session)
         return api
 
+    def require_answering(self, api: DatarecordSessionApiResult) -> None:
+        """Answer 409 `no_session` unless the session at `api` answers its health check, with no
+        row locked. A commit asks before it claims a revision, because a commit that cannot
+        reach the session answers 502 with the claim left behind, where a 409 leaves nothing."""
+        try:
+            healthy = self._send(api, "GET", "/health").is_success
+        except httpx2.HTTPError:
+            healthy = False
+        if not healthy:
+            raise no_session(api.project)
+
     def commit(
         self, api: DatarecordSessionApiResult, request: dict[str, Any]
     ) -> CommitDatarecordSessionResult:
@@ -214,8 +225,9 @@ class DatarecordSessionService:
         The shared lock waits until a start in progress ends. A stopped session answers 409
         `no_session` and its row stays as it is: only `open` restarts a session. There is no
         health check here, which would hold the lock for as long as a hung container takes to
-        answer: the call that follows a session that is gone fails to connect and answers the
-        same 409, and a call that times out keeps its 504."""
+        answer: a registration call that follows a session that is gone fails to connect and
+        answers the same 409, and a call that times out keeps its 504. A commit asks
+        `require_answering` once the lock is released."""
         session = (
             self.db.query(DatarecordSession)
             .filter_by(user_id=user.id, project_id=project.id)

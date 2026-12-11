@@ -98,6 +98,7 @@ RecordHandle.serverQuery
   `_check` takes a shared lock on the session's row (`FOR SHARE`), which waits until a start in progress ends.
   It runs no health check, which would hold the lock for as long as a hung container takes to answer: the call that follows a session that is gone fails to connect and answers the same 409.
   A session that is stopped answers 409 with the `code` `no_session`, and its row stays as it is.
+  A commit, which a failed connection would leave with a claim and a 502, asks the session's health check once `running` has released the lock, before it claims the revision, and a session that does not answer gives the same 409.
   Otherwise `running` marks the session as used, and returns it with the lock released, so the caller calls the session with no lock held.
   The Quack check reads the active row with no lock, and answers the same 409.
   Today the registration routes hold the lock through their call, to keep the table in step with the session, and `PUT`, `GET`, and the commit start a stopped session themselves.

@@ -265,6 +265,33 @@ def test_sweep_keeps_the_container_of_a_session_that_is_starting(
     assert len(starting) == 1
 
 
+def test_a_commit_to_a_session_that_stopped_answering_is_asked_before_any_claim(
+    db_engine: Engine,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    project_and_owner: tuple[Project, AuthenticatedUserResult],
+) -> None:
+    # Given an open session whose instance stops answering
+    launcher = datarecord_session_launcher
+    project, owner = project_and_owner
+    _open(db_engine, launcher, project, owner)
+    launcher.healthy = False
+
+    # When a commit asks whether the session answers
+    with _service(db_engine, launcher) as service:
+        api = service.running(project, owner)
+        with pytest.raises(HTTPException) as refused:
+            service.require_answering(api)
+
+    # Then the answer is the 409 no_session, which leaves nothing claimed
+    assert refused.value.status_code == 409
+    assert refused.value.detail["code"] == "no_session"
+
+    # And it passes once the session answers again
+    launcher.healthy = True
+    with _service(db_engine, launcher) as service:
+        service.require_answering(service.running(project, owner))
+
+
 def test_an_open_does_not_wait_for_a_slow_commit(
     db_engine: Engine,
     datarecord_session_launcher: FakeDatarecordSessionLauncher,
