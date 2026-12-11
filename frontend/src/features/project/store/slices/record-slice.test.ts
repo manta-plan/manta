@@ -156,6 +156,36 @@ describe("the record slice", () => {
     expect(revisions.find((revision) => revision.name === "x")?.open).toBe(true);
   });
 
+  it("registers the diff of a scenario that a refresh found, so its changes can be read", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    expect(get().record!.handle.diffs.has("z"), "z does not exist yet").toBe(false);
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({ id: "p1-z", parent: "p1-root", status: "committed", kind: null });
+      found.references.push({
+        name: "z",
+        kind: "scenario",
+        revision: "p1-z",
+        base: "root",
+        label: "z",
+        description: null,
+      });
+      return found;
+    });
+
+    await get().refreshRevisions();
+
+    expect(get().record!.handle.diffs.has("z"), "z has a diff registration").toBe(true);
+    expect(
+      api.putRegistration.mock.calls.some(
+        ([, , request]) => request.kind === "diff" && request.after === "p1-z",
+      ),
+      "the diff of z was registered",
+    ).toBe(true);
+  });
+
   it("keeps the record asked for last when an earlier load answers late", async () => {
     const error = vi.spyOn(console, "error");
     const get = createStore();

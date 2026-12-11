@@ -5,7 +5,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
-import { runResultSql } from "./record-result-source";
+import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
+import { BUILT_IN_QUERIES } from "./result-queries";
+import { conditions, elementSql, runResultSql } from "./record-result-source";
+import { EMPTY_FILTERS } from "./inspect-filters";
 
 const api = vi.hoisted(() => ({
   putRegistration: vi.fn(),
@@ -41,5 +44,111 @@ describe("result reads", () => {
       undefined,
     );
     expect(sqls.at(-1)).toContain(`${handle.prefix}.attributes.p`);
+  });
+
+  it("compile under the carrier roles they are given, not the ones saved since", async () => {
+    const handle = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
+    api.putRegistration.mockResolvedValue({
+      name: "n",
+      prefix: handle.prefix,
+      kind: "view",
+      views: {},
+      manifest: { schema: {} },
+    });
+    const sqls: string[] = [];
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return [];
+    });
+
+    await runResultSql(handle, "SELECT @shedding_carrier", { variable: [], shedding: "VOLL" });
+
+    expect(sqls.at(-1), "the captured roles reach the SQL").toContain("'VOLL'");
+  });
+});
+
+describe("the SQL of a query over snapshots", () => {
+  const prices = BUILT_IN_QUERIES.find((query) => query.name === "prices")!;
+  const sqlAt = (resolution?: "day" | "week") =>
+    elementSql(prices, {
+      query: {
+        table: "prices",
+        aggregate: "avg",
+        groupBy: ["snapshot"],
+        where: [],
+        orderBy: null,
+        limit: null,
+        resolution,
+      },
+      filters: EMPTY_FILTERS,
+    });
+
+  it("groups by the day or the week's Monday when asked, ordered by the group's first snapshot", () => {
+    expect(sqlAt()).toContain("'%-d %b %H:%M'");
+    expect(sqlAt("day")).toContain("strftime(@timestep(snapshot), '%-d %b') AS x");
+    expect(sqlAt("week")).toContain("date_trunc('week', @timestep(snapshot))");
+    expect(sqlAt("week")).toContain("epoch(min(@timestep(snapshot)))");
+    expect(sqlAt(), "each snapshot is its own group").toContain("epoch(any_value(");
+  });
+
+  it("ignores the resolution when the X axis isn't the snapshot", () => {
+    const sql = elementSql(prices, {
+      query: {
+        table: "prices",
+        aggregate: "avg",
+        groupBy: ["bus"],
+        where: [],
+        orderBy: null,
+        limit: null,
+        resolution: "day",
+      },
+      filters: EMPTY_FILTERS,
+    });
+
+    expect(sql).not.toContain("'%-d %b')");
+  });
+});
+
+describe("the week and country conditions", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+
+  it("keep everything while no week or country is picked", () => {
+    expect(conditions({ query, filters: EMPTY_FILTERS })).toEqual([
+      "CAST(\"bus_carrier\" AS VARCHAR) IN ('AC')",
+    ]);
+  });
+
+  it("keep the days of the picked week, counted from 1 January", () => {
+    const sql = conditions({ query, filters: { ...EMPTY_FILTERS, week: 2 } });
+    expect(sql.join(" ")).toContain(
+      "(dayofyear(make_date(2000, month(@timestep(snapshot)), day(@timestep(snapshot)))) - 1) // 7 + 1 = 2",
+    );
+  });
+
+  it("count the days of a time range in the leap-year-2000 calendar of the labels", () => {
+    const sql = conditions({
+      query: { ...query, where: follow("time_range") },
+      filters: { ...EMPTY_FILTERS, timeRange: [60, 120] },
+    });
+    expect(sql.join(" "), "a 1 March of any year is day 61").toContain(
+      "dayofyear(make_date(2000, month(@timestep(snapshot)), day(@timestep(snapshot)))) BETWEEN 60 AND 120",
+    );
+  });
+
+  it("keep the picked countries, quoted", () => {
+    const sql = conditions({ query, filters: { ...EMPTY_FILTERS, countries: ["DE", "O'N"] } });
+    expect(sql).toContain("\"country\" IN ('DE', 'O''N')");
+  });
+});
+
+describe("the latest period condition", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["merit-order-last-period"].query;
+
+  it("reads the record's last period in the query, whichever year that is", () => {
+    const sql = conditions({ query, filters: EMPTY_FILTERS }).join(" ");
+    expect(sql).toContain(
+      'CAST("period" AS VARCHAR) IN ((SELECT max(@period_text(snapshot)) FROM dimensions.snapshot))',
+    );
+    expect(sql, "no year is written into the built-in element").not.toContain("2050");
   });
 });

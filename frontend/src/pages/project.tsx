@@ -9,7 +9,11 @@ import { levelOfPageId } from "../features/level/level";
 import { AnalyseOverview } from "../features/analyse/components/analyse-overview";
 import { DataWorkspace } from "../features/analyse/components/data-workspace";
 import { DashboardWorkspace } from "../features/analyse/components/dashboard-workspace";
-import { builtInDashboardById } from "../features/analyse/data/dashboards";
+import {
+  BUILT_IN_DASHBOARDS,
+  builtInDashboardById,
+  isRetiredBuiltInDashboard,
+} from "../features/analyse/data/dashboards";
 import { dataPageOf, isDataPageId } from "../features/analyse/lib/data-pages";
 import { RecordPages } from "../features/level/record-pages";
 import { ProjectLayout } from "../features/project/components/project-layout";
@@ -105,6 +109,8 @@ export function ProjectPage() {
       dashboards.some((dashboard) => dashboard.id === detailId)
     ) {
       if (selectedDashboardId !== detailId) selectDashboard(detailId);
+    } else if (isRetiredBuiltInDashboard(detailId)) {
+      setLocation(projectAnalyseHref(projectId, BUILT_IN_DASHBOARDS[0].id));
     } else {
       setLocation(projectAnalyseHref(projectId));
     }
