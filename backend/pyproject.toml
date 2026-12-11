@@ -19,6 +19,9 @@ dependencies = [
     "datarecord[remote]==0.1.0a3",
     "docker>=7.2.0",
     "fastapi>=0.141.1",
+    # The chat's access token for Vertex AI, from Application Default Credentials.
+    # The `requests` extra is the transport a token is refreshed with.
+    "google-auth[requests]>=2.40.0",
     "httpx2>=2.9.1",
     # TODO(post-MVP): this is the same corner-cut flagged in runner/README.md
     # and docker/block-image.Dockerfile — depending on one concrete block

@@ -131,11 +131,11 @@ Three tests on the chat branch held fake secrets, and were removed for now:
 
 | Removed test | What it checked |
 | --- | --- |
-| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before Claude reads them. |
-| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to Claude. |
+| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before the chat model reads them. |
+| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to the chat model. |
 | `test_the_vector_engine_gives_up_connecting_within_seconds` in `tests/unit/config/test_vector_database_config.py` | The vector database URL is built from the `VECTOR_POSTGRES_*` environment variables, with a connect timeout. |
 
-The chat sends what its tools return to Claude, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
+The chat sends what its tools return to the chat model, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
 Until they come back, check that behaviour by hand when you change the redaction or a run tool.
 
 The fake values are still in the branch's history, in the commits that added these tests.
@@ -143,7 +143,7 @@ The fake values are still in the branch's history, in the commits that added the
 Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
 Never add a line for a new finding; remove the secret instead.
 
-The only real secret the backend needs is the Claude API key for the chat.
+The only real secret the backend needs is the Gemini API key for the chat.
 It goes in your 1password secret manager, never in git.
 
 ## Testing

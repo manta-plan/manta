@@ -178,7 +178,7 @@ nav:
           - contributing/decisions/0373-keep-registrations-only-in-the-running-session.md
           - contributing/decisions/0457-limit-the-memory-and-cpu-of-each-container-and-not-the-number-of-sessions.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
-          - contributing/decisions/0571-answer-the-chat-with-claude-from-the-docs-and-runs.md
+          - contributing/decisions/0571-answer-the-chat-with-gemini-from-the-docs-and-runs.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
           - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
           - contributing/decisions/0666-let-a-deploy-run-override-the-settings-of-an-instance.md

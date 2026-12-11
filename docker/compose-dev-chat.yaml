@@ -2,46 +2,19 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 
-# Opt-in docs index for the AI chat (local development only). Claude answers the
-# chat; Ollama here only embeds the docs and the questions with bge-m3. Kept out
-# of compose-dev-services.yaml on purpose: the backend's integration test stack
-# includes that file wholesale, and no test should pull or start a model server.
+# Opt-in docs index for the AI chat (local development only). Gemini answers the
+# chat and embeds the docs and the questions, so no model server runs here. Kept
+# out of compose-dev-services.yaml on purpose: the backend's integration test
+# stack includes that file wholesale, and no test should run the docs ingest.
 #
 # Layered on compose-dev-backend.yaml, whose backend image and vector-postgres
-# docs-ingest needs. `op run` puts the Claude key in CHAT_API_KEY (see
-# docker/README.md):
+# docs-ingest needs. `op run` puts the Gemini key in CHAT_API_KEY and
+# CHAT_EMBED_API_KEY (see docker/README.md):
 #
 #   op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml up
 name: manta
 
 services:
-  ollama:
-    image: ollama/ollama:latest
-    ports:
-      # Localhost only: Ollama has no authentication of its own.
-      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
-    volumes:
-      - ollama-models:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-  # Pulls the embedding model once, then exits. Re-running it is cheap: Ollama
-  # skips layers it already has.
-  ollama-init:
-    image: ollama/ollama:latest
-    depends_on:
-      ollama:
-        condition: service_healthy
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - ollama pull bge-m3
-    restart: "no"
-
   # One-shot on every `up`: embeds new and changed docs pages, deletes removed
   # ones, and skips the rest by their hash, then exits.
   docs-ingest:
@@ -50,7 +23,7 @@ services:
     env_file: ../backend/.env
     environment:
       CHAT_DOCS_DIR: /docs
-      CHAT_EMBED_BASE_URL: http://ollama:11434/v1
+      CHAT_EMBED_API_KEY: ${CHAT_EMBED_API_KEY:-}
       VECTOR_POSTGRES_HOST: vector-postgres
       VECTOR_POSTGRES_PORT: 5432
     volumes:
@@ -58,13 +31,8 @@ services:
     depends_on:
       vector-postgres:
         condition: service_healthy
-      ollama-init:
-        condition: service_completed_successfully
     restart: "no"
 
   backend:
     environment:
-      CHAT_EMBED_BASE_URL: http://ollama:11434/v1
-
-volumes:
-  ollama-models:
+      CHAT_EMBED_API_KEY: ${CHAT_EMBED_API_KEY:-}

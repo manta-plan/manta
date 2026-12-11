@@ -130,9 +130,10 @@ else
 
   echo "==> Creating VM $VM_NAME ($GCP_MACHINE_TYPE, $IMAGE_FAMILY, $BOOT_DISK_SIZE $BOOT_DISK_TYPE) at $address"
   # OS Login lets the deploy identity SSH in with an IAM role alone. The
-  # service account and both scopes let the VM write logs and metrics, and
-  # nothing else: those are the only GCP credentials a compromised instance
-  # holds.
+  # cloud-platform scope leaves the service account's IAM roles to decide what
+  # the VM may do: write logs and metrics, and call Vertex AI for the chat
+  # where the project grants roles/aiplatform.user. Those roles are the only
+  # GCP credentials a compromised instance holds.
   g compute instances create "$VM_NAME" \
     --zone "$GCP_ZONE" \
     --machine-type "$GCP_MACHINE_TYPE" \
@@ -146,7 +147,7 @@ else
     --labels app=manta \
     --metadata enable-oslogin=TRUE \
     --service-account "$VM_SERVICE_ACCOUNT" \
-    --scopes logging-write,monitoring-write
+    --scopes cloud-platform
 fi
 
 # Read back from the VM rather than the reserved address, so a VM that was
