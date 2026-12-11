@@ -32,15 +32,7 @@ from pypsa.optimization.window import SNAPSHOT_LEVELS, SnapshotWindow
 from playbook_library.pypsa_configs import PyPSAOptimizeRollingHorizonConfig
 from playbook_library.pypsa_time_aggregation import STATES
 
-BUILD_SETTINGS = {
-    "multi_investment_periods",
-    "transmission_losses",
-    "linearized_unit_commitment",
-    "include_objective_constant",
-    "committable_big_m",
-    "meshed_thresholds",
-    "piecewise_options",
-}
+BUILD_SETTINGS = {"transmission_losses", "include_objective_constant"}
 CONSISTENCY = ["unknown_buses", "maintenance", "phase_shift_bounds"]
 INITIAL_STATES = {
     f"{ctype}-energy_balance": (ctype, attrs[-1]) for ctype, *attrs in STATES.values()
@@ -98,8 +90,7 @@ def build_model(
 ) -> Model:
     """Build the model of `n` over `snapshots` by PyPSA, with the settings of `config`."""
     settings = config.model_dump(include=BUILD_SETTINGS)
-    model_kwargs = config.model_kwargs.model_dump()
-    return n.optimize.create_model(snapshots, consistency_check=False, **settings, **model_kwargs)
+    return n.optimize.create_model(snapshots, consistency_check=False, **settings)
 
 
 def refuse_unsupported(n: pypsa.Network) -> None:
@@ -412,8 +403,6 @@ def optimize_rolling_horizon(
     moves a model to the next window only by an index of that kind.
     """
     refuse_unsupported(n)
-    if config.model_kwargs.freeze_constraints:
-        raise NotImplementedError("Rolling horizon dispatch of a model with frozen constraints")
     n.consistency_check(strict=CONSISTENCY)
     with pypsa.option_context("optimization.model_snapshot_index", "flat"):
         solve_windows(n, config, window)

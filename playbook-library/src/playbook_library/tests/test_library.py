@@ -927,20 +927,17 @@ def _rolling_network(periods: list[int] | None, **store) -> pypsa.Network:
 WINDOW_8 = {"horizon": 8, "overlap": 0}
 
 ROLLING_CASES = {
-    "one period": (None, False, {"e_initial": 20.0}),
-    "cyclic store": (None, False, {"e_cyclic": True}),
-    "periods solved apart": ([2030, 2040, 2050], False, {"e_initial": 20.0}),
-    "periods solved together": ([2030, 2040, 2050], True, {"e_initial": 20.0}),
+    "one period": (None, {"e_initial": 20.0}),
+    "cyclic store": (None, {"e_cyclic": True}),
+    "investment periods": ([2030, 2040, 2050], {"e_initial": 20.0}),
 }
 
 
 @pytest.mark.parametrize(("horizon", "overlap"), [(8, 2), (6, 0)])
 @pytest.mark.parametrize("case", ROLLING_CASES)
 def test_rolling_horizon_matches_pypsa(case, horizon, overlap):
-    periods, together, store = ROLLING_CASES[case]
-    config = PyPSAOptimizeRollingHorizonConfig(
-        multi_investment_periods=together, solver_options={"solver": "simplex"}
-    )
+    periods, store = ROLLING_CASES[case]
+    config = PyPSAOptimizeRollingHorizonConfig(solver_options={"solver": "simplex"})
     window = {"horizon": horizon, "overlap": overlap}
     expected = _rolling_network(periods, **store)
     expected.optimize.optimize_with_rolling_horizon(
@@ -971,12 +968,6 @@ def test_rolling_horizon_refuses_assets_whose_state_reaches_back_further(
         match=f"committable or delayed assets {{'{component}': \\['{name}'\\]}}",
     ):
         optimize_rolling_horizon(n, PyPSAOptimizeRollingHorizonConfig(), WINDOW_8)
-
-
-def test_rolling_horizon_refuses_frozen_constraints():
-    config = PyPSAOptimizeRollingHorizonConfig(model_kwargs={"freeze_constraints": True})
-    with pytest.raises(NotImplementedError, match="frozen constraints"):
-        optimize_rolling_horizon(_rolling_network(None, e_initial=20.0), config, WINDOW_8)
 
 
 def test_a_rolling_horizon_must_move_forward():
