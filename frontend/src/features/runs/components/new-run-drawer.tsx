@@ -18,7 +18,6 @@ import { runRevision } from "../run-revision";
 import { useRunsStore } from "../store/runs-store";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 
-const noScenario = "__none__";
 const labelClassName = "text-surface-400 text-[11px] font-medium";
 
 // The short form of a new run: what to run, on which data. The blocks and their settings are
@@ -69,9 +68,10 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
   const createDraft = useRunsStore((s) => s.createDraft);
 
-  // The panel opens with what the Playbooks by Scenario panel picked, if anything.
-  const [scenarioName, setScenarioName] = useState(
-    () => useRunsStore.getState().selectedScenario ?? noScenario,
+  // The panel opens with what the Playbooks by Scenario panel picked, if anything, else the
+  // record's root scenario, which is the base case.
+  const [pickedScenario, setScenarioName] = useState(
+    () => useRunsStore.getState().selectedScenario,
   );
   const [playbook, setPlaybook] = useState<string | null>(
     () => useRunsStore.getState().selectedPlaybook,
@@ -104,6 +104,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
         ? {}
         : getInitialInputs(detail);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
+  const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
     playbook === null
@@ -162,15 +163,15 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           <FormSelect
             ariaLabel="Scenario"
             onValueChange={setScenarioName}
-            options={[
-              { label: "None (base model)", value: noScenario },
-              ...scenarios.map((scenario) => ({ label: scenario.label, value: scenario.name })),
-            ]}
+            options={scenarios.map((scenario) => ({
+              label: scenario.label,
+              value: scenario.name,
+            }))}
             value={scenarioName}
           />
           <span className="text-surface-500 text-[11px]">
-            {scenarioName === noScenario
-              ? "Starts from the base model."
+            {scenarioName === record?.info.defaultScenario
+              ? "Starts from the base case."
               : "Starts from the saved scenario, with its changes."}
           </span>
         </div>
