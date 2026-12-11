@@ -3,17 +3,44 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useMemo } from "react";
+import useSWR from "swr";
+import { useParams } from "wouter";
+import { listAllRuns } from "../../runs/api";
 import { useProjectStore } from "../../project/store/project-store";
 import type { FrozenInfo } from "../data/dashboards";
 import { frozenRunLabel } from "./freeze";
 import { isLatestRef, refScenario, runName } from "./run-refs";
-import { runSource, type Run } from "./run-source";
+import { runsOf, type Run } from "./run-source";
 import { useResultCatalogue } from "./use-result-data";
+
+// How often the page asks the backend for runs that started or finished since it loaded.
+const RUNS_REFRESH_MS = 15_000;
+
+/** The project's runs from the backend; none while they load, or when they cannot be read. */
+function useBackendRuns() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const { data } = useSWR(["analyse-runs", projectId], () => listAllRuns(projectId), {
+    refreshInterval: RUNS_REFRESH_MS,
+    onError: (error: unknown) => console.error("Failed to read the project's runs", error),
+  });
+  return data;
+}
 
 /** The runs of the project's record, for the pickers. */
 export function useRuns(): Run[] {
   const { results } = useResultCatalogue();
-  return useMemo(() => runSource.runs(results), [results]);
+  const runs = useBackendRuns();
+  const info = useProjectStore((s) => s.record?.info ?? null);
+  return useMemo(
+    () =>
+      runsOf({
+        results,
+        scenarios: (info?.revisions ?? []).filter((revision) => revision.kind === "scenario"),
+        store: info?.id ?? "",
+        runs: runs ?? [],
+      }),
+    [results, runs, info],
+  );
 }
 
 /** How a frozen dashboard names a run reference: the run's name, kept from the freeze if it is gone. */
@@ -33,9 +60,6 @@ export function refText(runs: Run[], ref: string | null): string {
   const run = runs.find((item) => item.id === ref);
   return run ? runName(run) : ref;
 }
-
-// How often the page asks the store for runs that finished since it loaded.
-const RUNS_REFRESH_MS = 15_000;
 
 /**
  * A `latest:` reference moves to a run when it finishes, so the page asks the record for new

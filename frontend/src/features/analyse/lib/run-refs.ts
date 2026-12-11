@@ -75,12 +75,17 @@ export function newerRun(runs: Run[], ref: string | null): Run | null {
   const locked = runs.find((run) => run.id === ref);
   if (!locked) return null;
   const latest = latestRun(runs, locked.scenario);
-  return latest && latest.number > locked.number ? latest : null;
+  return latest && runs.indexOf(latest) > runs.indexOf(locked) ? latest : null;
 }
 
-/** A run's name: "Base #14". */
+/** A run's name: "Base #14", or what its result is called when no Manta run wrote it. */
 export function runName(run: Run): string {
-  return `${run.scenarioLabel} #${run.number}`;
+  return run.number === null ? run.label : `${run.scenarioLabel} #${run.number}`;
+}
+
+/** A run's name within its scenario: "#14". */
+export function runShortName(run: Run): string {
+  return run.number === null ? run.label : `#${run.number}`;
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {

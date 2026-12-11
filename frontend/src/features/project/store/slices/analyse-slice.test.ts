@@ -388,6 +388,7 @@ describe("freezing a dashboard", () => {
     id: `base/r${number}`,
     scenario: "base",
     scenarioLabel: "Base",
+    label: `Base #${number}`,
     number,
     finishedAt: null,
     running: false,

@@ -2,16 +2,21 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { isRunFinished } from "../../runs/status";
+import type { GetRunResponse } from "../../runs/types";
 import type { InspectResult } from "../../project/lib/record-results";
 
-/** One run of a scenario as the pickers list it. Its `id` is the id of the result it produced. */
+/** One run of a scenario as the pickers list it. */
 export interface Run {
+  /** The name of the result the run wrote, or the run's uuid while it has none. */
   id: string;
   scenario: string;
   scenarioLabel: string;
-  /** 1 for the first run of its scenario, counting up. */
-  number: number;
-  /** ISO date the run finished, or null when the source does not know it. */
+  /** What the result is called in the record, or the scenario's label while the run is going. */
+  label: string;
+  /** 1 for the first run of its scenario, counting up; null for a result no Manta run wrote. */
+  number: number | null;
+  /** ISO date the run finished, or null when it did not or the source does not know it. */
   finishedAt: string | null;
   running: boolean;
 }
@@ -25,35 +30,82 @@ export interface RunRefs {
   comparison?: string | null;
 }
 
-/**
- * Where the pickers learn about runs. The backend's runs endpoint (`GET /v1/runs`) lists
- * Manta runs with a status and a creation time, but neither the scenario a run solved nor
- * the result it wrote, so the only source today derives runs from the record's solved revisions.
- */
-export interface RunSource {
-  runs(results: InspectResult[]): Run[];
+/** What the pickers need to know of the loaded record. */
+export interface RunSourceInput {
+  /** The record's solved revisions. */
+  results: InspectResult[];
+  /** The record's scenarios, as `{ name, label }`. */
+  scenarios: { name: string; label: string }[];
+  /** The name of the record's store in the project. */
+  store: string;
+  /** The project's runs, from the backend; empty while they load or when they cannot be read. */
+  runs: GetRunResponse[];
 }
 
-/** Each solved revision is one finished run, numbered in the record's order, which is oldest first. */
-export const derivedRunSource: RunSource = {
-  runs(results) {
-    const counts = new Map<string, number>();
-    return results.flatMap((result) => {
-      if (!result.scenario) return [];
-      const number = (counts.get(result.scenario) ?? 0) + 1;
-      counts.set(result.scenario, number);
+const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).pop();
+
+/**
+ * The runs of the loaded record, oldest first. A run the backend knows takes its scenario,
+ * number and finish time from it, and is found among the record's results by the revision it
+ * wrote; one still going is listed with no result yet. A result no run wrote, such as one the
+ * record came with, is kept, with no number, so the pickers never lose a result to show a run.
+ */
+export function runsOf({ results, scenarios, store, runs }: RunSourceInput): Run[] {
+  const labelOf = (name: string) => scenarios.find((item) => item.name === name)?.label ?? name;
+  const ours = runs.filter((run) => storeNameOf(run.data_record.store_url) === store);
+  const written = new Map(
+    ours.flatMap((run) =>
+      run.result_revision_uuid ? [[run.result_revision_uuid, run] as const] : [],
+    ),
+  );
+
+  const unwritten = results.flatMap((result): Run[] =>
+    result.scenario && !written.has(result.revision)
+      ? [
+          {
+            id: result.id,
+            scenario: result.scenario,
+            scenarioLabel: result.scenarioLabel || result.scenario,
+            label: result.label,
+            number: null,
+            finishedAt: null,
+            running: false,
+          },
+        ]
+      : [],
+  );
+
+  const ofBackend = ours.flatMap((run): Run[] => {
+    if (run.scenario === null) return [];
+    const result = run.result_revision_uuid
+      ? results.find((item) => item.revision === run.result_revision_uuid)
+      : undefined;
+    const scenarioLabel = labelOf(run.scenario);
+    if (result)
       return [
         {
           id: result.id,
-          scenario: result.scenario,
-          scenarioLabel: result.scenarioLabel || result.scenario,
-          number,
-          finishedAt: null,
+          scenario: run.scenario,
+          scenarioLabel,
+          label: result.label,
+          number: run.number,
+          finishedAt: run.end_time,
           running: false,
         },
       ];
-    });
-  },
-};
+    if (isRunFinished(run.status)) return [];
+    return [
+      {
+        id: run.uuid,
+        scenario: run.scenario,
+        scenarioLabel,
+        label: scenarioLabel,
+        number: run.number,
+        finishedAt: null,
+        running: true,
+      },
+    ];
+  });
 
-export const runSource: RunSource = derivedRunSource;
+  return [...unwritten, ...ofBackend];
+}
