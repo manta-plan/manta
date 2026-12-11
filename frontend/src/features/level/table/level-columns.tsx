@@ -459,7 +459,7 @@ export function memberColumns(
       edit: isChangeable(spec)
         ? (entry) => ({
             attribute,
-            value: text(entry),
+            value: series(entry) ? null : text(entry),
             series: series(entry) !== null,
             target: {
               kind: "entity",

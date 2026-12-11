@@ -104,6 +104,7 @@ export function DataTable<R>({
                 <HeaderCell
                   key={column.key}
                   column={column}
+                  editable={Boolean(onChange)}
                   width={widths.get(column.key) ?? MIN_CHARS}
                   rows={rows}
                   filteredRows={shownRows}
@@ -221,11 +222,13 @@ function Row<R>({
 
 function HeaderCell<R>({
   column,
+  editable,
   width,
   rows,
   filteredRows,
 }: {
   column: TableColumn<R>;
+  editable: boolean;
   width: number;
   rows: readonly R[];
   filteredRows: readonly R[];
@@ -248,7 +251,7 @@ function HeaderCell<R>({
       scope="col"
       aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
       title={
-        column.edit
+        column.edit && editable
           ? `${column.description ?? column.header}. Hover a cell and click its pencil to change it.`
           : column.description
       }
@@ -257,7 +260,7 @@ function HeaderCell<R>({
     >
       <span className={`flex items-center gap-1 ${column.kind === "number" ? "justify-end" : ""}`}>
         <span className="truncate">{column.header}</span>
-        {column.edit && (
+        {column.edit && editable && (
           <LuPencil size={10} aria-label="Editable" className="text-surface-500 shrink-0" />
         )}
         {column.series && <ChartAll column={column} rows={filteredRows} />}

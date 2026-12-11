@@ -342,7 +342,7 @@ describe("columns per level", () => {
               entity: "gen 1",
               attribute: "p_max_pu",
               bus: null,
-              constant: null,
+              constant: "0.8",
               series_rows: rows,
             },
           ],
@@ -373,7 +373,11 @@ describe("columns per level", () => {
       },
     });
     const profile = columns.find((c) => c.key === "attr:p_max_pu")!;
-    expect(profile.edit?.(entries[0])).toMatchObject({ attribute: "p_max_pu", series: true });
+    expect(profile.edit?.(entries[0])).toMatchObject({
+      attribute: "p_max_pu",
+      series: true,
+      value: null,
+    });
     expect(
       columns.find((c) => c.key === "attr:carrier")!.edit,
       "a label is not editable",
