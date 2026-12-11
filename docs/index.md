@@ -7,10 +7,17 @@ SPDX-License-Identifier: CC-BY-4.0
 
 --8<-- "README.md:docs-preamble"
 
-Manta is a web platform for energy system studies.
-A study in Manta is a project.
-Its stages are: sign in, open a project, bring in a model, define scenarios, run a playbook, inspect the results, and report on them.
-The [user guide](user-guide/index.md) describes each stage and what the web app supports in it.
+Welcome to the Manta documentation.
+
+## Where to start
+
+- To learn about the problem Manta answers, read [Manta's purpose](explanation/purpose.md).
+- To use the web app as a modeller, read the [user guide](user-guide/index.md).
+- To get a modelling framework, a workflow, or a PyPSA model ready for Manta, follow the [how-to guides](howto/index.md).
+- To write or run blocks and playbooks, follow [Blocks and playbooks](installation/blocks-and-playbooks.md), then read the [playbook and playbook-library contributing guide](contributing/playbook.md) and the [`playbook` reference](reference/playbook/api.md).
+- To work on Manta itself, follow [Full stack](installation/full-stack.md), [Backend](installation/backend.md), or [Frontend](installation/frontend.md).
+  The [technical overview](explanation/architecture.md) shows how the parts fit together, and the [contributing guide](contributing/index.md) sets out how to change them.
+  The [reference](reference/index.md) lists the Python and REST interfaces.
 
 ## The parts of Manta
 
@@ -37,12 +44,4 @@ flowchart LR
 - The runner runs each block of a playbook in its own container.
   Each block saves its result as a new revision in the project's [data record](user-guide/concepts.md).
 
-## Where to start
 
-- To learn about the problem Manta answers, read [Manta's purpose](user-guide/purpose.md).
-- To use the web app as a modeller, read the [user guide](user-guide/index.md).
-- To get a modelling framework, a workflow, or a PyPSA model ready for Manta, follow the [how-to guides](howto/index.md).
-- To write or run blocks and playbooks, follow [Blocks and playbooks](installation/blocks-and-playbooks.md), then read the [playbook and playbook-library contributing guide](contributing/playbook.md) and the [`playbook` reference](reference/playbook/api.md).
-- To work on Manta itself, follow [Full stack](installation/full-stack.md), [Backend](installation/backend.md), or [Frontend](installation/frontend.md).
-  The [technical overview](explanation/architecture.md) shows how the parts fit together, and the [contributing guide](contributing/index.md) sets out how to change them.
-  The [reference](reference/index.md) lists the Python and REST interfaces.

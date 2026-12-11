@@ -10,6 +10,10 @@ They are aimed at a developer who wants to understand the system before changing
 For exact interfaces, see the [reference pages](../reference/index.md).
 To learn more about Manta's target users and how they influence the design, see [Users and scope](../user-guide/scope.md).
 
+## Why Manta exists
+
+- [Manta's purpose](purpose.md) states the problem Manta answers, and the reasons for building Manta around a community.
+
 ## How Manta works
 
 These pages describe Manta as it is in the code today.
