@@ -53,11 +53,18 @@ def as_the_backend_sees_it(tuned_playbook):
 EXPANSIONS = ["expansion_overnight", "expansion_myopic", "expansion_perfect"]
 
 
-def test_the_library_ships_two_playbooks_that_start_by_clustering():
+def test_the_library_ships_playbooks_that_start_by_clustering():
     steps = {name: [step.id for step in p.doc.steps] for name, p in library_playbooks().items()}
     assert steps == {
         "capacity-expansion": ["cluster", *EXPANSIONS],
         "capacity-expansion-plus-dispatch": ["cluster", *EXPANSIONS, "dispatch"],
+        "expand-water-value-dispatch": [
+            "cluster",
+            "cluster_monthly",
+            *EXPANSIONS,
+            "water_value",
+            "dispatch",
+        ],
     }
 
 

@@ -886,7 +886,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value adds a load-shedding generator at every bus, with this cost and size, before\nthe block dispatches. None adds no load shedding."
+                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value adds a load-shedding generator at every bus, with this cost and size, before\nthe block solves. None adds no load shedding."
               }
             },
             "title": "Model Preparation",
@@ -1144,6 +1144,318 @@
           "name"
         ],
         "title": "Time Partitioning",
+        "type": "object"
+      }
+    },
+    "water_value_calculation": {
+      "name": "water_value_calculation",
+      "env": "pypsa",
+      "manifest": null,
+      "module": "playbook_library.water_value_calculation:WaterValueCalculation",
+      "doc": "Price the energy in long-duration stores, so a rolling horizon dispatch keeps it for later.",
+      "dims": {
+        "requires": [
+          "snapshot"
+        ],
+        "adds": [],
+        "removes": [],
+        "excludes": [],
+        "selectable": true
+      },
+      "config_schema": {
+        "$defs": {
+          "Aggregation": {
+            "additionalProperties": false,
+            "properties": {
+              "snapshot": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "snapshot",
+                      "kind": "property"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Time aggregation to solve by: the `name` of an earlier `time_partition` step.\nNone solves every snapshot.",
+                "title": "Snapshot"
+              },
+              "bus": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "bus",
+                      "kind": "property"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Bus property to merge buses of one carrier by, such as `country`.\nNone keeps every bus.",
+                "title": "Bus"
+              },
+              "entity": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-manta-record": {
+                      "dim": "entity",
+                      "kind": "property"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Asset property to merge assets at one bus by, such as `carrier`.\nNone keeps every asset.",
+                "title": "Entity"
+              },
+              "ungrouped": {
+                "default": "keep",
+                "description": "What to do with an asset that has no value for the `entity` property: `keep` solves it\non its own, `drop` leaves it out. Applies to the entity aggregation only.",
+                "enum": [
+                  "keep",
+                  "drop"
+                ],
+                "title": "Ungrouped",
+                "type": "string"
+              }
+            },
+            "title": "Model Aggregation",
+            "type": "object"
+          },
+          "DispatchPreparation": {
+            "additionalProperties": false,
+            "properties": {
+              "clip_p_max_pu": {
+                "anyOf": [
+                  {
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "title": "Clip `p_max_pu`"
+              },
+              "load_shedding": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/LoadSheddingConfig"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value adds a load-shedding generator at every bus, with this cost and size, before\nthe block solves. None adds no load shedding."
+              }
+            },
+            "title": "Model Preparation",
+            "type": "object"
+          },
+          "HighsOptions": {
+            "additionalProperties": false,
+            "properties": {
+              "solver": {
+                "default": "hipo",
+                "description": "The HiGHS algorithm: the simplex method, or the IPX or HiPO interior point method.",
+                "enum": [
+                  "simplex",
+                  "ipx",
+                  "hipo"
+                ],
+                "title": "Solver",
+                "type": "string"
+              },
+              "parallel": {
+                "default": "on",
+                "description": "Let HiGHS use several CPU threads, where its algorithm can.",
+                "enum": [
+                  "on",
+                  "off"
+                ],
+                "title": "Parallel",
+                "type": "string"
+              },
+              "primal_feasibility_tolerance": {
+                "default": 1e-05,
+                "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
+                "minimum": 1e-10,
+                "title": "Primal Feasibility Tolerance",
+                "type": "number"
+              },
+              "dual_feasibility_tolerance": {
+                "default": 1e-05,
+                "description": "Largest error HiGHS accepts in the optimality conditions on the dual values (shadow\nprices). Smaller values give more exact prices but a slower solve.",
+                "minimum": 1e-10,
+                "title": "Dual Feasibility Tolerance",
+                "type": "number"
+              },
+              "random_seed": {
+                "default": 123,
+                "description": "Seed for the random choices HiGHS makes, such as breaking ties between equally good\nsteps. Any whole number from 0 to 2147483647.",
+                "maximum": 2147483647,
+                "minimum": 0,
+                "title": "Random Seed",
+                "type": "integer"
+              },
+              "run_crossover": {
+                "default": "off",
+                "description": "After an interior point solve (`ipx` or `hipo`), turn the solution into a corner\n(basic) solution, as the simplex method finds. Slower, but the result is more exact.",
+                "enum": [
+                  "on",
+                  "off"
+                ],
+                "title": "Run Crossover",
+                "type": "string"
+              }
+            },
+            "title": "HiGHS Solver Options",
+            "type": "object"
+          },
+          "LoadSheddingConfig": {
+            "additionalProperties": false,
+            "properties": {
+              "marginal_cost": {
+                "default": 100.0,
+                "description": "Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:\nwith the default `sign`, per kWh.",
+                "minimum": 0.0,
+                "title": "Marginal Cost",
+                "type": "number"
+              },
+              "p_nom": {
+                "default": 1000000000.0,
+                "description": "Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW.",
+                "minimum": 0.0,
+                "title": "Capacity (`p_nom`)",
+                "type": "number"
+              },
+              "sign": {
+                "default": 0.001,
+                "description": "Scale of shed load against the model's power unit. The default 1e-3 measures shed load\nin kW where the model uses MW.",
+                "exclusiveMinimum": 0.0,
+                "title": "Sign",
+                "type": "number"
+              }
+            },
+            "title": "Load Shedding",
+            "type": "object"
+          },
+          "WaterValueOptimizeSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "transmission_losses": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/_PyPSAOptimizeTransmissionLossesSchema"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Add the power lost on AC lines and transformers, approximated by straight lines.\nAn extendable line or transformer then needs a finite `s_nom_max`. None leaves losses out\n(see https://go.pypsa.org/transmission-losses)."
+              },
+              "assign_all_duals": {
+                "default": false,
+                "description": "Keep the dual value (shadow price) of every constraint in the results, not only those\nPyPSA stores by default, such as the marginal price at each bus.",
+                "title": "Assign All Duals",
+                "type": "boolean"
+              },
+              "solver_name": {
+                "const": "highs",
+                "default": "highs",
+                "description": "The solver to use. Currently only HiGHS.",
+                "title": "Solver Name",
+                "type": "string"
+              },
+              "include_objective_constant": {
+                "default": true,
+                "description": "Include the capital cost of existing assets in the objective. It does not change the\noptimal capacities or dispatch; leaving it out can help the solver numerically.",
+                "title": "Include Objective Constant",
+                "type": "boolean"
+              },
+              "solver_options": {
+                "$ref": "#/$defs/HighsOptions",
+                "description": "Settings passed to the HiGHS solver."
+              },
+              "linearized_unit_commitment": {
+                "const": true,
+                "default": true,
+                "description": "Use the linearised unit commitment formulation. Binary status variables would make the\nproblem mixed integer, and a mixed integer solve gives no marginal prices.",
+                "title": "Linearized Unit Commitment",
+                "type": "boolean"
+              }
+            },
+            "title": "Optimisation",
+            "type": "object"
+          },
+          "_PyPSAOptimizeTransmissionLossesSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "const": "tangents",
+                "default": "tangents",
+                "description": "How PyPSA approximates the losses, which grow with the square of the flow. Currently\nonly `tangents`: straight lines that touch the loss curve, which underestimate the\nlosses between the points they touch.",
+                "title": "Mode",
+                "type": "string"
+              },
+              "segments": {
+                "default": 2,
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "minimum": 1,
+                "title": "Segments",
+                "type": "integer"
+              }
+            },
+            "title": "Transmission Losses",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "aggregation": {
+            "$ref": "#/$defs/Aggregation",
+            "description": "Merge snapshots, buses and assets before solving, so the solver handles a smaller\nmodel. Results cover the full model."
+          },
+          "preparation": {
+            "$ref": "#/$defs/DispatchPreparation",
+            "description": "Changes applied to the model after aggregation and before solving."
+          },
+          "optimize_config": {
+            "$ref": "#/$defs/WaterValueOptimizeSchema",
+            "description": "How PyPSA builds and solves each investment period."
+          },
+          "carriers": {
+            "description": "Carriers of the stores to value, such as `H2`.",
+            "items": {
+              "type": "string",
+              "x-manta-record": {
+                "dim": "carrier",
+                "kind": "coordinate"
+              }
+            },
+            "minItems": 1,
+            "title": "Carriers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "carriers"
+        ],
+        "title": "Water Value Calculation",
         "type": "object"
       }
     }

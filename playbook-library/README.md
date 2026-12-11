@@ -20,6 +20,7 @@ The blocks — single units of work on a model:
 | `myopic_capacity_expansion` | Decide what to build one investment period at a time, in order |
 | `perfect_capacity_expansion` | Decide what to build in every investment period at once, with perfect foresight |
 | `rolling_horizon_dispatch` | Decide how to run a system, a stretch of time at a time; it dispatches every investment period, or the one its step selects |
+| `water_value_calculation` | Price the energy in long-duration stores, so a rolling horizon dispatch keeps it for later; it values every investment period, or the one its step selects |
 
 The playbooks chain those blocks into something you can run.
 Each one declares its inputs with defaults, so a user can run it without setting any input:
@@ -28,9 +29,10 @@ Each one declares its inputs with defaults, so a user can run it without setting
 | --- | --- |
 | `capacity-expansion` | Aggregate the time series into segments, 730 by default, then optimise capacities overnight, myopically or with perfect foresight |
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
+| `expand-water-value-dispatch` | As `capacity-expansion-plus-dispatch`, but price the hydrogen in its stores by a monthly solve of the period before the dispatch |
 
-Both playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.
-Both also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
+All three playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.
+All three also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
 > This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
@@ -62,7 +64,7 @@ pixi run -e full test    # everything, including the blocks and the end-to-end r
 To see a whole playbook run, run the `capacity-expansion-plus-dispatch` playbook on the full-resolution Croatian-Slovenian test model, `HRV-SVN-full-res`, from the public `manta-public-test-data` bucket:
 
 ```bash
-pixi run -e full python -m playbook_library.examples [directory]
+pixi run -e full python -m playbook_library.examples [directory] [--playbook NAME]
 ```
 
 Each block writes its result as a new revision into the store it reads, and the bucket is read-only.
@@ -70,6 +72,7 @@ So the script first copies the datarecord store into `<directory>/HRV-SVN-full-r
 The playbook splits each investment period into 730 segments, then solves an overnight capacity expansion of 2050 on those segments and a rolling horizon dispatch of 2050 at hourly resolution.
 Each solve merges the buses by `country` and the assets by `technology_group`, so it has two regions, Croatia and Slovenia, and spreads its results back over every bus and asset.
 The script prints the final revision.
+Pass `--playbook expand-water-value-dispatch` to dispatch 2050 with the hydrogen stores priced by a monthly solve instead.
 
 To run a single block instead, without a playbook around it:
 

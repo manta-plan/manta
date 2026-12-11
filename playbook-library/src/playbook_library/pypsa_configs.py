@@ -142,3 +142,12 @@ class LoadSheddingConfig(ConfigSchema):
     sign: float = Field(1e-3, gt=0.0)
     """Scale of shed load against the model's power unit. The default 1e-3 measures shed load
     in kW where the model uses MW."""
+
+
+class DispatchPreparation(Preparation):
+    load_shedding: LoadSheddingConfig | None = None
+    """Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.
+
+    A value adds a load-shedding generator at every bus, with this cost and size, before
+    the block solves. None adds no load shedding.
+    """

@@ -28,7 +28,7 @@ from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_helpers import BUILT_COMPONENTS, nominal_attr, to_network
-from playbook_library.tests.networks import new_zoned_network
+from playbook_library.tests.networks import ZONES_AND_CARRIERS, new_zoned_network
 
 pytestmark = pytest.mark.pypsa
 
@@ -58,6 +58,17 @@ CHAINED_BLOCKS_OF_A_PERIOD = {
         {"id": "dispatch", "block": "rolling_horizon_dispatch", "select": PERIOD_SELECTED},
     ],
 }
+CHAINED_WATER_VALUE_BLOCKS = {
+    "name": "chained-water-value-blocks",
+    "initial_data": {"dims": ["snapshot"]},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {"id": "cluster_2h", "block": "time_partition"},
+        {"id": "expansion", "block": "overnight_capacity_expansion"},
+        {"id": "water_value", "block": "water_value_calculation"},
+        {"id": "dispatch", "block": "rolling_horizon_dispatch"},
+    ],
+}
 TINY_NETWORK_SETTINGS = {
     "cluster": {"name": "agg_3h", "n_hours": 3},
     "expansion": {"aggregation": {"snapshot": "agg_3h"}},
@@ -66,7 +77,6 @@ TINY_NETWORK_SETTINGS = {
         "optimize_config": {"horizon_hours": 4, "overlap_hours": 0},
     },
 }
-ZONES_AND_CARRIERS = {"bus": "zone", "entity": "carrier"}
 ZONED_TINY_NETWORK_SETTINGS = {
     **TINY_NETWORK_SETTINGS,
     "expansion": {"aggregation": {"snapshot": "agg_3h", **ZONES_AND_CARRIERS}},
@@ -128,6 +138,26 @@ def test_the_network_the_playbook_started_from_is_left_alone(network):
     n = to_network(network)
     assert len(n.snapshots) == 24
     assert n.generators.p_nom_extendable["gen"]
+
+
+def test_water_values_chain_from_the_expansion_into_the_dispatch(store_revision, workspace):
+    rev = store_revision(new_zoned_network(), "zoned")
+    settings = {
+        **ZONED_TINY_NETWORK_SETTINGS,
+        "cluster_2h": {"name": "agg_2h", "n_hours": 2},
+        "water_value": {
+            "carriers": ["battery"],
+            "aggregation": {"snapshot": "agg_2h", **ZONES_AND_CARRIERS},
+            "preparation": {"load_shedding": {}},
+        },
+    }
+    playbook = chained_blocks(settings, CHAINED_WATER_VALUE_BLOCKS)
+    ref = playbook.run(RevisionRef.from_revision(rev), {})
+
+    n = to_network(open_revision(workspace, ref))
+    assert n.stores_t.marginal_cost[["st_c", "st_d"]].ge(0).all().all()
+    assert n.stores_t.e.shape == (6, 2)
+    assert n.generators_t.p.notna().all().all()
 
 
 def test_a_playbook_expands_and_dispatches_the_period_it_is_given(multi_period, workspace):

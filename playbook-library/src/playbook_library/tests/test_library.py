@@ -27,6 +27,7 @@ from playbook_library.overnight_capacity_expansion import OvernightCapacityExpan
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
+    BUILT_COMPONENTS,
     PyPSABlock,
     apply_decided_capacities,
     fit_capacities,
@@ -36,10 +37,12 @@ from playbook_library.pypsa_helpers import (
     to_network,
     write_network,
 )
+from playbook_library.pypsa_spatial_aggregation import ENTITY_COMPONENTS
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
-from playbook_library.tests.networks import new_zoned_network
+from playbook_library.tests.networks import ZONES_AND_CARRIERS, new_zoned_network, set_status
 from playbook_library.time_partition import TimePartition
+from playbook_library.water_value_calculation import WaterValueCalculation
 
 pytestmark = pytest.mark.pypsa
 
@@ -965,7 +968,11 @@ def test_a_setting_the_solve_would_refuse_is_refused_as_config(setting, value):
 
 @pytest.mark.parametrize(
     ("block_cls", "setting"),
-    [(OvernightCapacityExpansion, "period"), (RollingHorizonDispatch, "periods")],
+    [
+        (OvernightCapacityExpansion, "period"),
+        (RollingHorizonDispatch, "periods"),
+        (WaterValueCalculation, "periods"),
+    ],
 )
 def test_a_period_is_chosen_by_a_select_not_a_setting(block_cls, setting):
     with pytest.raises(Exception, match=setting):
@@ -1020,3 +1027,202 @@ def test_clipping_applies_to_the_profiles_a_time_aggregation_averages(store_revi
     np.testing.assert_allclose(prepared.generators_t.p_max_pu["solar_a"], [0.5, 0.0])
     np.testing.assert_allclose(prepared.storage_units_t.inflow["bat_a"], [0.5, 0.0])
     np.testing.assert_allclose(prepared.links_t.p_min_pu["dc"], [-0.5, 0.0])
+
+
+FIXED = {
+    "solar_a": 100.0,
+    "solar_b": 140.0,
+    "gas_c": 80.0,
+    "gas_d": 10.0,
+    "st_c": 60.0,
+    "st_d": 100.0,
+    "bat_a": 1.0,
+    "bat_b": 0.5,
+}
+SHORT = {**FIXED, "solar_a": 10.0, "solar_b": 30.0, "gas_c": 0.0, "gas_d": 0.0}
+LOAD_SHEDDING = {"preparation": {"load_shedding": {}}}
+
+
+def _fixed_zoned(store_revision, capacities: dict[str, float]) -> Revision:
+    """Store the zoned network of `capacities`, partitioned into two-hour stretches `agg_2h`.
+
+    Each asset has its carrier as its `group` too.
+    """
+    n = new_zoned_network()
+    apply_decided_capacities(n, pd.Series(capacities))
+    for c in n.components[ENTITY_COMPONENTS]:
+        c.static["group"] = c.static.carrier
+    rev = store_revision(set_status(n), "fixed")
+    return _run(TimePartition, {"name": "agg_2h", "n_hours": 2}, rev)
+
+
+@pytest.fixture
+def fixed_zoned_record(store_revision) -> Revision:
+    return _fixed_zoned(store_revision, FIXED)
+
+
+def _water_value(rev: Revision, selection: Selection | None = None, **config) -> Revision:
+    return _run(WaterValueCalculation, {"carriers": ["battery"], **config}, rev, selection)
+
+
+def _foresight(rev: Revision, horizon: int) -> pypsa.Network:
+    window = {"horizon_hours": horizon, "overlap_hours": 0}
+    return to_network(_dispatch(rev, optimize_config=window))
+
+
+def test_a_water_value_refuses_an_empty_list_of_carriers():
+    with pytest.raises(ValidationError, match="at least 1 item"):
+        WaterValueCalculation({"carriers": []})
+
+
+def test_a_water_value_is_the_price_a_solve_of_the_whole_period_cycling_stores_finds_at_their_bus(
+    fixed_zoned_record,
+):
+    n = to_network(_water_value(fixed_zoned_record))
+
+    whole = to_network(fixed_zoned_record)
+    whole.stores["e_cyclic"] = True
+    whole.optimize()
+    expected = whole.buses_t.marginal_price[["c", "d"]].set_axis(["st_c", "st_d"], axis=1)
+    pd.testing.assert_frame_equal(
+        n.stores_t.marginal_cost, expected, check_names=False, check_column_type=False
+    )
+    assert n.stores.marginal_cost.eq(0).all()
+
+
+@pytest.mark.parametrize(
+    ("aggregation", "preparation"),
+    [({"snapshot": "agg_2h"}, {}), ({"snapshot": "agg_2h", **ZONES_AND_CARRIERS}, LOAD_SHEDDING)],
+)
+def test_a_water_value_solved_by_a_time_aggregation_holds_over_each_stretch(
+    aggregation, preparation, fixed_zoned_record
+):
+    result = _water_value(fixed_zoned_record, aggregation=aggregation, **preparation)
+
+    values = to_network(result).stores_t.marginal_cost
+    assert values.notna().all().all()
+    assert values.groupby(np.arange(len(values)) // 2).nunique().eq(1).all().all()
+
+
+@pytest.mark.parametrize(
+    ("carriers", "cyclic", "match"),
+    [
+        (["battery", "H2"], False, "no stores of the carriers \\['H2'\\]"),
+        (["solar"], False, "no stores of the carriers \\['solar'\\]"),
+        (["battery"], True, "\\['st_c'\\] restart: a rolling horizon dispatch restarts"),
+    ],
+)
+def test_a_water_value_needs_stores_a_rolling_horizon_can_carry_energy_in(
+    carriers, cyclic, match, store_revision
+):
+    n = new_zoned_network()
+    apply_decided_capacities(n, pd.Series(FIXED))
+    n.stores.loc["st_c", "e_cyclic"] = cyclic
+    with pytest.raises(ValueError, match=match):
+        _water_value(store_revision(n, "cyclic"), carriers=carriers)
+
+
+@pytest.mark.parametrize("aggregation", [{}, ZONES_AND_CARRIERS])
+def test_a_water_value_linearises_the_unit_commitment_of_committable_assets(
+    aggregation, store_revision
+):
+    n = new_zoned_network()
+    apply_decided_capacities(n, pd.Series(FIXED))
+    n.generators.loc["gas_c", "committable"] = True
+    rev = store_revision(n, "committable")
+
+    result = _water_value(rev, aggregation=aggregation)
+
+    assert to_network(result).stores_t.marginal_cost.notna().all().all()
+
+
+def test_a_water_value_refuses_a_mixed_integer_solve_that_gives_no_prices():
+    config = {"carriers": ["battery"], "optimize_config": {"linearized_unit_commitment": False}}
+    with pytest.raises(ValidationError, match="Input should be True"):
+        WaterValueCalculation(config)
+
+
+def test_a_water_value_of_one_period_leaves_the_others_alone(store_revision, multi_period_network):
+    multi_period_network.add(
+        "Store", "tank", bus="bus", carrier="battery", e_nom=10.0, marginal_cost=7.0
+    )
+    expanded = _run(PerfectCapacityExpansion, {}, store_revision(multi_period_network, "one"))
+    first = _water_value(expanded, _in(2040))
+
+    values = to_network(_water_value(first, _in(2030))).stores_t.marginal_cost["tank"]
+
+    first_values = to_network(first).stores_t.marginal_cost["tank"]
+    pd.testing.assert_series_equal(values.loc[2040], first_values.loc[2040])
+    assert values.drop(2050).gt(0).all()
+    assert values.loc[2050].eq(7.0).all()
+
+
+@pytest.mark.parametrize("selection", [{}, _in(2050)])
+def test_a_water_value_leaves_the_capacities_of_its_input_alone(
+    selection, store_revision, multi_period_network
+):
+    multi_period_network.add("Store", "tank", bus="bus", carrier="battery", e_nom=10.0)
+    rev = store_revision(multi_period_network, "extendable")
+    expanded = _run(PerfectCapacityExpansion, {}, rev)
+
+    result = to_network(_water_value(expanded, selection, **LOAD_SHEDDING))
+
+    n = to_network(expanded)
+    for c in n.components[BUILT_COMPONENTS]:
+        columns = [nominal_attr(c.name), nominal_attr(c.name) + "_extendable"]
+        pd.testing.assert_frame_equal(result.components[c.name].static[columns], c.static[columns])
+
+
+@pytest.mark.parametrize("aggregation", [{}, {"snapshot": "agg_2h"}])
+def test_water_values_let_a_rolling_horizon_store_energy_for_a_later_window(
+    aggregation, store_revision
+):
+    """Store `st_c` charges through a costly link while solar is spilt, for the evening."""
+    n = new_zoned_network()
+    apply_decided_capacities(n, pd.Series({**FIXED, "st_c": 100.0, "st_d": 0.0}))
+    n.add("Bus", "h", carrier="battery")
+    n.add(
+        "Link",
+        ["charge", "discharge"],
+        bus0=["c", "h"],
+        bus1=["h", "c"],
+        carrier="battery",
+        p_nom=30.0,
+        efficiency=0.9,
+        marginal_cost=[0.5, 0.0],
+    )
+    n.stores.loc["st_c", "bus"] = "h"
+    rev = _run(
+        TimePartition,
+        {"name": "agg_2h", "n_hours": 2},
+        store_revision(set_status(n), "behind_links"),
+    )
+    valued = _water_value(rev, aggregation=aggregation)
+
+    perfect = _foresight(rev, 6).stores_t.e["st_c"]
+    myopic, foresighted = (_foresight(r, 3).stores_t.e["st_c"] for r in (rev, valued))
+
+    assert foresighted.iloc[:4].to_numpy() == pytest.approx(perfect.iloc[:4], abs=1e-3)
+    assert perfect.iloc[2] > 0
+    assert myopic.iloc[2] == pytest.approx(0.0, abs=1e-3)
+
+
+@pytest.mark.parametrize(
+    "aggregation",
+    [
+        {},
+        ZONES_AND_CARRIERS,
+        {"snapshot": "agg_2h", **ZONES_AND_CARRIERS},
+        {"entity": "group", "ungrouped": "drop"},
+    ],
+)
+def test_a_water_value_prices_the_load_fixed_capacities_cannot_meet_at_its_shedding_cost(
+    aggregation, store_revision
+):
+    rev = _fixed_zoned(store_revision, SHORT)
+    with pytest.raises(SolveError):
+        _water_value(rev, aggregation=aggregation)
+
+    result = _water_value(rev, aggregation=aggregation, **LOAD_SHEDDING)
+
+    assert to_network(result).stores_t.marginal_cost.to_numpy() == pytest.approx(1e5)

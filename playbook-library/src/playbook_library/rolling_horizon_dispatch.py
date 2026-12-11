@@ -12,26 +12,21 @@ from playbook.blocks.core import BlockDims, SolveError
 from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
-    LoadSheddingConfig,
-    Preparation,
+    DispatchPreparation,
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeRollingHorizonConfig,
 )
 from playbook_library.pypsa_helpers import (
     Capacities,
     PyPSABlock,
-    decided_capacities,
-    fit_capacities,
+    fix_capacities,
     investment_periods,
-    selected_labels,
     set_framework_log_levels,
     solve_and_write,
     to_network,
     unscope_global_constraints,
-    whole_network,
-    write_network,
+    with_load_shedding,
 )
-from playbook_library.pypsa_spatial_aggregation import STATUS
 from playbook_library.pypsa_time_aggregation import STATES
 
 LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
@@ -53,15 +48,6 @@ class FailedWindows(logging.Handler):
         message = record.getMessage()
         if record.thread == self.thread and message.startswith("Optimization failed"):
             raise SolveError(f"PyPSA could not solve a window: {message}")
-
-
-class DispatchPreparation(Preparation):
-    load_shedding: LoadSheddingConfig | None = None
-    """Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.
-
-    A value adds a load-shedding generator at every bus, with this cost and size, before
-    the block dispatches. None adds no load shedding.
-    """
 
 
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
@@ -95,37 +81,6 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
     CAPACITIES = Capacities.FIXED
 
     @staticmethod
-    def solved_periods(rev: Revision) -> list[int]:
-        """Return the investment periods that `rev` has results for, without building a network.
-
-        A revision without the result `p` or without investment periods has none. One that
-        a step narrowed to a period has that period, if it has results there.
-        """
-        periods = investment_periods(rev)
-        if "p" not in rev.record.attributes or not periods:
-            return []
-        solved = rev.record.attributes["p"].filter("snapshot IS NOT NULL")
-        if "period" in selected_labels(rev):
-            return periods if solved.limit(1).fetchall() else []
-        held = solved.project("snapshot.period").distinct()
-        return sorted(period for (period,) in held.fetchall())
-
-    def fix_capacities(self, n: pypsa.Network, base: Revision, periods: list[int]) -> None:
-        """Fix in `n` the capacities that `base` decided for `periods` (`Capacities.FIXED`).
-
-        A `base` that decided no capacity needs no results: its model dispatches on its
-        own, as long as every capacity in it is fixed already. Raises `ValueError` if
-        `base` decided capacities but has no results for one of `periods`, or if an asset
-        of `n` is left without a decided capacity.
-        """
-        decided = decided_capacities(base)
-        if not decided.empty:
-            unsolved = sorted(set(periods).difference(self.solved_periods(base)))
-            if unsolved:
-                raise ValueError(f"The revision holds no results of the periods {unsolved}.")
-        fit_capacities(self, n, base, decided)
-
-    @staticmethod
     def drop_split_global_constraints(n: pypsa.Network, window: dict[str, int]) -> None:
         """Remove the limits over time of `n` other than 0 where its snapshots span several windows.
 
@@ -146,24 +101,6 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
             "over the whole horizon, which a rolling horizon would apply to each window in full.",
             split.tolist(),
         )
-
-    def with_load_shedding(self, base: Revision) -> Revision:
-        """Add load shedding to the network of `base`, and store it as a child revision of it.
-
-        The load-shedding generators are then part of the stored model, in every
-        investment period, so a later results-only write includes their results. They are
-        `existing` assets with their carrier as the value of the entity property, so that an
-        entity aggregation merges them.
-        """
-        n = whole_network(base)
-        before = n.c.generators.static.index
-        n.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
-        added = n.c.generators.static.index.difference(before)
-        n.c.generators.static.loc[added, STATUS] = "existing"
-        entity = self.config.aggregation.entity
-        if entity is not None:
-            n.c.generators.static.loc[added, entity] = n.c.generators.static.loc[added, "carrier"]
-        return write_network(n, base)
 
     def refuse_restarting_storage(self, n: pypsa.Network) -> None:
         """Raise `NotImplementedError` for storage of `n` that a window starts afresh.
@@ -249,13 +186,14 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
     def run(self, base: Revision) -> Revision:
         periods = investment_periods(base)
         n_new = to_network(base)
-        self.fix_capacities(n_new, base, periods)
+        fix_capacities(self, n_new, base, periods)
         unscope_global_constraints(n_new)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
-        if self.config.preparation.load_shedding is not None:
-            n_new.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
-            base = self.with_load_shedding(base)
+        load_shedding = self.config.preparation.load_shedding
+        if load_shedding is not None:
+            n_new.optimize.add_load_shedding(**load_shedding.model_dump())
+            base = with_load_shedding(base, load_shedding, self.config.aggregation.entity)
 
         return solve_and_write(
             n_new, base, self.optimize, self.config, multi_investment_periods=False

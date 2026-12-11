@@ -32,15 +32,21 @@ from playbook.blocks.core import (
 
 from playbook_library.pypsa_configs import (
     Aggregation,
+    LoadSheddingConfig,
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeSchema,
 )
 from playbook_library.pypsa_spatial_aggregation import (
+    STATUS,
     aggregate_network,
     dropped_assets,
     expand_network,
 )
-from playbook_library.pypsa_time_aggregation import PYPSA_LABELS, unnarrowed, write_expanded_results
+from playbook_library.pypsa_time_aggregation import (
+    PYPSA_LABELS,
+    unnarrowed,
+    write_expanded_results,
+)
 from playbook_library.time_aggregation import carry_time_properties
 
 FRAMEWORK_LOG_LEVELS = {"pypsa": logging.INFO, "linopy": logging.INFO}
@@ -129,6 +135,38 @@ def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False
     source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
     return parent.store.commit(source, parent=parent)
+
+
+def with_load_shedding(base: Revision, config: LoadSheddingConfig, entity: str | None) -> Revision:
+    """Add load shedding by `config` to the network of `base`, stored as a child revision of it.
+
+    The load-shedding generators are then part of the stored model, in every
+    investment period, so a later results-only write includes their results. They are
+    `existing` assets, and take their carrier as the value of the entity property
+    `entity`, so that an entity aggregation merges them.
+    """
+    n = whole_network(base)
+    before = n.c.generators.static.index
+    n.optimize.add_load_shedding(**config.model_dump())
+    added = n.c.generators.static.index.difference(before)
+    n.c.generators.static.loc[added, STATUS] = "existing"
+    if entity is not None:
+        n.c.generators.static.loc[added, entity] = n.c.generators.static.loc[added, "carrier"]
+    return write_network(n, base)
+
+
+def write_series(rev: Revision, component: str, attribute: str, values: pd.DataFrame) -> Revision:
+    """Store `values` as input `attribute` of `component` in a child revision of `rev`.
+
+    `values` has a column per asset and a row per snapshot it sets, labelled as the
+    network `whole_network` builds from `rev` labels them. Each asset keeps its own
+    `attribute` at every other snapshot.
+    """
+    n = whole_network(rev)
+    held = n.get_switchable_as_dense(component, attribute)[values.columns]
+    held.loc[values.index] = values
+    n.components[component].dynamic[attribute][values.columns] = held
+    return write_network(n, rev)
 
 
 class Capacities(Enum):
@@ -268,6 +306,38 @@ def fit_capacities(
         remove_unbuilt_cohorts(n, labels["period"])
     if fixed:
         refuse_undecided_capacities(n)
+
+
+def solved_periods(rev: Revision) -> list[int]:
+    """Return the investment periods that `rev` has results for, without building a network.
+
+    A revision without the result `p` or without investment periods has none. One that
+    a step narrowed to a period has that period, if it has results there.
+    """
+    periods = investment_periods(rev)
+    if "p" not in rev.record.attributes or not periods:
+        return []
+    solved = rev.record.attributes["p"].filter("snapshot IS NOT NULL")
+    if "period" in selected_labels(rev):
+        return periods if solved.limit(1).fetchall() else []
+    held = solved.project("snapshot.period").distinct()
+    return sorted(period for (period,) in held.fetchall())
+
+
+def fix_capacities(block: PyPSABlock, n: pypsa.Network, base: Revision, periods: list[int]) -> None:
+    """Fix in `n` the capacities that `base` decided for `periods` (`Capacities.FIXED`).
+
+    A `base` that decided no capacity needs no results: its model solves on its own, as
+    long as every capacity in it is fixed already. Raises `ValueError` if `base` decided
+    capacities but has no results for one of `periods`, or if an asset of `n` is left
+    without a decided capacity.
+    """
+    decided = decided_capacities(base)
+    if not decided.empty:
+        unsolved = sorted(set(periods).difference(solved_periods(base)))
+        if unsolved:
+            raise ValueError(f"The revision holds no results of the periods {unsolved}.")
+    fit_capacities(block, n, base, decided)
 
 
 def optimize_network(
