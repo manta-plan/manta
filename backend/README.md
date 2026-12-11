@@ -202,6 +202,7 @@ The backend proxies Keycloak's token calls.
   No `Authorization` header.
 - The session's refresh tokens stop working, and so do its access tokens: the backend asks Keycloak whether a token's session is still active.
   A token the backend accepted in the last 30 seconds can keep working for up to 30 seconds after logout.
+  A query to a datarecord session can keep working for 10 seconds more, because the backend reuses its answer to the Quack check for that long.
 - Logging out an already-ended session returns `204`.
   An invalid refresh token returns `401`.
 

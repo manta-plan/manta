@@ -48,7 +48,10 @@ This includes a decision made for the MVP and revisited after it.
 | ADR | Title | Status |
 | --- | ----- | ------ |
 | [303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md) | Read and edit datarecord stores through one session container per user and project | Proposed |
-| [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented |
+| [328](0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md) | Serve the backend from several workers that share their limits through files | Implemented |
+| [457](0457-limit-the-memory-and-cpu-of-each-container-and-not-the-number-of-sessions.md) | Limit the memory and CPU of each container, and not the number of sessions | Implemented |
+| [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented, superseded in part by ADR 666 |
 | [571](0571-answer-the-chat-with-claude-from-the-docs-and-runs.md) | Answer the in-app chat with Claude, from the docs and the user's runs | Proposed |
 | [616](0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md) | Send the logs and metrics of a deployed instance to Google Cloud | Proposed |
 | [637](0637-publish-the-results-of-a-finished-run-as-references.md) | Publish the results of a finished run as references | Accepted |
+| [666](0666-let-a-deploy-run-override-the-settings-of-an-instance.md) | Let a Deploy run override the settings of an instance | Implemented |

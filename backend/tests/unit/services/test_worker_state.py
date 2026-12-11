@@ -90,7 +90,7 @@ def test_worker_processes_take_places_from_one_set(tmp_path: Path) -> None:
     taken = _SPAWN.Queue()
     stay, leave = _SPAWN.Event(), _SPAWN.Event()
     killed, leaving = (
-        _SPAWN.Process(target=_take_a_place, args=(tmp_path / "slots", taken, wait))
+        _SPAWN.Process(target=_take_a_place, args=(tmp_path / "slots", taken, wait), daemon=True)
         for wait in (stay, leave)
     )
     killed.start()
