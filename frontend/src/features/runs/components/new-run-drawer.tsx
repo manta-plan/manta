@@ -8,13 +8,13 @@ import { LuHistory, LuPlus, LuX } from "react-icons/lu";
 import { useLocation, useParams } from "wouter";
 import type { NewRunDrawerProps, RunInputs } from "../../../utils/playbookTypes";
 import { FormSelect } from "../../../components/form-select";
-import { lineageOf, rootOf } from "../../project/lib/record-server/record-info";
 import { listRevisions } from "../../project/lib/record-server/api";
 import { getInitialInputs } from "../../playbook-config/inputs";
 import { getInitialSettings } from "../../playbook-config/steps";
 import { projectRunHref } from "../../project/lib/project-route";
 import { useProjectStore } from "../../project/store/project-store";
 import { listRecordScenarios } from "../list-record-scenarios";
+import { runRevision } from "../run-revision";
 import { useRunsStore } from "../store/runs-store";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 
@@ -125,12 +125,12 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
     setSubmitError(null);
     setIsResolvingRecord(true);
+    const scenario = scenarios.find((item) => item.name === scenarioName);
     let revisionUuid: string;
 
     try {
-      // The run starts from the store's root scenario: the one scenario without a base.
       const found = await listRevisions(projectId, dataRecordName);
-      revisionUuid = rootOf(found.references, lineageOf(found)).revision;
+      revisionUuid = runRevision(found, scenario?.name ?? null);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;
@@ -140,7 +140,6 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
     const dataRecord = { name: dataRecordName, revision_uuid: revisionUuid };
 
-    const scenario = scenarios.find((item) => item.name === scenarioName);
     const draft = createDraft({
       projectId,
       playbook,
@@ -169,6 +168,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             ]}
             value={scenarioName}
           />
+          <span className="text-surface-500 text-[11px]">
+            {scenarioName === noScenario
+              ? "Starts from the base model."
+              : "Starts from the saved scenario, with its changes."}
+          </span>
         </div>
 
         <div className="flex flex-col gap-1">
