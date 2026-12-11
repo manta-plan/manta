@@ -196,7 +196,7 @@ def _series_columns(timed: DuckDBPyRelation) -> DuckDBPyRelation:
     """
     order = fn("row_number").over(order_by=[col("series")]) - lit(1)
     distinct = timed.select(col("series")).distinct()
-    return distinct.select(col("series"), order.alias("col")).set_alias("i")
+    return distinct.select(col("series"), order.alias("col")).materialize().set_alias("i")
 
 
 def _period_matrices(
@@ -218,7 +218,6 @@ def _period_matrices(
         timed.join(snapshots.set_alias("s"), col("a", "snapshot") == col("s", "snapshot"))
         .join(ids, col("a", "series") == col("i", "series"))
         .select(col("_position"), col("value"), col("col"))
-        .fetchnumpy()
     )
     fallback = (
         labelled.filter(col("snapshot").isnull())
@@ -229,7 +228,9 @@ def _period_matrices(
     )
     wide = np.full((len(snapshots), len(ids)), np.nan)
     wide[:, fallback["col"]] = fallback["value"]
-    wide[cells["_position"], cells["col"]] = cells["value"]
+    for batch in cells.to_arrow_reader():
+        rows, cols, values = (batch[c].to_numpy() for c in ("_position", "col", "value"))
+        wide[rows, cols] = values
     spans = snapshots.aggregate("_period, min(_position) AS start, count(*) AS n", "_period")
     for period, start, n in spans.order("start").fetchall():
         matrix = _distinct_varying(wide[start : start + n], period)
