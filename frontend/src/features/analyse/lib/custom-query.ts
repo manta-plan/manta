@@ -14,13 +14,29 @@ import type { ResultTableInfo } from "./result-source";
 // which compiles it to SQL over the record's results.
 
 export type Aggregate = "sum" | "avg" | "max" | "min";
-export type Placeholder = "period" | "buses" | "carriers";
+export type Placeholder =
+  | "period"
+  | "buses"
+  | "carriers"
+  | "bus_carriers"
+  | "time_range"
+  | "week"
+  | "countries";
 
 export type QueryCondition =
   | { column: string; placeholder: Placeholder }
   | { column: string; values: string[] };
 
 export type QueryOrder = { by: "value" | "label"; direction: "asc" | "desc" };
+
+/** What a snapshot axis groups by: a day or a week of snapshots; absent, each snapshot. */
+export type Resolution = "day" | "week";
+
+export const RESOLUTION_LABELS: Record<Resolution | "snapshot", string> = {
+  snapshot: "Hourly",
+  day: "Daily",
+  week: "Weekly",
+};
 
 export interface CustomQuery {
   table: string;
@@ -31,6 +47,8 @@ export interface CustomQuery {
   orderBy: QueryOrder | null;
   /** Keeps the first N X-axis labels after ordering. */
   limit: number | null;
+  /** Groups a snapshot X axis by day or week; the SQL form has no clause for it, so it is set beside the query. */
+  resolution?: Resolution;
 }
 
 export const AGGREGATE_LABELS: Record<Aggregate, string> = {
@@ -40,16 +58,35 @@ export const AGGREGATE_LABELS: Record<Aggregate, string> = {
   min: "Minimum",
 };
 
+/**
+ * The value of a period condition that names the record's last investment period, whichever
+ * year that is: a record without periods has the one empty period, which it then names too.
+ */
+export const LATEST_PERIOD = "latest period";
+
+/** The period a period condition's value names, `periods` being the record's, in order. */
+export function resolvePeriod(value: string, periods: string[]): string {
+  return value === LATEST_PERIOD ? (periods[periods.length - 1] ?? "") : value;
+}
+
 /** Each placeholder fills in one page filter, and belongs to one column. */
 export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
   period: "period",
   buses: "bus",
   carriers: "carrier",
+  bus_carriers: "bus_carrier",
+  time_range: "snapshot",
+  week: "snapshot",
+  countries: "country",
 };
 export const PLACEHOLDER_DIMENSIONS: Record<Placeholder, FilterDimension> = {
   period: "period",
   buses: "bus",
   carriers: "carrier",
+  bus_carriers: "bus_carrier",
+  time_range: "time",
+  week: "week",
+  countries: "country",
 };
 export const PLACEHOLDERS = Object.keys(PLACEHOLDER_COLUMNS) as Placeholder[];
 
@@ -309,7 +346,7 @@ export function parseQuerySql(sql: string, tables: ResultTableInfo[]): ParseResu
       return {
         ok: false,
         error:
-          "Snapshots can't be filtered by value; pick a period with period IN {{period}}, which follows the page filter.",
+          "Snapshots can't be filtered by value; use snapshot IN {{time_range}}, which follows the page's time filter, or period IN {{period}}.",
       };
     const values = parseStrings(listMatch ? listMatch[2] : equalsMatch![2]);
     if (!values || values.length === 0)

@@ -32,9 +32,49 @@ describe("built-in queries", () => {
     },
   );
 
+  it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
+    "%s selects every column it declares",
+    (_name, query) => {
+      for (const column of query.columns)
+        expect(query.sql, `${query.name} declares ${column}`).toMatch(
+          new RegExp(`\\b${column}\\b`),
+        );
+    },
+  );
+
+  it("gives load and dispatch the carrier of the bus they sit on", () => {
+    for (const name of ["load", "dispatch"]) {
+      const query = BUILT_IN_QUERIES.find((candidate) => candidate.name === name);
+      expect(query?.columns, `${name} columns`).toContain("bus_carrier");
+      expect(query?.sql, `${name} sql`).toContain("g.bus_carrier");
+    }
+  });
+
   it("counts every active entity in the one empty period when there are no periods", () => {
     const sql = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
+  });
+
+  it("leaves the shedding carrier out of capacity, capacity factor, merit order and capex", () => {
+    for (const name of ["capacity", "capacity_factor", "merit_order", "capex"]) {
+      const sql = BUILT_IN_QUERIES.find((query) => query.name === name)?.sql;
+      if (sql === undefined) continue;
+      expect(sql, `${name} excludes the shedding generators`).toContain(
+        "IS DISTINCT FROM @shedding_carrier",
+      );
+    }
+    const compiled = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
+    expect(compiled).toContain("IS DISTINCT FROM 'load'");
+  });
+
+  it("takes the cost of a carrier's generators only into its LCOE", () => {
+    const sql = BUILT_IN_QUERIES.find((query) => query.name === "lcoe")!.sql;
+    expect(sql, "lcoe filters COSTS to generators").toContain("WHERE component = 'Generator'");
+  });
+
+  it("reads a share with no qualifying generation as zero, not missing", () => {
+    const sql = BUILT_IN_QUERIES.find((query) => query.name === "electricity_shares")!.sql;
+    expect(sql.match(/coalesce\(sum\(value\) FILTER/g), "both shares default to 0").toHaveLength(2);
   });
 });

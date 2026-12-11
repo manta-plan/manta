@@ -465,6 +465,7 @@ def test_brownfield_fixes_what_the_previous_period_built(lifetime, component):
     static = n.c[component].static
     assert static[attr].to_dict() == {"built": 40.0, "new": 0.0}
     assert static[attr + "_min"].to_dict() == {"built": 40.0, "new": 40.0 + 1e-7}
+    assert static.loc["built", attr + "_max"] == 40.0, "maximum pinned to what was built"
     assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 
@@ -589,7 +590,8 @@ def test_dispatch_fixes_only_the_capacities_its_revision_decided(component):
     apply_decided_capacities(n, pd.Series({"built": 40.0}))
 
     static = n.c[component].static
-    assert static.loc["built", attr] == 40.0
+    bounds = [attr, attr + "_min", attr + "_max"]
+    assert static.loc["built", bounds].tolist() == [40.0] * 3, "bounds pinned to the decision"
     assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 

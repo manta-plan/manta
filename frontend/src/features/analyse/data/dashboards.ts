@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { RunRefs } from "../lib/run-source";
-import type { ElementSetItem } from "../lib/element-sets";
+import type { ElementSetItem, FilterSettings, ItemLayout } from "../lib/element-sets";
 
 /** One tab of a dashboard: a label and its elements, in the order the grid flows them. */
 export interface DashboardTab extends RunRefs {
@@ -47,22 +47,29 @@ export interface BuiltInDashboard extends Dashboard {
   description: string;
 }
 
+/** What a built-in tab lists: the id of a built-in element, or the settings of a filter that narrows the tab. */
+type BuiltInTabItem = string | (FilterSettings & ItemLayout);
+
 function builtInTab(
   dashboardId: string,
   label: string,
-  elementIds: string[],
+  tabItems: BuiltInTabItem[],
   cols: Record<string, number> = {},
 ): DashboardTab {
   const id = label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   return {
     id,
     label,
-    items: elementIds.map((elementId) => ({
-      id: `${dashboardId}:${id}:${elementId}`,
-      kind: "preset" as const,
-      elementId,
-      ...(cols[elementId] ? { cols: cols[elementId] } : {}),
-    })),
+    items: tabItems.map((entry): ElementSetItem => {
+      if (typeof entry !== "string")
+        return { id: `${dashboardId}:${id}:filter-${entry.dimension}`, kind: "filter", ...entry };
+      return {
+        id: `${dashboardId}:${id}:${entry}`,
+        kind: "preset",
+        elementId: entry,
+        ...(cols[entry] ? { cols: cols[entry] } : {}),
+      };
+    }),
   };
 }
 
@@ -70,7 +77,7 @@ function builtInDashboard(
   id: string,
   name: string,
   description: string,
-  tabs: Array<[label: string, elementIds: string[], cols?: Record<string, number>]>,
+  tabs: Array<[label: string, items: BuiltInTabItem[], cols?: Record<string, number>]>,
 ): BuiltInDashboard {
   return {
     id,
@@ -78,7 +85,7 @@ function builtInDashboard(
     description,
     result: DEFAULT_RESULT_REF,
     comparison: null,
-    tabs: tabs.map(([label, elementIds, cols]) => builtInTab(id, label, elementIds, cols)),
+    tabs: tabs.map(([label, items, cols]) => builtInTab(id, label, items, cols)),
   };
 }
 
@@ -88,40 +95,136 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
     "Energy system",
     "The pre-built overview, from investments to impacts",
     [
-      ["Investment decisions", ["installed-capacity", "energy-capacity"]],
-      ["Energy balance", ["generator-supply", "withdrawal"]],
-      ["Dispatch decisions", ["dispatch-stack", "load"]],
-      ["Economic impact", ["cost-by-component", "cost-by-carrier"]],
-      ["Auxiliary impacts", ["emissions-by-carrier", "curtailment"]],
-    ],
-  ),
-  builtInDashboard(
-    "system-overview",
-    "System Overview",
-    "Capacity, supply, withdrawal and prices across the system",
-    [
       [
-        "Overview",
+        "Investment decisions",
         [
-          "installed-capacity",
-          "energy-capacity",
+          "installed-renewables-last-period",
+          "generation-capacity-last-period",
+          "capacity-per-period",
+          "capacity-per-period-table",
+          "capacity-by-component-last-period",
+          "generator-capacity-by-location",
+          "link-capacity-by-location",
+          "storage-power-by-location",
+          "storage-energy-by-location",
+        ],
+      ],
+      [
+        "Energy balance",
+        [
+          {
+            dimension: "week",
+            control: "slider",
+            label: "Week",
+            selection: ["1"],
+            required: true,
+            cols: 6,
+          },
+          { dimension: "country", control: "multi", label: "Country", selection: null, cols: 6 },
+          "renewable-share-last-period",
+          "storage-reliance-last-period",
+          "balance-by-bus-carrier-last-period",
+          "electricity-balance-per-period",
+          "electricity-balance-by-location-last-period",
+          "net-imports-and-flows-last-period",
+          "branch-flows-last-period",
           "generator-supply",
           "withdrawal",
-          "bus-price-map",
+          "energy-flow",
+          "weekly-power-balance",
+        ],
+      ],
+      [
+        "Dispatch decisions",
+        [
+          { dimension: "time", control: "range", label: "Time", selection: null, cols: 5 },
+          { dimension: "bus_carrier", control: "multi", label: "Sector", selection: null, cols: 3 },
+          { dimension: "carrier", control: "multi", label: "Carrier", selection: null, cols: 4 },
+          "power-balance",
+          "capacity-factor-over-time",
+          "curtailed-energy",
+          "curtailed-share-of-available",
+          "average-capacity-factor",
+          "storage-filling-level",
+          "average-storage-filling-level",
+          "residual-load-duration",
+          "residual-load-by-hour-and-day",
+          "load-shedding-over-time",
+          "unserved-energy",
+          "line-utilisation-map",
+          "link-utilisation-map",
+          "unserved-share-of-demand",
+          "link-line-utilisation",
+          "captive-link-utilisation",
+          "capacity-factor-remaining-assets",
+          "dispatch-stack",
+          "load",
+        ],
+        {
+          "curtailed-energy": 6,
+          "curtailed-share-of-available": 6,
+          "unserved-energy": 6,
+          "unserved-share-of-demand": 6,
+        },
+      ],
+      [
+        "Economic impact",
+        [
+          {
+            dimension: "bus_carrier",
+            control: "dropdown",
+            label: "Sector",
+            selection: ["AC"],
+            required: true,
+          },
+          "system-cost-per-period",
+          "total-cost",
+          "capex-total",
+          "opex-total",
+          "cost-per-mwh",
+          "cost-by-component",
+          "cost-by-carrier",
+          "average-price-per-period",
+          "price-map-last-period",
+          "price-over-time",
+          "capture-price-last-period",
+          "revenue-by-carrier-last-period",
+          "lcoe-last-period",
+          "price-duration-system",
+          "price-duration-by-bus",
+          "price-violin-last-period",
+          { dimension: "time", control: "range", label: "Time", selection: null },
+          "merit-order-last-period",
+        ],
+      ],
+      [
+        "Auxiliary impacts",
+        [
+          "cumulative-emissions",
+          "co2-price-last-period",
+          "land-use-binding-last-period",
+          "emissions-by-period",
+          "emissions-map-last-period",
+          "co2-price-by-period",
+          "land-use-used-last-period",
+          "land-use-limited-map-last-period",
+          "curtailment",
         ],
       ],
     ],
   ),
-  builtInDashboard("system-costs", "System Costs", "Where the money goes: capex and opex", [
-    ["Overview", ["cost-by-component", "cost-by-carrier"]],
-  ]),
-  builtInDashboard("power-dispatch", "Power Dispatch", "Dispatch, demand and curtailment", [
-    ["Overview", ["dispatch-stack", "load", "curtailment"]],
-  ]),
-  builtInDashboard("emissions", "Emissions & Policy", "CO2 by carrier", [
-    ["Overview", ["emissions-by-carrier"]],
-  ]),
 ];
+
+/** Built-in dashboards that were removed; a link to one goes to the pre-built dashboard instead. */
+const RETIRED_BUILT_IN_DASHBOARD_IDS = [
+  "system-overview",
+  "system-costs",
+  "power-dispatch",
+  "emissions",
+];
+
+export const isRetiredBuiltInDashboard = (id: string | null) =>
+  id !== null && RETIRED_BUILT_IN_DASHBOARD_IDS.includes(id);
 
 export function builtInDashboardById(id: string | null) {
   return BUILT_IN_DASHBOARDS.find((dashboard) => dashboard.id === id) ?? null;

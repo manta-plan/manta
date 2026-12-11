@@ -2,7 +2,14 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
+import {
+  LATEST_PERIOD,
+  isPlaceholderCondition,
+  type Aggregate,
+  type QueryResult,
+  type Resolution,
+} from "./custom-query";
+import { carrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -62,10 +69,16 @@ async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
-export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
+export async function runResultSql<T>(
+  handle: RecordHandle,
+  sql: string,
+  roles: CarrierRoles = carrierRoles(handle.project),
+): Promise<T[]> {
   await handle.register();
   const hasPeriods = await snapshotHasPeriods(handle);
-  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods));
+  return handle.serverQuery<T>(
+    compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles),
+  );
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -120,6 +133,15 @@ export async function loadCountries(handle: RecordHandle): Promise<string[]> {
   return rows.map((row) => row.country);
 }
 
+/** The carriers of the record's buses (AC, H2, heat, …), for the sector filter's values. */
+export async function loadBusCarriers(handle: RecordHandle): Promise<string[]> {
+  const rows = await runResultSql<{ carrier: string }>(
+    handle,
+    "SELECT DISTINCT carrier FROM manta.bus_location WHERE carrier IS NOT NULL AND carrier <> '' ORDER BY 1",
+  );
+  return rows.map((row) => row.carrier);
+}
+
 // ------------------------------------------------------------ Element queries
 
 const AGGREGATES: Record<Aggregate, string> = { sum: "sum", avg: "avg", max: "max", min: "min" };
@@ -156,9 +178,23 @@ export function busConditions(filters: Pick<InspectFilters, "buses" | "countries
   ];
 }
 
+/**
+ * The day of the year of a snapshot in the 366-day calendar the time and week
+ * filters are labelled in (the leap year 2000), whatever year the snapshot is in.
+ */
+const DAY_OF_YEAR =
+  "dayofyear(make_date(2000, month(@timestep(snapshot)), day(@timestep(snapshot))))";
+
 const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-function conditions(request: QueryRequest): string[] {
+/** A condition's value as SQL: the latest period reads the record's last one, in the same query. */
+function literalSql(value: string): string {
+  return value === LATEST_PERIOD ? LATEST_PERIOD_SQL : sqlString(value);
+}
+
+const LATEST_PERIOD_SQL = "(SELECT max(@period_text(snapshot)) FROM dimensions.snapshot)";
+
+export function conditions(request: QueryRequest): string[] {
   const { query, filters } = request;
   return query.where.flatMap((condition): string[] => {
     // A condition with nothing picked yet keeps everything.
@@ -166,9 +202,27 @@ function conditions(request: QueryRequest): string[] {
       return condition.values.length === 0
         ? []
         : [
-            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(sqlString).join(", ")})`,
+            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(literalSql).join(", ")})`,
           ];
     if (condition.placeholder === "buses") return busConditions(filters);
+    if (condition.placeholder === "bus_carriers")
+      return filters.busCarriers.length > 0
+        ? [`${column(condition.column)} IN (${filters.busCarriers.map(sqlString).join(", ")})`]
+        : [];
+    if (condition.placeholder === "time_range")
+      return filters.timeRange !== null
+        ? [
+            `${DAY_OF_YEAR} BETWEEN ${Math.trunc(filters.timeRange[0])} AND ${Math.trunc(filters.timeRange[1])}`,
+          ]
+        : [];
+    if (condition.placeholder === "week")
+      return filters.week !== null
+        ? [`(${DAY_OF_YEAR} - 1) // 7 + 1 = ${Math.trunc(filters.week)}`]
+        : [];
+    if (condition.placeholder === "countries")
+      return filters.countries.length > 0
+        ? [`${column(condition.column)} IN (${filters.countries.map(sqlString).join(", ")})`]
+        : [];
     if (condition.placeholder === "period")
       return filters.period !== null ? [`period = ${sqlString(filters.period)}`] : [];
     return filters.carriers.length > 0 ? [carrierCondition(filters.carriers)] : [];
@@ -208,15 +262,23 @@ export function effectiveAggregate(kind: ValueKind, aggregate: Aggregate): Aggre
   return aggregate === "sum" && (kind === "power" || kind === "price") ? "avg" : aggregate;
 }
 
+/** The label of a snapshot's group: its own time, or the day or the Monday of the week it falls in. */
+function timeLabelSql(resolution: Resolution | undefined): string {
+  if (resolution === "day") return "strftime(@timestep(snapshot), '%-d %b')";
+  if (resolution === "week")
+    return "'week of ' || strftime(date_trunc('week', @timestep(snapshot)), '%-d %b')";
+  return "strftime(@timestep(snapshot), '%-d %b %H:%M')";
+}
+
 /** A grouped column as a label: a snapshot as its time (with the period when more than one is shown). */
-function labelSql(name: string, withPeriod: boolean): string {
+function labelSql(name: string, withPeriod: boolean, resolution?: Resolution): string {
   if (name !== "snapshot") return `coalesce(CAST(${column(name)} AS VARCHAR), '(none)')`;
-  const time = "strftime(@timestep(snapshot), '%-d %b %H:%M')";
+  const time = timeLabelSql(resolution);
   return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
 }
 
 /** The element's query as SQL over its source query (which reads plain record names). */
-function elementSql(source: ResultQuery, request: QueryRequest): string {
+export function elementSql(source: ResultQuery, request: QueryRequest): string {
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
@@ -238,20 +300,26 @@ function elementSql(source: ResultQuery, request: QueryRequest): string {
         ? " / (SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)"
         : ` / ${periods}`
       : "";
+  const resolution = groups[0] === "snapshot" ? query.resolution : undefined;
   const order =
     groups[0] === "snapshot"
-      ? "epoch(any_value(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)"
+      ? `epoch(${resolution ? "min" : "any_value"}(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)`
       : "NULL::DOUBLE";
   if (source.kind === "static" || !timed) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
-    return `SELECT ${[...selects, `${AGGREGATES[aggregate]}(value)${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
+    const combined =
+      source.weighted && aggregate === "avg"
+        ? "sum(value * w) / nullif(sum(w), 0)"
+        : `${AGGREGATES[aggregate]}(value)${perPeriod}`;
+    return `SELECT ${[...selects, `${combined} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
   }
   // Per snapshot first (summing or averaging over places), then over snapshots.
   const { space, time } = timedAggregates(source.kind, aggregate);
   const hours = source.weighted ? "any_value(w)" : "1";
   const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${hours} AS w`].join(", ")} FROM ${from} GROUP BY ALL`;
   const selects = groups.map(
-    (name, index) => `${labelSql(name, request.filters.period === null)} AS ${keys[index]}`,
+    (name, index) =>
+      `${labelSql(name, request.filters.period === null, resolution)} AS ${keys[index]}`,
   );
   return `SELECT ${[...selects, `${time}${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM (${inner})${groups.length ? " GROUP BY ALL" : ""}`;
 }
@@ -263,7 +331,13 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
   await handle.register();
   const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(elementSql(source, request), handle.prefix, BUILT_IN_QUERIES, hasPeriods);
+  return compileQuerySql(
+    elementSql(source, request),
+    handle.prefix,
+    BUILT_IN_QUERIES,
+    hasPeriods,
+    request.roles ?? carrierRoles(handle.project),
+  );
 }
 
 function roundValue(value: number) {
@@ -279,7 +353,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     s?: string;
     value: number | null;
     o: number | null;
-  }>(handle, elementSql(source, request));
+  }>(handle, elementSql(source, request), request.roles);
   const { query } = request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 
