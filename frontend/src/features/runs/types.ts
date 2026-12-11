@@ -31,6 +31,10 @@ export type GetRunResponse = {
   playbook: string;
   status: string;
   created_at: string;
+  /** When the run started to execute; null while it is queued. */
+  start_time: string | null;
+  /** When the run reached its final status; null until then. */
+  end_time: string | null;
   /** The input values the run was started with, as they were sent. */
   inputs: RunInputs;
   /** The settings the run was started with, by step path, as they were sent. */
@@ -77,6 +81,7 @@ export type GetRunStepsResponse = {
 
 export type GetRunLogsResponse = {
   uuid: string;
+  /** Each line starts with the time it was logged at, in UTC. */
   logs: string[];
   run_status: string;
 };
@@ -99,6 +104,7 @@ export type RunListItem = {
   playbook: string;
   status: RunStatus;
   startedAt: string;
+  /** How long the run took, or has taken so far when it was read; null before it starts. */
   durationSeconds: number | null;
   trigger: string;
   owner: string;
