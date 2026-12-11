@@ -7,26 +7,46 @@ import threading
 from functools import lru_cache
 from pathlib import Path
 
+import google.auth
 import httpx2
 from dotenv import load_dotenv
+from google.auth.exceptions import DefaultCredentialsError, RefreshError
+from google.auth.transport.requests import Request
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+_API_KEY_MODE = "api_key"
+_GCP_SERVICE_ACCOUNT_MODE = "gcp_service_account"
+_GCP_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
+
+
+class ChatCredentialsError(Exception):
+    """The chat cannot sign its requests: `CHAT_AUTH_MODE` names no mode, or the
+    machine has no Google Cloud credentials, or they could not be refreshed."""
 
 
 def chat_embed_base_url() -> str:
-    """An OpenAI-compatible API base, by default the local Ollama of
-    docker/compose-dev-chat.yaml."""
+    """An OpenAI-compatible API base, by default Google's, which serves Gemini.
+    Another provider is a change of this value."""
     load_dotenv()
-    return os.environ.get("CHAT_EMBED_BASE_URL", "http://localhost:11434/v1").rstrip("/")
+    return os.environ.get("CHAT_EMBED_BASE_URL", _GEMINI_BASE_URL).rstrip("/")
 
 
 def chat_embed_model() -> str:
     load_dotenv()
-    return os.environ.get("CHAT_EMBED_MODEL", "bge-m3")
+    return os.environ.get("CHAT_EMBED_MODEL", "gemini-embedding-2")
+
+
+def chat_embed_api() -> str:
+    """Which API embeds: `openai` is the OpenAI-compatible `/embeddings` route, and
+    `vertex` is Vertex AI's own `:embedContent` call on a Google model. Vertex AI
+    serves `gemini-embedding-2` through the second one only."""
+    load_dotenv()
+    return os.environ.get("CHAT_EMBED_API") or "openai"
 
 
 def chat_embed_api_key() -> str | None:
-    """Unset for Ollama, which takes no key."""
+    """Injected by `op run` from 1Password; never written to a file."""
     load_dotenv()
     return os.environ.get("CHAT_EMBED_API_KEY") or None
 
@@ -65,21 +85,90 @@ def chat_enabled() -> bool:
 
 
 def chat_base_url() -> str:
-    """An OpenAI-compatible API base, by default Anthropic's, which serves Claude.
+    """An OpenAI-compatible API base, by default Google's, which serves Gemini.
     Another provider is a change of this value."""
     load_dotenv()
-    return os.environ.get("CHAT_BASE_URL", "https://api.anthropic.com/v1").rstrip("/")
+    return os.environ.get("CHAT_BASE_URL", _GEMINI_BASE_URL).rstrip("/")
 
 
 def chat_model() -> str:
     load_dotenv()
-    return os.environ.get("CHAT_MODEL", "claude-haiku-5-5")
+    return os.environ.get("CHAT_MODEL", "gemini-3.5-flash-lite")
 
 
 def chat_api_key() -> str | None:
     """Injected by `op run` from 1Password; never written to a file."""
     load_dotenv()
     return os.environ.get("CHAT_API_KEY") or None
+
+
+def chat_auth_header() -> str:
+    """The header the API key goes in. Vertex AI wants `x-goog-api-key`."""
+    load_dotenv()
+    return os.environ.get("CHAT_AUTH_HEADER", "Authorization")
+
+
+def chat_auth_mode() -> str:
+    """How the chat signs its requests: `api_key` sends a key, and
+    `gcp_service_account` sends a short-lived token of the Google Cloud account the
+    machine runs as. Unset or empty means `api_key`."""
+    load_dotenv()
+    mode = os.environ.get("CHAT_AUTH_MODE") or _API_KEY_MODE
+    if mode not in (_API_KEY_MODE, _GCP_SERVICE_ACCOUNT_MODE):
+        raise ChatCredentialsError(
+            f"CHAT_AUTH_MODE is '{mode}', but it must be "
+            f"'{_API_KEY_MODE}' or '{_GCP_SERVICE_ACCOUNT_MODE}'."
+        )
+    return mode
+
+
+class GcpAccessToken:
+    """The access token of the machine's Google Cloud account, found through
+    Application Default Credentials: the attached service account on a VM, or the
+    developer's own login on a laptop. The credentials are loaded on the first use
+    and kept, and a failed load is tried again on the next use."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._credentials = None
+
+    def get(self) -> str:
+        """A token that is valid now, refreshed only when the kept one has expired.
+        One thread at a time, because each answer runs in its own worker thread."""
+        with self._lock:
+            try:
+                if self._credentials is None:
+                    self._credentials, _ = google.auth.default(scopes=_GCP_SCOPES)
+                if not self._credentials.valid:
+                    self._credentials.refresh(Request())
+            except (DefaultCredentialsError, RefreshError) as error:
+                raise ChatCredentialsError(
+                    "The chat could not get a Google Cloud access token. This machine has "
+                    f"no credentials, or they may not call Vertex AI: {error}"
+                ) from error
+            return self._credentials.token
+
+
+@lru_cache
+def get_gcp_access_token() -> GcpAccessToken:
+    """One token source per process, so every request shares the kept token."""
+    return GcpAccessToken()
+
+
+def chat_auth_headers(api_key: str | None) -> dict[str, str]:
+    """The request headers that sign a request. With an API key: a Bearer token in
+    `Authorization`, the bare key in any other header, and none without a key. As a
+    Google Cloud service account: the account's token in `Authorization`, whatever
+    the key and `CHAT_AUTH_HEADER` are. Raises `ChatCredentialsError` when that
+    token cannot be had."""
+    if chat_auth_mode() == _GCP_SERVICE_ACCOUNT_MODE:
+        return {"Authorization": f"Bearer {get_gcp_access_token().get()}"}
+    if not api_key:
+        return {}
+    header = chat_auth_header()
+    if header == "Authorization":
+        return {header: f"Bearer {api_key}"}
+    return {header: api_key}
 
 
 def chat_max_output_tokens() -> int:
@@ -102,8 +191,8 @@ def chat_max_message_chars() -> int:
 def chat_max_history_chars() -> int:
     """The most characters all messages of one request may have together. The client
     leaves out its oldest turns to fit; a request over the limit is refused. Sized
-    for the 8192-token context of the local model the chat first ran on; Claude
-    Haiku's context is far larger."""
+    for the 8192-token context of the local model the chat first ran on; Gemini
+    Flash-Lite's context is far larger."""
     load_dotenv()
     return int(os.environ.get("CHAT_MAX_HISTORY_CHARS", "6000"))
 

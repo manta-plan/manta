@@ -24,6 +24,9 @@ from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
+    ChatCredentialsError,
+    chat_auth_headers,
+    chat_embed_api,
     chat_embed_api_key,
     chat_embed_base_url,
     chat_embed_model,
@@ -44,6 +47,8 @@ MAX_CHUNK_CHARS = 1800
 """About 500 tokens. A code block or table longer than this stays whole."""
 
 _EMBED_BATCH_SIZE = 16
+_OPENAI_EMBED_API = "openai"
+_VERTEX_EMBED_API = "vertex"
 # Each ranked list contributes this many candidates to the fusion.
 _CANDIDATES = 20
 # The usual constant of reciprocal-rank fusion: it keeps one list's top hit from
@@ -218,38 +223,89 @@ class DocIngestService:
         base_url: str = Depends(chat_embed_base_url),
         model: str = Depends(chat_embed_model),
         api_key: str | None = Depends(chat_embed_api_key),
+        api: str = Depends(chat_embed_api),
     ) -> None:
         self.db = db
         self.client = client
         self.base_url = base_url
         self.model = model
         self.api_key = api_key
+        self.api = api
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        """One vector per text, in the same order."""
-        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        """One vector per text, in the same order. Each batch asks for its own
+        headers, so a long ingest never sends an access token that has expired."""
         vectors: list[list[float]] = []
         for start in range(0, len(texts), _EMBED_BATCH_SIZE):
             batch = texts[start : start + _EMBED_BATCH_SIZE]
             try:
-                response = self.client.post(
-                    f"{self.base_url}/embeddings",
-                    json={"model": self.model, "input": batch},
-                    headers=headers,
-                )
-                response.raise_for_status()
-                data = sorted(response.json()["data"], key=lambda item: item["index"])
-            except (httpx2.HTTPError, KeyError, ValueError) as error:
+                batch_vectors = self._embed_batch(batch)
+            except (
+                ChatCredentialsError,
+                httpx2.HTTPError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as error:
                 raise EmbeddingError(f"Embedding with {self.model} failed: {error}") from error
-            if len(data) != len(batch):
-                raise EmbeddingError(f"Asked for {len(batch)} embeddings, got {len(data)}.")
-            for item in data:
-                if len(item["embedding"]) != EMBEDDING_DIMENSIONS:
+            if len(batch_vectors) != len(batch):
+                raise EmbeddingError(
+                    f"Asked for {len(batch)} embeddings, got {len(batch_vectors)}."
+                )
+            for vector in batch_vectors:
+                if len(vector) != EMBEDDING_DIMENSIONS:
                     raise EmbeddingError(
-                        f"{self.model} returned {len(item['embedding'])} dimensions, "
+                        f"{self.model} returned {len(vector)} dimensions, "
                         f"the doc_chunks table stores {EMBEDDING_DIMENSIONS}."
                     )
-                vectors.append(item["embedding"])
+                vectors.append(vector)
+        return vectors
+
+    def _embed_batch(self, batch: list[str]) -> list[list[float]]:
+        """The vectors of one batch, in the order of its texts, from the API that
+        `CHAT_EMBED_API` names."""
+        if self.api == _OPENAI_EMBED_API:
+            return self._embed_batch_openai(batch)
+        if self.api == _VERTEX_EMBED_API:
+            return self._embed_batch_vertex(batch)
+        raise ValueError(
+            f"CHAT_EMBED_API is '{self.api}', but it must be "
+            f"'{_OPENAI_EMBED_API}' or '{_VERTEX_EMBED_API}'."
+        )
+
+    def _embed_batch_openai(self, batch: list[str]) -> list[list[float]]:
+        response = self.client.post(
+            f"{self.base_url}/embeddings",
+            json={
+                "model": self.model,
+                "input": batch,
+                "dimensions": EMBEDDING_DIMENSIONS,
+            },
+            headers=chat_auth_headers(self.api_key),
+        )
+        response.raise_for_status()
+        data = sorted(response.json()["data"], key=lambda item: item["index"])
+        return [item["embedding"] for item in data]
+
+    def _embed_batch_vertex(self, batch: list[str]) -> list[list[float]]:
+        """Vertex AI's own `:embedContent` call, which is the only one it serves
+        `gemini-embedding-2` through. It takes one text, so each text of the batch
+        is a request. The base URL ends with the location
+        (`.../projects/<project>/locations/global`) and the model has no `google/`
+        prefix."""
+        headers = chat_auth_headers(self.api_key)
+        vectors: list[list[float]] = []
+        for chunk_text in batch:
+            response = self.client.post(
+                f"{self.base_url}/publishers/google/models/{self.model}:embedContent",
+                json={
+                    "content": {"parts": [{"text": chunk_text}]},
+                    "outputDimensionality": EMBEDDING_DIMENSIONS,
+                },
+                headers=headers,
+            )
+            response.raise_for_status()
+            vectors.append(response.json()["embedding"]["values"])
         return vectors
 
     def ingest(self, docs_dir: Path, sections: list[str], force: bool = False) -> IngestDocsResult:
