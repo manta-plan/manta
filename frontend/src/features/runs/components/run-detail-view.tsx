@@ -19,6 +19,7 @@ import {
   getStepErrors,
   toSentence,
 } from "../run-draft";
+import { useRunScenarioText } from "../run-scenario";
 import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
 import { useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
@@ -121,6 +122,7 @@ function BackLink({ projectId }: { projectId: string }) {
 export function RunDetailView({ runId, projectId }: { runId: string; projectId: string }) {
   const [, navigate] = useLocation();
   const selected = useSelectedRun(runId);
+  const scenarioText = useRunScenarioText();
   const lookUpRun = useRunsStore((s) => s.lookUpRun);
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
@@ -393,8 +395,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               </>
             ) : selected.kind === "run" ? (
               <>
-                {/* The backend does not keep the scenario of a run. */}
-                <InputRow label="Scenario" value="Not recorded for started runs" />
+                <InputRow
+                  label="Scenario"
+                  value={scenarioText(selected.detail ?? selected.run) ?? "Not in this data record"}
+                />
                 <InputRow label="Playbook" value={selected.run.playbook} />
               </>
             ) : null}

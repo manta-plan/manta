@@ -20,6 +20,7 @@ import { Link, useLocation, useParams } from "wouter";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { projectRunHref } from "../../project/lib/project-route";
 import { getRunsPanelEmptyMessage } from "../run-draft";
+import { useRunScenarioText } from "../run-scenario";
 import { formatRunStatus, normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
@@ -37,8 +38,9 @@ const statusIcons: Record<string, { icon: IconType; color: string; spins?: boole
 };
 const otherStatusIcon = { icon: LuCircleDashed, color: "text-surface-400" };
 
-function subLine(run: RunListItem): string {
-  const parts = [formatRunStartedAt(run.startedAt)];
+function subLine(run: RunListItem, scenarioText: string | null): string {
+  const parts = scenarioText === null ? [] : [scenarioText];
+  parts.push(formatRunStartedAt(run.startedAt));
 
   if (run.durationSeconds !== null) {
     parts.push(formatRunDuration(run.durationSeconds));
@@ -57,6 +59,7 @@ export function RunsPanel() {
   const { projectId, detailId } = useParams<{ projectId: string; detailId?: string }>();
   const [, navigate] = useLocation();
   const runs = useRunsStore((s) => s.runs);
+  const scenarioText = useRunScenarioText();
   const runsTotal = useRunsStore((s) => s.runsTotal);
   const runsOffset = useRunsStore((s) => s.runsOffset);
   const runsError = useRunsStore((s) => s.runsError);
@@ -165,7 +168,7 @@ export function RunsPanel() {
                 <div className="text-surface-50 truncate font-medium">{run.name}</div>
                 <div className="text-surface-400 truncate text-[11px]">
                   <span className="sr-only">{formatRunStatus(run.status)}. </span>
-                  {subLine(run)}
+                  {subLine(run, scenarioText(run))}
                 </div>
               </div>
             </Link>
