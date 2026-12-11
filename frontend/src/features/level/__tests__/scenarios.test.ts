@@ -258,4 +258,30 @@ describe("draftParent", () => {
     expect(draftParent(revisions, "missing")).toBeNull();
     expect(draftParent(revisions, null)).toBeNull();
   });
+
+  it("gives the dialog's scenario list the same current scenario the save uses", () => {
+    const mine = {
+      id: "d1",
+      recordId: "r",
+      parent: "wind",
+      name: "Mine",
+      description: "",
+      changes: [],
+    } as unknown as DraftScenario;
+    const current = draftParent(revisions, "run-1")?.name ?? null;
+    const field = draftScenarioOptions([mine], {
+      recordId: "r",
+      revisions,
+      shown: current,
+      newValue: "new",
+    });
+    expect(
+      field.options.find((option) => option.value === "new")?.disabled,
+      "new from wind",
+    ).toBeUndefined();
+    expect(
+      field.usable.map((item) => item.id),
+      "the draft on wind is usable from its result",
+    ).toEqual(["d1"]);
+  });
 });

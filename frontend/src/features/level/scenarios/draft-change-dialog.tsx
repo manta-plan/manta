@@ -88,16 +88,20 @@ export function DraftChangeDialog() {
 
   const recordId = record?.info.id ?? "";
   // The drafts it can go to: those of the scenario shown (and the one it's in, when editing).
+  const newParent = useMemo(
+    () => draftParent(record?.info.revisions ?? [], record?.scenario ?? null),
+    [record],
+  );
   const scenarioField = useMemo(
     () =>
       draftScenarioOptions(drafts, {
         recordId,
         revisions: record?.info.revisions ?? [],
-        shown: record?.scenario ?? null,
+        shown: newParent?.name ?? null,
         keepId: seed?.draftId,
         newValue: NEW_DRAFT,
       }),
-    [drafts, record, recordId, seed],
+    [drafts, record, recordId, seed, newParent],
   );
   const draftOptions = scenarioField.usable;
   const seedEntity =
@@ -244,7 +248,6 @@ export function DraftChangeDialog() {
   })();
 
   const isEditing = Boolean(seed?.change);
-  const newParent = draftParent(record?.info.revisions ?? [], record?.scenario ?? null);
   const canSave = Boolean(
     record &&
     target &&
