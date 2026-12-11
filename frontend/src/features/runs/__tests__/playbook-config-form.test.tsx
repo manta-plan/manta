@@ -64,6 +64,25 @@ describe("PlaybookConfigForm", () => {
     expect(html).not.toContain('aria-label="About Horizon"');
   });
 
+  it("shows a constant value by its display label", () => {
+    const constant = renderToString(
+      <PlaybookConfigForm
+        idPrefix="step"
+        onChange={() => {}}
+        schema={{
+          type: "object",
+          properties: {
+            solver_name: { const: "highs", title: "Solver Name", type: "string" },
+          },
+        }}
+        value={{}}
+      />,
+    );
+
+    expect(constant).toContain(">HiGHS<");
+    expect(constant, "the stored value does not reach the page").not.toContain(">highs<");
+  });
+
   it("shows a group's description beside its title", () => {
     const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/s)?.[1] ?? "";
     expect(summary).toContain("Model Aggregation");

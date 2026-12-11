@@ -156,7 +156,7 @@ function ObjectFields({
               id={id}
               key={key}
               label={property.title ?? humanize(key)}
-              value={String(property.const)}
+              value={formatValue(property.const)}
             />
           );
         }

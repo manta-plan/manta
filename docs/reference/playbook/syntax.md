@@ -878,7 +878,7 @@ Its rolling horizon dispatch merges buses and assets the same way, but solves ev
 The dispatch runs in windows of 336 hours that overlap by 168 hours, the defaults of `rolling_horizon_dispatch`, and adds load shedding.
 A run can set other windows in `optimize_config.horizon_hours` and `optimize_config.overlap_hours` of the step `dispatch`.
 The `preparation` of each optimisation step changes the model after aggregation and before the solver runs.
-Its `clip_p_max_pu` sets small time-varying availabilities to 0, as PyPSA-Eur does.
+Its `clip_p_max_pu` sets small time-varying `p_max_pu` and `p_min_pu` values on Generators and Links, and storage inflows, to 0.
 For the step `dispatch`, `preparation.load_shedding` adds a load-shedding generator at every bus, at the cost and size it sets.
 An empty mapping (`{}`) uses the default cost and size, and a step without `preparation.load_shedding` adds no load shedding.
 With the default inputs, the dispatch reads the revision narrowed to the 2050 investment period.
