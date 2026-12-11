@@ -2,13 +2,34 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { isPlaceholderCondition, type Aggregate, type QueryResult } from "./custom-query";
-import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
-import { sqlString } from "../../project/lib/record-server/client";
+import {
+  AGGREGATE_LABELS,
+  followsPlaceholder,
+  isPlaceholderCondition,
+  PLACEHOLDER_COLUMNS,
+  type Aggregate,
+  type CustomQuery,
+  type QueryCondition,
+  type QueryResult,
+} from "./custom-query";
+import { dimensionDescription, dimensionPlural } from "./dimension-labels";
+import {
+  CARRIER_GROUPS,
+  snapshotDimension,
+  type FieldFilter,
+  type InspectFilters,
+} from "./inspect-filters";
+import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
+import { fieldValues, loadSnapshots, type SnapshotSpans } from "../../level/snapshots";
 import {
   BUILT_IN_QUERIES,
+  PERIOD_WEIGHTS,
+  PERIOD_WEIGHTING_LABELS,
+  SNAPSHOT_FIELDS,
   compileQuerySql,
+  normalisedUnit,
+  queryColumns,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -25,17 +46,19 @@ export function allQueries(): ResultQuery[] {
   return BUILT_IN_QUERIES;
 }
 
-/** A query as the element builder sees it. */
-export function queryTableInfo(query: ResultQuery): ResultTableInfo {
-  const { name, label, description, unit, valueLabel, columns, kind } = query;
+/** A query as the element builder sees it, on a record with these snapshot fields. */
+export function queryTableInfo(query: ResultQuery, fields: string[]): ResultTableInfo {
+  const { name, label, description, unit, valueLabel, kind, periodWeighting } = query;
   return {
     name,
     label,
     description,
     unit,
     valueLabel,
-    columns,
+    columns: queryColumns(query, fields),
+    fields: query.columns.includes(SNAPSHOT_FIELDS) ? fields : [],
     kind,
+    periodWeighting,
     builtIn: "builtIn" in query && query.builtIn === true,
     defaultAggregate: kind === "price" || kind === "power" ? "avg" : "sum",
   };
@@ -43,29 +66,24 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Running SQL
 
-const periodShapes = new Map<string, boolean>();
+const snapshotReads = new Map<string, SnapshotSpans>();
 
-/** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
-async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
+/** The result's snapshot fields and their combinations (see loadSnapshots); read once per result. */
+async function resultSnapshots(handle: RecordHandle): Promise<SnapshotSpans> {
   const key = `${handle.project}\n${handle.revision}`;
-  const known = periodShapes.get(key);
-  if (known !== undefined) return known;
-  const [row] = await handle.serverQuery<{ type: string }>(
-    compileQuerySql(
-      "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-      handle.prefix,
-    ),
-  );
-  const shape = row === undefined || row.type.startsWith("STRUCT");
-  periodShapes.set(key, shape);
-  return shape;
+  const known = snapshotReads.get(key);
+  if (known) return known;
+  await handle.register();
+  const snapshots = await loadSnapshots(handle);
+  snapshotReads.set(key, snapshots);
+  return snapshots;
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
 export async function runResultSql<T>(handle: RecordHandle, sql: string): Promise<T[]> {
   await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods));
+  const { fields } = await resultSnapshots(handle);
+  return handle.serverQuery<T>(compileQuerySql(sql, handle.prefix, fields));
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -85,25 +103,13 @@ export async function loadAttributeTypes(handle: RecordHandle): Promise<Map<stri
   return new Map(rows.map((row) => [row.attribute, Array.from(row.ctypes ?? [])]));
 }
 
-/** The record's investment periods, from one result (cached by the caller, through SWR). */
-async function loadPeriods(handle: RecordHandle): Promise<string[]> {
-  // A record without investment periods has none to list.
-  await handle.register();
-  if (!(await snapshotHasPeriods(handle))) return [];
-  const rows = await runResultSql<{ period: string }>(
-    handle,
-    "SELECT DISTINCT @period_text(snapshot) AS period FROM dimensions.snapshot ORDER BY 1",
-  );
-  return rows.map((row) => row.period);
-}
-
 /** A column's labels in one query, for the builder's value pickers (at most 500). */
 export async function loadColumnValues(
   handle: RecordHandle,
   queryName: string,
   column: string,
 ): Promise<string[]> {
-  const name = `"${column.replaceAll('"', '""')}"`;
+  const name = sqlName(column);
   const rows = await runResultSql<{ v: string }>(
     handle,
     `SELECT DISTINCT CAST(${name} AS VARCHAR) AS v FROM ${queryName} WHERE ${name} IS NOT NULL ORDER BY 1 LIMIT 500`,
@@ -156,46 +162,176 @@ export function busConditions(filters: Pick<InspectFilters, "buses" | "countries
   ];
 }
 
-const column = (name: string) => `"${name.replaceAll('"', '""')}"`;
+/** The columns of the computed tables that are not snapshot fields, on any record. */
+const FIXED_COLUMNS = new Set(BUILT_IN_QUERIES.flatMap((query) => queryColumns(query, [])));
 
-function conditions(request: QueryRequest): string[] {
-  const { query, filters } = request;
+/** The column every computed table had before snapshot fields: elements saved then group by and follow it on any record. */
+const LEGACY_PERIOD = "period";
+
+/** A placeholder condition on its placeholder's own column (`snapshot IN {{snapshot}}`, `bus IN {{buses}}`): it names no column of the table. */
+function isGenericPlaceholder(condition: QueryCondition): boolean {
+  return (
+    isPlaceholderCondition(condition) &&
+    condition.column === PLACEHOLDER_COLUMNS[condition.placeholder]
+  );
+}
+
+function missingColumn(name: string, table: ResultTableInfo): string {
+  return FIXED_COLUMNS.has(name)
+    ? `"${name}" is not a column of ${table.name}. Columns: ${table.columns.join(", ")}.`
+    : `"${name}" is not a snapshot field of this record. Snapshot fields: ${table.fields.join(", ") || "none"}.`;
+}
+
+/**
+ * The query on this table: without the legacy period column when the record
+ * has no period field; an error for any other column the table lacks, such as
+ * a snapshot field of another record or a misspelt one.
+ */
+export function fitQuery(query: CustomQuery, table: ResultTableInfo): CustomQuery {
+  const named = query.where.filter((condition) => !isGenericPlaceholder(condition));
+  const columns = [...query.groupBy, ...named.map((condition) => condition.column)];
+  const unknown = columns.find((name) => !table.columns.includes(name) && name !== LEGACY_PERIOD);
+  if (unknown !== undefined) throw new Error(missingColumn(unknown, table));
+  const kept = (name: string) => name !== LEGACY_PERIOD || table.columns.includes(name);
+  return {
+    ...query,
+    groupBy: query.groupBy.filter(kept),
+    where: query.where.filter((condition) => kept(condition.column)),
+  };
+}
+
+function conditions({ query, filters }: QueryRequest): string[] {
   return query.where.flatMap((condition): string[] => {
     // A condition with nothing picked yet keeps everything.
     if (!isPlaceholderCondition(condition))
       return condition.values.length === 0
         ? []
         : [
-            `CAST(${column(condition.column)} AS VARCHAR) IN (${condition.values.map(sqlString).join(", ")})`,
+            `CAST(${sqlName(condition.column)} AS VARCHAR) IN (${condition.values.map(sqlString).join(", ")})`,
           ];
     if (condition.placeholder === "buses") return busConditions(filters);
-    if (condition.placeholder === "period")
-      return filters.period !== null ? [`period = ${sqlString(filters.period)}`] : [];
-    return filters.carriers.length > 0 ? [carrierCondition(filters.carriers)] : [];
+    if (condition.placeholder === "carriers")
+      return filters.carriers.length > 0 ? [carrierCondition(filters.carriers)] : [];
+    return [];
   });
 }
 
-/** How many periods the rows keep: 1 under the period filter, the values a period condition picks, else null (all of them). */
-function periodsKept(query: QueryRequest["query"], request: QueryRequest): number | null {
-  if (
-    request.filters.period !== null &&
-    query.where.some(
-      (condition) => isPlaceholderCondition(condition) && condition.placeholder === "period",
-    )
-  )
-    return 1;
-  const picked = query.where.filter(
-    (condition): condition is { column: string; values: string[] } =>
-      !isPlaceholderCondition(condition) &&
-      condition.column === "period" &&
-      condition.values.length > 0,
-  );
-  if (picked.length === 0) return null;
-  // The conditions are ANDed, so only the periods every one of them names are kept.
-  const kept = picked
-    .map((condition) => new Set(condition.values))
-    .reduce((common, values) => new Set([...common].filter((value) => values.has(value))));
-  return Math.max(kept.size, 1);
+/** How an element takes one snapshot field, and the values it keeps (in span order): each group its own, one value, or their sum or average. */
+export type FieldUse = { field: string; values: string[] } & ({ mode: "group" } | FieldFilter);
+
+/**
+ * How an element takes each snapshot field of its table: a field it groups by
+ * shows every value, whatever its filter; one it follows the filter of takes
+ * the filter's pick; any other, and one without a filter, takes its first
+ * value that exists alongside the other fields' picks.
+ */
+export function fieldUses(
+  query: CustomQuery,
+  picked: InspectFilters["snapshot"],
+  table: ResultTableInfo,
+  snapshots: SnapshotSpans,
+): FieldUse[] {
+  const keeps = (field: string, value: string) =>
+    query.where.every(
+      (condition) =>
+        isPlaceholderCondition(condition) ||
+        condition.column !== field ||
+        condition.values.length === 0 ||
+        condition.values.includes(value),
+    );
+  const picks = table.fields.map((field): { mode: "group" } | FieldFilter | undefined => {
+    if (query.groupBy.includes(field)) return { mode: "group" };
+    return followsPlaceholder(query, { column: field, placeholder: "snapshot" })
+      ? picked[field]
+      : undefined;
+  });
+  let combinations = snapshots.spans
+    .map((span) => span.snapshot)
+    .filter((snapshot) => table.fields.every((field) => keeps(field, snapshot[field])));
+  const narrow = (field: string, value: string) => {
+    combinations = combinations.filter((snapshot) => snapshot[field] === value);
+  };
+  table.fields.forEach((field, index) => {
+    const pick = picks[index];
+    if (pick?.mode === "value") narrow(field, pick.value);
+  });
+  const filters = table.fields.map((field, index) => {
+    const pick = picks[index];
+    if (pick) return pick;
+    const value = combinations[0]?.[field] ?? fieldValues(snapshots, field)[0];
+    narrow(field, value);
+    return { mode: "value" as const, value };
+  });
+  return table.fields.map((field, index): FieldUse => ({
+    field,
+    values: [...new Set(combinations.map((snapshot) => snapshot[field]))],
+    ...filters[index],
+  }));
+}
+
+/** Each period's weight in `table`, joined as `_pw` on the period in `period`: 1 for every period when the record has none, an error for a period it lacks. */
+function periodWeight(period: string, table: string): { join: string; weight: string } {
+  return {
+    join: `LEFT JOIN (SELECT CAST(period AS VARCHAR) AS period, value FROM ${table}) _pw ON _pw.period = ${period}`,
+    weight: `coalesce(_pw.value, CASE WHEN (SELECT count(*) FROM ${table}) = 0 THEN 1 ELSE error('${table} has no weight for period ' || ${period}) END)`,
+  };
+}
+
+/** The weight of each row of `alias` over `fields`: its period's weight when `period` is one of them and the query weights periods, else 1. */
+function rowWeight(
+  alias: string,
+  fields: FieldUse[],
+  source: ResultQuery,
+): { join: string; weight: string } {
+  return source.periodWeighting !== "none" && fields.some((use) => use.field === "period")
+    ? periodWeight(`${alias}.${sqlName("period")}`, PERIOD_WEIGHTS[source.periodWeighting])
+    : { join: "", weight: "1" };
+}
+
+/** `rows` summed over the values of `fields`, per `keys`, each row weighted (see rowWeight); for an average, divided by the summed weights of the rows each key has, so a field combination without rows doesn't count. */
+function totalSql(
+  rows: string,
+  keys: string[],
+  fields: FieldUse[],
+  source: ResultQuery,
+  average: boolean,
+): string {
+  const { join, weight } = rowWeight("_r", fields, source);
+  const sum = `sum(_r.value * ${weight})`;
+  const value = average ? `${sum} / nullif(sum(${weight}), 0)` : sum;
+  const selects = [...keys.map((key) => `_r.${key}`), `${value} AS value`];
+  return `SELECT ${selects.join(", ")} FROM (${rows}) _r${join ? ` ${join}` : ""}${keys.length > 0 ? " GROUP BY ALL" : ""}`;
+}
+
+/**
+ * The snapshot field values an element's values are, over the fields it doesn't
+ * group by, for its subtitle: "2030", "sum of 2030–2050, weighted by years",
+ * "average of wy2010–wy2020" (by snapshot, just the values); null when it
+ * groups by every field.
+ */
+export function snapshotContext(
+  query: CustomQuery,
+  table: ResultTableInfo,
+  picked: InspectFilters["snapshot"],
+  snapshots: SnapshotSpans,
+): string | null {
+  const aggregate = effectiveAggregate(table.kind, query.aggregate);
+  const parts = fieldUses(query, picked, table, snapshots).flatMap((use): string[] => {
+    if (use.mode === "group") return [];
+    if (use.mode === "value") return [use.value];
+    const all = fieldValues(snapshots, use.field);
+    const span =
+      use.values.length > 1 && use.values.length === all.length
+        ? `${use.values[0]}–${use.values[use.values.length - 1]}`
+        : use.values.join(", ");
+    if (query.groupBy.includes("snapshot")) return [span];
+    if (aggregate === "max" || aggregate === "min")
+      return [`${AGGREGATE_LABELS[aggregate].toLowerCase()} over ${span}`];
+    const weighting =
+      use.field === "period" ? `, ${PERIOD_WEIGHTING_LABELS[table.periodWeighting]}` : "";
+    return [`${use.mode} of ${span}${weighting}`];
+  });
+  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 /**
@@ -208,62 +344,101 @@ export function effectiveAggregate(kind: ValueKind, aggregate: Aggregate): Aggre
   return aggregate === "sum" && (kind === "power" || kind === "price") ? "avg" : aggregate;
 }
 
-/** A grouped column as a label: a snapshot as its time (with the period when more than one is shown). */
-function labelSql(name: string, withPeriod: boolean): string {
-  if (name !== "snapshot") return `coalesce(CAST(${column(name)} AS VARCHAR), '(none)')`;
-  const time = "strftime(@timestep(snapshot), '%-d %b %H:%M')";
-  return withPeriod ? `@period_prefix(snapshot) || ${time}` : time;
+/** Why a query in a unit per something can't take the sum of a field's values. */
+function unsummable(source: ResultQuery, field: string): string {
+  const dimension = snapshotDimension(field);
+  return `${source.label} is in ${source.unit}, which doesn't add up over ${dimensionPlural(dimension)}: pick one ${dimensionDescription(dimension)} or "Average of all ${dimensionPlural(dimension)}".`;
 }
 
-/** The element's query as SQL over its source query (which reads plain record names). */
-function elementSql(source: ResultQuery, request: QueryRequest): string {
+/** A grouped column as a label: a snapshot as its time (after its field values, unless every field has one value). */
+function labelSql(name: string, withFields: boolean): string {
+  if (name !== "snapshot") return `coalesce(CAST(${sqlName(name)} AS VARCHAR), '(none)')`;
+  const time = "strftime(@timestep(snapshot), '%-d %b %H:%M')";
+  return withFields ? `@fields_label(snapshot) || ${time}` : time;
+}
+
+/**
+ * The element's query as SQL over its source query (which reads plain record
+ * names), as `table` on the result: its aggregate per group and snapshot
+ * field combination, then summed or averaged over the combinations of the
+ * fields whose filters ask for that (see fieldUses).
+ */
+function elementSql(
+  source: ResultQuery,
+  table: ResultTableInfo,
+  snapshots: SnapshotSpans,
+  request: QueryRequest,
+): string {
   const { query } = request;
   // A sum over time of a rate or a price isn't a quantity: they average instead (see effectiveAggregate).
   const aggregate = effectiveAggregate(source.kind, query.aggregate);
-  const where = conditions(request);
+  const uses = fieldUses(query, request.filters.snapshot, table, snapshots);
+  const where = [
+    ...conditions(request),
+    ...uses.flatMap((use) =>
+      use.mode === "value" ? [`${sqlName(use.field)} = ${sqlString(use.value)}`] : [],
+    ),
+  ];
   const from = `${source.name}${where.length > 0 ? ` WHERE ${where.join(" AND ")}` : ""}`;
   const groups = query.groupBy;
-  const keys = ["x", "s"].slice(0, groups.length);
-  const timed = source.columns.includes("snapshot");
-  // A sum over several periods is an average period's (a year's), not the periods added up.
-  const periods = periodsKept(query, request);
-  const perPeriod =
-    aggregate === "sum" &&
-    source.columns.includes("period") &&
-    !groups.includes("period") &&
-    // A snapshot belongs to one period, so its group is already a period's.
-    !groups.includes("snapshot") &&
-    periods !== 1
-      ? periods === null
-        ? " / (SELECT count(DISTINCT @period_text(snapshot)) FROM dimensions.snapshot)"
-        : ` / ${periods}`
-      : "";
-  const order =
-    groups[0] === "snapshot"
-      ? "epoch(any_value(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)"
-      : "NULL::DOUBLE";
-  if (source.kind === "static" || !timed) {
-    const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
-    return `SELECT ${[...selects, `${AGGREGATES[aggregate]}(value)${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM ${from}${groups.length ? " GROUP BY ALL" : ""}`;
+  const byTime = groups.includes("snapshot");
+  // A snapshot is in one combination: grouped by snapshot, there is nothing to add up over.
+  const totals = byTime ? [] : uses.filter((use) => use.mode === "sum" || use.mode === "average");
+  const labels = groups.filter((name) => name !== "snapshot").map(sqlName);
+  const keys = [...labels, ...totals.map((use) => sqlName(use.field))];
+  const timed = source.kind !== "static" && table.columns.includes("snapshot");
+  let rows: string;
+  if (timed) {
+    // Per snapshot first (summing or averaging over places), then over snapshots.
+    const { space, time } = timedAggregates(source.kind, aggregate);
+    const hours = source.weighted ? "any_value(w)" : "1";
+    const inner = `SELECT ${[...keys, "snapshot", `${space}(value) AS v`, `${hours} AS w`].join(", ")} FROM ${from} GROUP BY ALL`;
+    const outer = [...keys, ...(byTime ? ["snapshot"] : [])];
+    rows = `SELECT ${[...outer, `${time} AS value`].join(", ")} FROM (${inner})${outer.length > 0 ? " GROUP BY ALL" : ""}`;
+  } else
+    rows = `SELECT ${[...keys, `${AGGREGATES[aggregate]}(value) AS value`].join(", ")} FROM ${from}${keys.length > 0 ? " GROUP BY ALL" : ""}`;
+  if (totals.length > 0 && (aggregate === "max" || aggregate === "min"))
+    rows = `SELECT ${[...labels, `${AGGREGATES[aggregate]}(value) AS value`].join(", ")} FROM (${rows})${labels.length > 0 ? " GROUP BY ALL" : ""}`;
+  else {
+    const averaged = totals.filter((use) => use.mode === "average");
+    const summed = totals.filter((use) => use.mode === "sum");
+    const sumKeys = summed.map((use) => sqlName(use.field));
+    if (averaged.length > 0) rows = totalSql(rows, [...labels, ...sumKeys], averaged, source, true);
+    if (summed.length > 0) {
+      if (normalisedUnit(source.unit)) throw new Error(unsummable(source, summed[0].field));
+      rows = totalSql(rows, labels, summed, source, false);
+    }
   }
-  // Per snapshot first (summing or averaging over places), then over snapshots.
-  const { space, time } = timedAggregates(source.kind, aggregate);
-  const hours = source.weighted ? "any_value(w)" : "1";
-  const inner = `SELECT ${[...groups.filter((name) => name !== "snapshot").map(column), "snapshot", `${space}(value) AS v`, `${hours} AS w`].join(", ")} FROM ${from} GROUP BY ALL`;
+  const withFields = !uses.every((use) => use.mode === "value");
   const selects = groups.map(
-    (name, index) => `${labelSql(name, request.filters.period === null)} AS ${keys[index]}`,
+    (name, index) => `${labelSql(name, withFields)} AS ${["x", "s"][index]}`,
   );
-  return `SELECT ${[...selects, `${time}${perPeriod} AS value`, `${order} AS o`].join(", ")} FROM (${inner})${groups.length ? " GROUP BY ALL" : ""}`;
+  const order = groups[0] === "snapshot" ? "dense_rank() OVER (ORDER BY snapshot)" : "NULL";
+  return `SELECT ${[...selects, "value", `${order} AS o`].join(", ")} FROM (${rows})`;
 }
 
-/** The SQL an element's query runs for one result, in full, for anyone who wants to reproduce its table. */
-export async function reproducingSql(handle: RecordHandle, request: QueryRequest): Promise<string> {
+/** What an element's query runs on one result: its source query, the table as this result has it, the snapshot fields, and the request fitted to them. */
+async function prepareQuery(handle: RecordHandle, request: QueryRequest) {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
   await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(elementSql(source, request), handle.prefix, BUILT_IN_QUERIES, hasPeriods);
+  const snapshots = await resultSnapshots(handle);
+  const table = queryTableInfo(source, snapshots.fields);
+  const fitted: QueryRequest = { ...request, query: fitQuery(request.query, table) };
+  return {
+    source,
+    table,
+    fields: snapshots.fields,
+    request: fitted,
+    sql: elementSql(source, table, snapshots, fitted),
+  };
+}
+
+/** The SQL an element's query runs for one result, in full, for anyone who wants to reproduce its table. */
+export async function reproducingSql(handle: RecordHandle, request: QueryRequest): Promise<string> {
+  const { fields, sql } = await prepareQuery(handle, request);
+  return compileQuerySql(sql, handle.prefix, fields);
 }
 
 function roundValue(value: number) {
@@ -271,16 +446,15 @@ function roundValue(value: number) {
 }
 
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
-  const source = allQueries().find((query) => query.name === request.query.table);
-  if (!source)
-    throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
+  const prepared = await prepareQuery(handle, request);
+  const { source, table, sql } = prepared;
   const rows = await runResultSql<{
     x?: string;
     s?: string;
     value: number | null;
     o: number | null;
-  }>(handle, elementSql(source, request));
-  const { query } = request;
+  }>(handle, sql);
+  const { query } = prepared.request;
   const [xColumn = null, seriesColumn = null] = query.groupBy;
 
   // X labels in time order for snapshots, else by name; series by name.
@@ -330,7 +504,7 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
     }))
     .filter((item) => item.values.some((value) => value !== null));
   return {
-    table: queryTableInfo(source),
+    table,
     xColumn,
     seriesColumn,
     xLabels: xColumn ? xLabels : [""],
@@ -338,4 +512,4 @@ async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<Qu
   };
 }
 
-export const recordResultSource: ResultSource = { loadPeriods, runQuery };
+export const recordResultSource: ResultSource = { loadSnapshots: resultSnapshots, runQuery };

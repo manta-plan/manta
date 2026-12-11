@@ -78,6 +78,11 @@ export const fieldLabel = (field: string) =>
     ? "Investment period"
     : field.charAt(0).toUpperCase() + field.slice(1).replaceAll("_", " ");
 
+/** Every value of a field, in span order. */
+export function fieldValues({ spans }: SnapshotSpans, field: string): string[] {
+  return [...new Set(spans.map((span) => span.snapshot[field]))];
+}
+
 /** A field's values that exist alongside the fields before it in `snapshot`, in span order. */
 export function fieldOptions(
   { fields, spans }: SnapshotSpans,

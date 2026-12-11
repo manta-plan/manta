@@ -3,10 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Aggregate, CustomQuery, QueryResult } from "./custom-query";
-import type { ValueKind } from "./result-queries";
+import type { PeriodWeighting, ValueKind } from "./result-queries";
 import type { InspectFilters } from "./inspect-filters";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { InspectResult } from "../../project/lib/record-results";
+import type { SnapshotSpans } from "../../level/snapshots";
 import { recordResultSource } from "./record-result-source";
 
 // Where the Analyse page gets result data: the contract between the elements
@@ -25,17 +26,21 @@ export interface ResultTableInfo {
   valueLabel: string;
   /** Dimension columns, in the order a query lists them; every query also has `value`. */
   columns: string[];
+  /** The columns that hold the record's snapshot fields (period, weather_year, …), in struct order. */
+  fields: string[];
   kind: ValueKind;
+  /** What a sum or average over periods weights each period by. */
+  periodWeighting: PeriodWeighting;
   /** One of ours, rather than the project's. */
   builtIn: boolean;
   /** How a new element of this query aggregates `value`: amounts add up, prices and rates average. */
   defaultAggregate: Aggregate;
 }
 
-/** What there is to analyse: the record's results and periods, and the queries elements read. */
+/** What there is to analyse: the record's results, its snapshot fields and their values, and the queries elements read. */
 export interface ResultCatalogue {
   results: InspectResult[];
-  periods: string[];
+  snapshots: SnapshotSpans;
   tables: ResultTableInfo[];
 }
 
@@ -46,8 +51,8 @@ export interface QueryRequest {
 }
 
 export interface ResultSource {
-  /** The record's investment periods, from the handle of one of its results (every result shares them). */
-  loadPeriods(handle: RecordHandle): Promise<string[]>;
+  /** The record's snapshot fields and their combinations, from the handle of one of its results (every result shares them). */
+  loadSnapshots(handle: RecordHandle): Promise<SnapshotSpans>;
   /** The request's answer in a result's handle; rejects with an Error whose message the element shows. */
   runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult>;
 }

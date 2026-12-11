@@ -15,7 +15,8 @@ const query: CustomQuery = {
   aggregate: "avg",
   groupBy: ["carrier", "bus"],
   where: [
-    { column: "period", placeholder: "period" },
+    { column: "period", placeholder: "snapshot" },
+    { column: "snapshot", placeholder: "snapshot", except: ["weather_year"] },
     { column: "carrier", values: ["wind", "it's"] },
   ],
   orderBy: { by: "value", direction: "desc" },
@@ -63,6 +64,25 @@ describe("encodeElement and parseImport", () => {
   it.each(["Électricité — 風力 ⚡", "naïve 日本語 😀"])("keeps a unicode title: %s", (title) => {
     const parsed = parseImport(encodeElement(element(title)));
     expect(parsed.ok && parsed.item.title).toBe(title);
+  });
+
+  it("reads a legacy period placeholder as following the period field", () => {
+    const good = JSON.parse(atob(encodeElement(element("A")).slice(ELEMENT_STRING_PREFIX.length)));
+    const legacy = {
+      ...good,
+      query: { ...good.query, where: [{ column: "period", placeholder: "period" }] },
+    };
+    const parsed = parseImport(stringFor(legacy));
+    expect(parsed.ok && parsed.item.query.where).toEqual([
+      { column: "period", placeholder: "snapshot" },
+    ]);
+  });
+
+  it("reads the fields a condition on every snapshot field leaves out lower-cased", () => {
+    const good = JSON.parse(atob(encodeElement(element("A")).slice(ELEMENT_STRING_PREFIX.length)));
+    const except = { column: "snapshot", placeholder: "snapshot", except: [" Weather_Year"] };
+    const parsed = parseImport(stringFor({ ...good, query: { ...good.query, where: [except] } }));
+    expect(parsed.ok && parsed.item.query.where).toEqual([{ ...except, except: ["weather_year"] }]);
   });
 
   it("tolerates whitespace around the string", () => {
@@ -120,6 +140,13 @@ describe("parseImport errors", () => {
       { ...good, query: { ...good.query, groupBy: ["a", "b", "c"] } },
       { ...good, query: { ...good.query, where: [{ column: "x", placeholder: "nope" }] } },
       { ...good, query: { ...good.query, where: [{ column: "x", values: [1] }] } },
+      ...[
+        { column: "bus", placeholder: "buses", except: ["x"] },
+        { column: "period", placeholder: "snapshot", except: ["weather_year"] },
+        { column: "snapshot", placeholder: "snapshot", except: [] },
+        { column: "snapshot", placeholder: "snapshot", except: ["timestep"] },
+        { column: "snapshot", placeholder: "snapshot", except: "weather_year" },
+      ].map((condition) => ({ ...good, query: { ...good.query, where: [condition] } })),
       { ...good, query: { ...good.query, limit: -1 } },
       { ...good, query: null },
     ];

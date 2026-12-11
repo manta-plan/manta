@@ -29,6 +29,7 @@ import {
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
+  useResultCatalogue,
   useResultRead,
 } from "../lib/use-result-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
@@ -222,8 +223,11 @@ function formatCell(value: unknown): string {
       : value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if ("period" in record && "timestep" in record)
-      return `${String(record.period)} · ${new Date(Number(record.timestep)).toISOString().slice(0, 16).replace("T", " ")}`;
+    if ("timestep" in record) {
+      const { timestep, ...fields } = record;
+      const time = new Date(Number(timestep)).toISOString().slice(0, 16).replace("T", " ");
+      return [...Object.values(fields).map(String), time].join(" · ");
+    }
     if ("entity" in record && "bus" in record)
       return `${String(record.entity)} @ ${String(record.bus)}`;
     return JSON.stringify(value);
@@ -385,6 +389,7 @@ function ComputedPage({
 }) {
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
+  const { snapshots } = useResultCatalogue();
   const load = useShownRead(readTable(query.sql), `computed:${query.name}`);
   const dashboards = useProjectStore((s) => s.dashboards);
   const uses = computedUses(query.name, dashboards);
@@ -457,7 +462,12 @@ function ComputedPage({
               <Columns
                 load={load}
                 notes={(output) =>
-                  checkOutput(output, query.kind).notes.map((note) => (
+                  checkOutput(
+                    output,
+                    query.kind,
+                    snapshots.fields,
+                    query.periodWeighting,
+                  ).notes.map((note) => (
                     <div key={note} className="text-surface-300 flex gap-1.5 text-[12px] leading-5">
                       <LuCircleCheck size={12} className="text-ok-500 mt-1 shrink-0" />
                       {note}

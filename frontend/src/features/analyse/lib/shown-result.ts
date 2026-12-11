@@ -8,7 +8,7 @@ import type { InspectResult } from "../../project/lib/record-results";
 
 /** The result a page reads: the element's own, named by its dashboard references, else the Inspect selection's. */
 export function resolveShownResult(
-  catalogue: ResultCatalogue,
+  catalogue: Pick<ResultCatalogue, "results">,
   elementResultId: string,
   current: ResultSelection,
 ): InspectResult {
