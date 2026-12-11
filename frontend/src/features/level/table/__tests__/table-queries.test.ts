@@ -7,7 +7,7 @@ import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
 import { geometryCte, peaksCte, withGeometry } from "../table-queries";
 
-const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
+const scope = { level: ALL_ENTITIES, snapshot: { period: "2030" }, timeWindow: null };
 const handle = new RecordHandle("project", "store", "base", new Map());
 
 afterEach(() => {
@@ -31,7 +31,7 @@ describe("table queries SQL", () => {
     const sql = peaksCte({ handle, scope }, "entities", () => true);
     expect(sql).toContain(`${handle.prefix}.attributes.p_set`);
     expect(sql).toContain("m.in_period");
-    expect(sql).toContain("a.snapshot.period::VARCHAR = '2030'");
+    expect(sql).toContain(`a.snapshot."period"::VARCHAR = '2030'`);
     expect(peaksCte({ handle, scope }, "members", () => true)).not.toContain("m.in_period");
   });
 });

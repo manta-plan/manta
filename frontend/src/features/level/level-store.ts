@@ -6,8 +6,9 @@ import { create } from "zustand";
 import type { ExpandableBlock } from "./fullscreen/fullscreen-context";
 import { levelPageId, type Level } from "./level";
 import type { CrossFilter } from "./level-pick";
+import type { SnapshotSelection } from "./level-sql";
 
-// What the parts of a level's page share: the investment period and time
+// What the parts of a level's page share: the snapshot selection and time
 // window (global, they survive navigation), the split's size, and what one
 // part hands another — the table's filters (the map's location selection
 // and the graph's groups set them), series picked in the table for the chart
@@ -68,10 +69,10 @@ export const SPLIT_RATIO_MIN = 0.35;
 export const SPLIT_RATIO_MAX = 0.8;
 
 interface LevelState {
-  /** The investment period shown (a snapshot period, as text); null until the record's periods are read. */
-  period: string | null;
-  setPeriod: (period: string) => void;
-  /** The time window inside the period; null is its full span. */
+  /** The snapshot fields' values shown; null until the record's snapshots are read. */
+  snapshot: SnapshotSelection | null;
+  setSnapshot: (snapshot: SnapshotSelection) => void;
+  /** The time window inside the selection; null is its full span. */
   timeWindow: TimeWindow | null;
   setTimeWindow: (window: TimeWindow | null) => void;
 
@@ -130,7 +131,7 @@ interface LevelState {
 
   /** On opening another level: what belongs to the last one goes. */
   resetForLevel: (page: string | null) => void;
-  /** On opening another project: the period, window and selection belong to the last one. */
+  /** On opening another project: the snapshot selection, window and map selection belong to the last one. */
   resetForProject: () => void;
 }
 
@@ -138,9 +139,9 @@ const sameSeries = (a: PickedSeries, b: PickedSeries) =>
   a.entity === b.entity && a.attribute === b.attribute && a.bus === b.bus;
 
 export const useLevelStore = create<LevelState>((set) => ({
-  period: null,
-  // A window is absolute: the other period has none of its timesteps.
-  setPeriod: (period) => set({ period, timeWindow: null }),
+  snapshot: null,
+  // A window is absolute: the other selection has none of its timesteps.
+  setSnapshot: (snapshot) => set({ snapshot, timeWindow: null }),
   timeWindow: null,
   setTimeWindow: (timeWindow) => set({ timeWindow }),
 
@@ -194,7 +195,9 @@ export const useLevelStore = create<LevelState>((set) => ({
   togglePickedSeries: (series) =>
     set((state) => {
       if (state.pickedSeries.some((item) => sameSeries(item, series)))
-        return { pickedSeries: state.pickedSeries.filter((item) => !sameSeries(item, series)) };
+        return {
+          pickedSeries: state.pickedSeries.filter((item) => !sameSeries(item, series)),
+        };
       // A series of another attribute starts the picks afresh.
       const kept = state.pickedSeries.filter(
         (item) => item.attribute === series.attribute && item.ctype === series.ctype,
@@ -228,7 +231,7 @@ export const useLevelStore = create<LevelState>((set) => ({
   resetForProject: () =>
     set({
       graphFilterPage: null,
-      period: null,
+      snapshot: null,
       timeWindow: null,
       selectedLocations: [],
       selectedLines: [],

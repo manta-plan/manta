@@ -99,21 +99,21 @@ export function LevelTable() {
 
   const hoursData = useShownData(
     "level-table-hours",
-    scope ? [scope.period, ...windowKey(scope.timeWindow)] : null,
+    scope ? [scope.snapshot, ...windowKey(scope.timeWindow)] : null,
     (handle) => loadSpanHours({ handle, scope: scope! }, hasView),
   );
   const hours = hoursData.status === "ready" ? hoursData.data : 0;
 
-  const period = scope?.period ?? null;
+  const snapshot = scope?.snapshot ?? null;
   const ctx = useMemo<ColumnContext | null>(() => {
-    if (!record || period === null) return null;
+    if (!record || snapshot === null) return null;
     const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
     const parent = record.info.revisions.find((revision) => revision.name === shown?.parent);
     return {
       level,
       inspect,
       hours,
-      period,
+      snapshot,
       carrier: carrierInfo,
       openLevel,
       manifest: record.info.manifest,
@@ -123,7 +123,7 @@ export function LevelTable() {
       results,
       regionOf,
     };
-  }, [record, period, level, inspect, hours, carrierInfo, openLevel, stage, results, regionOf]);
+  }, [record, snapshot, level, inspect, hours, carrierInfo, openLevel, stage, results, regionOf]);
 
   if (level.kind === "entity")
     return (

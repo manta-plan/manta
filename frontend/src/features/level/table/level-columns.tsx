@@ -8,7 +8,7 @@ import { entityLabel, formatValue } from "../../project/lib/record-format";
 import { changeKey, defaultFor } from "../../project/lib/record-server/queries";
 import type { Manifest, ScenarioChangeValue } from "../../project/lib/record-server/types";
 import type { Level } from "../level";
-import { inPeriod } from "../level-sql";
+import { inSelection, type SnapshotSelection } from "../level-sql";
 import type { PickedSeries } from "../level-store";
 import { CarrierCell, CopyId, Dot, GeoButton, LinkButton, SeriesChip, StatusCell } from "./cells";
 import { formatCell } from "./format";
@@ -26,7 +26,7 @@ export interface ColumnContext {
   inspect: boolean;
   /** Hours the window stands for, for series chips. */
   hours: number;
-  period: string;
+  snapshot: SnapshotSelection;
   carrier: (carrier: string | null) => { name: string; color: string | null };
   openLevel: (level: Level) => void;
   manifest: Manifest;
@@ -66,7 +66,10 @@ function changedTitle(
   const was =
     change.seriesRows > 0
       ? `${change.seriesRows.toLocaleString()} values changed`
-      : formatValue(change.before, { ...ctx.manifest.attributes[attribute], name: attribute });
+      : formatValue(change.before, {
+          ...ctx.manifest.attributes[attribute],
+          name: attribute,
+        });
   return `Changed by this scenario; ${ctx.parentLabel} has ${was}`;
 }
 
@@ -126,7 +129,12 @@ function entityColumns<R extends EntityRow>(
             color={info.color}
             onOpen={
               row.carrier
-                ? () => ctx.openLevel({ kind: "carrier", ctype: row.ctype, carrier: row.carrier! })
+                ? () =>
+                    ctx.openLevel({
+                      kind: "carrier",
+                      ctype: row.ctype,
+                      carrier: row.carrier!,
+                    })
                 : undefined
             }
           />
@@ -422,7 +430,13 @@ export function memberColumns(
     const series = (entry: MemberEntry): PickedSeries | null => {
       const value = ownValue(entry, attribute);
       return value && value.series_rows > 0
-        ? { entity: entry.entity, ctype: entry.ctype, attribute, bus: value.bus, unit: spec.unit }
+        ? {
+            entity: entry.entity,
+            ctype: entry.ctype,
+            attribute,
+            bus: value.bus,
+            unit: spec.unit,
+          }
         : null;
     };
     const text = (entry: MemberEntry) => {
@@ -480,8 +494,8 @@ export function memberColumns(
     if (kind.output)
       columns.push({
         key: "energy",
-        header: `${kind.output}${inPeriod(ctx.period)} [TWh]`,
-        description: `Energy${inPeriod(ctx.period)}, weighted by snapshot_weighting_generators, from the run result`,
+        header: `${kind.output}${inSelection(ctx.snapshot)} [TWh]`,
+        description: `Energy${inSelection(ctx.snapshot)}, weighted by snapshot_weighting_generators, from the run result`,
         kind: "number",
         value: (entry) => (entry.energy === null ? null : entry.energy / 1e6),
         render: (entry) => formatCell(entry.energy === null ? null : entry.energy / 1e6, 3),
@@ -565,7 +579,11 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
               aria-label={`Open bus ${item.bus}`}
               onClick={(event) => {
                 event.stopPropagation();
-                ctx.openLevel({ kind: "bus", bus: item.bus, location: row.location });
+                ctx.openLevel({
+                  kind: "bus",
+                  bus: item.bus,
+                  location: row.location,
+                });
               }}
               className="hover:ring-accent-400 focus-visible:ring-accent-500 flex rounded-full outline-none hover:ring-1 focus-visible:ring-1"
             >

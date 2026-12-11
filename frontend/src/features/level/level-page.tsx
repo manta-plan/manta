@@ -11,31 +11,31 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
+import { LuChevronRight, LuCircleDot, LuMapPin } from "react-icons/lu";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
-import { Segmented } from "../../components/segmented";
 import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
 import { useProjectStore } from "../project/store/project-store";
 import { ALL_ENTITIES, ALL_LOCATIONS, levelPageId, type Level } from "./level";
 import { LevelPageContext, useLevelPage, type LevelPageValue } from "./level-page-context";
 import { pickLevel } from "./level-pick";
-import { NO_PERIOD, levelCtes, scopeKey } from "./level-sql";
+import { levelCtes, scopeKey } from "./level-sql";
 import {
   SPLIT_HEIGHT_MAX,
   SPLIT_HEIGHT_MIN,
   SPLIT_RATIO_DEFAULT,
   useLevelStore,
 } from "./level-store";
-import { useLevelScope, usePeriods } from "./periods";
+import { useLevelScope, useSnapshots } from "./snapshots";
+import { SnapshotButton } from "./snapshot-button";
 import { BlockFullscreenDialog, BlockSlot } from "./fullscreen/block-fullscreen";
 import { LevelTiles } from "./tiles/level-tiles";
 import { TimeWindowButton } from "./time-window-button";
 
-// One page per level, the same at every level: the page head (investment
-// period, breadcrumb and title, count, source, time window), the stat tiles,
+// One page per level, the same at every level: the page head (snapshot
+// fields, breadcrumb and title, count, source, time window), the stat tiles,
 // then the split — the members table beside the map or graph, one height —
 // and the chart drawer under it, whose handle drags the split's height. Until
 // the first drag the split and the drawer share the height equally; after it
@@ -87,7 +87,7 @@ export function LevelPage({
       >
         <PageHead />
         <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3">
-          <PeriodsError />
+          <SnapshotsError />
           <LevelTiles />
           <Split ref={splitRef} />
           <DrawerHandle splitRef={splitRef} measuredHeight={splitSize.height} />
@@ -112,7 +112,7 @@ function PageHead() {
     <header className="border-surface-700 bg-surface-800 flex shrink-0 flex-col gap-1.5 border-b px-4 pt-2.5 pb-3">
       <Breadcrumb />
       {/* The level on the left; on the right the time slice it's read for:
-          the investment period, then the window inside it. One centre line;
+          the snapshot fields, then the window inside them. One centre line;
           on a narrow page the filters wrap under the title as a group. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_20rem] items-center gap-3">
@@ -121,7 +121,7 @@ function PageHead() {
           <SourceNote />
         </div>
         <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
-          <PeriodControl />
+          <SnapshotButton />
           <TimeWindowButton />
         </div>
       </div>
@@ -129,51 +129,17 @@ function PageHead() {
   );
 }
 
-/** Every read waits for the periods: if they can't be read, say so rather than load forever. */
-function PeriodsError() {
-  const { error } = usePeriods();
+/** Every read waits for the snapshots: if they can't be read, say so rather than load forever. */
+function SnapshotsError() {
+  const { error } = useSnapshots();
   if (!error) return null;
   return (
     <div
       role="alert"
       className="border-danger-500/40 bg-danger-500/10 text-danger-300 shrink-0 border px-3 py-2 text-[12px]"
     >
-      Couldn't read the record's investment periods, so this page can't load:{" "}
-      <span className="font-mono text-[11px]">{error}</span>
-    </div>
-  );
-}
-
-function PeriodControl() {
-  const { periods, period } = usePeriods();
-  const setPeriod = useLevelStore((s) => s.setPeriod);
-  // A record without investment periods has the time window alone.
-  if (periods.length === 0 || period === null || period === NO_PERIOD)
-    return <div className="h-8" />;
-  // Equal columns, so any number of periods lines up; many scroll in the track.
-  return (
-    <div className="flex max-w-full min-w-0 items-center gap-2">
-      {/* The group is named by its aria-label; this caption only shows it. */}
-      <span aria-hidden className="text-surface-500 flex shrink-0 items-center gap-1.5">
-        <LuLayers size={13} />
-        <span className="text-[10px] leading-none font-medium tracking-wide uppercase max-sm:hidden">
-          Investment period
-        </span>
-      </span>
-      <Segmented
-        variant="underline"
-        size="md"
-        equal
-        ariaLabel="Investment period"
-        value={period}
-        onChange={setPeriod}
-        options={periods.map((item) => ({
-          value: item.period,
-          label: item.period,
-          title: `Show the entities active in ${item.period}: build_year ≤ ${item.period} < build_year + lifetime`,
-        }))}
-        className="min-w-0"
-      />
+      Couldn't read the record's snapshot fields (investment periods, weather years, …), so this
+      page can't load: <span className="font-mono text-[11px]">{error}</span>
     </div>
   );
 }

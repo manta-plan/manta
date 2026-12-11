@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { sqlString } from "../project/lib/record-server/client";
+import { sqlName, sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import { levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
@@ -13,33 +13,34 @@ import type { TimeWindow } from "./level-store";
 //
 //   entities     each entity once: bus(es), location(s), capacity attribute
 //                and value, optimised capacity, and whether it's active in
-//                the period (build_year ≤ Y < build_year + lifetime; without
-//                both it always is)
+//                the selected period (build_year ≤ Y < build_year + lifetime;
+//                without both, or without a period field, it always is)
 //   members      the active entities at the level, narrowed by the
 //                cross-tree filter and the map's selection (locations and
 //                lines), if any (a selection replaces a location, see
 //                narrowingFilters)
-//   span         the period's snapshots inside the time window
+//   span         the selection's snapshots inside the time window
 //
 // Every relation is in the revision a RecordHandle names (handle.name). Values are written in
 // with sqlString / numbers, never interpolated raw.
 
 /**
- * The period of a record whose `snapshot` is a plain datetime: it has no investment
- * periods, so every entity is active and the one "period" spans every snapshot.
+ * A value (as text) per field of the `snapshot` struct but timestep, in struct order:
+ * `{ period: "2030", weather_year: "2013" }`. Empty when `snapshot` is a plain datetime.
  */
-export const NO_PERIOD = "";
+export type SnapshotSelection = Readonly<Record<string, string>>;
 
-/** In ` in 2030`: the period as a phrase, empty for a record without periods. */
-export function inPeriod(period: string): string {
-  return period === NO_PERIOD ? "" : ` in ${period}`;
+/** In ` in 2030, 2013`: the selection as a phrase, empty for a plain datetime snapshot. */
+export function inSelection(snapshot: SnapshotSelection): string {
+  const values = Object.values(snapshot);
+  return values.length === 0 ? "" : ` in ${values.join(", ")}`;
 }
 
 export interface LevelQueryScope {
   level: Level;
-  /** The investment period (a snapshot period, as text), or NO_PERIOD when the record has none. */
-  period: string;
-  /** The time window; null is the period's full span. */
+  /** The snapshot fields' values shown. */
+  snapshot: SnapshotSelection;
+  /** The time window; null is the selection's full span. */
   timeWindow: TimeWindow | null;
   /** Locations selected on the map; empty (with no `lines`) is all. */
   locations?: readonly string[];
@@ -57,16 +58,16 @@ export interface QueryContext {
 
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
 
-/** The period as a number for build_year arithmetic; a period that isn't one (a label) makes every entity active. */
-function periodNumber(period: string): string {
-  if (period === NO_PERIOD) return "NULL::DOUBLE";
+/** The period as a number for build_year arithmetic; no period, or one that isn't a number (a label), makes every entity active. */
+function periodNumber(period: string | undefined): string {
+  if (period === undefined) return "NULL::DOUBLE";
   const value = Number(period);
   return Number.isFinite(value) ? String(value) : "NULL::DOUBLE";
 }
 
 /** The `entities` CTE body. */
-export function entitiesSql(handle: RecordHandle, period: string): string {
-  const y = periodNumber(period);
+export function entitiesSql(handle: RecordHandle, snapshot: SnapshotSelection): string {
+  const y = periodNumber(snapshot.period);
   return `
     SELECT e.entity, e.ctype, e.carrier,
            coalesce(a.bus, b.bus0) AS bus,
@@ -170,20 +171,21 @@ export function membersSql(
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 
-/** The timestep of a `snapshot` column: a field of the struct, or the column itself when the record has no periods. */
-export function timestepSql(column: string, period: string): string {
-  return period === NO_PERIOD ? column : `${column}.timestep`;
+/** The timestep of a `snapshot` column: a field of the struct, or the column itself when it is a plain datetime. */
+export function timestepSql(column: string, snapshot: SnapshotSelection): string {
+  return Object.keys(snapshot).length === 0 ? column : `${column}.timestep`;
 }
 
-/** A condition on a `snapshot` column: in the period (when the record has any) and the window. */
+/** A condition on a `snapshot` column: in the selection (every field's value) and the window. */
 export function spanCondition(
   column: string,
-  period: string,
+  snapshot: SnapshotSelection,
   timeWindow: TimeWindow | null,
 ): string {
-  const timestep = timestepSql(column, period);
-  const conditions =
-    period === NO_PERIOD ? [] : [`${column}.period::VARCHAR = ${sqlString(period)}`];
+  const timestep = timestepSql(column, snapshot);
+  const conditions = Object.entries(snapshot).map(
+    ([field, value]) => `${column}.${sqlName(field)}::VARCHAR = ${sqlString(value)}`,
+  );
   if (timeWindow) {
     conditions.push(`${timestep} >= ${sqlString(timeWindow.start)}::TIMESTAMP`);
     conditions.push(`${timestep} < ${sqlString(timeWindow.end)}::TIMESTAMP`);
@@ -193,21 +195,21 @@ export function spanCondition(
   return conditions.length > 0 ? conditions.join(" AND ") : "true";
 }
 
-/** The `span` CTE body: the period's snapshots in the window. */
+/** The `span` CTE body: the selection's snapshots in the window. */
 export function spanSql(
   handle: RecordHandle,
-  period: string,
+  snapshot: SnapshotSelection,
   timeWindow: TimeWindow | null,
 ): string {
-  return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
+  return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", snapshot, timeWindow)}`;
 }
 
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
 export function levelCtes({ handle, scope }: QueryContext): string {
   return [
-    `entities AS (${entitiesSql(handle, scope.period)})`,
+    `entities AS (${entitiesSql(handle, scope.snapshot)})`,
     `members AS (${membersSql(scope.level, scope.locations, scope.filter ?? null, scope.lines)})`,
-    `span AS (${spanSql(handle, scope.period, scope.timeWindow)})`,
+    `span AS (${spanSql(handle, scope.snapshot, scope.timeWindow)})`,
   ].join(",\n");
 }
 
@@ -224,7 +226,7 @@ export function windowKey(timeWindow: TimeWindow | null): (string | null)[] {
 export function scopeKey(scope: LevelQueryScope): string {
   return JSON.stringify([
     scope.level,
-    scope.period,
+    scope.snapshot,
     ...windowKey(scope.timeWindow),
     scope.locations ?? [],
     scope.lines ?? [],

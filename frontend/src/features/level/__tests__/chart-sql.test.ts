@@ -22,7 +22,11 @@ import {
   levelBusesSql,
 } from "../chart/chart-sql";
 
-const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
+const scope: LevelQueryScope = {
+  level: ALL_ENTITIES,
+  snapshot: { period: "2030" },
+  timeWindow: null,
+};
 
 const queries: string[] = [];
 
@@ -67,7 +71,7 @@ describe("chart SQL", () => {
     await loadAxis(query);
     expect(queries[0]).toContain(`${handle.prefix}.dimensions.snapshot`);
     expect(queries[0]).toContain(`${handle.prefix}.attributes.snapshot_weighting_generators`);
-    expect(queries[0]).toContain("snapshot.period::VARCHAR = '2030'");
+    expect(queries[0]).toContain(`snapshot."period"::VARCHAR = '2030'`);
   });
 
   it("qualifies every relation with the prefix of its handle", async () => {

@@ -351,7 +351,7 @@ describe("what the level highlights", () => {
   it("drops the selection, locations and lines, for what the map frames", () => {
     const scope = {
       level: ALL_ENTITIES,
-      period: "2030",
+      snapshot: { period: "2030" },
       timeWindow: null,
       locations: ["A"],
       lines: ["L1"],
@@ -363,14 +363,14 @@ describe("what the level highlights", () => {
   it("drops the level's filters for what the whole map reads", () => {
     const scope = {
       level: { kind: "location" as const, location: "BE0 1" },
-      period: "2030",
+      snapshot: { period: "2030" },
       timeWindow: null,
       locations: ["BE0 1"],
       filter: { kind: "component" as const, ctype: "Generator" },
     };
     expect(baseScope(scope)).toEqual({
       level: ALL_ENTITIES,
-      period: "2030",
+      snapshot: { period: "2030" },
       timeWindow: null,
       locations: [],
       lines: [],

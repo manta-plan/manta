@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { PeriodSpan } from "./periods";
+import type { SnapshotSpan } from "./snapshots";
 import type { TimeWindow } from "./level-store";
 
 export const DAY_MS = 24 * 3600 * 1000;
@@ -11,9 +11,9 @@ export const MIN_HOURS = 2;
 
 export const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** The season inside the period's span, as one window from its first to its last hour there; null when the span has none of it. */
+/** The season inside the selection's span, as one window from its first to its last hour there; null when the span has none of it. */
 export function seasonWindow(
-  span: PeriodSpan,
+  span: SnapshotSpan,
   months: readonly number[],
   label: string,
 ): TimeWindow | null {

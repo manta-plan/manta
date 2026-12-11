@@ -68,7 +68,11 @@ describe("buildTree", () => {
       detail: "37",
       level: { kind: "all-entities" },
     });
-    expect(locs).toMatchObject({ id: LOCATIONS_ID, detail: "3", level: { kind: "all-locations" } });
+    expect(locs).toMatchObject({
+      id: LOCATIONS_ID,
+      detail: "3",
+      level: { kind: "all-locations" },
+    });
   });
 
   it("orders types by entity count and carriers within a type", () => {
@@ -79,7 +83,11 @@ describe("buildTree", () => {
       carrierNodeId("Generator", "solar"),
     ]);
     // known carriers use their nice name and colour; unknown ones their id
-    expect(generator.children?.[1]).toMatchObject({ name: "Solar", color: "#fc0", title: "solar" });
+    expect(generator.children?.[1]).toMatchObject({
+      name: "Solar",
+      color: "#fc0",
+      title: "solar",
+    });
     expect(generator.children?.[0].name).toBe("wind");
   });
 
@@ -87,7 +95,10 @@ describe("buildTree", () => {
     const load = entities.children![2];
     expect(load.id).toBe(ctypeNodeId("Load"));
     expect(load.children?.every((node) => node.kind === "placeholder")).toBe(true);
-    expect(load.lazy).toMatchObject({ kind: "leaves", filter: { kind: "type", ctype: "Load" } });
+    expect(load.lazy).toMatchObject({
+      kind: "leaves",
+      filter: { kind: "type", ctype: "Load" },
+    });
   });
 
   it("gives a no-carrier row (among carriers) its type's level", () => {
@@ -144,7 +155,7 @@ describe("loadChildren", () => {
       { kind: "buses", location: "BE0 0" },
       "location:BE0 0",
       record,
-      "2030",
+      { period: "2030" },
     );
     expect(nodes[0]).toMatchObject({
       id: busNodeId("BE0 0", "BE0 0"),
@@ -158,10 +169,14 @@ describe("loadChildren", () => {
     const level = { kind: "carrier", ctype: "Generator", carrier: "solar" } as const;
     const nodes = await loadChildren(
       handle,
-      { kind: "leaves", filter: { kind: "type", ctype: "Generator", carrier: "solar" }, level },
+      {
+        kind: "leaves",
+        filter: { kind: "type", ctype: "Generator", carrier: "solar" },
+        level,
+      },
       "carrier:Generator:solar",
       record,
-      "2030",
+      { period: "2030" },
     );
     expect(nodes.map((node) => node.id)).toEqual([
       "carrier:Generator:solar/g1",
@@ -182,7 +197,7 @@ describe("loadChildren", () => {
       },
       locationNodeId("l"),
       record,
-      "2030",
+      { period: "2030" },
     );
     expect(nodes[0].detail).toBe("Generator");
   });

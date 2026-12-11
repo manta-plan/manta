@@ -61,7 +61,7 @@ describe("tile parts by level", () => {
 });
 
 describe("tile SQL", () => {
-  const scope = { level: generators, period: "2030", timeWindow: window };
+  const scope = { level: generators, snapshot: { period: "2030" }, timeWindow: window };
 
   it("is one query that starts from the level's CTEs", () => {
     const sql = inputsSql(query(scope), inputParts(generators, false));
@@ -102,7 +102,7 @@ describe("tile SQL", () => {
     const sql = inputsSql(
       query({
         level: { kind: "carrier", ctype: "Generator", carrier: "it's" },
-        period: "2030",
+        snapshot: { period: "2030" },
         timeWindow: null,
         locations: ["BE0 1"],
       }),

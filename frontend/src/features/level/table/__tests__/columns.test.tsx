@@ -197,7 +197,10 @@ describe("columnSeries", () => {
     series: (row) => (row.t ? series(row.t) : null),
   };
   it("counts series and names the one attribute they share", () => {
-    expect(columnSeries(col, [rows[0], rows[2], rows[1]])).toEqual({ count: 3, attribute: null });
+    expect(columnSeries(col, [rows[0], rows[2], rows[1]])).toEqual({
+      count: 3,
+      attribute: null,
+    });
     expect(columnSeries(col, [rows[0], rows[2]])).toEqual({
       count: 2,
       attribute: "Generator · wind",
@@ -216,7 +219,7 @@ const context = (inspect: boolean): ColumnContext => ({
   level: ALL_ENTITIES,
   inspect,
   hours: 168,
-  period: "2030",
+  snapshot: { period: "2030" },
   carrier: (carrier) => ({ name: carrier ?? "—", color: null }),
   openLevel: () => {},
   manifest,

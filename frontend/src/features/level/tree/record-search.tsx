@@ -9,6 +9,7 @@ import { entityLabel } from "../../project/lib/record-format";
 import { useShownData } from "../../project/lib/record-data";
 import { useOpenRecordPage, useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { isLevelOfPageId, levelPageId, type Level } from "../level";
+import type { SnapshotSelection } from "../level-sql";
 import { SEARCH_ENTITIES, SEARCH_LOCATIONS, searchEntities, treeCounts } from "./tree-queries";
 import { SkeletonRows } from "../../../components/element-states";
 
@@ -130,10 +131,16 @@ function holdsEvery(term: string, ...texts: (string | null | undefined)[]): bool
     .every((word) => haystack.includes(word));
 }
 
-// What the search finds in the shown scenario and period, in place of the
+// What the search finds in the shown scenario and snapshot selection, in place of the
 // tree, in this order: component types, carrier groups (by id or name),
 // locations, entities. A click opens the level.
-export function RecordSearchResults({ term, period }: { term: string; period: string }) {
+export function RecordSearchResults({
+  term,
+  snapshot,
+}: {
+  term: string;
+  snapshot: SnapshotSelection;
+}) {
   const record = useProjectStore((s) => s.record);
   // The term once typing pauses; a term searched before shows at once.
   const [settled, setSettled] = useState(term.trim());
@@ -142,13 +149,15 @@ export function RecordSearchResults({ term, period }: { term: string; period: st
     return () => clearTimeout(timer);
   }, [term]);
   // The tree's own read (same key): cached by the time a search is typed.
-  const countsState = useShownData("tree-counts", [period], (handle) => treeCounts(handle, period));
+  const countsState = useShownData("tree-counts", [snapshot], (handle) =>
+    treeCounts(handle, snapshot),
+  );
   const counts = useMemo(
     () => (countsState.status === "ready" ? countsState.data : []),
     [countsState],
   );
-  const state = useShownData("tree-search", settled ? [period, settled] : null, (handle) =>
-    searchEntities(handle, period, settled),
+  const state = useShownData("tree-search", settled ? [snapshot, settled] : null, (handle) =>
+    searchEntities(handle, snapshot, settled),
   );
 
   // Types and groups from the tree's counts, locations from the record: no server trip.

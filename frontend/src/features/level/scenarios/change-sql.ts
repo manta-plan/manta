@@ -5,7 +5,7 @@
 import type { DraftChange, DraftChangeTarget } from "../../project/lib/draft-scenarios";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { entitiesSql } from "../level-sql";
+import { entitiesSql, type SnapshotSelection } from "../level-sql";
 
 // Reads for draft changes, in the shown handle (the draft's parent when a
 // draft is shown). Matches count the entities active in the shown period, as
@@ -41,7 +41,7 @@ export interface Matches {
 export async function loadMatches(
   handle: RecordHandle,
   target: FilterTarget,
-  period: string,
+  snapshot: SnapshotSelection,
 ): Promise<Matches> {
   const rows = await handle.serverQuery<{
     matching: number;
@@ -49,7 +49,7 @@ export async function loadMatches(
     entities: number | null;
     withSeries: number | null;
   }>(`
-    WITH entities AS (${entitiesSql(handle, period)}),
+    WITH entities AS (${entitiesSql(handle, snapshot)}),
     members AS (SELECT e.entity FROM entities e WHERE ${matchCondition(target)}),
     attrs AS (
       SELECT s.attribute, count(DISTINCT s.label)::INTEGER AS entities,
@@ -93,7 +93,7 @@ export const valueKey = (entity: string, attribute: string) => `${entity}\n${att
 export async function loadDraftFigures(
   handle: RecordHandle,
   changes: DraftChange[],
-  period: string,
+  snapshot: SnapshotSelection,
 ): Promise<DraftFigures> {
   const filters = changes.flatMap((change) =>
     change.kind === "attribute" && change.target.kind === "filter"
@@ -109,7 +109,7 @@ export async function loadDraftFigures(
     filters.length === 0
       ? Promise.resolve([])
       : handle.serverQuery<{ id: string; n: number }>(`
-          WITH entities AS (${entitiesSql(handle, period)}),
+          WITH entities AS (${entitiesSql(handle, snapshot)}),
           t(id, ctype, carrier, location) AS (VALUES ${filters.map(({ id, target }) => `(${sqlString(id)}, ${sqlString(target.ctype)}, ${literal(target.carrier)}, ${literal(target.location)})`).join(", ")})
           SELECT t.id, count(e.entity)::INTEGER AS n
           FROM t LEFT JOIN entities e
