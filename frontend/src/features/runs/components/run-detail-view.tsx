@@ -125,10 +125,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
   const planDraft = useRunsStore((s) => s.planDraft);
+  const resolveRunSettings = useRunsStore((s) => s.resolveRunSettings);
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
-  const draftResolvedSettings = useRunsStore((s) => s.draftResolvedSettings[runId]);
+  const resolvedSettings = useRunsStore((s) => s.resolvedSettings[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
@@ -206,6 +207,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     return () => clearTimeout(timer);
   }, [draftInputs, runId, planDraft]);
 
+  const hasRunDetail = selected?.kind === "run" && selected.detail !== null;
+
+  useEffect(() => {
+    if (hasRunDetail) {
+      void resolveRunSettings(runId);
+    }
+  }, [hasRunDetail, runId, resolveRunSettings]);
+
   const hasExpanded = expanded !== undefined;
 
   useEffect(() => {
@@ -264,7 +273,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const stepErrors =
     draft !== null && playbook !== undefined
-      ? getStepErrors(playbook, draft.settings, skippedStepIds, draftResolvedSettings)
+      ? getStepErrors(playbook, draft.settings, skippedStepIds, resolvedSettings)
       : null;
   const inputIssues =
     draft !== null && playbook !== undefined

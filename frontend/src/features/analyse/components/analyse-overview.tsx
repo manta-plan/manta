@@ -80,7 +80,7 @@ function HowAnalyseWorks() {
           iconClassName="text-accent-400"
           title="Dashboards"
           description="Pages of tabs of elements that chart a run, or two runs side by side. Each dashboard, tab and element picks its own runs."
-          count={`${BUILT_IN_DASHBOARDS.length} built-in · ${dashboards.length} yours`}
+          count={`${BUILT_IN_DASHBOARDS.length} pre-built · ${dashboards.length} yours`}
         >
           <Link
             href={projectAnalyseHref(projectId, FIRST_DASHBOARD.id)}

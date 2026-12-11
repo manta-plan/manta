@@ -175,6 +175,7 @@ nav:
           - contributing/decisions/index.md
           - contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md
           - contributing/decisions/0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md
+          - contributing/decisions/0373-keep-registrations-only-in-the-running-session.md
           - contributing/decisions/0457-limit-the-memory-and-cpu-of-each-container-and-not-the-number-of-sessions.md
           - contributing/decisions/0497-inject-instance-settings-from-github.md
           - contributing/decisions/0571-answer-the-chat-with-claude-from-the-docs-and-runs.md

@@ -147,7 +147,7 @@ The table artifact is in Prefect's database, which every container reaches throu
 
 ## Following a run
 
-`GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run.
+`GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run, with the times it started and ended.
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.
 The backend reads the run's child flow runs from Prefect and matches each to a step by the step name it was started with.
@@ -158,6 +158,7 @@ Because each step keeps the name it has in the playbook, a drawing of the playbo
 `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run, with the run's state, so a caller knows whether the log is still growing.
 Each block's own log stays on its `run-block` flow run.
 With `?step=<name>`, the endpoint returns the log of that step's flow run instead, such as the solver log or a traceback.
+Each line starts with the time Prefect recorded for it, in UTC.
 A step with no flow run yet has no lines, and a name the playbook has no step of is a `404`.
 
 One request returns at most 200 lines.
