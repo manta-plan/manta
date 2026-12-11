@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This guide shows how to make the blocks and playbooks of a playbook library of your own available in Manta.
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This guide is not written yet.
     The points below describe what it will contain.

@@ -46,7 +46,7 @@ The table below shows the pages outside `docs/explanation/` that the reading pat
 ## Diagrams
 
 The table below shows the twenty-three diagrams, the question each answers, its form, and its state after the pull request.
-A banner is a "Work in progress: diagram" note on the page, at the place where the diagram goes.
+A banner is a "Work in progress: diagram" warning on the page, at the place where the diagram goes.
 To list the banners, run `grep -rn "Work in progress: diagram" docs`.
 
 | No. | Diagram                             | Answers                                                                   | Reader                    | Form    | Page                                | State                                                             |
@@ -90,7 +90,7 @@ Each item is one pull request, and an item rewrites a page only after the open p
 3. Write the text of the outline sections of Deployment and of Trust boundaries, with diagrams 17 and 20.
    Trust boundaries is for [issue #71](https://github.com/manta-plan/manta/issues/71), which is in the milestone of the MVP launch.
 4. Write the text of Why blocks and playbooks, and of Data records.
-   These two pages explain why someone would use `playbook` or datarecord without Manta, and no page does so today.
+   These two pages explain why someone would use `playbook` or `datarecord` without Manta, and no page does so today.
 5. Write the text of The data schema, and of How the web app reads a data record with diagram 12.
 6. After [PR #523](https://github.com/manta-plan/manta/pull/523) merges, move the run sequence from Architecture to Run lifecycle.
    Write the text of the outline sections of The backend and Architecture, and redraw the services as diagram 3.
@@ -302,7 +302,7 @@ The chat's index splits each docs page at its headings, so the chat can quote a 
 
 - `manta-ingest-docs` reads both labels, and stores with each piece whether it is planned.
 - When an answer uses such a piece, the chat says that the feature is planned and not in Manta today.
-- A section with a `!!! note "Work in progress"` banner is an outline. Discuss and decide whether the index leaves it out.
+- A section with a `!!! warning "Work in progress"` banner is an outline. Discuss and decide whether the index leaves it out.
 ```
 
 ### From Open questions

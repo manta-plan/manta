@@ -24,7 +24,7 @@ For how a block environment becomes an image, see [Environments and playbook lib
 
 ## On a laptop
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on a laptop.
     It answers what the Compose stack starts, for operators.
@@ -50,12 +50,12 @@ Then the backend and the workers can each restart without the other noticing.
 
 ## On one virtual machine
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is an outline.
     The points below show its planned content, and the text is still to write.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on one virtual machine.
     It answers what runs where on the hosted instance, and what is open to the internet, for operators.
@@ -75,12 +75,12 @@ Then the backend and the workers can each restart without the other noticing.
 
 ## From code to a running container
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is an outline.
     The points below show its planned content, and the text is still to write.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: From code to a running container.
     It answers how a change, or a playbook library, becomes an image that runs, for operators.
@@ -104,7 +104,7 @@ On Kubernetes, each block step runs as a Kubernetes Job.
 The block worker runs no flow itself.
 It watches its work pool and creates a fresh pod for each step from the step's image, and Kubernetes removes the pod afterwards.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on Kubernetes.
     It answers what runs in which namespace, for operators.

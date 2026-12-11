@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 This page explains which schema a data record has today, where that schema is declared, and which parts of Manta depend on it.
 It is for data engineers who know tables and schemas and have not read the platform pages, and it assumes you have read [The parts of Manta](../parts.md).
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This page is an outline.
     The points below show its planned structure and content, and the text is still to write.
@@ -26,7 +26,7 @@ It is for data engineers who know tables and schemas and have not read the platf
 - Properties and attributes take PyPSA's names, such as `p_nom` and `marginal_price`.
 - The section will link [The schema of a data record](../../reference/data-record/schema.md) for the full list.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: The schema.
     It answers which dimensions, properties, and attributes a data record has, for data engineers.
@@ -34,13 +34,13 @@ It is for data engineers who know tables and schemas and have not read the platf
 ## Where the schema is declared
 
 - Manta has no schema file of its own.
-- datarecord's PyPSA tool declares the schema when it converts a PyPSA network to a record, from the attributes PyPSA declares.
-- datarecord writes the schema into the `manifest.json` file of each layer, and a child layer inherits the schema of its parent.
-- datarecord checks every edit against the schema and refuses an edit that does not conform, before it writes anything.
+- `datarecord`'s PyPSA tool declares the schema when it converts a PyPSA network to a record, from the attributes PyPSA declares.
+- `datarecord` writes the schema into the `manifest.json` file of each layer, and a child layer inherits the schema of its parent.
+- `datarecord` checks every edit against the schema and refuses an edit that does not conform, before it writes anything.
 
 ## The parts that depend on the schema
 
-- The blocks Manta ships read a record as a PyPSA network and write their results back with datarecord's PyPSA tool, so they need the record to follow PyPSA's structure.
+- The blocks Manta ships read a record as a PyPSA network and write their results back with `datarecord`'s PyPSA tool, so they need the record to follow PyPSA's structure.
 - The views of the datarecord session, such as the static values over `entity` and `connection` and the `pypsa-eur` pack of map and topology views, use PyPSA and PyPSA-Eur names, as [`datarecord-session/README.md`](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md) lists.
 - The chart queries of the web app name PyPSA dimensions and attributes, such as `snapshot` and `snapshot_weighting_generators`, and ask for the `pypsa-eur` pack on every registration.
 - The section will state what a change to the schema means for each of these parts.

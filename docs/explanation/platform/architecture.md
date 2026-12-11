@@ -149,7 +149,7 @@ That would cost a service, a schema and a deployment, and pays off only if somet
 A running Manta is the backend process, the web app's Vite server and the services in [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml).
 The diagram shows the long-lived parts and the connections between them.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: The services.
     It answers which processes run and how they talk, for Manta developers.
@@ -193,12 +193,12 @@ Two one-shot services run when the stack starts and then exit.
 
 ## The interfaces between the parts
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is an outline.
     The points below show its planned content, and the text is still to write.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: The interfaces between the parts.
     It answers which document or protocol each pair of parts shares, for Manta developers.
@@ -280,7 +280,7 @@ Each kind of data has one home, and Prefect holds pointers to model data but nev
 | Store              | What it contains                                                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Postgres           | The backend's `users`, `projects` and `runs` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. An example run has a `snapshot` of its state, steps and logs instead of a flow run id. |
-| Object store       | The versioned stores of model data (datarecord stores), where every block writes a new revision of the model. Prefect's result storage, under `prefect-results/`. The folder `<project uuid>/runs/<run uuid>/output/`, where the backend lists a run's output files. |
+| Object store       | The versioned stores of model data (`datarecord` stores), where every block writes a new revision of the model. Prefect's result storage, under `prefect-results/`. The folder `<project uuid>/runs/<run uuid>/output/`, where the backend lists a run's output files. |
 | Prefect            | Each flow run's parameters, state, and logs. The parameters of a `run-playbook` flow run are the playbook document, the input values, the starting record, and the catalogue. |
 
 A record is a pointer, never the model itself: a store URL and the uuid of one revision in that store.
@@ -288,7 +288,7 @@ A record can also carry a selection, the member of each dimension that a step's 
 The store URL is either a local directory or an `s3://` address.
 Model data never passes through Prefect or the workers, because only records cross between processes.
 
-No block writes to a run's output folder, so the models a run produces are found only as revisions in the datarecord store.
+No block writes to a run's output folder, so the models a run produces are found only as revisions in the `datarecord` store.
 
 The `runs` table has the inputs and settings a run was created with, and does not contain the run's status.
 The backend reads the status back from the Prefect flow run each time a client asks for a run.

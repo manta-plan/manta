@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This guide shows how to write a block, register it in a playbook library, and run a playbook that uses it, with no part of Manta but the `playbook` package.
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This guide is not written yet.
     The points below describe what it will contain.
@@ -23,8 +23,8 @@ They finish with a block in a playbook library of their own, a catalogue that de
 
 The guide will have these sections:
 
-- Install `playbook` with its `run` extra, which a process needs to open datarecord stores.
-- Write a block as a subclass of `MantaBlock` that sets `ENV`, `CONFIG` (a subclass of `ConfigSchema`), and `DIMS` (a `BlockDims`), with a `run` method that gets a datarecord `Revision` and returns the revision it commits.
+- Install `playbook` with its `run` extra, which a process needs to open `datarecord` stores.
+- Write a block as a subclass of `MantaBlock` that sets `ENV`, `CONFIG` (a subclass of `ConfigSchema`), and `DIMS` (a `BlockDims`), with a `run` method that gets a `datarecord` `Revision` and returns the revision it commits.
 - Register the block in the `__init__.py` of the library with `register_lazy("<name>", "<module>:<class>")`, so a process finds it by name without importing it.
 - Write the catalogue of one environment with `python -m playbook.blocks <library> > catalogue.json`, and run it again after every change to a block.
 - Write a playbook as a YAML document with `name` and `steps`, and read it with `Playbook.from_yaml(path)`.

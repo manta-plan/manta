@@ -18,8 +18,8 @@ No reader has read another page.
 | --- | --- | --- |
 | `Everyone` | Funders, stakeholders, project managers, and a client's technical lead | What an energy system study is, and no code |
 | `App users` | Analysts and modellers who use the web app | Energy modelling, and no code |
-| `Modelling tool developers` | Maintainers of a modelling framework, and authors of blocks and playbooks | Python, and their own framework and workflow |
-| `Data engineers` | People who work on datarecord, the schema, or data that goes into Manta | Tables and schemas |
+| `Modelling tool developers` | People who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta | Python, and their own framework and workflow |
+| `Data engineers` | People who work on `datarecord`, the schema, or data that goes into Manta | Tables and schemas |
 | `Manta developers` | Backend and frontend developers | Python or TypeScript, and web services |
 | `Operators` | People who deploy and run Manta, and people who review its security | Containers, servers, and networks |
 
@@ -40,6 +40,7 @@ On a page that is not about PyPSA, use an example that fits any framework, such 
 | step | one block, or one nested playbook, in a playbook | stage, node |
 | catalogue | the description of every block: names, settings as JSON schema and dimensions | registry, manifest |
 | data record | the store in which Manta keeps a project's model, scenarios, and results as layers of tables | tables, store, saved model, model file |
+| `datarecord` | the Python package that stores a data record, always in code format | datarecord, Datarecord, data record |
 | configuration | the settings of one block, each with its type and its default | settings model, config |
 | setting | one entry in the configuration of a block | option, parameter |
 

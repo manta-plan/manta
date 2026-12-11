@@ -26,7 +26,7 @@ The table below shows the main technology of each part of Manta.
 | Orchestration        | Prefect 3, with its own database on the shared Postgres server                                   |
 | Block execution      | A Prefect work pool of type `docker`, with one fresh container per step                          |
 | Application database | PostgreSQL                                                                                       |
-| Model data           | datarecord stores, which are Parquet files read through DuckDB, in an S3-compatible object store |
+| Model data           | `datarecord` stores, which are Parquet files read through DuckDB, in an S3-compatible object store |
 | Object store         | SeaweedFS                                                                                        |
 | Identity provider    | Keycloak, over OpenID Connect                                                                    |
 
@@ -106,9 +106,9 @@ It also leaves out high-performance computing clusters, where a scheduler starts
 For those, we plan [a command that runs a playbook](roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) without running Manta.
 [Deployment](deployment/deployment.md#kubernetes) describes the planned target in detail.
 
-## datarecord with DuckDB
+## `datarecord` with DuckDB
 
-[datarecord](https://energy-models.github.io/datarecord/) is the open-source Python package that stores a data record: a project's model, scenarios, and results as layers of tables.
+[`datarecord`](https://energy-models.github.io/datarecord/) is the open-source Python package that stores a data record: a project's model, scenarios, and results as layers of tables.
 It keeps the tables as Parquet files and reads them through [DuckDB](https://duckdb.org), a database engine that runs inside another program.
 
 We chose it for three reasons:
@@ -121,7 +121,7 @@ We chose it for three reasons:
 The alternative was to keep each model and each result as a file of the modelling framework, such as a PyPSA network file.
 That ties the platform to one framework, and a file has no record of the model and the settings that it came from.
 
-The costs are that datarecord is a young package, developed alongside Manta, and that another tool requires datarecord or DuckDB to read a data record.
+The costs are that `datarecord` is a young package, developed alongside Manta, and that another tool requires `datarecord` or DuckDB to read a data record.
 [Data records](data/data-records.md) explains the design.
 
 ## An object store with an S3 interface

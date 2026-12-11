@@ -14,7 +14,7 @@ A block brings its own dependencies through an environment, and Manta runs the b
 This page explains how an environment becomes an image that a step runs in, and how a playbook library reaches Manta.
 It is for modelling tool developers who know Python, and it assumes you have read [The parts of Manta](../parts.md).
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: Inside a block container.
     It answers what is in a block's image, and what it calls, for modelling tool developers.
@@ -58,7 +58,7 @@ It contains `runner` and `playbook` but no playbook library.
 
 ## How a playbook library reaches Manta
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is an outline.
     The points below show its planned content, and the text is still to write.

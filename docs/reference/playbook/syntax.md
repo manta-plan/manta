@@ -333,7 +333,7 @@ Each step has exactly one of these keys:
 | [`playbook`](#playbook) | Another playbook, as a group of its steps. |
 
 Steps run in list order.
-A revision is one version of the model data in a datarecord store.
+A revision is one version of the model data in a `datarecord` store.
 Each step receives the revision of the last step above it that ran.
 The first step receives the revision that the run starts from.
 Each block writes its result as a new revision in the same store.

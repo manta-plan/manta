@@ -94,7 +94,7 @@ The site shows every diagram on a white panel, in the light theme and in the dar
 To show a diagram on a page, write a Markdown image with the class `diagram`:
 
 ```markdown
-![A user works in the web app, and the web app asks the backend for projects and runs.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
+![An analyst or modeller uses the web app, and the web app asks the backend for projects and runs.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
 ```
 
 The text in the square brackets describes what the diagram shows, for a reader who cannot see it.

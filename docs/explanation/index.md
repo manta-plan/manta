@@ -19,7 +19,7 @@ These pages are for every reader, and they require no knowledge of code.
 
 ## Blocks and playbooks
 
-This group is for modelling tool developers, who maintain a modelling framework or write blocks and playbooks.
+This group is for modelling tool developers, who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta.
 
 - [Why blocks and playbooks](playbooks/why.md): open it to see why you would describe a workflow as blocks and a playbook, with or without Manta.
 - [Blocks, playbooks and the catalogue](playbooks/blocks-and-playbooks.md): open it to see why blocks are described as data, and how playbooks chain and check them.
@@ -27,7 +27,7 @@ This group is for modelling tool developers, who maintain a modelling framework 
 
 ## Data
 
-This group is for data engineers, who work on datarecord, on the schema, or on data that goes into Manta.
+This group is for data engineers, who work on `datarecord`, on the schema, or on data that goes into Manta.
 
 - [Data records](data/data-records.md): open it to see what a data record is, and why Manta keeps a study's data this way.
 - [The data schema](data/schema.md): open it to see the schema of a data record today, and the parts that depend on it.

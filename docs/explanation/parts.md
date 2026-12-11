@@ -11,7 +11,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # The parts of Manta
 
 Manta is built from separate parts, each with one job, so that other projects can reuse them.
-For example, another tool can run playbooks with the `playbook` package, or keep its data with datarecord, without the rest of Manta.
+For example, another tool can run playbooks with the `playbook` package, or keep its data with `datarecord`, without the rest of Manta.
 A contributor can also work on the part that matches their expertise, without learning how the whole system works.
 The parts are in three areas: the platform, blocks and playbooks, and data.
 This page describes each part, where its code is, what it depends on, and what is built today.
@@ -39,14 +39,14 @@ For the technology behind each part, see [Technology choices](technology-choices
 
 The diagram below shows the parts of Manta in their three areas, and the order in which a study uses them.
 
-![An analyst or modeller works in the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a playbook library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The playbook library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
+![An analyst or modeller uses the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a playbook library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The playbook library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
 
 A run performs its analysis as blocks chained together into something you can run (a [playbook](../user-guide/concepts.md)).
 A block is one unit of work in an energy model workflow, such as optimising future capacities.
 
 The numbers in the diagram give the order of a study:
 
-1. A user works in the web app, in a browser.
+1. An analyst or modeller uses the web app in a browser.
 2. The web app asks the backend for the user's projects and runs.
 3. When the user starts a run, the backend checks the settings and hands the run to the runner.
 4. The runner runs each block of the chosen playbook in a container of its own.
@@ -64,7 +64,7 @@ Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
 | [Datarecord session](#datarecord-session)       | `datarecord-session/`                                                    | A session requires the backend, which starts it and checks its queries. |
 | [The `playbook` package](#the-playbook-package) | `playbook/`                                                              | `playbook` runs a playbook in one Python process, with no other part.   |
 | [Playbook library](#playbook-library)           | `playbook-library/`                                                      | A playbook library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](../howto/prepare-for-manta.md#split-your-workflow-into-blocks) by following this as an example.         |
-| [Data records](#data)                           | The [datarecord repository](https://github.com/energy-models/datarecord) | datarecord reads and writes a data record with no dependency on Manta, and can be [adopted](../howto/prepare-for-manta.md#convert-your-model-to-data-records-and-back) by your tool.        |
+| [Data records](#data)                           | The [`datarecord` repository](https://github.com/energy-models/datarecord) | `datarecord` reads and writes a data record with no dependency on Manta, and can be [adopted](../howto/prepare-for-manta.md#convert-your-model-to-data-records-and-back) by your tool.        |
 | [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment starts the entire system, so depends on the other parts.                             |
 
 ## The platform
@@ -126,7 +126,7 @@ The input model is the first layer, and each block of a run adds a layer with it
 Manta overwrites no layer, so you can trace every result back to the model and the blocks that produced it.
 [Concepts](../user-guide/concepts.md) defines the term for a user of the web app.
 
-Manta stores each data record with [datarecord](https://energy-models.github.io/datarecord/), an open-source Python package with a repository and documentation of its own.
+Manta stores each data record with [`datarecord`](https://energy-models.github.io/datarecord/), an open-source Python package with a repository and documentation of its own.
 `datarecord` works without Manta: a modeller can keep the variants of a dataset with it, and read them with pandas, DuckDB, or PyPSA.
 Currently, the tables of a data record in Manta follow the data structure of PyPSA.
 [Planned parts](#planned-parts) has the plan for the schema.
@@ -153,7 +153,7 @@ The table below shows the guide to read before you change each part.
 | To change                          | Read                                                                        |
 | ---------------------------------- | --------------------------------------------------------------------------- |
 | A block, a playbook, or `playbook` | [playbook and playbook-library](../contributing/playbook.md)                |
-| How a data record is stored        | The [datarecord documentation](https://energy-models.github.io/datarecord/) |
+| How a data record is stored        | The [`datarecord` documentation](https://energy-models.github.io/datarecord/) |
 | The datarecord session             | [datarecord-session](../contributing/datarecord-session.md)                 |
 | The web app                        | [Frontend](../contributing/frontend.md)                                     |
 | The backend                        | [Backend](../contributing/backend.md)                                       |

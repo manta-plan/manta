@@ -18,7 +18,7 @@ It is for Manta developers who change the backend, and it assumes you have read 
 The backend is one FastAPI process.
 Each route checks its request and hands it to one service, and each service holds the logic for one kind of thing.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: Inside the backend.
     It answers which service of the backend a request reaches, for Manta developers.
@@ -58,7 +58,7 @@ It stores no playbook of its own and serves no catalogue or playbook drawing yet
 
 ## The layers of the backend
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is an outline.
     The points below show its planned content, and the text is still to write.
@@ -73,7 +73,7 @@ It stores no playbook of its own and serves no catalogue or playbook drawing yet
 
 ## What the backend never does
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is an outline.
     The points below show its planned content, and the text is still to write.

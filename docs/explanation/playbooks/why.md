@@ -14,12 +14,12 @@ This page explains what a modelling workflow gains, and what it gives up, when i
 It is for modelling tool developers who know Python and a modelling framework, and it requires [The parts of Manta](../parts.md).
 A block is one unit of work in an energy model workflow, and a playbook is blocks chained together into something you can run.
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This page is an outline.
     The points below show its planned structure and content, and the text is still to write.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: One playbook with and without Manta.
     It answers what stays the same and what Manta adds, for modelling tool developers.

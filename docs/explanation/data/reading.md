@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 This page explains how a query from the browser reaches a project's data records, who checks it on the way, and what the web app can do with the data.
 It is for data engineers who know tables and schemas and have not read the platform pages, and it assumes you have read [The parts of Manta](../parts.md).
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This page is an outline.
     The points below show its planned structure and content, and the text is still to write.
@@ -27,7 +27,7 @@ It is for data engineers who know tables and schemas and have not read the platf
 - Caddy then passes the query to that session's container, without the user's token, and the data never passes through the backend.
 - The session reads the project's stores in the object store, under `s3://<bucket>/<project uuid>/`, and returns the rows to the browser.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: A read from the browser.
     It answers how a query reaches a project's data, for data engineers.

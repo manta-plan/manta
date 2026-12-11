@@ -16,7 +16,7 @@ The [user guide](user-guide/index.md) describes each stage and what the web app 
 
 The diagram below shows the parts of Manta in their three areas, and the order in which a study uses them.
 
-![An analyst or modeller works in the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a playbook library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The playbook library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](static/diagrams/parts-overview.drawio.svg){ .diagram }
+![An analyst or modeller uses the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a playbook library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The playbook library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](static/diagrams/parts-overview.drawio.svg){ .diagram }
 
 The platform is the application that a user works in.
 Blocks and playbooks are the analyses that a run performs, and they also run without the platform.
@@ -30,7 +30,8 @@ Find the reader closest to you, and read as far down the list as you need.
 
 ### Everyone
 
-This path is for funders, stakeholders, project managers, and technical leads who want to know what Manta is.
+This path is for every reader who wants to know what Manta is, whatever their role.
+Funders, stakeholders, and project managers may need no other path.
 
 1. [Manta's purpose](user-guide/purpose.md) explains the problem Manta answers.
 2. [The parts of Manta](explanation/parts.md) describes what Manta is made of and what is built today.
@@ -49,7 +50,7 @@ This path is for analysts and modellers who use the web app.
 
 ### Modelling tool developers
 
-This path is for maintainers of a modelling framework, and for authors of blocks and playbooks.
+This path is for people who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta.
 
 1. [The parts of Manta](explanation/parts.md) shows where blocks and playbooks sit, and which parts you can leave alone.
 2. [Why blocks and playbooks](explanation/playbooks/why.md) explains why you would describe a workflow as blocks and a playbook, with or without Manta.
@@ -63,7 +64,7 @@ This path is for maintainers of a modelling framework, and for authors of blocks
 
 ### Data engineers
 
-This path is for people who work on datarecord, on the schema, or on data that goes into Manta.
+This path is for people who work on `datarecord`, on the schema, or on data that goes into Manta.
 
 1. [The parts of Manta](explanation/parts.md) shows where a data record sits, and which parts read it.
 2. [Data records](explanation/data/data-records.md) explains what a data record is, and why Manta keeps a study's data this way.
@@ -71,12 +72,12 @@ This path is for people who work on datarecord, on the schema, or on data that g
 4. [How the web app reads a data record](explanation/data/reading.md) follows a query from the browser to a project's data.
 5. [Describe your model data as a schema](howto/prepare-for-manta.md#describe-your-model-data-as-a-schema) shows how a framework's data becomes a schema.
 6. [Prepare a PyPSA model for Manta](howto/prepare-pypsa-model.md) shows how to write a model to a data record.
-7. The [datarecord documentation](https://energy-models.github.io/datarecord/) covers the package that stores a data record.
+7. The [`datarecord` documentation](https://energy-models.github.io/datarecord/) covers the package that stores a data record.
 8. The [datarecord-session guide](contributing/datarecord-session.md) covers the service that serves a data record to the web app.
 
 ### Manta developers
 
-This path is for developers who change the platform.
+This path is for developers who change Manta's own code.
 If you work on the backend or the runner, read these pages:
 
 1. [The parts of Manta](explanation/parts.md) shows the parts and how a study moves through them.

@@ -13,12 +13,12 @@ SPDX-License-Identifier: CC-BY-4.0
 This page explains which part of Manta runs where, what it can reach, and where untrusted data enters.
 It is for operators and reviewers of Manta's security, and it assumes you have read [The parts of Manta](../parts.md).
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This page is an outline.
     The points below show its planned content, and the text is still to write.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: Trust boundaries.
     It answers whose code runs where, and what crosses each boundary, for operators.
@@ -35,7 +35,7 @@ It is for operators and reviewers of Manta's security, and it assumes you have r
 
 ## What each part can reach
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This section is to be completed after we have replaced the prototype MVP deployment with a real one.
 

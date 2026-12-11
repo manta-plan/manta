@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This guide shows how to run one block, describe the blocks of a playbook library, and run a playbook, from a terminal and without the rest of Manta.
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This guide is not written yet.
     The points below describe what it will contain.

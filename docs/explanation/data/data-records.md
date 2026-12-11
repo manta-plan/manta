@@ -11,9 +11,10 @@ SPDX-License-Identifier: CC-BY-4.0
 # Data records
 
 This page explains what a data record is, why Manta keeps the data of a study in one, and what you can do with a data record without Manta.
-It is for data engineers who know tables and schemas and have not read the platform pages, and it assumes you have read [The parts of Manta](../parts.md).
+It is for data engineers who work with tabular data.
+It assumes you have read [The parts of Manta](../parts.md) and no other page about the platform.
 
-!!! note "Work in progress"
+!!! warning "Work in progress"
 
     This page is an outline.
     The points below show its planned structure and content, and the text is still to write.
@@ -28,7 +29,7 @@ It is for data engineers who know tables and schemas and have not read the platf
 - Each store has a `store.json` file, which contains the store's label and its references: named pointers to revisions, such as a scenario.
   The reference named `base` is the root scenario of the store.
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: The layers of a data record.
     It answers what each scenario and each block add, for data engineers.
@@ -40,13 +41,13 @@ It is for data engineers who know tables and schemas and have not read the platf
 - A run is reproducible from the revision it started from and the settings of each step, because no block changes a revision another block wrote.
 - The section will name the alternative of one file per scenario, such as a PyPSA network file, and what it costs.
 
-## Using datarecord without Manta
+## Using `datarecord` without Manta
 
-- [datarecord](https://energy-models.github.io/datarecord/) is a separate Python package under the MIT licence, with its own documentation, and Manta pins its version in `playbook-library/pixi.toml`.
+- [`datarecord`](https://energy-models.github.io/datarecord/) is a separate Python package under the MIT licence, with its own documentation, and Manta pins its version in `playbook-library/pixi.toml`.
 - Each layer is a folder of Parquet files and a `manifest.json` file, which any Parquet library can open, as [the record format](https://energy-models.github.io/datarecord/reference/format/) describes.
-- Reading a revision with its layers combined needs datarecord, which runs its queries in DuckDB, as [Technology choices](../technology-choices.md#datarecord-with-duckdb) explains.
-- datarecord converts between a record and a PyPSA network with its PyPSA tool, and [Prepare a PyPSA model for Manta](../../howto/prepare-pypsa-model.md) shows how.
-- The section will link the datarecord tutorials and reference for the rest, and repeat none of them.
+- Reading a revision with its layers combined needs `datarecord`, which runs its queries in DuckDB, as [Technology choices](../technology-choices.md#datarecord-with-duckdb) explains.
+- `datarecord` converts between a record and a PyPSA network with its PyPSA tool, and [Prepare a PyPSA model for Manta](../../howto/prepare-pypsa-model.md) shows how.
+- The section will link the `datarecord` tutorials and reference for the rest, and repeat none of them.
 
 ## Where Manta stores data records, and which parts use them
 

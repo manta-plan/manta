@@ -147,13 +147,13 @@ flowchart LR
 
 Two paths have to work for a step to read the step before it.
 The record, a store URL, a revision uuid and an optional selection, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
-The model data goes through the datarecord store, written by one container and read by the next.
+The model data goes through the `datarecord` store, written by one container and read by the next.
 The model data is on the object store, because a shared volume would tie every container to one machine.
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.
 
 ## Following a run
 
-!!! note "Work in progress: diagram"
+!!! warning "Work in progress: diagram"
 
     A diagram is planned here: The states of a run.
     It answers which states a run and a step can be in, and what moves them, for Manta developers.
@@ -197,7 +197,7 @@ A second request for a run that is already `CANCELLING` changes nothing and retu
 The backend refuses to stop a run that has finished with HTTP 409, and the same applies to a run that finishes before Prefect accepts the cancellation.
 
 A `CANCELLING` run still counts toward [its user's limit](orchestration.md#how-many-runs-one-user-has-at-once), because its step uses a container until it is `CANCELLED`.
-The revisions that finished steps wrote stay in the datarecord store.
+The revisions that finished steps wrote stay in the `datarecord` store.
 
 ## When something fails
 
@@ -228,7 +228,7 @@ The user sees the run at five moments:
 - While the run is going, they see its state and the state of each step.
 - When they stop the run, they see it as cancelling, and then as cancelled.
 - When a step fails, its state names it as the failed step.
-- When the run ends, they see its final state, and the result is the last revision in the datarecord store.
+- When the run ends, they see its final state, and the result is the last revision in the `datarecord` store.
 
 The web app today shows the run's state, its log, and the log of each step, as [Start and follow a run](../../howto/start-and-follow-a-run.md) describes.
 [What Manta will become](../roadmap/what-manta-will-become.md) describes the parts still to come.
