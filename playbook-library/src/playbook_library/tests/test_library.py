@@ -599,11 +599,12 @@ def test_dispatch_fixes_only_the_capacities_its_revision_decided(component):
     assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 
-def _fixed(base: Revision, store_revision) -> Revision:
+def _fixed(base: Revision, store_revision, committable: bool = False) -> Revision:
     """Store the network of `base` with every generator fixed at 100, so it dispatches alone."""
     n = to_network(base)
     n.generators["p_nom_extendable"] = False
     n.generators["p_nom"] = 100.0
+    n.generators["committable"] = committable
     return store_revision(n, "fixed")
 
 
@@ -617,7 +618,14 @@ def fixed_multi_period(multi_period, store_revision) -> Revision:
     return _fixed(multi_period, store_revision)
 
 
-@pytest.mark.parametrize("base_name", ["fixed_single_period", "fixed_multi_period"])
+@pytest.fixture
+def committable_single_period(single_period, store_revision) -> Revision:
+    return _fixed(single_period, store_revision, committable=True)
+
+
+@pytest.mark.parametrize(
+    "base_name", ["fixed_single_period", "fixed_multi_period", "committable_single_period"]
+)
 def test_dispatch_runs_on_its_own_on_fixed_capacities(base_name, request):
     result = _dispatch(request.getfixturevalue(base_name))
     assert to_network(result).generators.p_nom.eq(100.0).all()
@@ -924,7 +932,16 @@ def _rolling_network(periods: list[int] | None, **store) -> pypsa.Network:
     return n
 
 
-WINDOW_8 = {"horizon": 8, "overlap": 0}
+WINDOW_8 = {"horizon": 8, "overlap": 2}
+
+
+def _by_pypsa(
+    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig, window: dict[str, int]
+) -> None:
+    """Solve `n` by PyPSA's own rolling horizon, over `window` in snapshots."""
+    options = config.model_dump(exclude={"horizon_hours", "overlap_hours"})
+    n.optimize.optimize_with_rolling_horizon(**options, **window)
+
 
 ROLLING_CASES = {
     "one period": (None, {"e_initial": 20.0}),
@@ -940,9 +957,7 @@ def test_rolling_horizon_matches_pypsa(case, horizon, overlap):
     config = PyPSAOptimizeRollingHorizonConfig(solver_options={"solver": "simplex"})
     window = {"horizon": horizon, "overlap": overlap}
     expected = _rolling_network(periods, **store)
-    expected.optimize.optimize_with_rolling_horizon(
-        **config.model_dump(exclude={"horizon_hours", "overlap_hours"}), **window
-    )
+    _by_pypsa(expected, config, window)
 
     solved = optimize_rolling_horizon(_rolling_network(periods, **store), config, window)
 
@@ -956,18 +971,23 @@ def test_rolling_horizon_matches_pypsa(case, horizon, overlap):
 
 @pytest.mark.parametrize(
     ("component", "name", "attr", "value"),
-    [("Generator", "gas", "committable", True), ("Link", "electrolysis", "delay", 1)],
+    [
+        ("Generator", "gas", "committable", True),
+        ("Link", "electrolysis", "delay", 1),
+        ("Generator", "peak", "marginal_cost_quadratic", 0.5),
+    ],
 )
-def test_rolling_horizon_refuses_assets_whose_state_reaches_back_further(
-    component, name, attr, value
-):
-    n = _rolling_network(None, e_initial=20.0)
-    n.components[component].static.loc[name, attr] = value
-    with pytest.raises(
-        NotImplementedError,
-        match=f"committable or delayed assets {{'{component}': \\['{name}'\\]}}",
-    ):
-        optimize_rolling_horizon(n, PyPSAOptimizeRollingHorizonConfig(), WINDOW_8)
+def test_rolling_horizon_solves_by_pypsa_what_a_reused_model_cannot(component, name, attr, value):
+    config = PyPSAOptimizeRollingHorizonConfig()
+    networks = [_rolling_network(None, e_initial=20.0) for _ in range(2)]
+    for n in networks:
+        n.components[component].static.loc[name, attr] = value
+    expected, n = networks
+    _by_pypsa(expected, config, WINDOW_8)
+
+    solved = optimize_rolling_horizon(n, config, WINDOW_8)
+
+    assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
 
 
 def test_a_rolling_horizon_must_move_forward():
