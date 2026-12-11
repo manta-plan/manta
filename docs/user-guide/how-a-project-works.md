@@ -78,6 +78,12 @@ Examples are a carbon price that doubles by 2035, a new interconnector to a neig
 You define scenarios in the Model stage.
 To define a scenario, you start from an existing one, and then you change values or add components.
 You can change a value for one component, or for every component that matches a type, a carrier, or a location.
+A change sets a value, multiplies it, or adds to it.
+A scenario that you define is a draft, which Manta keeps in your browser until you save it to the project.
+When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
+A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
+A draft with a new component cannot be saved yet.
+A run does not use a saved scenario yet.
 
 Manta stores each scenario as layers of changes on top of the model layer (patch layers), and not as a full copy of the model.
 To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
