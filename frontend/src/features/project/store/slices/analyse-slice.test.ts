@@ -451,6 +451,20 @@ describe("freezing a dashboard", () => {
     expect(copy?.name.endsWith(" (copy)")).toBe(true);
   });
 
+  it("duplicates a frozen dashboard whose built-in parent was removed, naming the copy after the frozen one", () => {
+    const { dashboard } = created();
+    const frozen = frozenOf(dashboard.id);
+    store.getState().replaceDashboard({
+      ...frozen,
+      frozen: { ...frozen.frozen!, parentId: "system-overview" },
+    });
+
+    const copy = store.getState().duplicateFrozenAsLive(frozen.id);
+
+    expect(copy?.frozen).toBeUndefined();
+    expect(copy?.name).toBe("Board (copy)");
+  });
+
   it("duplicates as a live dashboard named after the parent, runs still locked", () => {
     const { dashboard } = created();
     const frozen = frozenOf(dashboard.id);
