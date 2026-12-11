@@ -6,7 +6,7 @@ import { useLocation } from "wouter";
 import { useLevelStore } from "../../level/level-store";
 import { getActiveProjectTab } from "./project-route";
 
-// Build and Inspect show one page per level, the map in Map & graph (see
+// Build and Inspect show one page per level, the map in Map & Graph (see
 // features/level). The map is shown when that block is open on its Map tab.
 
 export interface WorkspaceViewState {

@@ -93,9 +93,13 @@ export function applySettings(written: StepSettings, settings: StepSettings): St
   return merged;
 }
 
-/** `value` as a field shows it: a string as it is, and any other value as JSON. */
+/** How field values with a fixed spelling show, where their stored value differs. */
+const VALUE_LABELS: Record<string, string> = { highs: "HiGHS" };
+
+/** `value` as a field shows it: a string with its display label, and any other value as JSON. */
 export function formatValue(value: unknown): string {
-  return typeof value === "string" ? value : JSON.stringify(value);
+  if (typeof value === "string") return VALUE_LABELS[value] ?? value;
+  return JSON.stringify(value);
 }
 
 /**

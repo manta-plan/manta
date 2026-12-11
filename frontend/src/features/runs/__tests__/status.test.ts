@@ -50,7 +50,7 @@ describe("getRunStatusHint", () => {
   });
 
   it("says a cancelled run was stopped", () => {
-    expect(getRunStatusHint("CANCELLED")).toMatch(/Stopped before it finished/);
+    expect(getRunStatusHint("CANCELLED")).toMatch(/Cancelled before it finished/);
   });
 
   it("has nothing to add to the other statuses", () => {

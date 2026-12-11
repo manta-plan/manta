@@ -13,7 +13,7 @@ import { useInFullscreen } from "../fullscreen/fullscreen-context";
 // The bar over the table: its title, what narrows it (a pick from the other
 // tree, locations picked on the map, column filters; each chip clears its
 // own), the column picker and
-// the full screen button, the column picker and the "Map & graph" toggle
+// the full screen button, the column picker and the "Map & Graph" toggle
 // (not in the full screen dialog).
 
 const chip =
@@ -104,7 +104,7 @@ export function TableBar({
           }`}
         >
           <LuMap size={13} />
-          Map &amp; graph
+          Map &amp; Graph
         </button>
       )}
     </div>

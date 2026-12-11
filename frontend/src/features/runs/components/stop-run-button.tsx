@@ -26,7 +26,7 @@ export function StopRunButton({ runId, runName, status, className = "" }: StopRu
   const stopRun = useRunsStore((s) => s.stopRun);
 
   // Closes the dialog when the request ends: stopRun itself resolves only after the reads that
-  // follow, and until then "Stop run" would be clickable again.
+  // follow, and until then "Cancel run" would be clickable again.
   useEffect(() => {
     if (!isStopping) {
       setIsConfirmOpen(false);
@@ -40,24 +40,24 @@ export function StopRunButton({ runId, runName, status, className = "" }: StopRu
   return (
     <>
       <button
-        aria-label={`Stop ${runName}`}
+        aria-label={`Cancel run ${runName}`}
         className={`border-danger-500/40 text-danger-500 hover:bg-danger-500/10 focus-visible:outline-accent-400 inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
         disabled={isStopping}
         onClick={() => setIsConfirmOpen(true)}
         type="button"
       >
         <FiSquare className="size-3" aria-hidden="true" />
-        {isStopping ? "Stopping..." : "Stop"}
+        {isStopping ? "Cancelling..." : "Cancel run"}
       </button>
       <ConfirmDialog
-        confirmLabel="Stop run"
-        confirmingLabel="Stopping..."
-        description={`Stop ${runName}? It ends without a result and cannot be resumed.`}
+        confirmLabel="Cancel run"
+        confirmingLabel="Cancelling..."
+        description={`Cancel run ${runName}? It ends without a result and cannot be resumed.`}
         isConfirming={isStopping}
         onConfirm={() => void stopRun(runId)}
         onOpenChange={(open) => !open && !isStopping && setIsConfirmOpen(false)}
         open={isConfirmOpen}
-        title="Stop Run"
+        title="Cancel run"
       />
     </>
   );

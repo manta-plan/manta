@@ -11,7 +11,7 @@ import { MapGraph } from "../map-graph/map-graph";
 import { LevelTable } from "../table/level-table";
 import { BLOCK_LABELS, InFullscreen, type ExpandableBlock } from "./fullscreen-context";
 
-// A block full screen (the table, Map & graph or the chart drawer): a wide
+// A block full screen (the table, Map & Graph or the chart drawer): a wide
 // dialog over the page. Each block is in one place at a time (its slot on the
 // page, or the dialog) and its box is one shared element (the same layoutId),
 // so it grows out of the page into the dialog and shrinks back into place on

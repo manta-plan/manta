@@ -68,7 +68,7 @@ export function Header() {
     else document.documentElement.requestFullscreen();
   };
 
-  // Map entries only while the map is shown (Build or Inspect, Map & graph open on its map).
+  // Map entries only while the map is shown (Build or Inspect, Map & Graph open on its map).
   const { isMapShown } = useWorkspaceView();
   const viewMenuItems: MenuAction[] = [
     ...(isMapShown

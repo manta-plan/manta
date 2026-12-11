@@ -94,9 +94,9 @@ export function formatRunStatus(status: string) {
 
 const statusHints: Record<string, string> = {
   [queuedStatus]: "Waiting for a free slot. The run starts once another run finishes.",
-  [timedOutStatus]: "The run took longer than allowed and was stopped.",
-  CANCELLING: "Stopping. It still counts toward your run limit until it has stopped.",
-  CANCELLED: "Stopped before it finished.",
+  [timedOutStatus]: "The run took longer than allowed and was cancelled.",
+  CANCELLING: "Cancelling. It still counts toward your run limit until it has stopped.",
+  CANCELLED: "Cancelled before it finished.",
   [skippedStatus]: "Its condition is false for this run's settings, so it does not run.",
   [notStartedStatus]: "Waiting for the steps before it, or left out because one of them failed.",
 };

@@ -24,7 +24,7 @@ import { RaiAnimated } from "./rai-mascot";
 const RaiTitleIcon = () => <RaiAnimated motion="idle" size={18} />;
 
 const UTILITY_META: Record<UtilityDrawerFlow, { title: string; icon: IconType }> = {
-  "ai-chat": { title: "Rai", icon: RaiTitleIcon },
+  "ai-chat": { title: "Rai · AI assistant", icon: RaiTitleIcon },
   share: { title: "Share", icon: LuShare2 },
 };
 

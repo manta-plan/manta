@@ -75,12 +75,12 @@ interface LevelState {
   timeWindow: TimeWindow | null;
   setTimeWindow: (window: TimeWindow | null) => void;
 
-  /** Map & graph's tab, and whether it's shown ("Map & graph" in the table header). */
+  /** Map & Graph's tab, and whether it's shown ("Map & Graph" in the table header). */
   mapGraphTab: MapGraphTab;
   setMapGraphTab: (panel: MapGraphTab) => void;
   isMapGraphOpen: boolean;
   setMapGraphOpen: (open: boolean) => void;
-  /** The block shown full screen, in a dialog over the page (the table, Map & graph or the chart drawer). */
+  /** The block shown full screen, in a dialog over the page (the table, Map & Graph or the chart drawer). */
   expandedBlock: ExpandableBlock | null;
   setExpandedBlock: (block: ExpandableBlock | null) => void;
   /** The split's height (px), or null while automatic: the split and the chart drawer share the height equally until the user drags. */

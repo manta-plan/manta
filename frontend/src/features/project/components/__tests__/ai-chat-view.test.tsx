@@ -249,12 +249,14 @@ describe("AiChatPanel", () => {
   ])("is disabled and says so when %s", (_case, disabledStatus) => {
     const html = render({ availability: "disabled", status: disabledStatus, draft: "Hello" });
 
-    expect(html).toContain("Chat isn&#x27;t enabled in this deployment. Coming soon");
+    expect(html).toContain(
+      "Rai, the AI assistant, isn&#x27;t available in this deployment yet. Coming soon",
+    );
     expect(html).not.toContain("the little brother");
     expect(html.match(textarea)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain(
-      'title="Chat isn&#x27;t enabled in this deployment"',
+      'title="The AI assistant isn&#x27;t available in this deployment"',
     );
     expect(html).not.toContain("questions left today");
   });
