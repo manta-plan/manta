@@ -25,7 +25,7 @@ The value then stays there for every later deployment.
 
 ## Decision
 
-The Deploy form has one optional input for each limit of an instance.
+The Deploy form has one optional input for each limit of an instance, and one for its number of backend workers.
 An input that is filled in wins over the secret and the variable of the same name, for that deployment only.
 
 This supersedes one part of ADR 497: the order in which a value is looked up.
@@ -42,7 +42,9 @@ Other options were considered:
 ## Design
 
 **The inputs.**
-`deploy.yml` has an input for each of the eleven limits: the memory and CPU limits of block and session containers, the runs at once on the instance and per user, the guest sign-ins per hour per client and in total, the block and playbook timeouts, and the idle time of a session.
+`deploy.yml` has twelve such inputs.
+Eleven are limits: the memory and CPU limits of block and session containers, the runs at once on the instance and per user, the guest sign-ins per hour per client and in total, the block and playbook timeouts, and the idle time of a session.
+The twelfth is the number of backend workers.
 An input has the name of its setting in lower case.
 It is a string, so an empty input differs from `0`, which switches a limit off.
 

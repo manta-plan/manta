@@ -5,7 +5,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Checks the optional inputs of the Deploy workflow that set an instance's
-# limits and its disk size, before anything is built or created.
+# limits, its number of backend workers and its disk size, before anything is
+# built or created.
 #
 #   ALL_INPUTS='<json>' scripts/deploy/check-setting-inputs.sh
 #
@@ -16,6 +17,10 @@
 # fail once the stack starts on the VM.
 #
 # Prints each input that is filled in, and adds them to the job summary.
+#
+# The defaults in backend/.env are for one machine type. When GCP_MACHINE_TYPE
+# names another, the run gets a notice that lists the inputs whose default
+# depends on the machine and that are empty.
 set -euo pipefail
 
 : "${ALL_INPUTS:?}"
@@ -35,12 +40,26 @@ WHOLE=(
   manta_block_timeout_seconds
   manta_playbook_timeout_seconds
   datarecord_session_max_idle_minutes
+  app_workers
 )
 # Settings that take a number with or without decimals, where 0 switches a
 # limit off.
 DECIMAL_OR_ZERO=(
   manta_block_cpu_limit
   datarecord_session_cpu_limit
+)
+
+# The machine type that the defaults in backend/.env are for, and the inputs
+# whose default depends on it.
+DEFAULTS_ARE_FOR=c4-highmem-4
+SIZED_FOR_THE_MACHINE=(
+  manta_block_memory_limit_mb
+  manta_block_cpu_limit
+  datarecord_session_cpu_limit
+  manta_max_concurrent_playbook_runs
+  manta_max_concurrent_runs_per_user
+  guest_logins_per_hour
+  app_workers
 )
 
 failed=0
@@ -84,6 +103,17 @@ if [ "$failed" -eq 0 ] && [ -n "$block" ] && [ -n "$playbook" ] && [ "$playbook"
 fi
 
 [ "$failed" -eq 0 ] || exit 1
+
+machine=${GCP_MACHINE_TYPE:-}
+if [ -n "$machine" ] && [ "$machine" != "$DEFAULTS_ARE_FOR" ]; then
+  left_empty=()
+  for name in "${SIZED_FOR_THE_MACHINE[@]}"; do
+    [ -n "$(input "$name")" ] || left_empty+=("$name")
+  done
+  if [ "${#left_empty[@]}" -gt 0 ]; then
+    echo "::notice::The defaults of the limits in backend/.env are for a $DEFAULTS_ARE_FOR, and this run names a $machine. Consider a value for each of these inputs, unless a GitHub variable of the VM's environment sets it already: ${left_empty[*]}."
+  fi
+fi
 
 if [ "${#filled[@]}" -eq 0 ]; then
   echo "No setting input is filled in, so the instance uses its GitHub variables and the defaults in backend/.env."

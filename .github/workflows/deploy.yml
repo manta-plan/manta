@@ -28,11 +28,16 @@ name: Deploy
 # from GitHub secrets and variables of the VM's environment: see
 # scripts/deploy/instance-env.list. A VM with none keeps the backend's defaults.
 #
-# A run started by hand can also set the limits of the instance in the form:
+# A run started by hand can also set the limits of the instance, and the number
+# of backend workers, in the form:
 # the inputs below `dry_run`, each named as its setting in lower case. One that
 # is filled in wins over the secret or variable of that name, for this
 # deployment only. They are strings, not numbers, so that an empty one differs
 # from 0, which switches a limit off.
+#
+# The defaults of the limits, in backend/.env, are for a c4-highmem-4. The
+# descriptions of the inputs that depend on the machine say so, and
+# check-setting-inputs.sh adds a notice to a run that names another type.
 
 on:
   workflow_dispatch:
@@ -46,7 +51,7 @@ on:
         required: true
         type: string
       machine_type:
-        description: GCP machine type of a new VM (empty uses the variable GCP_MACHINE_TYPE)
+        description: GCP machine type of a new VM (empty uses the variable GCP_MACHINE_TYPE). The default limits below are for a c4-highmem-4, so consider other values for another type
         type: string
         default: ""
       disk_size_gb:
@@ -67,11 +72,11 @@ on:
         type: boolean
         default: false
       manta_block_memory_limit_mb:
-        description: Memory limit of a block container, in MiB (0 is no limit, empty uses the default)
+        description: Memory limit of a block container, in MiB (0 is no limit, empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
       manta_block_cpu_limit:
-        description: CPU limit of a block container, such as 4 or 2.5 (0 is no limit, empty uses the default)
+        description: CPU limit of a block container, such as 4 or 2.5 (0 is no limit, empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
       datarecord_session_memory_limit_mb:
@@ -79,15 +84,15 @@ on:
         type: string
         default: ""
       datarecord_session_cpu_limit:
-        description: CPU limit of a datarecord session container (0 is no limit, empty uses the default)
+        description: CPU limit of a datarecord session container (0 is no limit, empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
       manta_max_concurrent_playbook_runs:
-        description: Runs that go at once on the instance (empty uses the default)
+        description: Runs that go at once on the instance (empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
       manta_max_concurrent_runs_per_user:
-        description: Active runs one user may have (empty uses the default)
+        description: Active runs one user may have (empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
       guest_logins_per_client_per_hour:
@@ -95,7 +100,7 @@ on:
         type: string
         default: ""
       guest_logins_per_hour:
-        description: Guest sign-ins per hour in total (empty uses the default)
+        description: Guest sign-ins per hour in total (empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
       manta_block_timeout_seconds:
@@ -108,6 +113,10 @@ on:
         default: ""
       datarecord_session_max_idle_minutes:
         description: Minutes an unused datarecord session is kept (empty uses the default)
+        type: string
+        default: ""
+      app_workers:
+        description: Processes that serve the backend (empty uses the default, which is for a c4-highmem-4)
         type: string
         default: ""
   workflow_call:

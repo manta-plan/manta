@@ -26,7 +26,8 @@ The stress tests of [#328](https://github.com/manta-plan/manta/issues/328) gave 
 ## Decision
 
 1. One memory limit and one CPU limit apply to every block container, and another pair to every session container.
-   An administrator sets them per instance, and `0`, the default, is no limit.
+   An administrator sets them per instance, and `0` is no limit.
+   `backend/.env` has values for a VM with 4 virtual cores, scaled down from the stress tests on a VM with 48.
 2. Under a CPU limit on the blocks, the backend sets the solver threads of every step, and a run cannot change them.
 3. The number of sessions has no cap.
    A session belongs to one user and one project, so the number of sessions follows from the number of users.

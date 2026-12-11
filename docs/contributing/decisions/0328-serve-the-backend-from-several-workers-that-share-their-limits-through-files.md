@@ -32,7 +32,8 @@ With several processes, each one counts for itself, and a limit of 20 allows 20 
 ## Decision
 
 The backend runs as several worker processes on one machine, and the workers keep these counts in files that they lock.
-`APP_WORKERS` sets the number of workers, and `backend/.env` sets it to 4.
+`APP_WORKERS` sets the number of workers.
+`backend/.env` sets it to 2, for a VM with 4 virtual cores, and the stress tests ran with 4.
 
 Other options were considered:
 
