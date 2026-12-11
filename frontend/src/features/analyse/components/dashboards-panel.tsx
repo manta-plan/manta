@@ -113,6 +113,7 @@ export function DashboardsPanel() {
   const loadError = useProjectStore((s) => s.dashboardsError);
   const loadDashboards = useProjectStore((s) => s.loadProjectDashboards);
   const duplicateDashboard = useProjectStore((s) => s.duplicateDashboard);
+  const duplicateFrozenAsLive = useProjectStore((s) => s.duplicateFrozenAsLive);
   const deleteDashboard = useProjectStore((s) => s.deleteDashboard);
   const createDashboard = useProjectStore((s) => s.createDashboard);
   const newDashboard = () => {
@@ -120,6 +121,12 @@ export function DashboardsPanel() {
     navigate(projectAnalyseHref(projectId, dashboard.id));
   };
   const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const duplicate = (dashboard: Dashboard) => {
+    const copy = dashboard.frozen
+      ? duplicateFrozenAsLive(dashboard.id)
+      : duplicateDashboard(dashboard.id);
+    if (copy) navigate(projectAnalyseHref(projectId, copy.id));
+  };
   const frozenUnder = (parentId: string) =>
     dashboards.filter((item) => item.frozen?.parentId === parentId);
   const isOrphan = (dashboard: Dashboard) =>
@@ -131,6 +138,7 @@ export function DashboardsPanel() {
       key={dashboard.id}
       dashboard={dashboard}
       isNested={isNested}
+      onDuplicate={() => duplicate(dashboard)}
       onDelete={() => setToDelete({ id: dashboard.id, name: dashboard.name })}
     />
   );
@@ -147,7 +155,11 @@ export function DashboardsPanel() {
       <GroupLabel>Built-in</GroupLabel>
       {BUILT_IN_DASHBOARDS.map((dashboard, index) => (
         <div key={dashboard.id}>
-          <DashboardRow dashboard={dashboard} tourId={index === 0 ? "dashboard-item" : undefined} />
+          <DashboardRow
+            dashboard={dashboard}
+            tourId={index === 0 ? "dashboard-item" : undefined}
+            onDuplicate={() => duplicate(dashboard)}
+          />
           {frozenUnder(dashboard.id).map((frozen) => frozenRow(frozen, true))}
         </div>
       ))}
@@ -161,10 +173,7 @@ export function DashboardsPanel() {
             <div key={dashboard.id}>
               <DashboardRow
                 dashboard={dashboard}
-                onDuplicate={() => {
-                  const copy = duplicateDashboard(dashboard.id);
-                  if (copy) navigate(projectAnalyseHref(projectId, copy.id));
-                }}
+                onDuplicate={() => duplicate(dashboard)}
                 onDelete={() => setToDelete({ id: dashboard.id, name: dashboard.name })}
               />
               {frozenUnder(dashboard.id).map((frozen) => frozenRow(frozen, true))}
