@@ -4,18 +4,7 @@
 
 import clsx from "clsx";
 import type { IconType } from "react-icons";
-import {
-  LuX,
-  LuShare2,
-  LuCopy,
-  LuMail,
-  LuLink,
-  LuGlobe,
-  LuLock,
-  LuDownload,
-  LuWorkflow,
-} from "react-icons/lu";
-import { RunNodeConfigForm } from "../../runs/components/run-node-config-form";
+import { LuX, LuShare2, LuCopy, LuMail, LuLink, LuGlobe, LuLock, LuDownload } from "react-icons/lu";
 import { useProjectStore, type UtilityDrawerFlow } from "../store/project-store";
 import { AiChatView } from "./ai-chat-view";
 import { RaiAnimated } from "./rai-mascot";
@@ -105,83 +94,48 @@ export function RightDrawer() {
   const utilityDrawerFlow = useProjectStore((s) => s.utilityDrawerFlow);
   const closeUtilityDrawer = useProjectStore((s) => s.closeUtilityDrawer);
   const aiChatRequest = useProjectStore((s) => s.aiChatRequest);
-  const isRunNodeOpen = useProjectStore((s) => s.configuringRunNodeId !== null);
-  const closeRunNodeConfigDrawer = useProjectStore((s) => s.closeRunNodeConfigDrawer);
 
   const isUtilityOpen = utilityDrawerFlow !== null;
   const utilityMeta = utilityDrawerFlow ? UTILITY_META[utilityDrawerFlow] : null;
   const UtilityIcon = utilityMeta?.icon;
 
   return (
-    <>
-      {/* Layer 2 (detail), run node: the settings of one block of the open run. */}
-      <aside
-        aria-hidden={!isRunNodeOpen}
-        aria-label="Block settings"
-        className={clsx(
-          "absolute top-0 z-20 flex h-full w-96 max-w-full flex-col border-l border-surface-600/60 bg-surface-800/70 backdrop-blur-xl transition-all duration-200 ease-out",
-          isUtilityOpen ? "right-96" : "right-0",
-          isRunNodeOpen
-            ? "translate-x-0 pointer-events-auto"
-            : "translate-x-full pointer-events-none",
-        )}
-        inert={!isRunNodeOpen}
-      >
-        <div className="border-surface-600/60 flex h-8 shrink-0 items-center justify-between border-b px-3">
-          <div className="text-surface-200 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase">
-            <LuWorkflow size={12} />
-            Block Settings
+    <aside
+      className={clsx(
+        "absolute top-0 right-0 z-20 flex h-full w-96 max-w-full flex-col border-l border-surface-600/60 bg-surface-800/70 backdrop-blur-xl transition-transform duration-200 ease-out",
+        isUtilityOpen
+          ? "translate-x-0 pointer-events-auto"
+          : "translate-x-full pointer-events-none",
+      )}
+    >
+      <div className="border-surface-600/60 flex h-8 shrink-0 items-center justify-between border-b px-3">
+        <div className="text-surface-200 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase">
+          {UtilityIcon && <UtilityIcon size={12} />}
+          {utilityMeta?.title ?? ""}
+        </div>
+        <button
+          onClick={closeUtilityDrawer}
+          className="text-surface-400 hover:text-surface-100 outline-none"
+        >
+          <LuX size={14} />
+        </button>
+      </div>
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {utilityDrawerFlow === "ai-chat" ? (
+          // Keyed by the request, so each "Why did this fail?" starts a new conversation.
+          <AiChatView
+            key={aiChatRequest?.id ?? "header"}
+            run={aiChatRequest?.run}
+            question={aiChatRequest?.question}
+          />
+        ) : utilityDrawerFlow === "share" ? (
+          <SharePanel />
+        ) : (
+          <div className="text-surface-400 flex flex-1 items-center justify-center p-4 text-center text-[12px]">
+            {utilityMeta && `${utilityMeta.title} will appear here.`}
           </div>
-          <button
-            aria-label="Close block settings"
-            onClick={closeRunNodeConfigDrawer}
-            className="text-surface-400 hover:text-surface-100 outline-none"
-          >
-            <LuX size={14} />
-          </button>
-        </div>
-        {isRunNodeOpen && <RunNodeConfigForm />}
-      </aside>
-
-      {/* Layer 1 (utility): AI chat, share. Always anchored to the true
-          right edge, independent of whether the detail layer is open. */}
-      <aside
-        className={clsx(
-          "absolute top-0 right-0 z-20 flex h-full w-96 max-w-full flex-col border-l border-surface-600/60 bg-surface-800/70 backdrop-blur-xl transition-transform duration-200 ease-out",
-          isUtilityOpen
-            ? "translate-x-0 pointer-events-auto"
-            : "translate-x-full pointer-events-none",
         )}
-      >
-        <div className="border-surface-600/60 flex h-8 shrink-0 items-center justify-between border-b px-3">
-          <div className="text-surface-200 flex items-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase">
-            {UtilityIcon && <UtilityIcon size={12} />}
-            {utilityMeta?.title ?? ""}
-          </div>
-          <button
-            onClick={closeUtilityDrawer}
-            className="text-surface-400 hover:text-surface-100 outline-none"
-          >
-            <LuX size={14} />
-          </button>
-        </div>
-        <div className="flex flex-1 flex-col overflow-hidden">
-          {utilityDrawerFlow === "ai-chat" ? (
-            // Keyed by the request, so each "Why did this fail?" starts a new conversation.
-            <AiChatView
-              key={aiChatRequest?.id ?? "header"}
-              run={aiChatRequest?.run}
-              question={aiChatRequest?.question}
-            />
-          ) : utilityDrawerFlow === "share" ? (
-            <SharePanel />
-          ) : (
-            <div className="text-surface-400 flex flex-1 items-center justify-center p-4 text-center text-[12px]">
-              {utilityMeta && `${utilityMeta.title} will appear here.`}
-            </div>
-          )}
-        </div>
-      </aside>
-    </>
+      </div>
+    </aside>
   );
 }

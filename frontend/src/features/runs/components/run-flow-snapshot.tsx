@@ -76,7 +76,7 @@ export function RunFlowSnapshot({
             key={steps.map((step) => step.id).join("|")}
             edges={edges}
             fitView
-            fitViewOptions={{ padding: 0.25 }}
+            fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
             nodes={nodes}
             nodesConnectable={false}
             nodesDraggable={false}
