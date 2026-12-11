@@ -12,9 +12,12 @@ the changes in place.
 
 The first snapshot of a window carries over the state the window before it ended at. Its
 data comes from `CARRIED_OVER`, as PyPSA would build it, not from the model over all
-snapshots.
+snapshots. A network whose windows cannot reuse a model is solved by PyPSA's
+`optimize_with_rolling_horizon` instead.
 """
 
+import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -33,6 +36,7 @@ from playbook_library.pypsa_configs import PyPSAOptimizeRollingHorizonConfig
 from playbook_library.pypsa_time_aggregation import STATES
 
 BUILD_SETTINGS = {"transmission_losses", "include_objective_constant"}
+QUADRATIC_COSTS = ["Generator", "Link", "Process", "StorageUnit", "Store"]
 CONSISTENCY = ["unknown_buses", "maintenance", "phase_shift_bounds"]
 INITIAL_STATES = {
     f"{ctype}-energy_balance": (ctype, attrs[-1]) for ctype, *attrs in STATES.values()
@@ -93,22 +97,60 @@ def build_model(
     return n.optimize.create_model(snapshots, consistency_check=False, **settings)
 
 
-def refuse_unsupported(n: pypsa.Network) -> None:
-    """Raise `NotImplementedError` for assets whose state reaches further back than a snapshot.
+class FailedWindows(logging.Handler):
+    """A log handler that raises `SolveError` at the first window PyPSA could not solve.
+
+    PyPSA logs a message for a window that does not solve, and moves on to the next. Only
+    messages logged by the thread that created the handler count.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.thread = threading.get_ident()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        message = record.getMessage()
+        if record.thread == self.thread and message.startswith("Optimization failed"):
+            raise SolveError(f"PyPSA could not solve a window: {message}")
+
+
+def reaches_back(n: pypsa.Network) -> bool:
+    """Return whether `n` has assets whose state reaches further back than a snapshot.
 
     Unit commitment carries minimum up and down times, and a link with a delay carries
     energy over several snapshots. A window reusing a model cannot carry either over.
     """
-    unsupported = {}
     for c in n.components[["Generator", "Link", "Process"]]:
         delayed = (c.static.filter(regex="^delay") != 0).any(axis=1)
-        names = c.static.index[delayed | c.static.get("committable", False)]
-        if len(names):
-            unsupported[c.name] = sorted(names)
-    if unsupported:
-        raise NotImplementedError(
-            f"Rolling horizon dispatch of committable or delayed assets {unsupported}"
-        )
+        if (delayed | c.static.get("committable", False)).any():
+            return True
+    return False
+
+
+def is_quadratic(n: pypsa.Network) -> bool:
+    """Return whether `n` prices any dispatch quadratically, which a reused model cannot take."""
+    costs = (n.get_switchable_as_dense(c, "marginal_cost_quadratic") for c in QUADRATIC_COSTS)
+    return any(cost.to_numpy().any() for cost in costs)
+
+
+def optimize_by_pypsa(
+    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig, window: dict[str, int]
+) -> None:
+    """Solve `n` by PyPSA's `optimize_with_rolling_horizon`, building a model for every window.
+
+    Raises `SolveError` at the first window that does not solve, which PyPSA itself only logs.
+    """
+    logger = logging.getLogger("pypsa.optimization.abstract")
+    failed = FailedWindows()
+    level = logger.level
+    logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
+    logger.addHandler(failed)
+    try:
+        options = config.model_dump(exclude={"horizon_hours", "overlap_hours"})
+        n.optimize.optimize_with_rolling_horizon(**options, **window)
+    finally:
+        logger.removeHandler(failed)
+        logger.setLevel(level)
 
 
 def windowed(da: xr.DataArray, start: int, length: int, *dims: str) -> np.ndarray:
@@ -400,12 +442,16 @@ def optimize_rolling_horizon(
     window alone, so the windows before it are missing values.
 
     The models label investment periods by flat `(period, timestep)` snapshots, as linopy
-    moves a model to the next window only by an index of that kind.
+    moves a model to the next window only by an index of that kind. A network with assets
+    whose state reaches further back than a snapshot, or with quadratic costs, is solved by
+    `optimize_by_pypsa` instead.
     """
-    refuse_unsupported(n)
-    n.consistency_check(strict=CONSISTENCY)
-    with pypsa.option_context("optimization.model_snapshot_index", "flat"):
-        solve_windows(n, config, window)
+    if reaches_back(n) or is_quadratic(n):
+        optimize_by_pypsa(n, config, window)
+    else:
+        n.consistency_check(strict=CONSISTENCY)
+        with pypsa.option_context("optimization.model_snapshot_index", "flat"):
+            solve_windows(n, config, window)
     for c in n.components:
         for attr, series in c.dynamic.items():
             c.dynamic[attr] = series.reindex(n.snapshots)
