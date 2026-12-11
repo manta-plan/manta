@@ -535,6 +535,26 @@ def test_get_run_returns_dto_for_a_known_run(
     assert result.created_at == run.created_at
 
 
+def test_get_run_gives_no_start_time_to_a_run_that_ended_without_running(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run stopped while queued, to which Prefect gives its end time as its start
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    flow_run = _fake_flow_run("CANCELLED")
+    flow_run.start_time = flow_run.end_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    _patch_get_client(monkeypatch, MagicMock(read_flow_run=MagicMock(return_value=flow_run)))
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    assert result.start_time is None, "a run that never ran has no start time"
+    assert result.end_time == flow_run.end_time
+
+
 def test_get_run_returns_dto_with_non_completed_status(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:

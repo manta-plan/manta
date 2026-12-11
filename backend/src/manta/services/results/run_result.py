@@ -43,8 +43,8 @@ class GetRunResult(BaseModel):
     """When the run was requested. It can wait in the queue before it starts."""
 
     start_time: datetime | None = None
-    """When the run started to execute. None while it is queued, and for a run that was
-    stopped before it started."""
+    """When the run started to execute. None while it is queued, and for a run that
+    ended without having started, such as one stopped while queued."""
 
     end_time: datetime | None = None
     """When the run reached its final status. None until then."""

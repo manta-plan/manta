@@ -295,6 +295,18 @@ def _flow_run_status(flow_run: FlowRun) -> str:
     return state.type.value
 
 
+def _flow_run_times(flow_run: FlowRun) -> tuple[datetime | None, datetime | None]:
+    """When a flow run started to execute and when it ended.
+
+    Prefect gives a flow run that ends without having run, such as one stopped or
+    failed while still queued, its end time as its start time too. Such a run never
+    started, so it gets no start time here."""
+    start_time, end_time = flow_run.start_time, flow_run.end_time
+    if end_time is not None and start_time == end_time:
+        return None, end_time
+    return start_time, end_time
+
+
 def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
     # TODO(post-MVP): a shortcut for the MVP — the revision a run started from is read
     # back from the parameters Prefect stored on its flow run, since Manta doesn't
@@ -819,7 +831,7 @@ class RunService:
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
-            start_time, end_time = flow_run.start_time, flow_run.end_time
+            start_time, end_time = _flow_run_times(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
             start_time, end_time = snapshot.times()

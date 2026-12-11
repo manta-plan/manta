@@ -65,7 +65,8 @@ Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **C
 
 ## Follow a run
 
-The **Recent runs** table lists each run with its status, the time it started, and its duration.
+The **Recent runs** table lists each run with its status, the time you created it, and its duration.
+The duration counts from when the run began to run, not from when you created it, so the time a run spent queued is not part of it.
 For a run that is still running, the duration is the time it has taken so far.
 The counters above the table show how many runs the project has, and how many are running, completed, or scheduled.
 
