@@ -267,7 +267,7 @@ class DatarecordSessionService:
         request's."""
         with Session(self.db.get_bind()) as db:
             service = DatarecordSessionService(
-                db, UserService(db), self.launcher, self.http, self.bucket
+                db, UserService(db), self.launcher, self.http, self.bucket, self.quack_upstreams
             )
             yield from service._open_lines(project_uuid, user)
 
