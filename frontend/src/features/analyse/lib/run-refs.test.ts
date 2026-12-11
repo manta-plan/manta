@@ -22,6 +22,7 @@ const run = (scenario: string, number: number, extra: Partial<Run> = {}): Run =>
   id: `${scenario}/run-${number}`,
   scenario,
   scenarioLabel: scenario === "base" ? "Base" : "High wind",
+  label: `${scenario} ${number}`,
   number,
   finishedAt: null,
   running: false,

@@ -35,6 +35,8 @@ export type GetRunResponse = {
   start_time: string | null;
   /** When the run reached its final status; null until then. */
   end_time: string | null;
+  /** The store the run started from and wrote into, and the revision it started from. */
+  data_record: { store_url: string; revision_uuid: string };
   /** The scenario the run started from; null when its store has no such scenario. */
   scenario: string | null;
   /** 1 for the first run of the scenario in the project, counting up in creation order. */

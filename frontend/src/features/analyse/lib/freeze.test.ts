@@ -19,6 +19,7 @@ const run = (scenario: string, number: number, label: string): Run => ({
   id: `${scenario}/run-${number}`,
   scenario,
   scenarioLabel: label,
+  label: `${label} #${number}`,
   number,
   finishedAt: null,
   running: false,
