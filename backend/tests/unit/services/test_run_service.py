@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import NoReturn
 from unittest.mock import MagicMock
@@ -98,6 +98,17 @@ def _dispatched(inputs: dict | None = None) -> dict:
         "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
         "inputs": inputs or {},
     }
+
+
+def _fake_log(message: str, second: int = 0):
+    """A Prefect log record, logged `second` seconds after 09:07:59 in a zone an hour
+    ahead of UTC."""
+    logged = datetime(2026, 12, 9, 9, 7, 59, tzinfo=timezone(timedelta(hours=1)))
+    return SimpleNamespace(message=message, timestamp=logged + timedelta(seconds=second))
+
+
+_TWO_LOG_LINES = ["[2026-12-09 08:07:59 UTC] line 1", "[2026-12-09 08:08:00 UTC] line 2"]
+"""The lines of `_fake_log("line 1")` and `_fake_log("line 2", second=1)`."""
 
 
 def _fake_flow_run(state_type: str):
@@ -497,7 +508,10 @@ def test_get_run_returns_dto_for_a_known_run(
     run.inputs = {"expansion_mode": "overnight"}
     run.settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
     db = mock_db_class(query_results={Run: run, Project: project})
-    fake_client = MagicMock(read_flow_run=MagicMock(return_value=_fake_flow_run("COMPLETED")))
+    flow_run = _fake_flow_run("COMPLETED")
+    flow_run.start_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    flow_run.end_time = datetime(2026, 12, 9, 8, 21, 30, tzinfo=UTC)
+    fake_client = MagicMock(read_flow_run=MagicMock(return_value=flow_run))
     _patch_get_client(monkeypatch, fake_client)
     service = RunService(db=db, user_service=UserService(db))
 
@@ -505,6 +519,9 @@ def test_get_run_returns_dto_for_a_known_run(
     result = service.get_run(run_uuid=run.uuid, user=user)
 
     # Then
+    assert (result.start_time, result.end_time) == (flow_run.start_time, flow_run.end_time), (
+        "a run's times are those of its Prefect flow run"
+    )
     assert result.uuid == run.uuid
     assert result.project_uuid == project.uuid
     assert result.playbook == _LIBRARY_PLAYBOOK
@@ -516,6 +533,26 @@ def test_get_run_returns_dto_for_a_known_run(
     )
     assert result.status == "COMPLETED"
     assert result.created_at == run.created_at
+
+
+def test_get_run_gives_no_start_time_to_a_run_that_ended_without_running(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run stopped while queued, to which Prefect gives its end time as its start
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    flow_run = _fake_flow_run("CANCELLED")
+    flow_run.start_time = flow_run.end_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    _patch_get_client(monkeypatch, MagicMock(read_flow_run=MagicMock(return_value=flow_run)))
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    assert result.start_time is None, "a run that never ran has no start time"
+    assert result.end_time == flow_run.end_time
 
 
 def test_get_run_returns_dto_with_non_completed_status(
@@ -782,6 +819,8 @@ def _fake_playbook_flow_run(state_type: str, dispatched: dict):
     return SimpleNamespace(
         id=uuid4(),
         state=SimpleNamespace(type=SimpleNamespace(value=state_type)),
+        start_time=None,
+        end_time=None,
         parameters={
             **dispatched,
             "revision": {"store": _STORE_URL, "id": str(_REVISION_UUID)},
@@ -1121,9 +1160,7 @@ def test_get_run_logs_returns_logs_and_status_for_a_known_run(
     db = mock_db_class(query_results={Run: run, Project: project})
     fake_client = MagicMock(
         read_flow_run=MagicMock(return_value=_fake_flow_run("RUNNING")),
-        read_logs=MagicMock(
-            return_value=[SimpleNamespace(message="line 1"), SimpleNamespace(message="line 2")]
-        ),
+        read_logs=MagicMock(return_value=[_fake_log("line 1"), _fake_log("line 2", second=1)]),
     )
     _patch_get_client(monkeypatch, fake_client)
     service = RunService(db=db, user_service=UserService(db))
@@ -1133,7 +1170,7 @@ def test_get_run_logs_returns_logs_and_status_for_a_known_run(
 
     # Then
     assert result.uuid == run.uuid
-    assert result.logs == ["line 1", "line 2"]
+    assert result.logs == _TWO_LOG_LINES
     assert result.run_status == "RUNNING"
 
     # And they are the first page of the playbook's own flow run's log
@@ -1151,7 +1188,7 @@ def _patch_step_logs(monkeypatch: pytest.MonkeyPatch, block_runs: list) -> Magic
         monkeypatch, _fake_playbook_flow_run("RUNNING", _dispatched()), block_runs
     )
     fake_client.read_logs = MagicMock(
-        return_value=[SimpleNamespace(message="line 1"), SimpleNamespace(message="line 2")]
+        return_value=[_fake_log("line 1"), _fake_log("line 2", second=1)]
     )
     return fake_client
 
@@ -1179,7 +1216,7 @@ def test_get_run_logs_of_a_step_returns_the_log_of_its_block_run(
 
     # Then
     assert result.uuid == run.uuid
-    assert result.logs == ["line 1", "line 2"]
+    assert result.logs == _TWO_LOG_LINES
     assert result.run_status == "RUNNING", "the status is the run's, not the step's"
     log_filter = fake_client.read_logs.call_args.kwargs["log_filter"]
     assert log_filter.flow_run_id.any_ == [block_run.id]
@@ -1303,7 +1340,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     }
     flow_run = _fake_playbook_flow_run("COMPLETED", {"playbook": doc, "inputs": {}})
     fake_client = _patch_flow_runs(monkeypatch, flow_run, block_runs=[])
-    fake_client.read_logs = MagicMock(return_value=[SimpleNamespace(message="done")])
+    fake_client.read_logs = MagicMock(return_value=[_fake_log("done")])
     monkeypatch.setattr(
         run_service_module,
         "_read_flow_runs",
@@ -1325,7 +1362,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     assert got.playbook == run.playbook
     assert (got.inputs, got.settings) == ({}, run.settings)
     assert [step.name for step in steps.steps] == ["cluster", "expansion_overnight"]
-    assert logs.logs == ["done"]
+    assert logs.logs == ["[2026-12-09 08:07:59 UTC] done"]
 
 
 def test_get_run_logs_with_unknown_run_raises_404(mock_db_class) -> None:
@@ -1771,7 +1808,9 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
         data_record=_snapshot_record(project, EXAMPLE_RUN["revision"]),
         status="COMPLETED",
         created_at=run.created_at,
-    )
+        start_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][0]["start_time"]),
+        end_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
+    ), "a snapshot run starts with its first step and ends with its last"
     assert steps.run_status == logs.run_status == "COMPLETED"
     assert [step.name for step in steps.steps] == [step["name"] for step in EXAMPLE_RUN["steps"]]
     assert [step.output for step in steps.steps] == [
