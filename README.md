@@ -342,7 +342,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `CARTO_API_KEY` and `ESRI_API_KEY` are listed already.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -355,6 +355,19 @@ A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
 A value must not contain a single quote or a line break.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
+
+### Basemap keys
+
+The map's basemaps come from CARTO (the vector basemaps) and Esri (World Imagery, the satellite basemap), and both ask for an API key in a public app.
+Set the keys as the repository secrets `CARTO_API_KEY` and `ESRI_API_KEY`, so every VM gets them.
+The backend hands them to the frontend at `GET /v1/basemaps/config`, so one frontend image serves instances with and without keys.
+
+The keys are public: the browser sends them with every basemap request.
+CARTO and Esri restrict them to `*.manta-plan.org` by referrer instead, so a key does not work from `localhost`.
+Without keys, as in local development, the map uses the anonymous basemaps.
+
+The Esri key expires a year after it is made: the current one, set on 2026-12-11, expires on 2027-12-11.
+Make a new one in the ArcGIS account before then, set the secret again, and update the date here.
 
 ### Replacing the default admin login
 
