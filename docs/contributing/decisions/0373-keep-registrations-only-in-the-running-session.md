@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 373                                                                                                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status     | Accepted, 11 December 2026. Supersedes the replay of registrations in [ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md).                                                                |
+| Status     | Implemented. Accepted on 11 December 2026. Supersedes the replay of registrations in [ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md).                                                                |
 | Decided in | The issue [#373](https://github.com/manta-plan/manta/issues/373) and the discussion PR [#674](https://github.com/manta-plan/manta/pull/674).                                                                                                   |
 
 As discussed in #373, removing the registration replay makes tracking easier in frontend and backend. Additionally, the ADR proposes to unify replies to endpoints that need the session with a single 409 code, when the session is suspended and only resume it on explicit request.
@@ -92,13 +92,14 @@ RecordHandle.serverQuery
 - `POST .../datarecord-session` loses `skipped_registrations` and its 207.
   It keeps `generation`, which the backend increases with every start.
 - Only `POST .../datarecord-session` starts a session.
-  It is the only caller of `_ensure`, which stays as it is: it starts a stopped session, and restarts one that fails its health check.
-- The three registration routes and the commit of a revision call a new `_check` in place of `_ensure`.
+  `_ensure` became `_open_lines`, which yields the lines of the start, and only `POST` calls it.
+  It starts a stopped session, and restarts one that fails its health check.
+- The three registration routes and the commit of a revision call `running`, which calls a new `_check`.
   `_check` takes a shared lock on the session's row (`FOR SHARE`), which waits until a start in progress ends.
-  When the session is stopped, `_check` raises 409 with the `code` `no_session`, and leaves the row as it is.
-  `_check` calls no health check, which would hold the lock over a call across the network.
-  The call that follows finds a session that is gone just as well, and answers the same 409.
-  Otherwise it marks the session as used, and returns it with the lock released, so the caller calls the session with no lock held.
+  It runs one health check.
+  A session that is stopped, or fails the check, answers 409 with the `code` `no_session`, and its row stays as it is.
+  Otherwise `running` marks the session as used, and returns it with the lock released, so the caller calls the session with no lock held.
+  The Quack check reads the active row with no lock, and answers the same 409.
   Today the registration routes hold the lock through their call, to keep the table in step with the session, and `PUT`, `GET`, and the commit start a stopped session themselves.
   The backend holds the lock through a call only where the status of a session changes: when it opens, suspends, or sweeps a session.
 - The `code` sets this 409 apart from the 409 of a commit whose reference has moved.
@@ -120,13 +121,15 @@ RecordHandle.serverQuery
   Every start then passes through `POST .../datarecord-session`, so the frontend sees each new generation.
 - The refresh of the Quack secret in `client.ts` attaches with the current token.
   When the session restarted, that attach fails, and `startAttach` falls back to `openAndAttach`, which opens the session and so sees the generation.
-- A query that fails with a catalog error that names a missing registration also counts as a lost session, as a further defence.
-  The retry then reopens the session, forgets the registrations if the generation changed, and registers again before it repeats the query.
+- A query that fails with a catalog error that names a missing registration is retried too, as a further defence.
+  The retry reopens the session, forgets the registrations if the generation changed, and registers again before it repeats the query.
+  Unlike a lost session, this error leaves the connection status as it is.
 - `registrations.ts` remembers the generation of each project's session.
   When an answer of `POST .../datarecord-session` has another generation, it forgets every registration of that project, whatever the number.
   Today it forgets only the names in `skipped_registrations`.
-- `RecordHandle` registers its revision, and each diff it reads, before it runs a query.
+- `RecordHandle` registers its revision, and each diff its SQL names, before it runs a query.
   The cache in `registrations.ts` makes this one `PUT` per registration and page load.
+  A diff is registered when a read first names its prefix, so loading a project registers only the default scenario.
   For a diff, the handle needs the two revisions of the diff, not only its prefix.
 - The retry of a query after a lost session registers again before it repeats the query.
   The retry in `client.ts` knows only the project and the SQL, so the handle gives `query` a step to run before each attempt.
@@ -138,7 +141,8 @@ RecordHandle.serverQuery
 A registration of a revision builds `attribute_summary`, a table that the session fills by reading every stored row of every attribute of the revision.
 Nobody has timed this on `BEL-full-res` yet.
 If it is slow, the first read of each revision after a restart is slow too, and the frontend registers the shown revision before the others.
-The backend waits 60 seconds for an answer of the session, so a longer build fails the `PUT` with 504.
+The wait of 60 seconds for the session applies between two lines of the stream.
+A build fails with an `error` line only if one step, one attribute statement, or one pack is silent for that long.
 
 ## Progress indicators
 
@@ -158,7 +162,7 @@ The backend and Caddy pass each line on as it arrives, with no buffering of the 
 The backend's wait of 60 seconds for the session then applies between two chunks of the response, not to the whole call.
 A session start makes its own lines, so that wait does not bound it.
 A stream that ends without a `result` or `error` line is a lost session for the frontend, which opens the session again.
-A small indicator in the frontend shows the step of each call in flight.
+A small indicator in the footer of the frontend shows the oldest call in flight, and how many others run beside it.
 
 ### Progress of a session start
 
@@ -173,7 +177,8 @@ The backend streams the steps of `POST .../datarecord-session` as it takes them.
 - `start` is the start of the container, and `health` is the wait of up to 30 seconds for its health check.
 - When a session runs already, the answer is its `result` line alone.
 - A start that fails after the first line answers 200 and ends in an `error` line, in place of the 503 it answers without this section.
-- A client that disconnects during the start can leave a container that no row names, until the sweep of orphans removes it.
+- `_start` stops the container when it fails or is cancelled.
+  A client that disconnects during the start can still leave a container that no row names, if the stream is not closed, until the sweep of orphans removes it.
 - The backend holds the lock on the session's row for the whole start, as it does today, in a database session of its own, so a second `POST` waits for the lock and then answers the `result` line alone.
   A `PUT` of a registration holds no lock on the row while it passes the lines on.
 - The indicator shows "Starting the session", then "Waiting for the session".
@@ -193,12 +198,17 @@ The session streams the steps of a `PUT` as each step of the build starts.
 - The `result` is the description of the registration, which `GET` also answers.
   A request that the session refuses, or a revision that the store does not have, answers 404 or 422 before any line.
 - A diff streams a `diff` step in place of `views`.
+- A step that counts sends a line when it starts, and again after each unit.
+  The `packs` step comes only when the request has packs.
+- A line that the backend cannot read answers 502, or ends the stream in an `error` line after the first line.
 - `create_summary` fills `attribute_summary` with one statement per attribute, in place of one statement for all attributes, so the session can count `done` out of `total`.
 - A `PUT` that repeats the request of the build in progress for its name joins that build, and streams its lines from the current step on.
   A `PUT` of the same name with another request waits for that build, and then builds its own.
   A `PUT` of a name that is ready answers its `result` line at once.
 - `registrations.ts` reads the lines of each `PUT` in flight and publishes its step.
-  The indicator shows it, such as "Preparing a revision: summary 12 of 40", with the name of the scenario or result once a caller passes it, and the progress bar of [#659](https://github.com/manta-plan/manta/pull/659) can show `done` out of `total` in place of its eased value.
+  The indicator shows it, such as "Preparing a revision: summary 12 of 40".
+  The footer draws its own bar for a counting step, and the bar of [#659](https://github.com/manta-plan/manta/pull/659) is not changed.
+  `putRegistration` takes a `label` for the name of the scenario or result, and no caller passes one yet.
 
 ### Other options
 
