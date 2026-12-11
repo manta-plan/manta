@@ -12,13 +12,29 @@ vi.mock("../../../../../api/manta", async (importOriginal) => ({
 }));
 
 import { ApiError } from "../../../../../api/manta";
+import { TruncatedLineError } from "../../../../../api/ndjson";
 import { LostSessionError, StreamError, openSession, putRegistration } from "../api";
 import type { RegistrationRequest } from "../api";
 import { useProgressStore } from "../progress";
 
-const request: RegistrationRequest = { kind: "view", store: "s", revision: "r", packs: [] };
-const registration = { name: "v1", prefix: 'manta."v1"', kind: "view", views: {}, manifest: {} };
-const opened = { status: "active", generation: 2, quack: { uri: "/quack", token: "t" } };
+const request: RegistrationRequest = {
+  kind: "view",
+  store: "s",
+  revision: "r",
+  packs: [],
+};
+const registration = {
+  name: "v1",
+  prefix: 'manta."v1"',
+  kind: "view",
+  views: {},
+  manifest: {},
+};
+const opened = {
+  status: "active",
+  generation: 2,
+  quack: { uri: "/quack", token: "t" },
+};
 
 async function* lines(...items: unknown[]) {
   yield* items;
@@ -63,7 +79,11 @@ describe("openSession", () => {
     http.postNdjson.mockResolvedValue(
       lines(
         { type: "step", step: "health" },
-        { type: "error", step: "health", detail: "The datarecord session did not become healthy" },
+        {
+          type: "error",
+          step: "health",
+          detail: "The datarecord session did not become healthy",
+        },
       ),
     );
 
@@ -100,10 +120,10 @@ describe("putRegistration", () => {
       })(),
     );
 
-    await expect(putRegistration("p", "v1", request, "Base")).resolves.toEqual(registration);
+    await expect(putRegistration("p", "v1", request)).resolves.toEqual(registration);
 
     expect(seen).toEqual([
-      { kind: "registration", name: "v1", label: "Base", step: "summary", done: 3, total: 40 },
+      { kind: "registration", name: "v1", step: "summary", done: 3, total: 40 },
     ]);
     expect(inFlight()).toEqual([]);
   });
@@ -135,7 +155,7 @@ describe("putRegistration", () => {
       .mockImplementationOnce(async () =>
         (async function* () {
           yield { type: "step", step: "views" };
-          throw new SyntaxError("Unexpected end of JSON input");
+          throw new TruncatedLineError();
         })(),
       )
       .mockImplementationOnce(async () =>
@@ -153,6 +173,19 @@ describe("putRegistration", () => {
       "each cut stream opens the session and repeats once",
     ).toHaveBeenCalledTimes(2);
     expect(http.postNdjson).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a malformed line as the SyntaxError it is, without repeating", async () => {
+    http.putNdjson.mockImplementation(async () =>
+      (async function* () {
+        yield* [];
+        throw new SyntaxError("Unexpected token");
+      })(),
+    );
+
+    await expect(putRegistration("p", "v1", request)).rejects.toBeInstanceOf(SyntaxError);
+
+    expect(http.putNdjson).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the error line of a stream as it is", async () => {
@@ -181,13 +214,5 @@ describe("putRegistration", () => {
     await expect(putRegistration("p", "v1", request)).resolves.toEqual(registration);
 
     expect(http.postNdjson).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not repeat after an error line", async () => {
-    http.putNdjson.mockImplementation(async () =>
-      lines({ type: "error", step: "views", detail: "bad" }),
-    );
-    await expect(putRegistration("p", "v1", request)).rejects.toBeInstanceOf(StreamError);
-    expect(http.putNdjson).toHaveBeenCalledTimes(1);
   });
 });

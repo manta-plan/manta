@@ -10,7 +10,6 @@ export type ProgressCall =
   | {
       kind: "registration";
       name: string;
-      label: string | null;
       step: string | null;
       done: number | null;
       total: number | null;
@@ -30,7 +29,9 @@ let lastId = 0;
 export function beginProgress(call: ProgressCall): number {
   lastId += 1;
   const id = lastId;
-  useProgressStore.setState((state) => ({ calls: { ...state.calls, [id]: call } }));
+  useProgressStore.setState((state) => ({
+    calls: { ...state.calls, [id]: call },
+  }));
   return id;
 }
 
@@ -63,12 +64,12 @@ const REGISTRATION_STEPS: Record<string, string> = {
   diff: "changes",
 };
 
-/** What the footer says of a call: `Preparing Base: summary 12 of 40`. */
+/** What the footer says of a call: `Preparing a revision: summary 12 of 40`. */
 export function describeCall(call: ProgressCall): string {
   if (call.kind === "session") {
     return call.step === "health" ? "Waiting for the session" : "Starting the session";
   }
-  const subject = `Preparing ${call.label ?? "a revision"}`;
+  const subject = "Preparing a revision";
   if (call.step === null) return subject;
   const step = REGISTRATION_STEPS[call.step] ?? call.step;
   const count = call.done !== null && call.total !== null ? ` ${call.done} of ${call.total}` : "";

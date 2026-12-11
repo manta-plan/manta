@@ -7,11 +7,11 @@ import { describeCall } from "../lib/record-server/progress";
 import type { ProgressCall } from "../lib/record-server/progress";
 
 /**
- * The step of the oldest call in flight, with how many others run beside it; nothing when none
+ * The step of the oldest call in flight, once a session start reports its first step, with how many others run beside it; nothing when none
  * does. A counting step also draws a thin bar.
  */
 export function ProgressIndicator({ calls }: { calls: readonly ProgressCall[] }) {
-  const [first, ...others] = calls;
+  const [first, ...others] = calls.filter((call) => call.kind !== "session" || call.step !== null);
   if (!first) return null;
   const fraction =
     first.kind === "registration" && first.done !== null && first.total

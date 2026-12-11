@@ -19,17 +19,33 @@ describe("ProgressIndicator", () => {
     expect(render([{ kind: "session", step: "health" }])).toContain("Waiting for the session");
   });
 
+  it("shows nothing for a session start that has not reported a step", () => {
+    expect(render([{ kind: "session", step: null }])).toBe("");
+  });
+
   it("shows a counting step of a registration with a bar", () => {
     const html = render([
-      { kind: "registration", name: "v1", label: "Base", step: "summary", done: 10, total: 40 },
+      {
+        kind: "registration",
+        name: "v1",
+        step: "summary",
+        done: 10,
+        total: 40,
+      },
     ]);
-    expect(html).toContain("Preparing Base: summary 10 of 40");
+    expect(html).toContain("Preparing a revision: summary 10 of 40");
     expect(html).toContain("width:25%");
   });
 
   it("shows no bar for a step that does not count", () => {
     const html = render([
-      { kind: "registration", name: "v1", label: null, step: "views", done: null, total: null },
+      {
+        kind: "registration",
+        name: "v1",
+        step: "views",
+        done: null,
+        total: null,
+      },
     ]);
     expect(html).toContain("Preparing a revision: views");
     expect(html).not.toContain("width:");
@@ -38,7 +54,7 @@ describe("ProgressIndicator", () => {
   it("counts the calls beside the first", () => {
     const html = render([
       { kind: "session", step: "start" },
-      { kind: "registration", name: "v1", label: null, step: null, done: null, total: null },
+      { kind: "registration", name: "v1", step: null, done: null, total: null },
     ]);
     expect(html).toContain("(+1)");
   });

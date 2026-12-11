@@ -18,7 +18,6 @@ const registration = (patch: Partial<ProgressCall> = {}): ProgressCall =>
   ({
     kind: "registration",
     name: "v1",
-    label: null,
     step: null,
     done: null,
     total: null,
@@ -64,12 +63,12 @@ describe("describeCall", () => {
     expect(describeCall({ kind: "session", step: "health" })).toBe("Waiting for the session");
   });
 
-  it("names a registration with its label, step and count", () => {
-    const call = registration({ label: "Base", step: "summary", done: 12, total: 40 });
-    expect(describeCall(call)).toBe("Preparing Base: summary 12 of 40");
+  it("names a registration with its step and count", () => {
+    const call = registration({ step: "summary", done: 12, total: 40 });
+    expect(describeCall(call)).toBe("Preparing a revision: summary 12 of 40");
   });
 
-  it("says a revision when it has no label", () => {
+  it("names a registration that has not reported a step", () => {
     expect(describeCall(registration())).toBe("Preparing a revision");
     expect(describeCall(registration({ step: "views" }))).toBe("Preparing a revision: views");
   });

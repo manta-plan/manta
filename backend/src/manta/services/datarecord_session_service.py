@@ -211,9 +211,11 @@ class DatarecordSessionService:
     def _check(self, project: Project, user: AuthenticatedUserResult) -> DatarecordSession:
         """The session of `project` while it runs and answers, its row held in shared mode.
 
-        The shared lock waits until a start in progress ends. A stopped session, or one that
-        fails its health check, answers 409 `no_session` and its row stays as it is: only
-        `open` restarts a session."""
+        The shared lock waits until a start in progress ends. A stopped session answers 409
+        `no_session` and its row stays as it is: only `open` restarts a session. There is no
+        health check here, which would hold the lock for as long as a hung container takes to
+        answer: the call that follows a session that is gone fails to connect and answers the
+        same 409, and a call that times out keeps its 504."""
         session = (
             self.db.query(DatarecordSession)
             .filter_by(user_id=user.id, project_id=project.id)
@@ -221,11 +223,7 @@ class DatarecordSessionService:
             .populate_existing()
             .one_or_none()
         )
-        if (
-            session is None
-            or session.status != DatarecordSessionStatus.ACTIVE
-            or not self._is_healthy(session, project)
-        ):
+        if session is None or session.status != DatarecordSessionStatus.ACTIVE:
             self.db.rollback()
             raise no_session(project.uuid)
         return session

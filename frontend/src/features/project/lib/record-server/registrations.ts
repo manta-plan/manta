@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { onSessionOpened, putRegistration } from "./api";
+import { onRegistrationMissing } from "./missing-registration";
 import type { Registration } from "./api";
 
 // A registration exposes one revision of a store, or the changes between two,
@@ -33,12 +34,21 @@ export function diffRegistrationName(after: string, before: string): string {
   return `d${compact(after, 20)}-${compact(before, 20)}`;
 }
 
+const generations = new Map<string, number>();
+
 // What was registered in this page load, keyed by project and name, so a
-// revision is registered once and many readers share the answer. A failure is
-// forgotten so the next reader retries. A registration that answers after its
-// project's cache was cleared is not put back: it may belong to a session before
-// the one the cache now describes, so the next reader asks again.
-const registered = new Map<string, Promise<Registration>>();
+// revision is registered once and many readers share the answer. Each entry
+// remembers the generation of the project's session when it was asked for,
+// undefined before any open was seen. A failure is forgotten so the next
+// reader retries. A registration that answers after its entry was dropped is
+// not put back: it may belong to a session before the one the cache now
+// describes, so the next reader asks again.
+interface Entry {
+  generation: number | undefined;
+  promise: Promise<Registration>;
+}
+
+const registered = new Map<string, Entry>();
 
 const keyOf = (project: string, name: string) => `${project}\n${name}`;
 
@@ -46,36 +56,32 @@ function register(
   project: string,
   name: string,
   request: Parameters<typeof putRegistration>[2],
-  label?: string,
 ): Promise<Registration> {
   const key = keyOf(project, name);
-  let found = registered.get(key);
-  if (!found) {
-    const pending: Promise<Registration> = putRegistration(project, name, request, label).then(
-      (registration) => registration,
-      (error: unknown) => {
-        if (registered.get(key) === pending) registered.delete(key);
-        throw error;
-      },
-    );
-    found = pending;
-    registered.set(key, found);
-  }
-  return found;
+  const found = registered.get(key);
+  if (found) return found.promise;
+  const promise: Promise<Registration> = putRegistration(project, name, request).then(
+    (registration) => registration,
+    (error: unknown) => {
+      if (registered.get(key)?.promise === promise) registered.delete(key);
+      throw error;
+    },
+  );
+  registered.set(key, { generation: generations.get(project), promise });
+  return promise;
 }
 
 export function registerView(
   project: string,
   store: string,
   revision: string,
-  label?: string,
 ): Promise<Registration> {
-  return register(
-    project,
-    viewRegistrationName(revision),
-    { kind: "view", store, revision, packs: PACKS },
-    label,
-  );
+  return register(project, viewRegistrationName(revision), {
+    kind: "view",
+    store,
+    revision,
+    packs: PACKS,
+  });
 }
 
 export function registerDiff(
@@ -83,24 +89,31 @@ export function registerDiff(
   store: string,
   after: string,
   before: string,
-  label?: string,
 ): Promise<Registration> {
-  return register(
-    project,
-    diffRegistrationName(after, before),
-    { kind: "diff", store, after, before },
-    label,
-  );
+  return register(project, diffRegistrationName(after, before), {
+    kind: "diff",
+    store,
+    after,
+    before,
+  });
 }
 
-const generations = new Map<string, number>();
+// The session said it does not hold a registration the cache has: forget it,
+// so the repeat of the read registers it again, also within one generation.
+onRegistrationMissing((project, name) => registered.delete(keyOf(project, name)));
 
 // A session that started again has none of what was registered in the one
-// before, whichever registrations were cached, so all of the project's are
-// forgotten when its generation is not the one remembered.
+// before, so a project's entries of an older generation are forgotten when a
+// higher generation is seen. The first open of a project spares what was asked
+// for before it, which may be a registration in flight that this open belongs to.
 onSessionOpened((project, generation) => {
-  if (generations.get(project) === generation) return;
+  const known = generations.get(project);
+  if (known !== undefined && generation <= known) return;
   generations.set(project, generation);
-  for (const key of [...registered.keys()])
-    if (key.startsWith(`${project}\n`)) registered.delete(key);
+  for (const [key, entry] of [...registered])
+    if (
+      key.startsWith(`${project}\n`) &&
+      (entry.generation === undefined ? known !== undefined : entry.generation < generation)
+    )
+      registered.delete(key);
 });

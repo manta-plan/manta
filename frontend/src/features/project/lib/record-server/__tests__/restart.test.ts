@@ -47,7 +47,10 @@ vi.mock("../../../../../api/manta", async (importOriginal) => {
       return answer({
         status: "running",
         generation: backend.generation,
-        quack: { uri: "quack:localhost:5173", token: `quack-${project}-${backend.generation}` },
+        quack: {
+          uri: "quack:localhost:5173",
+          token: `quack-${project}-${backend.generation}`,
+        },
       });
     },
     putNdjson: async (url: string) => {
@@ -56,7 +59,13 @@ vi.mock("../../../../../api/manta", async (importOriginal) => {
       world.events.push(`put ${name}`);
       if (world.refuseSession || !backend.running) throw noSession();
       backend.registered.add(name);
-      return answer({ name, prefix: `manta."${name}"`, kind: "view", views: {}, manifest: {} });
+      return answer({
+        name,
+        prefix: `manta."${name}"`,
+        kind: "view",
+        views: {},
+        manifest: {},
+      });
     },
     getJson: async (url: string) => {
       const { backend } = backendOf(url);
@@ -257,7 +266,12 @@ describe("a read after the session restarted", () => {
 });
 
 describe("a call that needs the running session", () => {
-  const request: RegistrationRequest = { kind: "view", store: "store", revision: "r", packs: [] };
+  const request: RegistrationRequest = {
+    kind: "view",
+    store: "store",
+    revision: "r",
+    packs: [],
+  };
 
   it("opens the session and repeats the put once on a no_session 409", async () => {
     const project = `put-${uuid()}`;
@@ -321,20 +335,72 @@ describe("the generation of a session", () => {
     expect(puts, "an open that reuses the session forgets nothing").toEqual([]);
   });
 
-  it("forgets what was cached before the first open of a project seen above generation 1", async () => {
+  it("keeps what was registered before the first open of a project", async () => {
     const project = `late-${uuid()}`;
     const revision = uuid();
-    const backend = { running: true, generation: 4, registered: new Set<string>() };
-    world.backends.set(project, backend);
+    world.backends.set(project, {
+      running: true,
+      generation: 4,
+      registered: new Set<string>(),
+    });
     await registerView(project, "store", revision);
     world.events.length = 0;
 
     await openSession(project);
     await registerView(project, "store", revision);
 
+    expect(
+      world.events.filter((event) => event.startsWith("put ")),
+      "a registration in flight is not cleared by the first open",
+    ).toEqual([]);
+  });
+
+  it("forgets an entry of an older generation when a higher one is seen after the first", async () => {
+    const project = `older-${uuid()}`;
+    const revision = uuid();
+    await openSession(project);
+    await registerView(project, "store", revision);
+    world.events.length = 0;
+
+    backendFor(project).running = false;
+    await openSession(project);
+    await registerView(project, "store", revision);
+
     expect(world.events.filter((event) => event.startsWith("put "))).toEqual([
       `put ${viewRegistrationName(revision)}`,
     ]);
+  });
+
+  it("is not cleared again by an answer with a generation it already saw", async () => {
+    const project = `ooo-${uuid()}`;
+    const revision = uuid();
+    await openSession(project);
+    await registerView(project, "store", revision);
+    world.events.length = 0;
+
+    const backend = backendFor(project);
+    backend.generation -= 1;
+    await openSession(project);
+    await registerView(project, "store", revision);
+
+    expect(world.events.filter((event) => event.startsWith("put "))).toEqual([]);
+  });
+
+  it("registers again a registration the session said it does not hold, in the same generation", async () => {
+    const project = `lost-${uuid()}`;
+    const revision = uuid();
+    const handle = new RecordHandle(project, "store", revision, new Map());
+    readRegistrations(project);
+    await handle.serverQuery(`SELECT * FROM ${handle.name("attributes.p_nom")}`);
+    backendFor(project).registered.clear();
+    world.events.length = 0;
+
+    await handle.serverQuery(`SELECT * FROM ${handle.name("attributes.p_nom")}`);
+
+    expect(
+      world.events.filter((event) => event.startsWith("put ")),
+      "the retry registers it again",
+    ).toEqual([`put ${viewRegistrationName(revision)}`]);
   });
 
   it("names a diff by the revisions it compares", () => {

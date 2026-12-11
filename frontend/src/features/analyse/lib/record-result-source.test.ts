@@ -41,7 +41,6 @@ describe("result reads", () => {
       "project",
       viewRegistrationName("solved"),
       expect.objectContaining({ kind: "view", store: "store", revision: "solved" }),
-      undefined,
     );
     expect(sqls.at(-1)).toContain(`${handle.prefix}.attributes.p`);
   });

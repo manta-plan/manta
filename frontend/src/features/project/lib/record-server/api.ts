@@ -10,6 +10,7 @@ import {
   postNdjson,
   putNdjson,
 } from "../../../../api/manta";
+import { TruncatedLineError } from "../../../../api/ndjson";
 import { isObject } from "../../../../utils/jsonObject";
 import { beginProgress, endProgress, updateProgress } from "./progress";
 import type { ProgressCall } from "./progress";
@@ -124,7 +125,10 @@ export function onSessionOpened(
 // one way a session is opened, so no restart goes unnoticed.
 export async function openSession(project: string): Promise<OpenedSession> {
   const lines = await postNdjson(session(project), {});
-  const opened = await readCall<OpenedSession>(lines, { kind: "session", step: null });
+  const opened = await readCall<OpenedSession>(lines, {
+    kind: "session",
+    step: null,
+  });
   for (const listener of openedListeners) listener(project, opened.generation);
   return opened;
 }
@@ -175,8 +179,9 @@ async function readCall<T>(lines: AsyncIterable<unknown>, call: ProgressCall): P
     }
     throw new LostSessionError();
   } catch (error) {
-    if (error instanceof StreamError || error instanceof LostSessionError) throw error;
-    throw new LostSessionError();
+    if (error instanceof TypeError || error instanceof TruncatedLineError)
+      throw new LostSessionError();
+    throw error;
   } finally {
     endProgress(id);
   }
@@ -217,7 +222,11 @@ export function deleteReference(project: string, store: string, name: string): P
 export function commitRevision(
   project: string,
   store: string,
-  commit: { reference: string; expected_revision: string; changeset: Changeset },
+  commit: {
+    reference: string;
+    expected_revision: string;
+    changeset: Changeset;
+  },
 ): Promise<{ reference: StoreReference }> {
   return withSession(project, () =>
     postJson(`${storeOf(project, store)}/datarecord-revisions`, commit),
@@ -228,13 +237,11 @@ export function putRegistration(
   project: string,
   name: string,
   request: RegistrationRequest,
-  label?: string,
 ): Promise<Registration> {
   return withSession(project, async () =>
     readCall<Registration>(await putNdjson(`${session(project)}/registrations/${name}`, request), {
       kind: "registration",
       name,
-      label: label ?? null,
       step: null,
       done: null,
       total: null,

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { readNdjson } from "../ndjson";
+import { TruncatedLineError, readNdjson } from "../ndjson";
 
 function bodyOf(...chunks: (string | Uint8Array)[]) {
   const encoder = new TextEncoder();
@@ -55,6 +55,10 @@ describe("readNdjson", () => {
 
   it("throws on a line that is not JSON", async () => {
     await expect(linesOf(bodyOf("not json\n"))).rejects.toThrow(SyntaxError);
+  });
+
+  it("throws a TruncatedLineError on a last line cut short", async () => {
+    await expect(linesOf(bodyOf('{"n":1}\n{"n":'))).rejects.toThrow(TruncatedLineError);
   });
 
   it("yields nothing for an empty body", async () => {
