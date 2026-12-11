@@ -26,6 +26,8 @@ import type {
   ScenarioMutation,
   ScenarioRule,
 } from "../data/scenarios";
+import type { DraftBase } from "../lib/draft-expansion";
+import type { DraftSaveNote, DraftSaveState } from "./slices/draft-slice";
 import type {
   ChangeDialogSeed,
   DraftChangeInput,
@@ -330,6 +332,16 @@ export interface ProjectState {
   deleteDraft: (id: string) => void;
   saveDraftChange: (draftId: string, change: DraftChangeInput) => void;
   removeDraftChange: (draftId: string, changeId: string) => void;
+  // Saving a draft as a scenario of the project: `read` gets the draft's parent's values.
+  draftSaves: Record<string, DraftSaveState>;
+  draftSaveNote: DraftSaveNote | null;
+  dismissDraftSaveNote: () => void;
+  dismissDraftSave: (id: string) => void;
+  saveDraftToProject: (
+    id: string,
+    read: (handle: RecordHandle) => Promise<DraftBase>,
+    confirmed?: boolean,
+  ) => Promise<void>;
   // The draft the Build tab shows (over its parent, which the record shows).
   shownDraftId: string | null;
   showDraft: (id: string) => void;

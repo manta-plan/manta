@@ -128,8 +128,8 @@ export function DraftChangeDialog() {
     setCarrier(target?.carrier ?? ANY);
     setLocation(target?.location ?? ANY);
     setAttribute(seed.change?.attribute ?? seed.attribute ?? "");
-    setOp(seed.change?.op ?? (seed.attribute ? "set" : "multiply"));
-    setValue(seed.change ? String(seed.change.value) : "");
+    setOp(seed.change?.op ?? seed.op ?? (seed.attribute ? "set" : "multiply"));
+    setValue(seed.change ? String(seed.change.value) : (seed.value ?? ""));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed]);
 
@@ -279,7 +279,7 @@ export function DraftChangeDialog() {
       open={seed !== null}
       onClose={close}
       title={isEditing ? "Edit change" : "Add a change"}
-      description="The change is added to a draft scenario, kept in this browser until scenarios can be saved to the record."
+      description="The change is added to a draft scenario, kept in this browser until you save it to the project."
       notice={<DraftNotice>{DRAFT_NOTICE}</DraftNotice>}
       footer={
         <>

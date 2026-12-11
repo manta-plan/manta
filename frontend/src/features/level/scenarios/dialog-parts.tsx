@@ -13,8 +13,7 @@ export const PRIMARY_BUTTON_CLASS =
 export const SECONDARY_BUTTON_CLASS =
   "h-8 rounded px-3 text-[12px] font-medium text-surface-300 outline-none hover:bg-surface-700 hover:text-surface-50";
 
-export const DRAFT_NOTICE =
-  "Drafts are kept in this browser only. Saving them to the project is not available yet.";
+export const DRAFT_NOTICE = "Drafts are kept in this browser until you save them to the project.";
 export const COMING_SOON_HINT = "Coming soon";
 
 /** Sits above a dialog's footer, and says where a draft is kept. */

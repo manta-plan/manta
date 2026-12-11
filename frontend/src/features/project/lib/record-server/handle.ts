@@ -71,6 +71,11 @@ export class RecordHandle {
     return new RecordHandle(this.project, this.store, revision, this.diffs, this.signal);
   }
 
+  /** The same revision, with the diff registrations of `diffs`: a scenario made after the record loaded has one. */
+  withDiffs(diffs: ReadonlyMap<string, string>): RecordHandle {
+    return new RecordHandle(this.project, this.store, this.revision, diffs, this.signal);
+  }
+
   /** The same revision, its reads stopped by `signal` instead. */
   withSignal(signal: AbortSignal | undefined): RecordHandle {
     return new RecordHandle(this.project, this.store, this.revision, this.diffs, signal);

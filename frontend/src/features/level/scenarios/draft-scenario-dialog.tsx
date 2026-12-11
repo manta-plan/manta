@@ -72,9 +72,7 @@ export function DraftScenarioDialog() {
       title={editing ? "Edit scenario" : "New scenario"}
       description={
         <>
-          {editing
-            ? "A draft"
-            : "A draft, kept in this browser until scenarios can be saved to the record,"}{" "}
+          {editing ? "A draft" : "A draft, kept in this browser until you save it to the project,"}{" "}
           starting from <span className="text-surface-200">{parent?.label ?? "—"}</span>.
         </>
       }
