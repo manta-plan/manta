@@ -46,7 +46,7 @@ Other options were considered:
 Eleven are limits: the memory and CPU limits of block and session containers, the runs at once on the instance and per user, the guest sign-ins per hour per client and in total, the block and playbook timeouts, and the idle time of a session.
 The twelfth is the number of backend workers.
 An input has the name of its setting in lower case.
-It is a string, so an empty input differs from `0`, which switches a limit off.
+It is a string, so an empty input differs from `0`, which switches a memory or CPU limit off.
 
 **The check.**
 `scripts/deploy/check-setting-inputs.sh` runs before anything is built.

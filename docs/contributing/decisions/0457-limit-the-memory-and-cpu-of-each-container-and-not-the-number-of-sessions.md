@@ -30,8 +30,8 @@ The stress tests of [#328](https://github.com/manta-plan/manta/issues/328) gave 
    `backend/.env` has values for a VM with 4 virtual cores, scaled down from the stress tests on a VM with 48.
 2. Under a CPU limit on the blocks, the backend sets the solver threads of every step, and a run cannot change them.
 3. The number of sessions has no cap.
-   A session belongs to one user and one project, so the number of sessions follows from the number of users.
-   The guest sign-in limits bound that number.
+   A session belongs to one user and one project, so the number of sessions follows from the users and the projects they have open.
+   The guest sign-in limits bound the guests, and the backend stops a session after 10 minutes without use.
 
 Other options were considered:
 
@@ -51,7 +51,7 @@ A block at its CPU limit runs slower.
 
 **Solver threads.**
 A container under a CPU limit still sees every core of the machine, so a solver would start more threads than can run.
-The backend reads the same `MANTA_BLOCK_CPU_LIMIT` and writes its whole CPUs into the `with` of each step that has the solver option `threads`.
+The backend reads the same `MANTA_BLOCK_CPU_LIMIT` and writes its whole CPUs, and at least one, into the `with` of each step that has the solver option `threads`.
 It does so in the playbook detail that the run form shows and again when a run starts.
 The run form shows the value greyed out.
 `python -m runner.deploy` also sets `OMP_NUM_THREADS` in the container, for the numerical libraries.
@@ -77,8 +77,11 @@ The measurements below are from a VM with 48 virtual cores and 365 GiB of memory
 
 A block that needs more memory than the limit fails its run, so the limit has to be above the need of the largest model.
 
-Three things bound the number of sessions: the guest sign-in limits, the 10 minutes after which the backend stops an unused session, and the addresses of the Docker network, about 2,000.
-The memory for sessions therefore has to be planned from the number of users the instance expects.
+Nothing caps the number of sessions, and three things keep it down.
+The guest sign-in limits bound the guests, but not the registered users.
+The backend stops a session after 10 minutes without use.
+The Docker network has addresses for about 2,000 containers.
+The memory for sessions therefore has to be planned from the users the instance expects and the projects each of them has open.
 
 A playbook that sets `threads` through an expression fails under a CPU limit, and no library playbook does that.
 

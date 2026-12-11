@@ -127,6 +127,8 @@ uv run uvicorn manta.main:app --reload --host 0.0.0.0 --port 8000
 
 On startup the backend applies database migrations, creates the storage bucket and checks that Prefect is reachable, then serves the API on `localhost:8000`.
 `--reload` restarts it whenever you save a file under `backend/`.
+This command runs one process, whatever `APP_WORKERS` sets.
+To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
 
 #### 3. Start the frontend
 
