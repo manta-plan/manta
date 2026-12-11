@@ -35,6 +35,12 @@ export type GetRunResponse = {
   start_time: string | null;
   /** When the run reached its final status; null until then. */
   end_time: string | null;
+  /** The scenario the run started from; null when its store has no such scenario. */
+  scenario: string | null;
+  /** 1 for the first run of the scenario in the project, counting up in creation order. */
+  number: number | null;
+  /** The revision the run wrote, once its results are published; null until then. */
+  result_revision_uuid: string | null;
   /** The input values the run was started with, as they were sent. */
   inputs: RunInputs;
   /** The settings the run was started with, by step path, as they were sent. */

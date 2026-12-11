@@ -1924,6 +1924,22 @@
               ],
               "title": "Statuses"
             }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
           }
         ],
         "responses": {
@@ -3771,8 +3787,7 @@
             "$ref": "#/components/schemas/DataRecordResult"
           },
           "status": {
-            "type": "string",
-            "title": "Status"
+            "$ref": "#/components/schemas/RunStatus"
           },
           "created_at": {
             "type": "string",
@@ -3802,6 +3817,40 @@
               }
             ],
             "title": "End Time"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "result_revision_uuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Revision Uuid"
           }
         },
         "type": "object",
@@ -4866,6 +4915,24 @@
           "refresh_token"
         ],
         "title": "RefreshTokenRequest"
+      },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "SCHEDULED",
+          "PENDING",
+          "RUNNING",
+          "PAUSED",
+          "CANCELLING",
+          "CANCELLED",
+          "COMPLETED",
+          "FAILED",
+          "CRASHED",
+          "TIMED_OUT",
+          "UNKNOWN"
+        ],
+        "title": "RunStatus",
+        "description": "The states a run is in: the types of a Prefect state, `TIMED_OUT` for a run that\nexceeded its timeout, and `UNKNOWN` for a run Prefect reports no state for."
       },
       "RunStepResult": {
         "properties": {
