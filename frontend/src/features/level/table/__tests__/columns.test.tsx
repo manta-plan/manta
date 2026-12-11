@@ -15,7 +15,13 @@ import {
   type TableColumn,
 } from "../columns";
 import { formatCell } from "../format";
-import { locationColumns, mixedColumns, type ColumnContext } from "../level-columns";
+import {
+  locationColumns,
+  memberColumns,
+  mixedColumns,
+  type ColumnContext,
+  type MemberEntry,
+} from "../level-columns";
 import { ALL_ENTITIES } from "../../level";
 import type { Manifest } from "../../../project/lib/record-server/types";
 import type { LocationRow, MixedRow } from "../table-queries";
@@ -224,6 +230,7 @@ const context = (inspect: boolean): ColumnContext => ({
   parentLabel: "base",
   results: new Set(),
   regionOf: () => null,
+  openChange: null,
 });
 
 const mixed: MixedRow = {
@@ -309,5 +316,75 @@ describe("columns per level", () => {
       ctype: "Bus",
       attribute: "marginal_price",
     });
+  });
+
+  it("gives a members table's number columns a cell edit that names the entity and prefills its value", () => {
+    const manifestWith = {
+      attributes: {
+        p_nom: { unit: "MW", dtype: "float", dims: ["entity"] },
+        p_max_pu: { unit: null, dtype: "float", dims: ["entity", "snapshot"] },
+        carrier: { dtype: "string", dims: ["entity"] },
+      },
+    } as unknown as Manifest;
+    const entry = (rows: number): MemberEntry => ({
+      ...mixed,
+      cap_attribute: "p_nom",
+      energy: null,
+      values: new Map([
+        [
+          "p_nom",
+          [{ entity: "gen 1", attribute: "p_nom", bus: null, constant: "100", series_rows: 0 }],
+        ],
+        [
+          "p_max_pu",
+          [
+            {
+              entity: "gen 1",
+              attribute: "p_max_pu",
+              bus: null,
+              constant: "0.8",
+              series_rows: rows,
+            },
+          ],
+        ],
+        [
+          "carrier",
+          [{ entity: "gen 1", attribute: "carrier", bus: null, constant: "x", series_rows: 0 }],
+        ],
+      ]),
+    });
+    const entries = [entry(8760)];
+    const columns = memberColumns(
+      { ...context(false), manifest: manifestWith },
+      entries,
+      "Generator",
+    );
+    const pNom = columns.find((c) => c.key === "attr:p_nom")!;
+    expect(pNom.edit?.(entries[0])).toEqual({
+      attribute: "p_nom",
+      value: "100",
+      series: false,
+      target: {
+        kind: "entity",
+        entity: "gen 1",
+        ctype: "Generator",
+        carrier: "solar",
+        location: "BE0 0",
+      },
+    });
+    const profile = columns.find((c) => c.key === "attr:p_max_pu")!;
+    expect(profile.edit?.(entries[0])).toMatchObject({
+      attribute: "p_max_pu",
+      series: true,
+      value: null,
+    });
+    expect(
+      columns.find((c) => c.key === "attr:carrier")!.edit,
+      "a label is not editable",
+    ).toBeUndefined();
+    expect(
+      columns.find((c) => c.key === "entity")!.edit,
+      "an entity column is not editable",
+    ).toBeUndefined();
   });
 });

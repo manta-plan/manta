@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { DraftChangeTarget } from "../../project/lib/draft-scenarios";
+import type { AttributeChangeRequest } from "../scenarios/use-attribute-change";
 import type { ReactNode } from "react";
 import type { ColumnFilter, ColumnSort, PickedSeries } from "../level-store";
 
@@ -29,6 +31,8 @@ export interface TableColumn<R> {
   cellTitle?: (row: R) => string | undefined;
   /** A series column: the row's series, for "Chart all". */
   series?: (row: R) => PickedSeries | null;
+  /** A cell a pencil can change: the entity's place and the attribute to edit, null for a row that can't be. */
+  edit?: (row: R) => (AttributeChangeRequest & { target: DraftChangeTarget }) | null;
   /** Text only fits so wide: the cell truncates past this many characters. */
   maxChars?: number;
 }

@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { OpenAttributeChange } from "../scenarios/use-attribute-change";
+import { isChangeable } from "../../project/lib/draft-scenarios";
 import type { ReactNode } from "react";
 import { componentKind } from "../component-page";
 import { entityLabel, formatValue } from "../../project/lib/record-format";
@@ -37,6 +39,8 @@ export interface ColumnContext {
   /** Result attributes (Inspect). */
   results: Set<string>;
   regionOf: (location: string) => string | null;
+  /** Opens the change dialog from a cell (Build only). */
+  openChange: OpenAttributeChange | null;
 }
 
 /** What every entity row has. */
@@ -452,6 +456,20 @@ export function memberColumns(
         if (picked) return <SeriesChip series={picked} hours={ctx.hours} />;
         return formatValue(text(entry), { name: attribute, dtype: spec.dtype, unit: null });
       },
+      edit: isChangeable(spec)
+        ? (entry) => ({
+            attribute,
+            value: series(entry) ? null : text(entry),
+            series: series(entry) !== null,
+            target: {
+              kind: "entity",
+              entity: entry.entity,
+              ctype: entry.ctype,
+              carrier: entry.carrier,
+              location: entry.location,
+            },
+          })
+        : undefined,
       cellClass: (entry) =>
         change(entry)
           ? CHANGED

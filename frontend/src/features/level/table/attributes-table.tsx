@@ -4,6 +4,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { LuPencil, LuSearch } from "react-icons/lu";
+import type { AttributeChangeRequest } from "../scenarios/use-attribute-change";
 import { isChangeable } from "../../project/lib/draft-scenarios";
 import { componentKind } from "../component-page";
 import { useShownData } from "../../project/lib/record-data";
@@ -30,13 +31,6 @@ interface AttributeRow {
   change?: ScenarioChangeValue;
   changeable: boolean;
   stored: string | null;
-  series: boolean;
-}
-
-/** What the table hands up when a row's pencil is clicked: the attribute, its constant to prefill (none for a series). */
-export interface AttributeChangeRequest {
-  attribute: string;
-  value: string | null;
   series: boolean;
 }
 
