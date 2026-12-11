@@ -62,13 +62,13 @@ Until then a user's dashboards stay in one browser and are not shared.
 A widget, a tab or a dashboard names the run it shows as `latest:<scenario>`, which follows the newest run of that scenario, or as a run id, which pins one run.
 A comparison run is set the same way, and `null` means no comparison.
 A widget that sets no run uses its tab's, and a tab that sets none uses the dashboard's.
-The run list behind the pickers needs backend metadata, requested in #599.
+The run list behind the pickers reads each run's scenario, number and result revision from the run endpoints, added in #710 under #599.
 
 ### Frozen dashboards
 
 Freezing a dashboard stores the run id and name of every reference, resolved from `latest:<scenario>` to a run id, and not the results.
 Opening one reads those runs again.
-Open question: whether the backend keeps the revisions of old runs for as long as a frozen dashboard may refer to them.
+Open question, tracked in #568: whether the backend keeps the revisions of old runs for as long as a frozen dashboard may refer to them.
 If it does not, a frozen dashboard shows what remains and says which runs are gone.
 
 ### Filter widget state
