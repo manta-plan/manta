@@ -7,12 +7,12 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 373                                                                                                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status     | Accepted, 10 December 2026. The optional progress indicators await their own approval. Supersedes the replay of registrations in [ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md).                                                                |
-| Decided in | The issue [#373](https://github.com/manta-plan/manta/issues/373). TODO decision still needs to be formed in ADR-only PR.                                                                                                   |
+| Status     | Accepted, 11 December 2026. Supersedes the replay of registrations in [ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md).                                                                |
+| Decided in | The issue [#373](https://github.com/manta-plan/manta/issues/373) and the discussion PR [#674](https://github.com/manta-plan/manta/pull/674).                                                                                                   |
 
 As discussed in #373, removing the registration replay makes tracking easier in frontend and backend. Additionally, the ADR proposes to unify replies to endpoints that need the session with a single 409 code, when the session is suspended and only resume it on explicit request.
 
-Optionally, POST /.../datarecord-session and PUT /.../datarecord-registration start streaming progress indicators.
+POST /.../datarecord-session and PUT /.../datarecord-registration start streaming progress indicators.
 
 > [!NOTE]
 > The rest of this ADR was drafted with AI assistance.
@@ -51,8 +51,7 @@ Only `POST .../datarecord-session` starts a session.
 Every other route that needs the session answers 409 when none runs, and the frontend then opens the session and repeats the call once.
 Every start creates a new Quack token, so a browser that attaches again with the token of the session before is refused, and opens the session again.
 
-[Progress indicators](#optional-progress-indicators) proposes, as an optional part, that the backend streams the steps of a session start and of each registration to the frontend.
-It needs its own approval, and the rest of this ADR holds without it.
+The backend streams the steps of a session start and of each registration to the frontend, as [Progress indicators](#progress-indicators) describes.
 
 Other options were considered:
 
@@ -141,10 +140,7 @@ Nobody has timed this on `BEL-full-res` yet.
 If it is slow, the first read of each revision after a restart is slow too, and the frontend registers the shown revision before the others.
 The backend waits 60 seconds for an answer of the session, so a longer build fails the `PUT` with 504.
 
-## Optional: progress indicators
-
-This section needs its own approval in the review of this ADR.
-Without it, `POST .../datarecord-session` and `PUT` of a registration each wait until they are done, and the frontend shows a wait with no progress.
+## Progress indicators
 
 Both calls answer 200 with a body of one JSON object per line (NDJSON).
 Every line has a `type`, which sets the shape of the rest of the line.
@@ -232,7 +228,7 @@ The frontend is now the only side that registers, so a read that skips `RecordHa
 The decision changes the backend's session service, its registration routes, the Quack check, the result model `DatarecordSessionRegistrationResult`, and the schema in Postgres.
 It changes `registrations.ts`, `handle.ts`, `api.ts`, and the retry in `client.ts` in the frontend.
 The datarecord session itself does not change.
-The optional progress indicators change the session's registration route and `create_summary`, the backend's routes to open a session and to put a registration, the Caddy route to the backend, and add the indicator in the frontend.
+The progress indicators change the session's registration route and `create_summary`, the backend's routes to open a session and to put a registration, the Caddy route to the backend, and add the indicator in the frontend.
 
 This ADR does not settle all of [#373](https://github.com/manta-plan/manta/issues/373).
 Two parts stay open there: the clean-up of sessions on logout and on the deletion of a user or a project ([#139](https://github.com/manta-plan/manta/issues/139), [#335](https://github.com/manta-plan/manta/issues/335)), and the documentation of the frontend's part in the lifecycle of a session.
