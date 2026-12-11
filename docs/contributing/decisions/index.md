@@ -53,3 +53,4 @@ This includes a decision made for the MVP and revisited after it.
 | [571](0571-answer-the-chat-with-claude-from-the-docs-and-runs.md) | Answer the in-app chat with Claude, from the docs and the user's runs | Proposed |
 | [616](0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md) | Send the logs and metrics of a deployed instance to Google Cloud | Proposed |
 | [637](0637-publish-the-results-of-a-finished-run-as-references.md) | Publish the results of a finished run as references | Accepted |
+| [699](0699-save-a-draft-as-a-scenario-with-a-reference-and-a-commit.md) | Save a draft as a scenario with a reference and a commit | Implemented |

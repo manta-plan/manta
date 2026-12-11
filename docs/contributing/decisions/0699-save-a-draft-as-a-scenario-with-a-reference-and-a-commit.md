@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 699                                                                                                                                      |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Status     | Proposed, 11 December 2026.                                                                                                              |
+| Status     | Implemented. Proposed on 11 December 2026.                                                                                               |
 | Decided in | The issue [#699](https://github.com/manta-plan/manta/issues/699). TODO: the author states in their own words who decided this and where. |
 
 > [!NOTE]
@@ -61,17 +61,21 @@ Build tab                     backend                              session
 
 **Order and failure.**
 The frontend makes the reference first, because a commit needs one, and then commits.
-A commit that fails leaves a reference at the parent's revision, which is a scenario with no changes.
-So when a commit is refused or fails, the frontend deletes the reference it made and keeps the draft, with the failure shown on it.
+A draft with no changes, one with a new entity, or one whose operations are all left out is refused before the reference is made.
+A commit that fails leaves a reference at the parent's revision, or at a part of the scenario.
+So when a commit fails, the frontend deletes the reference it made and keeps the draft, with the failure shown on it.
 A commit whose connection failed may have succeeded, as for any commit ([#674](https://github.com/manta-plan/manta/pull/674)).
-The frontend therefore reads the reference first, and keeps it only when the failed commit was the last and the reference moved past the revisions the save knows.
+The frontend therefore lists the references first, and keeps the reference only when the failed commit was the last and the reference moved past the revisions the save knows.
 A reference after any other failure holds a part of the scenario, which is worse than none, so it is deleted.
+When the frontend cannot list or delete, it keeps the reference and says so.
 
 **Names.**
-The reference name comes from the draft's name, in the characters that a reference name allows, with a short suffix when a reference of that name exists.
-The draft's name is the `label`, and its description is the `description`.
-The parent is the reference that the draft starts from, and `expected_revision` is the revision the frontend last read for it.
-A parent that has moved answers 409, and the frontend tells the user to reload.
+The reference name is the draft's name in lowercase letters, digits, and dashes, at most 48 characters, or `scenario` when none is left.
+When a reference of that name exists, `-2`, `-3`, and so on is added.
+The draft's name is the `label`, and its description, when it has one, is the `description`.
+The reference is made at the parent's revision, as the frontend holds it.
+Each commit expects the revision that the commit before it returned.
+A 409 on any step makes the frontend show that the project changed while saving, and tell the user to reload and save again.
 
 **Changes to operations.**
 Each change becomes one or more operations, in the order of the draft.
@@ -81,22 +85,30 @@ Each change becomes one or more operations, in the order of the draft.
 | `set` of an attribute on one entity | one `set`, with `at` of the entity and the `value` |
 | `set` on the entities that match a type, a carrier, and a location | one `set`, with the matched entities in `at` |
 | `multiply` or `add` of an attribute that holds a constant | one `set` with `at` of the matched entities and `values` of the new constants, aligned to `at` |
-| `multiply` or `add` of an attribute that holds a time series | one `set` per entity and period, with `at` of the entity, the period and its timesteps, and `values` of the new series |
+| `multiply` or `add` of an attribute that holds a time series | one `set` per entity and period, with `at` of the entity, the period and its timesteps (its snapshots, when the record has no periods), and `values` of the new series |
 
-The matched entities are the ones the dialog counted, in the period the dialog showed, and the frontend lists them by name in `at`, so the commit does not depend on how the filter reads later.
-An entity that has no stored value to change, and a `multiply` or `add` with no value before it, are left out and counted, and the save shows the count.
+The frontend matches the entities when it saves, in the period shown, against the parent's revision, and lists them by name in `at`, so the commit does not depend on how the filter reads later.
+One operation lists at most 20,000 entities or timesteps, and a larger change becomes more operations.
+A later change starts from the value an earlier change of the draft left.
+An entity whose new value is not a finite number is left out and counted, and the save shows the count.
 
 **Size.**
 The series of an entity has one value for each timestep of each period, so one change can send many numbers.
 On the example project, a multiply of `marginal_cost` over 433 generators, 11 of which hold a series, is 289,502 values in 34 operations, or 11 MB.
 Two limits bound a commit.
 Caddy refuses a commit body over 10 MB, and the backend waits 60 seconds for the session, which took longer than that to apply 8 MB of series values.
-So the frontend splits the operations, in order, into commits of at most 2 MB, each on the revision of the one before, and the scenario is the last of them.
+So the frontend splits the operations, in order, into commits of about 2 MB, each on the revision of the one before, and the scenario is the last of them.
+One operation larger than that is a commit of its own.
 The example's change was 8 commits and took a few minutes.
 The 2 MB is a guess that ends well inside the 60 seconds, and it was not tuned.
 
+Two more limits guard the user.
+Over 2 MB in all, the draft row says how long the save takes, at about 3 MB a minute, and waits for the user to confirm.
+Over 25 MB, the save is refused before anything is made, and the row tells the user to narrow the changes or to save them in separate drafts.
+
 **After the save.**
-The frontend lists the references again, shows the new scenario, and removes the draft.
+The frontend removes the draft once the commits succeed.
+It lists the references again, reads the changes of the new scenario, and shows the scenario when the listing succeeds.
 A scenario that the draft started from keeps its own revision, because a commit moves only the new reference.
 
 ## Consequences
