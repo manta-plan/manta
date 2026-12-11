@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 import { useState, type ReactNode } from "react";
 import { encodeElement } from "../lib/element-share";
@@ -71,6 +72,7 @@ export function ShareElementDialog({
         />
       </label>
       <div className="mt-5 flex justify-end gap-2">
+        <DialogSupportActions />
         <Dialog.Close className={ghostButtonClassName}>Close</Dialog.Close>
         <button type="button" onClick={copy} className={primaryButtonClassName}>
           {isCopied ? "Copied" : "Copy string"}
@@ -128,6 +130,7 @@ export function ImportElementDialog({
         </p>
       )}
       <div className="mt-5 flex justify-end gap-2">
+        <DialogSupportActions />
         <Dialog.Close className={ghostButtonClassName}>Cancel</Dialog.Close>
         <button type="button" onClick={submit} className={primaryButtonClassName}>
           Add to My elements

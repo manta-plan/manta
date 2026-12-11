@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import type { ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 
@@ -66,6 +67,7 @@ export function DialogShell({
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">{children}</div>
           {notice}
           <div className="border-surface-700 flex items-center gap-2 border-t px-5 py-3">
+            <DialogSupportActions />
             {footer}
           </div>
         </Dialog.Popup>

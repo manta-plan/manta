@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation, useParams } from "wouter";
 import { FaFly } from "react-icons/fa";
@@ -100,6 +101,7 @@ export function WelcomeDialog() {
           </ol>
 
           <div className="mt-5 flex items-center justify-end gap-3">
+            <DialogSupportActions />
             <button
               type="button"
               onClick={dismiss}

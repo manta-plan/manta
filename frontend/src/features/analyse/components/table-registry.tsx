@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { SkeletonRows } from "../../../components/element-states";
@@ -233,6 +234,7 @@ export function TableRegistryDialog() {
               Computed tables are ours, built from each solved result; elements read these. Raw
               tables are the result as the record stores it, to browse.
             </Dialog.Description>
+            <DialogSupportActions />
             <Dialog.Close
               aria-label="Close"
               className="text-surface-400 hover:text-surface-100 ml-auto shrink-0 rounded outline-none"
