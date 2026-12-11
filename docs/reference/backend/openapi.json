@@ -169,6 +169,32 @@
         }
       }
     },
+    "/v1/basemaps/config": {
+      "get": {
+        "tags": [
+          "basemaps"
+        ],
+        "summary": "Basemap Config",
+        "operationId": "basemap_config_v1_basemaps_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasemapConfigResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/v1/chat/status": {
       "get": {
         "tags": [
@@ -2466,6 +2492,38 @@
           "guest_login_enabled"
         ],
         "title": "AuthConfigResult"
+      },
+      "BasemapConfigResult": {
+        "properties": {
+          "carto_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carto Api Key"
+          },
+          "esri_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Esri Api Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "carto_api_key",
+          "esri_api_key"
+        ],
+        "title": "BasemapConfigResult"
       },
       "BlockStepDoc": {
         "properties": {
