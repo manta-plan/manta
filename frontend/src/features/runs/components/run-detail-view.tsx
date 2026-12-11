@@ -45,21 +45,24 @@ function InputRow({
   label,
   value,
   mono,
-  title,
+  note,
 }: {
   label: string;
   value: string;
   mono?: boolean;
-  title?: string;
+  note?: string;
 }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-surface-400 shrink-0">{label}</dt>
       <dd
-        className={`text-surface-100 truncate text-right ${mono ? "font-mono" : ""}`}
-        title={title ?? value}
+        className={`text-surface-100 text-right ${mono ? "font-mono" : ""} ${note === undefined ? "truncate" : ""}`}
+        title={value}
       >
         {value}
+        {note === undefined ? null : (
+          <span className="text-surface-400 mt-0.5 block text-[11px] leading-4">{note}</span>
+        )}
       </dd>
     </div>
   );
@@ -407,7 +410,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 <InputRow
                   label="Scenario"
                   value="Not saved"
-                  title="Manta does not save the scenario a run starts from."
+                  note="Manta does not save the scenario a run starts from."
                 />
                 <InputRow label="Playbook" value={selected.run.playbook} />
               </>

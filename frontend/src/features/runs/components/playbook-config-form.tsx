@@ -9,6 +9,7 @@ import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiv
 import {
   applySettings,
   describeOverride,
+  formatOptions,
   formatValue,
   writtenAt,
 } from "../../playbook-config/overrides";
@@ -324,9 +325,9 @@ function Field({
             }
           >
             <option value="">{placeholder === "" ? "—" : `Default (${placeholder})`}</option>
-            {(schema.enum ?? []).map((option) => (
-              <option key={String(option)} value={String(option)}>
-                {formatValue(option)}
+            {formatOptions(schema.enum ?? []).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </select>

@@ -94,12 +94,26 @@ export function applySettings(written: StepSettings, settings: StepSettings): St
 }
 
 /** How field values with a fixed spelling show, where their stored value differs. */
-const VALUE_LABELS: Record<string, string> = { highs: "HiGHS" };
+const VALUE_LABELS = new Map([["highs", "HiGHS"]]);
 
 /** `value` as a field shows it: a string with its display label, and any other value as JSON. */
 export function formatValue(value: unknown): string {
-  if (typeof value === "string") return VALUE_LABELS[value] ?? value;
+  if (typeof value === "string") return VALUE_LABELS.get(value) ?? value;
   return JSON.stringify(value);
+}
+
+/** Options for a field, keeping distinct stored values distinguishable when their labels collide. */
+export function formatOptions(options: readonly unknown[]): { label: string; value: string }[] {
+  const labels = options.map((option) => formatValue(option));
+  const uses = new Map<string, number>();
+  for (const label of labels) uses.set(label, (uses.get(label) ?? 0) + 1);
+  return options.map((option, index) => {
+    const label = labels[index];
+    return {
+      label: (uses.get(label) ?? 0) > 1 ? String(option) : label,
+      value: String(option),
+    };
+  });
 }
 
 /**

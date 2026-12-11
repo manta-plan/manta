@@ -50,6 +50,7 @@ export function StopRunButton({ runId, runName, status, className = "" }: StopRu
         {isStopping ? "Cancelling..." : "Cancel run"}
       </button>
       <ConfirmDialog
+        cancelLabel="Keep run"
         confirmLabel="Cancel run"
         confirmingLabel="Cancelling..."
         description={`Cancel run ${runName}? It ends without a result and cannot be resumed.`}

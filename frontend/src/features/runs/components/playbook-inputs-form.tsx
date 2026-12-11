@@ -7,7 +7,7 @@ import { FormSelect } from "../../../components/form-select";
 import { withKey } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import type { InputSpec, RunInputs } from "../../../utils/playbookTypes";
-import { formatValue } from "../../playbook-config/overrides";
+import { formatOptions, formatValue } from "../../playbook-config/overrides";
 import { toSentence } from "../run-draft";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -118,10 +118,7 @@ function InputField({ id, name, spec, value, onChange, issue }: InputFieldProps)
       <FormSelect
         ariaLabel={label}
         onValueChange={(next) => onChange(spec.options.find((option) => String(option) === next))}
-        options={spec.options.map((option) => ({
-          label: formatValue(option),
-          value: String(option),
-        }))}
+        options={formatOptions(spec.options)}
         placeholder="Select a value"
         value={chosen === null || chosen === undefined ? null : String(chosen)}
       />

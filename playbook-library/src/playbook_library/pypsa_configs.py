@@ -110,9 +110,9 @@ class Preparation(ConfigSchema):
     model_config = ConfigDict(title="Model Preparation")
 
     clip_p_max_pu: float | None = Field(None, ge=0.0, title="Clip `p_max_pu`")
-    """Clip time-varying `p_max_pu` values at or below this value, by absolute value, to 0. It
-    clips `p_min_pu` and storage inflows the same way, and removes tiny values that slow the
-    solver. None changes nothing."""
+    """Clip time-varying `p_max_pu` and `p_min_pu` values on Generators and Links, and storage
+    inflows, at or below this value, by absolute value, to 0. It removes tiny values that slow
+    the solver. None changes nothing."""
 
 
 class PyPSAOptimizeBlockConfig(ConfigSchema):
