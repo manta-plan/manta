@@ -4734,19 +4734,15 @@
       },
       "RunStepResult": {
         "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
           },
           "block": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Block"
           },
           "status": {
@@ -4801,7 +4797,7 @@
         },
         "type": "object",
         "required": [
-          "name",
+          "path",
           "block",
           "status",
           "start_time",

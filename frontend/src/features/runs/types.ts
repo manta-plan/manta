@@ -55,13 +55,15 @@ export type GetRunSummaryResponse = {
 };
 
 export type RunStep = {
-  /** The step's id within the run's playbook. */
-  name: string;
-  /** null for a step that runs a nested playbook. */
-  block: string | null;
   /**
-   * The state of the step's block run, or for a step without one: SKIPPED (its `if` is false
-   * for the run's inputs), NOT_STARTED, or UNKNOWN (it runs a nested playbook).
+   * The step's id after the ids of the nested playbook steps that contain it: `["dispatch"]` is
+   * a top-level step, and `["plan", "dispatch"]` a step of the playbook that `plan` runs.
+   */
+  path: string[];
+  block: string;
+  /**
+   * The state of the step's block run, or for a step without one: SKIPPED (its `if`, or that
+   * of a nested playbook step that contains it, is false for the run's inputs) or NOT_STARTED.
    */
   status: string;
   start_time: string | null;
@@ -74,7 +76,10 @@ export type RunStep = {
 
 export type GetRunStepsResponse = {
   uuid: string;
-  /** Every top-level step of the run's playbook, in playbook order. */
+  /**
+   * Every block step of the run's playbook and of its nested playbooks, in playbook order. A
+   * step that runs a nested playbook has no entry of its own.
+   */
   steps: RunStep[];
   run_status: string;
 };

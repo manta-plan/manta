@@ -106,7 +106,8 @@ If the run finished before Manta could stop it, Manta shows a message that says 
 2. Read the run UUID, the project UUID, the status, and the log of the run.
    The **Playbook** tab is open first, and it shows the messages of the playbook itself, without the messages of its blocks.
 3. To read the log of one block, such as a solver log or the traceback of a failed block, select the tab with the name of its step.
-   A skipped step and a step that runs a nested playbook have no tab.
+   A step inside a nested playbook has the id of the nested playbook step before its own, such as `plan/expansion_myopic`.
+   A skipped step has no tab.
 4. To fetch the latest lines of the log you have open, select **Refresh** in the details.
 
 Each log lists its messages in the order the run wrote them.

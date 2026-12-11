@@ -55,9 +55,10 @@ class CreateRunRequest(BaseModel):
 
 class GetRunLogsRequest(BaseModel):
     step: str | None = None
-    """A step name from `GET /v1/runs/{run_uuid}/steps`, to read the log of that step's
-    block run. Omitted means the log of the playbook's own flow run, which holds none
-    of its steps' lines."""
+    """The `path` of a step from `GET /v1/runs/{run_uuid}/steps` with its ids joined by
+    `/`, such as `plan/expansion_myopic`, to read the log of that step's block run.
+    Omitted means the log of the playbook's own flow run, which holds none of its
+    steps' lines."""
 
     offset: int = Field(default=0, ge=0)
     """How many lines to leave out from the start of the log: the number the caller

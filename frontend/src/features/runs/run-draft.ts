@@ -31,19 +31,42 @@ export function toPlanIssues(issues: PlaybookIssue[]): PlaybookIssue[] {
   return issues.filter((issue) => issue.kind !== "config");
 }
 
-/** The steps a started run skipped; none while its steps have not loaded. */
-export function getSkippedRunStepIds(steps: RunStep[] | null): string[] {
-  return (steps ?? []).filter((step) => step.status === "SKIPPED").map((step) => step.name);
+/** A step of a started run as text: its path, as the backend takes it to read the step's log. */
+export function getRunStepName(step: RunStep): string {
+  return step.path.join("/");
 }
 
 /**
- * The steps of a started run that have a log of their own, in step order: the ones that run a
- * block. A skipped step never runs, and a nested playbook's blocks log under no step.
+ * The block steps of a started run by the top-level step they belong to, in step order. A
+ * top-level step that runs a block has itself alone, and one that runs a nested playbook has
+ * every block step inside it.
+ */
+export function groupRunStepsByTopLevelId(steps: RunStep[]): Map<string, RunStep[]> {
+  const groups = new Map<string, RunStep[]>();
+
+  for (const step of steps) {
+    groups.set(step.path[0], [...(groups.get(step.path[0]) ?? []), step]);
+  }
+
+  return groups;
+}
+
+/**
+ * The top-level steps a started run skipped; none while its steps have not loaded. A step that
+ * runs a nested playbook is skipped when every block step inside it is.
+ */
+export function getSkippedRunStepIds(steps: RunStep[] | null): string[] {
+  return [...groupRunStepsByTopLevelId(steps ?? [])]
+    .filter(([, group]) => group.every((step) => step.status === "SKIPPED"))
+    .map(([id]) => id);
+}
+
+/**
+ * The steps of a started run that have a log of their own, in step order, each named as
+ * `getRunStepName` names it. A skipped step never runs, so it has none.
  */
 export function getRunLogStepNames(steps: RunStep[] | null): string[] {
-  return (steps ?? [])
-    .filter((step) => step.block !== null && step.status !== "SKIPPED")
-    .map((step) => step.name);
+  return (steps ?? []).filter((step) => step.status !== "SKIPPED").map(getRunStepName);
 }
 
 /**

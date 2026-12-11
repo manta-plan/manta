@@ -23,7 +23,7 @@ const settings = getInitialSettings(playbook);
 
 function runStep(name: string, status: string): RunStep {
   return {
-    name,
+    path: name.split("/"),
     block: "b",
     status,
     start_time: null,
@@ -60,9 +60,15 @@ describe("skipped steps", () => {
   });
 
   it("takes the steps a started run skipped", () => {
-    const steps = [runStep("cluster", "COMPLETED"), runStep("expansion_myopic", "SKIPPED")];
+    const steps = [
+      runStep("cluster", "COMPLETED"),
+      runStep("expansion_myopic", "SKIPPED"),
+      runStep("plan/expansion_myopic", "NOT_STARTED"),
+      runStep("plan/expansion_perfect", "SKIPPED"),
+      runStep("operate/dispatch", "SKIPPED"),
+    ];
 
-    expect(getSkippedRunStepIds(steps)).toEqual(["expansion_myopic"]);
+    expect(getSkippedRunStepIds(steps)).toEqual(["expansion_myopic", "operate"]);
     expect(getSkippedRunStepIds(null)).toEqual([]);
   });
 });
@@ -72,11 +78,11 @@ describe("getRunLogStepNames", () => {
     const steps = [
       runStep("cluster", "COMPLETED"),
       runStep("expansion_myopic", "SKIPPED"),
-      { ...runStep("nested", "UNKNOWN"), block: null },
+      runStep("plan/expansion_myopic", "RUNNING"),
       runStep("dispatch", "NOT_STARTED"),
     ];
 
-    expect(getRunLogStepNames(steps)).toEqual(["cluster", "dispatch"]);
+    expect(getRunLogStepNames(steps)).toEqual(["cluster", "plan/expansion_myopic", "dispatch"]);
     expect(getRunLogStepNames(null)).toEqual([]);
   });
 });

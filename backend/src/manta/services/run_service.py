@@ -4,6 +4,7 @@
 
 import json
 import logging
+from collections.abc import Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,7 +14,16 @@ from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, status
 from playbook.blocks import RevisionRef
-from playbook.playbooks import BlockStep, Playbook, Step, parse_doc, plan, playbook_from_doc
+from playbook.playbooks import (
+    BlockStep,
+    PlannedBlock,
+    Playbook,
+    PlaybookStep,
+    parse_doc,
+    plan,
+    playbook_from_doc,
+    walk_planned,
+)
 
 # TODO(post-MVP): a direct dependency on one concrete block library here is an
 # MVP corner-cut, not the intended shape — see the TODO on these two
@@ -255,29 +265,66 @@ def _read_flow_run_with_block_runs(flow_run_id: UUID) -> tuple[FlowRun, list[Flo
         return flow_run, _read_block_runs(client, flow_run_id)
 
 
-def _latest_block_runs_by_step_name(block_runs: list[FlowRun]) -> dict[str, FlowRun]:
-    """Each step's block run, by the step name it was dispatched with. Should a step
-    ever have more than one (the playbook run was retried), the latest wins."""
+StepPath = tuple[str, ...]
+"""The id of a step after the ids of the nested playbook steps that contain it."""
+
+STEP_PATH_SEPARATOR = "/"
+"""What joins the ids of a step path where a caller gives one as text."""
+
+
+def _block_run_step_path(block_run: FlowRun) -> StepPath:
+    """The path of the step a block run was dispatched for (see runner.flows.run_block).
+
+    A block run dispatched before the runner passed `step_path` has only `step_name`,
+    the same path as text."""
+    parameters = block_run.parameters
+    if "step_path" in parameters:
+        return tuple(parameters["step_path"])
+    return tuple(parameters["step_name"].split(STEP_PATH_SEPARATOR))
+
+
+def _latest_block_runs_by_step_path(block_runs: list[FlowRun]) -> dict[StepPath, FlowRun]:
+    """Each step's block run, by the path of the step. Should a step ever have more
+    than one (the playbook run was retried), the latest wins."""
     return {
-        block_run.parameters["step_name"]: block_run
+        _block_run_step_path(block_run): block_run
         for block_run in sorted(block_runs, key=lambda block_run: block_run.created)
     }
 
 
-def _step_not_found(step_name: str) -> HTTPException:
-    """The 404 for a step name the run's playbook has no step of."""
-    return HTTPException(
-        status_code=404, detail=f"Step {step_name} not found in the run's playbook"
-    )
+def _block_steps(playbook: Playbook, outer: StepPath = ()) -> Iterator[tuple[StepPath, BlockStep]]:
+    """Each block step of `playbook` and of its nested playbooks with its path, in
+    playbook order."""
+    for step in playbook.steps:
+        match step:
+            case BlockStep():
+                yield (*outer, step.id), step
+            case PlaybookStep():
+                yield from _block_steps(step.playbook, (*outer, step.id))
 
 
-def _step_block_run(flow_run: FlowRun, block_runs: list[FlowRun], step_name: str) -> FlowRun | None:
-    """The block run of the step `step_name` of a playbook's flow run, or None for a
-    step with no block run: one that has not started, is skipped, or runs a nested
-    playbook. A name the playbook has no step of is a 404."""
-    if step_name not in {step.id for step in _flow_run_playbook(flow_run).steps}:
-        raise _step_not_found(step_name)
-    return _latest_block_runs_by_step_name(block_runs).get(step_name)
+def _planned_step_paths(playbook: Playbook, inputs: Mapping[str, object]) -> set[StepPath]:
+    """The path of each block step that `playbook` runs with `inputs`. `plan` leaves out
+    a step whose `if` is false, and every step inside a nested playbook step whose `if`
+    is."""
+    return {
+        step.path for step in walk_planned(plan(playbook, inputs)) if isinstance(step, PlannedBlock)
+    }
+
+
+def _step_not_found(step: str) -> HTTPException:
+    """The 404 for a step path the run's playbook has no block step at."""
+    return HTTPException(status_code=404, detail=f"Step {step} not found in the run's playbook")
+
+
+def _step_block_run(flow_run: FlowRun, block_runs: list[FlowRun], step: str) -> FlowRun | None:
+    """The block run of the step of a playbook's flow run whose path is `step`, with
+    its ids joined by `/`. None for a step with no block run: one that has not started
+    or is skipped. A path the playbook has no block step at is a 404."""
+    path = tuple(step.split(STEP_PATH_SEPARATOR))
+    if path not in {path for path, _ in _block_steps(_flow_run_playbook(flow_run))}:
+        raise _step_not_found(step)
+    return _latest_block_runs_by_step_path(block_runs).get(path)
 
 
 def _flow_run_status(flow_run: FlowRun) -> str:
@@ -369,17 +416,18 @@ class _Snapshot:
         ends = [step.end_time for step in steps if step.end_time is not None]
         return min(starts, default=None), max(ends, default=None)
 
-    def logs(self, step_name: str | None, offset: int) -> list[str]:
-        """One page of the recorded log of the playbook's own flow run, or of `step_name`'s
-        block run, as `_read_flow_run_logs` pages a log in Prefect. The lines are as
-        recorded, without the time `_log_line` puts before a line read from Prefect."""
-        if step_name is None:
+    def logs(self, step: str | None, offset: int) -> list[str]:
+        """One page of the recorded log of the playbook's own flow run, or of the block
+        run of the step whose path is `step`, as `_read_flow_run_logs` pages a log in
+        Prefect. The lines are as recorded, without the time `_log_line` puts before a
+        line read from Prefect."""
+        if step is None:
             lines = self.data["logs"]
         else:
-            steps = {step["name"]: step for step in self.data["steps"]}
-            if step_name not in steps:
-                raise _step_not_found(step_name)
-            lines = steps[step_name]["logs"]
+            steps = {STEP_PATH_SEPARATOR.join(item["path"]): item for item in self.data["steps"]}
+            if step not in steps:
+                raise _step_not_found(step)
+            lines = steps[step]["logs"]
         return lines[offset : offset + RUN_LOG_PAGE_SIZE]
 
 
@@ -421,29 +469,24 @@ def _read_block_run_outputs(block_runs: list[FlowRun]) -> dict[UUID, DataRecordR
 
 
 def _build_run_step_result(
-    step: Step,
-    active_step_names: set[str],
-    block_runs_by_step_name: dict[str, FlowRun],
+    path: StepPath,
+    step: BlockStep,
+    planned_step_paths: set[StepPath],
+    block_runs_by_step_path: dict[StepPath, FlowRun],
     outputs: dict[UUID, DataRecordResult],
 ) -> RunStepResult:
-    block = step.block.name if isinstance(step, BlockStep) else None
-    block_run = block_runs_by_step_name.get(step.id) if block is not None else None
+    block_run = block_runs_by_step_path.get(path)
 
     if block_run is not None:
         status = _flow_run_status(block_run)
-    elif step.id not in active_step_names:
+    elif path not in planned_step_paths:
         status = "SKIPPED"
-    elif block is None:
-        # A nested playbook has no flow run of its own: its blocks run as children
-        # of this run under their own step names, so they can't be told apart yet.
-        # For the same reason it has no output either.
-        status = "UNKNOWN"
     else:
         status = "NOT_STARTED"
 
     return RunStepResult(
-        name=step.id,
-        block=block,
+        path=list(path),
+        block=step.block.name,
         status=status,
         start_time=block_run.start_time if block_run is not None else None,
         end_time=block_run.end_time if block_run is not None else None,
@@ -890,16 +933,17 @@ class RunService:
             )
         flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
         playbook = _flow_run_playbook(flow_run)
-        planned = plan(playbook, flow_run.parameters["inputs"])
-        active_step_names = {step.path[-1] for step in planned.steps}
-        block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
-        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        planned_step_paths = _planned_step_paths(playbook, flow_run.parameters["inputs"])
+        block_runs_by_step_path = _latest_block_runs_by_step_path(block_runs)
+        outputs = _read_block_run_outputs(list(block_runs_by_step_path.values()))
 
         return GetRunStepsResult(
             uuid=run.uuid,
             steps=[
-                _build_run_step_result(step, active_step_names, block_runs_by_step_name, outputs)
-                for step in playbook.steps
+                _build_run_step_result(
+                    path, step, planned_step_paths, block_runs_by_step_path, outputs
+                )
+                for path, step in _block_steps(playbook)
             ],
             run_status=_flow_run_status(flow_run),
         )
@@ -911,8 +955,9 @@ class RunService:
         step: str | None = None,
         offset: int = 0,
     ) -> GetRunLogsResult:
-        """One page of a run's log: that of the block run of `step`, or without one,
-        that of the playbook's own flow run."""
+        """One page of a run's log: that of the block run of the step whose path is
+        `step`, with its ids joined by `/`, or without one, that of the playbook's own
+        flow run."""
         run, project = self._get_run_with_project(run_uuid, user)
         snapshot = self._snapshot(run, project.uuid)
         if snapshot is not None:
@@ -995,14 +1040,14 @@ class RunService:
         """The references for the completed result steps of the run, by name."""
         with get_client(sync_client=True) as client:
             block_runs = _read_block_runs(client, run.prefect_flow_run_id)
-        block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
-        outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
+        block_runs_by_step_path = _latest_block_runs_by_step_path(block_runs)
+        outputs = _read_block_run_outputs(list(block_runs_by_step_path.values()))
         short_id = run.uuid.hex[:RUN_ID_LENGTH]
         references = {}
         for step in _flow_run_playbook(flow_run).steps:
             if not isinstance(step, BlockStep) or step.block.name not in RESULT_BLOCKS:
                 continue
-            block_run = block_runs_by_step_name.get(step.id)
+            block_run = block_runs_by_step_path.get((step.id,))
             if block_run is None or _flow_run_status(block_run) != "COMPLETED":
                 continue
             output = outputs.get(block_run.id)

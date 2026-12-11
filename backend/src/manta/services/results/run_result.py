@@ -81,22 +81,23 @@ class ListUserRunsResult(BaseModel):
 
 
 class RunStepResult(BaseModel):
-    name: str
-    """The step's own id within its playbook, e.g. `dispatch` (see
-    PlaybookStepSummaryResult.id)."""
+    path: list[str]
+    """The id of the step after the ids of the nested playbook steps that contain it:
+    `["dispatch"]` is the step `dispatch` (see PlaybookStepSummaryResult.id), and
+    `["plan", "expansion_myopic"]` the step `expansion_myopic` of the playbook that
+    the step `plan` runs."""
 
-    block: str | None
-    """The name of the block this step runs, e.g. `rolling_horizon_dispatch`. None
-    for a step that runs a nested playbook instead of a block."""
+    block: str
+    """The name of the block this step runs, e.g. `rolling_horizon_dispatch`."""
 
     status: str
     """Prefect's own state for the step's block run (COMPLETED, RUNNING, FAILED, ...),
     or, for a step with no block run:
 
-    - SKIPPED: its `if` is false for this run's inputs, so it never runs.
+    - SKIPPED: its `if`, or that of a nested playbook step that contains it, is
+      false for this run's inputs, so it never runs.
     - NOT_STARTED: it should run, but hasn't started yet — or never will, if an
       earlier step failed.
-    - UNKNOWN: it runs a nested playbook, whose own steps aren't tracked here yet.
     """
 
     start_time: datetime | None
@@ -115,7 +116,8 @@ class RunStepResult(BaseModel):
 class GetRunStepsResult(BaseModel):
     uuid: UUID
     steps: list[RunStepResult]
-    """Every step of the run's playbook, in playbook order."""
+    """Every block step of the run's playbook and of its nested playbooks, in
+    playbook order. A step that runs a nested playbook has no row of its own."""
 
     run_status: str
 
