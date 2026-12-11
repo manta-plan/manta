@@ -28,6 +28,8 @@ def _stack_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "MANTA_BLOCK_SOURCES": "playbook_library",
         "MANTA_BLOCK_TIMEOUT_SECONDS": "600",
         "MANTA_PLAYBOOK_TIMEOUT_SECONDS": "1800",
+        "MANTA_BLOCK_MEMORY_LIMIT_MB": "0",
+        "MANTA_BLOCK_CPU_LIMIT": "0",
     }.items():
         monkeypatch.setenv(name, value)
 
@@ -170,6 +172,81 @@ def test_a_block_container_is_told_nothing_else() -> None:
         "AWS_SECRET_ACCESS_KEY",
         "AWS_ENDPOINT_URL",
     }
+
+
+def test_a_block_container_has_no_limits_when_both_are_zero() -> None:
+    # When
+    template = deploy.docker_job_template()
+    defaults = _defaults(template)
+
+    # Then: Docker is given no memory, swap or CPU limit, and the block no thread count
+    assert defaults.get("mem_limit") is None, "zero must not reach Docker as a memory limit"
+    assert defaults.get("memswap_limit") is None, "zero must not reach Docker as a swap limit"
+    assert defaults.get("container_create_kwargs") is None, "zero must not become a CPU limit"
+    assert "OMP_NUM_THREADS" not in defaults["env"], "no CPU limit, so no thread count"
+
+
+def test_a_block_container_is_held_to_the_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_MEMORY_LIMIT_MB", "12288")
+
+    # When
+    defaults = _defaults(deploy.docker_job_template())
+
+    # Then: in MiB, as Docker spells them, and with no swap on top
+    assert defaults["mem_limit"] == "12288m"
+    assert defaults["memswap_limit"] == "12288m", "swap limit above the memory limit allows swap"
+    assert defaults.get("container_create_kwargs") is None, "a memory limit sets no CPU limit"
+
+
+@pytest.mark.parametrize(
+    ("cpu_limit", "nano_cpus", "threads"),
+    [("4", 4_000_000_000, "4"), ("2.5", 2_500_000_000, "2"), ("0.5", 500_000_000, "1")],
+    ids=["whole", "fraction", "below-one"],
+)
+def test_a_block_container_is_held_to_the_cpu_limit_and_told_how_many_threads_fit(
+    monkeypatch: pytest.MonkeyPatch, cpu_limit: str, nano_cpus: int, threads: str
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", cpu_limit)
+
+    # When
+    defaults = _defaults(deploy.docker_job_template())
+
+    # Then: Docker gets the limit as it is, the block the whole CPUs of it, at least one
+    assert defaults["container_create_kwargs"] == {"nano_cpus": nano_cpus}
+    assert defaults["env"]["OMP_NUM_THREADS"] == threads
+    assert defaults.get("mem_limit") is None, "a CPU limit sets no memory limit"
+
+
+def test_the_block_limits_default_to_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given
+    monkeypatch.delenv("MANTA_BLOCK_MEMORY_LIMIT_MB", raising=False)
+    monkeypatch.delenv("MANTA_BLOCK_CPU_LIMIT", raising=False)
+
+    # When / Then
+    assert config.block_memory_limit_mb() == 0
+    assert config.block_cpu_limit() == 0
+    assert config.job_limits() == {}
+
+
+@pytest.mark.parametrize(
+    "setting", ["MANTA_BLOCK_MEMORY_LIMIT_MB", "MANTA_BLOCK_CPU_LIMIT"], ids=["memory", "cpu"]
+)
+def test_a_block_limit_below_zero_stops_the_deploy(
+    monkeypatch: pytest.MonkeyPatch, setting: str
+) -> None:
+    # Given: a limit Docker would refuse for every block, once a run had started
+    monkeypatch.setenv(setting, "-1")
+    client = _prefect_client(monkeypatch)
+    monkeypatch.setattr(deploy, "deploy", lambda flow, name, pool: "deployment-id")
+
+    # When / Then: the provisioner fails, naming the setting, before touching a pool
+    with pytest.raises(config.InvalidBlockLimitError) as exc_info:
+        deploy.main()
+    assert setting in str(exc_info.value)
+    assert client.created == {}
+    assert client.updated == {}
 
 
 def test_the_playbooks_pool_name_has_dropped_orchestrator_language(

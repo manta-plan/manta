@@ -48,7 +48,7 @@ playbook-library = { path = "../playbook-library", editable = true }
 runner = { path = "../runner", editable = true }
 
 [project.scripts]
-manta = "manta.main:main"
+manta = "manta.__main__:main"
 manta-ingest-docs = "manta.ingest_docs:main"
 
 [build-system]

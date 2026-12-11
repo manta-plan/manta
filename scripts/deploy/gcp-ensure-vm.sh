@@ -10,8 +10,8 @@
 #   1. Enables the Compute Engine API.
 #   2. Creates the firewall rules for the network tag `manta`.
 #   3. Creates the VM with a static external IP, unless it already exists.
-#      An existing VM keeps its machine type. The boot disk type follows the
-#      machine series, unless GCP_BOOT_DISK_TYPE sets it.
+#      An existing VM keeps its machine type and its boot disk. The boot disk
+#      type follows the machine series, unless GCP_BOOT_DISK_TYPE sets it.
 #
 # A new VM runs as the monitoring service account ($VM_SERVICE_ACCOUNT, by
 # default manta-vm-monitoring in the hosting project), which someone who
@@ -30,10 +30,13 @@ MACHINE_TYPE_INPUT=${MACHINE_TYPE_INPUT:-}
 VM_SERVICE_ACCOUNT=${VM_SERVICE_ACCOUNT:-manta-vm-monitoring@${GCP_PROJECT}.iam.gserviceaccount.com}
 NETWORK=${GCP_NETWORK:-default}
 IMAGE_FAMILY=${GCP_IMAGE_FAMILY:-debian-13}
+# The disk size this deployment asked for, in GB, empty when it uses the
+# default. As MACHINE_TYPE_INPUT, it only applies to a new VM.
+DISK_SIZE_GB_INPUT=${DISK_SIZE_GB_INPUT:-}
 # The default 10 GB cannot hold the images the stack runs (the PyPSA block
 # image alone is several GB), and model runs write their outputs to this disk
 # too, so leave plenty of headroom.
-BOOT_DISK_SIZE=${GCP_BOOT_DISK_SIZE:-200GB}
+BOOT_DISK_SIZE=${GCP_BOOT_DISK_SIZE:-${DISK_SIZE_GB_INPUT:-100}GB}
 
 # boot_disk_type <machine type>
 # Prints the boot disk type the machine type accepts. The series listed are
@@ -97,16 +100,21 @@ ensure_firewall_rule manta-allow-web \
   --allow tcp:80,tcp:443 --source-ranges 0.0.0.0/0 \
   --description "HTTP and HTTPS to the frontend (Caddy) of Manta instances"
 
-if described=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --format='value(status,machineType,serviceAccounts[0].email)' 2>/dev/null); then
+# The service account is last, because `read` cannot tell an empty field in the
+# middle from the gap between two fields.
+if described=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --format='value(status,machineType,disks[0].diskSizeGb,serviceAccounts[0].email)' 2>/dev/null); then
   created=false
-  read -r status machine_type service_account <<<"$described"
+  read -r status machine_type disk_size_gb service_account <<<"$described"
   machine_type=${machine_type##*/}
-  echo "==> VM $VM_NAME already exists ($status, $machine_type)"
+  echo "==> VM $VM_NAME already exists ($status, $machine_type, $disk_size_gb GB)"
   if [ -z "$service_account" ]; then
     echo "::warning::VM $VM_NAME has no service account, so this deployment sets up no monitoring on it. To add one, see the README, under \"Monitoring\"."
   fi
   if [ -n "$MACHINE_TYPE_INPUT" ] && [ "$MACHINE_TYPE_INPUT" != "$machine_type" ]; then
     echo "::warning::VM $VM_NAME already exists as $machine_type, so machine_type $MACHINE_TYPE_INPUT was not applied. To change it, stop the VM and edit its machine type in GCP."
+  fi
+  if [ -n "$DISK_SIZE_GB_INPUT" ] && [ "$DISK_SIZE_GB_INPUT" != "$disk_size_gb" ]; then
+    echo "::warning::VM $VM_NAME already exists with a boot disk of $disk_size_gb GB, so disk_size_gb $DISK_SIZE_GB_INPUT was not applied. To change it, resize the disk in GCP, which can only make it larger."
   fi
   case "$status" in
     TERMINATED) g compute instances start "$VM_NAME" --zone "$GCP_ZONE" ;;

@@ -85,6 +85,14 @@ class _MockSession:
         entity.updated_at = self.created_at
 
 
+@pytest.fixture(autouse=True)
+def no_block_cpu_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs every unit test without a CPU limit on the block containers, whatever
+    `backend/.env` sets. Under a limit the backend adds the solver threads to each
+    playbook, and a test of that sets the limit itself."""
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "0")
+
+
 @pytest.fixture
 def mock_db() -> _MockSession:
     return _MockSession()

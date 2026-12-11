@@ -107,6 +107,7 @@ The session holds nothing that S3 and the two tables cannot rebuild, so the back
 DuckDB-WASM posts each query to `/quack` on the app's own origin.
 Caddy's `forward_auth` sends the request headers, without the body, to the backend's `quack-auth` check.
 The backend checks the user's Keycloak token and the project, and answers with the container's address, or with 409 when no session is active.
+It reuses an answer for the same token and project for up to 10 seconds, and never after the session's container is stopped, so a burst of queries costs one check.
 The check never starts a session.
 Caddy then proxies the body unchanged to the container, where the session checks its Quack token and lets only `SELECT` pass.
 
@@ -194,7 +195,9 @@ The backend can stop an idle session and start it again at the cost of one slow 
 Because references live in `store.json`, a store keeps its scenario names when it is copied or exported.
 The frontend sends operations and needs no datarecord logic to write.
 
-Every Quack request now costs one check in the backend, which validates the Keycloak token each time.
+Every Quack request now costs one check in the backend.
+The backend validates the Keycloak token and reads the project for the first request, and reuses that answer for up to 10 seconds.
+A logout, or a project that the user no longer owns, therefore takes up to 10 seconds longer to stop the queries.
 The backend needs the Docker daemon, and a deployment on Kubernetes needs a launcher of its own.
 Until the scoped tokens land, every session holds the global S3 key, and only the SQL guard keeps a query inside its project.
 Manta cannot run on an object store without `If-Match`, which would lose a move of a reference silently.

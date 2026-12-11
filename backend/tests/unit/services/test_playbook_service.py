@@ -106,6 +106,67 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         assert block.config_schema == catalogue.blocks[name].config_schema
 
 
+def _with_of(service: PlaybookService, playbook_name: str) -> dict[str, dict]:
+    doc = service.get_playbook(playbook_name).doc
+    return {step.id: step.with_ for step in doc.steps}
+
+
+def test_get_playbook_sets_the_solver_threads_under_a_cpu_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a limit of two and a half CPUs on every block container
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "2.5")
+    library_doc = library_playbooks()[_LIBRARY_PLAYBOOK].doc
+
+    # When
+    written = _with_of(_library_service(), _LIBRARY_PLAYBOOK)
+
+    # Then each step with a solver has the whole CPUs of the limit in its `with`, where
+    # the run form shows it greyed out, next to the solver options the playbook writes...
+    solver_options = {
+        step_id: settings["optimize_config"]["solver_options"]
+        for step_id, settings in written.items()
+        if "optimize_config" in settings
+    }
+    assert solver_options == {
+        "expansion_overnight": {"solver": "hipo", "threads": 2},
+        "expansion_myopic": {"solver": "ipx", "run_crossover": "on", "threads": 2},
+        "expansion_perfect": {"solver": "hipo", "threads": 2},
+    }
+
+    # ...and a step without a solver is left as the playbook writes it.
+    assert written["cluster"] == library_doc.steps[0].with_
+
+
+def test_get_playbook_sets_the_solver_threads_next_to_what_with_sets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
+
+    # When
+    written = _with_of(_library_service(), "capacity-expansion-plus-dispatch")
+
+    # Then
+    assert written["dispatch"]["optimize_config"] == {
+        "solver_name": "${{ inputs.solver_name }}",
+        "solver_options": {"solver": "simplex", "threads": 4},
+    }
+
+
+def test_get_playbook_leaves_the_solver_threads_out_without_a_cpu_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "0")
+
+    # When
+    result = _library_service().get_playbook(_LIBRARY_PLAYBOOK)
+
+    # Then
+    assert result.doc == library_playbooks()[_LIBRARY_PLAYBOOK].doc, "no step is changed"
+
+
 def test_get_playbook_offers_no_default_settings_for_a_library_playbook() -> None:
     # Given
     service = _library_service()
@@ -401,6 +462,45 @@ def test_run_playbook_merges_the_settings_of_a_run_over_the_default_settings() -
     assert playbook.steps[0].with_ == {"name": "seg_10", "segments": 20, "n_hours": 3}, (
         "the run replaces one default, and the step keeps the other default and its `with`"
     )
+
+
+def test_run_playbook_keeps_the_solver_threads_of_the_cpu_limit_over_those_of_a_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a CPU limit on every block container, and a run that asks for more threads
+    # in a step of a nested playbook
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "4")
+    service = _service_of(_NESTING)
+    asked = {"optimize_config": {"solver_options": {"solver": "ipx", "threads": 64}}}
+
+    # When
+    playbook = service.run_playbook("nesting", {"plan/expansion": asked})
+
+    # Then
+    cluster, plan = playbook.steps
+    assert cluster.with_ == {"name": "seg_10"}, "a step without a solver gets no threads"
+    assert plan.playbook.steps[0].with_ == {
+        "optimize_config": {
+            "solver_name": "${{ inputs.solver_name }}",
+            "solver_options": {"solver": "ipx", "threads": 4},
+        }
+    }, "the run keeps its other settings, and the threads are the CPUs of the limit"
+
+
+def test_run_playbook_leaves_the_solver_threads_to_a_run_without_a_cpu_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "0")
+    service = _service_of(_NESTING)
+    asked = {"optimize_config": {"solver_options": {"threads": 8}}}
+
+    # When
+    playbook = service.run_playbook("nesting", {"plan/expansion": asked})
+
+    # Then
+    solver_options = playbook.steps[1].playbook.steps[0].with_["optimize_config"]["solver_options"]
+    assert solver_options == {"threads": 8}
 
 
 @pytest.mark.parametrize(

@@ -22,6 +22,7 @@ from manta.config.datarecord_session_config import (
     datarecord_session_max_idle,
     get_datarecord_session_http,
     get_datarecord_session_launcher,
+    get_quack_upstreams,
 )
 from manta.config.s3_config import project_read_credential, s3_bucket_name
 from manta.entities import (
@@ -41,6 +42,7 @@ from manta.services.datarecord_session_launcher import (
     DatarecordSessionSpec,
 )
 from manta.services.errors import BackendError, UnreadableSessionAnswerError
+from manta.services.quack_upstreams import QUACK_UPSTREAM_SECONDS, QuackUpstreams
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_session_result import (
     CommitDatarecordSessionResult,
@@ -71,12 +73,14 @@ class DatarecordSessionService:
         launcher: DatarecordSessionLauncher = Depends(get_datarecord_session_launcher),
         http: httpx2.Client = Depends(get_datarecord_session_http),
         bucket: str = Depends(s3_bucket_name),
+        quack_upstreams: QuackUpstreams = Depends(get_quack_upstreams),
     ) -> None:
         self.db = db
         self.user_service = user_service
         self.launcher = launcher
         self.http = http
         self.bucket = bucket
+        self.quack_upstreams = quack_upstreams
 
     def open(
         self, project_uuid: UUID, user: AuthenticatedUserResult
@@ -121,8 +125,7 @@ class DatarecordSessionService:
             .values(last_used_at=now)
         )
         self.db.commit()
-        _, endpoint = _instance(session)
-        return QuackUpstreamResult(upstream=f"{endpoint}:{DATARECORD_SESSION_QUACK_PORT}")
+        return QuackUpstreamResult(upstream=_quack_upstream(session))
 
     def suspend(self, project_uuid: UUID, user: AuthenticatedUserResult) -> None:
         project = self.user_service.get_owned_project(project_uuid, user)
@@ -345,6 +348,7 @@ class DatarecordSessionService:
 
     def _stop(self, session: DatarecordSession) -> None:
         ref, _ = _instance(session)
+        self.quack_upstreams.stopped(_quack_upstream(session))
         self.launcher.stop(ref)
         session.status = DatarecordSessionStatus.STOPPED
         session.instance_ref = None
@@ -476,12 +480,17 @@ def _sweep_datarecord_sessions() -> None:
             get_datarecord_session_launcher(),
             get_datarecord_session_http(),
             s3_bucket_name(),
+            get_quack_upstreams(),
         )
         service.sweep(idle_cutoff())
 
 
 def idle_cutoff() -> datetime:
-    return datetime.now(UTC) - datarecord_session_max_idle() - QUACK_TOUCH_INTERVAL
+    """Since when a session must be unused for the sweep to stop it. `last_used_at` can
+    be behind the last query by the interval between two touches, and by the time a
+    Quack check is answered without one."""
+    behind = QUACK_TOUCH_INTERVAL + timedelta(seconds=QUACK_UPSTREAM_SECONDS)
+    return datetime.now(UTC) - datarecord_session_max_idle() - behind
 
 
 def _instance(session: DatarecordSession) -> tuple[str, str]:
@@ -490,6 +499,12 @@ def _instance(session: DatarecordSession) -> tuple[str, str]:
             detail=f"Datarecord session {session.uuid} is active without an instance"
         )
     return session.instance_ref, session.endpoint
+
+
+def _quack_upstream(session: DatarecordSession) -> str:
+    """The address Caddy proxies the Quack requests of `session` to."""
+    _, endpoint = _instance(session)
+    return f"{endpoint}:{DATARECORD_SESSION_QUACK_PORT}"
 
 
 def _api(session: DatarecordSession) -> DatarecordSessionApiResult:

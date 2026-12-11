@@ -7,11 +7,11 @@ import type { SubmitEvent } from "react";
 import { useState } from "react";
 import useSWR from "swr";
 import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
-import { ApiError } from "../api/manta";
 import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
 import { MantaLogo } from "../features/auth/components/manta-logo";
+import { getGuestSignInErrorMessage, getSignInErrorMessage } from "../features/auth/sign-in-errors";
 
 // The photo's average color, so the page never flashes from the app
 // background to the photo once it loads on a slow network.
@@ -179,20 +179,4 @@ export function LoginPage() {
       </section>
     </main>
   );
-}
-
-function getSignInErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.status === 401) {
-    return "Invalid username or password.";
-  }
-
-  return "Unable to sign in right now. Please try again.";
-}
-
-function getGuestSignInErrorMessage(error: unknown) {
-  if (error instanceof ApiError && error.status === 429) {
-    return "Too many guest sign-ins. Please wait a moment and try again.";
-  }
-
-  return "Unable to continue as guest right now. Please try again.";
 }

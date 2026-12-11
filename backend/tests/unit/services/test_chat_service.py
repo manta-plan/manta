@@ -30,6 +30,7 @@ from manta.services.playbook_service import PlaybookService
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.run_service import RunService
 from manta.services.user_service import UserService
+from manta.services.worker_state import SharedHits, worker_state_path
 
 BASE_URL = "http://models.test/v1"
 TOOL_CONTENT = (
@@ -100,6 +101,11 @@ def _tool_service(result: ChatToolResult | None = None) -> MagicMock:
     return tool_service
 
 
+def _usage_window() -> ChatUsageWindow:
+    """A window with no message counted yet, in a file of its own."""
+    return ChatUsageWindow(SharedHits(worker_state_path(f"chat-messages-{uuid4()}")))
+
+
 def _service(model: Handler, **overrides) -> ChatService:
     run_service = MagicMock(spec=RunService)
     run_service.owns_run.return_value = True
@@ -109,7 +115,7 @@ def _service(model: Handler, **overrides) -> ChatService:
         "run_service": run_service,
         "client": httpx2.Client(transport=httpx2.MockTransport(model)),
         "slots": threading.BoundedSemaphore(2),
-        "usage": ChatUsageWindow(),
+        "usage": _usage_window(),
         "enabled": True,
         "base_url": BASE_URL,
         "model": "test-model",
@@ -927,7 +933,7 @@ def test_disabled_chat_answers_404_but_still_reports_its_status() -> None:
 
 def test_usage_window_counts_per_user_and_refuses_at_the_limit() -> None:
     # Given
-    usage = ChatUsageWindow()
+    usage = _usage_window()
 
     # When
     first, second = usage.record(1, limit=2), usage.record(1, limit=2)
@@ -946,7 +952,7 @@ def test_usage_window_forgets_messages_older_than_24_hours(
     # Given two messages, an hour apart
     now = 1_000_000.0
     monkeypatch.setattr(chat_service_module.time, "time", lambda: now)
-    usage = ChatUsageWindow()
+    usage = _usage_window()
     usage.record(1, limit=2)
     now += 3600
     usage.record(1, limit=2)
@@ -961,15 +967,16 @@ def test_usage_window_forgets_messages_older_than_24_hours(
     assert usage.used(1) == 1
     assert usage.record(1, limit=2) is None
 
-    # And a user whose messages are all older is no longer kept in memory
+    # And a user whose messages are all older is no longer kept
     now += 25 * 3600
     assert usage.used(1) == 0
-    assert usage._sent == {}
+    with usage._sent.open() as sent:
+        assert sent == {}, "a user with no message in the window is dropped"
 
 
 def test_usage_window_gives_out_the_last_places_once_between_threads() -> None:
     # Given
-    usage = ChatUsageWindow()
+    usage = _usage_window()
     outcomes: list[int | None] = []
     start = threading.Barrier(16)
 
