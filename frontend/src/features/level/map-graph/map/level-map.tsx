@@ -52,11 +52,13 @@ import {
   useFocusTarget,
   levelOnlyScope,
   useHighlight,
+  useLocationCountries,
   useRegions,
   useRoutes,
   useSites,
   type RegionRow,
 } from "../map-graph-data";
+import { countryBorders } from "./country-borders";
 import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-click";
 import {
   LEVEL_PADDING,
@@ -75,8 +77,8 @@ import { BASEMAP_STYLE, COLORS, branchWidth, diamondIcon, drawDiamond } from "./
 import { useBoxSelect } from "./use-box-select";
 
 // Map & graph's map: bus regions (onshore solid, offshore dashed and
-// fainter), location points, lines between locations and located entities,
-// over a CARTO or Esri basemap. The level highlights its members' buses and
+// fainter) under each country's border, location points, lines between
+// locations and located entities, over a CARTO or Esri basemap. The level highlights its members' buses and
 // lines (the far ends grey); at a location, bus or entity the map zooms to
 // them. A click selects a location or a line (lit like the level, and what
 // the table, tiles and chart show), Ctrl/⌘+click adds or removes one, a
@@ -87,6 +89,7 @@ const LAYER = {
   regionFill: "level-regions-fill",
   regionLine: "level-regions-line",
   regionLineOffshore: "level-regions-line-offshore",
+  countryBorders: "level-countries-line",
   branches: "level-branches",
   branchHit: "level-branches-hit",
   branchHover: "level-branches-hover",
@@ -102,6 +105,7 @@ const LAYER = {
   labels: "level-labels",
 };
 const NO_REGIONS: RegionRow[] = [];
+const NO_COUNTRIES: ReadonlyMap<string, string> = new globalThis.Map();
 const PULSE_SOURCE = "level-pulse-source";
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
 const CLICK_LAYERS: ClickLayer[] = [
@@ -212,6 +216,8 @@ export function LevelMap() {
   const buses = busesData.status === "ready" ? busesData.data : null;
   const regionsData = useRegions();
   const regions = regionsData.status === "ready" ? regionsData.data : NO_REGIONS;
+  const countriesData = useLocationCountries();
+  const countries = countriesData.status === "ready" ? countriesData.data : NO_COUNTRIES;
   const branchesData = useBranches(scope);
   const branches = branchesData.status === "ready" ? branchesData.data : null;
   const routesData = useRoutes();
@@ -295,6 +301,8 @@ export function LevelMap() {
       ),
     [regions, highlight, shading, shadeScale],
   );
+
+  const borderFeatures = useMemo(() => countryBorders(regions, countries), [regions, countries]);
 
   const lineScale = useMemo(() => scaleOf(colouring), [colouring]);
   const showLines = layers.showTopology || colouring !== null;
@@ -744,6 +752,19 @@ export function LevelMap() {
               "line-opacity": ["*", 0.75, ["get", "strokeOpacity"]],
               "line-width": ["get", "width"],
               "line-dasharray": [3, 2],
+            }}
+          />
+        </Source>
+
+        <Source id="level-countries" type="geojson" data={borderFeatures}>
+          <Layer
+            id={LAYER.countryBorders}
+            type="line"
+            layout={{ visibility: layers.showCountryBorders ? "visible" : "none" }}
+            paint={{
+              "line-color":
+                basemap === "vector-light" ? COLORS.countryBorder : COLORS.countryBorderOnDark,
+              "line-width": 2.5,
             }}
           />
         </Source>

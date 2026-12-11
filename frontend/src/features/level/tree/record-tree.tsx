@@ -4,7 +4,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Tree, type NodeRendererProps, type RowRendererProps, type TreeApi } from "react-arborist";
-import { LuBoxes, LuCircleDot, LuFolder, LuFolderOpen, LuMapPin, LuTag } from "react-icons/lu";
+import {
+  LuBoxes,
+  LuCircleDot,
+  LuFlag,
+  LuFolder,
+  LuFolderOpen,
+  LuMapPin,
+  LuTag,
+} from "react-icons/lu";
 import {
   buildTree,
   findTreeNode,
@@ -38,10 +46,11 @@ import {
   type RevealStep,
 } from "./tree-reveal";
 import { loadEntityPlace } from "../scenarios/change-sql";
+import { useLocationCountries } from "../map-graph/map-graph-data";
 
 // The record's tree beside its pages (Build and Inspect): Entities › type ›
-// carrier › entity, and Locations › location › bus › entity, built by
-// recordTree.ts, with the "Showing" line and search. Every row is a level:
+// carrier › entity, and Locations › (country ›) location › bus › entity, built by
+// tree-nodes.ts, with the "Showing" line and search. Every row is a level:
 // a click (or Enter) opens it, clears the map's location selection and
 // unfolds the row; the chevron folds. The open level's row stays marked, and
 // so does each location selected on the map. Counts and lists are of the entities
@@ -50,6 +59,7 @@ import { loadEntityPlace } from "../scenarios/change-sql";
 const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, typeof LuBoxes> = {
   ctype: LuBoxes,
   carrier: LuTag,
+  country: LuFlag,
   location: LuMapPin,
   bus: LuCircleDot,
   entity: LuCircleDot,
@@ -58,6 +68,7 @@ const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, t
 // react-arborist indents from 0; rows start 12px in, like the other sidebar lists.
 const BASE_LEFT_PADDING = 12;
 const INITIAL_OPEN_STATE = { entities: true, locations: false };
+const NO_COUNTRIES = new Map<string, string>();
 
 /** Opens a level on the current tab, in place of the map's selection. */
 function useOpenLevel() {
@@ -247,6 +258,9 @@ export function RecordTree() {
       treeLocations(handle, period!),
     ),
   );
+  const countryData = useLocationCountries();
+  const countries =
+    useLastReady(countryData) ?? (countryData.status === "error" ? NO_COUNTRIES : null);
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Record<string, TreeNode[]>>({});
   const [search, setSearch] = useState("");
@@ -258,8 +272,11 @@ export function RecordTree() {
   const loading = useRef(new Set<string>());
 
   const treeData = useMemo(
-    () => (record && counts && locations ? buildTree(record, counts, locations, loaded) : null),
-    [counts, loaded, locations, record],
+    () =>
+      record && counts && locations && countries
+        ? buildTree(record, counts, locations, loaded, countries)
+        : null,
+    [counts, countries, loaded, locations, record],
   );
   // A location's buses are found in the tree as built, loaded lists included.
   const treeDataRef = useRef(treeData);

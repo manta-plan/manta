@@ -83,6 +83,8 @@ interface MapLayerState {
   setShowTopology: (show: boolean) => void;
   showSiting: boolean;
   setShowSiting: (show: boolean) => void;
+  showCountryBorders: boolean;
+  setShowCountryBorders: (show: boolean) => void;
   regionShading: RegionShading | null;
   setRegionShading: (shading: RegionShading | null) => void;
   lineColouring: LineColouring | null;
@@ -97,6 +99,8 @@ export const useMapLayerStore = create<MapLayerState>((set) => ({
   setShowTopology: (showTopology) => set({ showTopology }),
   showSiting: true,
   setShowSiting: (showSiting) => set({ showSiting }),
+  showCountryBorders: true,
+  setShowCountryBorders: (showCountryBorders) => set({ showCountryBorders }),
   regionShading: null,
   setRegionShading: (regionShading) => set({ regionShading }),
   lineColouring: null,

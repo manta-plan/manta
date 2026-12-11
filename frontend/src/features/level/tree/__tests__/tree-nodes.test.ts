@@ -24,6 +24,7 @@ import {
   buildTree,
   busNodeId,
   carrierNodeId,
+  countryNodeId,
   ctypeNodeId,
   loadChildren,
   locationNodeId,
@@ -123,6 +124,50 @@ describe("buildTree", () => {
     const loaded: TreeNode[] = [{ id: "x", name: "x", kind: "bus" }];
     const [, withLoaded] = buildTree(record, counts, locations, { [loc.id]: loaded });
     expect(withLoaded.children![0].children).toEqual(loaded);
+  });
+});
+
+describe("buildTree by country", () => {
+  const withNone = [...locations, { location: "XX 0", entities: 5 }];
+  const twoCountries = new Map([
+    ["BE0 0", "SI"],
+    ["BE1 0", "HR"],
+    ["BE2 0", "HR"],
+  ]);
+  const [, locs] = buildTree(record, counts, withNone, {}, twoCountries);
+
+  it("groups locations under countries sorted by name, with no country last", () => {
+    expect(locs.detail, "Locations still counts locations").toBe("4");
+    expect(locs.children?.map((node) => [node.id, node.name, node.title, node.detail])).toEqual([
+      [countryNodeId("HR"), "Croatia", "HR", "3"],
+      [countryNodeId("SI"), "Slovenia", "SI", "4"],
+      [countryNodeId(null), "(no country)", undefined, "5"],
+    ]);
+  });
+
+  it("keeps the region sort and pill inside a country", () => {
+    expect(locs.children![0].children?.map((node) => [node.id, node.pill])).toEqual([
+      [locationNodeId("BE1 0"), "N"],
+      [locationNodeId("BE2 0"), "S"],
+    ]);
+  });
+
+  it("makes countries plain folders with nothing to open or load", () => {
+    const croatia = locs.children![0];
+    expect(croatia.kind).toBe("country");
+    expect(croatia.level, "a country opens no level").toBeUndefined();
+    expect(croatia.lazy, "a country's locations are already in memory").toBeUndefined();
+  });
+
+  it("leaves the tree unchanged with one country, with or without locations lacking one", () => {
+    const flat = buildTree(record, counts, withNone, {});
+    const oneCountry = new Map([
+      ["BE0 0", "HR"],
+      ["BE1 0", "HR"],
+      ["BE2 0", "HR"],
+    ]);
+    expect(buildTree(record, counts, withNone, {}, oneCountry)).toEqual(flat);
+    expect(buildTree(record, counts, withNone, {}, new Map([["BE0 0", "HR"]]))).toEqual(flat);
   });
 });
 

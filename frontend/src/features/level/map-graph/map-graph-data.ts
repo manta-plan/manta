@@ -4,6 +4,7 @@
 
 import { useMemo } from "react";
 import { useShownData } from "../../project/lib/record-data";
+import { countryName } from "../../project/lib/record-format";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { parseWktLineString, parseWktPolygonal, type WktPolygonal } from "../../project/lib/wkt";
@@ -405,18 +406,40 @@ async function loadAreaName(handle: RecordHandle): Promise<string | null> {
       `SELECT DISTINCT country FROM ${handle.name("properties.bus")} WHERE country IS NOT NULL AND country <> ''`,
     )
     .catch(() => []);
-  if (rows.length !== 1) return null;
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(rows[0].country) ?? rows[0].country;
-  } catch {
-    return rows[0].country;
-  }
+  return rows.length === 1 ? countryName(rows[0].country) : null;
 }
 
 /** The record's country, when all its buses are in one ("Belgium"); null otherwise. */
 export function useAreaName(): string | null {
   const data = useShownData("side-area", [], loadAreaName);
   return data.status === "ready" ? data.data : null;
+}
+
+// ------------------------------------------------------------ Countries
+
+/**
+ * Each real location's country: the one most of its buses have in
+ * `properties.bus.country`. Locations without one are left out; a record
+ * without the column has none.
+ */
+export async function loadLocationCountries(handle: RecordHandle): Promise<Map<string, string>> {
+  const rows = await handle
+    .serverQuery<{ location: string; country: string }>(
+      `
+    SELECT bl.location, mode(b.country) AS country
+    FROM ${handle.name("manta.bus_location")} bl
+    JOIN ${handle.name("properties.bus")} b ON b.bus = bl.bus
+    WHERE b.country IS NOT NULL AND b.country <> '' AND NOT bl.virtual
+    GROUP BY bl.location
+    ORDER BY bl.location`,
+    )
+    .catch(() => []);
+  return new Map(rows.map((row) => [row.location, row.country]));
+}
+
+/** Location to country code, one read per record for the tree and the map. */
+export function useLocationCountries() {
+  return useShownData("side-location-countries", [], loadLocationCountries);
 }
 
 // ------------------------------------------------------------ Summary

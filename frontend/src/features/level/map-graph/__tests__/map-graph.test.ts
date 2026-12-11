@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
 import { busCarrierOrder } from "../graph/graph-data";
@@ -32,6 +32,7 @@ import {
   isMissingRelation,
   levelOnlyScope,
   lineEndsOf,
+  loadLocationCountries,
   mapSummaryOf,
   routePoints,
   type BranchRow,
@@ -562,5 +563,43 @@ describe("map summary", () => {
       "1 of 1 entities have their own location; siting hidden",
     );
     expect(mapSummaryText(one, true)).toContain("; dashed lines join them to their bus");
+  });
+});
+
+describe("loadLocationCountries", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("maps each location to its buses' most common country, in the handle's revision", async () => {
+    const serverQuery = vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([
+      { location: "HR0 1", country: "HR" },
+      { location: "SI0 1", country: "SI" },
+    ]);
+    const countries = await loadLocationCountries(handle);
+    expect(countries).toEqual(
+      new Map([
+        ["HR0 1", "HR"],
+        ["SI0 1", "SI"],
+      ]),
+    );
+    const sql = String(serverQuery.mock.calls[0][0]);
+    expect(sql, "reads the revision's views").toContain(handle.name("manta.bus_location"));
+    expect(sql).toContain(handle.name("properties.bus"));
+    expect(sql).toContain("mode(b.country)");
+    expect(sql, "skips virtual buses").toContain("NOT bl.virtual");
+    expect(sql, "skips empty countries").toContain("b.country <> ''");
+  });
+
+  it("is empty when no bus has a country", async () => {
+    vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([]);
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("is empty, not an error, when properties.bus has no country column", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(
+      new Error('Binder Error: Referenced column "country" not found in FROM clause!'),
+    );
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
   });
 });

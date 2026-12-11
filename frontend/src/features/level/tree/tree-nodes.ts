@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { busLabel, entityLabel } from "../../project/lib/record-format";
+import { busLabel, countryName, entityLabel } from "../../project/lib/record-format";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { LoadedRecord } from "../../project/store/types";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
@@ -18,6 +18,7 @@ import {
 //
 //   Entities → type → carrier → entity     (types without carriers skip a level)
 //   Locations → location → bus → entity     (a two-ended entity sits at both ends)
+//   Locations → country → location → …      (with locations in two countries or more)
 //
 // Counts and lists are of entities active in the investment period. A
 // node's entities (and a location's buses) are fetched when it opens; until
@@ -41,6 +42,7 @@ export type TreeNodeKind =
   | "category"
   | "ctype"
   | "carrier"
+  | "country"
   | "location"
   | "bus"
   | "entity"
@@ -78,6 +80,11 @@ export function ctypeNodeId(ctype: string): string {
 
 export function carrierNodeId(ctype: string, carrier: string | null): string {
   return `carrier:${ctype}:${carrier ?? ""}`;
+}
+
+/** A country's folder under Locations; null holds the locations without one. */
+export function countryNodeId(code: string | null): string {
+  return `country:${code ?? ""}`;
 }
 
 export function locationNodeId(location: string): string {
@@ -130,11 +137,41 @@ function attach(nodes: TreeNode[], loaded: Record<string, TreeNode[]>): TreeNode
   });
 }
 
+/**
+ * Locations by country, sorted by country name with "(no country)" last;
+ * flat (unchanged) unless the locations span two countries or more.
+ */
+function byCountry(
+  locations: TreeLocation[],
+  countries: Map<string, string>,
+  locationNode: (item: TreeLocation) => TreeNode,
+): TreeNode[] {
+  const groups = new Map<string | null, TreeLocation[]>();
+  for (const item of locations) {
+    const code = countries.get(item.location) ?? null;
+    groups.set(code, [...(groups.get(code) ?? []), item]);
+  }
+  if ([...groups.keys()].filter((code) => code !== null).length < 2)
+    return locations.map(locationNode);
+  return [...groups]
+    .map(([code, items]) => ({ code, items, name: code === null ? null : countryName(code) }))
+    .sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : a.name.localeCompare(b.name)))
+    .map(({ code, items, name }): TreeNode => ({
+      id: countryNodeId(code),
+      name: name ?? "(no country)",
+      title: code ?? undefined,
+      kind: "country",
+      detail: count(items.reduce((sum, item) => sum + item.entities, 0)),
+      children: items.map(locationNode),
+    }));
+}
+
 export function buildTree(
   record: LoadedRecord,
   counts: TreeCount[],
   locations: TreeLocation[],
   loaded: Record<string, TreeNode[]>,
+  countries: Map<string, string> = new Map(),
 ): TreeNode[] {
   const byCtype = new Map<string, TreeCount[]>();
   for (const item of counts) byCtype.set(item.ctype, [...(byCtype.get(item.ctype) ?? []), item]);
@@ -182,18 +219,20 @@ export function buildTree(
   const regions = regionsOf(record);
   const byRegion = (a?: string, b?: string) =>
     a === b ? 0 : a === undefined ? 1 : b === undefined ? -1 : a.localeCompare(b);
-  const locationNodes = locations
-    .map((item) => ({ ...item, region: regions.get(item.location) }))
-    .sort((a, b) => byRegion(a.region, b.region) || a.location.localeCompare(b.location))
-    .map(({ location, entities, region }): TreeNode => ({
-      id: locationNodeId(location),
-      name: location,
-      kind: "location",
-      pill: region,
-      detail: count(entities),
-      level: { kind: "location", location },
-      lazy: { kind: "buses", location },
-    }));
+  const sorted = [...locations].sort(
+    (a, b) =>
+      byRegion(regions.get(a.location), regions.get(b.location)) ||
+      a.location.localeCompare(b.location),
+  );
+  const locationNodes = byCountry(sorted, countries, ({ location, entities }) => ({
+    id: locationNodeId(location),
+    name: location,
+    kind: "location",
+    pill: regions.get(location),
+    detail: count(entities),
+    level: { kind: "location", location },
+    lazy: { kind: "buses", location },
+  }));
 
   const total = counts.reduce((sum, item) => sum + item.entities, 0);
   return attach(

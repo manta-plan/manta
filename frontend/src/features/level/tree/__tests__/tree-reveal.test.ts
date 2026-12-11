@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 import type { LoadedRecord } from "../../../project/store/types";
 import { levelPageId, type Level } from "../../level";
 import {
+  LOCATIONS_ID,
   buildTree,
   busNodeId,
   carrierNodeId,
+  countryNodeId,
   ctypeNodeId,
   locationNodeId,
   type TreeNode,
@@ -132,6 +134,69 @@ describe("revealStep", () => {
     expect(
       revealStep({ kind: "entity", entity: "G" }, tree(), {}, { ctype: "Generator", carrier: "x" }),
     ).toEqual({ kind: "reveal", id: ctypeNodeId("Generator") });
+  });
+});
+
+describe("revealStep by country", () => {
+  const twoCountries = new Map([
+    ["BE0 0", "HR"],
+    ["SI0 0", "SI"],
+  ]);
+  const byCountry = (loaded: Record<string, TreeNode[]> = {}) =>
+    buildTree(
+      record,
+      counts,
+      [...locations, { location: "SI0 0", entities: 1 }],
+      loaded,
+      twoCountries,
+    );
+  const pathTo = (nodes: TreeNode[], id: string): string[] | null => {
+    for (const node of nodes) {
+      if (node.id === id) return [id];
+      const below = node.children ? pathTo(node.children, id) : null;
+      if (below) return [node.id, ...below];
+    }
+    return null;
+  };
+
+  it("reveals a location through Locations and its country", () => {
+    const location = locationNodeId("BE0 0");
+    expect(revealStep({ kind: "location", location: "BE0 0" }, byCountry(), {}, null)).toEqual({
+      kind: "reveal",
+      id: location,
+    });
+    expect(pathTo(byCountry(), location), "the row's parents, opened to reveal it").toEqual([
+      LOCATIONS_ID,
+      countryNodeId("HR"),
+      location,
+    ]);
+  });
+
+  it("loads a bus's location under its country, then reveals the bus", () => {
+    const bus: Level = { kind: "bus", bus: "B1", location: "SI0 0" };
+    const location = locationNodeId("SI0 0");
+    expect(revealStep(bus, byCountry(), {}, null)).toEqual({ kind: "load", id: location });
+    const loaded = {
+      [location]: [{ id: busNodeId("B1", "SI0 0"), name: "B1", kind: "bus" as const }],
+    };
+    expect(revealStep(bus, byCountry(loaded), loaded, null)).toEqual({
+      kind: "reveal",
+      id: busNodeId("B1", "SI0 0"),
+    });
+    expect(pathTo(byCountry(loaded), busNodeId("B1", "SI0 0"))).toEqual([
+      LOCATIONS_ID,
+      countryNodeId("SI"),
+      location,
+      busNodeId("B1", "SI0 0"),
+    ]);
+  });
+
+  it("keeps the location directly under Locations with one country", () => {
+    const oneCountry = buildTree(record, counts, locations, {}, new Map([["BE0 0", "HR"]]));
+    expect(pathTo(oneCountry, locationNodeId("BE0 0"))).toEqual([
+      LOCATIONS_ID,
+      locationNodeId("BE0 0"),
+    ]);
   });
 });
 
