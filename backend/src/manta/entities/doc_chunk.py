@@ -10,8 +10,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from manta.entities.base import VectorBase
 
 EMBEDDING_DIMENSIONS = 1024
-"""The vector size of bge-m3. A model with another size needs a migration, not
-only a re-embed, because the column type carries the size."""
+"""The vector size requested from `gemini-embedding-2`. Another size needs a
+migration, not only a re-embed, because the column type carries the size."""
 
 
 class DocChunk(VectorBase):

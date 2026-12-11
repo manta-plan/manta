@@ -45,6 +45,10 @@
 # without a service account has nothing to send them with, so the script skips
 # all of this there. This script is the only writer of /etc/docker/daemon.json.
 #
+# On an instance with CHAT_ENABLED=true in /etc/manta/instance.env, the script
+# also starts docs-ingest (the profile `chat` in docker/compose-deploy.yaml),
+# which brings the docs index of the AI chat in line with the commit's docs/.
+#
 # --reset-data also deletes the data volumes (database, stored files, Keycloak
 # users), so the instance starts from scratch. It keeps caddy-data: Let's
 # Encrypt issues at most 5 certificates for the same name a week.
@@ -69,14 +73,24 @@ OPS_AGENT_CONFIG=/etc/google-cloud-ops-agent/config.yaml
 DOCKER_DAEMON_CONFIG=/etc/docker/daemon.json
 JOURNALD_CONFIG=/etc/systemd/journald.conf.d/manta.conf
 
+# Whether the instance has the AI chat on, which is what starts docs-ingest
+# (the profile `chat` in docker/compose-deploy.yaml).
+chat_enabled() {
+  [ -f "$INSTANCE_ENV" ] && grep -qx "CHAT_ENABLED='true'" "$INSTANCE_ENV"
+}
+
 # Variables set here take precedence over backend/.env, whose SITE_ADDRESS
 # (empty, plain HTTP) is only right for a local run.
 compose() {
-  local env_files=(--env-file backend/.env)
+  local env_files=(--env-file backend/.env) profiles=""
   if [ -f "$INSTANCE_ENV" ]; then
     env_files+=(--env-file "$INSTANCE_ENV")
   fi
-  FRONTEND_PORT=$PORT \
+  if chat_enabled; then
+    profiles=chat
+  fi
+  COMPOSE_PROFILES=$profiles \
+    FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \
@@ -215,6 +229,21 @@ check_monitoring() {
   fi
 }
 
+# Warns when the docs index of the chat could not be brought in line with
+# docs/. Does not fail the deployment: the instance itself is up by then, and
+# the chat answers from the index of the previous deployment.
+check_docs_ingest() {
+  local container="${PROJECT}-docs-ingest-1" code status=0
+  code=$(timeout 600 docker wait "$container" 2>/dev/null) || status=$?
+  if [ "$status" = 124 ]; then
+    echo "::warning::docs-ingest did not finish within 10 minutes on this VM, so the chat's docs index may be out of date. Its output is in: docker logs $container"
+  elif [ "$status" != 0 ]; then
+    echo "::warning::docs-ingest has no container to wait for on this VM, so the chat's docs index was not updated. Check that the docs-ingest service started: docker ps -a --filter name=$container"
+  elif [ "$code" != 0 ]; then
+    echo "::warning::docs-ingest failed on this VM (exit code $code), so the chat's docs index is out of date. When its output names a 403, the VM's service account lacks roles/aiplatform.user or the cloud-platform scope (see the README, under \"AI chat\"). The output is in: docker logs $container"
+  fi
+}
+
 # Everything lives in a function, called on the last line: the script arrives
 # on stdin, and a command that reads stdin would otherwise swallow the rest.
 main() {
@@ -312,6 +341,9 @@ main() {
       docker image prune --all --force >/dev/null
       if [ "$monitoring" = true ]; then
         check_monitoring
+      fi
+      if chat_enabled; then
+        check_docs_ingest
       fi
       echo "==> Deployed $sha"
       return 0
