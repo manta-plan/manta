@@ -233,9 +233,12 @@ check_monitoring() {
 # docs/. Does not fail the deployment: the instance itself is up by then, and
 # the chat answers from the index of the previous deployment.
 check_docs_ingest() {
-  local container="${PROJECT}-docs-ingest-1" code
-  if ! code=$(timeout 600 docker wait "$container" 2>/dev/null); then
+  local container="${PROJECT}-docs-ingest-1" code status=0
+  code=$(timeout 600 docker wait "$container" 2>/dev/null) || status=$?
+  if [ "$status" = 124 ]; then
     echo "::warning::docs-ingest did not finish within 10 minutes on this VM, so the chat's docs index may be out of date. Its output is in: docker logs $container"
+  elif [ "$status" != 0 ]; then
+    echo "::warning::docs-ingest has no container to wait for on this VM, so the chat's docs index was not updated. Check that the docs-ingest service started: docker ps -a --filter name=$container"
   elif [ "$code" != 0 ]; then
     echo "::warning::docs-ingest failed on this VM (exit code $code), so the chat's docs index is out of date. When its output names a 403, the VM's service account lacks roles/aiplatform.user or the cloud-platform scope (see the README, under \"AI chat\"). The output is in: docker logs $container"
   fi
