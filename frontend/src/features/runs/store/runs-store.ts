@@ -181,6 +181,8 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
+    scenario: run.scenario,
+    number: run.number,
     durationSeconds: runDurationSeconds(run.start_time, run.end_time),
     trigger: "Manual",
     owner,
