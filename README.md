@@ -176,7 +176,7 @@ That has consequences for what you see:
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
   When the run completes, the frontend asks the backend to publish its results as references of that store, and Inspect and Analyse list them after the next refresh.
-- A run starts from the current revision of the scenario you pick, or from the base model when you pick none.
+- A run starts from the current revision of the scenario you pick, or from the record's root scenario, the base case, by default. The run list and the run page name the scenario and the number of the run among that scenario's runs, and the Analyse run pickers list the same runs.
 - A scenario you draft on Build is kept in your browser's local storage until you save it to the project.
   A saved scenario is a scenario of the project's store, with the changes of the draft committed to it, and it is listed like any other.
   A draft with a new entity cannot be saved yet, because the datarecord session has no operation that adds an entity.

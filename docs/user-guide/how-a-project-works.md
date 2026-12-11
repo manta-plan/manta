@@ -185,7 +185,7 @@ You can print every tab of a frozen dashboard, or save them as a PDF from the pr
 
 !!! note "Run, Inspect, and Analyse today"
 
-    A run starts from the saved scenario that you pick, or from the base model when you pick none.
+    A run starts from the saved scenario that you pick, or from the base case by default.
     A draft that you have not saved to the project cannot be run.
     For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
