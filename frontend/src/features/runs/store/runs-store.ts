@@ -37,6 +37,7 @@ import {
 import { publishCompletedRuns } from "../publish-run-results";
 import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
+import { runDurationSeconds } from "../utils";
 import type {
   DataRecordChoice,
   ExpandedRunState,
@@ -105,12 +106,13 @@ export type RunsState = {
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
   /**
-   * The settings each block step of a draft receives before the draft's own settings, by draft
-   * id and step path, as the backend's check resolved them: block defaults, the playbook's
-   * default settings and `with`, expressions evaluated. No entry until checked or when the check
+   * The settings each block step receives, by draft or run id and step path, as the backend's
+   * check resolved them: block defaults, the playbook's default settings and `with`, expressions
+   * evaluated. A draft's leave out its own settings; a run's are checked with its settings,
+   * against the library's playbook as it is now. No entry until checked or when the check
    * failed, and none of the steps when the check gave no plan.
    */
-  draftResolvedSettings: Record<string, RunSettings>;
+  resolvedSettings: Record<string, RunSettings>;
   /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
@@ -148,6 +150,8 @@ export type RunsState = {
   setDraftInputs: (id: string, inputs: RunInputs) => void;
   setDraftStepSettings: (id: string, stepId: string, value: StepSettings) => void;
   planDraft: (id: string) => Promise<void>;
+  /** Asks the backend what each block step of a loaded run received; see `resolvedSettings`. */
+  resolveRunSettings: (runId: string) => Promise<void>;
   deleteDraft: (id: string) => void;
   startDraft: (id: string) => Promise<string | null>;
   clearStartError: () => void;
@@ -177,7 +181,7 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
-    durationSeconds: null,
+    durationSeconds: runDurationSeconds(run.start_time, run.end_time),
     trigger: "Manual",
     owner,
   };
@@ -319,7 +323,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     drafts: loadDrafts(),
     draftSkippedSteps: {},
     draftPlanIssues: {},
-    draftResolvedSettings: {},
+    resolvedSettings: {},
     selectedScenario: null,
     selectedPlaybook: null,
     newRunSession: 0,
@@ -651,12 +655,12 @@ export const useRunsStore = create<RunsState>((set, get) => {
     setDraftInputs: (id, inputs) =>
       set((state) => {
         // Resolved for the old inputs: the plan of the new inputs resolves them again.
-        const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
+        const { [id]: _dropped, ...resolvedSettings } = state.resolvedSettings;
 
         return {
           // The plan and Start compare the inputs object to tell a draft edited meanwhile.
           drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-          draftResolvedSettings,
+          resolvedSettings,
           startError: null,
           startIssues: [],
         };
@@ -706,8 +710,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
             ...state.draftPlanIssues,
             [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
           },
-          draftResolvedSettings: {
-            ...state.draftResolvedSettings,
+          resolvedSettings: {
+            ...state.resolvedSettings,
             [id]: result.resolved_settings ?? {},
           },
         }));
@@ -718,9 +722,30 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
         // The check itself failed: the flow keeps its plan, and Start checks the draft again.
         set((state) => {
-          const { [id]: _dropped, ...draftResolvedSettings } = state.draftResolvedSettings;
-          return { draftResolvedSettings };
+          const { [id]: _dropped, ...resolvedSettings } = state.resolvedSettings;
+          return { resolvedSettings };
         });
+      }
+    },
+
+    resolveRunSettings: async (runId) => {
+      const detail = get().expandedRuns[runId]?.detail;
+
+      if (detail === null || detail === undefined) {
+        return;
+      }
+
+      try {
+        const result = await validatePlaybookConfig(detail.playbook, {
+          inputs: detail.inputs,
+          settings: detail.settings,
+        });
+
+        set((state) => ({
+          resolvedSettings: { ...state.resolvedSettings, [runId]: result.resolved_settings ?? {} },
+        }));
+      } catch {
+        // The form shows what the playbook writes instead.
       }
     },
 
@@ -746,10 +771,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       const stepErrorFor = (skippedStepIds: string[], resolved?: RunSettings) =>
         describeStepErrors(getStepErrors(detail, draft.settings, skippedStepIds, resolved));
-      const stepError = stepErrorFor(
-        get().draftSkippedSteps[id] ?? [],
-        get().draftResolvedSettings[id],
-      );
+      const stepError = stepErrorFor(get().draftSkippedSteps[id] ?? [], get().resolvedSettings[id]);
 
       if (stepError !== null) {
         set({ startError: stepError, startIssues: [] });

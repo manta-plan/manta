@@ -59,7 +59,7 @@ export type MapFocus = { kind: "entity"; entity: string } | { kind: "route"; ent
 
 export type ChartDrawerMode = "statistics" | "attributes";
 
-export const SPLIT_HEIGHT_DEFAULT = 430;
+/** The limits a drag of the split's height keeps to (px). */
 export const SPLIT_HEIGHT_MIN = 200;
 export const SPLIT_HEIGHT_MAX = 900;
 /** The table's share of the split's width by default, and the limits a drag keeps to. */
@@ -83,9 +83,11 @@ interface LevelState {
   /** The block shown full screen, in a dialog over the page (the table, Map & graph or the chart drawer). */
   expandedBlock: ExpandableBlock | null;
   setExpandedBlock: (block: ExpandableBlock | null) => void;
-  /** The split's height (px) and the table's share of its width. */
-  splitHeight: number;
-  setSplitHeight: (height: number) => void;
+  /** The split's height (px), or null while automatic: the split and the chart drawer share the height equally until the user drags. */
+  splitHeight: number | null;
+  /** Sets the split's height, clamped to SPLIT_HEIGHT_MIN..SPLIT_HEIGHT_MAX; null goes back to automatic. */
+  setSplitHeight: (height: number | null) => void;
+  /** The table's share of the split's width. */
   splitRatio: number;
   setSplitRatio: (ratio: number) => void;
 
@@ -116,7 +118,7 @@ interface LevelState {
   pickedSeries: PickedSeries[];
   togglePickedSeries: (series: PickedSeries) => void;
   setPickedSeries: (series: PickedSeries[]) => void;
-  /** The chart drawer's mode, the statistic chosen (by base name, kept across levels that have it) and the attribute chosen in Attributes mode ("Generator · p_max_pu"). */
+  /** The chart drawer's mode, the statistic chosen (by label, kept across levels that have it) and the attribute chosen in Attributes mode ("Generator · p_max_pu"). */
   chartMode: ChartDrawerMode | null;
   setChartMode: (mode: ChartDrawerMode) => void;
   chartStatistic: string | null;
@@ -148,10 +150,13 @@ export const useLevelStore = create<LevelState>((set) => ({
   setMapGraphOpen: (isMapGraphOpen) => set({ isMapGraphOpen }),
   expandedBlock: null,
   setExpandedBlock: (expandedBlock) => set({ expandedBlock }),
-  splitHeight: SPLIT_HEIGHT_DEFAULT,
+  splitHeight: null,
   setSplitHeight: (height) =>
     set({
-      splitHeight: Math.round(Math.min(SPLIT_HEIGHT_MAX, Math.max(SPLIT_HEIGHT_MIN, height))),
+      splitHeight:
+        height === null
+          ? null
+          : Math.round(Math.min(SPLIT_HEIGHT_MAX, Math.max(SPLIT_HEIGHT_MIN, height))),
     }),
   splitRatio: SPLIT_RATIO_DEFAULT,
   setSplitRatio: (ratio) =>

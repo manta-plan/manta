@@ -6,6 +6,7 @@ import json
 import logging
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 from uuid import UUID, uuid4
@@ -31,7 +32,7 @@ from prefect.client.schemas.filters import (
     LogFilter,
     LogFilterFlowRunId,
 )
-from prefect.client.schemas.objects import TERMINAL_STATES, FlowRun, StateType
+from prefect.client.schemas.objects import TERMINAL_STATES, FlowRun, Log, StateType
 from prefect.deployments import run_deployment
 from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
@@ -213,17 +214,24 @@ def _cancel_flow_run(flow_run_id: UUID) -> FlowRun:
     )
 
 
+def _log_line(log: Log) -> str:
+    """A log message behind the time it was logged at, in UTC to the second:
+    `[2026-12-09 08:07:59 UTC] Solving the model`. A message of several lines, such as a
+    traceback, has the time on its first line only."""
+    return f"[{log.timestamp.astimezone(UTC):%Y-%m-%d %H:%M:%S} UTC] {log.message}"
+
+
 def _read_flow_run_logs(flow_run_id: UUID, offset: int) -> list[str]:
-    """The messages of one flow run's own log, oldest first: at most RUN_LOG_PAGE_SIZE
-    of them, starting after the first `offset`. The log of a child flow run is not part
-    of it."""
+    """The lines of one flow run's own log, oldest first, each as `_log_line` writes it:
+    at most RUN_LOG_PAGE_SIZE of them, starting after the first `offset`. The log of a
+    child flow run is not part of it."""
     with get_client(sync_client=True) as client:
         logs = client.read_logs(
             log_filter=LogFilter(flow_run_id=LogFilterFlowRunId(any_=[flow_run_id])),
             limit=RUN_LOG_PAGE_SIZE,
             offset=offset,
         )
-        return [log.message for log in logs]
+        return [_log_line(log) for log in logs]
 
 
 def _read_block_runs(client, flow_run_id: UUID) -> list[FlowRun]:
@@ -287,6 +295,18 @@ def _flow_run_status(flow_run: FlowRun) -> str:
     return state.type.value
 
 
+def _flow_run_times(flow_run: FlowRun) -> tuple[datetime | None, datetime | None]:
+    """When a flow run started to execute and when it ended.
+
+    Prefect gives a flow run that ends without having run, such as one stopped or
+    failed while still queued, its end time as its start time too. Such a run never
+    started, so it gets no start time here."""
+    start_time, end_time = flow_run.start_time, flow_run.end_time
+    if end_time is not None and start_time == end_time:
+        return None, end_time
+    return start_time, end_time
+
+
 def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
     # TODO(post-MVP): a shortcut for the MVP — the revision a run started from is read
     # back from the parameters Prefect stored on its flow run, since Manta doesn't
@@ -298,7 +318,7 @@ def _flow_run_data_record(flow_run: FlowRun) -> DataRecordResult:
 def _data_record_result(data: dict) -> DataRecordResult:
     """A revision as runner.flows passes it around (RevisionRef.to_dict()), for the API."""
     ref = RevisionRef.from_dict(data)
-    return DataRecordResult(store_url=ref.store, revision_uuid=ref.id)
+    return DataRecordResult(store_url=ref.store, revision_uuid=ref.id, selection=ref.selection)
 
 
 def _flow_run_ids(runs: list[Run]) -> list[UUID]:
@@ -326,7 +346,9 @@ class _Snapshot:
         return self.data["status"]
 
     def record(self, revision: str) -> DataRecordResult:
-        return DataRecordResult(store_url=self.store_url, revision_uuid=UUID(revision))
+        return DataRecordResult(
+            store_url=self.store_url, revision_uuid=UUID(revision), selection={}
+        )
 
     def steps(self) -> list[RunStepResult]:
         return [
@@ -339,9 +361,18 @@ class _Snapshot:
             for step in self.data["steps"]
         ]
 
+    def times(self) -> tuple[datetime | None, datetime | None]:
+        """When the run started and ended. A snapshot has the times of its steps
+        only, so these are the start of its first step and the end of its last."""
+        steps = self.steps()
+        starts = [step.start_time for step in steps if step.start_time is not None]
+        ends = [step.end_time for step in steps if step.end_time is not None]
+        return min(starts, default=None), max(ends, default=None)
+
     def logs(self, step_name: str | None, offset: int) -> list[str]:
         """One page of the recorded log of the playbook's own flow run, or of `step_name`'s
-        block run, as `_read_flow_run_logs` pages a log in Prefect."""
+        block run, as `_read_flow_run_logs` pages a log in Prefect. The lines are as
+        recorded, without the time `_log_line` puts before a line read from Prefect."""
         if step_name is None:
             lines = self.data["logs"]
         else:
@@ -527,7 +558,7 @@ class RunService:
         run_uuid = uuid4()
         run_playbook = self.playbook_service.run_playbook(playbook, settings)
         run_document = run_playbook.to_doc().model_dump(
-            mode="json", by_alias=True, exclude_unset=True
+            mode="json", by_alias=True, exclude_unset=True, exclude_computed_fields=True
         )
 
         flow_run = run_deployment(
@@ -800,8 +831,10 @@ class RunService:
         if snapshot is None:
             flow_run = flow_runs[run.prefect_flow_run_id]
             data_record, status = _flow_run_data_record(flow_run), _flow_run_status(flow_run)
+            start_time, end_time = _flow_run_times(flow_run)
         else:
             data_record, status = snapshot.record(snapshot.data["revision"]), snapshot.status
+            start_time, end_time = snapshot.times()
         return GetRunResult(
             uuid=run.uuid,
             project_uuid=project_uuid,
@@ -811,6 +844,8 @@ class RunService:
             data_record=data_record,
             status=status,
             created_at=run.created_at,
+            start_time=start_time,
+            end_time=end_time,
         )
 
     def _get_run_with_project(

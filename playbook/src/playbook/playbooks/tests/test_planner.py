@@ -45,6 +45,43 @@ def test_a_step_whose_if_is_false_is_removed(capacity_expansion):
     assert paths(plan(capacity_expansion, {})) == [("expand",)]
 
 
+@pytest.mark.parametrize(
+    ("inputs", "expected"),
+    [
+        (
+            {"snapshot": "weekly"},
+            {"partition": {"method": "resample", "resolution": "3h", "property": "seg_weekly"}},
+        ),
+        ({}, {}),
+    ],
+)
+def test_a_with_takes_a_case_and_text_around_an_expression(
+    build_playbook, spec_catalogue, inputs, expected
+):
+    pb = build_playbook(
+        {
+            "name": "x",
+            "initial_data": {"dims": ["snapshot"]},
+            "inputs": {"snapshot": {"type": "string"}},
+            "steps": [
+                {
+                    "id": "partition",
+                    "block": "timeseries_partitioning",
+                    "if": "${{ inputs.snapshot || null }}",
+                    "with": {
+                        "method": "resample",
+                        "resolution": "${{ case(inputs.snapshot == 'weekly', '3h', '1h') }}",
+                        "property": "seg_${{ inputs.snapshot }}",
+                    },
+                }
+            ],
+        },
+        spec_catalogue,
+    )
+    planned = {path: step.settings for path, step in blocks(plan(pb, inputs)).items()}
+    assert planned == expected
+
+
 def test_a_nested_playbook_becomes_a_group_of_its_steps_with_inherited_inputs(
     expand_and_dispatch,
 ):
@@ -62,6 +99,7 @@ def test_a_nested_playbook_becomes_a_group_of_its_steps_with_inherited_inputs(
     settings = {path: step.settings for path, step in blocks(planned).items()}
     assert settings["plan/partition"]["resolution"] == "1h"
     assert settings["partition_weekly"]["resolution"] == "1d"
+    assert blocks(planned)["dispatch"].select == {"period": "2050"}
 
 
 def test_with_sets_a_nested_playbooks_inputs(build_playbook, spec_catalogue):
@@ -99,3 +137,37 @@ def test_a_value_given_to_a_nested_playbook_is_checked_against_its_input(
         plan(pb, {})
     [issue] = raised.value.issues
     assert (issue.kind, issue.step_path, issue.input_path) == ("inputs", ("plan",), ("solver",))
+
+
+@pytest.mark.parametrize("period", [2040, "2040"])
+def test_a_coordinate_selects_its_member_and_a_dict_entry_feeds_a_setting(
+    build_playbook, spec_catalogue, period
+):
+    pb = build_playbook(
+        {
+            "name": "x",
+            "initial_data": {"dims": ["snapshot", "period"]},
+            "inputs": {
+                "period": {"type": "coordinate", "dim": "period", "default": "2050"},
+                "aggregate": {
+                    "type": "dict",
+                    "properties": {"bus": {"type": "string", "default": "busmap_country"}},
+                },
+            },
+            "steps": [
+                {
+                    "id": "expand",
+                    "block": "capacity_expansion",
+                    "select": {"period": "${{ inputs.period }}"},
+                    "with": {"aggregation": {"bus": "${{ inputs.aggregate.bus }}"}},
+                }
+            ],
+        },
+        spec_catalogue,
+    )
+    assert pb.find_issues({"period": period}) == []
+    expand = blocks(plan(pb, {"period": period}))["expand"]
+    assert (expand.select, expand.settings) == (
+        {"period": "2040"},
+        {"aggregation": {"bus": "busmap_country"}},
+    )

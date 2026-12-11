@@ -5,12 +5,15 @@
 from datetime import datetime
 from uuid import UUID
 
+from playbook.blocks import Selection
 from pydantic import BaseModel
 
 
 class DataRecordResult(BaseModel):
     store_url: str
     revision_uuid: UUID
+    selection: Selection
+    """The member of each dimension the revision is narrowed to, empty for the whole revision."""
 
 
 class CreateRunResult(BaseModel):
@@ -37,6 +40,14 @@ class GetRunResult(BaseModel):
 
     status: str
     created_at: datetime
+    """When the run was requested. It can wait in the queue before it starts."""
+
+    start_time: datetime | None = None
+    """When the run started to execute. None while it is queued, and for a run that
+    ended without having started, such as one stopped while queued."""
+
+    end_time: datetime | None = None
+    """When the run reached its final status. None until then."""
 
 
 class GetRunSummaryResult(BaseModel):
@@ -113,7 +124,11 @@ class GetRunLogsResult(BaseModel):
     uuid: UUID
     logs: list[str]
     """One page of log lines, oldest first, starting after the `offset` the request
-    asked for. An empty page means the caller has every line there is so far."""
+    asked for. An empty page means the caller has every line there is so far.
+
+    Each line starts with the time it was logged at, in UTC, such as
+    `[2026-12-09 08:07:59 UTC] Solving the model`. The lines of the example run are
+    the exception: its log was recorded without times."""
 
     run_status: str
     """The status of the whole run, also when the lines are those of one step. The log
