@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 | ADR        | 373                                                                                                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status     | Proposed, 9 December 2026. The optional progress indicators await their own approval. Supersedes the replay of registrations in [ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md).                                                                |
+| Status     | Accepted, 10 December 2026. The optional progress indicators await their own approval. Supersedes the replay of registrations in [ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md).                                                                |
 | Decided in | The issue [#373](https://github.com/manta-plan/manta/issues/373). TODO decision still needs to be formed in ADR-only PR.                                                                                                   |
 
 As discussed in #373, removing the registration replay makes tracking easier in frontend and backend. Additionally, the ADR proposes to unify replies to endpoints that need the session with a single 409 code, when the session is suspended and only resume it on explicit request.
