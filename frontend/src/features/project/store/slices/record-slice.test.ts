@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   listRevisions: vi.fn(),
   putRegistration: vi.fn(),
   openSession: vi.fn(),
+  onSessionOpened: vi.fn(() => () => {}),
 }));
 vi.mock("../../lib/record-server/api", () => api);
 vi.mock(

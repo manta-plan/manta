@@ -10,7 +10,10 @@ import { BUILT_IN_QUERIES } from "./result-queries";
 import { conditions, elementSql, runResultSql } from "./record-result-source";
 import { EMPTY_FILTERS } from "./inspect-filters";
 
-const api = vi.hoisted(() => ({ putRegistration: vi.fn() }));
+const api = vi.hoisted(() => ({
+  putRegistration: vi.fn(),
+  onSessionOpened: vi.fn(() => () => {}),
+}));
 vi.mock("../../project/lib/record-server/api", () => api);
 
 describe("result reads", () => {

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { clearSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
+import { readNdjson } from "./ndjson";
 
 export function getJson<ResponseBody>(url: string) {
   return requestJson<ResponseBody>(url);
@@ -57,6 +58,33 @@ export function postStream(url: string, body: unknown, signal?: AbortSignal) {
     body: JSON.stringify(body),
     signal,
   });
+}
+
+/**
+ * Posts `body` and returns the lines of the `application/x-ndjson` answer as parsed JSON, in the
+ * order they arrive. Like `postJson`, a failure before the first line is an `ApiError` thrown by
+ * this call; the lines are read as the caller iterates.
+ */
+export function postNdjson(url: string, body: unknown): Promise<AsyncIterable<unknown>> {
+  return requestNdjson(url, "POST", body);
+}
+
+/** The `PUT` of `postNdjson`. */
+export function putNdjson(url: string, body: unknown): Promise<AsyncIterable<unknown>> {
+  return requestNdjson(url, "PUT", body);
+}
+
+async function requestNdjson(url: string, method: string, body: unknown) {
+  const response = await authorisedFetch(url, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/x-ndjson",
+    },
+    body: JSON.stringify(body),
+  });
+
+  return readNdjson(response.body ?? new Response("").body!);
 }
 
 async function requestJson<ResponseBody>(url: string, init: RequestInit = {}) {

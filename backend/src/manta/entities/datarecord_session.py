@@ -4,9 +4,8 @@
 
 from datetime import datetime
 from enum import StrEnum
-from uuid import UUID
 
-from sqlalchemy import ARRAY, DateTime, ForeignKey, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from manta.entities.base import Base
@@ -33,20 +32,3 @@ class DatarecordSession(Base):
     endpoint: Mapped[str | None]
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class DatarecordSessionRegistration(Base):
-    __tablename__ = "datarecord_session_registrations"
-    __table_args__ = (UniqueConstraint("datarecord_session_id", "name"),)
-
-    updated_at = None
-
-    datarecord_session_id: Mapped[int] = mapped_column(
-        ForeignKey("datarecord_sessions.id", ondelete="CASCADE")
-    )
-    name: Mapped[str]
-    kind: Mapped[str]
-    store: Mapped[str]
-    revision_uuid: Mapped[UUID]
-    before_revision_uuid: Mapped[UUID | None]
-    packs: Mapped[list[str]] = mapped_column(ARRAY(Text))

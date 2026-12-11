@@ -49,7 +49,7 @@ This includes a decision made for the MVP and revisited after it.
 | --- | ----- | ------ |
 | [303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md) | Read and edit datarecord stores through one session container per user and project | Proposed |
 | [328](0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md) | Serve the backend from several workers that share their limits through files | Implemented |
-| [373](0373-keep-registrations-only-in-the-running-session.md) | Keep registrations only in the running session, and register them again after a restart | Accepted |
+| [373](0373-keep-registrations-only-in-the-running-session.md) | Keep registrations only in the running session, and register them again after a restart | Implemented |
 | [457](0457-limit-the-memory-and-cpu-of-each-container-and-not-the-number-of-sessions.md) | Limit the memory and CPU of each container, and not the number of sessions | Implemented |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented, superseded in part by ADR 666 |
 | [571](0571-answer-the-chat-with-gemini-from-the-docs-and-runs.md) | Answer the in-app chat with Claude, from the docs and the user's runs | Proposed |

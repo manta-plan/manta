@@ -73,6 +73,7 @@ class DatarecordCommitService:
                 f"reference that points to a {SCENARIO} revision",
             )
         api = self.sessions.running(project, user)
+        self.sessions.require_answering(api)
         claim = dr_store.claim(parent=parent, meta={KIND: SCENARIO, CREATED_BY: str(user.uuid)})
         with _unreferenced(claim.id, UnreadableSessionAnswerError):
             manifest = self.sessions.commit(

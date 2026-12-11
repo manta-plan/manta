@@ -5,6 +5,7 @@
 import * as duckdb from "@duckdb/duckdb-wasm";
 import { getValidAccess } from "../../../auth/session";
 import { openSession } from "./api";
+import { registrationMissing } from "./missing-registration";
 
 // The one place that knows how the browser reaches a project's datarecord
 // session: DuckDB-Wasm in a worker, the Quack extension, and an ATTACH of the
@@ -40,17 +41,6 @@ export function connectionStatus(): ConnectionStatus {
 export function onConnectionStatus(listener: (status: ConnectionStatus) => void): () => void {
   statusListeners.add(listener);
   return () => statusListeners.delete(listener);
-}
-
-// Told after a project's session was started again, with the registrations
-// the backend could not replay: the ones to register again.
-const restartListeners = new Set<(project: string, skipped: string[]) => void>();
-
-export function onSessionRestarted(
-  listener: (project: string, skipped: string[]) => void,
-): () => void {
-  restartListeners.add(listener);
-  return () => restartListeners.delete(listener);
 }
 
 // The server drops a link it hasn't heard from within its heartbeat timeout.
@@ -121,14 +111,11 @@ async function attach(
 }
 
 // Opens the project's session (starting it if it isn't running), then attaches
-// it. The backend replays the registrations it had; the app registers again
-// only those it could not.
+// it. A session that started again has no registrations: openSession tells the
+// registrations, which forget theirs, and each reader registers again.
 async function openAndAttach(connection: duckdb.AsyncDuckDBConnection, project: string) {
   const opened = await openSession(project);
   await attach(connection, project, opened.quack.token);
-  if (opened.generation > 1 || opened.skipped_registrations.length > 0) {
-    for (const listener of restartListeners) listener(project, opened.skipped_registrations);
-  }
 }
 
 /**
@@ -211,7 +198,9 @@ async function connect(): Promise<duckdb.AsyncDuckDBConnection> {
   const bundle = await duckdb.selectBundle(duckdb.getJsDelivrBundles());
   // A cross-origin worker script can't be started directly; a blob can import it.
   const bootstrap = URL.createObjectURL(
-    new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], { type: "text/javascript" }),
+    new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], {
+      type: "text/javascript",
+    }),
   );
   const worker = new Worker(bootstrap);
   URL.revokeObjectURL(bootstrap);
@@ -247,8 +236,18 @@ export async function reconnectRecord(project: string): Promise<void> {
 // or when the bearer token expired.
 const SESSION_GONE = /Conflict|Bad Gateway|HTTP 502|Invalid connection id|Unauthorized/i;
 
-const isSessionGone = (error: unknown) =>
-  SESSION_GONE.test(error instanceof Error ? error.message : String(error));
+// What the session reports for a read of a registration it does not hold: the
+// session started again, or another client's did, since it was registered.
+const MISSING_REGISTRATION = /Catalog Error: .*schema "(?:manta\.)?([vd][0-9a-f]{20}[0-9a-f-]*)/;
+
+const missingRegistration = (error: unknown) => MISSING_REGISTRATION.exec(messageOf(error))?.[1];
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const isSessionGone = (error: unknown) => SESSION_GONE.test(messageOf(error));
+
+const isRetryable = (error: unknown) =>
+  isSessionGone(error) || missingRegistration(error) !== undefined;
 
 // Arrow values as plain JSON-ish values: BIGINT counts become numbers, lists
 // and structs become arrays and objects.
@@ -282,21 +281,35 @@ async function runOn(
 }
 
 // Runs in the browser's DuckDB on `project`'s session; `r.<schema>.<view>`
-// reads the session's views. A query the session could not answer because it
-// is gone, or because the token expired, is repeated once on a session opened
-// again. Once `signal` aborts, the query fails before it waits for or starts
+// reads the session's views. `prepare` runs before each attempt: it registers
+// what the query reads. A query the session could not answer because it is
+// gone, because the token expired, or because a registration it reads is
+// missing, is repeated once on a session opened again, after `prepare` ran
+// again; a registration it names as missing is forgotten first, so `prepare` makes it again. Once `signal` aborts, the query fails before it waits for or starts
 // an attach.
-export async function query<T>(project: string, sql: string, signal?: AbortSignal): Promise<T[]> {
+export async function query<T>(
+  project: string,
+  sql: string,
+  signal?: AbortSignal,
+  prepare?: () => Promise<unknown>,
+): Promise<T[]> {
   const db = await connection();
+  const attempt = async () => {
+    signal?.throwIfAborted();
+    await prepare?.();
+    return runOn(db, project, sql, signal);
+  };
   let table;
   try {
     try {
-      table = await runOn(db, project, sql, signal);
+      table = await attempt();
     } catch (error) {
-      if (!isSessionGone(error)) throw error;
+      if (!isRetryable(error)) throw error;
       signal?.throwIfAborted();
+      const missing = missingRegistration(error);
+      if (missing) registrationMissing(project, missing);
       await reopen(db, project);
-      table = await runOn(db, project, sql, signal);
+      table = await attempt();
     }
   } catch (error) {
     if (isSessionGone(error)) setStatus("disconnected");
@@ -308,9 +321,14 @@ export async function query<T>(project: string, sql: string, signal?: AbortSigna
 
 // Runs entirely in the session, next to the data: for joins and aggregations
 // over the attribute views, where only the result should travel.
-export function serverQuery<T>(project: string, sql: string, signal?: AbortSignal): Promise<T[]> {
+export function serverQuery<T>(
+  project: string,
+  sql: string,
+  signal?: AbortSignal,
+  prepare?: () => Promise<unknown>,
+): Promise<T[]> {
   if (sql.includes("$$")) throw new Error("serverQuery: the SQL may not contain $$");
-  return query<T>(project, `FROM quack_query_by_name('r', $$${sql}$$)`, signal);
+  return query<T>(project, `FROM quack_query_by_name('r', $$${sql}$$)`, signal, prepare);
 }
 
 // A SQL string literal.

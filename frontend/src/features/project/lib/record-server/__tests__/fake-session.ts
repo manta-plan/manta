@@ -108,6 +108,5 @@ export function openedSession(project: string, opens: number) {
     status: "running",
     generation: opens,
     quack: { uri: "quack:localhost:5173", token: `quack-${project}-${opens}` },
-    skipped_registrations: [],
   };
 }
