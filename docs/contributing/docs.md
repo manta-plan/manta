@@ -10,7 +10,7 @@ You need [pixi](https://pixi.prefix.dev/) for the site and [uv](https://docs.ast
 
 ## Build and serve the site
 
-The site is built with [Zensical](https://zensical.org/) from `mkdocs.yml`, in the pixi environment at the repository root.
+[Zensical](https://zensical.org/) builds the site from `mkdocs.yml`, in the pixi environment at the repository root.
 To preview it while you edit, run this from the repository root:
 
 ```bash
@@ -25,9 +25,9 @@ pixi run docs-build
 ```
 
 The build is strict, so a dead link or a missing anchor fails it.
-The site is written to `.docs/`, which git ignores.
+The build writes the site to `.docs/`, which git ignores.
 
-## Pages pulled in from the READMEs
+## Edit a page pulled in from the READMEs
 
 Installation and most contributing pages contain sections of `README.md`, `CONTRIBUTING.md`, and the package READMEs.
 Each page includes a section with a snippet, `--8<-- "README.md:docs-install"`, which takes the text between the `[start:docs-install]` and `[end:docs-install]` markers.
@@ -38,9 +38,10 @@ A link in a pulled-in section that points outside `docs/` is a full GitHub URL, 
 
 The [REST API](../reference/backend/rest-api.md) page is generated from `docs/reference/backend/openapi.json`, the OpenAPI schema of the backend's v1 routes.
 `pixi run docs-build` and `pixi run docs-serve` regenerate the page first, with `tools/docs/gen_rest_api.py`.
-The page itself is ignored by git, so edit the generator rather than the page.
+Git ignores the page itself, so edit the generator rather than the page.
 
-The schema is committed, and you export it again whenever you change a route, a request or a result:
+The schema is committed.
+Whenever you change a route, a request, or a result, export it again:
 
 ```bash
 pixi run docs-openapi
@@ -52,7 +53,8 @@ CI exports the schema on every pull request and fails if the result differs from
 
 ## Add a how-to guide
 
-Every how-to guide is a page in `docs/howto/`, and the table on the [how-to landing page](../howto/index.md) is generated from the guides.
+Every how-to guide is a page in `docs/howto/`.
+The table on the [how-to landing page](../howto/index.md) is generated from the guides.
 To add a guide, start the page with a YAML block (front matter), above the licence header:
 
 ```yaml
@@ -76,9 +78,9 @@ The [playbook schema](../reference/playbook/schema.md) page is generated from `p
 To regenerate it alone, run `pixi run docs-playbook-schema`.
 Git ignores the page, so edit the generator rather than the page.
 
-## Writing rules
+## Find the rules a page follows
 
-The rules for a page live in two agent skills in `.claude/skills/`.
-`docs-writing` sets what kind of page to write and how each kind is shaped.
-`prose-writing` sets the reader, the voice, and the words, for pages, pull requests, and issues alike.
-Each skill has a `project.md` beside it with the rules that are Manta's own.
+The rules for a page live in two agent skills, each a single `SKILL.md` in its own folder of `.claude/skills/`.
+A docs page follows both.
+[`docs-writing`](https://github.com/manta-plan/manta/blob/main/.claude/skills/docs-writing/SKILL.md) sets the kind of a page, its place in the nav, and its shape: how it opens, how its examples, headings, and diagrams work, and what stays off it.
+[`prose-writing`](https://github.com/manta-plan/manta/blob/main/.claude/skills/prose-writing/SKILL.md) sets the reader, the sentence flow, the voice, and the project's own words, for every page, docstring, pull request, issue, commit message, and message in the code.
