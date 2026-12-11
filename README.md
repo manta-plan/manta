@@ -351,6 +351,7 @@ The workflow checks that each input is a number before it builds anything, and l
 The defaults in `backend/.env` are for a `c4-highmem-4` VM, which has 4 virtual cores and 31 GB of memory.
 If you deploy to another machine type, consider other values for the settings that depend on the machine.
 The table below shows those settings, with the values for two larger machine types.
+It also has the memory limit of a session, which is the same on every machine.
 
 | Setting                              | `c4-highmem-4`, the default | `c4-highmem-48` | `c4-highmem-96` |
 | ------------------------------------ | --------------------------- | --------------- | --------------- |
@@ -359,6 +360,7 @@ The table below shows those settings, with the values for two larger machine typ
 | `MANTA_MAX_CONCURRENT_RUNS_PER_USER` | 1                           | 2               | 2               |
 | `MANTA_BLOCK_MEMORY_LIMIT_MB`        | 10240                       | 12288           | 12288           |
 | `MANTA_BLOCK_CPU_LIMIT`              | 1                           | 1               | 1               |
+| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 1536                        | 1536            | 1536            |
 | `DATARECORD_SESSION_CPU_LIMIT`       | 1                           | 2               | 2               |
 | `GUEST_LOGINS_PER_HOUR`              | 60                          | 300             | 600             |
 | `APP_WORKERS`                        | 2                           | 4               | 4               |
