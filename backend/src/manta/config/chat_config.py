@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 from google.auth.exceptions import DefaultCredentialsError, RefreshError
 from google.auth.transport.requests import Request
 
+from manta.services.worker_state import SharedSlots, worker_state_path
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _API_KEY_MODE = "api_key"
@@ -224,8 +226,8 @@ def chat_timeout_seconds() -> float:
 
 
 def chat_daily_message_limit() -> int:
-    """Messages one user may send in any 24 hours. Counted in memory, per process
-    (see ChatUsageWindow)."""
+    """Messages one user may send in any 24 hours, counted over every worker of the
+    backend (see ChatUsageWindow)."""
     load_dotenv()
     return int(os.environ.get("CHAT_DAILY_MESSAGE_LIMIT", "50"))
 
@@ -238,7 +240,7 @@ def get_chat_http_client() -> httpx2.Client:
 
 
 @lru_cache
-def get_chat_slots() -> threading.BoundedSemaphore:
-    """Bounds the answers generated at once in this process. Each one holds a worker
-    thread."""
-    return threading.BoundedSemaphore(chat_max_concurrent())
+def get_chat_slots() -> SharedSlots:
+    """Bounds the answers generated at once, over every worker of the backend. Each one
+    holds a request thread."""
+    return SharedSlots(chat_max_concurrent(), worker_state_path("chat-slots"))

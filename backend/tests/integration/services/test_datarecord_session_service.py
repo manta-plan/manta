@@ -29,6 +29,7 @@ from manta.entities import (
 )
 from manta.routes.v1.requests.datarecord_session_request import PutDatarecordSessionViewRequest
 from manta.services.datarecord_session_service import DatarecordSessionService, idle_cutoff
+from manta.services.quack_upstreams import QuackUpstreams
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
 from manta.services.results.datarecord_session_result import (
     CommitDatarecordSessionResult,
@@ -36,6 +37,7 @@ from manta.services.results.datarecord_session_result import (
     OpenDatarecordSessionLine,
 )
 from manta.services.user_service import UserService
+from manta.services.worker_state import worker_state_path
 
 BUCKET = dotenv_values(Path(__file__).resolve().parents[3] / ".env")["S3_BUCKET"]
 
@@ -57,7 +59,14 @@ def _service(
     db_engine: Engine, launcher: FakeDatarecordSessionLauncher
 ) -> Iterator[DatarecordSessionService]:
     with Session(db_engine) as db:
-        yield DatarecordSessionService(db, UserService(db), launcher, launcher.http, BUCKET)
+        yield DatarecordSessionService(
+            db,
+            UserService(db),
+            launcher,
+            launcher.http,
+            BUCKET,
+            QuackUpstreams(worker_state_path(f"quack-upstreams-{uuid4()}")),
+        )
 
 
 def _open_lines(

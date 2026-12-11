@@ -619,6 +619,89 @@ def test_quack_auth_advances_last_used_at_at_most_once_a_minute(
     assert (stored > last_used) == advanced
 
 
+def test_quack_auth_answers_a_repeated_check_without_the_database(
+    datarecord_session_api: TestClient,
+    db_engine: Engine,
+    admin_headers: dict[str, str],
+    project_uuid: str,
+    session_url: str,
+) -> None:
+    # Given an open session that Caddy checked once, and then last used two minutes ago
+    datarecord_session_api.post(session_url, headers=admin_headers)
+    headers = {**admin_headers, "X-Manta-Project": project_uuid}
+    first = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
+    last_used = datetime.now(UTC) - timedelta(minutes=2)
+    project_id = select(Project.id).filter_by(uuid=project_uuid).scalar_subquery()
+    of_project = DatarecordSession.project_id == project_id
+    with Session(db_engine) as db:
+        db.execute(update(DatarecordSession).where(of_project).values(last_used_at=last_used))
+        db.commit()
+
+    # When Caddy checks the next Quack request with the same token
+    second = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
+
+    # Then the answer is the remembered one, and the session's row was not written
+    assert second.status_code == 204
+    assert second.headers["X-Session-Upstream"] == first.headers["X-Session-Upstream"]
+    with Session(db_engine) as db:
+        stored = db.scalar(select(DatarecordSession.last_used_at).where(of_project))
+    assert stored == last_used, "a remembered answer does not touch the session"
+
+
+@pytest.mark.parametrize("reopened", [False, True], ids=["suspended", "reopened"])
+def test_quack_auth_forgets_the_container_of_a_stopped_session(
+    datarecord_session_api: TestClient,
+    datarecord_session_launcher: FakeDatarecordSessionLauncher,
+    admin_headers: dict[str, str],
+    project_uuid: str,
+    session_url: str,
+    reopened: bool,
+) -> None:
+    # Given an open session that Caddy checked, then suspended, and maybe opened again
+    datarecord_session_api.post(session_url, headers=admin_headers)
+    headers = {**admin_headers, "X-Manta-Project": project_uuid}
+    first = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
+    datarecord_session_api.delete(session_url, headers=admin_headers)
+    if reopened:
+        datarecord_session_api.post(session_url, headers=admin_headers)
+
+    # When Caddy checks the next Quack request with the same token
+    second = datarecord_session_api.get(QUACK_AUTH_URL, headers=headers)
+
+    # Then the stopped container is never the upstream
+    assert first.status_code == 204
+    if reopened:
+        [endpoint] = datarecord_session_launcher.running
+        assert second.headers["X-Session-Upstream"] == f"{endpoint}:9494"
+        assert second.headers["X-Session-Upstream"] != first.headers["X-Session-Upstream"]
+    else:
+        assert second.status_code == 409
+        assert "X-Session-Upstream" not in second.headers
+
+
+def test_quack_auth_remembers_an_answer_for_its_token_only(
+    datarecord_session_api: TestClient,
+    admin_headers: dict[str, str],
+    second_user_headers: dict[str, str],
+    project_uuid: str,
+    session_url: str,
+) -> None:
+    # Given an open session that Caddy checked for its owner
+    datarecord_session_api.post(session_url, headers=admin_headers)
+    datarecord_session_api.get(
+        QUACK_AUTH_URL, headers={**admin_headers, "X-Manta-Project": project_uuid}
+    )
+
+    # When Caddy checks a Quack request of another user for the same project
+    response = datarecord_session_api.get(
+        QUACK_AUTH_URL, headers={**second_user_headers, "X-Manta-Project": project_uuid}
+    )
+
+    # Then it is refused without an upstream
+    assert response.status_code == 403
+    assert "X-Session-Upstream" not in response.headers
+
+
 @pytest.mark.parametrize(
     ("auth", "project", "status_code"),
     [

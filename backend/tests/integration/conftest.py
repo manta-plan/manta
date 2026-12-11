@@ -39,6 +39,7 @@ from manta.config.datarecord_config import get_datarecord_workspace
 from manta.config.datarecord_session_config import (
     get_datarecord_session_http,
     get_datarecord_session_launcher,
+    get_quack_upstreams,
 )
 from manta.config.keycloak_config import get_keycloak_openid, get_signing_keys
 from manta.config.keycloak_signing_keys import SigningKeyCache
@@ -50,6 +51,8 @@ from manta.services.datarecord_session_launcher import (
     DockerDatarecordSessionLauncher,
 )
 from manta.services.example_data_service import ExampleDataService
+from manta.services.quack_upstreams import QuackUpstreams
+from manta.services.worker_state import worker_state_path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DOCKER_DIR = REPO_ROOT / "docker"
@@ -426,6 +429,8 @@ def app_env(
         "EXAMPLE_DATA_STORES": EXAMPLE_STORE,
         "MANTA_MAX_CONCURRENT_RUNS_PER_USER": str(MAX_CONCURRENT_RUNS_PER_USER),
         "DATARECORD_SESSION_SWEEP": "false",
+        # More than one, so a limit that one worker alone kept shows as a failing test.
+        "APP_WORKERS": "2",
     }
 
 
@@ -434,17 +439,8 @@ def _run_app(env: dict[str, str]) -> Iterator[str]:
     port = _free_port()
     base_url = f"http://127.0.0.1:{port}"
     process = subprocess.Popen(  # noqa: S603 — fixed args, no untrusted input
-        [
-            sys.executable,
-            "-m",
-            "uvicorn",
-            "manta.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ],
-        env=env,
+        [sys.executable, "-m", "manta"],
+        env={**env, "APP_HOST": "127.0.0.1", "APP_PORT": str(port)},
     )
     try:
         _wait_until_healthy(base_url, process)
@@ -548,8 +544,8 @@ def chat_app_server(
     own. Started after it, so migrations and example data are already in place.
 
     One answer at a time, so a test can fill the only slot, and a daily limit low
-    enough for a test to reach. That limit is counted per user in the app's memory
-    for the whole session, so a test that uses it up must be a file's last one."""
+    enough for a test to reach. That limit is counted per user for as long as the app
+    runs, so a test that uses it up must be a file's last one."""
     env = {
         **app_env,
         "EXAMPLE_DATA_SEED": "false",
@@ -606,10 +602,12 @@ def _routes_in_process(
     signing_keys = SigningKeyCache(fetch_jwks=kc_oidc_client.certs, ttl_seconds=600)
     app = FastAPI()
     app.include_router(v1_router)
+    quack_upstreams = QuackUpstreams(worker_state_path(f"quack-upstreams-{uuid4()}"))
     app.dependency_overrides = {
         get_db_session: db_session,
         get_keycloak_openid: lambda: kc_oidc_client,
         get_signing_keys: lambda: signing_keys,
+        get_quack_upstreams: lambda: quack_upstreams,
         **overrides,
     }
     return app

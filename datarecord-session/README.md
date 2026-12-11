@@ -28,6 +28,10 @@ The session reads its inputs from the environment.
 The session never reads the `AWS_*` variables.
 It reports healthy once Quack serves.
 
+The session has no setting for memory or threads.
+DuckDB reads the memory limit and the CPU limit of the container the session runs in: it keeps its own memory below 80% of the memory limit by moving data to temporary files, and starts one thread per CPU of the CPU limit.
+The backend sets both limits when it starts the container, from `DATARECORD_SESSION_MEMORY_LIMIT_MB` and `DATARECORD_SESSION_CPU_LIMIT`.
+
 ## Internal API
 
 Every call needs the header `Authorization: Bearer <API secret>`, and gets `401` without it.

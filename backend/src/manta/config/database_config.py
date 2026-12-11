@@ -11,6 +11,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from manta.config.app_config import request_threads
+
+SWEEP_CONNECTIONS = 1
+"""The connections a worker uses outside its request threads: the sweep of unused
+datarecord sessions has one."""
+
 
 def database_url() -> str:
     load_dotenv()
@@ -24,7 +30,20 @@ def database_url() -> str:
 
 @lru_cache
 def get_engine() -> Engine:
-    return create_engine(database_url())
+    """The engine of this worker, with a connection for each thread it runs requests on.
+
+    A request keeps its connection while it waits on Keycloak, S3 or Docker. With fewer
+    connections than threads, the requests that overlap run out of them, and each
+    further request fails after 30 seconds. Half of the connections stay open between
+    requests.
+    """
+    threads = request_threads()
+    kept_open = max(threads // 2, 1)
+    return create_engine(
+        database_url(),
+        pool_size=kept_open,
+        max_overflow=threads - kept_open + SWEEP_CONNECTIONS,
+    )
 
 
 def get_db_session() -> Generator[Session]:

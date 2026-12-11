@@ -5,7 +5,7 @@
 from collections.abc import Mapping
 
 from fastapi import Depends, HTTPException
-from playbook.blocks import Catalogue
+from playbook.blocks import BlockSpec, Catalogue
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
@@ -32,6 +32,7 @@ from playbook.playbooks.syntax import CoordinateInput, DictInput, InputSpec, Lis
 from playbook_library import library_catalogue
 from playbook_library.playbooks import LibraryPlaybook, library_playbooks
 
+from manta.config.block_limit_config import solver_threads
 from manta.services.results.playbook_result import (
     GetPlaybookResult,
     ListPlaybooksResult,
@@ -41,6 +42,9 @@ from manta.services.results.playbook_result import (
     PlaybookSummaryResult,
     ValidatePlaybookConfigResult,
 )
+
+SOLVER_THREADS = ("optimize_config", "solver_options", "threads")
+"""The path of the setting that tells the solver of a block how many threads to start."""
 
 
 def _build_issue_result(issue: PlaybookIssue) -> PlaybookIssueResult:
@@ -141,6 +145,63 @@ def _settings_by_step_id(playbook: Playbook, settings: Mapping[str, object]) -> 
     return by_step_id
 
 
+def _has_setting(block: BlockSpec, path: tuple[str, ...]) -> bool:
+    """Whether the config schema of `block` has the setting at `path`."""
+    schema = block.config_schema
+    for name in path:
+        schema = _referred(schema, block.config_schema).get("properties", {}).get(name)
+        if schema is None:
+            return False
+    return True
+
+
+def _referred(schema: Mapping, root: Mapping) -> Mapping:
+    """Return the definition in `root` that `schema` refers to, or `schema` without a `$ref`."""
+    ref = schema.get("$ref")
+    return schema if ref is None else root["$defs"][ref.removeprefix("#/$defs/")]
+
+
+def _under(path: tuple[str, ...], value: object) -> object:
+    """Return `value` under `path`, as one nested mapping for each name of the path."""
+    for name in reversed(path):
+        value = {name: value}
+    return value
+
+
+def _solver_thread_settings(playbook: Playbook, threads: int) -> dict[str, object]:
+    """Return `threads` as the solver thread count of each block step that has that setting,
+    in `playbook` and in its nested playbooks, in the shape that `apply_settings` takes."""
+    settings: dict[str, object] = {}
+    for step in playbook.steps:
+        match step:
+            case BlockStep() if _has_setting(step.block, SOLVER_THREADS):
+                settings[step.id] = _under(SOLVER_THREADS, threads)
+            case PlaybookStep():
+                nested = _solver_thread_settings(step.playbook, threads)
+                if nested:
+                    settings[step.id] = nested
+    return settings
+
+
+def _with_installation_settings(playbook: Playbook) -> Playbook:
+    """Return `playbook` with the settings that this installation sets for every run.
+
+    Under a CPU limit on the block containers (`MANTA_BLOCK_CPU_LIMIT`), these are the
+    solver threads of each step that has that setting (see `solver_threads`). A container
+    under a CPU limit still sees every core of the machine, so the solver would otherwise
+    start more threads than can run at once. Without a limit the playbook is returned as
+    it is.
+
+    Raises:
+        PlaybookHasIssuesError: If the playbook sets the solver threads of a step through
+            an expression.
+    """
+    threads = solver_threads()
+    if threads is None:
+        return playbook
+    return apply_settings(playbook, _solver_thread_settings(playbook, threads))
+
+
 def _skipped_step_paths(playbook: Playbook, planned: PlannedGroup) -> list[list[str]]:
     """Return the path of each step of `playbook` that is not in `planned`, in playbook order.
 
@@ -190,7 +251,8 @@ class PlaybookService:
         return ListPlaybooksResult(items=items, total=len(items))
 
     def get_playbook(self, playbook_name: str) -> GetPlaybookResult:
-        library_playbook, playbook = self._get_library_playbook(playbook_name)
+        library_playbook, written = self._get_library_playbook(playbook_name)
+        playbook = _with_installation_settings(written)
         return GetPlaybookResult(
             name=playbook_name,
             inputs=effective_inputs(playbook),
@@ -205,14 +267,16 @@ class PlaybookService:
         `settings` has the settings of a step under its path (see `_block_step_paths`).
         The default settings of the library playbook are merged into the `with` of each
         step first, and then the settings of the run, with `apply_settings`. So a run
-        can replace a default.
+        can replace a default. The settings of this installation are merged last (see
+        `_with_installation_settings`), so a run cannot replace those.
 
         Raises:
             PlaybookHasIssuesError: If a setting cannot be applied.
         """
         library_playbook, playbook = self._get_library_playbook(playbook_name)
         with_defaults = apply_settings(playbook, library_playbook.default_settings)
-        return apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
+        of_the_run = apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
+        return _with_installation_settings(of_the_run)
 
     def find_config_issues(
         self, playbook_name: str, inputs: dict, settings: Mapping[str, object]

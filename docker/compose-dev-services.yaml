@@ -150,6 +150,9 @@ services:
       MANTA_BLOCK_SOURCES: ${MANTA_BLOCK_SOURCES}
       MANTA_BLOCK_LOGGERS: ${MANTA_BLOCK_LOGGERS}
       MANTA_BLOCK_TIMEOUT_SECONDS: ${MANTA_BLOCK_TIMEOUT_SECONDS}
+      # The memory and CPU limits of every block container. 0 is no limit.
+      MANTA_BLOCK_MEMORY_LIMIT_MB: ${MANTA_BLOCK_MEMORY_LIMIT_MB}
+      MANTA_BLOCK_CPU_LIMIT: ${MANTA_BLOCK_CPU_LIMIT}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
     depends_on:
@@ -333,9 +336,11 @@ networks:
   # A fixed subnet, so the frontend's Caddy can have a fixed address (see
   # compose-dev-fullstack.yaml) that the backend trusts for X-Forwarded-For.
   # Dynamic addresses come only from ip_range, so no other container can get
-  # the Caddy address, even when the frontend isn't running.
+  # the Caddy address, even when the frontend isn't running. Each datarecord
+  # session and each running block takes one, so ip_range also caps how many
+  # of those run at once: about 2000 here.
   default:
     ipam:
       config:
-        - subnet: 172.30.0.0/24
-          ip_range: 172.30.0.128/25
+        - subnet: 172.30.0.0/20
+          ip_range: 172.30.8.0/21
