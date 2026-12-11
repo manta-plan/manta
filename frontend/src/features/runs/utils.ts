@@ -8,6 +8,24 @@ export function formatRunStartedAt(startedAt: string) {
   return format(new Date(startedAt), "MMM d, HH:mm");
 }
 
+/**
+ * The whole seconds between a run's start and its end, or until `now` for a run that has
+ * not ended. null for a run that has not started.
+ */
+export function runDurationSeconds(
+  startTime: string | null,
+  endTime: string | null,
+  now: Date = new Date(),
+) {
+  if (startTime === null) {
+    return null;
+  }
+
+  const end = endTime === null ? now : new Date(endTime);
+
+  return Math.max(0, Math.round((end.getTime() - new Date(startTime).getTime()) / 1000));
+}
+
 export function formatRunDuration(durationSeconds: number | null) {
   if (durationSeconds === null) {
     return "-";

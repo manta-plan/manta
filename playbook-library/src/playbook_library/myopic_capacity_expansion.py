@@ -16,6 +16,7 @@ from playbook_library.pypsa_helpers import (
     investment_periods,
     nominal_attr,
     optimize_network,
+    pin_capacity,
     prepare_network,
     remove_other_period_constraints,
     remove_unbuilt_cohorts,
@@ -67,9 +68,8 @@ class MyopicCapacityExpansion(PyPSABlock[MyopicCapacityExpansionConfig]):
         """Carry what `previous` built into `n`, the network of the next investment period.
 
         Every extendable asset of an earlier build year that was active in the investment
-        period of `previous` keeps the capacity built there and can no longer be extended,
-        whatever its lifetime. Its minimum capacity becomes that capacity too, so it never
-        meets a minimum above what was built.
+        period of `previous` keeps the capacity built there, pinned as `pin_capacity` pins
+        it, whatever its lifetime.
         """
         (period,) = n.investment_periods
         for c in n.components[BUILT_COMPONENTS]:
@@ -79,10 +79,7 @@ class MyopicCapacityExpansion(PyPSABlock[MyopicCapacityExpansionConfig]):
             before = previous.c[c.name].static[active]
             earlier = static.index[static[attr + "_extendable"] & (static.build_year < period)]
             fixed = earlier.intersection(before.index)
-            built = before.loc[fixed, attr + "_opt"]
-            static.loc[fixed, attr] = built
-            static.loc[fixed, attr + "_min"] = built
-            static.loc[fixed, attr + "_extendable"] = False
+            pin_capacity(static, attr, before.loc[fixed, attr + "_opt"])
 
     @staticmethod
     def storage_per_period(n: pypsa.Network) -> None:
