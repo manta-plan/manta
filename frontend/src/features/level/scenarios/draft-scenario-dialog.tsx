@@ -16,6 +16,7 @@ import {
   DraftNotice,
   SECONDARY_BUTTON_CLASS,
 } from "./dialog-parts";
+import { draftParent } from "./draft-parent";
 
 // Making a draft scenario (from the scenario the Build tab shows), or
 // renaming one. A draft's change set, what the backend will be handed, can
@@ -45,12 +46,7 @@ export function DraftScenarioDialog() {
 
   const revisions = record?.info.revisions ?? [];
   const parentName = editing?.parent ?? record?.scenario ?? null;
-  const shown = revisions.find((revision) => revision.name === parentName);
-  // A run result isn't listed in the Scenarios panel: a draft starts from its scenario.
-  const parent =
-    shown?.kind === "result" && shown.parent
-      ? (revisions.find((revision) => revision.name === shown.parent) ?? shown)
-      : shown;
+  const parent = draftParent(revisions, parentName);
   const taken = drafts.some(
     (draft) =>
       draft.id !== editing?.id &&

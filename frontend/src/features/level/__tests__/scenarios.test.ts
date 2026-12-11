@@ -17,6 +17,7 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import type { Revision } from "../../project/lib/record-server/types";
 import { loadDraftFigures, loadMatches } from "../scenarios/change-sql";
 import { filterWords, opWords, plural } from "../scenarios/change-wording";
+import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
 
 const draft: DraftScenario = {
@@ -225,5 +226,36 @@ describe("change SQL", () => {
     expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");
+  });
+});
+
+describe("draftParent", () => {
+  const revision = (name: string, kind: Revision["kind"], parent: string | null) =>
+    ({
+      name,
+      id: name,
+      kind,
+      parent,
+      label: name,
+      description: "",
+      open: true,
+      results: [],
+    }) as Revision;
+  const revisions = [
+    revision("base", "scenario", null),
+    revision("wind", "scenario", "base"),
+    revision("run-1", "result", "wind"),
+    revision("orphan-run", "result", null),
+  ];
+
+  it("starts a draft from the scenario shown, or the one a run result ran", () => {
+    expect(draftParent(revisions, "wind")?.name).toBe("wind");
+    expect(draftParent(revisions, "run-1")?.name, "a result's own scenario").toBe("wind");
+  });
+
+  it("offers no parent when the shown revision is a result without a scenario, or unknown", () => {
+    expect(draftParent(revisions, "orphan-run")).toBeNull();
+    expect(draftParent(revisions, "missing")).toBeNull();
+    expect(draftParent(revisions, null)).toBeNull();
   });
 });

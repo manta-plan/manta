@@ -36,6 +36,9 @@ import {
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
 } from "./dialog-parts";
+import { draftParent } from "./draft-parent";
+
+const FORM_ID = "draft-change-form";
 
 // One change of a draft scenario: an attribute, for one entity or every
 // entity of a type (narrowed by carrier and location), set to a value or
@@ -241,16 +244,20 @@ export function DraftChangeDialog() {
   })();
 
   const isEditing = Boolean(seed?.change);
+  const newParent = draftParent(record?.info.revisions ?? [], record?.scenario ?? null);
   const canSave = Boolean(
-    record && target && attribute && valid && (draftId !== NEW_DRAFT || newName.trim()),
+    record &&
+    target &&
+    attribute &&
+    valid &&
+    (draftId !== NEW_DRAFT ? true : newParent && newName.trim()),
   );
 
   const save = () => {
     if (!canSave || !record || !target) return;
     const id =
       draftId === NEW_DRAFT
-        ? createDraft({ recordId, parent: record.scenario ?? "", name: newName, description: "" })
-            .id
+        ? createDraft({ recordId, parent: newParent!.name, name: newName, description: "" }).id
         : draftId;
     saveDraftChange(id, {
       id: seed?.change?.id,
@@ -288,149 +295,158 @@ export function DraftChangeDialog() {
           <button type="button" onClick={close} className={`${SECONDARY_BUTTON_CLASS} ml-auto`}>
             Cancel
           </button>
-          <button type="button" onClick={save} disabled={!canSave} className={PRIMARY_BUTTON_CLASS}>
+          <button type="submit" form={FORM_ID} disabled={!canSave} className={PRIMARY_BUTTON_CLASS}>
             {isEditing ? "Save" : "Add change"}
           </button>
         </>
       }
     >
-      {!isEditing && (
-        <Field label="Scenario" hint={scenarioField.hint}>
-          <FormSelect
-            value={draftId}
-            onValueChange={setDraftId}
-            ariaLabel="Scenario"
-            options={scenarioField.options}
-          />
-        </Field>
-      )}
-      {!isEditing && draftId === NEW_DRAFT && (
-        <Field label="New scenario's name">
-          <input
-            value={newName}
-            onChange={(event) => setNewName(event.target.value)}
-            placeholder="e.g. Offshore wind cost +30%"
-            className={INPUT_CLASS}
-          />
-        </Field>
-      )}
-
-      <Field
-        label="Applies to"
-        hint={
-          isFilter
-            ? matchData
-              ? `${plural(matchData.matching, "matching entity", "matching entities")}${period === null ? "" : inPeriod(period)}`
-              : matches.status === "error"
-                ? "Couldn't count the matching entities."
-                : "Counting…"
-            : undefined
-        }
+      <form
+        id={FORM_ID}
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+        className="flex flex-col gap-3"
       >
-        {seedEntity && (
-          <Segmented
-            equal
-            ariaLabel="Applies to"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: "entity", label: "This entity" },
-              { value: "filter", label: "Matching entities" },
-            ]}
-          />
-        )}
-        {mode === "entity" && seedEntity ? (
-          <div
-            className="border-surface-700 bg-surface-900/60 text-surface-100 truncate rounded border px-2 py-1.5 text-[12px]"
-            title={seedEntity.entity}
-          >
-            {seedEntity.entity}
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-1.5">
+        {!isEditing && (
+          <Field label="Scenario" hint={scenarioField.hint}>
             <FormSelect
-              value={ctype}
-              onValueChange={(next) => {
-                setCtype(next);
-                setCarrier(ANY);
-              }}
-              ariaLabel="Component type"
-              options={ctypes.map((name) => ({ value: name, label: name }))}
+              value={draftId}
+              onValueChange={setDraftId}
+              ariaLabel="Scenario"
+              options={scenarioField.options}
             />
-            <FormSelect
-              value={carrier}
-              onValueChange={setCarrier}
-              ariaLabel="Carrier"
+          </Field>
+        )}
+        {!isEditing && draftId === NEW_DRAFT && (
+          <Field label="New scenario's name">
+            <input
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+              placeholder="e.g. Offshore wind cost +30%"
+              className={INPUT_CLASS}
+            />
+          </Field>
+        )}
+
+        <Field
+          label="Applies to"
+          hint={
+            isFilter
+              ? matchData
+                ? `${plural(matchData.matching, "matching entity", "matching entities")}${period === null ? "" : inPeriod(period)}`
+                : matches.status === "error"
+                  ? "Couldn't count the matching entities."
+                  : "Counting…"
+              : undefined
+          }
+        >
+          {seedEntity && (
+            <Segmented
+              equal
+              ariaLabel="Applies to"
+              value={mode}
+              onChange={setMode}
               options={[
-                { value: ANY, label: "Any carrier" },
-                ...carriers.map((count) => ({
-                  value: count.carrier!,
-                  label: carrierLabel(count.carrier!),
-                })),
+                { value: "entity", label: "This entity" },
+                { value: "filter", label: "Matching entities" },
               ]}
             />
-            <FormSelect
-              value={location}
-              onValueChange={setLocation}
-              ariaLabel="Location"
-              options={[{ value: ANY, label: "Anywhere" }, ...locations]}
-            />
-          </div>
-        )}
-      </Field>
-
-      <Field
-        label="Attribute"
-        hint={
-          spec
-            ? `${spec.description}${unit ? ` (${unit})` : ""}`
-            : (isFilter ? matches.status === "loading" : ctypeStored.status === "loading")
-              ? "Loading the attributes…"
-              : isFilter && matchData && attributes.length === 0
-                ? "The matching entities store no numeric attribute."
-                : undefined
-        }
-      >
-        <FormSelect
-          value={attribute || null}
-          onValueChange={setAttribute}
-          placeholder="Choose an attribute"
-          ariaLabel="Attribute"
-          options={attributes.map((name) => ({ value: name, label: name }))}
-        />
-      </Field>
-
-      <Field label="Change" hint={OPS.find((item) => item.value === op)?.hint}>
-        <div className="flex gap-1.5">
-          <Segmented
-            ariaLabel="Operation"
-            value={op}
-            onChange={setOp}
-            options={OPS.map((item) => ({ value: item.value, label: item.label }))}
-            className="shrink-0"
-          />
-          <input
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-            inputMode="decimal"
-            placeholder={op === "multiply" ? "1.3" : "0"}
-            aria-label="Value"
-            className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
-          />
-          {op !== "multiply" && unit && (
-            <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
-              {unit}
-            </span>
           )}
-        </div>
-      </Field>
+          {mode === "entity" && seedEntity ? (
+            <div
+              className="border-surface-700 bg-surface-900/60 text-surface-100 truncate rounded border px-2 py-1.5 text-[12px]"
+              title={seedEntity.entity}
+            >
+              {seedEntity.entity}
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-1.5">
+              <FormSelect
+                value={ctype}
+                onValueChange={(next) => {
+                  setCtype(next);
+                  setCarrier(ANY);
+                }}
+                ariaLabel="Component type"
+                options={ctypes.map((name) => ({ value: name, label: name }))}
+              />
+              <FormSelect
+                value={carrier}
+                onValueChange={setCarrier}
+                ariaLabel="Carrier"
+                options={[
+                  { value: ANY, label: "Any carrier" },
+                  ...carriers.map((count) => ({
+                    value: count.carrier!,
+                    label: carrierLabel(count.carrier!),
+                  })),
+                ]}
+              />
+              <FormSelect
+                value={location}
+                onValueChange={setLocation}
+                ariaLabel="Location"
+                options={[{ value: ANY, label: "Anywhere" }, ...locations]}
+              />
+            </div>
+          )}
+        </Field>
 
-      <div
-        aria-live="polite"
-        className="border-surface-700 bg-surface-900/60 text-surface-200 rounded border px-3 py-2 text-[12px]"
-      >
-        {preview}
-      </div>
+        <Field
+          label="Attribute"
+          hint={
+            spec
+              ? `${spec.description}${unit ? ` (${unit})` : ""}`
+              : (isFilter ? matches.status === "loading" : ctypeStored.status === "loading")
+                ? "Loading the attributes…"
+                : isFilter && matchData && attributes.length === 0
+                  ? "The matching entities store no numeric attribute."
+                  : undefined
+          }
+        >
+          <FormSelect
+            value={attribute || null}
+            onValueChange={setAttribute}
+            placeholder="Choose an attribute"
+            ariaLabel="Attribute"
+            options={attributes.map((name) => ({ value: name, label: name }))}
+          />
+        </Field>
+
+        <Field label="Change" hint={OPS.find((item) => item.value === op)?.hint}>
+          <div className="flex gap-1.5">
+            <Segmented
+              ariaLabel="Operation"
+              value={op}
+              onChange={setOp}
+              options={OPS.map((item) => ({ value: item.value, label: item.label }))}
+              className="shrink-0"
+            />
+            <input
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              inputMode="decimal"
+              placeholder={op === "multiply" ? "1.3" : "0"}
+              aria-label="Value"
+              className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
+            />
+            {op !== "multiply" && unit && (
+              <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
+                {unit}
+              </span>
+            )}
+          </div>
+        </Field>
+
+        <div
+          aria-live="polite"
+          className="border-surface-700 bg-surface-900/60 text-surface-200 rounded border px-3 py-2 text-[12px]"
+        >
+          {preview}
+        </div>
+      </form>
     </ChangeDialogShell>
   );
 }
