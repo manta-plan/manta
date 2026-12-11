@@ -17,7 +17,7 @@
 # default manta-vm-monitoring in the hosting project), which someone who
 # administers IAM there creates once, by hand. An existing VM keeps the
 # identity it has, so one created without a service account sends no logs or
-# metrics until it gets one. The README has both, under "Monitoring".
+# metrics until it gets one. docs/contributing/test-deployment.md has both, under "Monitoring".
 #
 # Writes `created` (true/false) and `ip` to $GITHUB_OUTPUT.
 set -euo pipefail
@@ -108,7 +108,7 @@ if described=$(g compute instances describe "$VM_NAME" --zone "$GCP_ZONE" --form
   machine_type=${machine_type##*/}
   echo "==> VM $VM_NAME already exists ($status, $machine_type, $disk_size_gb GB)"
   if [ -z "$service_account" ]; then
-    echo "::warning::VM $VM_NAME has no service account, so this deployment sets up no monitoring on it. To add one, see the README, under \"Monitoring\"."
+    echo "::warning::VM $VM_NAME has no service account, so this deployment sets up no monitoring on it. To add one, see docs/contributing/test-deployment.md, under \"Monitoring\"."
   fi
   if [ -n "$MACHINE_TYPE_INPUT" ] && [ "$MACHINE_TYPE_INPUT" != "$machine_type" ]; then
     echo "::warning::VM $VM_NAME already exists as $machine_type, so machine_type $MACHINE_TYPE_INPUT was not applied. To change it, stop the VM and edit its machine type in GCP."

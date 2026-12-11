@@ -240,7 +240,7 @@ check_docs_ingest() {
   elif [ "$status" != 0 ]; then
     echo "::warning::docs-ingest has no container to wait for on this VM, so the chat's docs index was not updated. Check that the docs-ingest service started: docker ps -a --filter name=$container"
   elif [ "$code" != 0 ]; then
-    echo "::warning::docs-ingest failed on this VM (exit code $code), so the chat's docs index is out of date. When its output names a 403, the VM's service account lacks roles/aiplatform.user or the cloud-platform scope (see the README, under \"AI chat\"). The output is in: docker logs $container"
+    echo "::warning::docs-ingest failed on this VM (exit code $code), so the chat's docs index is out of date. When its output names a 403, the VM's service account lacks roles/aiplatform.user or the cloud-platform scope (see docs/contributing/test-deployment.md, under \"AI chat\"). The output is in: docker logs $container"
   fi
 }
 
@@ -288,7 +288,7 @@ main() {
   if [ ! -f docker/conf/ops-agent.yaml ]; then
     echo "==> This commit predates the monitoring setup, so the deployment leaves monitoring as it is"
   elif ! has_service_account; then
-    echo "==> This VM has no service account, so the deployment sets up no monitoring (see the README, under \"Monitoring\")"
+    echo "==> This VM has no service account, so the deployment sets up no monitoring (see docs/contributing/test-deployment.md, under \"Monitoring\")"
   else
     monitoring=true
     setup_ops_agent
@@ -298,7 +298,7 @@ main() {
   # restart alone and a missing image takes nothing down.
   echo "==> Pulling images"
   if ! compose pull; then
-    echo "Could not pull the images for $sha. Either the Deploy workflow's images job did not publish them, or the GHCR packages are private (they must be public: see the README, under \"Internal test deployment\")." >&2
+    echo "Could not pull the images for $sha. Either the Deploy workflow's images job did not publish them, or the GHCR packages are private (they must be public: see docs/contributing/test-deployment.md, under \"How a deployment works\")." >&2
     exit 1
   fi
 

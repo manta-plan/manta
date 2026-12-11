@@ -7,7 +7,7 @@ name: Deploy
 # Deploys a Manta instance to a VM on GCP and serves it at
 # https://<vm_name>.manta-plan.org. Run it by hand (Actions > Deploy > Run
 # workflow) or let deploy-app.yml call it on every push to the `app` branch. Usage is in
-# the README, under "Internal test deployment".
+# docs/contributing/test-deployment.md.
 #
 # The images are built here, in CI (publish-images.yml, pushed to GitHub
 # Container Registry), and the VM only pulls them.
@@ -19,7 +19,7 @@ name: Deploy
 # Cloud Logging and Cloud Monitoring of its project. It does so as a service
 # account that someone who administers IAM in the project creates once, by
 # hand: the preflight fails while that is missing. The commands and the usage
-# are in the README, under "Monitoring".
+# are in docs/contributing/test-deployment.md, under "Monitoring".
 #
 # Two refs are involved. The workflow and scripts/deploy/ come from the branch
 # picked under "Use workflow from"; the `ref` input is what gets deployed.
