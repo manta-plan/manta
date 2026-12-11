@@ -83,7 +83,7 @@ A scenario that you define is a draft, which Manta keeps in your browser until y
 When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
 A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
 A draft with a new component cannot be saved yet.
-A run does not use a saved scenario yet.
+A run can start from a saved scenario.
 
 Manta stores each scenario as layers of changes on top of the model layer (patch layers), and not as a full copy of the model.
 To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
@@ -185,8 +185,8 @@ You can print every tab of a frozen dashboard, or save them as a PDF from the pr
 
 !!! note "Run, Inspect, and Analyse today"
 
-    Currently, a run starts from the base model of the data record, so a scenario built from that base cannot be run.
-    We plan for a run to start from any scenario of your choice.
+    A run starts from the saved scenario that you pick, or from the base model when you pick none.
+    A draft that you have not saved to the project cannot be run.
     For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
 !!! info "See also"
