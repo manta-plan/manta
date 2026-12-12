@@ -7,7 +7,11 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
+from manta.routes.v1.requests.run_request import (
+    CreateRunRequest,
+    GetRunLogsRequest,
+    RenameRunRequest,
+)
 
 _PLAYBOOK = {"name": "capacity-expansion"}
 _DATA_RECORD = {
@@ -101,6 +105,59 @@ def test_create_run_request_accepts_inputs_and_settings_by_step_path() -> None:
     # Then
     assert request.playbook.inputs == inputs
     assert request.playbook.settings == settings
+
+
+def test_create_run_request_defaults_to_no_name() -> None:
+    # When
+    request = CreateRunRequest(project_uuid=uuid4(), playbook=_PLAYBOOK, data_record=_DATA_RECORD)
+
+    # Then
+    assert request.name is None, "a run created without a name shows under its playbook's name"
+
+
+def test_create_run_request_strips_the_blanks_around_a_name() -> None:
+    # When
+    request = CreateRunRequest(
+        project_uuid=uuid4(), playbook=_PLAYBOOK, data_record=_DATA_RECORD, name="  Base case  "
+    )
+
+    # Then
+    assert request.name == "Base case"
+
+
+@pytest.mark.parametrize("name", ["", "   ", "a" * 129], ids=["empty", "blank", "too_long"])
+def test_create_run_request_rejects_a_name_out_of_bounds(name) -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        CreateRunRequest(
+            project_uuid=uuid4(), playbook=_PLAYBOOK, data_record=_DATA_RECORD, name=name
+        )
+
+
+def test_rename_run_request_requires_a_name() -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        RenameRunRequest()
+
+
+@pytest.mark.parametrize(
+    "name", ["", "   ", None, "a" * 129], ids=["empty", "blank", "null", "too_long"]
+)
+def test_rename_run_request_rejects_a_name_out_of_bounds(name) -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        RenameRunRequest(name=name)
+
+
+@pytest.mark.parametrize(
+    "name", ["Base case", "  Base case  ", "a" * 128], ids=["plain", "padded", "max_length"]
+)
+def test_rename_run_request_strips_the_blanks_around_a_name(name) -> None:
+    # When
+    request = RenameRunRequest(name=name)
+
+    # Then
+    assert request.name == name.strip()
 
 
 def test_get_run_logs_request_defaults_to_the_playbooks_own_log_from_its_start() -> None:

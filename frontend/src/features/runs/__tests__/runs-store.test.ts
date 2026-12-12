@@ -23,6 +23,7 @@ vi.mock("../api", () => ({
   getRunSummary: vi.fn(),
   listRuns: vi.fn(),
   publishRunResults: vi.fn(),
+  renameRun: vi.fn(),
 }));
 vi.mock("../../playbooks/api", () => ({
   getPlaybook: vi.fn(),
@@ -53,11 +54,12 @@ const noPlanIssue: PlaybookIssue = {
 const project = "project-1";
 const dataRecord = { name: "ac-dc-meshed", revision_uuid: "rev-1" };
 
-function run(uuid: string, status = "COMPLETED"): GetRunResponse {
+function run(uuid: string, status = "COMPLETED", name: string | null = null): GetRunResponse {
   return {
     uuid,
     project_uuid: project,
     playbook: playbook.name,
+    name,
     status,
     created_at: "2026-11-01T10:00:00Z",
     start_time: "2026-11-01T10:00:05Z",
@@ -404,6 +406,7 @@ describe("startDraft", () => {
     vi.mocked(runsApi.createRun).mockResolvedValue({
       uuid: "run-1",
       project_uuid: project,
+      name: null,
       created_at: "2026-11-01T10:00:00Z",
     });
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("run-1", "SCHEDULED")]));
@@ -839,6 +842,83 @@ describe("stopRun", () => {
     await first;
 
     expect(runsApi.cancelRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("renameRun", () => {
+  async function listed(...items: GetRunResponse[]) {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page(items));
+    await useRunsStore.getState().init(project, "ada");
+  }
+
+  it("shows a run under its own name, and under its playbook's while it has none", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(
+      page([run("named", "COMPLETED", "Base case"), run("unnamed")]),
+    );
+
+    await useRunsStore.getState().init(project, "ada");
+
+    expect(useRunsStore.getState().runs.map((item) => item.name)).toEqual([
+      "Base case",
+      playbook.name,
+    ]);
+  });
+
+  it("saves the trimmed name and shows it in the list and on the open run", async () => {
+    await listed(run("a"));
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({ uuid: "a", logs: [], run_status: "RUNNING" });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "RUNNING",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "Base case" });
+
+    const saved = await useRunsStore.getState().renameRun("a", "  Base case  ");
+
+    const state = useRunsStore.getState();
+    expect(saved).toBe(true);
+    expect(runsApi.renameRun).toHaveBeenCalledWith("a", "Base case");
+    expect(state.runs[0].name).toBe("Base case");
+    expect(state.expandedRuns.a.detail?.name).toBe("Base case");
+    expect(state.renameError).toBeNull();
+    expect(state.renamingRunIds).toEqual({});
+  });
+
+  it("keeps the name and reports why when the backend refuses", async () => {
+    await listed(run("a"));
+    vi.mocked(runsApi.renameRun).mockRejectedValue(new Error("backend down"));
+
+    const saved = await useRunsStore.getState().renameRun("a", "Base case");
+
+    const state = useRunsStore.getState();
+    expect(saved).toBe(false);
+    expect(state.runs[0].name).toBe(playbook.name);
+    expect(state.renameError).toEqual({ runId: "a", message: "Backend down" });
+    expect(state.renamingRunIds).toEqual({});
+  });
+
+  it("sends nothing for a blank name", async () => {
+    await listed(run("a"));
+
+    expect(await useRunsStore.getState().renameRun("a", "   ")).toBe(false);
+    expect(runsApi.renameRun).not.toHaveBeenCalled();
+  });
+
+  it("sends one request while a rename of the run is already in flight", async () => {
+    await listed(run("a"));
+    let answer: (value: { uuid: string; name: string }) => void = () => {};
+    vi.mocked(runsApi.renameRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+    const first = useRunsStore.getState().renameRun("a", "Base case");
+    expect(useRunsStore.getState().renamingRunIds).toEqual({ a: true });
+    expect(await useRunsStore.getState().renameRun("a", "Other")).toBe(false);
+    answer({ uuid: "a", name: "Base case" });
+    await first;
+
+    expect(runsApi.renameRun).toHaveBeenCalledTimes(1);
   });
 });
 

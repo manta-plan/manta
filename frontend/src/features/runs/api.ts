@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { ApiError, getJson, postJson } from "../../api/manta";
+import { ApiError, getJson, patchJson, postJson } from "../../api/manta";
 import type { RunInputs, RunSettings } from "../../utils/playbookTypes";
 import type {
   CreateRunResponse,
@@ -13,6 +13,7 @@ import type {
   GetRunSummaryResponse,
   ListRunsResponse,
   PublishRunResultsResponse,
+  RenameRunResponse,
   RunStatus,
 } from "./types";
 
@@ -21,6 +22,8 @@ type CreateRunOptions = {
   inputs: RunInputs;
   settings: RunSettings;
   dataRecord: DataRecordChoice;
+  /** The user's own name for the run; left out, it shows under its playbook's name. */
+  name?: string | null;
 };
 
 // The bucket the backend stores projects in (S3_BUCKET in its env). Set VITE_S3_BUCKET
@@ -55,6 +58,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
   try {
     return await postJson<CreateRunResponse>("/v1/runs", {
       project_uuid: projectUuid,
+      name: options.name ?? null,
       playbook: { name: options.playbook, inputs: options.inputs, settings: options.settings },
       data_record: {
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
@@ -109,6 +113,11 @@ export async function getProjectRun(projectUuid: string, runId: string) {
 
 export function getRun(runId: string) {
   return getJson<GetRunResponse>(`/v1/runs/${runId}`);
+}
+
+/** Gives a run the user's own name. */
+export function renameRun(runId: string, name: string) {
+  return patchJson<RenameRunResponse>(`/v1/runs/${runId}`, { name });
 }
 
 /**

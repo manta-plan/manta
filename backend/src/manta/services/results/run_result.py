@@ -21,7 +21,13 @@ class CreateRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
     playbook: str
+    name: str | None = None
     created_at: datetime
+
+
+class RenameRunResult(BaseModel):
+    uuid: UUID
+    name: str
 
 
 class RunStatus(StrEnum):
@@ -45,6 +51,10 @@ class GetRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
     playbook: str
+    name: str | None = None
+    """The user's own name for the run, given when it was created or by renaming it.
+    None until then, when the run shows under its playbook's name."""
+
     inputs: dict
     """The input values this run was created with, as the caller sent them. An input
     that is not in it took its default (see GetPlaybookResult.inputs)."""
@@ -104,6 +114,7 @@ class UserRunResult(BaseModel):
     project_uuid: UUID
     project_name: str
     playbook: str
+    name: str | None = None
     status: str
     created_at: datetime
 

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { continueDraftTour } from "../../project/lib/workspace-tours";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
@@ -27,6 +27,7 @@ import { formatRunStartedAt } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
+import { RunNameEditor, RenameRunError } from "./run-name-editor";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
 import { RunStatusBadge } from "./run-status-badge";
 import { RunStepsSection, RunStepsWarning } from "./run-steps";
@@ -137,6 +138,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const startError = useRunsStore((s) => s.startError);
   const startIssues = useRunsStore((s) => s.startIssues);
   const expanded = useRunsStore((s) => s.expandedRuns[runId]);
+  const [isRenamingRun, setIsRenamingRun] = useState(false);
   const closeRunNodeConfigDrawer = useProjectStore((s) => s.closeRunNodeConfigDrawer);
   const configuringRunNodeId = useProjectStore((s) => s.configuringRunNodeId);
   const openRunNodeConfigDrawer = useProjectStore((s) => s.openRunNodeConfigDrawer);
@@ -166,6 +168,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   // Another run's block settings do not belong next to this one.
   useEffect(() => {
     closeRunNodeConfigDrawer();
+    setIsRenamingRun(false);
   }, [runId, closeRunNodeConfigDrawer]);
 
   // Not on the loaded page: the backend is asked once.
@@ -255,6 +258,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
+  const runCustomName =
+    selected.kind === "run"
+      ? (selected.detail?.name ??
+        (selected.run.name !== selected.run.playbook ? selected.run.name : null))
+      : null;
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =
     draft !== null ? (draftSkippedStepIds ?? []) : getSkippedRunStepIds(runSteps);
@@ -309,9 +317,22 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         <span className="text-surface-600" aria-hidden="true">
           /
         </span>
-        <h1 className="text-surface-50 min-w-0 truncate text-[13px] font-semibold">
-          {draft?.playbook ?? (selected.kind === "run" ? selected.run.name : "")}
-        </h1>
+        {draft !== null || selected.kind !== "run" ? (
+          <h1 className="text-surface-50 min-w-0 truncate text-[13px] font-semibold">
+            {draft?.playbook ?? ""}
+          </h1>
+        ) : (
+          <RunNameEditor
+            className="min-w-0 flex-1 sm:max-w-80"
+            customName={runCustomName}
+            displayName={selected.run.name}
+            editing={isRenamingRun}
+            key={selected.run.id}
+            onEditingChange={setIsRenamingRun}
+            runId={selected.run.id}
+            variant="heading"
+          />
+        )}
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
           <button
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
@@ -338,6 +359,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       </div>
 
       <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
+      <RenameRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
       <div className="border-surface-600 shrink-0 border-b p-3">
         {draft !== null ? (

@@ -23,6 +23,7 @@ import {
   getRunSteps,
   getRunSummary,
   listRuns,
+  renameRun as renameRunRequest,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
 import {
@@ -124,6 +125,11 @@ export type RunsState = {
   /** Why the last request to stop a run failed; null once it is dismissed or another is made. */
   stopError: { runId: string; message: string } | null;
 
+  /** The runs a request to rename is in flight for, by run id. */
+  renamingRunIds: Record<string, true>;
+  /** Why the last request to rename a run failed; null once it is dismissed or another is made. */
+  renameError: { runId: string; message: string } | null;
+
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
   startError: string | null;
@@ -158,6 +164,9 @@ export type RunsState = {
   /** Asks the backend to stop a run, then reads the run and the list again. */
   stopRun: (runId: string) => Promise<void>;
   clearStopError: () => void;
+  /** Gives a run the user's own name. It resolves to whether the name was saved. */
+  renameRun: (runId: string, name: string) => Promise<boolean>;
+  clearRenameError: () => void;
 };
 
 type RunStepsResult = { steps: RunStep[]; error: null } | { steps: null; error: string };
@@ -177,7 +186,7 @@ async function loadRunSteps(runId: string): Promise<RunStepsResult> {
 export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
   return {
     id: run.uuid,
-    name: run.playbook,
+    name: run.name ?? run.playbook,
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
@@ -210,6 +219,33 @@ function withRunStatus(state: RunsState, runId: string, status: RunStatus): Part
               ...expanded,
               detail: expanded.detail === null ? null : { ...expanded.detail, status },
               logs: expanded.logs === null ? null : { ...expanded.logs, run_status: status },
+            },
+          },
+  };
+}
+
+/**
+ * The parts of the state that hold the name of the run `runId`, with `name` in each. The
+ * table, the sidebar and the run page read different ones.
+ */
+function withRunName(state: RunsState, runId: string, name: string): Partial<RunsState> {
+  const expanded = state.expandedRuns[runId];
+  const lookedUp = state.lookedUpRun;
+
+  return {
+    runs: state.runs.map((run) => (run.id === runId ? { ...run, name } : run)),
+    lookedUpRun:
+      lookedUp !== null && lookedUp.id === runId && lookedUp.run !== null
+        ? { ...lookedUp, run: { ...lookedUp.run, name } }
+        : lookedUp,
+    expandedRuns:
+      expanded === undefined
+        ? state.expandedRuns
+        : {
+            ...state.expandedRuns,
+            [runId]: {
+              ...expanded,
+              detail: expanded.detail === null ? null : { ...expanded.detail, name },
             },
           },
   };
@@ -331,6 +367,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
     stoppingRunIds: {},
     stopError: null,
 
+    renamingRunIds: {},
+    renameError: null,
+
     startingDraftId: null,
     startPhase: null,
     startError: null,
@@ -351,6 +390,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           expandedRuns: {},
           lookedUpRun: null,
           stopError: null,
+          renameError: null,
         });
       } else {
         set({ owner });
@@ -474,7 +514,14 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
           return {
             runs: state.runs.map((run) =>
-              run.id === runId ? { ...run, status, startedAt: detail.created_at } : run,
+              run.id === runId
+                ? {
+                    ...run,
+                    name: detail.name ?? detail.playbook,
+                    status,
+                    startedAt: detail.created_at,
+                  }
+                : run,
             ),
             expandedRuns: {
               ...state.expandedRuns,
@@ -892,6 +939,37 @@ export const useRunsStore = create<RunsState>((set, get) => {
     },
 
     clearStopError: () => set({ stopError: null }),
+
+    renameRun: async (runId, name) => {
+      const trimmed = name.trim();
+
+      if (!trimmed || get().renamingRunIds[runId] === true) {
+        return false;
+      }
+
+      set((state) => ({
+        renamingRunIds: { ...state.renamingRunIds, [runId]: true },
+        renameError: null,
+      }));
+
+      try {
+        const saved = await renameRunRequest(runId, trimmed);
+
+        set((state) => withRunName(state, runId, saved.name));
+        return true;
+      } catch (error) {
+        set({ renameError: { runId, message: toMessage(error, "Failed to rename the run.") } });
+        return false;
+      } finally {
+        set((state) => {
+          const { [runId]: _renaming, ...renamingRunIds } = state.renamingRunIds;
+
+          return { renamingRunIds };
+        });
+      }
+    },
+
+    clearRenameError: () => set({ renameError: null }),
   };
 });
 

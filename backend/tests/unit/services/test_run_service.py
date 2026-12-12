@@ -182,6 +182,7 @@ def test_create_run_persists_a_run_and_returns_its_dto(
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=user,
+        name="Base case",
     )
 
     # Then: the run is persisted against the deployment's flow run...
@@ -192,11 +193,13 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     assert persisted_run.project_id == project.id
     assert persisted_run.prefect_flow_run_id == flow_run_id
     assert persisted_run.playbook == _LIBRARY_PLAYBOOK
+    assert persisted_run.name == "Base case"
     assert persisted_run.inputs == {}
     assert persisted_run.settings == {}
     assert result.uuid == db.uuid
     assert result.project_uuid == project.uuid
     assert result.playbook == _LIBRARY_PLAYBOOK
+    assert result.name == "Base case"
     assert result.created_at == db.created_at
 
     # ...and what actually reaches Prefect is the playbook resolved by name, the
@@ -1666,9 +1669,11 @@ def test_list_user_runs_returns_the_users_runs_with_their_project_and_status(
         "project_uuid",
         "project_name",
         "playbook",
+        "name",
         "status",
         "created_at",
     }
+    assert [run.name for run in result.items] == [None, None]
 
 
 def test_list_user_runs_filters_by_status_within_the_newest_runs(
@@ -2064,6 +2069,83 @@ def test_cancel_run_with_unknown_run_raises_404(mock_db_class) -> None:
     # When/Then
     with pytest.raises(HTTPException) as exc_info:
         RunService(db=db, user_service=UserService(db)).cancel_run(uuid4(), _existing_user())
+    assert exc_info.value.status_code == 404
+
+
+def test_rename_run_saves_the_name_and_returns_it(mock_db_class) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.rename_run(run.uuid, "Base case", _existing_user())
+
+    # Then
+    assert run.name == "Base case"
+    db.commit.assert_called_once()
+    assert result.uuid == run.uuid
+    assert result.name == "Base case"
+
+
+def test_rename_run_renames_a_snapshot_run_without_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+
+    # When
+    result = _snapshot_service(db).rename_run(run.uuid, "Example", _existing_user())
+
+    # Then
+    assert run.name == "Example"
+    assert result.name == "Example"
+
+
+def test_get_run_returns_the_runs_own_name(monkeypatch: pytest.MonkeyPatch, mock_db_class) -> None:
+    # Given
+    project = _existing_project()
+    run = _snapshot_run(project)
+    run.name = "Base case"
+    db = mock_db_class(query_results={Run: run, Project: project})
+    _forbid_get_client(monkeypatch)
+
+    # When
+    result = _snapshot_service(db).get_run(run.uuid, user=_existing_user())
+
+    # Then
+    assert result.name == "Base case"
+    assert result.playbook == EXAMPLE_RUN["playbook"]
+
+
+def test_rename_run_rejects_non_owner(mock_db_class) -> None:
+    # Given a run in a project owned by someone other than the requesting user
+    project = _existing_project(owner_id=1)
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+
+    # When/Then nothing is saved
+    with pytest.raises(AuthorizationError):
+        RunService(db=db, user_service=UserService(db)).rename_run(
+            run.uuid, "Mine", _existing_user(user_id=2)
+        )
+    assert run.name is None
+    db.commit.assert_not_called()
+
+
+def test_rename_run_with_unknown_run_raises_404(mock_db_class) -> None:
+    # Given
+    db = mock_db_class(query_results={Run: None})
+
+    # When/Then
+    with pytest.raises(HTTPException) as exc_info:
+        RunService(db=db, user_service=UserService(db)).rename_run(
+            uuid4(), "Mine", _existing_user()
+        )
     assert exc_info.value.status_code == 404
 
 
