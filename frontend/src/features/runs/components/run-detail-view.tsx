@@ -16,6 +16,7 @@ import {
   describeStepErrors,
   getActiveSteps,
   getSkippedRunStepIds,
+  groupRunStepsByTopLevelId,
   getStepErrors,
   toSentence,
 } from "../run-draft";
@@ -92,8 +93,33 @@ function toNodeStatus(status: string): RunFlowNodeStatus {
   }
 }
 
+// The state a block shows for a top-level step, from the states of the block steps that belong
+// to it: more than one when it runs a nested playbook.
+function toGroupStatus(statuses: RunFlowNodeStatus[]): RunFlowNodeStatus {
+  const ran = statuses.filter((status) => status !== "skipped");
+
+  if (ran.length === 0) {
+    return "skipped";
+  }
+
+  if (ran.includes("failed")) {
+    return "failed";
+  }
+
+  if (ran.includes("running")) {
+    return "running";
+  }
+
+  return ran.every((status) => status === "done") ? "done" : "idle";
+}
+
 function toStepStatuses(steps: RunStep[]): Record<string, RunFlowNodeStatus> {
-  return Object.fromEntries(steps.map((step) => [step.name, toNodeStatus(step.status)]));
+  return Object.fromEntries(
+    [...groupRunStepsByTopLevelId(steps)].map(([id, group]) => [
+      id,
+      toGroupStatus(group.map((step) => toNodeStatus(step.status))),
+    ]),
+  );
 }
 
 function Notice({ children }: { children: ReactNode }) {

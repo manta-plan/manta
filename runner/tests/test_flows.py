@@ -183,6 +183,7 @@ def test_the_block_flow_runs_the_named_block_with_its_config(
     result = flows.run_block.fn(
         block="runtime_fake",
         step_name="cluster",
+        step_path=["cluster"],
         config=config,
         revision={**root, "selection": selection},
     )
@@ -201,6 +202,7 @@ def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
     result = flows.run_block.fn(
         block="runtime_fake",
         step_name="cluster",
+        step_path=["cluster"],
         config={},
         revision=root,
     )
@@ -222,6 +224,7 @@ def test_the_block_flow_imports_the_job_containers_block_library_before_looking_
     flows.run_block.fn(
         block="runtime_fake",
         step_name="cluster",
+        step_path=["cluster"],
         config={},
         revision=root,
     )
@@ -237,7 +240,13 @@ def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set
     extra = f"{unset.name},{own.name}"
 
     with temporary_settings({PREFECT_LOGGING_LEVEL: "DEBUG", PREFECT_LOGGING_EXTRA_LOGGERS: extra}):
-        flows.run_block.fn(block="runtime_fake", step_name="cluster", config={}, revision=root)
+        flows.run_block.fn(
+            block="runtime_fake",
+            step_name="cluster",
+            step_path=["cluster"],
+            config={},
+            revision=root,
+        )
 
     assert (unset.level, own.level) == (logging.DEBUG, logging.ERROR)
 
@@ -264,6 +273,7 @@ def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
     assert dispatch.call_args.kwargs["parameters"] == {
         "block": "runtime_fake",
         "step_name": "plan/cluster",
+        "step_path": ["plan", "cluster"],
         "config": {"label": "tidy"},
         "revision": {"store": STORE, "id": REVISION_ID},
     }

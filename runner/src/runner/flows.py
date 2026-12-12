@@ -145,16 +145,20 @@ def set_block_log_levels() -> None:
 def run_block(
     block: str,
     step_name: str,
+    step_path: list[str],
     config: dict,
     revision: dict,
 ) -> dict:
     """Run one block by name, in this container, and report where its result went.
 
     Every block shares the one deployment of this flow, so the block to run arrives as
-    a parameter. `step_name` is the path of the step that uses this block within its
-    playbook, as ids joined by `/`. It differs from the name of the block, because
-    more than one step can use the same block. `step_name` names the flow run above
-    only, and plays no part in running the block.
+    a parameter. `step_path` is the path of the step that uses this block within its
+    playbook: the id of the step after the ids of the nested playbook steps that contain
+    it. It differs from the name of the block, because more than one step can use the
+    same block. `step_name` is the same path with its ids joined by `/`, and names the
+    flow run above only. Neither plays a part in running the block: `step_path` is
+    there for Manta's backend, which reads it off the flow run to find the block run
+    of a step.
 
     This is the only code in this runtime that runs inside a block's own
     environment, and it does not import a block until asked for one by name.
@@ -208,6 +212,7 @@ class PrefectBlockRunner:
             parameters={
                 "block": block.name,
                 "step_name": step_name,
+                "step_path": list(step_path),
                 "config": config,
                 "revision": revision.to_dict(),
             },

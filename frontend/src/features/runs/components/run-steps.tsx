@@ -4,6 +4,7 @@
 
 import clsx from "clsx";
 import { isRunFailed, isStepSkipped } from "../status";
+import { getRunStepName } from "../run-draft";
 import type { RunStep } from "../types";
 import { RunStatusBadge } from "./run-status-badge";
 
@@ -34,14 +35,14 @@ export function RunStepsSection({ steps }: { steps: RunStep[] }) {
                 "border-surface-700 bg-surface-800 rounded border px-3 py-2",
                 isStepSkipped(step.status) && "border-dashed opacity-60",
               )}
-              key={step.name}
+              key={getRunStepName(step)}
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0 truncate">
-                  <span className="text-surface-50 text-[12px] font-semibold">{step.name}</span>
-                  <span className="text-surface-400 ml-2 text-[11px]">
-                    {step.block ?? "Nested playbook"}
+                  <span className="text-surface-50 text-[12px] font-semibold">
+                    {step.path.join(" › ")}
                   </span>
+                  <span className="text-surface-400 ml-2 text-[11px]">{step.block}</span>
                 </div>
                 <RunStatusBadge status={step.status} />
               </div>

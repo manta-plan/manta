@@ -32,7 +32,8 @@ from manta.services.results.authenticated_user_result import AuthenticatedUserRe
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.playbook_result import GetPlaybookResult
-from manta.services.run_service import RunService
+from manta.services.results.run_result import RunStepResult
+from manta.services.run_service import STEP_PATH_SEPARATOR, RunService
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,12 @@ def _step_overview(step: BlockStepDoc | PlaybookStepDoc, playbook: GetPlaybookRe
         summary = playbook.blocks[step.block].summary
         return {"step": step.id, "block": step.block, "summary": summary, "runs_if": runs_if}
     return {"step": step.id, "playbook": _playbook_name(step), "runs_if": runs_if}
+
+
+def _step_name(step: RunStepResult) -> str:
+    """A step of a run as the model names it: its path as text, as `get_run_logs` of
+    the API takes it."""
+    return STEP_PATH_SEPARATOR.join(step.path)
 
 
 def _dump(payload: object) -> str:
@@ -450,9 +457,9 @@ class ChatToolService:
                 "created_at": run.created_at,
                 "first_step_started_at": min(starts, default=None),
                 "last_step_ended_at": max(ends, default=None),
-                "running_steps": [step.name for step in steps if step.status == "RUNNING"],
+                "running_steps": [_step_name(step) for step in steps if step.status == "RUNNING"],
                 "failed_steps": [
-                    {"step": step.name, "status": step.status, "message": step.message}
+                    {"step": _step_name(step), "status": step.status, "message": step.message}
                     for step in steps
                     if step.status in ("FAILED", "CRASHED")
                 ],
@@ -470,7 +477,7 @@ class ChatToolService:
                 # A step's output is a storage address, so it is left out.
                 "steps": [
                     {
-                        "step": step.name,
+                        "step": _step_name(step),
                         "block": step.block,
                         "status": step.status,
                         "started_at": step.start_time,

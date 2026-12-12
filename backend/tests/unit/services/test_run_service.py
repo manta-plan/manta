@@ -34,7 +34,7 @@ from manta.services.datarecord_store_file_service import StoreFile, StoreReferen
 from manta.services.errors import AuthorizationError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
-from manta.services.results.run_result import DataRecordResult, GetRunResult
+from manta.services.results.run_result import DataRecordResult, GetRunResult, RunStepResult
 from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
@@ -835,11 +835,21 @@ def _fake_block_run(
     return SimpleNamespace(
         id=uuid4(),
         state=SimpleNamespace(type=SimpleNamespace(value=state_type), message=message),
-        parameters={"step_name": step_name, "block": block},
+        parameters={
+            "step_name": step_name,
+            "step_path": step_name.split("/"),
+            "block": block,
+        },
         created=created,
         start_time=created,
         end_time=created if state_type == "COMPLETED" else None,
     )
+
+
+def _step_id(step: RunStepResult) -> str:
+    """The id of a top-level step."""
+    [step_id] = step.path
+    return step_id
 
 
 def _fake_output_artifact(block_run, record: dict):
@@ -887,7 +897,7 @@ def test_get_run_steps_reports_every_step_with_its_own_status(
     # Then every step of the playbook is reported, in playbook order
     assert result.uuid == run.uuid
     assert result.run_status == "RUNNING"
-    assert [(step.name, step.block, step.status) for step in result.steps] == [
+    assert [(_step_id(step), step.block, step.status) for step in result.steps] == [
         ("cluster", "time_partition", "COMPLETED"),
         ("expansion_overnight", "overnight_capacity_expansion", "RUNNING"),
         # Their `if` is false for this run's inputs, so they never run.
@@ -922,7 +932,7 @@ def test_get_run_steps_decides_skipped_steps_from_the_runs_own_inputs(
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
     # Then the overnight branch is the one skipped this time
-    assert {step.name: step.status for step in result.steps} == {
+    assert {_step_id(step): step.status for step in result.steps} == {
         "cluster": "NOT_STARTED",
         "expansion_overnight": "SKIPPED",
         "expansion_myopic": "NOT_STARTED",
@@ -956,7 +966,7 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
     # Then
-    [step] = [step for step in result.steps if step.name == "expansion_overnight"]
+    [step] = [step for step in result.steps if step.path == ["expansion_overnight"]]
     assert step.status == "COMPLETED"
     assert step.start_time == second
 
@@ -995,7 +1005,7 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
     # Then the completed step reports its record, and the steps that never ran none
-    outputs = {step.name: step.output for step in result.steps}
+    outputs = {_step_id(step): step.output for step in result.steps}
     assert outputs.pop("expansion_overnight") == DataRecordResult(
         store_url=_store_url(project), revision_uuid=output_uuid, selection=selection
     )
@@ -1085,44 +1095,108 @@ def test_get_run_steps_reports_a_step_that_timed_out(
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
     # Then the step says so itself, with Prefect's own account of it
-    [timed_out_step] = [step for step in result.steps if step.name == "expansion_overnight"]
+    [timed_out_step] = [step for step in result.steps if step.path == ["expansion_overnight"]]
     assert timed_out_step.status == "TIMED_OUT"
     assert timed_out_step.message == "Flow run exceeded timeout of 3600 second(s)"
 
 
-def test_get_run_steps_reports_a_nested_playbook_step_as_unknown(
+_NESTED_PLAYBOOK_DOC = {
+    "name": "outer",
+    "inputs": {"mode": {"type": "string", "default": "myopic"}},
+    "steps": [
+        {"id": "cluster", "block": "time_partition"},
+        {
+            "id": "plan",
+            "playbook": {
+                "name": "plan",
+                "inputs": {"mode": {"type": "string", "default": "myopic"}},
+                "steps": [
+                    {
+                        "id": "expansion_myopic",
+                        "block": "myopic_capacity_expansion",
+                        "if": "${{ inputs.mode == 'myopic' }}",
+                    },
+                    {
+                        "id": "expansion_perfect",
+                        "block": "perfect_capacity_expansion",
+                        "if": "${{ inputs.mode == 'perfect' }}",
+                    },
+                ],
+            },
+        },
+        {
+            "id": "operate",
+            "if": "${{ inputs.mode == 'perfect' }}",
+            "playbook": {
+                "name": "operate",
+                "steps": [{"id": "dispatch", "block": "rolling_horizon_dispatch"}],
+            },
+        },
+    ],
+}
+
+
+def test_get_run_steps_reports_each_block_step_of_a_nested_playbook(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given a run of a playbook with a step that runs another playbook
+    # Given a run of a playbook with steps that run other playbooks, one of which has
+    # completed a step
     project = _existing_project()
     run = _existing_run(project)
     db = mock_db_class(query_results={Run: run, Project: project})
-    playbook_doc = {
-        "name": "outer",
-        "steps": [
-            {"id": "cluster", "block": "time_partition"},
-            {
-                "id": "inner",
-                "playbook": {
-                    "name": "inner",
-                    "steps": [{"id": "dispatch", "block": "rolling_horizon_dispatch"}],
-                },
-            },
+    _patch_flow_runs(
+        monkeypatch,
+        _fake_playbook_flow_run("RUNNING", {"playbook": _NESTED_PLAYBOOK_DOC, "inputs": {}}),
+        [
+            _fake_block_run(
+                "plan/expansion_myopic",
+                "myopic_capacity_expansion",
+                "COMPLETED",
+                datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+            )
         ],
-    }
-    dispatched = {"playbook": playbook_doc, "inputs": {}}
-    _patch_flow_runs(monkeypatch, _fake_playbook_flow_run("RUNNING", dispatched), [])
+    )
     service = RunService(db=db, user_service=UserService(db))
 
     # When
     result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
 
-    # Then the nested step is listed without a block, and without a status it
-    # can't actually know
-    assert [(step.name, step.block, step.status) for step in result.steps] == [
-        ("cluster", "time_partition", "NOT_STARTED"),
-        ("inner", None, "UNKNOWN"),
-    ]
+    # Then
+    assert [(step.path, step.block, step.status) for step in result.steps] == [
+        (["cluster"], "time_partition", "NOT_STARTED"),
+        (["plan", "expansion_myopic"], "myopic_capacity_expansion", "COMPLETED"),
+        (["plan", "expansion_perfect"], "perfect_capacity_expansion", "SKIPPED"),
+        (["operate", "dispatch"], "rolling_horizon_dispatch", "SKIPPED"),
+    ], "a nested step has its block run, and is skipped with the playbook step around it"
+
+
+def test_get_run_steps_finds_a_block_run_dispatched_with_a_step_name_only(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a block run from before the runner passed `step_path`
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    block_run = _fake_block_run(
+        "plan/expansion_myopic",
+        "myopic_capacity_expansion",
+        "COMPLETED",
+        datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+    )
+    del block_run.parameters["step_path"]
+    _patch_flow_runs(
+        monkeypatch,
+        _fake_playbook_flow_run("RUNNING", {"playbook": _NESTED_PLAYBOOK_DOC, "inputs": {}}),
+        [block_run],
+    )
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    statuses = {tuple(step.path): step.status for step in result.steps}
+    assert statuses[("plan", "expansion_myopic")] == "COMPLETED"
 
 
 def test_get_run_steps_with_unknown_run_raises_404(mock_db_class) -> None:
@@ -1220,6 +1294,38 @@ def test_get_run_logs_of_a_step_returns_the_log_of_its_block_run(
     assert result.run_status == "RUNNING", "the status is the run's, not the step's"
     log_filter = fake_client.read_logs.call_args.kwargs["log_filter"]
     assert log_filter.flow_run_id.any_ == [block_run.id]
+
+
+def test_get_run_logs_of_a_nested_step_returns_the_log_of_its_block_run(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run whose nested playbook step has dispatched a block
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    block_run = _fake_block_run(
+        "plan/expansion_myopic",
+        "myopic_capacity_expansion",
+        "RUNNING",
+        datetime(2026, 10, 2, 12, 0, tzinfo=UTC),
+    )
+    fake_client = _patch_flow_runs(
+        monkeypatch,
+        _fake_playbook_flow_run("RUNNING", {"playbook": _NESTED_PLAYBOOK_DOC, "inputs": {}}),
+        [block_run],
+    )
+    fake_client.read_logs = MagicMock(return_value=[_fake_log("line 1")])
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step="plan/expansion_myopic")
+
+    # Then
+    log_filter = fake_client.read_logs.call_args.kwargs["log_filter"]
+    assert log_filter.flow_run_id.any_ == [block_run.id], "the step is found by its path"
+    with pytest.raises(HTTPException) as exc_info:
+        service.get_run_logs(run_uuid=run.uuid, user=_existing_user(), step="plan")
+    assert exc_info.value.status_code == 404, "a nested playbook step has no log of its own"
 
 
 def test_get_run_logs_of_a_step_run_twice_returns_the_log_of_its_latest_block_run(
@@ -1361,7 +1467,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     assert [item.playbook for item in listed.items] == [run.playbook]
     assert got.playbook == run.playbook
     assert (got.inputs, got.settings) == ({}, run.settings)
-    assert [step.name for step in steps.steps] == ["cluster", "expansion_overnight"]
+    assert [step.path for step in steps.steps] == [["cluster"], ["expansion_overnight"]]
     assert logs.logs == ["[2026-12-09 08:07:59 UTC] done"]
 
 
@@ -1812,7 +1918,7 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
         end_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
     ), "a snapshot run starts with its first step and ends with its last"
     assert steps.run_status == logs.run_status == "COMPLETED"
-    assert [step.name for step in steps.steps] == [step["name"] for step in EXAMPLE_RUN["steps"]]
+    assert [step.path for step in steps.steps] == [step["path"] for step in EXAMPLE_RUN["steps"]]
     assert [step.output for step in steps.steps] == [
         None if step["output"] is None else _snapshot_record(project, step["output"])
         for step in EXAMPLE_RUN["steps"]
@@ -1821,7 +1927,7 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
 
 
 def _snapshot_step_logs(name: str) -> list[str]:
-    return next(step["logs"] for step in EXAMPLE_RUN["steps"] if step["name"] == name)
+    return next(step["logs"] for step in EXAMPLE_RUN["steps"] if step["path"] == [name])
 
 
 @pytest.mark.parametrize(
