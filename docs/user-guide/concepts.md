@@ -31,7 +31,7 @@ A block is one step of a playbook, such as aggregating a model's time series or 
 
 ## Run
 
-A run is one analysis of a model, from input to results: a playbook applied to a model, with the settings you chose.
+A run is one analysis of a model, from input to results: a playbook applied to a model, with a chosen configuration.
 Manta keeps a version of everything a run uses: the input model, the playbook, the software each block runs, and the settings.
 So a run is deterministic, which means the same run always gives the same results.
 Anyone can repeat it, and trace each result back to exactly what produced it.
