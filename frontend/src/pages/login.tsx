@@ -7,6 +7,7 @@ import type { SubmitEvent } from "react";
 import { useState } from "react";
 import useSWR from "swr";
 import { FiAlertCircle, FiCheck, FiRefreshCw, FiUser } from "react-icons/fi";
+import { Link } from "wouter";
 import { getAuthConfig, login, loginAsGuest } from "../features/auth/api";
 import { AuthButton } from "../features/auth/components/auth-button";
 import { AuthTextField } from "../features/auth/components/auth-text-field";
@@ -176,6 +177,13 @@ export function LoginPage() {
             </AuthButton>
           </div>
         ) : null}
+
+        <Link
+          href="/privacy"
+          className="mt-4 block text-center text-[11px] text-slate-500 hover:text-slate-700 hover:underline"
+        >
+          Privacy policy
+        </Link>
       </section>
     </main>
   );

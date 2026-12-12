@@ -235,6 +235,7 @@ That has consequences for what you see:
 | Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
 | Scenarios | Viewing the scenario, drafting, editing and removing scenarios and changes in the browser, and saving a draft of value changes to the project | Creating entities, saving a draft with a new entity, and running on a scenario |
 | Login | Username and password, and guest | |
+| Privacy policy | A static page at `/privacy`, linked from the login card, the Help menu and the home sidebar. Its text is `frontend/src/features/legal/privacy-policy.md` | Editing the text from the app: change that file in a PR |
 
 If you check another playbook, record or mode, add what you found to this table in your PR.
 
