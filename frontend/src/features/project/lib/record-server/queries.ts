@@ -214,8 +214,8 @@ export async function getScenarioChangeValues(
   scenario: string,
 ): Promise<Map<string, ScenarioChangeValue>> {
   // A scenario without a base, and a run result, change nothing.
-  const prefix = handle.diffs.get(scenario);
-  if (!prefix) return new Map();
+  if (!handle.diffs.has(scenario)) return new Map();
+  const prefix = handle.diff(scenario);
   const rows = await handle.serverQuery<
     ScenarioChangeValue & { attribute: string; dim: string; label: string; bus: string | null }
   >(`

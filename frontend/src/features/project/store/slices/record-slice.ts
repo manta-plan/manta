@@ -17,7 +17,7 @@ import {
 } from "../../lib/record-server/queries";
 import {
   loadProjectRecordInfo,
-  registerScenarioDiffs,
+  scenarioDiffs,
   withNewRevisions,
 } from "../../lib/record-server/record-info";
 import { RecordHandle } from "../../lib/record-server/handle";
@@ -55,14 +55,14 @@ function changedScenarios(info: RecordInfo): string[] {
 }
 
 /**
- * What a scenario made after the record loaded changes: its diff registration
- * and its row of changes, which the load reads for the scenarios it found.
+ * What a scenario made after the record loaded changes: its diff pair, which a
+ * read registers when it names it, and its row of changes, which the load reads for the scenarios it found.
  * Null when `info` holds no such scenario.
  */
 async function changesOfNewScenarios(record: LoadedRecord, info: RecordInfo) {
   const known = new Set(changedScenarios(record.info));
   if (changedScenarios(info).every((name) => known.has(name))) return null;
-  const diffs = await registerScenarioDiffs(record.handle.project, info);
+  const diffs = scenarioDiffs(info);
   const scenarioChanges = await getScenarioChanges(
     record.handle.withDiffs(diffs),
     changedScenarios(info),
@@ -106,8 +106,7 @@ async function fetchRecord(
 ): Promise<LoadedRecord> {
   const opened = await loadProjectRecordInfo(project, store, signal);
   signal.throwIfAborted();
-  const diffs = await registerScenarioDiffs(project, opened);
-  signal.throwIfAborted();
+  const diffs = scenarioDiffs(opened);
   const recordHandle = new RecordHandle(
     project,
     opened.id,

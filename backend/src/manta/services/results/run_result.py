@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 from playbook.blocks import Selection
@@ -23,6 +24,23 @@ class CreateRunResult(BaseModel):
     created_at: datetime
 
 
+class RunStatus(StrEnum):
+    """The states a run is in: the types of a Prefect state, `TIMED_OUT` for a run that
+    exceeded its timeout, and `UNKNOWN` for a run Prefect reports no state for."""
+
+    SCHEDULED = "SCHEDULED"
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    PAUSED = "PAUSED"
+    CANCELLING = "CANCELLING"
+    CANCELLED = "CANCELLED"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CRASHED = "CRASHED"
+    TIMED_OUT = "TIMED_OUT"
+    UNKNOWN = "UNKNOWN"
+
+
 class GetRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
@@ -38,7 +56,7 @@ class GetRunResult(BaseModel):
     data_record: DataRecordResult
     """The record this run started from, exactly as dispatched."""
 
-    status: str
+    status: RunStatus
     created_at: datetime
     """When the run was requested. It can wait in the queue before it starts."""
 
@@ -48,6 +66,21 @@ class GetRunResult(BaseModel):
 
     end_time: datetime | None = None
     """When the run reached its final status. None until then."""
+
+    scenario: str | None = None
+    """The name of the scenario reference the run started from, in the store of its
+    `data_record`. None when the store has no such scenario, and in the response of a
+    cancel, which does not look in the store."""
+
+    number: int | None = None
+    """1 for the first run of the scenario in the project, then up in the order the runs
+    were created. It counts the runs the project has now, so deleting a run renumbers
+    the runs after it. None when `scenario` is."""
+
+    result_revision_uuid: UUID | None = None
+    """The revision of the record the run wrote: the one its last published result
+    reference points to (see `POST /v1/projects/{project_uuid}/runs/{run_uuid}/results`).
+    None until the results are published, and for a run that has none."""
 
 
 class GetRunSummaryResult(BaseModel):
