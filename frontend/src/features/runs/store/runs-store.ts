@@ -254,6 +254,64 @@ function withRunName(state: RunsState, runId: string, name: string): Partial<Run
   };
 }
 
+/** The rename version of each run, taken when a read starts so its answer can tell a newer rename. */
+function renameVersionsOf(state: RunsState): Map<string, number> {
+  return new Map(
+    Object.entries(state.renamedNames).map(([runId, renamed]) => [runId, renamed.version]),
+  );
+}
+
+/**
+ * The name a run was renamed to while a read taken at `renameVersions` was in flight, or null
+ * when no rename landed meanwhile: that read's name is stale, so it must not replace it.
+ */
+function keptRenamedName(
+  state: RunsState,
+  runId: string,
+  renameVersions: ReadonlyMap<string, number>,
+): string | null {
+  const renamed = state.renamedNames[runId];
+  return renamed !== undefined && renamed.version !== (renameVersions.get(runId) ?? 0)
+    ? renamed.name
+    : null;
+}
+
+/**
+ * The cached copies of each fetched run's name — its detail, and its looked-up list item —
+ * with the fetched name in each, so a list read and a detail read cannot leave the run
+ * page showing whichever of the two names is older.
+ */
+function withFetchedNames(
+  state: RunsState,
+  fetched: GetRunResponse[],
+  renameVersions: ReadonlyMap<string, number>,
+): Partial<RunsState> {
+  let expandedRuns = state.expandedRuns;
+  let lookedUpRun = state.lookedUpRun;
+
+  for (const run of fetched) {
+    const name = keptRenamedName(state, run.uuid, renameVersions) ?? run.name;
+    const expanded = expandedRuns[run.uuid];
+
+    if (expanded !== undefined && expanded.detail !== null && expanded.detail.name !== name) {
+      expandedRuns = {
+        ...expandedRuns,
+        [run.uuid]: { ...expanded, detail: { ...expanded.detail, name } },
+      };
+    }
+
+    if (lookedUpRun !== null && lookedUpRun.id === run.uuid && lookedUpRun.run !== null) {
+      const displayName = name ?? run.playbook;
+
+      if (lookedUpRun.run.name !== displayName) {
+        lookedUpRun = { ...lookedUpRun, run: { ...lookedUpRun.run, name: displayName } };
+      }
+    }
+  }
+
+  return { expandedRuns, lookedUpRun };
+}
+
 // Each list request takes a number; one that is no longer the latest is ignored, so a slow
 // response for an earlier filter or page never replaces a newer one.
 let latestListRequest = 0;
@@ -279,6 +337,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
+      const renameVersions = renameVersionsOf(get());
       const fetched = await listRuns(project, {
         limit: runsPageSize,
         offset,
@@ -288,12 +347,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
       if (request === latestListRequest) {
         const owner = get().owner;
 
-        set({
-          runs: fetched.items.map((run) => toRunListItem(run, owner)),
+        set((state) => ({
+          runs: fetched.items.map((run) => {
+            const item = toRunListItem(run, owner);
+            const keptName = keptRenamedName(state, run.uuid, renameVersions);
+
+            return keptName === null ? item : { ...item, name: keptName };
+          }),
+          ...withFetchedNames(state, fetched.items, renameVersions),
           runsTotal: fetched.total,
           runsOffset: fetched.offset,
           runSummary: fetched.summary,
-        });
+        }));
       }
     } catch (error) {
       if (request === latestListRequest) {
@@ -311,6 +376,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     set({ isRefreshingRuns: true, runsError: null });
 
+    const renameVersions = renameVersionsOf(get());
+
     try {
       const [run, summary] = await Promise.all([
         getProjectRun(project, runId),
@@ -318,11 +385,19 @@ export const useRunsStore = create<RunsState>((set, get) => {
       ]);
 
       if (request === latestListRequest) {
-        set({
-          runs: run === null ? [] : [toRunListItem(run, get().owner)],
-          runsTotal: run === null ? 0 : 1,
-          runsOffset: 0,
-          runSummary: summary,
+        const owner = get().owner;
+
+        set((state) => {
+          const item = run === null ? null : toRunListItem(run, owner);
+          const keptName = run === null ? null : keptRenamedName(state, run.uuid, renameVersions);
+
+          return {
+            runs: item === null ? [] : [keptName === null ? item : { ...item, name: keptName }],
+            ...withFetchedNames(state, run === null ? [] : [run], renameVersions),
+            runsTotal: run === null ? 0 : 1,
+            runsOffset: 0,
+            runSummary: summary,
+          };
         });
       }
     } catch (error) {
@@ -532,6 +607,18 @@ export const useRunsStore = create<RunsState>((set, get) => {
                   }
                 : run,
             ),
+            lookedUpRun:
+              state.lookedUpRun !== null &&
+              state.lookedUpRun.id === runId &&
+              state.lookedUpRun.run !== null
+                ? {
+                    ...state.lookedUpRun,
+                    run: {
+                      ...state.lookedUpRun.run,
+                      name: keptName ?? detail.name ?? detail.playbook,
+                    },
+                  }
+                : state.lookedUpRun,
             expandedRuns: {
               ...state.expandedRuns,
               [runId]: {

@@ -920,6 +920,89 @@ describe("renameRun", () => {
     expect(state.renamingRunIds).toEqual({});
   });
 
+  it("shows a name renamed elsewhere in the cached detail once the list is read again", async () => {
+    await listed(run("a", "COMPLETED", "Old"));
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "COMPLETED", "Old"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "COMPLETED",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "COMPLETED", "New")]));
+    await useRunsStore.getState().refresh();
+
+    const state = useRunsStore.getState();
+    expect(state.runs[0].name).toBe("New");
+    expect(
+      state.expandedRuns.a.detail?.name,
+      "the cached detail takes the list's newer name, so reopening the run shows it",
+    ).toBe("New");
+  });
+
+  it("keeps a name renamed while the list was being read", async () => {
+    await listed(run("a", "COMPLETED", "Old"));
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "COMPLETED", "Old"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "COMPLETED",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    let answer: (value: ListRunsResponse) => void = () => {};
+    vi.mocked(runsApi.listRuns).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const refreshing = useRunsStore.getState().refresh();
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "Base case" });
+    await useRunsStore.getState().renameRun("a", "Base case");
+    answer(page([run("a", "COMPLETED", "Old")]));
+    await refreshing;
+
+    const state = useRunsStore.getState();
+    expect(state.runs[0].name).toBe("Base case");
+    expect(
+      state.expandedRuns.a.detail?.name,
+      "a list read from before the rename does not put the old name back",
+    ).toBe("Base case");
+  });
+
+  it("shows a refreshed detail's name for a run that is not on the loaded page", async () => {
+    await listed(run("b", "COMPLETED", "Other"));
+    vi.mocked(runsApi.getProjectRun).mockResolvedValue(run("a", "COMPLETED", "Old"));
+    await useRunsStore.getState().lookUpRun("a");
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "COMPLETED", "New"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "COMPLETED",
+    });
+
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    const state = useRunsStore.getState();
+    expect(
+      state.lookedUpRun?.run?.name,
+      "the looked-up run takes the detail's name, so the run page shows the refreshed one",
+    ).toBe("New");
+    expect(state.expandedRuns.a.detail?.name).toBe("New");
+  });
+
   it("keeps the name and reports why when the backend refuses", async () => {
     await listed(run("a"));
     vi.mocked(runsApi.renameRun).mockRejectedValue(new Error("backend down"));
