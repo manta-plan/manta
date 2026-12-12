@@ -66,7 +66,7 @@ def _wait_for_deployment_registered(
     """Poll Prefect's API for the flow deployment's existence."""
     api_url = f"http://{prefect_service['host']}:{prefect_service['port']}/api"
     deadline = time.monotonic() + timeout
-    with SyncPrefectClient(api=api_url) as client:
+    with SyncPrefectClient(api=api_url, auth_string=prefect_service["auth_string"]) as client:
         while time.monotonic() < deadline:
             try:
                 client.read_deployment_by_name(PLAYBOOK_DEPLOYMENT)
@@ -79,7 +79,7 @@ def _wait_for_deployment_registered(
 def _count_playbook_flow_runs(prefect_service: dict[str, str]) -> int:
     """How many playbook runs have ever been dispatched to Prefect."""
     api_url = f"http://{prefect_service['host']}:{prefect_service['port']}/api"
-    with SyncPrefectClient(api=api_url) as client:
+    with SyncPrefectClient(api=api_url, auth_string=prefect_service["auth_string"]) as client:
         deployment = client.read_deployment_by_name(PLAYBOOK_DEPLOYMENT)
         return client.count_flow_runs(
             deployment_filter=DeploymentFilter(id=DeploymentFilterId(any_=[deployment.id]))
@@ -680,7 +680,7 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
         cursor.execute("SELECT prefect_flow_run_id FROM runs WHERE uuid = %s", (run_uuid,))
         [(flow_run_id,)] = cursor.fetchall()
     api_url = f"http://{prefect_service['host']}:{prefect_service['port']}/api"
-    with SyncPrefectClient(api=api_url) as client:
+    with SyncPrefectClient(api=api_url, auth_string=prefect_service["auth_string"]) as client:
         client.delete_flow_run(flow_run_id)
 
     # When the project is deleted

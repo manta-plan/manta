@@ -168,7 +168,11 @@ def seaweedfs_service(docker_services: DockerCompose) -> dict[str, str | None]:
 @pytest.fixture(scope="session")
 def prefect_service(docker_services: DockerCompose) -> dict[str, str]:
     host, port = docker_services.get_service_host_and_port("prefect-server", 4200)
-    return {"host": host, "port": str(port)}
+    return {
+        "host": host,
+        "port": str(port),
+        "auth_string": str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
+    }
 
 
 @pytest.fixture(scope="session")
@@ -423,6 +427,7 @@ def app_env(
         "S3_HOST": seaweedfs_service["host"],
         "S3_PORT": seaweedfs_service["port"],
         "PREFECT_API_URL": f"http://{prefect_service['host']}:{prefect_service['port']}/api",
+        "PREFECT_API_AUTH_STRING": prefect_service["auth_string"],
         "KEYCLOAK_HOST": keycloak_service["host"],
         "KEYCLOAK_PORT": keycloak_service["port"],
         # Only the small store every test needs, instead of all of them.
@@ -660,7 +665,7 @@ def docker_datarecord_session_launcher(
     launcher = _ReachableDockerLauncher(
         docker.from_env(),
         image=datarecord_session_image,
-        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["MANTA_DOCKER_NETWORK"]),
+        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["DATARECORD_SESSION_NETWORK"]),
         s3_endpoint="http://seaweedfs:8333",
     )
     yield launcher

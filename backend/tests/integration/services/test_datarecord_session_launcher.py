@@ -18,7 +18,7 @@ from manta.services.datarecord_session_launcher import (
 )
 
 NETWORK = dotenv_values(Path(__file__).resolve().parents[4] / "docker" / ".env.test")[
-    "MANTA_DOCKER_NETWORK"
+    "DATARECORD_SESSION_NETWORK"
 ]
 
 
