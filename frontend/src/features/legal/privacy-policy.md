@@ -17,7 +17,7 @@ We collect and process:
 
 - Your projects and models, including results and your notes and analysis;
 - Your username and account information including your email address if you have shared it with us;
-- Your feedback that you provide with us through the “Feedback” button;
+- Your feedback that you provide to us through the “Feedback” button;
 - Your IP address, browser information, and your specific request when specific features including the maps and AI features, are received and processed by our technical partners;
 - Your questions to the AI chat, the earlier messages of the conversation, and information about your own runs that the chat looks up;
 - Your IP addresses, usernames, requests sent and failed sign-ins are kept as technical logs on our servers;
@@ -54,7 +54,7 @@ In addition we make use of the following third party service providers:
 
 Providers processing information on our behalf act under our instructions and appropriate data protection agreements.
 
-We do not publish your personal information, apart from your public forum profile and posts, or use your contact details in any other way as outlined above, especially not for marketing.
+We do not publish your personal information, apart from your public forum profile and posts, or use your contact details in any other way than outlined above, especially not for marketing.
 
 ## Where is your information processed?
 
@@ -91,7 +91,7 @@ We do not use advertising or tracking technologies.
 
 ## Do you have to provide personal information?
 
-You need an account to use Manta. If you have signed up as a beta tester you have already shared your name and email address with us so that we could send you your account details. Submitting feedback and using the AI chat are voluntary and are not a statutory or contractual requirement.Choosing not to submit feedback or use the chat does not affect your ability to use Manta. If you use a guest account you do not need to provide us with your name or email address; however in this case we cannot reply to your feedback. Joining the forum is voluntary; to post, you need a forum account with an email address.
+You need an account to use Manta. If you have signed up as a beta tester you have already shared your name and email address with us so that we could send you your account details. Submitting feedback and using the AI chat are voluntary and are not a statutory or contractual requirement. Choosing not to submit feedback or use the chat does not affect your ability to use Manta. If you use a guest account you do not need to provide us with your name or email address; however in this case we cannot reply to your feedback. Joining the forum is voluntary; to post, you need a forum account with an email address.
 
 ## What are your rights?
 
