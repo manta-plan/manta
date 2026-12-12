@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, type Transition } from "motion/react";
@@ -76,6 +77,8 @@ export function BlockFullscreenDialog() {
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
+        event.target instanceof Node &&
+        box.current?.contains(event.target) &&
         !document.querySelector("[data-popup-open]")
       ) {
         setExpanded(null);
@@ -117,9 +120,12 @@ export function BlockFullscreenDialog() {
             aria-label={`${BLOCK_LABELS[expanded]}, full screen`}
             tabIndex={-1}
             style={{ borderRadius: 8 }}
-            className="border-surface-600 bg-surface-900 fixed inset-x-[3vw] inset-y-[4vh] z-40 overflow-hidden border shadow-2xl shadow-black/60 outline-none"
+            className="border-surface-600 bg-surface-900 fixed inset-x-[3vw] inset-y-[4vh] z-40 flex flex-col overflow-hidden border shadow-2xl shadow-black/60 outline-none"
           >
-            <motion.div layout transition={SPRING} className="h-full overflow-auto">
+            <div className="flex shrink-0 justify-end px-2">
+              <DialogSupportActions />
+            </div>
+            <motion.div layout transition={SPRING} className="min-h-0 flex-1 overflow-auto">
               <InFullscreen.Provider value>
                 <Block />
               </InFullscreen.Provider>

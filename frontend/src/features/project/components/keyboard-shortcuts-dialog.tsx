@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 import { LuX } from "react-icons/lu";
 
@@ -35,6 +36,7 @@ export function KeyboardShortcutsDialog({
             <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
               Keyboard Shortcuts
             </Dialog.Title>
+            <DialogSupportActions />
             <Dialog.Close
               className="text-surface-400 hover:text-surface-100 outline-none"
               aria-label="Close"

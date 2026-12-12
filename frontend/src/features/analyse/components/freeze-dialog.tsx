@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 import { useMemo, useState } from "react";
 import type { Dashboard } from "../data/dashboards";
@@ -61,6 +62,7 @@ function FreezeForm({
         <dd>{summary.comparisons.join(", ") || "None"}</dd>
       </dl>
       <div className="mt-5 flex justify-end gap-2">
+        <DialogSupportActions />
         <Dialog.Close className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 h-8 rounded px-3 text-[12px] font-medium outline-none">
           Cancel
         </Dialog.Close>
