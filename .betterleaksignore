@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# Fake values in backend unit tests, since removed, that are still in the branch history.
+# Each line is a finding fingerprint, <commit>:<path>:<rule>:<line>, so it skips that one place only.
+# See "Fake secrets in tests" in backend/README.md.
+
+# Vector database config test, removed
+265874b8e4fa412ce788e6e5c10636a6d2883f47:backend/tests/unit/config/test_vector_database_config.py:generic-password:20
+
+# Run log redaction test, removed
+3a1e75d85be0c2325caf30cf78348b9332a2bffb:backend/tests/unit/services/test_chat_tool_service.py:jwt:434
+3a1e75d85be0c2325caf30cf78348b9332a2bffb:backend/tests/unit/services/test_chat_tool_service.py:generic-credential-uri:445
+
+# Run status test, removed
+3a1e75d85be0c2325caf30cf78348b9332a2bffb:backend/tests/unit/services/test_chat_tool_service.py:generic-password:365

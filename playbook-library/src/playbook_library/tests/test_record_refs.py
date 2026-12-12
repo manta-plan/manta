@@ -15,7 +15,7 @@ from playbook_library.tests.test_playbooks import described_only
 
 @pytest.mark.parametrize("described", [True, False], ids=["described", "imported"])
 @pytest.mark.parametrize(
-    ("bus", "problems"), [("zone", []), ("busmap_5", ["expansion_overnight", "dispatch"])]
+    ("bus", "problems"), [("zone", []), ("country", ["expansion_overnight", "dispatch"])]
 )
 def test_aggregation_names_are_checked_against_the_record_and_the_time_partition(
     tuned_playbook, described, bus, problems, store_revision
@@ -23,9 +23,9 @@ def test_aggregation_names_are_checked_against_the_record_and_the_time_partition
     record = record_contents(store_revision(new_zoned_network(), "zoned"), [])
     aggregation = {"bus": bus, "entity": "carrier"}
     tuned = tuned_playbook(
-        "cluster-expand-dispatch",
+        "capacity-expansion-plus-dispatch",
         {
-            "expansion_overnight": {"aggregation": {**aggregation, "snapshot": "seg_730"}},
+            "expansion_overnight": {"aggregation": aggregation},
             "dispatch": {"aggregation": aggregation},
         },
     )

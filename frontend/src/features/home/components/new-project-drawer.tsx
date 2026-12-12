@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { LuFolderPlus, LuX } from "react-icons/lu";
 import { useLocation } from "wouter";
 import { createProject } from "../api";
+import { useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
 
 export function NewProjectDrawer() {
@@ -14,6 +15,7 @@ export function NewProjectDrawer() {
   const closeNewProjectDrawer = useAppStore((s) => s.closeNewProjectDrawer);
   const addProject = useAppStore((s) => s.addProject);
   const setStatusMessage = useAppStore((s) => s.setStatusMessage);
+  const projectsCache = useProjectsCache();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isCreating, setIsCreating] = useState(false);
@@ -40,6 +42,7 @@ export function NewProjectDrawer() {
         uuid: created.uuid,
         description: created.description,
       });
+      projectsCache.refresh();
       setStatusMessage(`${project.name} was created.`);
       closeNewProjectDrawer();
     } catch (error) {

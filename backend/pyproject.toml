@@ -19,6 +19,9 @@ dependencies = [
     "datarecord[remote]==0.1.0a3",
     "docker>=7.2.0",
     "fastapi>=0.141.1",
+    # The chat's access token for Vertex AI, from Application Default Credentials.
+    # The `requests` extra is the transport a token is refreshed with.
+    "google-auth[requests]>=2.40.0",
     "httpx2>=2.9.1",
     # TODO(post-MVP): this is the same corner-cut flagged in runner/README.md
     # and docker/block-image.Dockerfile — depending on one concrete block
@@ -28,6 +31,8 @@ dependencies = [
     # planned HTTP syncing endpoints or some other manner instead.
     "playbook",
     "playbook-library",
+    # The SQLAlchemy `Vector` column type for the chat's docs search (doc_chunks).
+    "pgvector>=0.4.1",
     "prefect==3.8.3",
     "psycopg[binary]>=3.3.4",
     "python-dotenv>=1.2.2",
@@ -43,7 +48,8 @@ playbook-library = { path = "../playbook-library", editable = true }
 runner = { path = "../runner", editable = true }
 
 [project.scripts]
-manta = "manta.main:main"
+manta = "manta.__main__:main"
+manta-ingest-docs = "manta.ingest_docs:main"
 
 [build-system]
 requires = ["hatchling"]

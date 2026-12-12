@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { LuBoxes, LuFilter, LuMap, LuMapPin, LuX } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
 import { crossFilterLabel } from "../level-pick";
-import { useLevelStore } from "../level-store";
+import { NO_SELECTION, useLevelStore } from "../level-store";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import { useInFullscreen } from "../fullscreen/fullscreen-context";
 
@@ -18,6 +18,16 @@ import { useInFullscreen } from "../fullscreen/fullscreen-context";
 
 const chip =
   "flex h-6 shrink-0 items-center gap-1 rounded-full border border-accent-500 bg-accent-600/15 px-2 text-[11px] text-accent-200 outline-none hover:bg-accent-600/25 focus-visible:ring-1 focus-visible:ring-accent-500";
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The map selection chip's text: "2 locations, 1 line". */
+function selectionLabel(locations: number, lines: number): string {
+  const parts: string[] = [];
+  if (locations > 0) parts.push(plural(locations, "location", "locations"));
+  if (lines > 0) parts.push(plural(lines, "line", "lines"));
+  return parts.join(", ");
+}
 
 export function TableBar({
   title,
@@ -33,7 +43,8 @@ export function TableBar({
   /** More controls before the picker (the entity's "Filter attributes"). */ children?: ReactNode;
 }) {
   const locations = useLevelStore((s) => s.selectedLocations);
-  const setLocations = useLevelStore((s) => s.setSelectedLocations);
+  const lines = useLevelStore((s) => s.selectedLines);
+  const setSelection = useLevelStore((s) => s.setSelection);
   const filters = useLevelStore((s) => s.columnFilters);
   const setFilter = useLevelStore((s) => s.setColumnFilter);
   const isSideOpen = useLevelStore((s) => s.isMapGraphOpen);
@@ -52,15 +63,15 @@ export function TableBar({
         </span>
       )}
       <CrossFilterChip />
-      {locations.length > 0 && (
+      {(locations.length > 0 || lines.length > 0) && (
         <button
           type="button"
-          onClick={() => setLocations([])}
-          title={`Showing ${locations.join(", ")}. Clear the map selection`}
+          onClick={() => setSelection(NO_SELECTION)}
+          title={`Showing ${[...locations, ...lines].join(", ")}. Clear the map selection`}
           className={chip}
         >
           <LuMapPin size={11} />
-          {locations.length} {locations.length === 1 ? "location" : "locations"}
+          {selectionLabel(locations.length, lines.length)}
           <LuX size={11} />
         </button>
       )}

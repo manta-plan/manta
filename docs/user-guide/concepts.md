@@ -41,3 +41,12 @@ Anyone can repeat it, and trace each result back to exactly what produced it.
 A data record is the store that holds a project's model, scenarios, and results as layers.
 The input model is the first layer, each scenario adds a layer of changes, and each block in a run adds a result layer.
 Each block in a run reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
+
+## Dashboard
+
+A dashboard is a set of tabs of elements that chart the results of one or more runs.
+A frozen dashboard keeps its layout and numbers as they were when you froze it.
+
+## Element
+
+An element is one chart, table, note, or filter on a dashboard tab.

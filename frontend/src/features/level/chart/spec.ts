@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { NEGLIGIBLE, NEGLIGIBLE_TEXT } from "../../project/lib/negligible";
+
 // What the chart drawer draws, whatever it charts: a time series over the
 // window (lines, stacked areas, or a distribution band), a duration curve,
 // or bars. Statistics and attributes both end in one of these; SpecChart
@@ -167,9 +169,12 @@ export function timeIso(ms: number): string {
     : date.toISOString().slice(0, 16).replace("T", " ");
 }
 
+/** A chart number, fewer decimals as it grows; a nonzero one below NEGLIGIBLE reads "≈0", never "0". */
 export function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  if (value === 0) return "0";
   const size = Math.abs(value);
+  if (size < NEGLIGIBLE) return NEGLIGIBLE_TEXT;
   return value.toLocaleString(undefined, {
     maximumFractionDigits: size >= 100 ? 0 : size >= 10 ? 1 : size >= 1 ? 2 : 3,
   });

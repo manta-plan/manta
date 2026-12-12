@@ -1,0 +1,6 @@
+{
+  "log-driver": "journald",
+  "log-opts": {
+    "labels-regex": "^(manta\\.datarecord-session\\.|io\\.prefect\\.flow-run-|com\\.docker\\.compose\\.service$)"
+  }
+}

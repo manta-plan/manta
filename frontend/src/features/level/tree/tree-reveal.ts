@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { isLevelOfPageId, type Level } from "../level";
+import type { Selection } from "../level-store";
 import {
   busNodeId,
   carrierNodeId,
@@ -104,4 +105,16 @@ export function shownRowOf(
       data.kind !== "more" && data.level !== undefined && isLevelOfPageId(data.level, pageId),
   );
   return row?.id ?? null;
+}
+
+/** Whether a tree row is marked: the open level's row, or a location or line row selected on the map. */
+export function isMarkedRow(data: TreeNode, pageId: string | null, selection: Selection): boolean {
+  const { level } = data;
+  if (level === undefined) return false;
+  if (isLevelOfPageId(level, pageId)) return true;
+  if (data.kind === "location" && level.kind === "location")
+    return selection.locations.includes(level.location);
+  return (
+    data.kind === "entity" && level.kind === "entity" && selection.lines.includes(level.entity)
+  );
 }

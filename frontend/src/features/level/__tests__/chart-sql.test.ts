@@ -2,20 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const queries: string[] = [];
-vi.mock("../../project/lib/record-server/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../project/lib/record-server/client")>()),
-  serverQuery: vi.fn(async (sql: string) => {
-    queries.push(sql);
-    return [];
-  }),
-}));
-
-import { setRecordCatalog } from "../../project/lib/record-server/client";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NEGLIGIBLE } from "../../project/lib/negligible";
+import { RecordHandle } from "../../project/lib/record-server/handle";
+import { statisticsFor } from "../chart/statistics";
 import { ALL_ENTITIES } from "../level";
-import type { LevelQueryScope } from "../level-sql";
+import type { QueryContext, LevelQueryScope } from "../level-sql";
 import {
   attributeDim,
   loadAttributeAggregate,
@@ -23,19 +15,47 @@ import {
   loadAttributeOptions,
   loadAvailable,
   loadAxis,
+  loadCapacity,
   loadOptimisedMix,
   loadPicked,
   loadPower,
+  levelBusesSql,
 } from "../chart/chart-sql";
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
 
+const queries: string[] = [];
+
+function recordHandle(revision: string): RecordHandle {
+  const handle = new RecordHandle("project", "store", revision, new Map());
+  vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) => {
+    queries.push(sql);
+    return [];
+  });
+  return handle;
+}
+
+const handle = recordHandle("rec");
+const query: QueryContext = { handle, scope };
+
 beforeEach(() => {
   queries.length = 0;
 });
-afterEach(() => setRecordCatalog(null));
 
 describe("chart SQL", () => {
+  it.each([
+    ["Starting available generation by carrier", "carrier, capacity AS cap"],
+    ["Actual available generation by carrier", "carrier, coalesce(capacity_opt, capacity) AS cap"],
+  ])("loads %s from its selected capacity in Inspect", async (label, capacity) => {
+    const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
+    await statistic.load({
+      ...query,
+      carrier: () => ({ name: "solar", color: "blue" }),
+      priceUnit: "EUR/MWh",
+    });
+    expect(queries.some((sql) => sql.includes(capacity))).toBe(true);
+  });
+
   it("picks where an attribute sits from the manifest's dims", () => {
     expect(attributeDim(["entity", "connection"])).toBe("connection");
     expect(attributeDim(["bus"])).toBe("bus");
@@ -43,30 +63,22 @@ describe("chart SQL", () => {
     expect(attributeDim(undefined)).toBe("entity");
   });
 
-  it("reads the axis from the period's snapshots in the shown catalog", async () => {
-    setRecordCatalog("rec");
-    await loadAxis(scope);
-    expect(queries[0]).toContain("rec.dimensions.snapshot");
-    expect(queries[0]).toContain("rec.attributes.snapshot_weighting_generators");
+  it("reads the axis from the period's snapshots in the handle's revision", async () => {
+    await loadAxis(query);
+    expect(queries[0]).toContain(`${handle.prefix}.dimensions.snapshot`);
+    expect(queries[0]).toContain(`${handle.prefix}.attributes.snapshot_weighting_generators`);
     expect(queries[0]).toContain("snapshot.period::VARCHAR = '2030'");
   });
 
-  it("qualifies every relation with the catalog, resolved per call (not at import)", async () => {
-    // The catalog is set only now, after the module loaded: a name built at import would be bare.
-    setRecordCatalog("rec");
-    await loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[0]).toContain("rec.attribute_summary");
-    expect(queries[0]).toContain('rec.attributes."p_max_pu"');
-    setRecordCatalog("other");
-    await loadAvailable(scope, { optimised: false, vreOnly: true, byCarrier: true });
-    expect(queries[1]).toContain("other.attribute_summary");
-    expect(queries[1]).not.toContain("rec.");
+  it("qualifies every relation with the prefix of its handle", async () => {
+    await loadAvailable(query, { optimised: false, vreOnly: true, byCarrier: true });
+    expect(queries[0]).toContain(`${handle.prefix}.attribute_summary`);
+    expect(queries[0]).toContain(`${handle.prefix}.attributes."p_max_pu"`);
   });
 
   it("starts every read from the level's CTEs and joins the span", async () => {
-    setRecordCatalog("rec");
     await loadAttributeAggregate(
-      scope,
+      query,
       { ctype: "Generator", attribute: "p_max_pu", dim: "entity", optimised: false },
       "weighted",
     );
@@ -79,7 +91,7 @@ describe("chart SQL", () => {
 
   it("weights by optimised capacity in a run result", async () => {
     await loadAttributeAggregate(
-      scope,
+      query,
       { ctype: "Generator", attribute: "p_max_pu", dim: "entity", optimised: true },
       "mean",
     );
@@ -88,16 +100,16 @@ describe("chart SQL", () => {
   });
 
   it("orders the options by columns, and keeps ORDER BY on selected columns with GROUP BY ALL", async () => {
-    await loadAttributeOptions(scope, true);
+    await loadAttributeOptions(query, true);
     const sql = queries.find((q) => q.includes("GROUP BY ALL"))!;
     expect(sql).toContain("ORDER BY 1, 2");
-    expect(queries.some((q) => q.includes("manta.bus_location"))).toBe(true);
+    expect(queries.some((q) => q.includes(`${handle.prefix}."pypsa-eur".bus_location`))).toBe(true);
   });
 
   it("returns nothing for Each when no series is found, without a second read", async () => {
     expect(
       await loadAttributeEach(
-        scope,
+        query,
         { ctype: "Load", attribute: "p_set", dim: "entity", optimised: false },
         12,
       ),
@@ -107,22 +119,69 @@ describe("chart SQL", () => {
   });
 
   it("makes a connection attribute's join pick the entity's own end", async () => {
-    await loadPicked(scope, [{ attribute: "p", dim: "connection", subject: "G 1", bus: null }]);
+    await loadPicked(query, [{ attribute: "p", dim: "connection", subject: "G 1", bus: null }]);
     expect(queries[0]).toContain("c.connection.port = 0");
     expect(queries[0]).toContain("'G 1'");
   });
 
+  it("lets selected locations replace a location level's own location for its buses", () => {
+    const sql = levelBusesSql(
+      {
+        handle,
+        scope: { ...scope, level: { kind: "location", location: "A" }, locations: ["A", "B"] },
+      },
+      false,
+    );
+    expect(sql, "buses at A and B, from the selection").toContain("b.location IN ('A', 'B')");
+    expect(sql, "the level's location is not ANDed on top").not.toContain("b.location = 'A'");
+    expect(
+      levelBusesSql(
+        { handle, scope: { ...scope, level: { kind: "location", location: "A" } } },
+        false,
+      ),
+      "without a selection the level's location applies",
+    ).toContain("b.location = 'A'");
+  });
+
+  it("takes no bus for a selected line, not its end buses", () => {
+    const at = { ...scope, level: { kind: "location" as const, location: "A" } };
+    const lineOnly = levelBusesSql({ handle, scope: { ...at, lines: ["AC 0"] } }, false);
+    expect(lineOnly, "the line's end buses stay out").not.toContain("manta.branches");
+    expect(lineOnly, "no bus at all").toContain("AND false");
+    expect(lineOnly, "a selected line replaces the level's location").not.toContain(
+      "b.location = 'A'",
+    );
+    expect(
+      levelBusesSql({ handle, scope: { ...at, locations: ["B"], lines: ["AC 0"] } }, false),
+      "the selected locations' buses only",
+    ).toContain("AND b.location IN ('B')");
+  });
+
   it("quotes names into the optimised mix query", async () => {
     await loadOptimisedMix(
-      { ...scope, level: { kind: "bus", bus: "it's", location: null } },
+      { handle, scope: { ...scope, level: { kind: "bus", bus: "it's", location: null } } },
       "capacity",
       "bus",
     );
     expect(queries[0]).toContain("'it''s'");
   });
 
+  it("drops groups whose summed capacity or output is solver noise, not only zero", async () => {
+    await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
+    await loadOptimisedMix(query, "capacity", "ctype");
+    await loadOptimisedMix(query, "output", "bus");
+    for (const sql of queries) {
+      expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
+        `> ${NEGLIGIBLE}`,
+      );
+      expect(sql, "no group filter keeps any sum above exactly zero").not.toMatch(
+        /HAVING sum\(.*\) > 0(?![.\d])/,
+      );
+    }
+  });
+
   it("counts power as the table does: a storage unit's discharge, a line's flow in absolute value", async () => {
-    await loadPower(scope, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
+    await loadPower(query, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
     const sql = queries.at(-1)!;
     expect(sql).toContain("WHEN m.ctype = 'StorageUnit' THEN greatest(p.value, 0)");
     expect(sql).toContain("WHEN m.ctype = 'Line' THEN abs(p.value)");

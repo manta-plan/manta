@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { LuFolderPen, LuX } from "react-icons/lu";
 import { updateProject } from "../api";
+import { useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
 
 export function RenameProjectDrawer() {
@@ -12,6 +13,7 @@ export function RenameProjectDrawer() {
   const closeRenameProjectDrawer = useAppStore((s) => s.closeRenameProjectDrawer);
   const renameProject = useAppStore((s) => s.renameProject);
   const setStatusMessage = useAppStore((s) => s.setStatusMessage);
+  const projectsCache = useProjectsCache();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -28,6 +30,7 @@ export function RenameProjectDrawer() {
     try {
       const saved = await updateProject(project.id, name.trim(), description);
       renameProject(project.id, saved.name, saved.description ?? "");
+      projectsCache.replace(saved);
       setStatusMessage(`${saved.name} was renamed.`);
       closeRenameProjectDrawer();
     } catch (error) {

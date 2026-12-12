@@ -190,8 +190,8 @@ def _distinct_varying(matrix: np.ndarray, period: int) -> np.ndarray:
 
 def _period_matrices(
     base: RecordLike, attributes: Sequence[str]
-) -> Iterator[tuple[np.ndarray, np.ndarray]]:
-    """Yield, per investment period, the positions of its snapshots and its series matrix.
+) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
+    """Yield each investment period, the positions of its snapshots, and its series matrix.
 
     Positions count the snapshots of `base` in axis order. The matrix has one column per
     series of `attributes` with rows at snapshots, ordered by series label, as
@@ -219,7 +219,8 @@ def _period_matrices(
     wide[cells["_position"], cells["col"]] = cells["value"]
     spans = snapshots.aggregate("_period, min(_position) AS start, count(*) AS n", "_period")
     for period, start, n in spans.order("start").fetchall():
-        yield np.arange(start, start + n), _distinct_varying(wide[start : start + n], period)
+        matrix = _distinct_varying(wide[start : start + n], period)
+        yield period, np.arange(start, start + n), matrix
 
 
 def _segment_starts(matrix: np.ndarray, n_segments: int) -> np.ndarray:
@@ -243,25 +244,33 @@ def segment_starts(rev: Revision, n_segments: int) -> DuckDBPyRelation:
     `rev` that vary over the period's snapshots. Within a period, a series that
     duplicates another is dropped first, so each profile counts once. The profiles of
     cohorts of one technology are such duplicates. Raises `ValueError` if a period has
-    no such series, or if a series has no value at a snapshot.
+    no such series, fewer snapshots than `n_segments`, or if a series has no value at a
+    snapshot.
     """
     base = rev.record
-    inputs = _period_matrices(base, input_series(base))
-    positions = np.concatenate([at[_segment_starts(m, n_segments)] for at, m in inputs])
-    return rev.store.workspace.con.from_df(pd.DataFrame({"_position": positions}))
+    starts: list[np.ndarray] = []
+    for period, at, matrix in _period_matrices(base, input_series(base)):
+        if len(at) < n_segments:
+            raise ValueError(
+                f"Period {period} has {len(at)} snapshots, so it cannot be split into "
+                f"{n_segments} segments. Set `segments` to at most {len(at)}."
+            )
+        starts.append(at[_segment_starts(matrix, n_segments)])
+    return rev.store.workspace.con.from_df(pd.DataFrame({"_position": np.concatenate(starts)}))
 
 
+# --8<-- [start:docs-block]
 class TimePartitionConfig(ConfigSchema):
     model_config = ConfigDict(title="Time Partitioning")
 
     name: Annotated[str, CreatesProperty("snapshot")]
     """Name later steps use to solve by this time aggregation. Not `period` or `timestep`."""
 
+    n_hours: int | None = Field(default=None, gt=0, title="Hours per Block")
+    """Group the time series into even blocks of this many hours."""
+
     segments: int | None = Field(default=None, gt=0)
     """Group the snapshots into this many stretches of similar conditions, of varying length."""
-
-    n_hours: int | None = Field(default=None, gt=0)
-    """Group the time series into even blocks of this many hours."""
 
     @field_validator("name")
     @classmethod
@@ -283,12 +292,13 @@ class TimePartition(MantaBlock[TimePartitionConfig]):
     A cluster is a contiguous stretch of snapshots within one investment period. The
     record keeps this time aggregation under its `name`, alongside the full time series.
     Only the blocks whose `aggregation.snapshot` names it solve by it, and their results
-    cover every snapshot.
+    cover every snapshot. The time aggregation is a property of `snapshot`, so no step
+    can run this block on a selection.
     """
 
     ENV = "pypsa"
     CONFIG = TimePartitionConfig
-    DIMS = BlockDims(requires=frozenset({"snapshot"}))
+    DIMS = BlockDims(requires=frozenset({"snapshot"}), selectable=False)
 
     def run(self, base: Revision) -> Revision:
         if self.config.segments is not None:
@@ -296,3 +306,6 @@ class TimePartition(MantaBlock[TimePartitionConfig]):
         else:
             starts = resample_starts(base, self.config.n_hours)
         return add_time_aggregation(base, self.config.name, starts)
+
+
+# --8<-- [end:docs-block]

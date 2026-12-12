@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # How a project works in Manta
 
-A project in Manta moves through seven stages from signing in to sharing a dashboard.
+A project in Manta moves through seven stages from signing in to sharing the results.
 This page explains each stage, and the kinds of analysis that Manta is designed to support.
 To learn more about the reasons behind Manta's design, see [Manta's purpose](purpose.md).
 
@@ -78,6 +78,12 @@ Examples are a carbon price that doubles by 2035, a new interconnector to a neig
 You define scenarios in the Model stage.
 To define a scenario, you start from an existing one, and then you change values or add components.
 You can change a value for one component, or for every component that matches a type, a carrier, or a location.
+A change sets a value, multiplies it, or adds to it.
+A scenario that you define is a draft, which Manta keeps in your browser until you save it to the project.
+When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
+A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
+A draft with a new component cannot be saved yet.
+A run does not use a saved scenario yet.
 
 Manta stores each scenario as layers of changes on top of the model layer (patch layers), and not as a full copy of the model.
 To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
@@ -171,10 +177,11 @@ It is structured just like the Build stage, but now with access to result data.
 You can see overviews of your system or drill down to specific points of interest to ensure your results look sensible and to prepare for analysis.
 
 In the Analyse stage, you can communicate model insights in dashboards.
-Your dashboards contain data as charts and tables, together with headings, text, and images.
-Each chart in a dashboard shows the results of the run that you choose for it.
-You can also split your dashboard to compare two runs side-by-side.
-Once you're ready, you can export the dashboard as a PDF to print or share.
+A dashboard is a set of tabs, and each tab holds elements: charts, tables, notes, and filters.
+Each dashboard shows the results of the run that you choose for it, and you can compare it with a second run.
+A tab or a single element can show a different run.
+You can freeze a dashboard to keep its layout and numbers as they are, for example to report on a run.
+You can print every tab of a frozen dashboard, or save them as a PDF from the print dialog.
 
 !!! note "Run, Inspect, and Analyse today"
 
@@ -184,7 +191,7 @@ Once you're ready, you can export the dashboard as a PDF to print or share.
 
 !!! info "See also"
 
-    To start a run in the web app today, see [Start and follow a run](run.md).
+    To start a run in the web app today, see [Start and follow a run](../howto/start-and-follow-a-run.md).
 
 ## Tracing a result
 

@@ -2,13 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
-import { SkeletonRows } from "../../../components/widget-states";
+import { SkeletonRows } from "../../../components/element-states";
 import { LuDatabase, LuSquareFunction, LuTable2, LuX } from "react-icons/lu";
 import { computedPageId, rawPageId } from "../lib/data-pages";
 import { DataWorkspace } from "./data-workspace";
-import { resolveResultSelection, useResultSelection } from "../lib/inspect-result-selection";
+import { useResultSelection } from "../lib/inspect-result-selection";
+import { resolveShownResult } from "../lib/shown-result";
+import { ResultContext } from "../lib/result-comparison";
 import { loadAttributeTypes } from "../lib/record-result-source";
 import { recordResults } from "../../project/lib/record-results";
 import { BUILT_IN_QUERIES } from "../lib/result-queries";
@@ -16,10 +18,10 @@ import { useResultRead } from "../lib/use-result-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { RecordSearchBox } from "../../level/tree/record-search";
 
-// The table registry, opened from the custom widget's SQL editor as a large dialog: a list of
+// The table registry, opened from the custom element's SQL editor as a large dialog: a list of
 // the tables we compute from a result (Computed), then the result's own tables as the record
 // stores them (Raw), grouped by the component types that have them, and beside it the page of the
-// table picked. Raw tables are for browsing; widgets read computed ones.
+// table picked. Raw tables are for browsing; elements read computed ones.
 
 const NO_TYPES = new Map<string, string[]>();
 
@@ -92,16 +94,15 @@ function useRawGroups(withInputs: boolean): {
 } {
   const info = useProjectStore((s) => s.record?.info ?? null);
   const selection = useResultSelection();
+  const elementResultId = useContext(ResultContext);
   const results = useMemo(() => (info ? recordResults(info) : []), [info]);
   const result =
     results.length > 0
-      ? resolveResultSelection({ results, periods: [], tables: [] }, selection).selectedRun
+      ? resolveShownResult({ results, periods: [], tables: [] }, elementResultId, selection)
       : null;
   const revision = info?.revisions.find((item) => item.name === result?.id) ?? null;
   // Which component types have each attribute, through the record cache (SWR); without it, everything groups under Other.
-  const typesRead = useResultRead("attribute-types", result ? [result.catalog] : null, () =>
-    loadAttributeTypes(result!),
-  );
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const types = typesRead.data ?? (typesRead.error !== undefined ? NO_TYPES : null);
   const groups = useMemo(() => {
     if (!revision) return [];
@@ -210,7 +211,7 @@ function TableList({
   );
 }
 
-/** The button above the SQL box, and the large dialog it opens, with room around it to click the backdrop and close. A table opens beside the list, so the widget editor stays where it is. */
+/** The button above the SQL box, and the large dialog it opens, with room around it to click the backdrop and close. A table opens beside the list, so the element editor stays where it is. */
 export function TableRegistryDialog() {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -229,7 +230,7 @@ export function TableRegistryDialog() {
               Table registry
             </Dialog.Title>
             <Dialog.Description className="text-surface-400 min-w-0 truncate text-[11px]">
-              Computed tables are ours, built from each solved result; widgets read these. Raw
+              Computed tables are ours, built from each solved result; elements read these. Raw
               tables are the result as the record stores it, to browse.
             </Dialog.Description>
             <Dialog.Close

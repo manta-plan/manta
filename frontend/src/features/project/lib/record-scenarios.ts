@@ -6,7 +6,7 @@ import type { RecordInfo, Revision } from "./record-server/types";
 
 // Which of a record's scenarios the project page can show, and which one it
 // shows: its scenarios (Build) and their run results (Inspect), each read from
-// its own catalog on the server.
+// its own registration on the server.
 
 const URL_PARAM = "scenario";
 
@@ -15,9 +15,7 @@ export function isRunResult(revision: Revision | undefined): boolean {
 }
 
 export function runResultsOf(info: RecordInfo, scenario: string): Revision[] {
-  return info.revisions.filter(
-    (revision) => isRunResult(revision) && revision.parent === scenario && revision.catalog,
-  );
+  return info.revisions.filter((revision) => isRunResult(revision) && revision.parent === scenario);
 }
 
 // Every revision the page can show: each scenario, then its run results.
@@ -41,15 +39,17 @@ export function shortLabel(info: RecordInfo, revision: Revision): string {
 }
 
 export function selectableScenarios(info: RecordInfo): Revision[] {
-  return info.revisions.filter((revision) => revision.kind === "scenario" && revision.catalog);
+  return info.revisions.filter((revision) => revision.kind === "scenario");
 }
 
 export function defaultScenario(info: RecordInfo): string | null {
   return info.defaultScenario;
 }
 
-export function scenarioCatalog(info: RecordInfo, name: string | null): string | null {
-  return info.revisions.find((item) => item.name === name)?.catalog ?? null;
+export function revisionId(info: RecordInfo, name: string | null): string {
+  const revision = info.revisions.find((item) => item.name === name);
+  if (!revision) throw new Error(`The record has no revision ${name} to show.`);
+  return revision.id;
 }
 
 // The label of the revision a scenario starts from: what its changes are against.

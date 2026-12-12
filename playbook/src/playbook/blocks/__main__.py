@@ -20,7 +20,7 @@ from playbook.blocks.registry import catalogue, load_block_sources
 
 def main(argv: list[str]) -> int:
     load_block_sources(argv or None)
-    print(json.dumps(catalogue().model_dump(mode="json"), indent=2, sort_keys=True))
+    print(json.dumps(catalogue().model_dump(mode="json"), indent=2))
     return 0
 
 

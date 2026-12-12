@@ -4,30 +4,58 @@
 
 """Stand-in blocks for testing, which need nothing but datarecord installed.
 
-Each one commits an empty revision on top of the one it was given, labelled with its
-name, so the lineage of a finished run reads as a record of which blocks ran and in
-what order.
+Each one adds 1 to every attribute of the revision it was given, wherever it can see
+it, and commits that as a revision labelled with its name and each dimension of the
+root it does not see. So the lineage of a finished run reads as a record of which blocks
+ran, in what order, and on what, and `x` shows where their results landed.
 
 They are registered here, once, and shared by the tests for both packages: a block
 name can only be claimed once per process, so registering them in two places would
 clash.
 """
 
+from collections.abc import Mapping
 from contextlib import closing
-from typing import Annotated
+from dataclasses import dataclass, field
+from typing import Annotated, Any
 
-from datarecord import Revision, Schema, WorkingRecord, Workspace
+from datarecord import (
+    AttributeSpec,
+    Dimension,
+    RecordLike,
+    Revision,
+    Schema,
+    WorkingRecord,
+    Workspace,
+)
+from duckdb import DuckDBPyConnection, DuckDBPyRelation
 
 from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock, RevisionRef
 from playbook.blocks.record_refs import CreatesProperty, RecordDimCoord, RecordProperty
 from playbook.blocks.registry import BlockSpec, register
-from playbook.blocks.run import open_revision
+from playbook.blocks.run import NarrowedRevision, open_revision
+
+ROOT_AXES = {"period": [2030, 2050], "scenario": ["low", "high"], "node": ["a"]}
+"""The dimensions of the root revision, and the labels of each."""
+
+ROOT_SCHEMA = Schema(
+    dimensions={
+        "period": Dimension(dtype="int"),
+        "scenario": Dimension(dtype="str"),
+        "node": Dimension(dtype="str"),
+    },
+    attributes={
+        "x": AttributeSpec(dtype="float", dims=frozenset(ROOT_AXES)),
+        "y": AttributeSpec(dtype="float", dims=frozenset({"node"})),
+    },
+)
 
 
-class _Empty:
-    """A record holding nothing, to root a store on."""
+@dataclass(frozen=True)
+class Empty:
+    """A record holding nothing but its schema, to root a store on."""
 
-    schema = Schema()
+    schema: Schema = ROOT_SCHEMA
 
     def axes(self) -> set:
         return set()
@@ -43,25 +71,86 @@ class _Empty:
 
 
 def commit_root(store: str) -> RevisionRef:
-    """A fresh root revision in `store`, with no steps behind it."""
+    """A fresh root revision in `store`, with no steps behind it and every attribute at 0."""
     with closing(Workspace()) as workspace:
-        root = workspace.store(store).commit(_Empty(), parent=None, meta={"label": "root"})
-        return RevisionRef.from_revision(root)
+        empty = workspace.store(store).commit(Empty(), parent=None)
+        root = WorkingRecord(empty.record)
+        for dim, labels in ROOT_AXES.items():
+            root.add(dim, labels)
+        root.set("x", 0.0, **ROOT_AXES)
+        root.set("y", 0.0, node=ROOT_AXES["node"])
+        return RevisionRef.from_revision(empty.store.commit(root))
+
+
+@dataclass(frozen=True)
+class _Bumped:
+    """The attributes of `record`, 1 more wherever they are at the labels `at`, and nothing else.
+
+    An attribute over none of the dimensions of `at` is 1 more everywhere.
+    """
+
+    record: RecordLike
+    at: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def schema(self) -> Schema:
+        return self.record.schema
+
+    @property
+    def con(self) -> DuckDBPyConnection:
+        return self.record.con
+
+    @property
+    def dimensions(self) -> Mapping[str, DuckDBPyRelation]:
+        return {}
+
+    @property
+    def properties(self) -> Mapping[str, DuckDBPyRelation]:
+        return {}
+
+    @property
+    def attributes(self) -> Mapping[str, DuckDBPyRelation]:
+        return {name: self._bumped(name, rel) for name, rel in self.record.attributes.items()}
+
+    def _bumped(self, name: str, rel: DuckDBPyRelation) -> DuckDBPyRelation:
+        dims = self.schema.dimensions_of(name)
+        at = [f"{dim} = {label!r}" for dim, label in self.at.items() if dim in dims]
+        bump = f"CASE WHEN {' AND '.join(at)} THEN 1 ELSE 0 END" if at else "1"
+        return rel.project(f"* REPLACE (value + {bump} AS value)")
+
+    def flags(self, **categories: str) -> dict:
+        flags = self.record.flags(**categories)
+        return {name: flags[name] for name in self.record.attributes}
 
 
 def commit_step(base: Revision, label: str) -> Revision:
-    """A new, empty revision on top of `base`, labelled as the step that made it."""
-    return base.store.commit(WorkingRecord(base.record), meta={"label": label})
+    """A new revision on top of `base`, labelled as the step that made it, with `x` bumped.
+
+    The label names each dimension of the root that `base` lacks.
+    """
+    gone = sorted(ROOT_AXES.keys() - base.record.schema.dimensions.keys())
+    meta = {"label": label + "".join(f"[no {dim}]" for dim in gone)}
+    return base.store.commit(_Bumped(base.record), parent=base, meta=meta)
 
 
 def _steps(revision: Revision) -> list[str]:
-    return [revision.store.revision(id).meta["label"] for id in revision.ancestry()[1:]]
+    metas = [revision.store.revision(id).meta for id in revision.ancestry()]
+    return [meta["label"] for meta in metas if "label" in meta]
 
 
 def steps(ref: RevisionRef) -> list[str]:
     """The labels of the steps that led from the root to `ref`, oldest first."""
     with closing(Workspace()) as workspace:
         return _steps(open_revision(workspace, ref))
+
+
+def values(ref: RevisionRef, name: str = "x") -> dict[tuple, float]:
+    """The attribute `name` of `ref`, by each root dimension it is over, in root order."""
+    dims = [dim for dim in ROOT_AXES if dim in ROOT_SCHEMA.attributes[name].dims]
+    with closing(Workspace()) as workspace:
+        rows = open_revision(workspace, ref).record.attributes[name]
+        rows = rows.project(", ".join([*dims, "value"])).fetchall()
+        return {tuple(key): value for *key, value in rows}
 
 
 class FakeConfig(ConfigSchema):
@@ -94,6 +183,16 @@ class FakeRequiresInvestmentPeriod(FakeBlock):
     DIMS = BlockDims(requires=frozenset({"period"}))
 
 
+@register("fake_excludes_period")
+class FakeExcludesInvestmentPeriod(FakeBlock):
+    DIMS = BlockDims(excludes=frozenset({"period"}))
+
+
+@register("fake_unselectable")
+class FakeUnselectable(FakeBlock):
+    DIMS = BlockDims(selectable=False)
+
+
 @register("fake_removes_period")
 class FakeRemovesInvestmentPeriod(FakeBlock):
     DIMS = BlockDims(removes=frozenset({"period"}))
@@ -102,6 +201,18 @@ class FakeRemovesInvestmentPeriod(FakeBlock):
 @register("fake_removes_bus")
 class FakeRemovesBus(FakeBlock):
     DIMS = BlockDims(removes=frozenset({"bus"}))
+
+
+class FakeWritesWhole(FakeBlock):
+    """Writes the whole revision a step narrowed, bumped at the selected members alone.
+
+    So the PyPSA tool writes the results of a network built from a selection: over every
+    dimension of the record, with the rows at every other member as they were.
+    """
+
+    def run(self, base: NarrowedRevision) -> Revision:
+        source = _Bumped(base.revision.record, base.labels)
+        return base.store.commit(source, parent=base, meta={"label": "whole"})
 
 
 class StrictConfig(ConfigSchema):

@@ -63,12 +63,6 @@ The `/v1` REST API is the contract the web app relies on, so the backend can tra
 `catalogue_version` is to guard the catalogue file itself, which the backend should refuse at startup if it cannot read the shape.
 Manta builds no negotiation between versions until something needs it.
 
-## The log of each step
-
-Today `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run only.
-Each block's log stays on its own `run-block` flow run.
-The web app needs the log of each step, to show next to the step that failed.
-
 ## Runs that start from and return records
 
 Today a run request names its starting record as a store URL and a revision uuid.

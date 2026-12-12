@@ -12,3 +12,4 @@ The reference describes the Python packages and the REST API, as they are on `ma
 - [playbook](playbook/api.md): blocks and playbooks, generated from the docstrings.
 - [runner](runner/api.md): the Prefect flows that run a playbook, generated from the docstrings.
 - [REST API](backend/rest-api.md): every endpoint of the backend, generated from its OpenAPI schema.
+- [Datarecord session errors](backend/datarecord-session-errors.md): every error the frontend meets on the routes and the Quack path of the datarecord session.

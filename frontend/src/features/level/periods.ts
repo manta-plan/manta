@@ -4,7 +4,8 @@
 
 import { useEffect, useMemo } from "react";
 import { useShownData } from "../project/lib/record-data";
-import { serverName, serverQuery, sqlString } from "../project/lib/record-server/client";
+import { sqlString } from "../project/lib/record-server/client";
+import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
 import { NO_PERIOD, type LevelQueryScope } from "./level-sql";
 import { useCrossFilter, useLevelStore } from "./level-store";
@@ -23,23 +24,23 @@ export interface PeriodSpan {
   snapshots: number;
 }
 
-async function loadPeriods(): Promise<PeriodSpan[]> {
-  const [shape] = await serverQuery<{ type: string }>(
-    `SELECT typeof(snapshot)::VARCHAR AS type FROM ${serverName("dimensions.snapshot")} LIMIT 1`,
+async function loadPeriods(handle: RecordHandle): Promise<PeriodSpan[]> {
+  const [shape] = await handle.serverQuery<{ type: string }>(
+    `SELECT typeof(snapshot)::VARCHAR AS type FROM ${handle.name("dimensions.snapshot")} LIMIT 1`,
   );
   if (shape && !shape.type.startsWith("STRUCT"))
-    return serverQuery<PeriodSpan>(`
+    return handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,
              strftime(min(snapshot), '%Y-%m-%dT%H:%M:00Z') AS start,
              strftime(max(snapshot), '%Y-%m-%dT%H:%M:00Z') AS "end",
              count(*)::INTEGER AS snapshots
-      FROM ${serverName("dimensions.snapshot")}`);
-  return serverQuery<PeriodSpan>(`
+      FROM ${handle.name("dimensions.snapshot")}`);
+  return handle.serverQuery<PeriodSpan>(`
     SELECT snapshot.period::VARCHAR AS period,
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
            strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
            count(*)::INTEGER AS snapshots
-    FROM ${serverName("dimensions.snapshot")}
+    FROM ${handle.name("dimensions.snapshot")}
     GROUP BY ALL ORDER BY min(snapshot.period)`);
 }
 
@@ -70,12 +71,13 @@ export function usePeriods(): {
   };
 }
 
-/** What a level's queries read: the level, the period and window, the map's location selection. Null until the periods are read. */
+/** What a level's queries read: the level, the period and window, the map's selection. Null until the periods are read. */
 export function useLevelScope(level: Level): LevelQueryScope | null {
   const { period } = usePeriods();
   const timeWindow = useLevelStore((s) => s.timeWindow);
   const locations = useLevelStore((s) => s.selectedLocations);
+  const lines = useLevelStore((s) => s.selectedLines);
   const filter = useCrossFilter(level);
   if (period === null) return null;
-  return { level, period, timeWindow, locations, filter };
+  return { level, period, timeWindow, locations, lines, filter };
 }

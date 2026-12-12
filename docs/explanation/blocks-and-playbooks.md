@@ -43,16 +43,17 @@ So a block carries no state from one run to the next.
 
 A block reads a `DataRecord` and returns a new one.
 A record is a store URL and the uuid of one revision in that store, never the model itself.
+A record can also carry a selection, the member of each dimension that a step's `select` names.
 The store is a local directory or an `s3://` address.
 
 A record crosses processes and machines, which a loaded model could not survive.
-So every record crosses a boundary as plain JSON, `{"url": ..., "uuid": ...}`.
+So every record crosses a boundary as plain JSON, `{"store": ..., "id": ...}`, with a `"selection"` key when the selection is not empty.
 Each block writes its result as a new revision in the store it read from.
 So the revisions of one store are the history of a run.
 
 ## Dimensions
 
-Each block declares the dimensions it requires, adds and removes, such as `snapshot` or `period`.
+Each block declares the dimensions it requires, adds, removes and excludes, such as `snapshot` or `period`.
 Starting from the dimensions the playbook lists in `initial_data`, `playbook` folds these declarations along the steps that run with the given input values.
 It works out which dimensions the data has before each step.
 If a step needs a dimension that the data does not have at that point, `playbook` reports the problem, with the step's path, before anything runs.
@@ -97,12 +98,12 @@ Every step gets the record of the step above it that ran.
 
 ```mermaid
 flowchart LR
-    initial(["Input record<br/>dims: snapshot"]) --> cluster["cluster<br/>(time_partition)"]
+    initial(["Input record<br/>dims: period, snapshot"]) --> cluster["cluster<br/>(time_partition)"]
     cluster --> expansion["expansion_overnight<br/>(overnight_capacity_expansion)"]
     expansion --> dispatch["dispatch<br/>(rolling_horizon_dispatch)"]
 ```
 
-The diagram shows the steps of the `cluster-expand-dispatch` playbook that run when `expansion_mode` is `overnight`, with each step's id above its block.
+The diagram shows the steps of the `capacity-expansion-plus-dispatch` playbook that run when `expansion_mode` is `overnight`, with each step's id above its block.
 `dispatch` gets the record that `expansion_overnight` returned, which contains the optimised capacities to dispatch against.
 
 A playbook has no other way to pass a result between steps.
@@ -119,25 +120,27 @@ So anyone who has written a workflow can read a playbook.
 The match is loose, because a playbook chains blocks and a workflow runs commands.
 A playbook step has a `block` or a `playbook` key, where a workflow step has `uses` or `run`.
 A playbook has no `on` and no `jobs`, and an expression can refer only to `inputs`.
+A playbook step can narrow its data to one member of a dimension with `select`, which a workflow step has no counterpart for.
 A playbook is not a workflow, and GitHub Actions cannot run one.
 
 ## Settings and inputs
 
-The author of a playbook fixes a setting in a step's `with`, and a run can give every other setting of the block.
-A setting in `with` is a value written in place, or an expression that refers to an input.
-A run gives the other settings by step id, and [`apply_settings`](../reference/playbook/syntax.md#settings-of-a-run) merges them into the `with` of each step before `playbook` checks the playbook.
-`apply_settings` refuses a setting that `with` already sets, so a run cannot undo what the author fixed.
+The author of a playbook sets a setting in a step's `with`, and a run can give every other setting of the block.
+A setting in `with` is a value written in place, an expression that refers to an input, or text that contains such expressions.
+A run gives its settings by step id, and [`apply_settings`](../reference/playbook/syntax.md#settings-of-a-run) merges them into the `with` of each step before `playbook` checks the playbook.
+A setting of the run replaces a value written in place.
+`apply_settings` refuses a setting that `with` sets through an expression, because the input already sets that value for the whole run.
 
 An input is a value that a user sets once for a whole run, with a type and an optional default.
 A step's `with` and `if` refer to an input through a `${{ inputs.<name> }}` expression.
 So one input can switch steps on and off, which is the scenario analysis that Manta exists for.
 One input can also set the same value on several steps.
-In `cluster-expand-dispatch`, the input `solver_name` sets the solver of every optimisation step.
+In `capacity-expansion-plus-dispatch`, the input `solver_name` sets the solver of every optimisation step.
 
 The alternative we rejected is to let a run reach a block only through inputs.
 The author would then have to declare an input for every setting that any user might want to change.
 A block already describes all its settings in the catalogue, so declaring them again as inputs adds nothing for the user.
-Instead, the author decides only what cannot change, and a user keeps access to every other setting of a block.
+Instead, the author writes in `with` only the values the playbook needs, and a user keeps access to every other setting of a block.
 
 Each step has its own id, so one block can appear twice with different settings.
 `expansion_2030` and `expansion_2040` can be two steps of one block.

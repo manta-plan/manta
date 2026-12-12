@@ -9,6 +9,12 @@ import { useProjectStore } from "../../project/store/project-store";
 import type { Level } from "../level";
 import { useLevelPage } from "../level-page-context";
 import { scopeKey, windowKey, type LevelQueryScope } from "../level-sql";
+import { useLevelChangeTarget } from "../scenarios/level-target";
+import {
+  useOpenAttributeChange,
+  type AttributeChangeRequest,
+  type OpenAttributeChange,
+} from "../scenarios/use-attribute-change";
 import { AttributesTable } from "./attributes-table";
 import { useCarrierInfo } from "./format";
 import type { TableColumn } from "./columns";
@@ -84,6 +90,12 @@ export function LevelTable() {
   const carrierInfo = useCarrierInfo();
   const regionOf = useRegionOf(record);
   const inspect = stage === "inspect" && result !== null;
+  const openChange = useOpenAttributeChange(stage === "build");
+  const changeTarget = useLevelChangeTarget(level);
+  const changeAttribute =
+    openChange && changeTarget?.kind === "entity"
+      ? (request: AttributeChangeRequest) => openChange(changeTarget, request)
+      : null;
 
   const results = useMemo(() => {
     if (!inspect || !record) return new Set<string>();
@@ -100,7 +112,7 @@ export function LevelTable() {
   const hoursData = useShownData(
     "level-table-hours",
     scope ? [scope.period, ...windowKey(scope.timeWindow)] : null,
-    () => loadSpanHours(scope!, hasView),
+    (handle) => loadSpanHours({ handle, scope: scope! }, hasView),
   );
   const hours = hoursData.status === "ready" ? hoursData.data : 0;
 
@@ -122,8 +134,21 @@ export function LevelTable() {
       parentLabel: parent?.label ?? "its parent",
       results,
       regionOf,
+      openChange,
     };
-  }, [record, period, level, inspect, hours, carrierInfo, openLevel, stage, results, regionOf]);
+  }, [
+    record,
+    period,
+    level,
+    inspect,
+    hours,
+    carrierInfo,
+    openLevel,
+    stage,
+    results,
+    regionOf,
+    openChange,
+  ]);
 
   if (level.kind === "entity")
     return (
@@ -134,6 +159,7 @@ export function LevelTable() {
         hours={hours}
         changes={ctx?.changes ?? null}
         parentLabel={ctx?.parentLabel ?? ""}
+        onChange={changeAttribute}
       />
     );
   const title = level.kind === "all-locations" ? "Locations" : "Entities";
@@ -178,8 +204,8 @@ function MixedTable({
   ctx: ColumnContext;
   hasView: HasView;
 }) {
-  const data = useShownData("level-table-mixed", [scopeKey(scope)], () =>
-    loadMixedRows(scope, hasView),
+  const data = useShownData("level-table-mixed", [scopeKey(scope)], (handle) =>
+    loadMixedRows({ handle, scope }, hasView),
   );
   const rows = data.status === "ready" ? data.data : EMPTY_MIXED;
   const columns = useMemo(() => mixedColumns(ctx, rows), [ctx, rows]);
@@ -196,10 +222,14 @@ function MembersTable({
   ctype: string;
 }) {
   const key = scopeKey(scope);
-  const members = useShownData("level-table-members", [key], () => loadMemberRows(scope));
-  const values = useShownData("level-table-values", [key], () => loadMemberValues(scope));
-  const energy = useShownData("level-table-energy", ctx.inspect ? [key, ctype] : null, () =>
-    loadMemberEnergy(scope, ctype),
+  const members = useShownData("level-table-members", [key], (handle) =>
+    loadMemberRows({ handle, scope }),
+  );
+  const values = useShownData("level-table-values", [key], (handle) =>
+    loadMemberValues({ handle, scope }),
+  );
+  const energy = useShownData("level-table-energy", ctx.inspect ? [key, ctype] : null, (handle) =>
+    loadMemberEnergy({ handle, scope }, ctype),
   );
   const energyMap = energy.status === "ready" ? energy.data : null;
   const memberRows = members.status === "ready" ? members.data : null;
@@ -227,7 +257,15 @@ function MembersTable({
       : values.status !== "ready"
         ? values
         : { status: "ready", refreshing: members.refreshing || values.refreshing };
-  return <EntityTable data={state} rows={entries} columns={columns} openLevel={ctx.openLevel} />;
+  return (
+    <EntityTable
+      data={state}
+      rows={entries}
+      columns={columns}
+      openLevel={ctx.openLevel}
+      onChange={ctx.openChange}
+    />
+  );
 }
 
 function EntityTable<R extends { entity: string }>({
@@ -235,11 +273,13 @@ function EntityTable<R extends { entity: string }>({
   rows,
   columns,
   openLevel,
+  onChange,
 }: {
   data: DataState;
   rows: readonly R[];
   columns: TableColumn<R>[];
   openLevel: (level: Level) => void;
+  onChange?: OpenAttributeChange | null;
 }) {
   return (
     <DataTable
@@ -250,6 +290,7 @@ function EntityTable<R extends { entity: string }>({
       rowKey={(row) => row.entity}
       onOpenRow={(row) => openLevel({ kind: "entity", entity: row.entity })}
       openLabel={(row) => `Open ${row.entity}`}
+      onChange={onChange ?? undefined}
       isRefreshing={data.status === "ready" && data.refreshing}
       status={statusOf(data, "entities")}
     />
@@ -265,8 +306,8 @@ function LocationsTable({
   ctx: ColumnContext;
   hasView: HasView;
 }) {
-  const data = useShownData("level-table-locations", [scopeKey(scope)], () =>
-    loadLocationRows(scope, hasView),
+  const data = useShownData("level-table-locations", [scopeKey(scope)], (handle) =>
+    loadLocationRows({ handle, scope }, hasView),
   );
   const rows = data.status === "ready" ? data.data : EMPTY_LOCATIONS;
   const columns = useMemo(() => locationColumns(ctx), [ctx]);

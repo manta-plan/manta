@@ -4,15 +4,16 @@
 
 """Apply the settings a run gives to the steps of a playbook.
 
-A setting written in the `with` of a step is fixed by the author of the playbook. Every
-other setting of a block can be given by a run. A run gives these settings by step id,
-and they are merged into the `with` of each step before the playbook is checked and run.
+A run gives settings by step id, and they are merged into the `with` of each step
+before the playbook is checked and run. A run can give a setting that `with` does not
+set, and can replace a value that `with` sets as written. A value that `with` sets
+through an expression follows an input, so a run sets that input instead.
 """
 
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 
-from playbook.playbooks.expressions import is_expression
+from playbook.playbooks.expressions import is_expression, parse, refs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
 from playbook.playbooks.playbook import BlockStep, Playbook, PlaybookStep, Step
 
@@ -26,10 +27,13 @@ def apply_settings(playbook: Playbook, settings: Mapping[str, object]) -> Playbo
     merged into its `with`, nested mappings key by key. For a nested playbook step,
     these are the settings of the nested playbook, by its own step ids.
 
+    A setting replaces the value that `with` sets for it, unless that value contains
+    an expression.
+
     Raises:
         PlaybookHasIssuesError: With one `config` issue for each entry that names no
-            step, is not a mapping, sets a setting that the playbook sets, or contains
-            an expression.
+            step, is not a mapping, replaces a value that the playbook sets through an
+            expression, or contains an expression.
     """
     applied, issues = _apply(playbook.model_copy(deep=True), settings, ())
     if issues:
@@ -89,21 +93,27 @@ def _merge(
     problems: Problems = []
     for key, value in given.items():
         path = (*where, key)
-        if key not in written:
-            merged[key] = deepcopy(value)
-            problems.extend(_expression_problems(value, path))
-            continue
-        fixed = written[key]
+        fixed = written.get(key)
         if isinstance(fixed, Mapping) and isinstance(value, Mapping):
             merged[key], inner = _merge(fixed, value, path)
             problems.extend(inner)
             continue
-        message = (
-            f"the playbook sets this to {fixed!r}, so a run cannot set it. "
-            f"Leave it out of the settings"
-        )
-        problems.append((path, message))
+        expressions = [leaf for _, leaf in _leaves(fixed, path) if is_expression(leaf)]
+        if expressions:
+            problems.append((path, _follows_inputs_message(fixed, expressions)))
+            continue
+        merged[key] = deepcopy(value)
+        problems.extend(_expression_problems(value, path))
     return merged, problems
+
+
+def _follows_inputs_message(fixed: object, expressions: list[str]) -> str:
+    """Return why a run cannot replace `fixed`, which contains `expressions`, and what to set."""
+    names = sorted({ref.path[0] for text in expressions for ref in refs(parse(text)) if ref.path})
+    noun = "inputs" if len(names) > 1 else "input"
+    listed = ", ".join(repr(name) for name in names)
+    instead = f"Set the {noun} {listed} instead" if names else "Leave it out of the settings"
+    return f"the playbook sets this to {fixed!r}, so a run cannot set it. {instead}"
 
 
 def _leaves(value: object, where: SettingPath) -> Iterator[tuple[SettingPath, object]]:

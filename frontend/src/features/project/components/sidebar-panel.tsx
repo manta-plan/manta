@@ -42,7 +42,7 @@ export function SidebarPanel({
         </span>
         {action}
       </div>
-      <div className="flex-1 overflow-hidden">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
     </div>
   );
 }

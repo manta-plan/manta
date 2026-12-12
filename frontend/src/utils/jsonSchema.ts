@@ -76,7 +76,8 @@ function isNullSchema(property: JsonSchemaProperty): boolean {
 /**
  * Works out how to edit one property of a block's config schema: which kind of
  * input it needs, whether it can be null, and what it is called. `key` is the
- * config key (`n_hours`), the title is only a label ("N Hours").
+ * config key (`n_hours`), the title is only a label ("N Hours"), which may put an
+ * attribute name between backticks ("Clip `p_max_pu`").
  */
 export function resolveSchema(
   key: string,
@@ -150,11 +151,6 @@ function isScalarItems(items: JsonSchemaProperty | undefined): boolean {
   return type === "integer" || type === "number" || type === "string" || type === "boolean";
 }
 
-/** Filled by another step (see the step's `inputs`); shown, never typed or sent. */
-export function isLinkedInput(property: JsonSchemaProperty): boolean {
-  return "x-manta-input" in property;
-}
-
 /** A fixed value the block always uses; shown, never sent. */
 export function isConstant(property: JsonSchemaProperty): boolean {
   return property.const !== undefined;
@@ -168,7 +164,7 @@ export function seedDefaults(
   const seeded: Record<string, unknown> = {};
 
   for (const [key, property] of Object.entries(properties)) {
-    if (isLinkedInput(property) || isConstant(property)) {
+    if (isConstant(property)) {
       continue;
     }
 
@@ -184,20 +180,17 @@ export function seedDefaults(
 
 export type SchemaGroup = {
   key: string;
-  /** Full path from the step's config root, e.g. ["optimize_config", "model_kwargs"]. */
+  /** Full path from the step's config root, e.g. ["optimize_config", "solver_options"]. */
   path: string[];
   resolved: ResolvedSchema;
   property: JsonSchemaProperty;
   properties: Record<string, JsonSchemaProperty>;
   required: string[];
-  /** Filled by another step: shown read-only. */
-  linked: boolean;
+  /** The groups nested in this one, shown inside it. */
+  children: SchemaGroup[];
 };
 
-/**
- * Every nested group of settings (an object, or a linked def such as RevisionRef),
- * depth-first and flattened, so each one can be its own top-level dropdown.
- */
+/** The nested groups of settings, in declared order, each holding its own nested groups. */
 export function collectGroups(
   properties: Record<string, JsonSchemaProperty>,
   defs: Defs,
@@ -207,31 +200,23 @@ export function collectGroups(
 
   for (const [key, property] of Object.entries(properties)) {
     const resolved = resolveSchema(key, property, defs);
-    const linked = isLinkedInput(property);
 
-    if (isConstant(property) || (!linked && resolved.kind !== "object")) {
-      continue;
-    }
-
-    if (linked && resolved.defTitle === null) {
+    if (isConstant(property) || resolved.kind !== "object") {
       continue;
     }
 
     const fieldPath = [...path, key];
+    const nested = resolved.schema.properties ?? {};
 
     groups.push({
       key,
       path: fieldPath,
       resolved,
       property,
-      properties: resolved.schema.properties ?? {},
+      properties: nested,
       required: resolved.schema.required ?? [],
-      linked,
+      children: collectGroups(nested, defs, fieldPath),
     });
-
-    if (!linked) {
-      groups.push(...collectGroups(resolved.schema.properties ?? {}, defs, fieldPath));
-    }
   }
 
   return groups;

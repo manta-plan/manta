@@ -141,6 +141,7 @@ Prefect counts the pool's `PENDING` and `RUNNING` flow runs against the limit.
 A run started beyond the limit is still accepted, and stays `SCHEDULED` until another run reaches a final state.
 The web app shows such a run as **Queued**.
 The blocks pool has no limit of its own, because a block runs only as a step of a playbook run.
+Each block container can have [a memory limit and a CPU limit](#how-much-memory-and-cpu-a-block-may-use) instead.
 
 ### How many runs one user has at once
 
@@ -149,6 +150,7 @@ So the backend limits the active runs of one user, to the number in the `MANTA_M
 A run is active until its flow run reaches a final state, so a run that is still `SCHEDULED` counts.
 The backend counts over all of the user's projects, and asks Prefect for the states, because it stores none itself.
 While a user is at the limit, `POST /v1/runs` refuses their run with HTTP 429, and the web app shows the reason.
+A user at the limit can [stop one of their runs](run-lifecycle.md#stopping-a-run) to start another.
 
 Prefect has no limit per user, because it does not know which user a flow run belongs to.
 That is why this limit lives in the backend, unlike the limit on the pool.
@@ -186,6 +188,41 @@ HiGHS, the only solver the blocks use today, does.
 A block that does not is stopped by the playbook timeout instead.
 
 Either way the playbook run reaches a final state, which frees its slot in the playbooks pool.
+
+### How much memory and CPU a block may use
+
+One memory limit and one CPU limit apply to every block container, and no block has limits of its own.
+`python -m runner.deploy` reads them from two variables and sets them on the blocks pool:
+
+| Variable                      | Limit                                       | A block at the limit   |
+| ----------------------------- | ------------------------------------------- | ---------------------- |
+| `MANTA_BLOCK_MEMORY_LIMIT_MB` | Memory, in MiB                              | Linux kills the block  |
+| `MANTA_BLOCK_CPU_LIMIT`       | CPUs, which can be a fraction such as `2.5` | The block runs slower  |
+
+The value `0` switches a limit off, and `python -m runner.deploy` fails on a value below `0`.
+A changed limit applies to the blocks that start after the next deploy.
+
+The limits protect the other runs and the services on the same machine.
+Without a memory limit, a block that needs more memory than the machine has left makes Linux kill a process of its own choice.
+That process can be another user's block or the database.
+With a limit, Linux kills only the block that went over it.
+
+A block that reaches its memory limit is killed, never slowed down.
+The container gets no swap, and a solver cannot work with less memory than its model needs.
+The block worker then sets the `run-block` flow run to `CRASHED`, with a message that states the likely cause, and the playbook run fails without starting its later steps.
+The run page shows the step as crashed, with that message.
+So set the memory limit above the memory that the largest model you allow needs.
+
+A block at its CPU limit is never killed.
+Docker gives its threads less CPU time, so the block takes longer, and can reach the block timeout.
+A container under a CPU limit still sees every core of the machine.
+A library that starts one thread per core then starts more threads than can run at once, and the block gets slower again.
+So a block learns the limit in three ways:
+
+- `python -m runner.deploy` sets `OMP_NUM_THREADS` in the block's container to the whole CPUs of the limit, and the numerical libraries read it.
+- The backend writes the whole CPUs of the limit into the `with` of each step that has the solver option `threads`, and HiGHS starts that many threads.
+  The run form shows the value greyed out, and a run that sends another value gets the value of the limit.
+- DuckDB, which reads and writes the data record, reads the limit from its container itself.
 
 ### What ends a run whose process is gone
 
@@ -235,8 +272,11 @@ The [runner README](https://github.com/manta-plan/manta/blob/main/runner/README.
 
 A row of the `runs` table has an `id`, a `uuid` and a `created_at` time.
 It also has the project, the name of the playbook, and the Prefect flow run id.
-It has no column for status, progress, settings, result or error.
+It has the inputs and settings the run was created with, as the request gave them.
+It has no column for status, progress, result or error.
 `GET /v1/runs/{uuid}` and the other run endpoints read those from Prefect on every request.
+The one exception is the example run in each new account's Example project, which never ran in the deployment's Prefect.
+Its row has no flow run id, and a `snapshot` column holds its state, steps and logs instead.
 
 Three reasons keep that state out of Manta's database.
 Prefect already stores it, in one transaction with the work itself.

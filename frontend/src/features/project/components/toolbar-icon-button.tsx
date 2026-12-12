@@ -26,15 +26,17 @@ export function ToolbarIconButton({
       <Tooltip.Trigger
         render={
           <Toolbar.Button
+            aria-label={label}
             data-tour={tourId}
             onClick={onClick}
             disabled={disabled}
+            focusableWhenDisabled
             aria-pressed={active}
             className={`group flex h-7 w-7 items-center justify-center rounded transition-colors outline-none ${
               active
                 ? "bg-accent-600 text-white"
                 : "text-surface-200 hover:bg-surface-700 hover:text-surface-50"
-            } disabled:pointer-events-none disabled:opacity-40`}
+            } data-disabled:hover:text-surface-200 data-disabled:cursor-not-allowed data-disabled:opacity-40 data-disabled:hover:bg-transparent`}
           />
         }
       >
