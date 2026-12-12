@@ -26,7 +26,7 @@ def datarecord_session_image() -> str:
 
 def datarecord_session_network() -> str:
     load_dotenv()
-    return os.environ["MANTA_DOCKER_NETWORK"]
+    return os.environ["DATARECORD_SESSION_NETWORK"]
 
 
 def datarecord_session_s3_endpoint() -> str:

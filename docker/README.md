@@ -45,7 +45,8 @@ docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --bui
 ```
 
 The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend's check, so the browser reaches it on the frontend's own origin.
-Caddy reaches the session containers by name, so the frontend must stay on `${MANTA_DOCKER_NETWORK}` (`manta_default`, the compose project's network).
+Caddy reaches the session containers by name, so the frontend must stay on `${DATARECORD_SESSION_NETWORK}` (`manta_sessions`, a network of the compose project).
+A session container reaches only the object store, the backend, and the frontend on that network, and not Prefect, Postgres, or Keycloak.
 The app calls the session on its own origin, over the page's own protocol, so a plain-HTTP deploy (a VM by IP) works as is, and a domain gets HTTPS from Caddy.
 No CORS settings are needed.
 
@@ -100,9 +101,9 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
   UI at [localhost:4200](http://localhost:4200).
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
-  From that image the backend container starts a session per user and project on `${MANTA_DOCKER_NETWORK}`, through the Docker socket.
+  From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
   A backend on the host cannot reach those containers by name.
-  The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${MANTA_DOCKER_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
+  The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${DATARECORD_SESSION_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
   `backend/.env` sets 1536 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.

@@ -660,7 +660,7 @@ def docker_datarecord_session_launcher(
     launcher = _ReachableDockerLauncher(
         docker.from_env(),
         image=datarecord_session_image,
-        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["MANTA_DOCKER_NETWORK"]),
+        network=str(dotenv_values(DOCKER_ENV_TEST_FILE)["DATARECORD_SESSION_NETWORK"]),
         s3_endpoint="http://seaweedfs:8333",
     )
     yield launcher

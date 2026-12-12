@@ -56,6 +56,9 @@ services:
       - "${SEAWEEDFS_ADMIN_PORT}:12535" # Admin UI — cluster status, bucket/object browser
     volumes:
       - seaweedfs-data:/data
+    networks:
+      - default
+      - sessions
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9333/cluster/healthz"]
       interval: 5s
@@ -336,11 +339,20 @@ networks:
   # A fixed subnet, so the frontend's Caddy can have a fixed address (see
   # compose-dev-fullstack.yaml) that the backend trusts for X-Forwarded-For.
   # Dynamic addresses come only from ip_range, so no other container can get
-  # the Caddy address, even when the frontend isn't running. Each datarecord
-  # session and each running block takes one, so ip_range also caps how many
-  # of those run at once: about 2000 here.
+  # the Caddy address, even when the frontend isn't running. Each running
+  # block takes one, so ip_range also caps how many run at once: about 2000
+  # here.
   default:
     ipam:
       config:
         - subnet: 172.30.0.0/20
           ip_range: 172.30.8.0/21
+  # The datarecord sessions, which run SQL that users send. They reach nothing
+  # but the object store, the backend, and the frontend's Caddy, so only those
+  # join it. As on default, ip_range keeps Caddy's fixed address free, and caps
+  # how many sessions run at once: about 2000.
+  sessions:
+    ipam:
+      config:
+        - subnet: 172.30.16.0/20
+          ip_range: 172.30.24.0/21

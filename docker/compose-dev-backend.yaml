@@ -42,16 +42,20 @@ services:
       KEYCLOAK_HOST: keycloak
       KEYCLOAK_PORT: 8080
       PREFECT_API_URL: http://prefect-server:4200/api
-      # The frontend's Caddy (its fixed address in compose-dev-fullstack.yaml).
-      # Requests from it carry the end user's address in X-Forwarded-For, which
-      # the guest-login rate limit is keyed on. Trust no other peer: anyone
-      # else could set that header to whatever they like.
-      FORWARDED_ALLOW_IPS: 172.30.0.2
+      # The frontend's Caddy (its fixed addresses in compose-dev-fullstack.yaml).
+      # It shares two networks with the backend, and its request can come from
+      # its address on either. Requests from it carry the end user's address
+      # in X-Forwarded-For, which the guest-login rate limit is keyed on. Trust
+      # no other peer: anyone else could set that header to whatever they like.
+      FORWARDED_ALLOW_IPS: 172.30.0.2,172.30.16.2
       # Set to false by scripts/deploy/vm-deploy.sh --no-guest-login. The
       # frontend asks the backend (GET /v1/auth/config), so it needs no setting.
       GUEST_LOGIN_ENABLED: ${GUEST_LOGIN_ENABLED:-true}
       # Only from the shell (`op run` fills it from 1Password), so no key sits in a file.
       CHAT_API_KEY: ${CHAT_API_KEY:-}
+    networks:
+      - default
+      - sessions
     ports:
       - "${APP_PORT}:8000"
     volumes:
