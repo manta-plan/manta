@@ -22,7 +22,7 @@ We collect and process:
 - Your questions to the AI chat, the earlier messages of the conversation, and information about your own runs that the chat looks up;
 - Your IP addresses, usernames, requests sent and failed sign-ins are kept as technical logs on our servers;
 - If you join the Manta community forum: your username, email address and profile, your posts and messages and your IP address;
-- For guest sign-in without a registered user account, your IP address is used in memory for up to one hour to limit misuse.
+- For guest sign-in without a registered user account, your IP address is kept in a temporary file on our server to limit misuse.
 
 This service is not intended to be used with sensitive information or other people’s personal information.
 
@@ -70,7 +70,7 @@ We retain personal data only for as long as necessary for the purposes described
 - Personal information associated with feedback: Personal identifying information is removed from the feedback at latest 1 year after the feedback has been submitted;
 - The registry of beta testers: 3 years after the beta of Manta ends;
 - Technical logs: a maximum of 90 days after they are no longer required for the purposes outlined above;
-- IP addresses used for guest sign-in rate limiting: up to one hour.
+- IP addresses used for guest sign-in rate limiting: until the next guest sign-in more than one hour later, or until the server restarts.
 - AI chat: not stored on our servers; your browser keeps the conversation for up to 2 hours or until you close the tab;
 - Forum accounts, posts and messages: until your forum account is deleted, on your request or when the forum is closed.
 
