@@ -5,6 +5,13 @@
 import type { DriveStep } from "driver.js";
 import { startTour, tourStep } from "../../tours/tour-runner";
 
+function mapTourStep(description: string): DriveStep {
+  return {
+    element: '[data-tour="map"]',
+    popover: { title: "Map", description, side: "top", align: "start" },
+  };
+}
+
 export function startProjectTour(onBuildStarted?: () => void) {
   startTour("build", [
     tourStep(
@@ -63,12 +70,10 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
         "Table",
         "Sort and filter columns, expand to full screen, or click a row to open it.",
       ),
-      tourStep(
-        "map",
-        "Map",
+      mapTourStep(
         "Use the map toolbar to turn on layers such as grid highlighting and region shading.",
       ),
-      tourStep("map", "Map", "Switch to Graph view to see the model as an abstract network."),
+      mapTourStep("Switch to Graph view to see the model as an abstract network."),
       tourStep(
         "charts",
         "Charts",
@@ -180,8 +185,8 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
         "Table",
         "The table includes results for each item. Sort and filter columns, or click on data to dive deeper.",
       ),
-      tourStep("map", "Map", "Map layers include grid highlighting and area shading for results."),
-      tourStep("map", "Map", "Switch to Graph view to see results on the abstract network."),
+      mapTourStep("Map layers include grid highlighting and area shading for results."),
+      mapTourStep("Switch to Graph view to see results on the abstract network."),
       tourStep(
         "charts",
         "Charts",

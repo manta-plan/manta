@@ -5,6 +5,47 @@
  */
 
 @import "tailwindcss";
+@import "driver.js/dist/driver.css" layer(tour);
+
+@layer tour {
+  .driver-active > :not(.driver-overlay, .driver-popover, .driver-layer),
+  .driver-active > :not(.driver-overlay, .driver-popover, .driver-layer) * {
+    pointer-events: revert-layer;
+  }
+
+  .driver-overlay path {
+    pointer-events: none !important;
+  }
+
+  @supports (top: anchor(--tour-map top)) {
+    [data-tour="map"].driver-active-element {
+      anchor-name: --tour-map;
+    }
+
+    [data-map-layers-popup] {
+      anchor-name: --tour-layers;
+    }
+
+    body:has([data-tour="map"].driver-active-element):has([data-map-layers-popup]) {
+      .driver-overlay {
+        visibility: hidden;
+      }
+
+      &::after {
+        content: "";
+        position: fixed;
+        top: calc(min(anchor(--tour-map top), anchor(--tour-layers top)) - 6px);
+        right: calc(min(anchor(--tour-map right), anchor(--tour-layers right)) - 6px);
+        bottom: calc(min(anchor(--tour-map bottom), anchor(--tour-layers bottom)) - 6px);
+        left: calc(min(anchor(--tour-map left), anchor(--tour-layers left)) - 6px);
+        z-index: 10000;
+        pointer-events: none;
+        border-radius: 4px;
+        box-shadow: 0 0 0 100vmax rgb(5 7 11 / 25%);
+      }
+    }
+  }
+}
 
 /* Clickable things show the pointer (Tailwind v4 leaves buttons on the arrow).
  * In the base layer, so a component's own cursor-* class still wins. */
