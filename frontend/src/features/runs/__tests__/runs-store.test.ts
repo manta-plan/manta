@@ -601,6 +601,39 @@ describe("run details", () => {
     expect(expanded.steps).toEqual(steps.steps);
   });
 
+  it("keeps a name renamed while the details were being read", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "COMPLETED", "Old name")]));
+    await useRunsStore.getState().init(project, "ada");
+    let answer: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.renameRun).mockResolvedValue({ uuid: "a", name: "Base case" });
+
+    const refreshing = useRunsStore.getState().refreshRunDetails("a");
+    await useRunsStore.getState().renameRun("a", "Base case");
+    answer(run("a", "COMPLETED", "Old name"));
+    await refreshing;
+
+    const state = useRunsStore.getState();
+    expect(state.runs[0].name).toBe("Base case");
+    expect(state.expandedRuns.a.detail?.name).toBe("Base case");
+
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "COMPLETED", "Server name"));
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    expect(useRunsStore.getState().runs[0].name).toBe("Server name");
+    expect(useRunsStore.getState().expandedRuns.a.detail?.name).toBe("Server name");
+  });
+
   it("stores the detail and logs when only the steps fail on the first load", async () => {
     const logs = { uuid: "a", logs: [], run_status: "FAILED" };
     vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "FAILED"));

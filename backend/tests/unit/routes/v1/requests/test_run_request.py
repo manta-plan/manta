@@ -125,13 +125,26 @@ def test_create_run_request_strips_the_blanks_around_a_name() -> None:
     assert request.name == "Base case"
 
 
-@pytest.mark.parametrize("name", ["", "   ", "a" * 129], ids=["empty", "blank", "too_long"])
+@pytest.mark.parametrize(
+    "name", ["", "   ", "a" * 129, "a\x00b"], ids=["empty", "blank", "too_long", "nul"]
+)
 def test_create_run_request_rejects_a_name_out_of_bounds(name) -> None:
     # When/Then
     with pytest.raises(ValidationError):
         CreateRunRequest(
             project_uuid=uuid4(), playbook=_PLAYBOOK, data_record=_DATA_RECORD, name=name
         )
+
+
+def test_create_run_request_quotes_a_blank_name_and_what_to_write() -> None:
+    # When/Then
+    with pytest.raises(ValidationError) as refusal:
+        CreateRunRequest(
+            project_uuid=uuid4(), playbook=_PLAYBOOK, data_record=_DATA_RECORD, name="   "
+        )
+
+    assert "name '   ' is blank" in str(refusal.value)
+    assert "non-blank name of 1-128 characters" in str(refusal.value)
 
 
 def test_rename_run_request_requires_a_name() -> None:
@@ -141,7 +154,7 @@ def test_rename_run_request_requires_a_name() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["", "   ", None, "a" * 129], ids=["empty", "blank", "null", "too_long"]
+    "name", ["", "   ", None, "a" * 129, "a\x00b"], ids=["empty", "blank", "null", "too_long", "nul"]
 )
 def test_rename_run_request_rejects_a_name_out_of_bounds(name) -> None:
     # When/Then

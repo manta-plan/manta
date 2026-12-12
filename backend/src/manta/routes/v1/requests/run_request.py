@@ -8,16 +8,19 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 
-def _nonblank_name(value: str) -> str:
-    """A run's name stripped of the blanks around it. A name of only blanks is refused:
-    it would show as an empty title."""
+def _valid_name(value: str) -> str:
+    """A run's name stripped of the blanks around it. A name of only blanks is refused,
+    as it would show as an empty title, and so is a name with U+0000 in it, which a
+    database cannot store."""
     stripped = value.strip()
     if not stripped:
-        raise ValueError("name cannot be blank")
+        raise ValueError(f"name {value!r} is blank: give a non-blank name of 1-128 characters")
+    if "\x00" in stripped:
+        raise ValueError(f"name {value!r} contains U+0000 (NUL): give a name without it")
     return stripped
 
 
-RunName = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_nonblank_name)]
+RunName = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_valid_name)]
 """A run's own name, as the user wrote it apart from the blanks around it."""
 
 

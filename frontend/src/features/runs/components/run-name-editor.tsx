@@ -24,7 +24,7 @@ type RunNameEditorProps = {
 };
 
 const pencilButtonClassName =
-  "text-surface-400 hover:text-surface-100 focus-visible:outline-accent-400 inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:outline-2";
+  "text-surface-400 hover:text-surface-100 focus-visible:outline-accent-400 inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:outline-2 disabled:pointer-events-none disabled:opacity-50";
 
 const editorButtonClassName =
   "text-surface-300 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex size-6 shrink-0 items-center justify-center rounded outline-none focus-visible:outline-2 disabled:pointer-events-none disabled:opacity-50";
@@ -46,6 +46,8 @@ export function RunNameEditor({
   const renameRun = useRunsStore((s) => s.renameRun);
   const clearRenameError = useRunsStore((s) => s.clearRenameError);
   const isRenaming = useRunsStore((s) => s.renamingRunIds[runId] === true);
+  // Another run's save that completes must not close the editor opened meanwhile.
+  const isRenamingAnyRun = useRunsStore((s) => Object.keys(s.renamingRunIds).length > 0);
   const renameError = useRunsStore((s) =>
     s.renameError?.runId === runId ? s.renameError.message : null,
   );
@@ -75,6 +77,7 @@ export function RunNameEditor({
         <button
           aria-label={`Rename run ${displayName}`}
           className={`${pencilButtonClassName} ${variant === "inline" ? className : ""}`}
+          disabled={isRenamingAnyRun}
           onClick={() => onEditingChange(true)}
           title="Rename run"
           type="button"
@@ -140,7 +143,7 @@ function NameForm({
         onChange={(event) => setDraft(event.target.value)}
         onFocus={(event) => event.target.select()}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && !isRenaming) {
             onCancel();
           }
         }}

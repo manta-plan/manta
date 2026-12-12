@@ -325,7 +325,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <RunNameEditor
             className="min-w-0 flex-1 sm:max-w-80"
             customName={runCustomName}
-            displayName={selected.run.name}
+            displayName={selected.detail?.name ?? selected.run.name}
             editing={isRenamingRun}
             key={selected.run.id}
             onEditingChange={setIsRenamingRun}

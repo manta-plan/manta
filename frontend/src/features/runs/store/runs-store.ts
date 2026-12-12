@@ -129,6 +129,9 @@ export type RunsState = {
   renamingRunIds: Record<string, true>;
   /** Why the last request to rename a run failed; null once it is dismissed or another is made. */
   renameError: { runId: string; message: string } | null;
+  /** The last name each run was renamed to, by run id, with a version that grows on every
+   * rename: a detail read that started before a rename does not put the old name back. */
+  renamedNames: Record<string, { version: number; name: string }>;
 
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
@@ -369,6 +372,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     renamingRunIds: {},
     renameError: null,
+    renamedNames: {},
 
     startingDraftId: null,
     startPhase: null,
@@ -391,6 +395,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
           lookedUpRun: null,
           stopError: null,
           renameError: null,
+          renamedNames: {},
         });
       } else {
         set({ owner });
@@ -481,6 +486,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       const knownLines = previous?.logs?.logs ?? [];
       const knownStepLines =
         step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
+      const nameVersion = get().renamedNames[runId]?.version ?? 0;
 
       set((state) => ({
         expandedRuns: {
@@ -511,13 +517,16 @@ export const useRunsStore = create<RunsState>((set, get) => {
         set((state) => {
           const current = state.expandedRuns[runId];
           const stepLogs = current?.stepLogs ?? {};
+          const renamed = state.renamedNames[runId];
+          const keptName =
+            renamed !== undefined && renamed.version !== nameVersion ? renamed.name : null;
 
           return {
             runs: state.runs.map((run) =>
               run.id === runId
                 ? {
                     ...run,
-                    name: detail.name ?? detail.playbook,
+                    name: keptName ?? detail.name ?? detail.playbook,
                     status,
                     startedAt: detail.created_at,
                   }
@@ -528,7 +537,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               [runId]: {
                 isLoading: false,
                 error: null,
-                detail,
+                detail: keptName === null ? detail : { ...detail, name: keptName },
                 logs: {
                   ...newLogs,
                   logs: appendLogLines(current?.logs?.logs ?? [], knownLines.length, newLogs.logs),
@@ -955,7 +964,13 @@ export const useRunsStore = create<RunsState>((set, get) => {
       try {
         const saved = await renameRunRequest(runId, trimmed);
 
-        set((state) => withRunName(state, runId, saved.name));
+        set((state) => ({
+          ...withRunName(state, runId, saved.name),
+          renamedNames: {
+            ...state.renamedNames,
+            [runId]: { version: (state.renamedNames[runId]?.version ?? 0) + 1, name: saved.name },
+          },
+        }));
         return true;
       } catch (error) {
         set({ renameError: { runId, message: toMessage(error, "Failed to rename the run.") } });
