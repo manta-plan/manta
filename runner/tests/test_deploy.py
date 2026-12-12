@@ -22,6 +22,7 @@ def _stack_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "MANTA_DOCKER_NETWORK": "manta-test_default",
         "MANTA_JOB_S3_ENDPOINT": "http://seaweedfs:8333",
         "PREFECT_API_URL": "http://prefect-server:4200/api",
+        "PREFECT_API_AUTH_STRING": "user:secret",
         "S3_ACCESS_KEY": "key",
         "S3_SECRET_KEY": "secret",
         "MANTA_BLOCK_LOGGERS": "playbook_library",
@@ -147,6 +148,7 @@ def test_a_block_container_is_told_how_to_report_back_and_where_records_live() -
 
     # Then: the flow run reports its own state (no worker can do it for it)...
     assert env["PREFECT_API_URL"] == "http://prefect-server:4200/api"
+    assert env["PREFECT_API_AUTH_STRING"] == "user:secret", "the API requires a login"
     # ...ships the modelling framework's own logging, which Prefect would
     # otherwise ignore (it captures only its own loggers and what is printed)...
     assert env["PREFECT_LOGGING_EXTRA_LOGGERS"] == "playbook_library"
@@ -165,6 +167,7 @@ def test_a_block_container_is_told_nothing_else() -> None:
     # database, the identity provider, or anything else this stack holds.
     assert set(_defaults(deploy.docker_job_template())["env"]) == {
         "PREFECT_API_URL",
+        "PREFECT_API_AUTH_STRING",
         "PREFECT_LOGGING_EXTRA_LOGGERS",
         "MANTA_BLOCK_SOURCES",
         "MANTA_BLOCK_TIMEOUT_SECONDS",

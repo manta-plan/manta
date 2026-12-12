@@ -63,6 +63,9 @@ default credentials; the services still reach each other over the compose
 network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
 mappings.
 
+The Prefect API requires the login in `PREFECT_API_AUTH_STRING`.
+The default in `backend/.env` is public, so set a deployed instance's own as a GitHub secret of that name (see the root README's "Instance settings").
+
 `BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
 (every interface), so local runs and deployments behave as before when it is
 unset. Set it to `127.0.0.1` to keep the app off the network (this needs Docker
@@ -98,7 +101,7 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
 - **seaweedfs** — S3-compatible object storage (see [S3FileStorageService](../backend/src/manta/services/s3_file_storage_service.py)), running via SeaweedFS's own `mini` command (single-container master+volume+filer+S3+Admin UI, purpose-built for dev/small-scale use).
   Once running, the Admin UI (bucket/object browser, cluster status) is at `http://localhost:23646` by default (`SEAWEEDFS_ADMIN_PORT` in [`backend/.env`](../backend/.env)).
 - **prefect-server** — workflow orchestration, backed by its own Postgres database (not SQLite).
-  UI at [localhost:4200](http://localhost:4200).
+  UI at [localhost:4200](http://localhost:4200), which asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
   From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.

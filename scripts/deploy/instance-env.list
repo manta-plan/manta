@@ -23,6 +23,10 @@ GUEST_LOGIN_ENABLED
 # the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
+# The login of the Prefect API, as user:password, with no single quote. Set it
+# as a secret. Unset, the instance uses the default in backend/.env, which is
+# public.
+PREFECT_API_AUTH_STRING
 # How many processes serve the backend. Each one uses about one CPU core at
 # most.
 APP_WORKERS

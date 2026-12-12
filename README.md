@@ -63,7 +63,7 @@ The services also have their own UIs, which help when you want to see what is ha
 | Service       | URL             | Notes                          |
 | ------------- | --------------- | ------------------------------ |
 | Backend API   | localhost:8000  | the API the app calls under `/v1` |
-| Prefect       | localhost:4200  | playbook runs and their steps  |
+| Prefect       | localhost:4200  | playbook runs and their steps, login `prefect`/`prefect` |
 | SeaweedFS     | localhost:23646 | buckets and stored files       |
 | Keycloak      | localhost:8080  | admin console, `admin`/`admin` |
 
@@ -219,7 +219,7 @@ That has consequences for what you see:
    `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
-   The Prefect UI at `localhost:4200` shows each step's flow run and logs.
+   The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
 7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
    Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
@@ -410,6 +410,7 @@ A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
 An input of the Deploy form that is filled in wins over the secret or variable of the same name, for that deployment.
 A value must not contain a single quote or a line break.
+The Prefect API requires the login in `PREFECT_API_AUTH_STRING`, as `user:password`: set it as a secret, because the default in `backend/.env` is public.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
 
 ### Replacing the default admin login

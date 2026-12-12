@@ -70,6 +70,11 @@ services:
     command: prefect server start --host 0.0.0.0
     env_file: ../backend/.env
     environment:
+      # The server refuses every request without this string, bar its health
+      # check. Both names take the same value, so the default client string
+      # from env_file cannot differ from the server's on a deployed instance.
+      PREFECT_SERVER_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?}
+      PREFECT_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?}
       # Prefect keeps its state in its own database on the shared Postgres
       # instance (created by conf/postgres-init/create-prefect-db.sh on the
       # volume's first boot) instead of the SQLite file it defaults to.
@@ -134,6 +139,7 @@ services:
     restart: "no"
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?}
       MANTA_BLOCKS_POOL: ${MANTA_BLOCKS_POOL}
       MANTA_PLAYBOOKS_POOL: ${MANTA_PLAYBOOKS_POOL}
       # The concurrency limit of the playbooks pool, applied on every run of
@@ -172,6 +178,7 @@ services:
     command: prefect worker start --pool ${MANTA_BLOCKS_POOL} --type docker
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?}
       PREFECT_WORKER_QUERY_SECONDS: ${PREFECT_WORKER_QUERY_SECONDS:-10}
     volumes:
       # Block containers are *siblings* on the host's daemon, not nested ones.
@@ -198,6 +205,7 @@ services:
     command: prefect worker start --pool ${MANTA_PLAYBOOKS_POOL} --type process
     environment:
       PREFECT_API_URL: http://prefect-server:4200/api
+      PREFECT_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?}
       # How often this worker looks for work, and how fast a running flow ships
       # its logs. Defaults (10s / 2s) are production-tuned.
       PREFECT_WORKER_QUERY_SECONDS: ${PREFECT_WORKER_QUERY_SECONDS:-10}

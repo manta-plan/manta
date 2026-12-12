@@ -288,6 +288,12 @@ def prefect_api_url() -> str:
     return os.environ.get("PREFECT_API_URL", "http://prefect-server:4200/api")
 
 
+def prefect_api_auth_string() -> str:
+    """The login a block container sends to the Prefect API, as `user:password`."""
+    load_dotenv()
+    return os.environ["PREFECT_API_AUTH_STRING"]
+
+
 def block_loggers() -> str:
     """Which loggers inside a block container ship to the Prefect API.
 
@@ -317,13 +323,12 @@ def block_sources() -> str:
 def job_environment() -> dict[str, str]:
     """The environment every block container is started with.
 
-    How to reach the Prefect API (the flow run reports its own state and ships
-    its logs), which block library to import before looking anything up, how long
-    the block may run, and how to reach the object store (blocks read and write
-    records through the standard AWS_* variables). Nothing else: a container that
-    runs modelling code —
-    eventually third-party code — gets no route to the app database or the
-    identity provider.
+    How to reach the Prefect API, and the login it requires (the flow run reports
+    its own state and ships its logs), which block library to import before
+    looking anything up, how long the block may run, and how to reach the object
+    store (blocks read and write records through the standard AWS_* variables).
+    Nothing else: a container that runs modelling code — eventually third-party
+    code — gets no route to the app database or the identity provider.
 
     Under a CPU limit the environment also has `OMP_NUM_THREADS`, which the
     numerical libraries read when they size their thread pools (see
@@ -333,6 +338,7 @@ def job_environment() -> dict[str, str]:
     access_key, secret_key = s3_credentials()
     environment = {
         "PREFECT_API_URL": prefect_api_url(),
+        "PREFECT_API_AUTH_STRING": prefect_api_auth_string(),
         "PREFECT_LOGGING_EXTRA_LOGGERS": block_loggers(),
         "MANTA_BLOCK_SOURCES": block_sources(),
         "MANTA_BLOCK_TIMEOUT_SECONDS": str(block_timeout_seconds()),
