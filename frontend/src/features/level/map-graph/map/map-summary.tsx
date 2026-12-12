@@ -13,7 +13,7 @@ import {
 } from "../map-graph-data";
 import { useMapLayerStore } from "./map-layer-store";
 
-// The map's line in the Map & graph header: what the map highlights (the
+// The map's line in the Map & Graph header: what the map highlights (the
 // selected locations, else the level).
 // Reads what the map reads (the same cached queries), so it costs no request.
 

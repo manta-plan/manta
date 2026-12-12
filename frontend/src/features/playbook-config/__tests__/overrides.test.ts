@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   applySettings,
   describeOverride,
+  formatOptions,
+  formatValue,
   isSetByExpression,
   withoutFixed,
   writtenAt,
@@ -22,6 +24,25 @@ const written = {
   },
   preparation: { load_shedding: null },
 };
+
+describe("formatValue", () => {
+  it("shows a value by its display label", () => {
+    expect(formatValue("highs")).toBe("HiGHS");
+  });
+
+  it("leaves an unmapped string, including an inherited property name, alone", () => {
+    expect(formatValue("constructor")).toBe("constructor");
+  });
+});
+
+describe("formatOptions", () => {
+  it("keeps distinct stored values distinguishable when their labels collide", () => {
+    expect(formatOptions(["highs", "HiGHS"])).toEqual([
+      { label: "highs", value: "highs" },
+      { label: "HiGHS", value: "HiGHS" },
+    ]);
+  });
+});
 
 describe("writtenAt", () => {
   it.each<[string, string[], unknown]>([

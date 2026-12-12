@@ -41,15 +41,28 @@ const planDelayMs = 300;
 
 const cardLabelClassName = "text-surface-400 text-[11px] font-semibold tracking-wide uppercase";
 
-function InputRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function InputRow({
+  label,
+  value,
+  mono,
+  note,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  note?: string;
+}) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-surface-400 shrink-0">{label}</dt>
       <dd
-        className={`text-surface-100 truncate text-right ${mono ? "font-mono" : ""}`}
+        className={`text-surface-100 text-right ${mono ? "font-mono" : ""} ${note === undefined ? "truncate" : ""}`}
         title={value}
       >
         {value}
+        {note === undefined ? null : (
+          <span className="text-surface-400 mt-0.5 block text-[11px] leading-4">{note}</span>
+        )}
       </dd>
     </div>
   );
@@ -394,7 +407,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             ) : selected.kind === "run" ? (
               <>
                 {/* The backend does not keep the scenario of a run. */}
-                <InputRow label="Scenario" value="Not recorded for started runs" />
+                <InputRow
+                  label="Scenario"
+                  value="Not saved"
+                  note="Manta does not save the scenario a run starts from."
+                />
                 <InputRow label="Playbook" value={selected.run.playbook} />
               </>
             ) : null}

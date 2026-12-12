@@ -9,7 +9,7 @@ export type ExpandableBlock = "table" | "map-graph" | "chart";
 
 export const BLOCK_LABELS: Record<ExpandableBlock, string> = {
   table: "Table",
-  "map-graph": "Map & graph",
+  "map-graph": "Map & Graph",
   chart: "Chart drawer",
 };
 

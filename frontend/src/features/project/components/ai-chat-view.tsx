@@ -24,7 +24,7 @@ const GREETING =
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
 const DISABLED_GREETING =
-  "Chat isn't enabled in this deployment. Coming soon: answers from the Manta documentation, and questions about your results, answered with tables.";
+  "Rai, the AI assistant, isn't available in this deployment yet. Coming soon: ask questions about your model and results, and build with answers from the Manta documentation in one place.";
 
 // The share of the message limit from which the character count shows.
 const COUNTER_FROM = 0.8;
@@ -210,7 +210,7 @@ export function AiChatPanel({
   const hasStarted = messages.length > 0;
   const sendTitle =
     availability === "disabled"
-      ? "Chat isn't enabled in this deployment"
+      ? "The AI assistant isn't available in this deployment"
       : isOutOfQuestions
         ? "No questions left today"
         : isTooLong

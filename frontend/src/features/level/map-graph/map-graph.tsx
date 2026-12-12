@@ -13,7 +13,7 @@ import { LevelGraph } from "./graph/level-graph";
 import { LevelMap } from "./map/level-map";
 import { useMapSummaryLine } from "./map/map-summary";
 
-// Map & graph, beside the table: the Map, or the Graph of buses (in
+// Map & Graph, beside the table: the Map, or the Graph of buses (in
 // location mode and on a single entity), with a close button.
 
 const GRAPH_OFF = "The graph shows buses. Open a single entity or the Locations tree to use it.";

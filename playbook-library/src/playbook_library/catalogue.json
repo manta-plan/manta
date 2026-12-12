@@ -169,7 +169,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Clip time-varying `p_max_pu` and `p_min_pu` values on Generators and Links, and storage\ninflows, at or below this value, by absolute value, to 0. It removes tiny values that slow\nthe solver. None changes nothing.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -427,7 +427,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Clip time-varying `p_max_pu` and `p_min_pu` values on Generators and Links, and storage\ninflows, at or below this value, by absolute value, to 0. It removes tiny values that slow\nthe solver. None changes nothing.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -684,7 +684,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Clip time-varying `p_max_pu` and `p_min_pu` values on Generators and Links, and storage\ninflows, at or below this value, by absolute value, to 0. It removes tiny values that slow\nthe solver. None changes nothing.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -873,7 +873,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Clip time-varying `p_max_pu` and `p_min_pu` values on Generators and Links, and storage\ninflows, at or below this value, by absolute value, to 0. It removes tiny values that slow\nthe solver. None changes nothing.",
                 "title": "Clip `p_max_pu`"
               },
               "load_shedding": {

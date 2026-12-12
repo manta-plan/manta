@@ -46,6 +46,13 @@ import { useOpenRecordPage } from "../../project/lib/use-record-page";
 // starts from (Build), or its run results (Inspect).
 type PanelTab = "changes" | "results";
 
+/** A run result's added attributes, or that the record does not list them. */
+function addedAttributesLabel(results: string[]): string {
+  return results.length === 0
+    ? "Result attributes unavailable"
+    : plural(results.length, "new attribute", "new attributes");
+}
+
 // While the record opens: the base case, a scenario under it, and a few of
 // its changes, in the rows' own heights.
 function ScenariosSkeleton() {
@@ -263,6 +270,7 @@ export function RecordScenariosPanel({
                       title={[
                         runResult.label,
                         runResult.description,
+                        "Result attributes this run adds to its scenario",
                         !isShownResult && "Click to show it",
                       ]
                         .filter(Boolean)
@@ -280,11 +288,7 @@ export function RecordScenariosPanel({
                           ? runResult.open
                             ? "Loading…"
                             : "Opening…"
-                          : plural(
-                              runResult.results.length,
-                              "result attribute",
-                              "result attributes",
-                            )}
+                          : addedAttributesLabel(runResult.results)}
                       </span>
                     </div>
                   );

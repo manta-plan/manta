@@ -449,7 +449,7 @@ function Split({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
           </div>
           <section
             data-tour="map"
-            aria-label="Map and graph"
+            aria-label="Map & Graph"
             className="border-surface-700 bg-surface-900 min-w-0 flex-1 overflow-hidden border max-[860px]:h-[320px]"
           >
             <BlockSlot block="map-graph" />

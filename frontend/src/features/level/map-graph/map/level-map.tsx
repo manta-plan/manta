@@ -76,7 +76,7 @@ import { useLineColouring, useRegionShading, type LayerValues } from "./map-shad
 import { COLORS, basemapStyle, branchWidth, diamondIcon, drawDiamond } from "./map-style";
 import { useBoxSelect } from "./use-box-select";
 
-// Map & graph's map: bus regions (onshore solid, offshore dashed and
+// Map & Graph's map: bus regions (onshore solid, offshore dashed and
 // fainter), location points, lines between locations and located entities,
 // over a CARTO or Esri basemap. The level highlights its members' buses and
 // lines (the far ends grey); at a location, bus or entity the map zooms to

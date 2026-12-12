@@ -11,6 +11,7 @@ interface ConfirmDialogProps {
   description: string;
   onConfirm: () => void;
   isConfirming?: boolean;
+  cancelLabel?: string;
   confirmLabel?: string;
   confirmingLabel?: string;
   confirmDisabled?: boolean;
@@ -23,6 +24,7 @@ export function ConfirmDialog({
   description,
   onConfirm,
   isConfirming = false,
+  cancelLabel = "Cancel",
   confirmLabel = "Remove",
   confirmingLabel = "Removing...",
   confirmDisabled = false,
@@ -41,7 +43,7 @@ export function ConfirmDialog({
               disabled={isConfirming}
               className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 h-8 rounded px-3 text-[12px] font-medium outline-none disabled:opacity-50"
             >
-              Cancel
+              {cancelLabel}
             </Dialog.Close>
             <button
               type="button"

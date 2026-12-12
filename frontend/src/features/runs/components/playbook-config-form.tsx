@@ -9,6 +9,7 @@ import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiv
 import {
   applySettings,
   describeOverride,
+  formatOptions,
   formatValue,
   writtenAt,
 } from "../../playbook-config/overrides";
@@ -155,7 +156,7 @@ function ObjectFields({
               id={id}
               key={key}
               label={property.title ?? humanize(key)}
-              value={String(property.const)}
+              value={formatValue(property.const)}
             />
           );
         }
@@ -223,7 +224,7 @@ function Field({
 }: FieldProps) {
   const { kind, schema, nullable, label, description } = resolved;
   const placeholder =
-    resolved.hasDefault && resolved.defaultValue !== null ? String(resolved.defaultValue) : "";
+    resolved.hasDefault && resolved.defaultValue !== null ? formatValue(resolved.defaultValue) : "";
   // Clearing an input means "use the default", never null; null is the toggle's job.
   const cleared = undefined;
   const isNull = value === null;
@@ -324,9 +325,9 @@ function Field({
             }
           >
             <option value="">{placeholder === "" ? "—" : `Default (${placeholder})`}</option>
-            {(schema.enum ?? []).map((option) => (
-              <option key={String(option)} value={String(option)}>
-                {String(option)}
+            {formatOptions(schema.enum ?? []).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
               </option>
             ))}
           </select>

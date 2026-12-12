@@ -41,8 +41,9 @@ describe("getRunStatusHint", () => {
     expect(getRunStatusHint("SCHEDULED")).toMatch(/free slot/);
   });
 
-  it("says a timed-out run was stopped for taking too long", () => {
-    expect(getRunStatusHint("TIMED_OUT")).toMatch(/longer than allowed/);
+  it("says a timed-out run took too long, without calling it cancelled", () => {
+    expect(getRunStatusHint("TIMED_OUT")).toMatch(/longer than allowed and timed out/);
+    expect(getRunStatusHint("TIMED_OUT")).not.toMatch(/cancelled/i);
   });
 
   it("says a cancelling run is stopping and still counts toward the limit", () => {
@@ -50,7 +51,7 @@ describe("getRunStatusHint", () => {
   });
 
   it("says a cancelled run was stopped", () => {
-    expect(getRunStatusHint("CANCELLED")).toMatch(/Stopped before it finished/);
+    expect(getRunStatusHint("CANCELLED")).toMatch(/Cancelled before it finished/);
   });
 
   it("has nothing to add to the other statuses", () => {
