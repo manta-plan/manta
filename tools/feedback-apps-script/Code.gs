@@ -11,8 +11,9 @@
 //
 // Sheet columns (row 1 = headers):
 //   A Timestamp | B Category | C Message | D Page | E Screenshot ID | F User agent |
-//   G Window size | H App version | I Username | J Status | K Notes
+//   G Window size | H App version | I Username | J Status | K Notes | L Image
 // J and K are for triage and are never written here (Status is seeded with "New").
+// L is the link to the screenshot in Drive, empty when there is none.
 //
 // Script properties (Project settings → Script properties), never in the source:
 //   SECRET     the shared secret; the same value as the backend's FEEDBACK_SCRIPT_SECRET
@@ -70,6 +71,7 @@ function doPost(e) {
         clip(data.username, 200),                        // I Username
         "New",                                           // J Status
         "",                                              // K Notes
+        file ? file.getUrl() : "",                       // L Image
       ]);
       added = true;
     } finally {
