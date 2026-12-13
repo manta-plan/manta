@@ -69,16 +69,16 @@ Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
 | [Web app](#web-app)                             | `frontend/`                                                              | The web app requires the backend and a datarecord session.              |
 | [Backend](#backend)                             | `backend/`                                                               | The backend requires the runner and the services of a deployment.       |
 | [Runner](#runner)                               | `runner/`                                                                | The runner requires Prefect and the container image of a playbook library. |
+| [Datarecord session](#datarecord-session)       | `datarecord-session/`                                                    | A session requires the backend, which starts it and checks its queries. |
 | [The `playbook` package](#the-playbook-package) | `playbook/`                                                              | `playbook` runs a playbook in one Python process, with no other part.   |
 | [Playbook library](#playbook-library)           | `playbook-library/`                                                      | A playbook library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](../howto/prepare-for-manta.md#split-your-workflow-into-blocks) with `playbook-library` as your example.         |
 | [Data records](#data)                           | The [`datarecord` repository](https://github.com/energy-models/datarecord) | `datarecord` reads and writes a data record with no dependency on Manta, so your own tool can [adopt it](../howto/prepare-for-manta.md#convert-your-model-to-data-records-and-back).        |
-| [Datarecord session](#datarecord-session)       | `datarecord-session/`                                                    | A session requires the backend, which starts it and checks its queries. |
 | [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment files start every other part, so they depend on all of them.                             |
 
 ## The platform
 
 The platform is what a user sees as one application.
-Its three parts work only together.
+Its four parts work only together.
 
 ### Web app
 
@@ -101,6 +101,15 @@ The runner is the service that carries out a run.
 It goes through the playbook in order and runs each block in an isolated environment with the block's own software (a container).
 This isolation ensures that blocks with conflicting software can run in the same playbook.
 The runner schedules its work with [Prefect](https://www.prefect.io), an open-source orchestration tool, and is designed to work with any playbook library.
+
+### Datarecord session
+
+A datarecord session is a small service that serves one project's [data record](#data) to one user's browser.
+The backend starts a session for a user and a project.
+It checks every query that the web app sends to the session.
+The web app reads through a session.
+When a user saves a draft scenario to the project, the backend commits it through the session.
+A run adds its results through the blocks.
 
 ## Blocks and playbooks
 
@@ -135,15 +144,7 @@ Manta stores each data record with [`datarecord`](https://energy-models.github.i
 `datarecord` works without Manta: a modeller can keep the variants of a dataset with it and read them with pandas, DuckDB, or PyPSA.
 Currently, the tables of a data record in Manta follow the data structure of PyPSA.
 [Planned parts](#planned-parts) has the plan for the schema.
-
-### Datarecord session
-
-A datarecord session is a small service that serves one project's data to one user's browser.
-The backend starts a session for a user and a project.
-It checks every query that the web app sends to the session.
-The web app reads through a session.
-When a user saves a draft scenario to the project, the backend commits it through the session.
-A run adds its results through the blocks.
+The web app reads a data record through the [datarecord session](#datarecord-session), a part of the platform.
 
 ## Deployment files
 
