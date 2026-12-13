@@ -146,8 +146,8 @@ nav:
       - Prepare a framework or workflow: howto/prepare-for-manta.md
       - Prepare a PyPSA model: howto/prepare-pypsa-model.md
       - Run a playbook through the REST API: howto/run-a-playbook-through-the-rest-api.md
-      - Write a block and run a playbook: howto/write-a-block-and-run-a-playbook.md
-      - Run a block or a playbook from a terminal: howto/run-a-block-or-a-playbook-from-a-terminal.md
+      - Write and run a block: howto/write-and-run-a-block.md
+      - Write and run a playbook: howto/write-and-run-a-playbook.md
       - Add a playbook library: howto/add-a-playbook-library.md
   - Installation:
       - installation/index.md
