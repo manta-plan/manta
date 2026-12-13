@@ -62,7 +62,9 @@ def chat_docs_sections() -> list[str]:
     """The folders below the docs folder that are indexed. `contributing` and
     `reference` are left out by default: end users rarely ask about them."""
     load_dotenv()
-    sections = os.environ.get("CHAT_DOCS_SECTIONS", "user-guide,installation,explanation")
+    sections = os.environ.get(
+        "CHAT_DOCS_SECTIONS", "user-guide,installation,explanation,howto,roadmap"
+    )
     return [s.strip() for s in sections.split(",") if s.strip()]
 
 
