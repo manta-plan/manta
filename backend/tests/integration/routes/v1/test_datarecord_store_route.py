@@ -723,16 +723,19 @@ def _child_scenario(workspace: Workspace, project_uuid: str, parent: UUID) -> UU
 @pytest.fixture
 def project_with_draft(
     app_server: str,
+    datarecord_api: TestClient,
     headers: dict[str, str],
     project_with_store: tuple[str, ListDatarecordRevisionsResult],
 ) -> tuple[str, UUID]:
     """The store of `project_with_store` with the scenario reference `draft` made from
-    `base`, and the revision of both."""
+    `base`, and the revision of both, and the project's session open."""
     project_uuid, expected = project_with_store
     base = expected.references[0].revision
     draft = {"name": "draft", "base": "base", "revision": str(base), "label": "Draft"}
     created = httpx2.post(_references_url(app_server, project_uuid), json=draft, headers=headers)
     assert created.status_code == 201
+    opened = datarecord_api.post(f"/v1/projects/{project_uuid}/datarecord-session", headers=headers)
+    assert opened.status_code == 200, opened.text
     return project_uuid, base
 
 
@@ -905,6 +908,35 @@ def test_commit_datarecord_revision_fails_on_a_session_fault(
         "only a failure after the session committed names the revision as unreferenced"
     )
     assert after.references == before.references
+
+
+def test_commit_datarecord_revision_without_a_session_is_refused_before_any_claim(
+    datarecord_api: TestClient,
+    app_server: str,
+    headers: dict[str, str],
+    workspace: Workspace,
+    project_with_draft: tuple[str, UUID],
+) -> None:
+    # Given a project whose session was suspended
+    project_uuid, base = project_with_draft
+    suspended = datarecord_api.delete(
+        f"/v1/projects/{project_uuid}/datarecord-session", headers=headers
+    )
+    assert suspended.status_code == 204
+    store = workspace.store(f"s3://{BUCKET}/{project_uuid}/store")
+    claims = {claim.id for claim in store.claims()}
+    before = _listing(app_server, headers, project_uuid)
+
+    # When a revision is committed
+    response = _commit(datarecord_api, headers, project_uuid, base)
+
+    # Then the answer is the 409 no_session, and nothing was claimed or moved
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "no_session"
+    assert f"POST /v1/projects/{project_uuid}/datarecord-session" in detail["message"]
+    assert {claim.id for claim in store.claims()} == claims, "no claim before the session runs"
+    assert _listing(app_server, headers, project_uuid) == before
 
 
 def _failing_put(error: Exception) -> Callable[..., None]:

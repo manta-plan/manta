@@ -109,7 +109,7 @@ export type PlaybookStepDoc = {
 
 export type StepDoc = BlockStepDoc | PlaybookStepDoc;
 
-/** A playbook as its author wrote it. */
+/** A playbook as its author wrote it, with the settings the installation sets for every run. */
 export type PlaybookDoc = {
   name: string;
   initial_data?: { dims?: string[] };

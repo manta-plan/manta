@@ -12,7 +12,7 @@ from uuid import uuid4
 import duckdb
 import httpx
 import pytest
-from conftest import API_SECRET, BARE, STORE, Endpoints, Register, Revisions, remote
+from conftest import API_SECRET, BARE, STORE, Endpoints, Register, Revisions, lines, remote, result
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}])
@@ -28,20 +28,21 @@ def test_health(api: httpx.Client) -> None:
 
 
 def test_put_is_idempotent(api: httpx.Client, register: Register, revisions: Revisions) -> None:
-    first = register("twice", revisions.base)
+    first = result(register("twice", revisions.base))
     second = register("twice", revisions.base)
 
-    assert first.status_code == second.status_code == 200
-    assert first.json() == second.json()
-    assert (first.json()["name"], first.json()["prefix"]) == ("twice", 'manta."twice"')
+    assert lines(second) == [{"type": "result", "result": first}], (
+        "an equal request answers the result alone"
+    )
+    assert (first["name"], first["prefix"]) == ("twice", 'manta."twice"')
     assert api.get("/registrations").json() == ["twice"]
 
 
 def test_put_of_another_revision_replaces_the_registration(
     api: httpx.Client, register: Register, revisions: Revisions
 ) -> None:
-    register("moved", revisions.root).raise_for_status()
-    register("moved", revisions.base).raise_for_status()
+    result(register("moved", revisions.root))
+    result(register("moved", revisions.base))
 
     detail = api.get("/registrations/moved").json()
     assert detail["revision"] == revisions.base
@@ -68,7 +69,7 @@ def test_get_lists_the_views(api: httpx.Client, registered: str, revisions: Revi
 
 
 def test_delete_unregisters(api: httpx.Client, register: Register, revisions: Revisions) -> None:
-    register("gone", revisions.base).raise_for_status()
+    result(register("gone", revisions.base))
 
     assert api.delete("/registrations/gone").status_code == 204
     assert api.get("/registrations/gone").status_code == 404
@@ -111,12 +112,15 @@ def test_a_failed_replacement_keeps_the_registration(
     bare_revision: str,
     quack: duckdb.DuckDBPyConnection,
 ) -> None:
-    prefix = register("kept", revisions.base).raise_for_status().json()["prefix"]
+    prefix = result(register("kept", revisions.base))["prefix"]
     before = api.get("/registrations/kept").json()
 
     response = register("kept", bare_revision, store=BARE, packs=["pypsa-eur"])
 
-    assert response.status_code == 500
+    *steps, last = lines(response)
+    assert last["type"] == "error", last
+    assert last["step"] == steps[-1]["step"], "a build that fails says the step it was in"
+    assert last["detail"], "the error line carries a detail"
     kept = httpx.get(
         f"{endpoints.api}/registrations/kept", headers={"Authorization": f"Bearer {API_SECRET}"}
     )
@@ -132,3 +136,46 @@ def test_put_of_an_unknown_revision_is_not_found(
 
     assert response.status_code == 404
     assert api.get("/registrations").json() == []
+
+
+def test_a_view_registration_streams_its_steps(register: Register, revisions: Revisions) -> None:
+    *steps, last = lines(register("steps", revisions.base, packs=["pypsa-eur"]))
+
+    names = [step["step"] for step in steps]
+    assert all(step["type"] == "step" for step in steps), steps
+    assert [n for i, n in enumerate(names) if i == 0 or names[i - 1] != n] == [
+        "views",
+        "static",
+        "summary",
+        "packs",
+    ], "the steps come in order, once each"
+    counted = [(s["done"], s["total"]) for s in steps if s["step"] == "summary"]
+    total = counted[0][1]
+    assert counted == [(done, total) for done in range(total + 1)], "one line per attribute"
+    assert total == 6, "an attribute with stored rows counts once"
+    assert all("done" not in s for s in steps if s["step"] != "summary"), steps
+    assert last["type"] == "result" and last["result"]["name"] == "steps", last
+
+
+def test_a_view_registration_without_packs_has_no_packs_step(
+    register: Register, revisions: Revisions
+) -> None:
+    steps = [line["step"] for line in lines(register("plain", revisions.base)) if "step" in line]
+
+    assert "packs" not in steps, steps
+
+
+def test_a_diff_registration_streams_one_step(register: Register, revisions: Revisions) -> None:
+    response = register(
+        "d", "", kind="diff", store=STORE, after=revisions.scenario, before=revisions.base
+    )
+
+    steps = lines(response)
+    assert steps[:-1] == [{"type": "step", "step": "diff"}], steps
+    assert steps[-1]["result"]["views"] == {"diff": ["changes"]}, steps
+
+
+def test_the_lines_are_compact_json(register: Register, revisions: Revisions) -> None:
+    response = register("compact", revisions.base)
+
+    assert response.text.splitlines()[0] == '{"type":"step","step":"views"}', response.text

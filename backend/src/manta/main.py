@@ -4,16 +4,27 @@
 
 import asyncio
 import logging
+import signal
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 import uvicorn
+from anyio import to_thread
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from manta.config.app_config import app_host, app_port, forwarded_allow_ips
+from manta.config.app_config import (
+    app_host,
+    app_port,
+    app_workers,
+    forwarded_allow_ips,
+    request_threads,
+)
 from manta.config.database_config import get_engine
-from manta.config.datarecord_session_config import datarecord_session_sweep_enabled
+from manta.config.datarecord_session_config import (
+    datarecord_session_limits,
+    datarecord_session_sweep_enabled,
+)
 from manta.config.example_data_config import example_data_seed_enabled, example_data_stores
 from manta.config.keycloak_config import get_keycloak_openid, well_known
 from manta.config.logging_config import configure_logging
@@ -24,6 +35,10 @@ from manta.services.datarecord_session_service import run_datarecord_session_swe
 from manta.services.example_data_service import ExampleDataService
 from manta.services.run_service import ensure_prefect_ready
 from manta.services.s3_file_storage_service import S3FileStorageService
+from manta.services.worker_state import (
+    shared_worker_state,
+    started_inside_shared_worker_state,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,18 +52,32 @@ BANNER = r"""
 
 
 @asynccontextmanager
-async def sweep_datarecord_sessions(_: FastAPI) -> AsyncIterator[None]:
-    sweeps = asyncio.create_task(run_datarecord_session_sweeps())
+async def serve_as_worker(_: FastAPI) -> AsyncIterator[None]:
+    """Runs what one worker needs while it serves: its share of the request threads,
+    and the sweep of unused datarecord sessions.
+
+    A worker that `main` started finds the database, the bucket and Prefect prepared.
+    An app that something else serves, such as `uvicorn --reload`, prepares them here.
+    """
+    if not started_inside_shared_worker_state():
+        await asyncio.to_thread(prepare)
+    to_thread.current_default_thread_limiter().total_tokens = request_threads()
+    sweeps = (
+        asyncio.create_task(run_datarecord_session_sweeps())
+        if datarecord_session_sweep_enabled()
+        else None
+    )
     yield
-    sweeps.cancel()
-    with suppress(asyncio.CancelledError):
-        await sweeps
+    if sweeps is not None:
+        sweeps.cancel()
+        with suppress(asyncio.CancelledError):
+            await sweeps
 
 
-def create_app() -> FastAPI:
-    configure_logging()
-    print(BANNER, flush=True)
-    logger.info("Manta starting up...")
+def prepare() -> None:
+    """Brings the database, the bucket, the example data and Prefect to the state every
+    worker expects. It runs once, before the workers start, because two workers that
+    migrate or seed at the same time would collide."""
     logger.info("Running database migrations...")
     run_migrations()
     logger.info("Ensuring S3 bucket exists...")
@@ -63,9 +92,14 @@ def create_app() -> FastAPI:
             )
     logger.info("Ensuring Prefect is ready...")
     ensure_prefect_ready()
+    logger.info("Datarecord session limits: %s", datarecord_session_limits())
+    # The process that starts several workers serves no request, so it keeps no connection.
+    get_engine().dispose()
 
-    lifespan = sweep_datarecord_sessions if datarecord_session_sweep_enabled() else None
-    app = FastAPI(title="Manta", lifespan=lifespan)
+
+def create_app() -> FastAPI:
+    configure_logging()
+    app = FastAPI(title="Manta", lifespan=serve_as_worker)
     app.include_router(v1_router)
     return app
 
@@ -73,15 +107,24 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
+def _exit(*_: object) -> None:
+    """Ends the process as a return from `main` does. With one worker, uvicorn shuts
+    down on SIGTERM and then sends the signal again, which would end the process
+    before `main` removes the directory its workers share."""
+    raise SystemExit(0)
+
+
 def main():
-    uvicorn.run(
-        app,
-        host=app_host(),
-        port=app_port(),
-        proxy_headers=True,
-        forwarded_allow_ips=forwarded_allow_ips(),
-    )
-
-
-if __name__ == "__main__":
-    main()
+    print(BANNER, flush=True)
+    logger.info("Manta starting up with %d worker(s)...", app_workers())
+    signal.signal(signal.SIGTERM, _exit)
+    prepare()
+    with shared_worker_state():
+        uvicorn.run(
+            "manta.main:app",
+            host=app_host(),
+            port=app_port(),
+            workers=app_workers(),
+            proxy_headers=True,
+            forwarded_allow_ips=forwarded_allow_ips(),
+        )
