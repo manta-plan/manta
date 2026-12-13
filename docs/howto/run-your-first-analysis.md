@@ -11,12 +11,13 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Run your first analysis
 
-This guide shows how to answer one planning question in the web app, from a first look at the model to a dashboard that compares two results.
-You need a Manta account or a guest session, and the **Example project** that Manta creates when you first sign in.
+This guide shows how to answer a planning question in the web app, from a first look at the model to a dashboard that compares two results.
+You need a Manta account and you will use the **Example project** that Manta creates when you first sign in.
 The guide takes about 15 minutes, of which the two runs take about two minutes each.
 
 The example project holds a model of the power system of Croatia and Slovenia, with 32 substations, hourly data for one weather year, and the investment periods 2030, 2040, and 2050.
 In 2050 the model allows no CO2 emissions, so the cheapest system relies on solar power and storage.
+You can see this in the already executed run that the example project comes with.
 Croatia has a long Adriatic coast, but the base case builds almost no offshore wind.
 The question is what the 2050 system looks like if offshore wind costs 40% less than the model assumes.
 
@@ -77,7 +78,6 @@ You run it once on the base case and once on the scenario, with the same inputs,
    With these inputs the run plans the system of 2050 in one step, on 730 stretches of similar hours in place of 8,760 single hours.
 4. Select **Create Run**.
    The run opens as a draft, with its two blocks under **Planned Flow**.
-
    ![The draft of a capacity-expansion run on the base case, with its three inputs, the blocks cluster and expansion_overnight under Planned Flow, and the round play button below.](../static/first-analysis-run.webp)
 5. Select the round play button, **Start run**.
    The **Runs** panel lists the run as **Base case #2**, because the example project comes with one finished run of the base case.
