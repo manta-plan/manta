@@ -32,6 +32,9 @@ In whichever merges last of the ADR PR and its implementation PRs, rewrite the A
 
 Run `pre-commit install` once per clone, as [Pre-commit hooks](CONTRIBUTING.md#pre-commit-hooks) describes, and never commit with `--no-verify`.
 
+Every commit must be signed, and a PR needs a commit with a `Signed-off-by` trailer, as [Commits](CONTRIBUTING.md#commits) and [Commit sign-off](CONTRIBUTING.md#commit-sign-off) state.
+If signing isn't set up or the PR has no sign-off, stop and tell the human rather than committing around it.
+
 ## Comments
 
 **No explanatory inline comments** — logic that needs explaining becomes a helper whose docstring carries the sentence:

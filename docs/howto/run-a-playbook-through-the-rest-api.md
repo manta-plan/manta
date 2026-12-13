@@ -29,6 +29,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Two dashboards are then up, for following along in later steps:
 
    - Prefect, at [localhost:4200](http://localhost:4200): each run, and the flow run of each of its steps, with their logs.
+     It asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
    - SeaweedFS, at [localhost:23646](http://localhost:23646): the `manta` bucket's files, such as the example data and the revisions runs write.
 
 2. In the second terminal, start the backend (from `backend/`) and leave it running:

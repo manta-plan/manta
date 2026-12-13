@@ -45,7 +45,8 @@ docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --bui
 ```
 
 The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend's check, so the browser reaches it on the frontend's own origin.
-Caddy reaches the session containers by name, so the frontend must stay on `${MANTA_DOCKER_NETWORK}` (`manta_default`, the compose project's network).
+Caddy reaches the session containers by name, so the frontend must stay on `${DATARECORD_SESSION_NETWORK}` (`manta_sessions`, a network of the compose project).
+A session container reaches only the object store, the backend, and the frontend on that network, and not Prefect, Postgres, or Keycloak.
 The app calls the session on its own origin, over the page's own protocol, so a plain-HTTP deploy (a VM by IP) works as is, and a domain gets HTTPS from Caddy.
 No CORS settings are needed.
 
@@ -61,6 +62,9 @@ SeaweedFS, Prefect, Keycloak and the backend, which use
 default credentials; the services still reach each other over the compose
 network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
 mappings.
+
+The Prefect API requires the login in `PREFECT_API_AUTH_STRING`.
+The default in `backend/.env` is public, so set a deployed instance's own as a GitHub secret of that name (see the root README's "Instance settings").
 
 `BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
 (every interface), so local runs and deployments behave as before when it is
@@ -97,12 +101,12 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
 - **seaweedfs** — S3-compatible object storage (see [S3FileStorageService](../backend/src/manta/services/s3_file_storage_service.py)), running via SeaweedFS's own `mini` command (single-container master+volume+filer+S3+Admin UI, purpose-built for dev/small-scale use).
   Once running, the Admin UI (bucket/object browser, cluster status) is at `http://localhost:23646` by default (`SEAWEEDFS_ADMIN_PORT` in [`backend/.env`](../backend/.env)).
 - **prefect-server** — workflow orchestration, backed by its own Postgres database (not SQLite).
-  UI at [localhost:4200](http://localhost:4200).
+  UI at [localhost:4200](http://localhost:4200), which asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in [`backend/.env`](../backend/.env)).
 - **keycloak** - identity provider, you can access it with bootstrap credentials via [localhost:8080](http://localhost:8080)
 - **datarecord-session-image-builder** (in `compose-dev-backend.yaml`) builds the image `${DATARECORD_SESSION_IMAGE}` of the [datarecord session](../datarecord-session/README.md) and exits.
-  From that image the backend container starts a session per user and project on `${MANTA_DOCKER_NETWORK}`, through the Docker socket.
+  From that image the backend container starts a session per user and project on `${DATARECORD_SESSION_NETWORK}`, through the Docker socket.
   A backend on the host cannot reach those containers by name.
-  The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${MANTA_DOCKER_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
+  The backend stops a session that has not been used for `${DATARECORD_SESSION_MAX_IDLE_MINUTES}` (`10`) and removes session containers on `${DATARECORD_SESSION_NETWORK}` that no active session points to (`DATARECORD_SESSION_SWEEP=false` turns both off).
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
   `backend/.env` sets 1536 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
