@@ -88,7 +88,7 @@ Each item is one pull request, and an item rewrites a page only after the open p
 2. Correct the out-of-date statements on the moved pages, because the in-app chat answers from these pages.
    The first issue draft below lists them.
 3. Write the text of the outline sections of Deployment and of Trust boundaries, with diagrams 17 and 20.
-   Trust boundaries is for [issue #71](https://github.com/manta-plan/manta/issues/71), which is in the milestone of the MVP launch.
+   [Trust boundaries](../../../explanation/deployment/trust-boundaries.md) is for [issue #71](https://github.com/manta-plan/manta/issues/71), which is in the milestone of the MVP launch.
 4. Write the text of Why blocks and playbooks, and of Data records.
    These two pages explain why someone would use `playbook` or `datarecord` without Manta, and no page does so today.
 5. Write the text of The data schema, and of How the web app reads a data record with diagram 12.
@@ -114,7 +114,7 @@ Each issue also goes on the project board, with the priority and the target date
 The target date is the due date of the milestone: 8 January 2027 for [M3: MVP Launch](https://github.com/manta-plan/manta/milestone/1), and 30 June 2027 for [M4: Feature Parity](https://github.com/manta-plan/manta/milestone/2).
 
 Two issues that an earlier version of this plan listed are left out, because their pages were removed from the plan in review: a how-to guide for deploying Manta on a virtual machine, and a reference page for the settings of a deployment.
-Technology choices is written, so it has no issue.
+[Technology choices](../../../explanation/technology-choices.md) is written, so it has no issue.
 
 ### Docs
 
@@ -142,8 +142,8 @@ Check each statement below against the code, and correct the ones that still hol
 - Run lifecycle does not describe the draft run of the web app, or the check that the starting record exists in the project's storage.
 - Orchestration with Prefect says that the flow runs of a deleted project stay. The backend deletes them, and refuses to delete a project with active runs.
 - Deployment, under On a laptop, says that the backend runs outside Compose. Two Compose files and the hosted instance run the backend in a container.
-- Blocks, playbooks and the catalogue says that a record does not yet describe the data it points at, which reads as if a data record had no schema.
-- Open questions says that the block image is built when the stack starts. The hosted instance pulls it from a registry.
+- The page Blocks, playbooks and the catalogue says that a record does not yet describe the data it points at, which reads as if a data record had no schema.
+- The page Open questions says that the block image is built when the stack starts. The hosted instance pulls it from a registry.
 - Outside the explanation pages: `playbook-library/README.md` misspells the file name of one playbook, `docs/installation/blocks-and-playbooks.md` shows the output of a playbook that the example no longer runs, the repository layout in `README.md` leaves out `datarecord-session/`, and `docker/README.md` says that production deployment is not addressed.
 ```
 
@@ -182,7 +182,7 @@ Trust boundaries, the other page of the group, has https://github.com/manta-plan
 
 Two pages in `docs/explanation/playbooks/` are outlines: `why.md` as a whole, and the section of `environments.md` on how a playbook library reaches Manta. Write their text from the bullet points.
 
-Why blocks and playbooks still requires a comparison of a playbook with a workflow manager such as Snakemake, which no page or README has today.
+The page Why blocks and playbooks still requires a comparison of a playbook with a workflow manager such as Snakemake, which no page or README has today.
 ```
 
 #### Write the text of the Data explanation pages

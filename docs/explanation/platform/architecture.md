@@ -10,14 +10,14 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Architecture
 
+Manta keeps its modelling code separate from the code that schedules and runs it.
+This separation lets you write and test a block without any of Manta's services.
+This page covers the design principles, Manta's users and external systems, the packages and their dependencies, the running services, the interfaces between the parts, and the home of each kind of data.
+It is for Manta developers, and it assumes you know what a block and a playbook are, as the [user guide concepts page](../../user-guide/concepts.md) defines them.
+
 A project in Manta moves through seven stages, which the [user guide](../../user-guide/index.md) describes.
 In the Run stage, Manta runs a playbook.
 A run saves its results after every block (at each [step](../playbooks/blocks-and-playbooks.md)) as revisions in a [data record](../../user-guide/concepts.md).
-
-Manta keeps its modelling code separate from the code that schedules and runs it.
-This separation lets you write and test a block without any of Manta's services.
-This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services, the interfaces between the parts, and where each kind of data is kept.
-It is for Manta developers, and it assumes you know what a block and a playbook are, which are defined in the [user guide concepts page](../../user-guide/concepts.md).
 
 ## Design principles
 
@@ -224,15 +224,15 @@ The table below shows each pair, what they share, and where that is defined.
 | `playbook` and `runner` | The `BlockRunner` protocol, which `runner` implements as `PrefectBlockRunner` | `playbook.playbooks` |
 | One step and the next | A record: a store URL, a revision uuid, and an optional selection | The table artifact that each `run-block` flow run publishes in Prefect |
 | The backend and `playbook-library` | The shipped playbooks and the catalogue | The installed package, with the catalogue in its `catalogue.json` |
-| The browser and the datarecord session | Quack, DuckDB's remote query protocol, through `/quack` | DuckDB, and Caddy asks the backend's `/v1/datarecord-session/quack-auth` to check each request before it passes the request on |
+| The browser and the datarecord session | Quack, DuckDB's remote query protocol, through `/quack` | DuckDB. Caddy asks the backend's `/v1/datarecord-session/quack-auth` to check each request before it passes the request on. |
 | The backend and the datarecord session | The session's internal HTTP API, through which the backend registers the revisions a user queries and sends the changes a user commits | `datarecord-session/src/datarecord_session/main.py` |
 | The backend, the block containers, and the datarecord session, with the object store | The S3 API | The object store, SeaweedFS in every stack of this repository |
 | The backend and Keycloak | OpenID Connect, through which the backend logs a user in and checks each request's token | Keycloak's realm for Manta, `docker/conf/manta-realm.json` |
 
 A part may assume about another only what their shared document or protocol states.
-The web app relies on the shape of each response in the OpenAPI schema, and not on the tables behind it.
-The playbook worker relies on a record pointing at one revision, and never opens the store.
-The backend relies on the state of a run as Prefect reports it, and not on what a worker does to reach it.
+The web app relies on the shape of each response in the OpenAPI schema, but not on the tables behind it.
+The playbook worker relies on a record pointing at one revision, but never opens the store.
+The backend relies on the state of a run as Prefect reports it, but not on what a worker does to reach it.
 
 Because of this, you can change what is inside a part, such as the tables of the backend or the image of a block environment, without a change to any other part.
 A change to a shared document changes both sides in the same pull request.
@@ -271,7 +271,7 @@ The package READMEs go into each package in detail:
 The other explanation pages go deeper into one part each:
 
 - [The backend](backend.md) explains what is inside the backend, and what it never does.
-- [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools and why run state stays in Prefect.
+- [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools, and why run state stays in Prefect.
 - [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
 - [Run lifecycle](run-lifecycle.md) follows one run from click to result, and explains where a run is checked and what happens when part of it fails.
 - [Deployment](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.

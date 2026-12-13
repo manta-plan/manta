@@ -20,7 +20,7 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta is built modularly, so that a contributor can work on one part without learning the others.
 The technical docs do not have that property yet.
 The [Architecture and design](../../explanation/index.md) section was written for "a developer who wants to understand the system before changing it".
-But we also need technical docs for other readers, e.g.: funders and stakeholders who need to understand how Manta is comprised of various semi-independent projects such as datarecord, security reviewers, or people who deploy Manta.
+We also need technical docs for other readers, such as security reviewers, people who deploy Manta, and funders and stakeholders who need to understand that Manta is made of semi-independent projects such as `datarecord`.
 
 The section is the folder `docs/explanation/`, and it has four problems today:
 
@@ -28,7 +28,7 @@ The section is the folder `docs/explanation/`, and it has four problems today:
   So a reader who wants to write a block, or to learn what Manta is made of, reads about the backend first.
 - Several subjects have no page.
   These are the data record and its schema, the web app's structure, sign-in, the trust boundaries that [issue #71](https://github.com/manta-plan/manta/issues/71) asks for, and the reasons for the earliest technology choices.
-  `playbook` and [datarecord](https://energy-models.github.io/datarecord/) both work without Manta, and no page explains why someone would use them that way.
+  `playbook` and [`datarecord`](https://energy-models.github.io/datarecord/) both work without Manta, and no page explains why someone would use them that way.
 - The pages go out of date within weeks.
   A check on 6 December 2026 found statements about replaced behaviour on six of the seven pages.
   All of them were details that the code or a reference page already has, such as a storage prefix, a route's arguments, and a table's columns.
@@ -54,9 +54,9 @@ Six rules follow from that.
 
 1. A group covers one part of Manta.
    Its pages need one shared page, The parts of Manta, and no other group.
-2. The parts of Manta is the one page that every reader shares.
+2. [The parts of Manta](../../explanation/parts.md) is the one page that every reader shares.
    It needs no knowledge of code, and a reader who does not change Manta can stop there.
-   Manta's purpose and Users and scope stay in the user guide.
+   [Manta's purpose](../../user-guide/purpose.md) and [Users and scope](../../user-guide/scope.md) stay in the user guide.
 3. The folders of `docs/` and the sections of the site's top bar stay as they are, one for each kind of page.
    The docs home page, `docs/index.md`, gets a reading path for each reader: an ordered list of links across those folders.
    Explanation pages get the reader tags that the how-to guides have, and three tags are added: Everyone, Data engineers, and Operators.
@@ -80,7 +80,7 @@ Other options were considered:
   Each of those sections would contain its own guides, explanation, and reference.
   A reader of one part then finds everything in one section.
   It was not chosen for three reasons.
-  The How-to guides section covers every part, and the datarecord docs use the same sections by kind.
+  The How-to guides section covers every part, and the `datarecord` docs use the same sections by kind.
   Most parts also have too few pages of each kind today to fill a section.
   This ADR gives the explanation pages of each part a subfolder of their own.
   So the option stays open for the day `playbook` moves to its own repository.
@@ -89,7 +89,7 @@ Other options were considered:
   A reading path contains links and no copies.
 - An overview for non-technical readers on the website, [manta-plan.org](https://manta-plan.org).
   The website's repository is private, and its text is not checked against the code.
-  The parts of Manta is for these readers, and the website can link to it.
+  [The parts of Manta](../../explanation/parts.md) is for these readers, and the website can link to it.
 - New pages for the missing subjects, with the section's arrangement left as it is.
   Every reader still starts with the backend.
 - Every diagram written in Mermaid.
@@ -110,7 +110,7 @@ Three of the tags came with PR #384, and this ADR adds Everyone, Data engineers,
 | Everyone                  | Funders, stakeholders, project managers, and a client's technical lead        | The parts of Manta, where each one lives, what works today, and what is planned |
 | App users                 | Analysts and modellers who use the web app                                    | Which part of Manta is behind each stage of a study                            |
 | Modelling tool developers | Maintainers of a modelling framework, and authors of blocks and playbooks     | Blocks and playbooks, with no backend in the picture                           |
-| Data engineers            | People who work on datarecord, the schema, or data that goes into Manta       | The data record, its schema, and how each part reads the data                  |
+| Data engineers            | People who work on `datarecord`, the schema, or data that goes into Manta     | The data record, its schema, and how each part reads the data                  |
 | Manta developers          | Backend and frontend developers                                               | The services, their interfaces, and what one part may assume about another     |
 | Operators                 | People who deploy and run Manta, and people who review its security           | Where Manta runs, what it needs, and whose code can reach what                 |
 
@@ -136,24 +136,24 @@ The landing page of the section introduces each group, and a group gets an `inde
 Eleven of the eighteen pages are new or are split from a longer page.
 Sixteen of the eighteen exist after the first pull request.
 Seven of those are written or moved text, and nine are wholly or partly an outline: bullet points under a "Work in progress" banner.
-The web app and Sign-in and access are not written.
+Two pages, The web app and Sign-in and access, are not written.
 The [plan](0621-technical-docs-by-part/plan.md#the-state-of-each-page) has the state of each page.
-Six pages need a word on what they contain:
+The list below describes six of the pages:
 
-- The parts of Manta has one entry for each part.
+- [The parts of Manta](../../explanation/parts.md) has one entry for each part.
   An entry describes what the part does, where its code is, whether it works without the rest of Manta, and what is built.
-- Technology choices has one section for each early choice, with the alternative it replaced and what it costs.
-  It covers a web app, a container for each block, Kubernetes as the planned production target, Prefect, datarecord, the object store, Keycloak, and one repository for all packages.
-- Why blocks and playbooks explains why someone would use `playbook` without Manta, and what Manta adds on top.
-  Data records does the same for datarecord, and links to its docs for the rest.
-- The data schema describes the schema of a data record today, which follows PyPSA's data structure.
+- [Technology choices](../../explanation/technology-choices.md) has one section for each early choice, with the alternative it replaced and what it costs.
+  It covers a web app, a container for each block, Kubernetes as the planned production target, Prefect, `datarecord`, the object store, Keycloak, and one repository for all packages.
+- [Why blocks and playbooks](../../explanation/playbooks/why.md) explains why someone would use `playbook` without Manta, and what Manta adds on top.
+  [Data records](../../explanation/data/data-records.md) does the same for `datarecord`, and links to its docs for the rest.
+- [The data schema](../../explanation/data/schema.md) describes the schema of a data record today, which follows PyPSA's data structure.
   Its planned section says only that Manta plans to move to a schema that is less tied to one framework.
-- Open questions keeps the questions that someone outside the team can weigh in on, such as how far Manta trusts a third-party block.
+- [Open questions](../../explanation/roadmap/open-questions.md) keeps the questions that someone outside the team can weigh in on, such as how far Manta trusts a third-party block.
   A question about how the team builds something inside Manta becomes an issue.
 
 ### Built and planned
 
-What Manta will become describes Manta as it is designed to be, part by part.
+[What Manta will become](../../explanation/roadmap/what-manta-will-become.md) describes Manta as it is designed to be, part by part.
 It covers the milestones after the MVP, and each of its sections names its milestone with a link to that milestone on GitHub.
 It replaces Planned changes.
 It is for every reader, so it stays short, and the technical detail of a planned change is in a planned section on the page of its part.
@@ -291,6 +291,6 @@ The chat's index needs a change to read the two labels, and the chat is not on `
 Both Claude writing skills change.
 
 The website and the docs use different words for the same things, such as "plug-in" for a playbook library.
-The parts of Manta uses the docs' words and names the website's word once, and the website itself is outside this decision.
+[The parts of Manta](../../explanation/parts.md) uses the docs' words and names the website's word once, and the website itself is outside this decision.
 
 Revisit the arrangement when `playbook` or `playbook-library` moves to a repository of its own, because its pages then move with it.

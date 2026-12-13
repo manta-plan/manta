@@ -55,7 +55,7 @@ It is for operators and reviewers of Manta's security, and it assumes you have r
     - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`, and the backend answers `503` when it is not set.
 - The hosted instance pulls its images from GitHub Container Registry, and the third-party images from their own registries.
 
-## Data and security in Users and scope
+## The data Manta handles
 
 - [Users and scope](../../user-guide/scope.md#data-and-security) states the data that Manta handles today and is designed to handle later.
 - Today Manta uses public data only, and collects no personal information beyond what a sign-in needs.
@@ -102,6 +102,6 @@ A contributed block or playbook then passes peer review and security checks ther
 
 We plan for an organisation that deploys Manta on its own servers to add its blocks to a fork of `playbook-library`, or to register a playbook library of its own with its deployment.
 The security checks of those blocks are then the responsibility of that organisation.
-Service providers, such as Open Energy Transition, can be contracted to deploy, maintain, and secure Manta for such organizations.
+Such an organisation can contract a service provider, such as Open Energy Transition, to deploy, maintain, and secure Manta.
 
 In M5 we plan to investigate a marketplace of blocks and playbooks, with a structure for governance, security, and maintenance.

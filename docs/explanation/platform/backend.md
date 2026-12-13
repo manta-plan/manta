@@ -10,7 +10,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The backend
 
-The backend is the FastAPI web service that serves Manta's REST API, and this page explains what is inside it and what it never does.
+The backend is the FastAPI web service that serves Manta's REST API.
+This page explains what is inside it and what it never does.
 It is for Manta developers who change the backend, and it assumes you have read [The parts of Manta](../parts.md).
 
 ## Inside the backend
@@ -59,11 +60,12 @@ We plan to [store playbooks in each project](../roadmap/what-manta-will-become.m
 
 !!! info "See also"
 
-    [Contributing: Backend](../../contributing/backend.md#coding-standards) sets out the backend's layers: routes, services, entities and the request and result models.
+    [Contributing: Backend](../../contributing/backend.md#coding-standards) sets out the backend's layers: routes, services, entities, and the request and result models.
 
 ## The layers of the backend
 
-The backend has three layers, routes, services, and entities, and a request passes through them in that order.
+The backend has three layers: routes, services, and entities.
+A request passes through them in that order.
 
 A route, in `routes/v1/`, accepts a request model, calls one service, and shapes what the service returns into the response.
 It holds no business logic of its own.
@@ -71,7 +73,7 @@ The request models, in `routes/v1/requests/`, sit beside their routes, because a
 
 A service, in `services/`, is a class that holds the business logic for one kind of thing, such as runs or data record stores.
 FastAPI's dependency injection creates it for each request, together with the services and the database session it depends on.
-A service returns a result model from `services/results/`, never an entity.
+A service returns a result model from `services/results/`, but never an entity.
 The result models are shared by every version of the API.
 
 An entity, in `entities/`, is a business entity stored as a row in Postgres, such as a user, a project, or a run.

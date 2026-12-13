@@ -101,7 +101,7 @@ To show a diagram on a page, write a Markdown image with the class `diagram`:
 
 The text in the square brackets describes what the diagram shows, for a reader who cannot see it.
 The site adds buttons to zoom in, zoom out, and reset under every image with that class, and a link that opens the file alone.
-A reader also zooms with a pinch on a trackpad, or with the wheel while holding Ctrl, and drags a zoomed diagram to pan.
+A reader can also zoom with a pinch on a trackpad, or with the wheel while holding Ctrl, and drag a zoomed diagram to pan.
 
 The colours, their meanings, and the other rules for a diagram are in [the docs-writing skill](https://github.com/manta-plan/manta/blob/main/.claude/skills/docs-writing/SKILL.md#figure-colours).
 

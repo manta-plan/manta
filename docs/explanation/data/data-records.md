@@ -54,6 +54,6 @@ It assumes you have read [The parts of Manta](../parts.md) and no other page abo
 - Each project has its own folder in the object store, `s3://<bucket>/<project uuid>/`, and each data record of the project is a store in that folder.
 - Today no route imports a model of the user's own.
   When the backend is set to seed example data, a new project starts with copies of a set of example stores.
-- Each block reads a revision and writes its result as a new revision in the store it read from, through datarecord.
+- Each block reads a revision and writes its result as a new revision in the store it read from, through `datarecord`.
 - The backend lists a project's stores, revisions, and references, and it is the only part that writes `store.json`.
 - The web app reads a project's data records through a datarecord session, which [How the web app reads a data record](reading.md) describes.

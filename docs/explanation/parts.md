@@ -31,8 +31,9 @@ To learn more about these groups, see [Users and scope](../user-guide/scope.md).
 
 Manta sits on top of existing open-source tools; it does not replace or rebuild them.
 The modelling itself happens in a tool such as [PyPSA](https://pypsa.org), with a solver like [HiGHS](https://highs.dev), and Manta calls that tool inside a block in a container.
-So the platform doesn't depend on any modelling tool, and we plan to add blocks that use other tools soon.
+Because the tool runs inside the block, the platform depends on no modelling tool.
 Currently, every block uses PyPSA, and the web app and the data records follow a schema like PyPSA's.
+We plan to add blocks that use [other modelling tools](roadmap/what-manta-will-become.md#other-modelling-frameworks).
 For the technology behind each part, see [Technology choices](technology-choices.md).
 
 ## How the parts work together
@@ -53,7 +54,7 @@ The numbers in the diagram give the order of a study:
 5. Each block reads the model from the project's data record, and saves its result as a new layer.
 6. The web app reads models and results from the data record, through the datarecord session.
 
-The table below shows where the code of each part is, and what dependencies the part has with the rest of Manta.
+The table below shows where the code of each part is, and what the part depends on in the rest of Manta.
 Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
 
 | Part                                            | Code                                                                     | Dependencies                                               |
@@ -63,9 +64,9 @@ Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
 | [Runner](#runner)                               | `runner/`                                                                | The runner requires Prefect and the container image of a playbook library. |
 | [Datarecord session](#datarecord-session)       | `datarecord-session/`                                                    | A session requires the backend, which starts it and checks its queries. |
 | [The `playbook` package](#the-playbook-package) | `playbook/`                                                              | `playbook` runs a playbook in one Python process, with no other part.   |
-| [Playbook library](#playbook-library)           | `playbook-library/`                                                      | A playbook library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](../howto/prepare-for-manta.md#split-your-workflow-into-blocks) by following this as an example.         |
-| [Data records](#data)                           | The [`datarecord` repository](https://github.com/energy-models/datarecord) | `datarecord` reads and writes a data record with no dependency on Manta, and can be [adopted](../howto/prepare-for-manta.md#convert-your-model-to-data-records-and-back) by your tool.        |
-| [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment starts the entire system, so depends on the other parts.                             |
+| [Playbook library](#playbook-library)           | `playbook-library/`                                                      | A playbook library requires `playbook` and its own modelling tool. You can [write new blocks and playbooks](../howto/prepare-for-manta.md#split-your-workflow-into-blocks) with `playbook-library` as your example.         |
+| [Data records](#data)                           | The [`datarecord` repository](https://github.com/energy-models/datarecord) | `datarecord` reads and writes a data record with no dependency on Manta, so your own tool can [adopt it](../howto/prepare-for-manta.md#convert-your-model-to-data-records-and-back).        |
+| [Deployment files](#deployment-files)           | `docker/` and `scripts/deploy/`                                          | The deployment files start every other part, so they depend on all of them.                             |
 
 ## The platform
 
@@ -82,13 +83,14 @@ For the full list by stage, see [what the web app supports today](../user-guide/
 ### Backend
 
 The backend is the service that the web app talks to.
-It keeps accounts, projects, and runs, and it will eventually also contain other application logic such as collaboration and role-based access.
+It keeps accounts, projects, and runs.
 The backend hands each run to the runner and reads the state of the run back.
-So the backend is modelling tool-agnostic, and a long run continues while the backend restarts.
+Because of this handover, the backend depends on no modelling tool, and a long run continues while the backend restarts.
+We plan to add more application logic to the backend, such as collaboration and [access by role](roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
 
 ### Runner
 
-The runner carries out a run.
+The runner is the service that carries out a run.
 It goes through the playbook in order, and runs each block in an isolated environment with the block's own software (a container).
 This isolation ensures that blocks with conflicting software can run in the same playbook.
 The runner schedules its work with [Prefect](https://www.prefect.io), an open-source orchestration tool, and it is designed to work with any playbook library.
@@ -97,7 +99,7 @@ The runner schedules its work with [Prefect](https://www.prefect.io), an open-so
 
 A datarecord session is a small service that serves one project's data to one user's browser.
 The backend starts a session for a user and a project, and checks every query that the web app sends to it.
-The web app only reads through a session, and a run adds its results through the blocks.
+The web app only reads through a session; a run adds its results through the blocks.
 
 ## Blocks and playbooks
 
@@ -133,9 +135,9 @@ Currently, the tables of a data record in Manta follow the data structure of PyP
 
 ## Deployment files
 
-The deployment files are used to spin up an instance of Manta on a developer's laptop, or the cloud for the Manta MVP beta.
+With the deployment files, an operator starts an instance of Manta on a developer's laptop, or in the cloud for the beta of the MVP.
 Today they are Docker Compose files, GitHub workflows, and deployment scripts.
-We plan to deploy Manta with Kubernetes for the v1 release so that it can be operated in a scaleable manner both in the cloud and on premises.
+We plan to deploy Manta with Kubernetes for the v1 release, so that an instance can grow with its load, in the cloud and on an organisation's own servers.
 For more detail, see [Deployment](deployment/deployment.md).
 
 ## Where a contribution goes
@@ -177,5 +179,5 @@ The table below shows the guide to read before you change each part.
 
 ## Where to read next
 
-We hope this page explains the various parts of Manta and which ones to dive into if you have a question or a contribution.
+You can now tell which part of Manta a question or a contribution concerns.
 To continue, pick your [reading path](../index.md#where-to-start) on the docs home page.

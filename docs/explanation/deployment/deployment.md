@@ -16,9 +16,7 @@ It is for operators who know containers, and it assumes you have read [The parts
 We plan to run Manta on Kubernetes as well, and [Kubernetes](#kubernetes) describes that target.
 The [Installation](../../installation/index.md) pages show how to start the stack on a laptop.
 
-Two things differ between targets.
-One is how a block environment becomes something a worker can start.
-The other is what creates the work pools, the workers, and the deployments, which this page calls the apply layer.
+Two things differ between targets: how a block environment becomes something a worker can start, and what creates the work pools, the workers, and the deployments (the **apply layer**).
 The flows, the backend, and the blocks stay the same on every target.
 For how a block environment becomes an image, see [Environments and playbook libraries](../playbooks/environments.md).
 
