@@ -977,6 +977,72 @@ describe("renameRun", () => {
     ).toBe("Base case");
   });
 
+  it("keeps a newer detail name when an older list read answers last", async () => {
+    await listed(run("a", "COMPLETED", "Old"));
+
+    let answerList: (value: ListRunsResponse) => void = () => {};
+    vi.mocked(runsApi.listRuns).mockReturnValueOnce(
+      new Promise((resolve) => (answerList = resolve)),
+    );
+    const refreshingList = useRunsStore.getState().refresh();
+
+    vi.mocked(runsApi.getRun).mockResolvedValue(run("a", "COMPLETED", "New"));
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "COMPLETED",
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    answerList(page([run("a", "COMPLETED", "Old")]));
+    await refreshingList;
+
+    const state = useRunsStore.getState();
+    expect(state.runs[0].name, "the older list read keeps the detail's newer name").toBe("New");
+    expect(
+      state.expandedRuns.a.detail?.name,
+      "the older list read does not put its name back in the cached detail",
+    ).toBe("New");
+  });
+
+  it("keeps a newer list name when an older detail read answers last", async () => {
+    await listed(run("a", "COMPLETED", "Old"));
+
+    let answerDetail: (value: GetRunResponse) => void = () => {};
+    vi.mocked(runsApi.getRun).mockReturnValueOnce(
+      new Promise((resolve) => (answerDetail = resolve)),
+    );
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue({
+      uuid: "a",
+      steps: [],
+      run_status: "COMPLETED",
+    });
+    const refreshingDetails = useRunsStore.getState().refreshRunDetails("a");
+
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "COMPLETED", "New")]));
+    await useRunsStore.getState().refresh();
+
+    answerDetail(run("a", "COMPLETED", "Old"));
+    await refreshingDetails;
+
+    const state = useRunsStore.getState();
+    expect(state.runs[0].name, "the older detail read keeps the list's newer name").toBe("New");
+    expect(
+      state.expandedRuns.a.detail?.name,
+      "the older detail read does not put its name back in the cached detail",
+    ).toBe("New");
+  });
+
   it("shows a refreshed detail's name for a run that is not on the loaded page", async () => {
     await listed(run("b", "COMPLETED", "Other"));
     vi.mocked(runsApi.getProjectRun).mockResolvedValue(run("a", "COMPLETED", "Old"));

@@ -276,6 +276,63 @@ function keptRenamedName(
     : null;
 }
 
+/** The newest accepted name of each run, with the sequence of the read or rename that accepted it. */
+const acceptedRunNames = new Map<string, { sequence: number; name: string | null }>();
+
+let nameReadSequence = 0;
+
+/** Takes the next name-read sequence, ordering reads by when they were asked for. */
+function beginNameRead(): number {
+  return ++nameReadSequence;
+}
+
+/**
+ * The name to show for a fetched run: the accepted name when a read asked for after this
+ * one, or a rename, was accepted meanwhile, since this read's snapshot predates it;
+ * otherwise the fetched name, accepted for the reads asked for after it.
+ */
+function nameToShowForFetchedRun(
+  state: RunsState,
+  run: GetRunResponse,
+  readSequence: number,
+  renameVersions: ReadonlyMap<string, number>,
+): string | null {
+  const keptName = keptRenamedName(state, run.uuid, renameVersions);
+
+  if (keptName !== null) {
+    return keptName;
+  }
+
+  const accepted = acceptedRunNames.get(run.uuid);
+
+  if (accepted !== undefined && accepted.sequence > readSequence) {
+    return accepted.name;
+  }
+
+  acceptedRunNames.set(run.uuid, { sequence: readSequence, name: run.name });
+  return run.name;
+}
+
+/** The names to show for fetched runs, by run id; see `nameToShowForFetchedRun`. */
+function fetchedNamesByRun(
+  state: RunsState,
+  fetched: GetRunResponse[],
+  readSequence: number,
+  renameVersions: ReadonlyMap<string, number>,
+): Map<string, string | null> {
+  return new Map(
+    fetched.map((run) => [
+      run.uuid,
+      nameToShowForFetchedRun(state, run, readSequence, renameVersions),
+    ]),
+  );
+}
+
+/** Accepts a saved rename ahead of every read already asked for: their snapshots predate it. */
+function acceptRenamedName(runId: string, name: string) {
+  acceptedRunNames.set(runId, { sequence: ++nameReadSequence, name });
+}
+
 /**
  * The cached copies of each fetched run's name — its detail, and its looked-up list item —
  * with the fetched name in each, so a list read and a detail read cannot leave the run
@@ -284,13 +341,13 @@ function keptRenamedName(
 function withFetchedNames(
   state: RunsState,
   fetched: GetRunResponse[],
-  renameVersions: ReadonlyMap<string, number>,
+  namesByRun: ReadonlyMap<string, string | null>,
 ): Partial<RunsState> {
   let expandedRuns = state.expandedRuns;
   let lookedUpRun = state.lookedUpRun;
 
   for (const run of fetched) {
-    const name = keptRenamedName(state, run.uuid, renameVersions) ?? run.name;
+    const name = namesByRun.has(run.uuid) ? (namesByRun.get(run.uuid) ?? null) : run.name;
     const expanded = expandedRuns[run.uuid];
 
     if (expanded !== undefined && expanded.detail !== null && expanded.detail.name !== name) {
@@ -338,6 +395,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
 
       const renameVersions = renameVersionsOf(get());
+      const nameRead = beginNameRead();
       const fetched = await listRuns(project, {
         limit: runsPageSize,
         offset,
@@ -346,15 +404,16 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       if (request === latestListRequest) {
         const owner = get().owner;
+        const namesByRun = fetchedNamesByRun(get(), fetched.items, nameRead, renameVersions);
 
         set((state) => ({
           runs: fetched.items.map((run) => {
             const item = toRunListItem(run, owner);
-            const keptName = keptRenamedName(state, run.uuid, renameVersions);
+            const name = namesByRun.get(run.uuid) ?? null;
 
-            return keptName === null ? item : { ...item, name: keptName };
+            return name === run.name ? item : { ...item, name: name ?? run.playbook };
           }),
-          ...withFetchedNames(state, fetched.items, renameVersions),
+          ...withFetchedNames(state, fetched.items, namesByRun),
           runsTotal: fetched.total,
           runsOffset: fetched.offset,
           runSummary: fetched.summary,
@@ -377,6 +436,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
     set({ isRefreshingRuns: true, runsError: null });
 
     const renameVersions = renameVersionsOf(get());
+    const nameRead = beginNameRead();
 
     try {
       const [run, summary] = await Promise.all([
@@ -386,14 +446,22 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
       if (request === latestListRequest) {
         const owner = get().owner;
+        const namesByRun =
+          run === null
+            ? new Map<string, string | null>()
+            : fetchedNamesByRun(get(), [run], nameRead, renameVersions);
+
+        const item = run === null ? null : toRunListItem(run, owner);
+        const name = run === null ? null : (namesByRun.get(run.uuid) ?? null);
+        const namedItem =
+          run === null || item === null || name === run.name
+            ? item
+            : { ...item, name: name ?? run.playbook };
 
         set((state) => {
-          const item = run === null ? null : toRunListItem(run, owner);
-          const keptName = run === null ? null : keptRenamedName(state, run.uuid, renameVersions);
-
           return {
-            runs: item === null ? [] : [keptName === null ? item : { ...item, name: keptName }],
-            ...withFetchedNames(state, run === null ? [] : [run], renameVersions),
+            runs: namedItem === null ? [] : [namedItem],
+            ...withFetchedNames(state, run === null ? [] : [run], namesByRun),
             runsTotal: run === null ? 0 : 1,
             runsOffset: 0,
             runSummary: summary,
@@ -458,6 +526,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       if (get().projectId !== projectId) {
         // Another project: it starts on its first page, with no filter, search or open run
         // of the last one. (The tab is not remounted when only the project changes.)
+        acceptedRunNames.clear();
         set({
           projectId,
           owner,
@@ -561,7 +630,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
       const knownLines = previous?.logs?.logs ?? [];
       const knownStepLines =
         step === null ? [] : (getStepLogLines(previous?.stepLogs ?? {}, step) ?? []);
-      const nameVersion = get().renamedNames[runId]?.version ?? 0;
+      const renameVersions = new Map([[runId, get().renamedNames[runId]?.version ?? 0]]);
+      const nameRead = beginNameRead();
 
       set((state) => ({
         expandedRuns: {
@@ -588,20 +658,19 @@ export const useRunsStore = create<RunsState>((set, get) => {
           projectId === null ? Promise.resolve(null) : getRunSummary(projectId),
         ]);
         const status = normalizeRunStatus(newLogs.run_status || detail.status);
+        const name = nameToShowForFetchedRun(get(), detail, nameRead, renameVersions);
+        const displayName = name ?? detail.playbook;
 
         set((state) => {
           const current = state.expandedRuns[runId];
           const stepLogs = current?.stepLogs ?? {};
-          const renamed = state.renamedNames[runId];
-          const keptName =
-            renamed !== undefined && renamed.version !== nameVersion ? renamed.name : null;
 
           return {
             runs: state.runs.map((run) =>
               run.id === runId
                 ? {
                     ...run,
-                    name: keptName ?? detail.name ?? detail.playbook,
+                    name: displayName,
                     status,
                     startedAt: detail.created_at,
                   }
@@ -615,7 +684,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
                     ...state.lookedUpRun,
                     run: {
                       ...state.lookedUpRun.run,
-                      name: keptName ?? detail.name ?? detail.playbook,
+                      name: displayName,
                     },
                   }
                 : state.lookedUpRun,
@@ -624,7 +693,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
               [runId]: {
                 isLoading: false,
                 error: null,
-                detail: keptName === null ? detail : { ...detail, name: keptName },
+                detail: name === detail.name ? detail : { ...detail, name },
                 logs: {
                   ...newLogs,
                   logs: appendLogLines(current?.logs?.logs ?? [], knownLines.length, newLogs.logs),
@@ -690,13 +759,23 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
+      const renameVersions = new Map([[runId, get().renamedNames[runId]?.version ?? 0]]);
+      const nameRead = beginNameRead();
+
       try {
         const run = await getProjectRun(project, runId);
+        const name =
+          run === null ? null : nameToShowForFetchedRun(get(), run, nameRead, renameVersions);
+        const item = run === null ? null : toRunListItem(run, get().owner);
+        const namedItem =
+          run === null || item === null || name === run.name
+            ? item
+            : { ...item, name: name ?? run.playbook };
 
         set({
           lookedUpRun: {
             id: runId,
-            run: run === null ? null : toRunListItem(run, get().owner),
+            run: namedItem,
             error: null,
           },
         });
@@ -1051,6 +1130,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       try {
         const saved = await renameRunRequest(runId, trimmed);
 
+        acceptRenamedName(runId, saved.name);
         set((state) => ({
           ...withRunName(state, runId, saved.name),
           renamedNames: {
