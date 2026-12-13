@@ -24,7 +24,7 @@ This barrier keeps many organisations on proprietary tools instead of open-sourc
 Proprietary tools are often closed: their users cannot see how a result was reached (black-box tools).
 A result that no one outside the vendor can inspect is hard to trust, however good it is.
 
-## The kind of application
+## A platform, not just an interface
 
 Manta is a complete application that sits on top of existing open-source modelling tools.
 It is more than a graphical user interface (GUI) for one modelling tool, that is, a set of screens that fills in that tool's input files.
