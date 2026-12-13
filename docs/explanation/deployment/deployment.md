@@ -73,7 +73,8 @@ The backend and the workers can therefore each restart without the other noticin
 - Only the frontend's Caddy publishes ports, 80 and 443.
   Caddy gets a Let's Encrypt certificate for the domain, serves the web app, and sends `/v1` to the backend and `/quack` to the user's datarecord session.
 - The settings come from `backend/.env` in the checkout and then from `/etc/manta/instance.env`, which wins.
-  The Deploy workflow writes that file from the GitHub secrets and variables of the machine's environment, with the names in `scripts/deploy/instance-env.list`.
+  The Deploy workflow writes that file with the names in `scripts/deploy/instance-env.list`.
+  For each name, it takes the input of the workflow run if one is filled in, then the GitHub secret, then the GitHub variable.
 - Compared with a laptop, the machine restarts every long-lived service after a reboot and publishes no port but Caddy's.
   The machine sends its logs and metrics to Google Cloud.
 

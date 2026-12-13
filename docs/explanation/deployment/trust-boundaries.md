@@ -27,8 +27,8 @@ It assumes you have read [The parts of Manta](../parts.md).
 ## Whose code runs where
 
 - The browser runs the web app, which the frontend's Caddy serves as static files.
-- The platform's services run code from the Manta repository and from well-established open-source projects: the backend, the two workers and the provisioning step from `runner`, Postgres, SeaweedFS, the Prefect server, and Keycloak.
-  On the hosted instance each runs as a container of the Compose stack.
+- The platform's services run code from the Manta repository and from well-established open-source projects: the backend, the two workers and the provisioning step from `runner`, Postgres, the second Postgres server that holds the chat's index of the docs, SeaweedFS, the Prefect server, and Keycloak.
+  On the hosted instance each runs as a container of the Compose stack, and so does cAdvisor.
   [Deployment](deployment.md) describes the stack in each place it runs.
 - A block container runs the code of a playbook library and of its dependencies, one container for each step.
   The block worker starts it through the host's Docker socket.
