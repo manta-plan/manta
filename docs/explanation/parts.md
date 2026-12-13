@@ -45,7 +45,7 @@ For the technology behind each part, see [Technology choices](technology-choices
 
 The diagram below shows the parts of Manta in their three areas and the order in which a study uses them.
 
-![An analyst or modeller uses the web app. The web app asks the backend for projects and runs. The backend starts a run on the runner. The runner runs each block of a playbook library. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The web app, the backend, and the runner are the platform. The playbook library and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
+![An analyst or modeller uses the web app. The web app and the backend ask each other for projects and runs. The backend starts and follows a run on the runner. The runner runs each block of a playbook, and a playbook library supplies the blocks. Each block reads and saves layers of the data record. The web app reads models and results from the data record through the datarecord session. The backend keeps track of the revisions of the data record. The web app, the backend, the runner, and the datarecord session are the platform. A playbook, the playbook library, and the playbook package are the area of blocks and playbooks, which also runs without the platform. Other playbook libraries are planned.](../static/diagrams/parts-overview.drawio.svg){ .diagram }
 
 A run performs its analysis as blocks chained together into something you can run (a [playbook](../user-guide/concepts.md)).
 A block is one unit of work in an energy model workflow, such as optimising future capacities.
@@ -54,10 +54,12 @@ The numbers in the diagram give the order of a study:
 
 1. An analyst or modeller uses the web app in a browser.
 2. The web app asks the backend for the user's projects and runs.
-3. When the user starts a run, the backend checks the settings and hands the run to the runner.
+3. When the user starts a run, the backend checks the settings, hands the run to the runner, and follows it until it ends.
 4. The runner runs each block of the chosen playbook in a container of its own.
 5. Each block reads the model from the project's data record and saves its result as a new layer.
 6. The web app reads models and results from the data record, through the datarecord session.
+
+Outside these steps, the backend starts each user's datarecord session and keeps track of the revisions of each data record.
 
 The table below shows where the code of each part is and what the part depends on in the rest of Manta.
 Each folder is in the [Manta repository](https://github.com/manta-plan/manta).
