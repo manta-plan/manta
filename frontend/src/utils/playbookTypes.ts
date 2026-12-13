@@ -77,7 +77,15 @@ type InputBase = {
 /** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
 export type InputSpec =
   | (InputBase & { type: "string"; default: string | null })
-  | (InputBase & { type: "number"; default: number | null })
+  | (InputBase & {
+      /** An integer input takes only whole numbers, its bounds included. */
+      type: "number" | "integer";
+      /** The least value a run may give, inclusive; null for no bound. */
+      minimum: number | null;
+      /** The greatest value a run may give, inclusive; null for no bound. */
+      maximum: number | null;
+      default: number | null;
+    })
   | (InputBase & { type: "boolean"; default: boolean | null })
   | (InputBase & {
       type: "choice";

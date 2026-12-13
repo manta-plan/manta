@@ -57,7 +57,7 @@ SPECS = PlaybookDoc.model_validate(
     {
         "name": "typed",
         "inputs": {
-            "count": {"type": "number", "required": True},
+            "count": {"type": "number", "required": True, "minimum": 0, "maximum": 10},
             "flag": {"type": "boolean", "default": False},
             "note": {"type": "string"},
             "level": {"type": "choice", "options": [1, 2], "default": 1},
@@ -96,6 +96,45 @@ def test_a_missing_null_or_mistyped_value_is_reported(given, input_path):
     with pytest.raises(PlaybookHasIssuesError) as raised:
         resolve_inputs(SPECS, {**GIVEN, **given})
     assert [issue.input_path for issue in raised.value.issues] == [input_path]
+
+
+@pytest.mark.parametrize("count", [0, 10])
+def test_a_number_on_its_bound_fits(count):
+    assert resolve_inputs(SPECS, {"count": count})["count"] == count
+
+
+@pytest.mark.parametrize(
+    ("spec", "given", "path", "message"),
+    [
+        ({"type": "choice", "options": [0, 1]}, True, ("value",), "True is not one of [0, 1]"),
+        ({"type": "number"}, True, ("value",), "True is not a number"),
+        ({"type": "integer"}, True, ("value",), "True is not an integer"),
+        ({"type": "integer"}, 730.0, ("value",), "730.0 is not an integer"),
+        ({"type": "integer"}, 730.5, ("value",), "730.5 is not an integer"),
+        ({"type": "integer", "minimum": 1}, 0, ("value",), "0 is less than the minimum 1"),
+        ({"type": "number", "minimum": 0}, -0.5, ("value",), "-0.5 is less than the minimum 0"),
+        ({"type": "number", "maximum": 10}, 11, ("value",), "11 is greater than the maximum 10"),
+        (
+            {"type": "list", "items": {"type": "integer"}},
+            [1, 2.5],
+            ("value", "1"),
+            "2.5 is not an integer",
+        ),
+        (
+            {"type": "list", "items": {"type": "choice", "options": [0, 1]}},
+            [1, True],
+            ("value", "1"),
+            "True is not one of [0, 1]",
+        ),
+    ],
+)
+def test_a_value_that_does_not_fit_is_reported_with_why(spec, given, path, message):
+    inputs = PlaybookDoc.model_validate(
+        {"name": "x", "inputs": {"value": spec}, "steps": [{"id": "a", "block": "b"}]}
+    ).inputs
+    with pytest.raises(PlaybookHasIssuesError) as raised:
+        resolve_inputs(inputs, {"value": given})
+    assert [(i.input_path, i.message) for i in raised.value.issues] == [(path, message)]
 
 
 def test_a_required_input_left_out_is_reported():

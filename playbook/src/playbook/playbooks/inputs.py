@@ -12,9 +12,8 @@ from playbook.playbooks.syntax import (
     CoordinateItem,
     DictInput,
     InputSpec,
-    ItemSpec,
     ListInput,
-    item_problem,
+    value_problems,
 )
 
 
@@ -35,32 +34,29 @@ def _null_problem(spec: InputSpec) -> str | None:
 def _resolve(
     spec: InputSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
 ) -> object:
-    """Return `value` as `spec` passes it on: a coordinate as text, a list or dict per entry."""
+    """Return `value` as `spec` passes it on: a coordinate as text, a dict per entry."""
     if value is None:
         problem = _null_problem(spec)
         if problem is not None:
             issues.append(_issue(path, problem))
         return None
-    if isinstance(spec, DictInput) and isinstance(value, Mapping):
-        return _resolve_each(spec.properties, path, value, issues)
-    if isinstance(spec, ListInput) and isinstance(value, list):
-        return [
-            _resolve_item(spec.items, (*path, str(index)), entry, issues)
-            for index, entry in enumerate(value)
-        ]
-    if isinstance(spec, ListInput | DictInput):
-        issues.append(_issue(path, f"{value!r} is not a {spec.type}"))
+    if isinstance(spec, DictInput):
+        if isinstance(value, Mapping):
+            return _resolve_each(spec.properties, path, value, issues)
+        issues.append(_issue(path, f"{value!r} is not a dict"))
         return value
-    return _resolve_item(spec, path, value, issues)
+    problems = value_problems(spec, value)
+    issues.extend(_issue((*path, *entry), problem) for entry, problem in problems)
+    return value if problems else _as_text_if_coordinate(spec, value)
 
 
-def _resolve_item(
-    item: ItemSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
-) -> object:
-    problem = item_problem(item, value)
-    if problem is not None:
-        issues.append(_issue(path, problem))
-    return str(value) if isinstance(item, CoordinateItem) else value
+def _as_text_if_coordinate(spec: InputSpec, value: object) -> object:
+    """Return a coordinate as text, also each coordinate of a list."""
+    if isinstance(spec, CoordinateItem):
+        return str(value)
+    if isinstance(spec, ListInput) and isinstance(spec.items, CoordinateItem):
+        return [str(entry) for entry in value]
+    return value
 
 
 def _resolve_each(
