@@ -69,6 +69,7 @@ from manta.services.results.run_result import (
     ListUserRunsResult,
     PublishedRunResult,
     PublishRunResultsResult,
+    RenameRunResult,
     RunStepResult,
     UserRunResult,
 )
@@ -544,6 +545,7 @@ class RunService:
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
+        name: str | None = None,
     ) -> CreateRunResult:
         project = self.user_service.get_owned_project(project_uuid, user)
 
@@ -577,6 +579,7 @@ class RunService:
             project_id=project.id,
             prefect_flow_run_id=flow_run.id,
             playbook=playbook,
+            name=name,
             inputs=inputs,
             settings=settings,
         )
@@ -598,6 +601,7 @@ class RunService:
             uuid=run.uuid,
             project_uuid=project.uuid,
             playbook=run.playbook,
+            name=run.name,
             created_at=run.created_at,
         )
 
@@ -748,6 +752,7 @@ class RunService:
                 project_uuid=projects[run.project_id].uuid,
                 project_name=projects[run.project_id].name,
                 playbook=run.playbook,
+                name=run.name,
                 status=_run_status(run, flow_runs),
                 created_at=run.created_at,
             )
@@ -852,6 +857,7 @@ class RunService:
             uuid=run.uuid,
             project_uuid=project_uuid,
             playbook=run.playbook,
+            name=run.name,
             inputs=run.inputs,
             settings=run.settings,
             data_record=data_record,
@@ -964,6 +970,20 @@ class RunService:
         flow_run = _cancel_flow_run(run.prefect_flow_run_id)
         logger.info(f"Run {run.uuid} was stopped by its user (now {_flow_run_status(flow_run)})")
         return self._build_run_result(project.uuid, run, {run.prefect_flow_run_id: flow_run})
+
+    def rename_run(
+        self, run_uuid: UUID, name: str, user: AuthenticatedUserResult
+    ) -> RenameRunResult:
+        """Give the run the user's own `name`, and return it. The name is only ever
+        written here and at creation, so a rename touches the database alone: it
+        works for a snapshot run too, and needs nothing of Prefect."""
+        run, _project = self._get_run_with_project(run_uuid, user)
+        run.name = name
+        self.db.commit()
+
+        logger.info("Renamed run %s to %r", run.uuid, run.name)
+
+        return RenameRunResult(uuid=run.uuid, name=run.name)
 
     def get_run_steps(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunStepsResult:
         run, project = self._get_run_with_project(run_uuid, user)

@@ -29,6 +29,9 @@ class Run(Base):
     # with a separate playbooks table holding all of a playbook's data, referenced
     # from here. A bare library playbook name is fine for the MVP.
     playbook: Mapped[str]
+    name: Mapped[str | None]
+    """The user's own name for the run, given when it is created or by renaming it.
+    None until then, when the run shows under its playbook's name."""
     inputs: Mapped[dict] = mapped_column(JSONB)
     """The input values the run was created with, as the caller sent them."""
     settings: Mapped[dict] = mapped_column(JSONB)

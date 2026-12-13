@@ -85,6 +85,17 @@ A crashed run no longer counts toward your limit, so you can start it again.
 - To list only runs with certain statuses, pick them from the **All statuses** list above the table.
 - To find one run, enter its run UUID, a long identifier shown in its details, in the search box.
 
+## Rename a run
+
+A run shows under its playbook's name until you give it a name of your own.
+
+1. On the page of the run, select the pencil beside its title.
+   In the **Recent runs** table, select the pencil in the **Actions** column of the run.
+2. Type the new name, then select the check mark or press Enter.
+   To keep the current name, select the cross or press Escape.
+
+The new name shows wherever the run is listed.
+
 ## Stop a run
 
 You can stop a run that is queued, pending, or running.

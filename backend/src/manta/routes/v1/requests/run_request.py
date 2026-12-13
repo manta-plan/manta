@@ -2,9 +2,26 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+
+def _valid_name(value: str) -> str:
+    """A run's name stripped of the blanks around it. A name of only blanks is refused,
+    as it would show as an empty title, and so is a name with U+0000 in it, which a
+    database cannot store."""
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError(f"name {value!r} is blank: give a non-blank name of 1-128 characters")
+    if "\x00" in stripped:
+        raise ValueError(f"name {value!r} contains U+0000 (NUL): give a name without it")
+    return stripped
+
+
+RunName = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_valid_name)]
+"""A run's own name, as the user wrote it apart from the blanks around it."""
 
 
 class PlaybookRequest(BaseModel):
@@ -51,6 +68,15 @@ class CreateRunRequest(BaseModel):
     project_uuid: UUID
     playbook: PlaybookRequest
     data_record: DataRecordRequest
+    name: RunName | None = None
+    """The user's own name for the run. Omitted, the run has none and shows under its
+    playbook's name until it is renamed (see RenameRunRequest)."""
+
+
+class RenameRunRequest(BaseModel):
+    name: RunName
+    """The run's new own name. It cannot be cleared: sending the playbook's name as the
+    name is how a run goes back to showing under it."""
 
 
 class GetRunLogsRequest(BaseModel):

@@ -22,13 +22,22 @@ export type DataRecordChoice = {
 export type CreateRunResponse = {
   uuid: string;
   project_uuid: string;
+  /** The user's own name for the run; null when it was created without one. */
+  name: string | null;
   created_at: string;
+};
+
+export type RenameRunResponse = {
+  uuid: string;
+  name: string;
 };
 
 export type GetRunResponse = {
   uuid: string;
   project_uuid: string;
   playbook: string;
+  /** The user's own name for the run; null until given, when it shows under its playbook. */
+  name: string | null;
   status: string;
   created_at: string;
   /** When the run started to execute; null while it is queued. */

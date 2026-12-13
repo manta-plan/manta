@@ -3,13 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { Button } from "@base-ui/react/button";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { FiChevronDown } from "react-icons/fi";
 import { Link, useParams } from "wouter";
 import { projectRunHref } from "../../project/lib/project-route";
 import type { ExpandedRunState, RunListItem } from "../types";
 import { formatRunDuration, formatRunStartedAt } from "../utils";
 import { RunDetailsPanel } from "./run-details-panel";
+import { RunNameEditor } from "./run-name-editor";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
 
@@ -29,6 +30,7 @@ export function RunsTable({
   onToggleRunDetails,
 }: RunsTableProps) {
   const { projectId } = useParams<{ projectId: string }>();
+  const [editingRunId, setEditingRunId] = useState<string | null>(null);
 
   return (
     <div className="overflow-x-auto">
@@ -53,12 +55,25 @@ export function RunsTable({
               <Fragment key={run.id}>
                 <tr className="hover:bg-surface-800/70 transition">
                   <td className="px-4 py-3">
-                    <Link
-                      className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"
-                      href={projectRunHref(projectId, run.id)}
-                    >
-                      {run.name}
-                    </Link>
+                    {editingRunId === run.id ? (
+                      <RunNameEditor
+                        className="w-64 max-w-full"
+                        customName={run.name !== run.playbook ? run.name : null}
+                        displayName={run.name}
+                        editing={true}
+                        key={run.id}
+                        onEditingChange={(editing) => setEditingRunId(editing ? run.id : null)}
+                        runId={run.id}
+                        variant="inline"
+                      />
+                    ) : (
+                      <Link
+                        className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"
+                        href={projectRunHref(projectId, run.id)}
+                      >
+                        {run.name}
+                      </Link>
+                    )}
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <span>{run.id}</span>
                       <span aria-hidden="true">/</span>
@@ -77,6 +92,17 @@ export function RunsTable({
                   <td className="text-surface-300 px-4 py-3">{run.trigger}</td>
                   <td className="text-surface-300 px-4 py-3">{run.owner}</td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
+                    {editingRunId === run.id ? null : (
+                      <RunNameEditor
+                        className="mr-2 align-middle"
+                        customName={run.name !== run.playbook ? run.name : null}
+                        displayName={run.name}
+                        editing={false}
+                        onEditingChange={(editing) => setEditingRunId(editing ? run.id : null)}
+                        runId={run.id}
+                        variant="inline"
+                      />
+                    )}
                     <StopRunButton
                       className="mr-2 align-middle"
                       runId={run.id}
