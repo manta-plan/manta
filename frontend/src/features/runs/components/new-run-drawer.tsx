@@ -131,7 +131,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
 
     try {
       const found = await listRevisions(projectId, dataRecordName);
-      revisionUuid = runRevision(found, scenarioName === noScenario ? null : scenarioName);
+      revisionUuid = runRevision(found, scenarioName);
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Failed to read the data record.");
       return;
