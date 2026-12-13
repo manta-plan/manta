@@ -108,7 +108,7 @@ It currently configures no retries.
 ## How Manta uses Prefect
 
 The [`runner`](../../reference/runner/api.md) package contains everything Manta runs on Prefect.
-[Architecture](architecture.md#a-run-from-click-to-result) follows one run through these parts.
+[Run lifecycle](run-lifecycle.md#a-run-from-click-to-result) follows one run through these parts.
 
 ### Two flows and two deployments
 

@@ -11,10 +11,56 @@ SPDX-License-Identifier: CC-BY-4.0
 # Run lifecycle
 
 This page follows a playbook from the moment its blocks are built into an image to the moment a user reads its result.
-It covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
-[Architecture](architecture.md#a-run-from-click-to-result) shows the calls of one run as a sequence diagram; this page explains the reasons behind them.
+It starts with the calls of one run, then covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
 It is for Manta developers, and it assumes you have read [The parts of Manta](../parts.md).
 Prefect runs each playbook and each of its steps as one run of a flow (a flow run), and Manta checks a playbook against the description of every block (the catalogue).
+
+## A run from click to result
+
+One playbook run passes through the backend, Prefect, both workers, and one container per step.
+The diagram below shows the calls of one run in order.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser
+    participant API as Backend
+    participant DB as Postgres
+    participant P as Prefect server
+    participant PW as Playbook worker
+    participant BW as Block worker
+    participant C as Block container
+    participant S3 as Object store
+
+    B->>API: POST /v1/runs (project, playbook, inputs, settings, starting record)
+    API->>API: Check the inputs and settings against the catalogue
+    API->>P: Start a run-playbook flow run (document, input values, record, catalogue)
+    API->>DB: Insert a run row with the flow run id
+    API-->>B: 201 Created, with the run's uuid
+    PW->>P: Pick up the run-playbook flow run
+    PW->>PW: Check the playbook again and work out the active steps
+    loop Each active step, in order
+        PW->>P: Start a run-block flow run (block, step path, settings, record, image)
+        BW->>P: Pick up the run-block flow run
+        BW->>C: Start a fresh container from the environment's image
+        C->>S3: Read the input revision, write a new revision
+        C->>P: Publish the output record as a table artifact
+        C->>P: Report the flow run as completed
+        PW->>P: Read the output record from the table artifact
+    end
+    PW->>P: Report the run-playbook flow run as completed
+    B->>API: GET /v1/runs/{uuid}/steps
+    API->>DB: Read the run row
+    API->>P: Read the flow run and its child flow runs
+    API-->>B: Status of each step
+```
+
+The backend takes part in calls 1 to 5, and again from call 16, when the web app asks for the state of each step.
+Between those calls, the run passes only between Prefect, the two workers, and the block containers, so it carries on while the backend restarts.
+Each step reads the model from the revision that the step before it wrote, and gets the record of that revision from the playbook worker.
+
+[When a run starts](#when-a-run-starts) gives the reasons for calls 1 to 5, and [Where a playbook is checked](#where-a-playbook-is-checked) compares the check of call 2 with the check of call 7.
+[Dispatching the steps](#dispatching-the-steps), [Inside a block container](#inside-a-block-container), and [How data moves between steps](#how-data-moves-between-steps) follow calls 8 to 14, and [Following a run](#following-a-run) covers calls 16 to 19.
 
 ## Before any run
 

@@ -16,8 +16,7 @@ A run saves its results after every block (at each [step](../playbooks/blocks-an
 
 Manta keeps its modelling code separate from the code that schedules and runs it.
 This separation lets you write and test a block without any of Manta's services.
-This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services, and the interfaces between the parts.
-It then follows one playbook run, and states where each kind of data is kept.
+This page covers the design principles, who and what Manta talks to, the packages and their dependencies, the running services, the interfaces between the parts, and where each kind of data is kept.
 It is for Manta developers, and it assumes you know what a block and a playbook are, which are defined in the [user guide concepts page](../../user-guide/concepts.md).
 
 ## Design principles
@@ -209,87 +208,35 @@ Two one-shot services run when the stack starts and then exit.
 
 ## The interfaces between the parts
 
-!!! warning "Work in progress"
-
-    This section is an outline.
-    The points below show its planned content, and the text is still to write.
+Each pair of parts that work together shares one document or one protocol, and a part reaches another only through it.
+The table below shows each pair, what they share, and where that is defined.
 
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: The interfaces between the parts.
     It answers which document or protocol each pair of parts shares, for Manta developers.
 
-- The web app and the backend share the REST API under `/v1`, which the backend describes in its OpenAPI schema.
-- The backend and Prefect share the Prefect API: the backend starts a `run-playbook` flow run and reads back its state, its child flow runs, and its logs.
-- The backend and the runner share the parameters of a `run-playbook` flow run: the playbook document, the input values, the starting record, and the catalogue.
-  The backend also imports the deployment name and the encoding of the catalogue from `runner`.
-- `playbook` and `runner` share the `BlockRunner` protocol, which `runner` implements as `PrefectBlockRunner`.
-- One step and the next share a record, a store URL, a revision uuid and an optional selection, which the `run-block` flow run publishes as a table artifact in Prefect.
-- The backend and `playbook-library` share the shipped playbooks and the catalogue, which the backend reads from the installed package.
-- The browser and the datarecord session share Quack, DuckDB's remote query protocol, through `/quack`.
-  A Caddy proxy asks the backend's `/v1/datarecord-session/quack-auth` endpoint to check each request before it passes the request on.
-- The backend and the datarecord session share the session's internal HTTP API, through which the backend registers the revisions a user queries.
-- The backend, the block containers, and the datarecord session reach the object store through its S3 API.
-- The backend and Keycloak share OpenID Connect, which the backend uses to log a user in and to check each request's token.
-- What each part may assume about another, because the document or protocol between them is the only thing they share.
+| Parts | What they share | Where it is defined |
+| ----- | --------------- | ------------------- |
+| The web app and the backend | The REST API under `/v1` | The backend's OpenAPI schema, which the [REST API](../../reference/backend/rest-api.md) reference shows |
+| The backend and Prefect | The Prefect API, through which the backend starts a `run-playbook` flow run and reads back its state, its child flow runs, and its logs | Prefect's Python client, which the backend and `runner` pin to the version of the Prefect server |
+| The backend and `runner` | The parameters of a `run-playbook` flow run: the playbook document, the input values, the starting record, and the catalogue | `runner.flows`, from which the backend imports the deployment name, the encoding of the catalogue, and the key of each step's output artifact |
+| `playbook` and `runner` | The `BlockRunner` protocol, which `runner` implements as `PrefectBlockRunner` | `playbook.playbooks` |
+| One step and the next | A record: a store URL, a revision uuid, and an optional selection | The table artifact that each `run-block` flow run publishes in Prefect |
+| The backend and `playbook-library` | The shipped playbooks and the catalogue | The installed package, with the catalogue in its `catalogue.json` |
+| The browser and the datarecord session | Quack, DuckDB's remote query protocol, through `/quack` | DuckDB, and Caddy asks the backend's `/v1/datarecord-session/quack-auth` to check each request before it passes the request on |
+| The backend and the datarecord session | The session's internal HTTP API, through which the backend registers the revisions a user queries and sends the changes a user commits | `datarecord-session/src/datarecord_session/main.py` |
+| The backend, the block containers, and the datarecord session, with the object store | The S3 API | The object store, SeaweedFS in every stack of this repository |
+| The backend and Keycloak | OpenID Connect, through which the backend logs a user in and checks each request's token | Keycloak's realm for Manta, `docker/conf/manta-realm.json` |
 
-## A run from click to result
+A part may assume about another only what their shared document or protocol states.
+The web app relies on the shape of each response in the OpenAPI schema, and not on the tables behind it.
+The playbook worker relies on a record pointing at one revision, and never opens the store.
+The backend relies on the state of a run as Prefect reports it, and not on what a worker does to reach it.
 
-One playbook run passes through the backend, Prefect, both workers, and one container per step.
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant B as Browser
-    participant API as Backend
-    participant DB as Postgres
-    participant P as Prefect server
-    participant PW as Playbook worker
-    participant BW as Block worker
-    participant C as Block container
-    participant S3 as Object store
-
-    B->>API: POST /v1/runs (project, playbook, settings, starting record)
-    API->>API: Check the settings against the block catalogue
-    API->>P: Start a run-playbook flow run (document, input values, record, catalogue)
-    API->>DB: Insert a run row with the flow run id
-    API-->>B: 201 Created, with the run's uuid
-    PW->>P: Pick up the run-playbook flow run
-    PW->>PW: Check the playbook again and work out the active steps
-    loop Each active step, in order
-        PW->>P: Start a run-block flow run (block, step path, settings, record, image)
-        BW->>P: Pick up the run-block flow run
-        BW->>C: Start a fresh container from the environment's image
-        C->>S3: Read the input revision, write a new revision
-        C->>P: Publish the output record as a table artifact
-        C->>P: Report the flow run as completed
-        PW->>P: Read the output record from the table artifact
-    end
-    PW->>P: Report the run-playbook flow run as completed
-    B->>API: GET /v1/runs/{uuid}/steps
-    API->>DB: Read the run row
-    API->>P: Read the flow run and its child flow runs
-    API-->>B: Status of each step
-```
-
-The numbers in the diagram give the order of the calls.
-The backend checks the settings before it starts anything.
-If the settings have issues, it refuses the run with HTTP 422 and a list of every issue.
-For a run that passes, it asks Prefect for a `run-playbook` flow run without waiting for it, then records the flow run's id in a new `runs` row.
-
-The playbook worker runs `execute_playbook` from `playbook` with a `PrefectBlockRunner`.
-`execute_playbook` checks the playbook a second time against the catalogue it was handed, because the worker cannot import a playbook library.
-For each active step, `PrefectBlockRunner` starts a `run-block` flow run and waits for it.
-It passes the image of the block's environment as a job variable.
-The block worker starts the step's container from the image that this job variable names.
-
-Inside the container, `run-block` loads the playbook library, looks the block up by name, and runs it on the input record.
-The block reads the model from the record's revision and writes its result as a new revision in the same store.
-The record that `run-block` returns holds a store URL, a revision uuid, and an optional selection.
-`run-block` publishes this record as a table artifact on its flow run, through the Prefect API.
-The playbook worker reads the record from that artifact and passes it to the next step as its input.
-
-Because each `run-block` flow run is a child of its `run-playbook` flow run, the backend finds a run's steps by asking Prefect for the children of one flow run.
+Because of this, you can change what is inside a part, such as the tables of the backend or the image of a block environment, without a change to any other part.
+A change to a shared document changes both sides in the same pull request.
+For example, a change to a route changes `docs/reference/backend/openapi.json`, which CI checks, and the fetch helpers of the web app in `frontend/src/api/manta.ts`, which are written by hand.
 
 ## Where data lives
 
@@ -326,7 +273,7 @@ The other explanation pages go deeper into one part each:
 - [The backend](backend.md) explains what is inside the backend, and what it never does.
 - [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools and why run state stays in Prefect.
 - [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
-- [Run lifecycle](run-lifecycle.md) explains where a run is checked and what happens when part of it fails.
+- [Run lifecycle](run-lifecycle.md) follows one run from click to result, and explains where a run is checked and what happens when part of it fails.
 - [Deployment](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
 - [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are, and what crosses each one.
 - [Technology choices](../technology-choices.md) explains why Manta uses each of its main technologies, and which alternative each one replaced.

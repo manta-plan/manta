@@ -23,10 +23,10 @@ Paths are relative to `docs/explanation/`, and an outline is a page or a section
 | Data records, `data/data-records.md`                    | Outline.                                                                                                             |
 | The data schema, `data/schema.md`                       | Outline.                                                                                                             |
 | How the web app reads a data record, `data/reading.md`  | Outline.                                                                                                             |
-| Architecture, `platform/architecture.md`                | Two sections removed. The section on the interfaces between the parts is an outline. The run sequence is still here. |
-| The backend, `platform/backend.md`                      | One section moved from Architecture. The sections on the layers, and on what the backend never does, are outlines.   |
+| Architecture, `platform/architecture.md`                | Two sections removed, and the run sequence moved to Run lifecycle. The section on the interfaces between the parts is written. |
+| The backend, `platform/backend.md`                      | One section moved from Architecture, and the sections on the layers, and on what the backend never does, written.    |
 | Orchestration with Prefect                              | Moved, with the text of `main`, which [PR #696](https://github.com/manta-plan/manta/pull/696) revised.               |
-| Run lifecycle, `platform/run-lifecycle.md`              | Moved. It gets the run sequence from Architecture, which [PR #523](https://github.com/manta-plan/manta/pull/523) no longer blocks. |
+| Run lifecycle, `platform/run-lifecycle.md`              | Moved, with the run sequence from Architecture as its first section.                                                 |
 | The web app, `platform/web-app.md`                      | Not written. It was left out in review.                                                                              |
 | Sign-in and access, `platform/sign-in.md`               | Not written. It was left out in review.                                                                              |
 | Deployment, `deployment/deployment.md`                  | The sections on one virtual machine, and on the path from code to a running container, are outlines.                 |
@@ -59,7 +59,7 @@ To list the banners, run `grep -rn "Work in progress: diagram" docs`.
 | 6   | Inside a block container            | What is in a block's image, and what does it call?                        | Modelling tool developers | draw.io | Environments and playbook libraries | Banner.                                                           |
 | 7   | Where a contribution goes           | Which part does a block, a playbook, a page, or a schema change go to?    | Everyone                  | draw.io | The parts of Manta                  | Drawn.                                                            |
 | 8   | A study from model to results       | Which part is behind each stage of a study?                               | App users                 | draw.io | How a project works in Manta        | None. It is offered to the authors of the user guide.             |
-| 9   | One run from click to result        | Which service does what, in which order?                                  | Manta developers          | Mermaid | Run lifecycle                       | It is on Architecture, and moves with the run sequence.           |
+| 9   | One run from click to result        | Which service does what, in which order?                                  | Manta developers          | Mermaid | Run lifecycle                       | Moved from Architecture with the run sequence.                    |
 | 10  | The states of a run                 | Which states can a run and a step be in, and what moves them?             | Manta developers          | Mermaid | Run lifecycle                       | Banner.                                                           |
 | 11  | Sign-in                             | How do a user and a guest get a token, and where is it checked?           | Manta developers          | Mermaid | Sign-in and access                  | None, because the page is not written.                            |
 | 12  | A read from the browser             | How does a query reach a project's data?                                  | Data engineers            | Mermaid | How the web app reads a data record | Banner.                                                           |
@@ -92,8 +92,7 @@ Each item is one pull request, and an item rewrites a page only after the open p
 4. Write the text of Why blocks and playbooks, and of Data records.
    These two pages explain why someone would use `playbook` or `datarecord` without Manta, and no page does so today.
 5. Write the text of The data schema, and of How the web app reads a data record with diagram 12.
-6. Move the run sequence from Architecture to Run lifecycle.
-   Write the text of the outline sections of The backend and Architecture, and redraw the services as diagram 3.
+6. Redraw the services on Architecture as diagram 3.
    Decide whether The web app and Sign-in and access are written.
 7. Write the text of the outline section of Environments and playbook libraries.
 8. Write the three how-to guides and the reference page that have a stub.
@@ -219,8 +218,6 @@ The planned section of The data schema keeps to its three statements.
 > [!NOTE]
 > The following content was generated by AI and reviewed by Sid.
 
-- Move the section A run from click to result from Architecture to Run lifecycle.
-- Write the text of the outline sections: The interfaces between the parts on Architecture, and the two on The backend.
 - Redraw the services as a draw.io diagram (diagram 3 in the plan of ADR 621), with the datarecord session and the proxy.
 - Discuss and decide whether to write The web app, and Sign-in and access. ADR 621 lists both pages, and neither is written.
 ```

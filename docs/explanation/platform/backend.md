@@ -63,33 +63,52 @@ We plan to [store playbooks in each project](../roadmap/what-manta-will-become.m
 
 ## The layers of the backend
 
-!!! warning "Work in progress"
+The backend has three layers, routes, services, and entities, and a request passes through them in that order.
 
-    This section is an outline.
-    The points below show its planned content, and the text is still to write.
+A route, in `routes/v1/`, accepts a request model, calls one service, and shapes what the service returns into the response.
+It holds no business logic of its own.
+The request models, in `routes/v1/requests/`, sit beside their routes, because a request belongs to one version of the API.
 
-- A route, in `routes/v1/`, accepts a request model, calls one service, and shapes the result, with no business logic of its own.
-- A service, in `services/`, is a class that holds the business logic for one kind of thing, and FastAPI's dependency injection creates it.
-- A service returns a result model from `services/results/`, and the result models are shared by every version of the API.
-- The request models, in `routes/v1/requests/`, are versioned with their routes.
-- An entity, in `entities/`, is a business entity stored as a row in Postgres, such as a user, a project, or a run.
-- Why the backend separates these layers, and what each layer may assume about the others.
-- [Contributing: Backend](../../contributing/backend.md#coding-standards) stays the source for the layers, the folder structure, and the naming rules, and this section links it instead of repeating them.
+A service, in `services/`, is a class that holds the business logic for one kind of thing, such as runs or data record stores.
+FastAPI's dependency injection creates it for each request, together with the services and the database session it depends on.
+A service returns a result model from `services/results/`, never an entity.
+The result models are shared by every version of the API.
+
+An entity, in `entities/`, is a business entity stored as a row in Postgres, such as a user, a project, or a run.
+The folder is called `entities/` and not `models/`, because a model in Manta is an energy model.
+
+The layers separate what changes for different reasons.
+A second version of the API would add routes and request models, and reuse the services and their results unchanged.
+A service can be tested without HTTP, which is why most of `backend/tests/unit/` tests services.
+A change to a table changes an entity and the services that use it, and a route sees only the result model, so no response changes with it.
+
+Each layer may assume what the layer below it guarantees.
+A route assumes that its service has checked everything that needs the database, such as that the user owns the project the request names.
+The services check ownership themselves, through `UserService`, so every route that names a project gets the same check.
+A service assumes that the request model has already checked the shape of the request, because FastAPI refuses a request that does not match its model before the route runs.
+
+[Contributing: Backend](../../contributing/backend.md#coding-standards) sets out the folder structure and the naming rules.
 
 ## What the backend never does
 
-!!! warning "Work in progress"
+The backend serves the REST API, and four things stay outside it: modelling code, solvers, run state, and calls from a run.
+Each follows from a [design principle on Architecture](architecture.md#design-principles).
 
-    This section is an outline.
-    The points below show its planned content, and the text is still to write.
+The backend never runs modelling code.
+It reads the catalogue and the playbooks from `playbook-library`, but a block runs only in its block container.
+A block that crashes, or uses all the memory it can get, then takes down its container and leaves the backend serving every other user.
+The cost is that the backend cannot answer a question that needs a block, such as a rule that only a block's own configuration states.
+[Where a playbook is checked](run-lifecycle.md#where-a-playbook-is-checked) shows what each place can catch.
 
-- The backend never runs modelling code.
-  It reads the catalogue and the playbooks from `playbook-library`, and a block runs only in its block container.
-- The backend installs no solver and no modelling framework.
-  It depends on `playbook`, `playbook-library`, and `runner`, and none of them installs PyPSA or a solver.
-- The backend keeps no run state of its own.
-  A `runs` row links a run to its Prefect flow run, and the backend reads the run's state from Prefect on every request.
-  The one exception is the example run in a new account's Example project, whose row has a `snapshot` of its state, steps, and logs.
-- The workers and the block containers never call the backend.
-  `runner` has no client for the backend's API, so a run carries on while the backend restarts.
-- What each of these rules gives Manta, and what it costs, from the design principles on [Architecture](architecture.md#design-principles).
+The backend installs no solver and no modelling framework.
+It depends on `playbook`, `playbook-library`, and `runner`, and none of them installs PyPSA or a solver, because a block's dependencies are in the image of its environment.
+The backend image stays small, and an update to PyPSA or a solver needs no new backend.
+
+The backend keeps no run state of its own.
+A `runs` row links a run to its Prefect flow run, and the backend reads the run's state from Prefect on every request, so the two never disagree.
+The cost is that every request about a run waits for Prefect, and that the backend cannot list runs by state without asking Prefect.
+The one exception is the example run in a new account's Example project, whose row has a `snapshot` of its state, steps, and logs, because that run never ran in the deployment's Prefect.
+
+The workers and the block containers never call the backend.
+`runner` has no client for the backend's API, so a run carries on while the backend restarts, and a block container needs no credentials for it.
+The backend learns how a run is going only by asking Prefect.
