@@ -103,8 +103,12 @@ def test_a_step_selects_a_member_as_written(kind, member):
         pytest.param(one_input({"type": "integer", "default": 730.0}), id="integer-default-float"),
         pytest.param(one_input({"type": "integer", "default": True}), id="integer-default-bool"),
         pytest.param(one_input({"type": "integer", "minimum": 1.5}), id="integer-minimum-fraction"),
-        pytest.param(one_input({"type": "number", "minimum": float("nan")}), id="number-minimum-nan"),
-        pytest.param(one_input({"type": "number", "maximum": float("inf")}), id="number-maximum-inf"),
+        pytest.param(
+            one_input({"type": "number", "minimum": float("nan")}), id="number-minimum-nan"
+        ),
+        pytest.param(
+            one_input({"type": "number", "maximum": float("inf")}), id="number-maximum-inf"
+        ),
         pytest.param(one_input({"type": "number", "minimum": True}), id="number-minimum-bool"),
         pytest.param(
             one_input({"type": "list", "items": {"type": "integer"}, "default": [1, 2.5]}),
