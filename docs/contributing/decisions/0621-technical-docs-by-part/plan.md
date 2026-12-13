@@ -18,15 +18,15 @@ Paths are relative to `docs/explanation/`, and an outline is a page or a section
 | The parts of Manta, `parts.md`                          | Written.                                                                                                             |
 | Technology choices, `technology-choices.md`             | Written. The author checks the reasons, which were drafted from the team's earlier notes.                            |
 | Why blocks and playbooks, `playbooks/why.md`            | Outline. The comparison with a workflow manager has no source yet.                                                   |
-| Blocks, playbooks and the catalogue                     | Moved, with its text unchanged.                                                                                      |
+| Blocks, playbooks and the catalogue                     | Moved, with the text of `main`, which [PR #696](https://github.com/manta-plan/manta/pull/696) revised.               |
 | Environments and playbook libraries, `playbooks/environments.md` | Two sections moved from Deployment topology. The section on how a playbook library reaches Manta is an outline. |
 | Data records, `data/data-records.md`                    | Outline.                                                                                                             |
 | The data schema, `data/schema.md`                       | Outline.                                                                                                             |
 | How the web app reads a data record, `data/reading.md`  | Outline.                                                                                                             |
 | Architecture, `platform/architecture.md`                | Two sections removed. The section on the interfaces between the parts is an outline. The run sequence is still here. |
 | The backend, `platform/backend.md`                      | One section moved from Architecture. The sections on the layers, and on what the backend never does, are outlines.   |
-| Orchestration with Prefect                              | Moved, with its text unchanged.                                                                                      |
-| Run lifecycle, `platform/run-lifecycle.md`              | Moved. It gets the run sequence from Architecture after [PR #523](https://github.com/manta-plan/manta/pull/523) merges. |
+| Orchestration with Prefect                              | Moved, with the text of `main`, which [PR #696](https://github.com/manta-plan/manta/pull/696) revised.               |
+| Run lifecycle, `platform/run-lifecycle.md`              | Moved. It gets the run sequence from Architecture, which [PR #523](https://github.com/manta-plan/manta/pull/523) no longer blocks. |
 | The web app, `platform/web-app.md`                      | Not written. It was left out in review.                                                                              |
 | Sign-in and access, `platform/sign-in.md`               | Not written. It was left out in review.                                                                              |
 | Deployment, `deployment/deployment.md`                  | The sections on one virtual machine, and on the path from code to a running container, are outlines.                 |
@@ -77,7 +77,7 @@ To list the banners, run `grep -rn "Work in progress: diagram" docs`.
 
 Diagrams 3, 12, 17, and 20 are required by their pages, and so is diagram 11 if Sign-in and access is written.
 The others with a banner are optional: one is drawn only when a reviewer of its page finds the page hard to follow without it, and its banner is removed otherwise.
-The legend, and the rules for a draw.io file, are in `project.md` of the docs-writing skill, and [Edit a diagram](../../docs.md#edit-a-diagram) has the steps.
+The legend, and the rules for a draw.io file, are in the docs-writing skill, and [Edit a diagram](../../docs.md#edit-a-diagram) has the steps.
 
 ## Remaining work
 
@@ -92,7 +92,7 @@ Each item is one pull request, and an item rewrites a page only after the open p
 4. Write the text of Why blocks and playbooks, and of Data records.
    These two pages explain why someone would use `playbook` or `datarecord` without Manta, and no page does so today.
 5. Write the text of The data schema, and of How the web app reads a data record with diagram 12.
-6. After [PR #523](https://github.com/manta-plan/manta/pull/523) merges, move the run sequence from Architecture to Run lifecycle.
+6. Move the run sequence from Architecture to Run lifecycle.
    Write the text of the outline sections of The backend and Architecture, and redraw the services as diagram 3.
    Decide whether The web app and Sign-in and access are written.
 7. Write the text of the outline section of Environments and playbook libraries.
@@ -135,9 +135,8 @@ Technology choices is written, so it has no issue.
 
 The explanation pages moved into their groups with their text unchanged, in the pull request of https://github.com/manta-plan/manta/pull/621. The in-app chat answers from these pages, so a statement about replaced behaviour reaches users.
 
-Check each statement below against the code, and correct the ones that still hold. Read https://github.com/manta-plan/manta/pull/466, https://github.com/manta-plan/manta/pull/523, and https://github.com/manta-plan/manta/pull/666 first, because they edit the same pages.
+Check each statement below against the code, and correct the ones that still hold. Read https://github.com/manta-plan/manta/pull/466 first, because it edits the same pages.
 
-- Architecture describes a Prefect result storage in three places. A step now publishes its output record as a Prefect table artifact, and no result storage is set.
 - Architecture's flowchart of the running system has no datarecord session and no Caddy proxy.
 - The backend's flowchart and text have four services. The backend also has services for data record stores, datarecord sessions, dashboards, the chat, and feedback.
 - Architecture, Run lifecycle, and Blocks, playbooks and the catalogue say "settings" where a run has inputs and settings.
@@ -220,7 +219,7 @@ The planned section of The data schema keeps to its three statements.
 > [!NOTE]
 > The following content was generated by AI and reviewed by Sid.
 
-- After https://github.com/manta-plan/manta/pull/523 merges, move the section A run from click to result from Architecture to Run lifecycle.
+- Move the section A run from click to result from Architecture to Run lifecycle.
 - Write the text of the outline sections: The interfaces between the parts on Architecture, and the two on The backend.
 - Redraw the services as a draw.io diagram (diagram 3 in the plan of ADR 621), with the datarecord session and the proxy.
 - Discuss and decide whether to write The web app, and Sign-in and access. ADR 621 lists both pages, and neither is written.

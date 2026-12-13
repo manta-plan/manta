@@ -218,7 +218,7 @@ A draw.io plugin for MkDocs is not an option, because Zensical runs no third-par
 
 ### Rules for an explanation page
 
-Three rules apply to every page in `docs/explanation/`, and they go into `project.md` of the docs-writing skill.
+Three rules apply to every page in `docs/explanation/`, and they go into the docs-writing skill.
 
 - After its first sentence, a page names its reader and what the reader needs to know already, and it has the reader's tag.
 - A page describes what Manta does today in the present tense, and labels what is planned as [Built and planned](#built-and-planned) describes.
@@ -237,7 +237,7 @@ A separate issue is work that the plan lists and the first pull request does not
 | `docs/static/`                                                                       | A folder `diagrams/` for the draw.io files, the pan and zoom script, and the Panzoom library.                                                                        | First pull request                 |
 | `REUSE.toml`                                                                         | An entry for the licence of the draw.io files.                                                                                                                      | First pull request                 |
 | `docs/contributing/docs.md`                                                          | Two new sections: how to edit a diagram, and how to label planned text.                                                                                             | First pull request                 |
-| `.claude/skills/docs-writing/project.md`, `.claude/skills/prose-writing/project.md`  | The first gets the groups, the page rules, the legend, and the rules for a draw.io file. The second names six readers where it names two today, and its Voice rule links What Manta will become in place of Planned changes.                | First pull request                 |
+| `.claude/skills/docs-writing/SKILL.md`, `.claude/skills/prose-writing/SKILL.md`      | The first gets the groups, the page rules, the legend, and the rules for a draw.io file. The second names six readers where it names two today, and its Voice rule links What Manta will become in place of Planned changes.                | First pull request                 |
 | `docs/user-guide/`                                                                   | No page moves. The warnings on three pages get the same title, Planned. Two diagrams are offered to its authors: a study with the parts behind each stage, and the concepts. | Separate issue                |
 | `docs/howto/`                                                                        | Three stubs: write a block and run a playbook on your laptop, run a block or a playbook from a terminal, and add a playbook library to Manta.                       | First pull request, then separate issues |
 | `docs/reference/`                                                                    | One stub: the schema of a data record.                                                                                                                              | First pull request, then a separate issue |
@@ -282,7 +282,7 @@ A check on 8 December 2026 found that the engine of Safari takes the light or da
 An image inside a diagram is saved into the file, so a diagram with many icons is a large file.
 
 The chat's index needs a change to read the two labels, and the chat is not on `main` yet.
-Both Claude skills' `project.md` files change.
+Both Claude writing skills change.
 
 The website and the docs use different words for the same things, such as "plug-in" for a playbook library.
 The parts of Manta uses the docs' words and names the website's word once, and the website itself is outside this decision.
