@@ -171,7 +171,10 @@ def prefect_service(docker_services: DockerCompose) -> dict[str, str]:
     return {
         "host": host,
         "port": str(port),
-        "auth_string": str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
+        "auth_string": os.environ.get(
+            "PREFECT_API_AUTH_STRING",
+            str(dotenv_values(BACKEND_ENV_FILE)["PREFECT_API_AUTH_STRING"]),
+        ),
     }
 
 
