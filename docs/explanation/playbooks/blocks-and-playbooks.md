@@ -66,7 +66,8 @@ It then applies the declarations of each step that runs with the given input val
 If a step needs a dimension that the data does not have at that point, `playbook` reports the problem, with the step's path, before anything runs.
 
 Because this check uses only the declarations, it works for blocks that the checking process cannot import.
-A playbook has to list its starting dimensions, because a record currently does not describe the data it points at.
+A playbook has to list its starting dimensions, because `playbook` works out the dimensions without reading the data record.
+The data record declares its dimensions in its schema, but a record is only a pointer to it.
 If the playbook lists a dimension that the record does not populate, the problem shows only when a block that needs the dimension runs.
 
 ## Block names
@@ -111,7 +112,7 @@ Every step gets the record from the nearest step above it that ran.
 
 ```mermaid
 flowchart LR
-    initial(["Input record<br/>dims: period, snapshot"]) --> cluster["cluster<br/>(time_partition)"]
+    initial(["Input record<br/>dims: bus, period, snapshot, …"]) --> cluster["cluster<br/>(time_partition)"]
     cluster --> expansion["expansion_overnight<br/>(overnight_capacity_expansion)"]
     expansion --> dispatch["dispatch<br/>(rolling_horizon_dispatch)"]
 ```
@@ -232,7 +233,7 @@ The design gives up three things for checking before a run:
 
 - A condition cannot look at the data.
 - A playbook cannot pass one step's result into another step's settings.
-- A playbook lists the dimensions of its starting data in `initial_data`, because a record currently does not describe its own data.
+- A playbook lists the dimensions of its starting data in `initial_data`, because the dimension check does not read the data record.
 
 With these limits in view, you can judge whether a new block fits the model as it is or needs a change to `playbook`.
 A block that needs only settings, the record of the step above it, and declared dimensions fits.

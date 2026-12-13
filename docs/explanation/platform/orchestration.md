@@ -78,7 +78,7 @@ The worker creates that infrastructure for each flow run and removes it afterwar
 The deployment states which flow to run and with what.
 
 Prefect creates no pool and starts no worker on its own.
-A flow run queued to a pool that no worker polls stays `PENDING` until a worker appears.
+A flow run queued to a pool that no worker polls stays `SCHEDULED` until a worker appears.
 
 ### Child flow runs
 
@@ -278,7 +278,7 @@ With these events, the automations still end a run whose process was gone before
 
 ### What the backend does
 
-The backend does three small things with Prefect:
+The backend does four small things with Prefect:
 
 - It submits a run.
   `run_deployment` starts `run-playbook` with `timeout=0` and returns the flow run's id.
@@ -287,6 +287,9 @@ The backend does three small things with Prefect:
   It reads the flow run's state, the states of its child flow runs for the status of each step, and the flow run's log.
 - It records which Prefect flow run belongs to which Manta run.
   It inserts one row that ties the Manta run to the Prefect flow run id.
+- It stops and deletes flow runs.
+  It asks Prefect to cancel the flow run of a run that a user stops.
+  It deletes the flow runs of a project that a user deletes.
 
 Because the backend never runs flow code and never starts a worker, a playbook run continues while the backend restarts.
 On the next request, the backend reads the right state.
@@ -298,7 +301,7 @@ The [`runner` README](https://github.com/manta-plan/manta/blob/main/runner/READM
 
 ### The runs table
 
-A row of the `runs` table has an `id`, a `uuid`, and a `created_at` time.
+A row of the `runs` table has an `id`, a `uuid`, a `created_at` time, and an `updated_at` time.
 It also has the project, the name of the playbook, and the Prefect flow run id.
 The inputs and settings the run was created with are stored as the request gave them.
 The table has no column for status, progress, result, or error.
@@ -313,8 +316,9 @@ Prefect already stores it, in one transaction with the work itself.
 A copy in Manta would need polling or events to stay current and would be wrong in between.
 A run that fails while the backend restarts still has the right state, in Prefect.
 
-Deleting a project deletes its runs, through a cascade on the foreign key.
-The Prefect flow runs they pointed at stay until Prefect's own retention removes them.
+The backend refuses with HTTP 409 to delete a project while any of its runs is still active, because such a run would write to the object store after the project is gone.
+Otherwise, it deletes the Prefect flow run of each of the project's runs, together with the `run-block` flow runs of its steps, then the project's files in the object store.
+Deleting the project's row then deletes its runs, through a cascade on the foreign key.
 
 ### Prefect's own database
 

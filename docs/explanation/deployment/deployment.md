@@ -36,7 +36,8 @@ The stack is its own apply layer.
 The `playbooks-provision` service creates the pools and deployments.
 The two workers are Compose services as well.
 Compose restarts none of these three services, so a crashed service stays visible rather than restarting quietly.
-The backend runs outside Compose, as a process on the host.
+The backend runs either as a process on the host or as a Compose service, from `docker/compose-dev-backend.yaml`, which `docker/compose-dev-fullstack.yaml` includes.
+Only the backend in Compose reaches the datarecord session containers, because it calls them by container name on the stack's network.
 
 The block worker starts each block container through the host's Docker socket.
 Those containers are siblings of the Compose services.

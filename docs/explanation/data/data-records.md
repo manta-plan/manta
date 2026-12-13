@@ -41,7 +41,7 @@ It assumes you have read [The parts of Manta](../parts.md) and no other page abo
 - The input model is the first layer.
   Each scenario adds layers on top of the model, then each block in a run adds a layer with its result.
 - The section will argue for layers over copies of the whole model: each revision keeps its parent, so any result traces back to the inputs and changes it came from.
-- A run is reproducible from the revision it started from and the settings of each step, because no block changes a revision another block wrote.
+- A run is reproducible from the revision it started from and the inputs and settings it was given, because no block changes a revision another block wrote.
 - The section will name the alternative of one file per scenario, such as a PyPSA network file, and what it costs.
 
 ## Using `datarecord` without Manta
@@ -59,7 +59,7 @@ It assumes you have read [The parts of Manta](../parts.md) and no other page abo
 - Each project has its own folder in the object store, `s3://<bucket>/<project uuid>/`.
   Each data record of the project is a store in that folder.
 - Today no route imports a model of the user's own.
-  When the backend is set to seed example data, a new project starts with copies of a set of example stores.
+  When the backend is set to seed example data, the Example project of each new account starts with copies of a set of example stores.
 - Each block reads a revision and writes its result as a new revision in the store it read from, through `datarecord`.
 - The backend lists a project's stores, revisions, and references.
   It is the only part that writes `store.json`.

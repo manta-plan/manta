@@ -47,14 +47,47 @@ flowchart LR
     playbooks -- "build and check<br/>a playbook" --> framework["playbook"]
     playbooks -- "shipped playbooks<br/>and catalogue" --> library["playbook-library"]
     storage -- "S3 API" --> s3[("Object store")]
+    routes --> stores["DatarecordStoreService"]
+    routes --> references["DatarecordReferenceService"]
+    routes --> commits["DatarecordCommitService"]
+    routes --> sessions["DatarecordSessionService"]
+    routes --> quack["QuackAuthService"]
+    routes --> dashboards["DashboardService<br/>and SavedElementService"]
+    routes --> chat["ChatService"]
+    routes --> feedback["FeedbackService"]
+    stores -- "Read stores" --> s3
+    references -- "Store references" --> s3
+    commits -- "Claim a revision,<br/>move a reference" --> s3
+    commits -- "Write the revision" --> sessions
+    quack --> sessions
+    sessions --> db
+    sessions -- "Docker socket,<br/>internal API" --> containers["Datarecord session<br/>containers"]
+    dashboards --> db
+    chat --> runs
+    chat -- "Messages" --> llm["Language model API"]
+    chat -- "Search the docs" --> vectordb[("Vector Postgres")]
+    feedback -- "Feedback" --> script["Feedback web app<br/>(Google Apps Script)"]
 ```
 
 `PlaybookService` serves the playbooks that `playbook-library` ships.
-It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of settings against one.
-`RunService` checks the settings through `PlaybookService` before it starts a run.
+It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of input values and settings against one.
+Before it starts a run, `RunService` checks the input values and settings through `PlaybookService` and checks that the starting revision exists in the project's storage.
 It then starts the `run-playbook` flow run and records it.
 Later, it reads the run's state, steps, log, and the output record of each step back.
 `AuthService` logs a user in through Keycloak and checks each request's token.
+
+`DatarecordStoreService` lists a project's data records (`datarecord` stores) and the revisions of one store, which it reads from the object store through `datarecord`.
+`DatarecordReferenceService` creates, edits, and deletes the named references of a store, such as the reference of a scenario.
+`DatarecordCommitService` saves a user's changes as a new revision: the backend claims the revision, the user's datarecord session writes it, and the backend moves the scenario's reference to it.
+
+`DatarecordSessionService` starts and stops the datarecord sessions, one container per user and project, and keeps each in the `datarecord_sessions` table.
+It sends the revisions that a user queries to the session's internal API.
+Every backend process runs its sweep once a minute, which stops the sessions that have not been used for longer than `DATARECORD_SESSION_MAX_IDLE_MINUTES`.
+`QuackAuthService` answers Caddy's check of each `/quack` request with the address of the user's session.
+
+`DashboardService` and `SavedElementService` keep a project's dashboards and saved elements in Postgres.
+`ChatService` sends the messages of the chat to a language model API and searches an index of the docs in a second Postgres server, `vector-postgres`.
+`FeedbackService` forwards the feedback that a user sends to a Google Apps Script web app, which appends it to a Google Sheet.
 
 The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
 It currently stores no playbook of its own and serves neither the catalogue nor a drawing of a playbook.

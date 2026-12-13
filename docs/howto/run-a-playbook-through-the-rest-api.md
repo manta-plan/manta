@@ -47,7 +47,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
      | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
    ```
 
-   The token expires after 5 minutes.
+   The token expires after an hour.
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
@@ -86,7 +86,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
-   `playbook.settings` has the settings of a step under its step path, such as `expansion`.
+   `playbook.settings` has the settings of a step under its step path, such as `expansion_overnight`.
    They are merged over the `default_settings`.
    Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
 
@@ -94,7 +94,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s -X POST http://localhost:8000/v1/runs \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "3a8848c2-8c11-42f7-8eb7-3d966dfeb853"}}'
+     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "73b66d48-cdda-4822-b2e8-94da05279654"}}'
    ```
 
    Copy the returned `uuid` as `RUN_UUID`.
@@ -110,7 +110,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s http://localhost:8000/v1/runs/RUN_UUID -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/steps -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/logs -H "Authorization: Bearer $TOKEN"
-   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion" -H "Authorization: Bearer $TOKEN"
+   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion_overnight" -H "Authorization: Bearer $TOKEN"
    ```
 
    Repeat them until the run's `status` is `COMPLETED`.

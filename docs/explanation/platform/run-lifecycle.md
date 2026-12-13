@@ -35,6 +35,7 @@ sequenceDiagram
 
     B->>API: POST /v1/runs (project, playbook, inputs, settings, starting record)
     API->>API: Check the inputs and settings against the catalogue
+    API->>S3: Check that the starting revision exists in the project's storage
     API->>P: Start a run-playbook flow run (document, input values, record, catalogue)
     API->>DB: Insert a run row with the flow run id
     API-->>B: 201 Created, with the run's uuid
@@ -56,14 +57,14 @@ sequenceDiagram
     API-->>B: Status of each step
 ```
 
-The backend takes part in calls 1 to 5 and again from call 16, when the web app asks for the state of each step.
+The backend takes part in calls 1 to 6 and again from call 17, when the web app asks for the state of each step.
 Between those calls, the run passes only between Prefect, the two workers, and the block containers, so it carries on while the backend restarts.
 Each step reads the model from the revision that the step before it wrote and gets the record of that revision from the playbook worker.
 
-[When a run starts](#when-a-run-starts) gives the reasons for calls 1 to 5.
-[Where a playbook is checked](#where-a-playbook-is-checked) compares the check of call 2 with the check of call 7.
-[Dispatching the steps](#dispatching-the-steps), [Inside a block container](#inside-a-block-container), and [How data moves between steps](#how-data-moves-between-steps) follow calls 8 to 14.
-[Following a run](#following-a-run) covers calls 16 to 19.
+[When a run starts](#when-a-run-starts) gives the reasons for calls 1 to 6.
+[Where a playbook is checked](#where-a-playbook-is-checked) compares the check of call 2 with the check of call 8.
+[Dispatching the steps](#dispatching-the-steps), [Inside a block container](#inside-a-block-container), and [How data moves between steps](#how-data-moves-between-steps) follow calls 9 to 15.
+[Following a run](#following-a-run) covers calls 17 to 20.
 
 ## Before any run
 
@@ -99,41 +100,50 @@ With these paths, an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out and the settings that each remaining block step receives.
 An editor cannot work these out for itself, because only the backend evaluates the `if` and the `${{ }}` expressions of a step.
 
-The web app currently starts the playbook you pick with its default settings, as [Start and follow a run](../../howto/start-and-follow-a-run.md) states.
-It calls none of these endpoints.
+The web app keeps a run that a user has set up but not started (a draft run) in the browser's local storage, because the backend stores no drafts.
+It builds the form of a draft run from the first two endpoints.
+While the user changes the input values of a draft run, the web app calls `validate` with the input values alone, to show which steps the run leaves out.
+When the user starts the draft run, the web app calls `validate` with the input values and the settings and shows every issue it returns.
+It sends `POST /v1/runs` only once the check finds no issues.
+[Start and follow a run](../../howto/start-and-follow-a-run.md) describes these steps in the web app.
 
 ## When a run starts
 
-`POST /v1/runs` does six things, in this order:
+`POST /v1/runs` does seven things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
 2. It finds the playbook by name in `playbook-library`.
-   The request contains the input values under `inputs` and the settings of each step under `settings`, keyed by step path such as `plan/expansion_myopic`.
+   The request contains the input values under `playbook.inputs` and the settings of each step under `playbook.settings`, keyed by step path such as `plan/expansion_myopic`.
 3. It merges the playbook's default settings, then the request's settings, into each step's `with` using `apply_settings`.
+   Last, it merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets.
    It then checks the playbook against the input values.
    If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
-4. It counts the user's active runs and refuses the run with HTTP 429 if they already have as many as one user may have at once.
-5. It starts a `run-playbook` flow run, without waiting for it.
+4. It checks the starting record.
+   It refuses the run with HTTP 403 if the store is not a folder of the project's own storage.
+   It refuses the run with HTTP 404 if the store has no such revision.
+5. It counts the user's active runs and refuses the run with HTTP 429 if they already have as many as one user may have at once.
+6. It starts a `run-playbook` flow run, without waiting for it.
    The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-6. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs and settings as the request gave them.
+7. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs and settings as the request gave them.
 
-The request currently states the starting record, as a store URL and a revision uuid, because the backend does not look up a project's model for itself.
+The request currently states the starting record, as a store URL and a revision uuid under `data_record`, because the backend does not look up a project's model for itself.
+The run writes its revisions into that store, which is why the store has to be one of the project's own.
 
 !!! note "Runs that start from a project's model"
 
     We plan to record in Manta's own database the layers of a data record that each run reads and writes, as [The layers of a run](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
 
 The flow run receives the playbook as its document, not as a name.
-The run uses the playbook as it was at step 5, even if the library changes a second later.
+The run uses the playbook as it was at step 6, even if the library changes a second later.
 The backend also reads that document back from the flow run when it reports the run's steps.
 
-After step 6, the backend has no part in the run.
+After step 7, the backend has no part in the run.
 Everything that follows happens between Prefect, the two workers, and the block containers.
 The run carries on even if the backend restarts.
 
 ## Where a playbook is checked
 
-Manta checks a run's playbook and settings in three places, each with what it can see:
+Manta checks a run's playbook, input values, and settings in three places, each with what it can see:
 
 | Where                      | What it checks against                     | What it can catch                                                                         |
 | -------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
@@ -221,7 +231,7 @@ The table artifact is in Prefect's database, which every container reaches throu
 The response also names the scenario that the run started from, the run's `number` among the runs of that scenario, and the revision of its results once they are published.
 Manta reads these from the project's stores, not from Prefect.
 The scenario is the one whose reference points to the revision that the run started from.
-The number is the run's position among the runs that the project has now, in the order they were created.
+The number is the run's position among the runs of that scenario that the project has now, in the order they were created.
 `GET /v1/runs?scenario=<name>` lists the runs of one scenario, oldest first by `number`.
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.
@@ -279,10 +289,10 @@ The table below shows where each failure stops and who notices it.
 
 | Failure                                       | What happens                                                                                     | Who notices                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------- |
-| The settings have issues                      | The backend refuses the run with HTTP 422 and every issue. It queues nothing.                    | The user, at once                   |
+| The input values or settings have issues      | The backend refuses the run with HTTP 422 and every issue. It queues nothing.                    | The user, at once                   |
 | Prefect is unreachable when a run starts      | `POST /v1/runs` fails, so the backend writes no `runs` row.                                      | The user, at once                   |
 | The `runs` row cannot be written              | The flow run has already started and runs without a row. The backend logs it as orphaned.     | The operator, from the backend log  |
-| A pool has no worker                          | The flow run waits as `PENDING` with no end.                                                      | Nobody, unless someone watches the queue |
+| A pool has no worker                          | The flow run waits as `SCHEDULED` with no end, which Prefect names `Late` once its start time has passed. | Nobody, unless someone watches the queue |
 | A block raises an exception                   | Its `run-block` flow run fails. `PrefectBlockRunner` raises an error naming the step and its flow run, so the playbook run fails. | The user, from the run's state and log |
 | A block exceeds the block timeout             | Its `run-block` flow run ends as timed out and its container is removed. The playbook run then ends as timed out, naming the step. | The user, from the run's state and log |
 | A block needs more memory than the block memory limit | Linux kills the block, so its `run-block` flow run ends as `CRASHED` with [the likely cause](orchestration.md#how-much-memory-and-cpu-a-block-may-use). The playbook run fails without starting its later steps. | The user, from the run's state and log |

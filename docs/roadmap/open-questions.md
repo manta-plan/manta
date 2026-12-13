@@ -95,7 +95,8 @@ Or it could keep them apart from the ones users write and version them elsewhere
 
 ### How does a step get the image for its blocks? {#choosing-a-blocks-image-for-each-run}
 
-Currently, `MANTA_ENV_IMAGES` maps each environment to an image that contains a whole playbook library, built when the stack starts.
+Currently, `MANTA_ENV_IMAGES` maps each environment to an image that contains a whole playbook library.
+The local stack builds that image when it starts, but the hosted instance pulls it from a registry.
 A third party who adds a modelling framework therefore needs a change to Manta's repository and a rebuild of its images.
 
 One option is to resolve each step's environment when it runs.

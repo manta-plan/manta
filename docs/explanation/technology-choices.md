@@ -122,7 +122,7 @@ We chose it for three reasons:
 
 - Each scenario and each block adds a layer and overwrites nothing, so every result can be traced to the model and the blocks that produced it.
 - A data record contains its own schema, so a record can be shared and read without Manta.
-  Manta can also check, before a run starts, that a record contains the dimensions and attributes that the playbook needs.
+  The `playbook` package can also check, before a run starts, that the settings of each step name properties and coordinates that the record contains.
 - DuckDB queries the files where they are, on a server and in the browser, so the web app charts a result straight from the data record.
 
 The alternative was to keep each model and each result as a file of the modelling framework, such as a PyPSA network file.

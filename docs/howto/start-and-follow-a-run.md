@@ -58,10 +58,10 @@ The **Runs** page opens, with the runs of this project.
    If a playbook input sets it, the note under the setting names that input, so you can change the input instead.
 7. Select **Create run**.
 
-Manta checks the settings before it starts the run.
+Manta checks the inputs and settings before it starts the run.
 If it finds problems, the dialog lists every one of them, so you can fix them and select **Create run** again.
 To start again from the playbook's defaults, select **Use playbook defaults**.
-Once the settings pass the check, Manta starts the run and adds it to the **Recent runs** table.
+Once the inputs and settings pass the check, Manta starts the run and adds it to the **Recent runs** table.
 
 Manta limits how many unfinished runs you can have at once, counted over all of your projects, whether each is queued or running.
 At that limit, Manta does not start the run and shows a message that says so.

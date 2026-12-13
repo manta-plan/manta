@@ -68,6 +68,8 @@ flowchart LR
     author["Block author"] -- "Writes blocks<br/>and playbooks" --> library["Playbook library<br/>(playbook-library)"]
     library -- "Block image<br/>and catalogue" --> manta
     manta -- "OpenID Connect" --> idp["Identity provider<br/>(Keycloak)"]
+    manta -- "Chat, when it is on" --> llm["Language model API"]
+    manta -- "Feedback" --> feedback["Feedback web app<br/>(Google Apps Script)"]
 ```
 
 A modeller uses Manta through the web app.
@@ -84,20 +86,23 @@ Its block image is built on the local machine.
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
-The identity provider is currently the only external system that Manta talks to.
+The identity provider is currently the only external system that Manta needs.
+The backend also sends the messages of the chat to a language model API, Gemini by default, when `CHAT_ENABLED` is `true`.
+It forwards the feedback that users send from the web app to a Google Apps Script web app, when `FEEDBACK_SCRIPT_URL` is set.
 We plan to connect Manta to [a licence server for commercial solvers](../../roadmap/what-manta-will-become.md#solver-licences) and to [the identity provider that an organisation already runs](../../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
 
 ## The packages and their dependencies
 
-Manta is a monorepo of five packages.
+Manta is a monorepo of six packages.
 
-| Package            | Directory           | What it is                                                                                   |
-| ------------------ | ------------------- | -------------------------------------------------------------------------------------------- |
-| `manta`            | `backend/`          | The FastAPI web service: REST API, authentication, projects, and runs.                       |
-| frontend           | `frontend/`         | The React web app, served by Vite, which passes `/v1` requests to the backend.              |
-| `playbook`         | `playbook/`         | The modelling framework that defines blocks and playbooks, checks a playbook, and runs it.  |
-| `playbook-library` | `playbook-library/` | The blocks and playbooks Manta ships, built on PyPSA.                                        |
-| `runner`           | `runner/`           | The Prefect flows that run a playbook and run each of its blocks in a container.             |
+| Package              | Directory             | What it is                                                                                   |
+| -------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
+| `manta`              | `backend/`            | The FastAPI web service: REST API, authentication, projects, and runs.                       |
+| frontend             | `frontend/`           | The React web app, served by Vite in development and by Caddy in the frontend container, which pass `/v1` requests to the backend. |
+| `playbook`           | `playbook/`           | The modelling framework that defines blocks and playbooks, checks a playbook, and runs it.  |
+| `playbook-library`   | `playbook-library/`   | The blocks and playbooks Manta ships, built on PyPSA.                                        |
+| `runner`             | `runner/`             | The Prefect flows that run a playbook and run each of its blocks in a container.             |
+| `datarecord-session` | `datarecord-session/` | The service that serves read-only SQL on one project's datarecord stores over Quack, in one container per user and project. |
 
 The arrows below show which package imports which.
 A dotted arrow marks an import that is forbidden.
@@ -113,6 +118,7 @@ flowchart TB
     runner --> framework
     runner --> orchestration
     library --> framework
+    backend -- "HTTP, internal API" --> session["datarecord-session"]
 
     runner -. "Must not import<br/>runner/tests/test_isolation.py" .-> library
     runner -. "Must not import<br/>runner/tests/test_isolation.py" .-> backend
@@ -127,6 +133,8 @@ The backend imports all three Python packages and Prefect.
 `runner` imports `playbook` and Prefect.
 Among Manta's packages, `playbook-library` imports only `playbook`.
 The frontend imports none of them and reaches the backend over HTTP.
+`datarecord-session` imports none of them either.
+The backend reaches it over HTTP.
 
 Each dotted arrow is a rule, checked by an import scan in the test file written on it:
 
@@ -160,7 +168,8 @@ Running it as a service would cost a service, a schema, and a deployment, which 
 
 ## The running system
 
-A running Manta is the backend process, the web app's Vite server, and the services in [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml).
+A running Manta is the backend, the frontend container, and the services in [`docker/compose-dev-services.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-services.yaml).
+[`docker/compose-dev-fullstack.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-dev-fullstack.yaml) adds the frontend container and the backend to those services.
 The diagram shows the long-lived parts and the connections between them.
 
 !!! warning "Work in progress: diagram"
@@ -171,12 +180,17 @@ The diagram shows the long-lived parts and the connections between them.
 
 ```mermaid
 flowchart LR
-    browser["Browser"] -- "HTTP: web app and /v1 API" --> vite["Vite server<br/>(frontend)"]
-    vite -- "HTTP: /v1 API" --> backend["Backend<br/>(manta, FastAPI)"]
+    browser["Browser"] -- "HTTP: web app, /v1 API, and /quack" --> caddy["Caddy<br/>(frontend container)"]
+    caddy -- "HTTP: /v1 API" --> backend["Backend<br/>(manta, FastAPI)"]
+    caddy -- "Quack check:<br/>/v1/datarecord-session/quack-auth" --> backend
+    caddy -- "Quack" --> session["Datarecord session<br/>(one per user and project)"]
+    backend -- "Docker socket: starts and stops<br/>containers; internal API" --> session
     backend -- "Log in, verify tokens" --> keycloak["Keycloak<br/>(identity provider)"]
-    backend -- "Users, projects, runs" --> postgres[("Postgres")]
+    backend -- "Users, projects, runs,<br/>sessions, dashboards" --> postgres[("Postgres")]
+    backend -- "Docs index of the chat" --> vectorpg[("Vector Postgres")]
     backend -- "Start runs, read states and logs" --> prefect["Prefect server"]
     backend -- "S3 API" --> seaweed[("SeaweedFS<br/>(S3 object store)")]
+    session -- "Reads the project's<br/>datarecord stores" --> seaweed
     keycloak -- "Own database" --> postgres
     prefect -- "Own database" --> postgres
     pworker["Playbook worker<br/>(process pool manta-playbooks)"] -- "Polls, starts run-block,<br/>reads each step's record" --> prefect
@@ -186,10 +200,22 @@ flowchart LR
     blocks -- "Read and write<br/>model revisions" --> seaweed
 ```
 
-The browser loads the web app from Vite on port 5173 and sends every `/v1` request to Vite as well.
-Vite passes those requests on to the backend on port 8000, which serves only the REST API.
+The browser loads the web app from Caddy in the frontend container, on port 80, and sends every `/v1` and `/quack` request to Caddy as well.
+Caddy passes the `/v1` requests on to the backend on port 8000, which serves only the REST API.
+In development, `pnpm dev` serves the web app from Vite on port 5173 instead.
+Vite passes `/v1` requests to the backend and `/quack` requests to Caddy.
 The backend logs a user in through Keycloak and checks each request's token against it.
 Postgres holds three databases: the backend's own, Keycloak's, and Prefect's.
+A second Postgres server, `vector-postgres`, holds the index of the docs that the chat searches.
+
+A datarecord session is a container that serves read-only SQL on one project's datarecord stores to one user, over Quack (DuckDB's remote query protocol).
+The backend starts one per user and project through the Docker socket.
+The session reads the project's folder of the object store, `s3://<bucket>/<project uuid>/`.
+For each `/quack` request, Caddy first asks the backend at `GET /v1/datarecord-session/quack-auth`.
+The backend checks the user's token and that the user owns the project.
+It answers with the session container's address in `X-Session-Upstream`, or with 409 when the project has no active session.
+Caddy then passes the request to that container, without the user's token.
+The backend calls the session's internal API by container name on the stack's network, so it has to run in Compose.
 
 Neither of the two Prefect workers that run playbooks imports a block.
 The playbook worker polls the process pool `manta-playbooks` and runs the `run-playbook` flow.
@@ -202,8 +228,9 @@ A playbook run holds a process for its whole length, because it waits on every s
 Running it on a long-lived process worker, instead of in a container per run, means an evicted container cannot end the run.
 A playbook run also continues while the backend restarts, because the backend is not in the execution path.
 
-Two one-shot services run when the stack starts and then exit.
+Three one-shot services run when the stack starts and then exit.
 `block-image-builder-pypsa` builds the block image for the `pypsa` environment.
+`datarecord-session-image-builder`, in `docker/compose-dev-backend.yaml`, builds the image of the datarecord session.
 `playbooks-provision` runs `python -m runner.deploy`, which creates both work pools, registers the two deployments, and replaces Manta's Prefect [automations](orchestration.md#what-ends-a-run-whose-process-is-gone).
 
 ## The interfaces between the parts
@@ -237,7 +264,7 @@ The backend relies on the state of a run as Prefect reports it, but not on what 
 
 Because of this, you can change what is inside a part, such as the tables of the backend or the image of a block environment, without a change to any other part.
 A change to a shared document changes both sides in the same pull request.
-For example, a change to a route changes `docs/reference/backend/openapi.json`, which CI checks, and the fetch helpers of the web app in `frontend/src/api/manta.ts`, which are written by hand.
+For example, a change to a route changes `docs/reference/backend/openapi.json`, which CI checks, and the fetch helpers of the web app in the `api.ts` file of each folder under `frontend/src/features/`, which are written by hand.
 
 ## Where data lives
 
@@ -246,7 +273,7 @@ Prefect holds pointers to model data, but never the data itself.
 
 | Store              | What it contains                                                                                                                                                  |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres           | The backend's `users`, `projects`, and `runs` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. An example run has a `snapshot` of its state, steps, and logs instead of a flow run id. |
+| Postgres           | The backend's `users`, `projects`, `runs`, `datarecord_sessions`, `dashboards`, and `saved_elements` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. An example run has a `snapshot` of its state, steps, and logs instead of a flow run id. A `datarecord_sessions` row has a session's state, tokens, and container. The chat's index of the docs, the `doc_chunks` table, is on the second Postgres server, `vector-postgres`. |
 | Object store       | The versioned stores of model data (`datarecord` stores), where every block writes a new revision of the model. |
 | Prefect            | The parameters, state, and logs of each flow run, plus the table artifact that holds each step's output record. The parameters of a `run-playbook` flow run are the playbook document, the input values, the starting record, and the catalogue. |
 

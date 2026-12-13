@@ -36,6 +36,6 @@ The [REST API reference](../reference/backend/rest-api.md) lists every route.
 
 ## Next steps
 
-- To run the web app against this backend with live reloading, read [Frontend](frontend.md).
+- To run the web app with live reloading, read [Frontend](frontend.md), which runs the backend in Docker.
 - To change the database schema, run the tests, or lint your code, read [Contributing: Backend](../contributing/backend.md).
 - To stop the services, follow [Stopping](full-stack.md#stopping) on the Full stack page.

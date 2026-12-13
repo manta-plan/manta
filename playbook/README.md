@@ -326,7 +326,7 @@ For the shipped `capacity-expansion` playbook with `{"expansion_mode": "greenfie
 
 `greenfield` is not one of the options, so no step is checked.
 
-For a playbook whose `cluster` step sets `n_hour: 3` for `cluster_time`, a misspelling of `n_hours`, the loop prints:
+For a playbook whose `cluster` step sets `n_hour: 3` for `time_partition`, a misspelling of `n_hours`, the loop prints:
 
 ```text
 [config] step 'cluster', setting 'n_hour': there is no setting called 'n_hour'

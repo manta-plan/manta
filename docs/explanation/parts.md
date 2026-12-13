@@ -54,7 +54,7 @@ The numbers in the diagram give the order of a study:
 
 1. An analyst or modeller uses the web app in a browser.
 2. The web app asks the backend for the user's projects and runs.
-3. When the user starts a run, the backend checks the settings, hands the run to the runner, and follows it until it ends.
+3. When the user starts a run, the backend checks its inputs and settings, hands the run to the runner, and follows it until it ends.
 4. The runner runs each block of the chosen playbook in a container of its own.
 5. Each block reads the model from the project's data record and saves its result as a new layer.
 6. The web app reads models and results from the data record, through the datarecord session.
@@ -141,7 +141,9 @@ Currently, the tables of a data record in Manta follow the data structure of PyP
 A datarecord session is a small service that serves one project's data to one user's browser.
 The backend starts a session for a user and a project.
 It checks every query that the web app sends to the session.
-The web app only reads through a session; a run adds its results through the blocks.
+The web app reads through a session.
+When a user saves a draft scenario to the project, the backend commits it through the session.
+A run adds its results through the blocks.
 
 ## Deployment files
 

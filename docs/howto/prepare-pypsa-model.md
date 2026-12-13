@@ -95,7 +95,7 @@ Manta only opens a data record whose first revision is a `scenario`.
 
 ## Name the base revision
 
-Manta starts every run from the revision called `base`.
+Manta starts a run from the revision called `base`, the root scenario of the data record, unless the user picks another scenario.
 It finds that name in `store.json`, in the folder of the data record.
 To name the revision, write that file:
 

@@ -42,7 +42,7 @@ From the repo root:
 docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env up --build
 ```
 
-This builds the backend and frontend images and starts them along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, and the playbook workers.
+This builds the backend, frontend, and datarecord session images, as well as the runner and block images, and starts the backend and frontend along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, and the playbook workers.
 The backend starts a datarecord session container for each user and project when the project's page needs its data: the network, scenarios, and values the Build, Inspect, and Analyse tabs read.
 
 All configuration comes from [`backend/.env`](backend/.env), which already has working local defaults.
@@ -50,7 +50,7 @@ Nothing needs to be filled in.
 
 The first run takes a while: besides building the images, the backend downloads the example data on its first boot and puts it in SeaweedFS.
 Wait until the `frontend` container has started.
-A new project gets a copy of the example data records once the download has finished.
+Each new account gets an Example project with a copy of the example data records, once the download has finished.
 
 ### 3. Open Manta
 
@@ -144,7 +144,7 @@ The dev server proxies `/v1` requests to the backend on `localhost:8000`, and `/
 So the `frontend` service of `compose-dev-fullstack.yaml` has to run too; set `QUACK_PROXY_URL` if it is published on another port.
 Open `localhost:5173` and log in as above.
 
-If you only work on the frontend, you can skip step 2 and start the services with `compose-dev-backend.yaml` instead (same flags), which runs the backend in Docker too.
+If you only work on the frontend, you can skip step 2 and start the services with `compose-dev-fullstack.yaml` instead (same flags), which runs the backend and the frontend's Caddy in Docker too.
 For more on each part, see [backend/README.md](backend/README.md) and [frontend/README.md](frontend/README.md).
 
 ## Testing a pull request
@@ -263,10 +263,12 @@ manta/
 ├── runner/            # the Prefect runtime that executes playbooks — see runner/README.md
 ├── playbook/          # blocks and playbooks: the modelling framework
 ├── playbook-library/  # the blocks and playbooks Manta ships, built on PyPSA
-├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak) — see docker/README.md
+├── datarecord-session/ # read-only SQL on a project's datarecord stores, one container per user and project
+├── docker/            # the Compose stack (Postgres, SeaweedFS, Prefect, Keycloak), local and deployed — see docker/README.md
 ├── docs/              # the documentation site, built with MkDocs
 ├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
 ├── tools/docs/        # helpers that generate parts of the docs site
+├── tools/feedback-apps-script/ # the Google Apps Script that receives the feedback dialog's messages
 └── tools/user-sync/   # creates user accounts from a Google Sheet — see tools/user-sync/README.md
 ```
 
@@ -280,6 +282,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for coding standards and architecture, an
 - [runner/README.md](runner/README.md) for the Prefect runtime that executes playbooks.
 - [playbook/README.md](playbook/README.md) for writing blocks and playbooks.
 - [playbook-library/README.md](playbook-library/README.md) for the blocks and playbooks Manta ships.
+- [datarecord-session/README.md](datarecord-session/README.md) for the datarecord session service.
 - [docker/README.md](docker/README.md) for local services and Docker notes.
 
 <!-- --8<-- [start:docs-test-deployment] -->
@@ -380,7 +383,7 @@ The frontend's Caddy gets and renews a Let's Encrypt certificate for the hostnam
 The certificate lives in the `caddy-data` volume and survives redeployments, including `reset_data`.
 For how HTTPS is configured, see [docker/README.md](docker/README.md#https-on-a-domain).
 
-The VM pulls the images without logging in, so the six packages must be public.
+The VM pulls the images without logging in, so the five packages must be public.
 GitHub creates them private on the first publish: in the organisation's **Packages**, open each `manta-*` package, then **Package settings > Change visibility > Public**.
 This is needed once.
 

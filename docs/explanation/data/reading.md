@@ -53,9 +53,9 @@ It assumes you have read [The parts of Manta](../parts.md).
 ## What the web app can and cannot do
 
 - The web app reads the views of the revisions it registered and compares two revisions through a registration of the kind `diff`.
-- The web app writes nothing to a data record today.
-  A draft scenario made on the Build tab stays in the browser.
-- The backend has a route that commits a list of changes as a new revision through the session, which the web app does not call today.
+- A draft scenario made on the Build tab stays in the browser until the user saves it to the project.
+  Saving creates a reference from the draft's parent and commits the draft's changes to it as a new revision, through the backend and the session.
+- The web app cannot yet save a draft that adds an entity.
 - The section will link [ADR 303](../../contributing/decisions/0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md), which records the decision of one session container for each user and project and the options it rejected.
 - For the services that take part in a read, see [Architecture](../platform/architecture.md).
   For the boundaries a query crosses, see [Trust boundaries](../deployment/trust-boundaries.md).
