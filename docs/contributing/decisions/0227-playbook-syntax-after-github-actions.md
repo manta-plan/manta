@@ -71,7 +71,7 @@ inputs:
     default: 2050
     description: The investment period to optimise capacities for, then to dispatch.
   segments:
-    type: number
+    type: integer
     default: 730
     minimum: 1
     maximum: 1000
@@ -110,22 +110,25 @@ With `segments: 5000`, `playbook` refuses the run before it starts, because the 
 
 ### Inputs and settings
 
-Three people set the values of a run.
+Three people and the instance of Manta set the values of a run.
 The author of a block describes its settings with a [pydantic][pydantic] model, which is rendered in `playbook-library/src/playbook_library/catalogue.json`.
 The author of a playbook fixes some of those settings in the `with` of a step.
 They also declare the `inputs`, which a user sets once for a whole run.
 The user sets every other setting for one run.
+The instance fixes a few settings of every run, such as the solver threads under a CPU limit on the block containers.
 
 - A step has an `id`, and an optional display `name`, which the frontend shows on the step.
   An `id` cannot contain `/`, `[`, `]`, or `=`.
 - The path of a step is the `id` of each step around it and its own, joined with `/`, such as `plan/expansion_myopic`.
   The API writes a step path as this text in every place.
 - A playbook declares its `inputs`, each with a type, and optionally a default and a description.
-  The types are `string`, `number`, `boolean`, `choice`, `coordinate`, `list`, `dict`, and `range`.
+  The types are `string`, `number`, `integer`, `boolean`, `choice`, `coordinate`, `list`, `dict`, and `range`.
   A `list` input declares the type of its entries in `items`.
   A `dict` input declares its entries under `properties`, each with its own type and default, and has no default of its own.
   A `coordinate` input names one label of a dimension, a `list` of coordinates names a list of labels, and a `range` input names a range of labels, as [Types of dimension labels](#types-of-dimension-labels) describes.
-- A `number` input can set `minimum` and `maximum`, both inclusive, and `playbook` refuses a value outside them before the run starts.
+- A `number` or an `integer` input can set `minimum` and `maximum`, both inclusive, and `playbook` refuses a value outside them before the run starts.
+  The `items` of a `list` of numbers or integers can set them too.
+  A `number` input refuses NaN and infinity.
   An author uses them to keep the time and memory of a run within limits, such as `maximum: 1000` on time segments.
   `playbook` refuses a playbook whose `minimum` is greater than its `maximum`, or whose `default` is outside them.
 - An input can have an `if`, and the run form shows the input only when the `if` is true, as [Conditions and values](#conditions-and-values) describes.
@@ -138,6 +141,9 @@ The user sets every other setting for one run.
 - A flag for advanced users will unlock the written-out values of a run, so that they can change them.
   Manta does not have this flag yet.
   The flag does not unlock a value that `with` sets through an expression.
+- A run cannot replace a value that the instance fixes, and the flag does not unlock it.
+  `playbook` applies the values of the instance as a layer of their own, before the settings of the run, and a run that sets one gets an issue.
+  A `with` that sets a value that the instance fixes is an issue with a code of its own, which the backend finds for each playbook at startup.
 - A playbook has no file of default settings.
   A value that fits every model is a default of the block.
   A value that fits one model is an input or a setting of the run.
@@ -151,7 +157,7 @@ The steps that run, and the settings of each, therefore follow from values that 
   `playbook` leaves the step out when the value of its `if` is `false`, `0`, `''`, or `null`.
 - The `if` of an input refers only to other inputs, and `playbook` refuses a playbook whose inputs refer to each other in a cycle.
   An input whose `if` is false is skipped: `playbook` checks no value for it and gives it to no expression.
-  `playbook` ignores a value that a run gives a skipped input, so a draft keeps the value while the user switches between options.
+  `playbook` ignores a value that a run gives a skipped input, so a run draft keeps the value while the user switches between options.
   A step that runs and reads a skipped input is an issue of the playbook.
 - An expression has comparisons, `&&`, `||`, `!`, brackets, literals, and the functions `format()` and `case()`.
 - `format(text, value, …)` replaces each `{n}` in `text` with the value at position `n`, as in `format('seg_{0}', inputs.segments)`.
@@ -294,7 +300,8 @@ It publishes each step whose block declares `RESULT`, such as the capacity expan
 The flag replaces the constant `RESULT_BLOCKS` of the backend, as ADR 637 proposes.
 A playbook must end with such a block: `playbook` refuses one whose last planned step has a block without `RESULT`, with a `structure` issue.
 The output of a run is therefore published, unless a user deletes its reference, which the routes of [#585][] allow for any reference but `base`.
-Each reference has a `role`, which is `output` for the last step and `intermediate` for an earlier one.
+Each reference has a `role`, which is `output` for the last planned step when it completed, and `intermediate` for an earlier one.
+A run whose last planned step did not complete has no output.
 Manta adds no table to Postgres for results.
 The frontend lists the intermediate results under the output of the run, with less weight, so that a user can inspect any of them.
 
@@ -302,7 +309,7 @@ The frontend lists the intermediate results under the output of the run, with le
 
 A user sees most problems while they edit a run, not after they press Start.
 
-- The validation endpoint of the backend is the one check of a draft, and the frontend calls it after every change to an input or a setting.
+- The validation endpoint of the backend is the one check of a run draft, and the frontend calls it after every change to an input or a setting.
   Since [#677][], the frontend also validates a loaded run against today's playbook, until it reads the resolved settings of the run from the backend.
 - `find_playbook_issues` returns the issues of every layer at once, so a wrong input does not hide a wrong setting.
 - A block states each rule of its settings in its JSON schema where the schema can express it, so the backend checks the rule without importing the block.
@@ -329,6 +336,7 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - A failed run and a failed step have a `failure` with a code and a message.
   A code names one cause: settings that the check at the start refused, an error that a block raised, or a killed container.
   The other causes are the time limit of a block and of a run that an instance sets ([#430][]), and a lost worker.
+  A container that uses more memory than the instance allows ([#666][]) is a killed container.
 - A `failure` has `issues` of the same shape as the issues of a draft, wherever the cause has a place in the settings.
   The check at the start of a run gives one issue for each setting it refuses.
   A block that knows which of its settings is at fault raises `BlockRunError` with the path of that setting.
@@ -337,6 +345,8 @@ Every problem has one shape, in a draft and in a run: a code, a message, and the
 - The frontend shows the issues of a failed run on the fields of the run, and again on the draft that "Run again" starts.
 - A step has a status of its own.
   A step that a cancel stopped is cancelled; a step after a failed step is not run.
+  A step whose `if` is false, nested steps included, is skipped, and the steps of a run list it with that status.
+  A step that reused the output of an earlier block run with the same block, settings, and input is completed, with a flag that says it is cached and the run it came from ([#705][]).
   The frontend shows a status that it does not know by its name.
 - A step has a log of its own, because the reason of a failed block is often only there.
 - A user can stop a running run with the Stop button, which cancels it ([#642][]).
@@ -439,7 +449,7 @@ For the order of the steps across the parts, see the [plan](0227-playbook-syntax
 
 `playbook` contains the format, the expression grammar, and one function for each thing a caller does with a playbook and the values of a run.
 `effective_inputs` returns the inputs of a playbook, with those that its nested playbooks pass up.
-`apply_settings` merges the settings of a run into the `with` of each step.
+`apply_settings` merges the values that the instance fixes, and then the settings of a run, into the `with` of each step.
 `find_playbook_issues` returns every problem with a playbook and a set of input values, and raises nothing.
 It checks the default and every value of an input against a strict pydantic type.
 `playbook` builds that type from the type, the options, and the bounds of the input.
@@ -481,6 +491,7 @@ At startup, it reads the playbooks and the catalogue of each block library that 
 It calls `playbook` for every answer, and reads the dimensions, the labels, and their type from the data record of the project for validation.
 A validation request and a run request take the same two mappings: `inputs` by input name, and `settings` by step path.
 The backend stores both on the run as sent, with the resolved settings of each step by step path, and returns those as `resolved_settings` with the run.
+The resolved settings include the values that the instance fixes, so a run records the solver threads it ran under.
 A refused request comes from one error class of the backend, which has one HTTP status and one `code`, and one exception handler writes the answer without a traceback.
 It lists the steps of a run by step path, from the `run-block` flow runs in Prefect.
 Every refused request and every failure has a `code` and a `message`.
@@ -503,6 +514,7 @@ One input can set the same value on several steps.
 Because only `playbook` evaluates expressions, a new operator or function needs no change in the frontend.
 A user changes the inputs and the settings that `with` does not set.
 To let users change a value that the playbook writes out, such as a solver option, the author declares an input for it.
+A value that the instance fixes, such as the solver threads, is the exception: no playbook and no run can set it.
 To repeat a run, a caller posts its stored inputs and settings again.
 
 ### One block serves models with and without investment periods
@@ -586,8 +598,10 @@ Read this ADR again then, because its run request sends the inputs and settings 
 [#614]: https://github.com/manta-plan/manta/pull/614
 [#642]: https://github.com/manta-plan/manta/pull/642
 [#649]: https://github.com/manta-plan/manta/pull/649
+[#666]: https://github.com/manta-plan/manta/pull/666
 [#660]: https://github.com/manta-plan/manta/pull/660
 [#677]: https://github.com/manta-plan/manta/pull/677
 [#694]: https://github.com/manta-plan/manta/pull/694
+[#705]: https://github.com/manta-plan/manta/pull/705
 [adr-637]: 0637-publish-the-results-of-a-finished-run-as-references.md
 [datarecord#205]: https://github.com/energy-models/datarecord/issues/205

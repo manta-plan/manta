@@ -16,7 +16,7 @@ Each element of the ADR links to the PR that builds it, or to the issue that tra
 
 Out of scope: block internals such as rolling horizon windows (manta-plan/manta#362), and the Kubernetes executor (manta-plan/manta#77, manta-plan/manta#190).
 
-[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb`, and refreshed on 2026-12-06, on 2026-12-09 against `origin/main` at `54d61402`, and on 2026-12-10 against `origin/main` at `d5d623de` for #516, #523, #533, #547, #585, #586, #660, #665, #677, and the stack of #685, #686, and #694.
+[`sources.md`](sources.md) contains the survey this plan rests on, collected on 2026-12-04 against `origin/main` at `3901bfdb`, and refreshed on 2026-12-06, on 2026-12-09 against `origin/main` at `54d61402`, on 2026-12-10 against `origin/main` at `d5d623de` for #516, #523, #533, #547, #585, #586, #660, #665, #677, and the stack of #685, #686, and #694, and on 2026-12-13 against `origin/main` at `7f1ae442` for the PRs merged since, the open #705, #716, #753, and #756, and the branch `playbook/feat/time-segments-cap`.
 It lists every PR and issue, the before state, the after state, and the gaps.
 
 ## Decision outline
@@ -28,8 +28,8 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | Element | Decision | Status | Built or tracked in |
 | --- | --- | --- | --- |
 | Overall format | Steps, `id`, `if`, `with` and `${{ }}` expressions, after GitHub Actions | Decided, merged | #381, closes #227 |
-| Typed `inputs` | `string`, `number`, `boolean`, `choice`; then `coordinate`, `list`, `dict`, and `range` | Decided, merged; `coordinate`, `list`, and `dict` on 2026-12-10; `range` decided 2026-12-10, no PR yet | #381, #533 (#528) |
-| Bounds on `number` inputs | `minimum` and `maximum`, both inclusive; `playbook` checks every value through a strict pydantic type built from the input; the shipped expansion playbooks cap their time segments at 1000; `minimum` and `maximum` are to sit on `NumberItem`, so that a `list` of numbers takes them too | Decided 2026-12-09, built on `playbook/feat/time-segments-cap`, no PR yet | No PR yet |
+| Typed `inputs` | `string`, `number`, `integer`, `boolean`, `choice`; then `coordinate`, `list`, `dict`, and `range` | Decided, merged; `coordinate`, `list`, and `dict` on 2026-12-10; `range` decided 2026-12-10, no PR yet; `integer` decided 2026-12-13, built on `playbook/feat/time-segments-cap`, no PR yet | #381, #533 (#528) |
+| Bounds on `number` and `integer` inputs | `minimum` and `maximum`, both inclusive, on `NumberItem`, which `IntegerItem` subclasses, so that a `list` of numbers or integers takes them too; `playbook` checks every value through a strict pydantic type built from the input; a `number` refuses NaN and infinity; the shipped expansion playbooks declare `time_segments` as `type: integer, minimum: 1, maximum: 1000`; the bounds check of the run form on that branch is a stopgap that frontend step 2 removes | Decided 2026-12-09 and 2026-12-13, built on `playbook/feat/time-segments-cap` (`819b2ee7`), no PR yet | No PR yet |
 | Conditional inputs | An input may have an `if` that reads other inputs; validation returns `skipped_inputs`; `playbook` ignores the value of a skipped input | Proposed in this ADR | No PR yet |
 | Nested playbooks | `playbook` step, `with` sets child inputs, `inputs: inherit` promotes unset ones | Decided, merged | #381, #232 |
 | Conditions | `if` reads inputs only, so the plan is fixed before any step runs | Decided, merged; data-reading conditions open | #381; `open-questions.md` |
@@ -53,10 +53,12 @@ A decision with a date and no thread is one the author made, and the ADR is its 
 | Run inputs and settings | A run gives `inputs` and `settings` as two mappings; it cannot replace a value that `with` sets; a flag for advanced users, not built, will unlock written-out values; the backend stores both as sent, and the resolved settings of each step | Two mappings merged 2026-12-04; the lock on written-out values decided 2026-12-08, and #556 still lets a run replace them; the resolved settings of each step on the run decided 2026-12-10 | #551 (#478), #556 (#479), #564 (#482), #565 (#484), #573 (#383) |
 | Evaluation | Only `playbook` evaluates an expression; validation returns `skipped_steps`, `resolved_settings`, and the inputs that each expression in a `with` value reads | Decided, merged 2026-12-04; the inputs of an expression decided 2026-12-09, and #635 reads them with regexes in the frontend | #561 (#481), #635, #677 |
 | Step display `name` | An optional `name` beside the `id` | Decided 2026-12-06, proposed in this ADR | #551 thread |
-| Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=` | Decided 2026-12-06 | #556, #561 threads, #480 |
+| Step path format in the API | Text joined with `/` in every place; an `id` cannot contain `/`, `[`, `]`, or `=`; the `run-block` flow keeps `step_name` as its one parameter for the path | Decided 2026-12-06; #716 writes a path as a list and adds a `step_path` list parameter, and the plan steers it to text | #556, #561 threads, #480, #716 |
 | Checks while a user prepares a run | One check of a draft with the issues of every layer, each with a code; rules in JSON schema; a check against the data record; `check-settings` at the start of a run | Proposed in this ADR | #485, #269, #489 |
-| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step, with issues on the fields at fault where it has a place in the settings; a status and a log per step; cancel and "Run again" | Proposed in this ADR; the log of a top-level step merged; cancel merged as Stop, with no `failure` | #572 (#537), #618 (#534), #642 (#189) |
-| Output of a run | The revision of its last step; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab; each is a `result` reference in `store.json` with a `role` | Decided 2026-12-06 and 2026-12-09; references merged in #649, the `role` proposed in this ADR | #649, ADR 637, #370, #545 |
+| Errors and failed runs | One shape for an issue and a refused request; a `failure` with a code on a run and a step, with issues on the fields at fault where it has a place in the settings; a status and a log per step, and a `SKIPPED` row for a step whose `if` is false, nested steps included; cancel and "Run again" | Proposed in this ADR; the log of a top-level step merged; cancel merged as Stop, with no `failure`; `SKIPPED` rows for top-level steps on `main`, for nested steps in #716 | #572 (#537), #618 (#534), #642 (#189), #716 |
+| Output of a run | The revision of its last planned step, when that step completed; the revisions of earlier steps are intermediate results, nested under it in the Inspect tab; each is a `result` reference in `store.json` with a `role` | Decided 2026-12-06 and 2026-12-09; references merged in #649, the `role` proposed in this ADR; #710 reports the last published reference as `result_revision_uuid`, which is an intermediate result for a run whose last step failed | #649, ADR 637, #370, #545, #710, #738 |
+| Caching of block outputs | A block run with the same block, settings with their defaults, input revision with its selection, and image as an earlier one reuses its output; the step is `COMPLETED` with `cached: true` and `cached_from`, a flag and not a status | Decided 2026-12-13, open PR | #705 (#124) |
+| Values an instance fixes | An instance fixes some settings of every run, such as the solver threads under `MANTA_BLOCK_CPU_LIMIT`; `playbook` applies them as their own layer before the settings of a run; a run that sets one gets an issue, and the flag for advanced users does not unlock it; a `with` that sets one is an issue at startup | Decided 2026-12-13; #666 merged with the threads applied after the settings of a run, which replaces the value of a run without an issue | #666 |
 
 ## Plans for each part
 
@@ -87,6 +89,7 @@ A stage may add syntax to `playbook` that the backend and the frontend do not su
    `playbook` steps 5 to 13, `playbook-library` steps 4 to 8, runner steps 2 to 4, backend steps 2 to 10 and 12 to 16, and frontend steps 1 to 8 and 11 to 17.
    It starts with frontend steps 1 and 3 and then backend step 12, so that a playbook author can ship a `coordinate`, `list`, or `dict` input without a default before the rest of the stage merges.
    Backend step 2 comes next, because every later backend step raises the error classes that it adds.
+   The part of backend step 9 that corrects `result_revision_uuid` can merge before any of them, because #738 already shows that value as the result of a run.
    A `select` on `timestep` in a record without investment periods waits for the change to the PyPSA tool of `datarecord`, which builds `snapshot` as compound in every record.
    After this stage, a user starts `capacity-expansion` with a period from the project's record, and sees every problem on its field while they edit.
    A playbook can name a list or a range of labels wherever it names one label.
@@ -101,9 +104,11 @@ The meta issues manta-plan/manta#488, manta-plan/manta#489, and manta-plan/manta
 No single plan has these, so the last PR of each stage has them.
 
 - The pages that describe the design: `docs/explanation/blocks-and-playbooks.md`, `orchestration.md`, `run-lifecycle.md`, `deployment.md`, `planned-changes.md`, and `open-questions.md`.
+  These are the paths on `main`; #621, open, moves explanation pages.
 - The pages for a user of the web app, under `docs/user-guide/`, for each new field, status, and message.
 - One end-to-end test in CI that runs a shipped playbook of the stage through the backend, the runner, and a block container on the smallest test network.
   Until it exists, the check of a stage is the manual run of `docs/howto/run-a-playbook-through-the-rest-api.md`.
+  Since #751, that run needs the Prefect login in `PREFECT_API_AUTH_STRING`.
 - The deployment: each new flow, such as `check-settings`, in `runner/src/runner/deploy.py`.
   Each new environment variable goes in the compose files under `docker/` and in the workflow that deploys an instance.
 - The removal of what a stage replaces: runs in an older shape, and issues that the stage closes.
@@ -120,7 +125,8 @@ The last PR to merge rewrites the Design section of the ADR as built and deletes
   The refresh of 2026-12-06 found #551 to #573 and #312 merged since the survey.
   The refresh of 2026-12-09 found #572, #592, #618, #619, #635, #642, #645, and #649 merged.
   The refresh of 2026-12-10 found #516, #523, #533, #547, and #677 merged, and #685, #686, and #694 open.
-  It covers every PR merged up to `d5d623de` that touches ADR 227, #585, #586, #660, and #665 included.
+  The refresh of 2026-12-13 found #652, #666, #679, #695, #702, #704, #710, #722, #738, #748, and #751 merged, and #705, #716, #753, and #756 open; #614, #685, #686, and #694 are still open.
+  It covers every PR merged up to `7f1ae442` that touches ADR 227.
   The decision outline and the state tables of the part plans follow that refresh.
   Before the ADR is accepted, refresh PR states again with `gh pr list --repo manta-plan/manta --state all --search "playbook"` and update `sources.md` and the state columns of the ADR.
 - The ADR decided the cut of `select`, `excludes`, and `selectable` before #523 merged.
@@ -129,10 +135,21 @@ The last PR to merge rewrites the Design section of the ADR as built and deletes
   The rest of the ADR's Design has not been compared with the merged diff of #523 (`f73215e4`).
   Read that diff against the `playbook` and `playbook-library` parts of the Design before the ADR is accepted, and correct them where they differ.
 - The example playbook in the ADR's Decision section has not been run.
-  `main` has had `case()`, the cut, and the `coordinate` input together since 2026-12-10, but it refuses `minimum` and `maximum` on a `number` input until `playbook/feat/time-segments-cap` merges.
+  `main` has had `case()`, the cut, and the `coordinate` input together since 2026-12-10, but it refuses the `integer` type and `minimum` and `maximum` until `playbook/feat/time-segments-cap` merges.
   Run `find_playbook_issues` on the example once that branch merges.
 - The statuses of a step may grow beyond those of a line of steps.
   The frontend shows a status that it does not know by its name, so a new status needs no change to the frontend before it has a label.
+  #705 marks a reused step with `cached` on a `COMPLETED` row, so caching adds no status.
+- #716, #753, and #756 each add an Alembic migration.
+  #753 (`960579a07b47`) and #756 (`a8c2e5f1b374`) chain from `a3f81c7d2e46` of #679, the head on `main`, and #716 (`a3f9d2c6b104`) from `e5a1c8d3f7b2`, which `a3f81c7d2e46` follows.
+  Two migrations from one parent give Alembic two heads, and `alembic upgrade head` then fails.
+  Each PR chains its migration from the head on `main` when it rebases, and the migrations of backend steps 6 and 16 do the same.
+- Since #710, `result_revision_uuid` of a run is the revision of its last published `result` reference, and #738 shows it as the result of the run.
+  For a run whose last step failed, that is an intermediate result.
+  Step 9 of the [plan for the backend](backend.md) fixes this ahead of the rest of stage 2.
+- The cache of #705 fills the defaults of the settings of a block from its JSON schema, which makes it a second resolver of settings beside `apply_settings`.
+  Where the two differ, a step reuses an output computed with other settings.
+  The index of the cache is a set of artifacts in Prefect, so the cache depends on Prefect as well, beside the steps, failures, and logs that the backend reads there for the MVP.
 - Stage 2 is large, and its backend and frontend steps change response shapes.
   The [plan for the backend](backend.md) marks each breaking step, and the frontend step that follows it merges in the same release.
 

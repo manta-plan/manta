@@ -30,7 +30,7 @@ With an issue, the validation answer has no plan, so the frontend shows every st
 
 ## State
 
-The table below shows the state of each element in the frontend on 9 December 2026, with #547 and the stack of #685, #686, and #694 as of 10 December.
+The table below shows the state of each element in the frontend on 13 December 2026, at `7f1ae442` on `main`.
 
 | Element | State | Where |
 | --- | --- | --- |
@@ -42,10 +42,17 @@ The table below shows the state of each element in the frontend on 9 December 20
 | `with` values read-only, with the inputs of an expression found by regular expressions | Merged | #635 |
 | Stop a running run | Merged | #642 |
 | Publish the results of a completed run, which Inspect and Analyse then list | Merged | #649 |
+| The solver threads of the instance read-only, as a written-out `with` value | Merged | #666 |
+| The start and end times of a run and its steps | Merged | #702 |
+| A run that starts from the scenario picked in the New Run panel, and the scenario and number of a run on the Run pages | Merged | #722, #710, #748 |
+| The run pickers of the Analyse tab read from `GET /v1/runs`, with the other `result` references of a run listed as runs of their own | Merged | #738 |
+| `RangeSlider` in `features/analyse/components/range-slider.tsx` | Merged | #652 |
+| Nested steps as `plan › expansion_myopic`, each with a log tab, and a nested playbook node with the status of its steps | Open PR | #716 |
+| A reused step labelled "Reused", with a link to the run it reused | Open PR | #705 |
 | The check while editing, and fields for the other input types and for record references | Steps 2 to 4 | manta-plan/manta#485, manta-plan/manta#532, manta-plan/manta#426 |
 | The full flow view, failures, logs of nested steps, and selections | Steps 5 to 8 | manta-plan/manta#486, manta-plan/manta#534, manta-plan/manta#530 |
 | The output of a run, "Run again", the display `name`, and the inputs of an expression from the backend | Steps 11 to 13 and 15 | manta-plan/manta#545 |
-| `minimum` and `maximum` on the field of a `number` input | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| `minimum` and `maximum` on the field of a `number` or `integer` input, with `boundProblem()` as a second check | Built | Branch `playbook/feat/time-segments-cap`, no PR yet; step 2 removes `boundProblem()` |
 | Inputs hidden from `skipped_inputs` | Step 16 | No PR has it |
 | No `default_settings` in the playbook detail type, the first settings of a draft, or `buildSettings` | Open PR | #685 |
 | `resolvedSettings` of a loaded run from the validation endpoint, against today's playbook | Merged | #677 |
@@ -63,7 +70,7 @@ Each step also names what to see in the Run tab against a local stack.
    No input has a `shape`; the label picker reads the shape from the type.
    `StepDoc` gains `select` and `name`.
    `ValidatePlaybookConfigResponse` gains `resolved_select`.
-   `RunStep` gains `path`, `select`, and `failure`, and a run gains `failure` and `output`.
+   `RunStep` gains `path`, `select`, and `failure`, and a run gains `failure`; the output of a run is its `result_revision_uuid`, which #710 added and step 9 of the [plan for the backend](backend.md) corrects.
    A run status and a step status are a union of the known names and `string`, so that a status the frontend does not know still has a type.
    Check: `pnpm build` passes with a fixture of `capacity-expansion-plus-dispatch`.
 2. Check a draft while the user edits, and show every problem where it is.
@@ -78,6 +85,8 @@ Each step also names what to see in the Run tab against a local stack.
    An issue with no field, such as a rule between two settings, shows at the top of the settings panel of its step.
    An issue on an input that a nested playbook passes up shows on that input in the run form.
    An issue with no step shows above the run form.
+   `playbook/feat/time-segments-cap` adds `boundProblem()` in `features/playbook-config/inputs.ts`, which checks `minimum` and `maximum` in the run form, beside the validation endpoint.
+   It is a stopgap against the one check of a draft, and this step deletes it; the `min`, `max`, and `step` attributes of the field stay as hints.
    The Start button is disabled while the check has an issue or is not checked.
    Start checks once more before it creates the run.
    The reason of a refused Start stays on the page until the next change.
@@ -95,7 +104,7 @@ Each step also names what to see in the Run tab against a local stack.
    The field depends on the dimension and the shape.
    For an input the type gives the shape: a `coordinate` is `one`, a `list` of coordinates is `list`, and a `range` is `range`.
    For `one` it is a dropdown that filters as the user types, for `list` a multiselect, and for `range` a slider over the ordered labels.
-   A slider gives `{from, to}`, with both ends included.
+   A slider gives `{from, to}`, with both ends included, and can build on `RangeSlider` of #652.
    For a long dimension of names, the dropdown or the multiselect can open a table instead.
    A dimension with compound labels has one selector for each part of a label.
    Each selector sets a `select` or an input on that part.
@@ -123,7 +132,8 @@ Each step also names what to see in the Run tab against a local stack.
    `playbook-steps.ts` lists every step of a playbook document with its path, nested playbooks included.
    It builds the nodes of the flow view from the check of a draft or from the steps of a run.
    The steps of a nested playbook sit in a frame with the id of its step.
-   A skipped step is greyed out, not hidden.
+   A step with a `SKIPPED` row, or in `skipped_steps` for a draft, is greyed out, not hidden.
+   #716 already shows a nested step as `plan › expansion_myopic`, with a log tab of its own, and gives the node of a nested playbook the status of its steps.
    Each node of a started run has the status of its own row.
    The settings panel opens for a nested block step, and stores its settings under its step path.
    This step follows step 6 of the [plan for the backend](backend.md), and closes manta-plan/manta#486.
@@ -134,9 +144,11 @@ Each step also names what to see in the Run tab against a local stack.
    The run page shows the failure of the run above the flow view.
    `failure-text.ts` has one sentence of advice per code.
    The advice for `block.timed_out` names the time limit of the instance: "Aggregate the time series further, or ask the administrator of the instance to raise the limit."
+   The advice for `block.crashed` names the memory limit of the instance, which #666 added, because a container that runs out of memory crashes.
    A code without advice shows its message alone.
    The statuses `CANCELLED` and `NOT_RUN` each have a label and a colour of their own.
    A status that the frontend does not know shows its name in a neutral colour.
+   A step with `cached: true` is `COMPLETED`, and shows "Reused" with a link to the run in `cached_from`, as #705 builds it.
    The issues of a failure show on their fields, as the issues of a draft do, and not in the log.
    They come from the check at the start of a run, and from a block that names the setting at fault.
    Check: a run whose block raises "the model is infeasible" shows that text on the node of the step.
@@ -158,6 +170,8 @@ Each step also names what to see in the Run tab against a local stack.
    A value set through an expression shows its resolved value and the input that sets it, and a written-out value shows as written.
    `buildSettings` sends no value that `with` sets.
    The flag for advanced users that unlocks written-out values is future work, and not part of this plan.
+   Since #666, the backend puts the solver threads of the instance in the `with` of `doc`, so they show read-only as a written-out value.
+   After step 9 of the [plan for `playbook`](playbook.md), they are values that the instance fixes, which the flag does not unlock.
    #635 closes manta-plan/manta#487, and closes manta-plan/manta#382 apart from the advanced override that #382 mentions.
    Check: the `optimize_config.solver_name` field of an expansion step is read-only and names `solver_name`.
 10. Follow the removal of period settings and of default settings.
@@ -168,8 +182,9 @@ Each step also names what to see in the Run tab against a local stack.
     A stored draft drops a setting that its block no longer describes, such as `period`, when it loads.
     Check: a draft saved with `period: 2050` on the expansion step loads without an issue.
 11. Open the output of a run and its intermediate results.
-    Files: `features/runs/components/run-detail-view.tsx`, `features/analyse/lib/result-source.ts`, `features/analyse/lib/inspect-filters.ts`, and the workspace component that uses it.
+    Files: `features/runs/components/run-detail-view.tsx`, `features/analyse/lib/result-source.ts`, `features/analyse/lib/run-source.ts`, `features/analyse/lib/inspect-filters.ts`, and the workspace component that uses it.
     #649 publishes the results of a completed run as `result` references, which the Inspect and Analyse tabs list with equal weight.
+    Since #738, `runsOf` in `run-source.ts` lists the other `result` references of a run in `unwritten`, each as a run of its own; this step nests them under the output instead.
     The run page shows the reference with the role `output`, and opens it in the Inspect and Analyse tabs.
     The Inspect page lists the references with the role `intermediate` under the output of the run, nested and with less weight.
     A user can then open an intermediate result, such as the capacities before a dispatch.
@@ -213,6 +228,7 @@ Each step also names what to see in the Run tab against a local stack.
 17. Read the resolved settings of a loaded run from the run.
     Files: `features/runs/store/runs-store.ts`, `features/runs/types.ts`, `features/runs/__tests__/runs-store.test.ts`.
     #677 validates a loaded run against today's playbook to fill `resolvedSettings`, so a change to the playbook changes the settings that a past run shows.
+    Since #666, it also shows today's thread limit of the instance for a past run.
     A loaded run is to read `resolved_settings` from the run, which step 16 of the [plan for the backend](backend.md) stores, in place of that validation call.
     This step follows step 16 of the [plan for the backend](backend.md).
     Check: a run started before a change to the playbook shows the settings it ran with.

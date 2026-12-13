@@ -155,67 +155,67 @@ GitHub's cross-reference timeline returned none for these issues.
 | manta-plan/manta#528 | Extend playbook input type options | playbooks | `coordinate`, `list`, `dict` input types. | #533 |
 | manta-plan/manta#464 | Remove playbook default config files | playbooks | Model-specific configs move to tests, inputs or required block settings. | #547 |
 | manta-plan/manta#311 | Allow block config to reference record entries as enums | playbooks | Mark block settings as datarecord references for validation and dropdowns. | #312 |
-| manta-plan/manta#426 | Hook block / playbook record references into frontend | — | Frontend/backend use of `x-manta-record` from #312 (property/coordinate/creates). | (#312 prerequisite) |
-| manta-plan/manta#269 | Validate playbook config against the datarecord's dimensions | enhancement | `myopic`/`perfect` fail because declared dims differ from records; options: blocks declare dims vs backend reads record. | — |
-| manta-plan/manta#308 | debug flag for playbooks | playbooks | Global flag so optimise blocks use the LP API and store LPs. | — |
+| manta-plan/manta#426 | Hook block / playbook record references into frontend | none | Frontend/backend use of `x-manta-record` from #312 (property/coordinate/creates). | (#312 prerequisite) |
+| manta-plan/manta#269 | Validate playbook config against the datarecord's dimensions | enhancement | `myopic`/`perfect` fail because declared dims differ from records; options: blocks declare dims vs backend reads record. | none |
+| manta-plan/manta#308 | debug flag for playbooks | playbooks | Global flag so optimise blocks use the LP API and store LPs. | none |
 | manta-plan/manta#550 | Conditionally available block config | playbooks, frontend | Block schema declares a group active only when a boolean is true (e.g. `load_shedding`). | (#547 context) |
-| manta-plan/manta#362 | Implement own version of PyPSA's rolling horizon optimisation | playbooks | Block-internal rolling horizon. | — |
+| manta-plan/manta#362 | Implement own version of PyPSA's rolling horizon optimisation | playbooks | Block-internal rolling horizon. | none |
 
 ### 2b. Backend and frontend integration (meta issues and sub-issues)
 
 | Issue | Title | Labels | Summary | Linked PRs |
 | --- | --- | --- | --- | --- |
 | manta-plan/manta#488 | [meta] handling playbook `inputs` in app | playbooks | Tracks #478, #479, #482, #484, #383. | #575 (ADR) |
-| manta-plan/manta#489 | [meta] dynamic playbook config validation | playbooks | Tracks #481, #485. | — |
-| manta-plan/manta#490 | [meta] Run stage playbook flow view | playbooks | Tracks #480, #486. | — |
+| manta-plan/manta#489 | [meta] dynamic playbook config validation | playbooks | Tracks #481, #485. | none |
+| manta-plan/manta#490 | [meta] Run stage playbook flow view | playbooks | Tracks #480, #486. | none |
 | manta-plan/manta#478 | Playbook detail returns inputs and the playbook document | playbooks, backend | Detail returns input specs, doc, block schemas; drop 501. | #551 |
 | manta-plan/manta#479 | Keep inputs and step settings apart in run requests | playbooks, backend | `{inputs, settings}` instead of one `config`. | #556 |
-| manta-plan/manta#480 | Run steps are listed by step path | playbooks, backend | Nested steps show `UNKNOWN`; list block runs by path. | — |
+| manta-plan/manta#480 | Run steps are listed by step path | playbooks, backend | Nested steps show `UNKNOWN`; list block runs by path. | none |
 | manta-plan/manta#481 | Playbook validation returns the planned steps and resolved settings | playbooks, backend | `skipped_steps`, `resolved_settings`; frontend must not copy the grammar. | #561 |
 | manta-plan/manta#482 | Types and API clients follow the new playbook API | playbooks, frontend | Replace `when`, `globals`, `config_path`, `x-manta-input` in TS types. | #564 |
 | manta-plan/manta#484 | Reflect playbook `input` types in the Run form | playbooks, frontend | One field per input. | #565 |
-| manta-plan/manta#485 | Run draft inputs and settings are checked while the user edits | playbooks, frontend | Debounced validation, per-field issues. | — |
-| manta-plan/manta#486 | Show nested and skipped steps in the Run tab | playbooks, frontend | Flow view with nested steps and `skipped`. | — |
-| manta-plan/manta#487 | A playbook step settings panel greys out values fixed by playbook `inputs` | playbooks, frontend | Grey out `with` settings with tooltip. | — |
-| manta-plan/manta#382 | Grey out `with` playbook settings in FE | — | Same intent as #487, raised from #381; possible advanced override. | — |
-| manta-plan/manta#383 | Rename all references to `globals` in FE & BE | — | Align FE/BE to no `globals`. | #573 |
-| manta-plan/manta#529 | Playbook validation and run steps return the coordinate label selection on a step | playbooks, backend | `resolved_select` per step. | — |
-| manta-plan/manta#530 | The Run tab shows the member that a step selects | playbooks, frontend | Show `period: 2050` on a node. | — |
-| manta-plan/manta#531 | Playbook detail and validation handle `list`, `dict` and `coordinate` inputs | playbooks, backend | Backend returns 501 for such inputs without defaults today. | — |
-| manta-plan/manta#532 | Give the Run form fields for `list`, `dict` and `coordinate` inputs | playbooks, frontend | `coordinate` as dropdown of record labels. | — |
+| manta-plan/manta#485 | Run draft inputs and settings are checked while the user edits | playbooks, frontend | Debounced validation, per-field issues. | none |
+| manta-plan/manta#486 | Show nested and skipped steps in the Run tab | playbooks, frontend | Flow view with nested steps and `skipped`. | none |
+| manta-plan/manta#487 | A playbook step settings panel greys out values fixed by playbook `inputs` | playbooks, frontend | Grey out `with` settings with tooltip. | none |
+| manta-plan/manta#382 | Grey out `with` playbook settings in FE | none | Same intent as #487, raised from #381; possible advanced override. | none |
+| manta-plan/manta#383 | Rename all references to `globals` in FE & BE | none | Align FE/BE to no `globals`. | #573 |
+| manta-plan/manta#529 | Playbook validation and run steps return the coordinate label selection on a step | playbooks, backend | `resolved_select` per step. | none |
+| manta-plan/manta#530 | The Run tab shows the member that a step selects | playbooks, frontend | Show `period: 2050` on a node. | none |
+| manta-plan/manta#531 | Playbook detail and validation handle `list`, `dict` and `coordinate` inputs | playbooks, backend | Backend returns 501 for such inputs without defaults today. | none |
+| manta-plan/manta#532 | Give the Run form fields for `list`, `dict` and `coordinate` inputs | playbooks, frontend | `coordinate` as dropdown of record labels. | none |
 | manta-plan/manta#521 | Remove "Use defaults" button | bug, frontend | Defaults are case-specific. | #588 |
 | manta-plan/manta#329 | Show step progress on the run page | enhancement, good first issue, frontend | Use `GET /v1/runs/{id}/steps`. | #592 |
 | manta-plan/manta#537 | Run logs endpoint returns the logs of a step | backend | `?step=` on logs endpoint. | #572 |
 | manta-plan/manta#534 | Run tab shows per-block logs | enhancement, frontend | Frontend for #537. | (#572 backend) |
-| manta-plan/manta#545 | Allow inspection only of run investment periods | playbooks, frontend | Inspect tab limits periods to those run. | — |
-| manta-plan/manta#268 | Hide the single-block playbook in the FE | good first issue, playbooks, frontend | Exclude test playbook from catalogue. | — |
-| manta-plan/manta#184 | Build a robust BE implementation of a playbook's configuration | playbooks | Block defaults + playbook-level config; comment by `brynpickering` proposes `${{ inputs.foobar }}` mapping and hiding mapped settings. | — |
-| manta-plan/manta#154 | Add BE entities for config and playbooks | — | M2.1 plan: block-level config only. | — |
-| manta-plan/manta#187 | Manta's database representation of playbooks and runs | playbooks | Store playbooks and run config in Manta DB. | — |
-| manta-plan/manta#188 | Separate the repos for blocks/playbook libraries | playbooks | Library sync, block image versioning per run. | — |
-| manta-plan/manta#189 | Additional endpoints for operating runs | playbooks | Per-block logs, cancel runs, etc. | — |
-| manta-plan/manta#370 | Record which revisions a run reads and writes in the Manta DB | — | Move run↔revision links from Prefect artifacts to `runs` columns. | — |
+| manta-plan/manta#545 | Allow inspection only of run investment periods | playbooks, frontend | Inspect tab limits periods to those run. | none |
+| manta-plan/manta#268 | Hide the single-block playbook in the FE | good first issue, playbooks, frontend | Exclude test playbook from catalogue. | none |
+| manta-plan/manta#184 | Build a robust BE implementation of a playbook's configuration | playbooks | Block defaults + playbook-level config; comment by `brynpickering` proposes `${{ inputs.foobar }}` mapping and hiding mapped settings. | none |
+| manta-plan/manta#154 | Add BE entities for config and playbooks | none | M2.1 plan: block-level config only. | none |
+| manta-plan/manta#187 | Manta's database representation of playbooks and runs | playbooks | Store playbooks and run config in Manta DB. | none |
+| manta-plan/manta#188 | Separate the repos for blocks/playbook libraries | playbooks | Library sync, block image versioning per run. | none |
+| manta-plan/manta#189 | Additional endpoints for operating runs | playbooks | Per-block logs, cancel runs, etc. | none |
+| manta-plan/manta#370 | Record which revisions a run reads and writes in the Manta DB | none | Move run↔revision links from Prefect artifacts to `runs` columns. | none |
 
 ### 2c. Parallelism, loops, resources, timeouts, retries, caching, data passing
 
 | Issue | Title | Labels | Summary | Linked PRs |
 | --- | --- | --- | --- | --- |
-| manta-plan/manta#191 | Playbook advanced features | playbooks | Parent of #196, #197, #198: parallel steps and runtime loops. | — |
-| manta-plan/manta#196 | Parallelising (and consolidation) playbook step | playbooks | `foreach: [weather_year, project]`, pre-sliced data, N×M output revisions and a consolidation step (`${{ steps.cba.output }}`). Comments: keep intermediate revisions + consolidating block (`KristijanFaust-OET`); separate branches then consolidation block, and multi-revision block input that isn't "configuration" (`brynpickering`); Nov 16: "parallel steps and consolidation are one design", open whether consolidation is explicit; `coroa` favours a merge node in the revision tree (`siddharth-krishna`). | — (closed #220 was a duplicate) |
-| manta-plan/manta#197 | Playbook dynamic loops | playbooks | Loops to convergence (expand→dispatch→check) and to a fixed limit (day-ahead/intraday per day). `KristijanFaust-OET` asks whether it differs from a runtime loop over DR results. | — |
-| manta-plan/manta#198 | Handling decomposed optimisation orchestration | — | Multi-machine decomposition, per-block pods, MPI. | — |
-| manta-plan/manta#211 | Add the MVP playbook to Manta | — | MVP playbook needs "parallel runs, a loop, and consolidation"; depends on #199, #227, #196, #197. | — |
-| manta-plan/manta#199 | Make a PoC of the MVP playbook | — | Sprint plan: schema (#227) then parallel+consolidation (#196) and loops (#197), "about three weeks". | — |
-| manta-plan/manta#192 | Compute resources per block | — | Blocks define recommended resources; Manta can override. | — |
-| manta-plan/manta#126 | Smart compute scaling | — | Per-user scaling that overrides block compute. | — |
-| manta-plan/manta#123 | GPU solving | — | Empty body. | — |
-| manta-plan/manta#127 | [KEY FEATURE] Decomposition executor, ie. MPI distributed solves | — | Empty body. | — |
-| manta-plan/manta#379 | Allow end users to set their custom timeouts on playbooks and blocks. | — | Empty body; created at `siddharth-krishna`'s request in #210 after global timeouts. | — |
-| manta-plan/manta#190 | K8s execution environment | — | Production safeguards "like timeouts, retries, concurency limits". Only issue mentioning retries. | — |
-| manta-plan/manta#77 | Execute blocks on k8s | — | k8s for block execution. | — |
-| manta-plan/manta#124 | Intermediate data caching | — | Skip a step if input revision, block config and block code are unchanged. | — |
-| manta-plan/manta#3 | [KEY FEATURE] Handle batches of scenarios | — | Batches of scenario variations (sensitivity). | — |
-| manta-plan/manta#18 | [KEY FEATURE] Build custom Playbooks | — | User-defined playbooks via text, GUI, AI. | — |
+| manta-plan/manta#191 | Playbook advanced features | playbooks | Parent of #196, #197, #198: parallel steps and runtime loops. | none |
+| manta-plan/manta#196 | Parallelising (and consolidation) playbook step | playbooks | `foreach: [weather_year, project]`, pre-sliced data, N×M output revisions and a consolidation step (`${{ steps.cba.output }}`). Comments: keep intermediate revisions + consolidating block (`KristijanFaust-OET`); separate branches then consolidation block, and multi-revision block input that isn't "configuration" (`brynpickering`); Nov 16: "parallel steps and consolidation are one design", open whether consolidation is explicit; `coroa` favours a merge node in the revision tree (`siddharth-krishna`). | none (closed #220 was a duplicate) |
+| manta-plan/manta#197 | Playbook dynamic loops | playbooks | Loops to convergence (expand→dispatch→check) and to a fixed limit (day-ahead/intraday per day). `KristijanFaust-OET` asks whether it differs from a runtime loop over DR results. | none |
+| manta-plan/manta#198 | Handling decomposed optimisation orchestration | none | Multi-machine decomposition, per-block pods, MPI. | none |
+| manta-plan/manta#211 | Add the MVP playbook to Manta | none | MVP playbook needs "parallel runs, a loop, and consolidation"; depends on #199, #227, #196, #197. | none |
+| manta-plan/manta#199 | Make a PoC of the MVP playbook | none | Sprint plan: schema (#227) then parallel+consolidation (#196) and loops (#197), "about three weeks". | none |
+| manta-plan/manta#192 | Compute resources per block | none | Blocks define recommended resources; Manta can override. | none |
+| manta-plan/manta#126 | Smart compute scaling | none | Per-user scaling that overrides block compute. | none |
+| manta-plan/manta#123 | GPU solving | none | Empty body. | none |
+| manta-plan/manta#127 | [KEY FEATURE] Decomposition executor, ie. MPI distributed solves | none | Empty body. | none |
+| manta-plan/manta#379 | Allow end users to set their custom timeouts on playbooks and blocks. | none | Empty body; created at `siddharth-krishna`'s request in #210 after global timeouts. | none |
+| manta-plan/manta#190 | K8s execution environment | none | Production safeguards "like timeouts, retries, concurency limits". Only issue mentioning retries. | none |
+| manta-plan/manta#77 | Execute blocks on k8s | none | k8s for block execution. | none |
+| manta-plan/manta#124 | Intermediate data caching | none | Skip a step if input revision, block config and block code are unchanged. | #705 (open since the refresh of 2026-12-13) |
+| manta-plan/manta#3 | [KEY FEATURE] Handle batches of scenarios | none | Batches of scenario variations (sensitivity). | none |
+| manta-plan/manta#18 | [KEY FEATURE] Build custom Playbooks | none | User-defined playbooks via text, GUI, AI. | none |
 
 No open issue is dedicated to passing data between steps (step outputs, multi-input or joining blocks); the topic lives only in #196's discussion and closed #220.
 
@@ -372,17 +372,17 @@ Elements with neither a PR nor a dedicated open issue, or covered only partly:
 
 | Element | Issue | PR | Notes |
 | --- | --- | --- | --- |
-| Parallel steps / fan-out over dimension members | #196, #191, #211 | none | — |
+| Parallel steps / fan-out over dimension members | #196, #191, #211 | none | none |
 | Matrix over several dimensions or listed values (`strategy.matrix`) | #196 (two dims), #3 (batches) | none | Sketched in #227. |
 | `max_parallel` / `fail-fast` / `continue_on_error` | none | none | Sketched in #227. |
 | Joining/consolidation blocks; multi-revision block input; passing step outputs between steps (`steps.<id>.outputs`) | #196 discussion only; #220 closed as duplicate | none | #381 removed the old `${steps.<id>.output}` wiring. |
 | Loops (over a dimension, until convergence, `max_iterations`) | #197, #191 | none | Sketched in #227. |
 | Conditions or loop exits that read data (`if` on step results) | none (only `open-questions.md`) | none | #381 restricts `if` to inputs. |
 | Resource requirements per step/block (CPU, memory, GPU) | #192, #126, #123 | none | `planned-changes.md`/`open-questions.md`. |
-| Solver threads | none | none | No issue or setting on `main`. |
+| Solver threads | none | #666 (merged 2026-12-11) | `HighsOptions.threads` since #666; under `MANTA_BLOCK_CPU_LIMIT` the backend sets it on every run (section 11a). |
 | Per-step timeouts | #379 (empty body) | none | Only global timeouts (#430). |
-| Retries | none dedicated (#190 mentions) | none | — |
-| Caching / skip unchanged steps | #124 | none | — |
+| Retries | none dedicated (#190 mentions) | none | none |
+| Caching / skip unchanged steps | #124 | #705 (open) | Section 11b. |
 | Group steps (a step with its own `steps:`) | none | none | Sketched in #227 as nested `steps:`; not in #381. |
 | Step display `name` (separate from `id`) | none | none | Raised by `brynpickering` in a #551 thread. |
 | `case()` expression function | none | none | Agreed in #516 thread. |
@@ -542,3 +542,44 @@ Stack order: `main` ← manta-plan/manta#685 ← manta-plan/manta#686 ← manta-
   The `run-block` flow gains a `locator` parameter, the `module:Class` of the block from the catalogue, and imports only that module through `import_block`.
   `runner/src/runner/config.py` loses `block_sources`, so a block container gets no `MANTA_BLOCK_SOURCES`.
   `record_contents` moves from `playbook_library/datarecord_helpers.py`, which is deleted, to `playbook/src/playbook/blocks/record_refs.py`.
+
+---
+
+## 11. Refresh on 2026-12-13
+
+Sections 1 to 10 keep their own dates; this section lists only the differences.
+`main` is at `7f1ae442` (#695).
+This refresh read the merged PRs below in the code on `main` at `7f1ae442`, the open PRs #705, #716, #753, and #756 as diffs against `main`, and the branch `playbook/feat/time-segments-cap`.
+Each merge time is the commit time of its squash commit on `main`, in UTC, and the head of an open PR is the head of its branch on `origin` on 2026-12-13.
+None of #614, #685, #686, and #694 merged.
+
+### 11a. Merged since the refresh of 2026-12-10
+
+| PR | Merged | Commit | What it changed for ADR 227 |
+| --- | --- | --- | --- |
+| manta-plan/manta#704 | 2026-12-11 07:15 | `048f09cb` | `pin_capacity` in `pypsa_helpers.py` sets a decided capacity and its lower and upper bounds to the same value; `fit_capacities` fixes capacities through it. |
+| manta-plan/manta#702 | 2026-12-11 09:26 | `026a1f3a` | A run and each of its steps have `start_time` and `end_time`; the lines of a log have a time. |
+| manta-plan/manta#652 | 2026-12-11 10:34 | `22a11324` | The built-in Analyse dashboard; `RangeSlider` in `features/analyse/components/range-slider.tsx` and `features/analyse/lib/range-slider.ts`. |
+| manta-plan/manta#666 | 2026-12-11 14:24 | `78b3fa04` | `job_limits` in `runner/src/runner/config.py` limits the memory (`MANTA_BLOCK_MEMORY_LIMIT_MB`, with no swap) and the CPUs (`MANTA_BLOCK_CPU_LIMIT`) of each block container, and `job_environment` sets `OMP_NUM_THREADS` under a CPU limit. `HighsOptions.threads` (default 0, at least 0) is in `linopy_configs.py`. Under a CPU limit, `_with_installation_settings` in `backend/src/manta/services/playbook_service.py` sets `optimize_config.solver_options.threads` of every step that has it, after the settings of a run, in the playbook detail and in every run; `config/block_limit_config.py` imports `block_threads` of `runner.config`. A run that sets `threads` passes validation, and the value is replaced without an issue. A playbook that sets `threads` through an expression makes `GET /v1/playbooks/{name}` answer 500, because nothing catches the `PlaybookHasIssuesError`. |
+| manta-plan/manta#710 | 2026-12-11 15:41 | `9e8bc63a` | `RunStatus` is a `StrEnum` in `services/results/run_result.py`; a run gains `scenario`, `number`, and `result_revision_uuid`, and `GET /v1/runs` takes `?scenario=`. `_place_runs` in `run_service.py` sets `result_revision_uuid` to the revision of the last `result` reference of the run (`published[-1]`), so a run whose last step failed reports an intermediate result as its result. |
+| manta-plan/manta#679 | 2026-12-11 16:22 | `1af74abb` | Keeps datarecord registrations only in the running session (ADR 373); rewrites `record-server/record-info.ts`, `record-server/api.ts`, and `datarecord_session_service.py`; `registerView` stays in `registrations.ts`. Its migration `a3f81c7d2e46` is the head on `main`. |
+| manta-plan/manta#722 | 2026-12-13 03:35 | `18ea75bc` | A run starts from the revision of the scenario picked in the New Run panel. |
+| manta-plan/manta#738 | 2026-12-13 03:57 | `cb26188f` | The run pickers of the Analyse tab read `GET /v1/runs`; `runsOf` in `features/analyse/lib/run-source.ts` lists the other `result` references of a run in `unwritten`, each as a run of its own. |
+| manta-plan/manta#748 | 2026-12-13 04:15 | `d4e4de93` | The Run pages show the scenario and number of a run; the scenario of a run is not stored (#755). |
+| manta-plan/manta#751 | 2026-12-13 15:13 | `13cec514` | `job_environment` gives a block container `PREFECT_API_AUTH_STRING`; `docs/howto/run-a-playbook-through-the-rest-api.md` asks for that login. |
+| manta-plan/manta#695 | 2026-12-13 17:06 | `7f1ae442` | Makes `time_partition` faster and lowers its peak memory; nothing for ADR 227. |
+
+#685 now conflicts with #666 in `backend/src/manta/services/playbook_service.py`, and #694 conflicts with #666 and #751 in `runner/src/runner/config.py`.
+
+### 11b. Open PRs and branches
+
+| PR or branch | Head | What it changes for ADR 227 |
+| --- | --- | --- |
+| manta-plan/manta#716 | `f6108aff` (`list-step-path`) | Lists the steps of a run by path, nested steps included, with a `SKIPPED` row for a step whose `if` is false; the `path` of a row is a list. The `run-block` flow gains a `step_path` parameter, a list beside `step_name`. It does not filter the child flow runs by the name of the `run-block` flow, add `prefect_states.py`, or return the `select` of a row. Its migration `a3f9d2c6b104` chains from `e5a1c8d3f7b2`, not from the head `a3f81c7d2e46`. |
+| manta-plan/manta#705 | `ad9b3d0e` (`feat/block-output-cache`) | Reuses the output of a block run with the same block, settings, input revision with its selection, and image. `PrefectBlockRunner.run_block` keys the cache on a hash of these, with the defaults of the settings filled from the JSON schema of the block; `deploy.py` pins each image to its digest. A reused block run completes in the Prefect state `Cached`, with a `cached-from:` tag; the index is a `block-cache-*` artifact in Prefect. `RunStepResult` gains `cached` and `cached_from` (`run_uuid`, `step`), and the frontend labels such a step "Reused" with a link to the source run. It closes #124. |
+| manta-plan/manta#753 | `32d64e73` | Adds `name` to `runs` and a route that renames a run; migration `960579a07b47` chains from `a3f81c7d2e46`. |
+| manta-plan/manta#756 | `5ab57ecc` (`feat/record-run-scenario`) | Stores the scenario of a run in `runs.scenario` and takes `scenario` on `POST /v1/runs` (ADR 755); `_place_runs` reads the stored scenario. Migration `a8c2e5f1b374` chains from `a3f81c7d2e46`. |
+| manta-plan/manta#750 | `6d9380d9` | Rewords `docs/howto/start-and-follow-a-run.md`, such as "stop" to "cancel"; nothing for ADR 227. |
+| manta-plan/manta#700 | `eec88cb4` (`docs/adr-0699-save-drafts-as-scenarios`) | ADR 699, docs only; its "draft" is a scenario in the Build tab, not a run draft. |
+| manta-plan/manta#621 | `31ac2433` | Moves explanation pages, such as those that "What every stage also delivers" in the plan names. |
+| `playbook/feat/time-segments-cap` | `819b2ee7`, no PR | An `integer` input type; `minimum` and `maximum` on `NumberItem`, which `IntegerItem` subclasses; a `number` refuses NaN and infinity; `time_segments` is `type: integer, minimum: 1, maximum: 1000` in both expansion playbooks; `boundProblem()` in `frontend/src/features/playbook-config/inputs.ts` checks the bounds in the run form. |

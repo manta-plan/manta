@@ -46,7 +46,7 @@ Currently `whole_network` and `write_network` read and write past the cut throug
 
 ## State
 
-The table below shows the state of each element in `playbook-library` on 9 December 2026, with #516, #523, #533, #547, and the stack of #685, #686, and #694 as of 10 December.
+The table below shows the state of each element in `playbook-library` on 13 December 2026, at `7f1ae442` on `main`.
 
 | Element | State | Where |
 | --- | --- | --- |
@@ -57,8 +57,10 @@ The table below shows the state of each element in `playbook-library` on 9 Decem
 | `load_shedding` at `preparation.load_shedding` on the dispatch block, and two `model_validator` rules left in `pypsa_configs.py` | Merged | #645 |
 | No files of default settings | Merged; the code that read them removed in an open PR | #547, #685 |
 | Blocks with `excludes` and no period settings | Merged | #523 |
+| A `FIXED` block sets a decided capacity and its lower and upper bounds to one value, through `pin_capacity` in `pypsa_helpers.py` | Merged | #704 |
+| `HighsOptions.threads` in `linopy_configs.py`, default 0 and at least 0, which the backend sets under a CPU limit, with `tests/test_solver_threads.py` | Merged | #666 |
 | Rules between settings in the JSON schema, and typed record contents | Steps 4 and 5 | No PR has them |
-| `time_segments` on `capacity-expansion`, and a cap of 1000 time segments on both expansion playbooks | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| `time_segments` on both expansion playbooks, as `type: integer, minimum: 1, maximum: 1000` | Built | Branch `playbook/feat/time-segments-cap` (`819b2ee7`), no PR yet |
 | `period` of `capacity-expansion` shown only for overnight expansion | Step 8 | No PR has it |
 
 ## Steps
@@ -76,6 +78,7 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    The myopic and perfect blocks require `snapshot` and `period`.
    `time_partition` sets `selectable=False`, because it writes a property of `snapshot`.
    Each block that solves a PyPSA network declares `CAPACITIES` as `Capacities.EXPAND` or `Capacities.FIXED`; `fit_capacities` in `pypsa_helpers.py` applies it.
+   Since #704, `fit_capacities` fixes a decided capacity through `pin_capacity`, which sets the capacity and its lower and upper bounds to one value.
    The flag has no default; a solving block without it raises `BlockDefinitionError` as soon as its class is defined.
    An `EXPAND` block ignores `p_nom_opt`, `s_nom_opt`, and `e_nom_opt` of earlier revisions; a `FIXED` block fixes them and refuses an undecided asset.
    `playbook` and the catalogue do not have the flag.
@@ -93,6 +96,7 @@ A step that ships a playbook adds it to "Shipped playbooks" in `docs/reference/p
    The overnight and perfect steps use `hipo`, which is already the default of `HighsOptions` in `linopy_configs.py`.
    The myopic step uses `ipx` with `run_crossover: "on"`.
    The settings model of the myopic block keeps the defaults of `HighsOptions`, `hipo` and `run_crossover: "off"`, so the `with` of the myopic step in each shipped playbook sets `ipx` and `run_crossover: "on"` instead.
+   Since #666, `HighsOptions` also has `threads`, which the instance fixes under a CPU limit, so no shipped `with` sets it.
    Check: `library_playbooks()` returns each playbook as a `PlaybookDoc`, with no default settings.
    Each shipped playbook runs on the test network with inputs alone.
 4. State every rule between settings in the JSON schema.

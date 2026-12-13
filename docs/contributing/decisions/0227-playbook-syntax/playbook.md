@@ -27,12 +27,13 @@ We do not add a second evaluator.
 
 ## State
 
-The table below shows the state of each element in `playbook` on 9 December 2026, with #516, #523, #533, #547, and the stack of #685, #686, and #694 as of 10 December.
+The table below shows the state of each element in `playbook` on 13 December 2026, at `7f1ae442` on `main`.
 
 | Element | State | Where |
 | --- | --- | --- |
 | Typed `inputs`, `id`, `if`, `with`, expressions, nested playbooks, `inputs: inherit` | Merged | #381 |
 | `inputs` and `settings` apart, a run replaces a written-out `with` value | Merged | #556 |
+| The solver threads that an instance fixes, merged by the backend after the settings of a run, not by `playbook` | Merged in the backend | #666; step 9 moves them into `playbook` |
 | `plan` returns the skipped steps and the resolved settings | Merged | #561 |
 | Record references in block settings (`x-record`, `RecordContents`) | Merged | #312 |
 | `record_contents` in `blocks/record_refs.py`, and `known_catalogue` and `known_playbooks` for the block libraries that a caller names | Open PR | #694 |
@@ -45,7 +46,7 @@ The table below shows the state of each element in `playbook` on 9 December 2026
 | The address of a block run, its four errors, and the display `name` | Steps 7 and 8 | No PR has them |
 | The inputs that each expression in a `with` value reads | Step 10 | #635 finds them with regular expressions in the frontend |
 | A `range` input, a list or a range of labels in a setting and a `select` | Step 12 | No PR has them |
-| `minimum` and `maximum` on a `number` input, with every value checked through a pydantic type; they are to sit on `NumberItem`, so that a `list` of numbers takes them too | Built | Branch `playbook/feat/time-segments-cap`, no PR yet |
+| The `integer` input type; `minimum` and `maximum` on `NumberItem`, which `IntegerItem` subclasses, so that a `list` of numbers or integers takes them; every value checked through a pydantic type; a `number` that refuses NaN and infinity | Built | Branch `playbook/feat/time-segments-cap` (`819b2ee7`), no PR yet |
 | An `if` on an input | Step 13 | No PR has it |
 
 ## Steps
@@ -88,7 +89,7 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Check: `resolve_inputs` on `capacity-expansion` with `period: 2030` gives the whole number 2030, `find_playbook_issues` returns no issue, and `plan` gives the member as the whole number 2030.
 4. Merge #516, #523, and #533 in that order, each after the review of its own PR. Merged on 2026-12-10, without step 3.
    Check: `main` has `case()`, the cut, and the three input types.
-   Once `playbook/feat/time-segments-cap` merges, the example playbook in the ADR's Decision section has no issue from `find_playbook_issues`; until then, `main` refuses its `minimum` and `maximum`.
+   Once `playbook/feat/time-segments-cap` merges, the example playbook in the ADR's Decision section has no issue from `find_playbook_issues`; until then, `main` refuses its `integer` type and its `minimum` and `maximum`.
 5. Return the issues of every layer, each with a code.
    Files: `playbooks/issues.py`, `playbooks/validation.py`, `playbooks/planner.py`, `playbooks/settings.py`, `playbooks/expressions.py`, `playbooks/inputs.py`, and their tests.
    `find_playbook_issues` now stops at the first input issue, so one wrong input hides every settings and `dims` issue.
@@ -129,11 +130,19 @@ A step that changes what a user writes updates `docs/reference/playbook/syntax.m
    Files: `playbooks/syntax.py`, `playbooks/playbook.py`, `playbooks/yaml_io.py`.
    An issue names a step by its path of ids, and never by its `name`.
    Check: a document with `name` on a step loads and saves unchanged.
-9. Refuse a run setting that replaces a written-out `with` value.
+9. Refuse a run setting that replaces a written-out `with` value or a value that the instance fixes.
    Files: `playbooks/settings.py`, `playbooks/tests/test_settings.py`.
    `apply_settings` refuses a run setting at any path that `with` sets, as it already refuses one that replaces a value set through an expression.
    The flag for advanced users that unlocks written-out values is not part of this step.
+   An instance fixes some settings of every run, such as the solver threads under `MANTA_BLOCK_CPU_LIMIT` since #666.
+   Today `_with_installation_settings` in `backend/src/manta/services/playbook_service.py` merges them with `apply_settings` after the settings of a run, so the value of a run passes validation and is then replaced without an issue.
+   `apply_settings` gains a `fixed` argument, with the values of the instance by setting path, for every step whose block has that setting.
+   It merges them as a layer of their own, before the settings of the run.
+   A run setting at a fixed path is a `config` issue with the code `settings.fixed_by_instance`, and the flag for advanced users does not unlock it.
+   A `with` that sets a fixed value, written out or through an expression, is an issue with the code `settings.instance_conflict`, which the backend finds for each playbook at startup.
    Check: a run that sets `cluster.n_hours` on `capacity-expansion-plus-dispatch` gets a `config` issue at `cluster` and `n_hours`.
+   A run that sets `optimize_config.solver_options.threads` with that path fixed at 4 gets one `settings.fixed_by_instance` issue at that setting.
+   A playbook whose `with` sets the threads through an expression gets one `settings.instance_conflict` issue.
 10. List the inputs that each expression in a `with` value reads.
     Files: `playbooks/planner.py`, `playbooks/__init__.py`, `playbooks/tests/test_planner.py`.
     A new `expression_inputs(playbook)` returns, for each block step by step path, the settings that `with` sets through an expression.
