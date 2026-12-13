@@ -714,7 +714,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               <button
                 type="button"
                 data-tour="edit-layout"
-                aria-pressed={isEditing}
+                aria-pressed={isBuiltIn ? undefined : isEditing}
                 onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
                 className={`flex h-7 min-w-[6.75rem] items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
                   isEditing
@@ -722,8 +722,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                     : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
                 }`}
               >
-                <LuPencilRuler size={13} />
-                {isEditing ? "Done" : "Edit layout"}
+                {isBuiltIn ? <LuCopy size={13} /> : <LuPencilRuler size={13} />}
+                {isBuiltIn ? "Duplicate to edit" : isEditing ? "Done" : "Edit layout"}
               </button>
             )}
           </div>
