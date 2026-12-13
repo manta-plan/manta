@@ -235,7 +235,38 @@ git tag --list 'mvp-beta.*' --sort=-version:refname
 The preflight looks at the commit and not at the name in `ref`, so a tag passes as long as its commit is on the release branch.
 
 The VM name and the branch are set in [`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml), as `RELEASE_BRANCH`.
-A new release branch needs a change of that line.
+A new release branch needs a change of that line, and of the same line in [`backport.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/backport.yml).
+
+### Getting a fix onto the release branch
+
+The release branch holds only commits that are on `main` already, so a fix goes to `main` first:
+
+1. Put the label `beta` on the PR of the fix, before it is merged.
+2. Merge the PR into `main` as usual.
+   The Backport workflow then opens a second PR, which cherry-picks the commit onto the release branch.
+3. Wait for the checks of the second PR.
+   It merges by itself once they pass.
+
+The fix reaches `app` with the next deployment of the release branch.
+
+For a PR that got the label after its merge, start the workflow by hand: **Actions > Backport > Run workflow**, with the number of the PR.
+
+When the commit does not apply to the release branch, the workflow fails and comments on the merged PR.
+Cherry-pick the commit by hand then, resolve the conflict, and open the PR into the release branch yourself:
+
+```bash
+git fetch origin
+git switch -c backport/<name> origin/release/mvp-beta
+git cherry-pick -x <commit on main>
+git push origin backport/<name>
+```
+
+The workflow depends on two things in the repository's settings:
+
+- A GitHub App opens the second PR, because GitHub starts no checks on a PR that a workflow opens with its own token.
+  The app needs read and write access to the contents and the pull requests of the repository.
+  Its client ID is the repository variable `BACKPORT_APP_CLIENT_ID`, and its private key is the secret `BACKPORT_APP_PRIVATE_KEY`.
+- GitHub lets a PR merge by itself only into a branch that requires something of it, so the release branch needs a ruleset with a required check, such as `all-checks`.
 
 ## Monitoring
 
