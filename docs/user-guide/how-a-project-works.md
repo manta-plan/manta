@@ -79,11 +79,12 @@ Examples are a carbon price that doubles by 2035, a new interconnector to a neig
 You define scenarios in the Model stage, starting from an existing scenario and then changing values or adding components.
 You can change a value for one component, or for every component that matches a type, a carrier, or a location.
 A change sets a value, multiplies it, or adds to it.
-A scenario that you define is a draft, which Manta keeps in your browser until you save it to the project.
-When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
-A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
-A draft with a new component cannot be saved yet.
-A run can start from a saved scenario.
+A scenario that you define starts as a draft, which Manta keeps in your browser until you save it to the project.
+When you save a draft, Manta turns it into a scenario of the project and removes the draft.
+A change that multiplies or adds to the time series of many components makes a large save.
+Manta asks you to confirm a save that takes minutes, and refuses a save that is too large.
+Currently, you cannot save a draft that adds a component.
+Once you have saved a scenario, you can start a run from it.
 
 Manta stores each scenario not as a full copy of the model but as layers of changes on top of the model layer, called patch layers.
 To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
@@ -187,8 +188,8 @@ Once it is frozen, you can print every tab or save them as a PDF from the print 
 
 !!! note "Run, Inspect, and Analyse today"
 
-    A run starts from the saved scenario that you pick, or from the base case by default.
-    A draft that you have not saved to the project cannot be run.
+    Currently, a run starts from the saved scenario that you pick, or from the base case if you pick none.
+    To run a draft, save it to the project first.
     For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
 !!! info "See also"

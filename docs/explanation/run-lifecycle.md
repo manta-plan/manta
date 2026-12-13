@@ -161,8 +161,10 @@ The table artifact is in Prefect's database, which every container reaches throu
 
 `GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run, with the times it started and ended.
 
-The run also says which scenario it started from, its `number` among the runs of that scenario, and the revision of its results once they are published.
-Manta reads these from the project's stores, not from Prefect: the scenario is the one whose reference points to the revision the run started from, and the number counts the runs the project has now, in the order they were created.
+The response also names the scenario that the run started from, the run's `number` among the runs of that scenario, and the revision of its results once they are published.
+Manta reads these from the project's stores, not from Prefect.
+The scenario is the one whose reference points to the revision that the run started from.
+The number is the run's position among the runs that the project has now, in the order they were created.
 `GET /v1/runs?scenario=<name>` lists the runs of one scenario, oldest first by `number`.
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.

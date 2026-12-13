@@ -179,7 +179,8 @@ A run started beyond that limit waits in Prefect until a slot frees up.
 To keep one user from filling that queue, the backend refuses a run from a user who already has `MANTA_MAX_CONCURRENT_RUNS_PER_USER` active runs.
 The blocks pool has no limit of its own.
 One [memory limit and one CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) apply to every block container.
-A playbook runs one block at a time, so the blocks of every run together use at most `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` times the memory limit.
+A playbook runs one block at a time.
+So the blocks of all runs together use at most `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` times the memory limit.
 
 Because a long playbook holds a slot on the playbook worker for its whole length, the limits of the playbook pool follow the number of playbooks expected at once, not the number of steps.
 
