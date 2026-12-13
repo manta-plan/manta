@@ -397,7 +397,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               <>
                 <InputRow
                   label="Scenario"
-                  value={scenarioText(selected.detail ?? selected.run) ?? "Not in this data record"}
+                  value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
                 />
                 <InputRow label="Playbook" value={selected.run.playbook} />
               </>
