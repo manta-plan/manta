@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Concepts
 
-This page defines the terms concepts that Manta uses.
+This page defines the terms and concepts that Manta uses.
 
 ## Project
 
