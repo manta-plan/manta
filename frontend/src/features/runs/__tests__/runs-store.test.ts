@@ -427,6 +427,7 @@ describe("startDraft", () => {
       inputs,
       settings: playbook.default_settings,
       dataRecord,
+      scenario: "scenario-a",
     });
     expect(useRunsStore.getState().drafts).toEqual([]);
     expect(useRunsStore.getState().runs.map((item) => item.id)).toEqual(["run-1"]);

@@ -839,6 +839,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             playbook: draft.playbook,
             ...request,
             dataRecord: draft.dataRecord,
+            scenario: draft.scenarioId,
           });
         } catch (error) {
           set({ startError: toMessage(error, "Failed to create run.") });
