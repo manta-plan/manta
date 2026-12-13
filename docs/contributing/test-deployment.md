@@ -20,15 +20,16 @@ It runs the same stack as [Running Manta locally](https://github.com/manta-plan/
 Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml)).
 The inputs are:
 
-| Input          | Meaning                                                                             |
-| -------------- | ----------------------------------------------------------------------------------- |
-| `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
-| `gcp_project`  | GCP project that hosts the VM                                                       |
-| `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
-| `disk_size_gb` | boot disk size of a new VM, in GB (default 100)                                     |
-| `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
-| `reset_data`   | delete the instance's data (database, files, users) first                           |
-| `dry_run`      | only check the configuration, authentication and permissions                        |
+| Input            | Meaning                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------- |
+| `vm_name`        | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                           |
+| `gcp_project`    | GCP project that hosts the VM                                                      |
+| `machine_type`   | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`) |
+| `disk_size_gb`   | boot disk size of a new VM, in GB (default 100)                                    |
+| `ref`            | branch, tag or SHA to deploy (default `main`)                                      |
+| `reset_data`     | delete the instance's data (database, files) first, and keep the user accounts     |
+| `reset_accounts` | with `reset_data`, also delete the user accounts and the admin login               |
+| `dry_run`        | only check the configuration, authentication and permissions                       |
 
 ## Deploying a new instance
 
@@ -48,7 +49,7 @@ Some settings apply only then, so set them before that first deployment:
 6. To create user accounts on the instance, add it to `USER_SYNC_INSTANCES`, as the [user sync](https://github.com/manta-plan/manta/blob/main/tools/user-sync/README.md) describes.
 
 Keycloak creates the admin login when it starts on an empty database, which is the case on a new VM.
-So an admin login that is set before the first deployment needs no `reset_data`.
+So an admin login that is set before the first deployment needs no reset.
 
 ## Machine type, disk and zone
 
@@ -118,6 +119,20 @@ As a rule, allow one run at once for each physical core of the machine, which is
 On the `c4-highmem-48`, eight backend workers were no faster than four, so the `c4-highmem-96` keeps four.
 The workflow adds a notice to a run that names another machine type and leaves one of these inputs empty.
 
+## Resetting an instance
+
+A deployment keeps the instance's data by default.
+Two inputs of the Deploy form delete it first:
+
+- `reset_data` deletes the projects with their runs and dashboards, the stored files, and Prefect's history.
+  It keeps the user accounts and the admin login, so the same people can sign in afterwards, to an instance with no data.
+  Keycloak holds the accounts in a database of its own, in the Postgres that the backend and Prefect also use: the reset drops every other database there and creates the backend's and Prefect's again, empty.
+- `reset_accounts`, ticked together with `reset_data`, deletes the accounts and the admin login as well, so the instance starts as a new one does.
+  The preflight stops a run that ticks `reset_accounts` alone.
+
+Both keep the certificate of the hostname.
+After a reset with `reset_accounts`, run the [user sync](https://github.com/manta-plan/manta/blob/main/tools/user-sync/README.md) by hand to create the accounts of the user sheet again.
+
 ## How a deployment works
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
@@ -125,7 +140,7 @@ It skips any image that already exists for the commit.
 It then creates the VM and its firewall rules if they don't exist, points a Cloud DNS record at it, and runs [`scripts/deploy/vm-deploy.sh`](https://github.com/manta-plan/manta/blob/main/scripts/deploy/vm-deploy.sh) on the VM.
 The VM builds nothing: it checks out `ref` for the compose files, pulls the images and starts the stack ([`docker/compose-deploy.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-deploy.yaml) points the services at them and adds restart policies).
 The frontend's Caddy gets and renews a Let's Encrypt certificate for the hostname by itself, so nothing else needs to be installed or configured by hand.
-The certificate lives in the `caddy-data` volume and survives redeployments, including `reset_data`.
+The certificate lives in the `caddy-data` volume and survives redeployments, including a [reset](#resetting-an-instance).
 For how HTTPS is configured, see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#https-on-a-domain).
 
 The VM pulls the images without logging in, so the six packages must be public.
@@ -191,12 +206,12 @@ printf %s "$password" | gh secret set MANTA_ADMIN_PASSWORD --env pentest
 The commands print the login once, so store it in a password manager: GitHub does not show a secret again.
 The environment must exist, which it does after the first deployment to the VM, or after you create it under **Settings > Environments**.
 
-Then deploy with `reset_data` ticked.
-Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
-Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
-To rotate the login, set both secrets again and deploy with `reset_data` again.
+Then deploy with `reset_data` and `reset_accounts` ticked.
+Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data and its accounts first.
+Without the two inputs the deployment succeeds and `manta-admin` can still sign in.
+To rotate the login, set both secrets again and deploy with `reset_data` and `reset_accounts` again.
 
-A new instance needs no `reset_data`: set both secrets before its first deployment, as [Deploying a new instance](#deploying-a-new-instance) describes.
+A new instance needs no reset: set both secrets before its first deployment, as [Deploying a new instance](#deploying-a-new-instance) describes.
 
 ## The release instance
 

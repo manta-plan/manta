@@ -154,8 +154,8 @@ Two runs for the same VM never overlap: the second waits for the first.
 A run that starts while the instance is being deployed fails, because the stack is down during a deployment.
 It changes nothing, and the next hourly run applies the sheet.
 
-A deployment with `reset_data` deletes the accounts.
-Run the sync by hand after it, and the run creates them again with the passwords in the sheet.
+A deployment with `reset_data` keeps the accounts.
+One with `reset_accounts` as well deletes them: run the sync by hand after it, and the run creates them again with the passwords in the sheet.
 
 ## Reading a run
 

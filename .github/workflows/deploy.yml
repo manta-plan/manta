@@ -67,7 +67,11 @@ on:
         default: main
         type: string
       reset_data:
-        description: Delete the instance's data (database, files, users) first
+        description: Delete the instance's data (database, files) first, and keep the user accounts
+        type: boolean
+        default: false
+      reset_accounts:
+        description: With reset_data, also delete the user accounts and the admin login
         type: boolean
         default: false
       dry_run:
@@ -146,7 +150,11 @@ on:
         default: main
         type: string
       reset_data:
-        description: Delete the instance's data (database, files, users) first
+        description: Delete the instance's data (database, files) first, and keep the user accounts
+        type: boolean
+        default: false
+      reset_accounts:
+        description: With reset_data, also delete the user accounts and the admin login
         type: boolean
         default: false
       dry_run:
@@ -209,6 +217,8 @@ jobs:
         env:
           GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
           GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          RESET_DATA: ${{ inputs.reset_data }}
+          RESET_ACCOUNTS: ${{ inputs.reset_accounts }}
         run: |
           failed=0
           for name in GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT GCP_ZONE; do
@@ -232,6 +242,10 @@ jobs:
           fi
           if ! [[ "$GCP_PROJECT" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
             echo "::error::gcp_project is not a valid GCP project ID."
+            failed=1
+          fi
+          if [ "$RESET_ACCOUNTS" = "true" ] && [ "$RESET_DATA" != "true" ]; then
+            echo "::error::reset_accounts is ticked without reset_data. It deletes the user accounts together with the data, so tick reset_data as well, or untick reset_accounts."
             failed=1
           fi
           exit "$failed"
@@ -398,6 +412,7 @@ jobs:
       - name: Deploy to the VM
         env:
           RESET_DATA: ${{ inputs.reset_data }}
+          RESET_ACCOUNTS: ${{ inputs.reset_accounts }}
           # Optional: the host address the frontend publishes 80 and 443 on
           # (default: every interface). Set it as a repository variable, or as
           # a variable of this VM's environment to override the repository's.
@@ -415,6 +430,9 @@ jobs:
           fi
           if [ "$RESET_DATA" = "true" ]; then
             args="$args --reset-data"
+          fi
+          if [ "$RESET_ACCOUNTS" = "true" ]; then
+            args="$args --reset-accounts"
           fi
           bash scripts/deploy/gcp-ssh.sh "sudo bash -s -- $args" < scripts/deploy/vm-deploy.sh
 
@@ -488,6 +506,7 @@ jobs:
           VM_CREATED: ${{ needs.deploy.outputs.vm_created }}
           REF: ${{ inputs.ref }}
           RESET_DATA: ${{ inputs.reset_data }}
+          RESET_ACCOUNTS: ${{ inputs.reset_accounts }}
           ACTOR: ${{ github.triggering_actor }}
         run: |
           if [ -z "$DISCORD_WEBHOOK_URL" ]; then
@@ -504,6 +523,11 @@ jobs:
             true) new_vm="yes" ;;
             false) new_vm="no" ;;
             *) new_vm="unknown" ;;
+          esac
+          case "$RESET_DATA,$RESET_ACCOUNTS" in
+            true,true) reset="data and accounts" ;;
+            true,*) reset="data, accounts kept" ;;
+            *) reset="no" ;;
           esac
           if [ -n "$SHA" ]; then
             commit="[\`${SHA:0:7}\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA) ($REF)"
@@ -522,7 +546,7 @@ jobs:
             --arg actor "$ACTOR" \
             --arg result "$RESULT" \
             --arg new_vm "$new_vm" \
-            --arg reset_data "$RESET_DATA" \
+            --arg reset "$reset" \
             '{
               username: "Manta deploy",
               embeds: [{
@@ -537,7 +561,7 @@ jobs:
                   {name: "Triggered by", value: $actor, inline: true},
                   {name: "Result", value: $result, inline: true},
                   {name: "New VM", value: $new_vm, inline: true},
-                  {name: "Data reset", value: $reset_data, inline: true}
+                  {name: "Reset", value: $reset, inline: true}
                 ]
               }]
             }')
