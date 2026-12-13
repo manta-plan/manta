@@ -110,7 +110,7 @@ The colours, their meanings, and the other rules for a diagram are in [the docs-
 An explanation page describes Manta as it is built, and text about a planned state is labelled.
 The index of the in-app chat splits a page at its headings, so each piece of a labelled section starts with its label.
 
-A page that is planned as a whole, such as [What Manta will become](../explanation/roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
+A page that is planned as a whole, such as [What Manta will become](../roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
 
 ```yaml
 ---
@@ -126,7 +126,7 @@ On any other page, put the planned text in a section of its own, and start the s
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
+    [What Manta will become](../../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 ```
 
 Link the section of What Manta will become that covers the plan, because that section names the milestone.
@@ -138,7 +138,7 @@ Manta currently reads a catalogue without checking the number.
 
 !!! note "Checking the catalogue version"
 
-    We plan to have the backend check `catalogue_version` when it starts, as [What Manta will become](../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
+    We plan to have the backend check `catalogue_version` when it starts, as [What Manta will become](../../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
 ```
 
 Every limit that a plan lifts is followed by the plan or a link to it.

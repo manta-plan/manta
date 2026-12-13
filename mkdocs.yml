@@ -175,9 +175,10 @@ nav:
       - Deployment and security:
           - Deployment: explanation/deployment/deployment.md
           - Trust boundaries: explanation/deployment/trust-boundaries.md
-      - Roadmap and open questions:
-          - What Manta will become: explanation/roadmap/what-manta-will-become.md
-          - Open questions: explanation/roadmap/open-questions.md
+  - Roadmap:
+      - roadmap/index.md
+      - What Manta will become: roadmap/what-manta-will-become.md
+      - Open questions: roadmap/open-questions.md
   - Reference:
       - reference/index.md
       - Playbook syntax: reference/playbook/syntax.md

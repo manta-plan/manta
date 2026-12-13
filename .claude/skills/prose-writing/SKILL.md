@@ -107,7 +107,7 @@ The explanation pages under `docs/explanation/` were revised to this standard, a
   "We plan to support data records that follow a common schema." "Our goal is to support as many modelling frameworks as the community is able to contribute."
 - **A limit comes with what the reader can do currently and with the plan beyond it.**
   State what Manta does "currently", then what that means for the reader, then the plan as "We plan to …" or "Our goal is …".
-  Put the plan in a sentence, a `note`, or a `warning` right after the limit, and link the section of `docs/explanation/roadmap/what-manta-will-become.md` or the current page that tracks it.
+  Put the plan in a sentence, a `note`, or a `warning` right after the limit, and link the section of `docs/roadmap/what-manta-will-become.md` or the current page that tracks it.
   Never write "will support".
 - **State what Manta does and what the reader gains, not what cannot happen.**
   "Manta runs the block in a container built from that environment. This isolation ensures that blocks with conflicting dependencies can run in the same playbook."

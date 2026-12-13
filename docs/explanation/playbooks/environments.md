@@ -79,7 +79,7 @@ It contains `runner` and `playbook` but no playbook library.
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
+    [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
 
 - We plan for a playbook library to live in a repository of its own, and to build and publish the image of its blocks there.
 - Its catalogue and its playbooks then reach a running backend without a change to the Manta repository, which [issue #188](https://github.com/manta-plan/manta/issues/188) tracks.

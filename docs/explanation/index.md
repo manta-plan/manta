@@ -49,9 +49,7 @@ For operators, who deploy and run Manta, and for people who review its security.
 - [Deployment](deployment/deployment.md): where Manta runs today, what each place requires, and what changes on Kubernetes.
 - [Trust boundaries](deployment/trust-boundaries.md): whose code runs where, and what that code can reach.
 
-## Roadmap and open questions
+## Planned work
 
-For every reader who asks what Manta will become, or which questions are still open.
-
-- [What Manta will become](roadmap/what-manta-will-become.md): the parts that are designed and not built, with the milestone of each.
-- [Open questions](roadmap/open-questions.md): the design questions still to answer, and the options for each.
+These pages describe Manta as it is built today.
+For the parts that are designed and not built, and the design questions that are still open, see the [roadmap](../roadmap/index.md).

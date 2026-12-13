@@ -10,7 +10,7 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta is a web platform for energy system studies.
 A study in Manta is a project.
 Its stages are: sign in, open a project, bring in a model, define scenarios, run a playbook, inspect the results, and report on them.
-The [user guide](user-guide/index.md) describes each stage and what the web app supports in it.
+The [user guide](user-guide/index.md) describes each stage, and the [roadmap](roadmap/index.md#what-the-web-app-supports-today) lists what the web app supports in it.
 
 ## The parts of Manta
 
@@ -36,17 +36,18 @@ Funders, stakeholders, and project managers may need no other path.
 1. [Manta's purpose](user-guide/purpose.md) explains the problem Manta answers.
 2. [The parts of Manta](explanation/parts.md) describes what Manta is made of and what is built today.
 3. [Users and scope](user-guide/scope.md) describes Manta's target users and where it is meant to run.
-4. [What Manta will become](explanation/roadmap/what-manta-will-become.md) describes the parts that are designed and not built, with the milestone of each.
+4. [What Manta will become](roadmap/what-manta-will-become.md) describes the parts that are designed and not built, with the milestone of each.
 5. [Technology choices](explanation/technology-choices.md) explains why Manta is built on each of its main technologies, and what each choice costs.
 
 ### App users
 
 This path is for analysts and modellers who use the web app.
 
-1. The [user guide](user-guide/index.md) describes a study from model to results, and what the web app supports today.
-2. [Start and follow a run](howto/start-and-follow-a-run.md) shows how to run a playbook on a model.
-3. [Prepare a PyPSA model for Manta](howto/prepare-pypsa-model.md) shows how to store a PyPSA model as a data record that Manta can open.
-4. [What Manta will become](explanation/roadmap/what-manta-will-become.md) describes the features that are planned and not in Manta today.
+1. The [user guide](user-guide/index.md) describes a study from model to results.
+2. The [roadmap](roadmap/index.md#what-the-web-app-supports-today) lists what the web app supports today, and what we plan to add to each stage.
+3. [Start and follow a run](howto/start-and-follow-a-run.md) shows how to run a playbook on a model.
+4. [Prepare a PyPSA model for Manta](howto/prepare-pypsa-model.md) shows how to store a PyPSA model as a data record that Manta can open.
+5. [What Manta will become](roadmap/what-manta-will-become.md) describes the features that are planned and not in Manta today.
 
 ### Modelling tool developers
 
@@ -104,6 +105,6 @@ This path is for people who deploy and run Manta, and for people who review its 
 2. [Deployment](explanation/deployment/deployment.md) explains where Manta runs today, and what each place requires.
 3. [Trust boundaries](explanation/deployment/trust-boundaries.md) explains whose code runs where, and what that code can reach.
 4. [Technology choices](explanation/technology-choices.md) explains why Manta is built on each of its main technologies.
-5. [What Manta will become](explanation/roadmap/what-manta-will-become.md#deployment-and-security) describes the planned deployment on Kubernetes and on an organisation's own servers.
+5. [What Manta will become](roadmap/what-manta-will-become.md#deployment-and-security) describes the planned deployment on Kubernetes and on an organisation's own servers.
 6. [Full stack](installation/full-stack.md) shows how to start every part on one machine.
 7. [Test deployment](contributing/test-deployment.md) shows how the core team sets up its test instance.

@@ -98,7 +98,7 @@ The backend and the workers can therefore each restart without the other noticin
 
     Currently Manta has no Kubernetes deployment.
     This section describes the planned production target.
-    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) names its milestone and the issues that track it.
+    [What Manta will become](../../roadmap/what-manta-will-become.md#kubernetes) names its milestone and the issues that track it.
 
 On Kubernetes, each block step runs as a Kubernetes Job.
 The block worker runs no flow itself.
@@ -175,7 +175,7 @@ Running on Kubernetes requires four changes:
 - The [work pool](../platform/orchestration.md#work-pools-and-workers) for blocks changes to the type `kubernetes`, so that each step runs in a pod of its own.
   The pool for playbooks stays a `process` pool.
 - Kubernetes manifests create the workers, with the image, namespace, service account, secrets, and resource limits of each, in a repository of their own.
-- Blocks declare their [resource requirements](../roadmap/what-manta-will-become.md#resource-requirements).
+- Blocks declare their [resource requirements](../../roadmap/what-manta-will-become.md#resource-requirements).
 - Each step pod gets credentials for the data of its own run only.
   A network policy allows the pod to reach only the Prefect API and the object store.
 
@@ -200,7 +200,7 @@ No change needs a new deployment, because both deployments take the block and th
 No change needs a new pool or worker, because one docker pool serves every environment.
 The cost that remains comes from where the playbook library lives.
 Because it sits in this repository, a change to it also changes the backend and the images.
-[What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
+[What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
 

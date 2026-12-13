@@ -36,7 +36,7 @@ Manta sits on top of existing open-source tools; it does not replace or rebuild 
 The modelling itself happens in a tool such as [PyPSA](https://pypsa.org), with a solver like [HiGHS](https://highs.dev), and Manta calls that tool inside a block in a container.
 Because the tool runs inside the block, the platform depends on no modelling tool.
 Currently, every block uses PyPSA, and the web app and the data records follow a schema like PyPSA's.
-We plan to add blocks that use [other modelling tools](roadmap/what-manta-will-become.md#other-modelling-frameworks).
+We plan to add blocks that use [other modelling tools](../roadmap/what-manta-will-become.md#other-modelling-frameworks).
 For the technology behind each part, see [Technology choices](technology-choices.md).
 
 ## How the parts work together
@@ -81,7 +81,7 @@ Its four parts work only together.
 The web app is the set of pages that a user works in, from signing in to analysing results.
 It runs in the user's browser, and it gets everything it shows from the backend and from a datarecord session.
 Today a user can create a project, view its model, start and follow a run, and build dashboards of the results.
-For the full list by stage, see [what the web app supports today](../user-guide/index.md#what-the-web-app-supports-today).
+For the full list by stage, see [what the web app supports today](../roadmap/index.md#what-the-web-app-supports-today).
 
 ### Backend
 
@@ -89,7 +89,7 @@ The backend is the service that the web app talks to.
 It keeps accounts, projects, and runs.
 The backend hands each run to the runner and reads the state of the run back.
 Because of this handover, the backend depends on no modelling tool, and a long run continues while the backend restarts.
-We plan to add more application logic to the backend, such as collaboration and [access by role](roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
+We plan to add more application logic to the backend, such as collaboration and [access by role](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
 
 ### Runner
 
@@ -170,7 +170,7 @@ The table below shows the guide to read before you change each part.
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    Our [website](https://manta-plan.org/#roadmap) has our high-level roadmap, [What Manta will become](roadmap/what-manta-will-become.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
+    Our [website](https://manta-plan.org/#roadmap) has our high-level roadmap, [What Manta will become](../roadmap/what-manta-will-become.md) has the detail, and the [milestones](https://github.com/manta-plan/manta/milestones) track the work.
 
 - We plan for a playbook library to live in a repository of its own.
   A new block or a new modelling tool then requires no change to Manta.

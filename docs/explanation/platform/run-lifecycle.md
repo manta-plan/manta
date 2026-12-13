@@ -79,7 +79,7 @@ The backend reads that file from the installed package and passes it to every ru
 
 All three come from the same package in this repository.
 To add a block, you currently update all three: regenerate the catalogue, rebuild the block image, and run the backend with the new `playbook-library`.
-[What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
+[What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how that is meant to change.
 
 ## While a user prepares a run
 
@@ -118,7 +118,7 @@ The request currently states the starting record, as a store URL and a revision 
 
 !!! note "Runs that start from a project's model"
 
-    We plan to record in Manta's own database the layers of a data record that each run reads and writes, as [The layers of a run](../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
+    We plan to record in Manta's own database the layers of a data record that each run reads and writes, as [The layers of a run](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
 
 The flow run receives the playbook as its document, not as a name.
 The run uses the playbook as it was at step 5, even if the library changes a second later.
@@ -304,7 +304,7 @@ The web app currently shows the run's state, its log, and the log of each step, 
 
 !!! note "A run's results in Manta's database"
 
-    We plan to record the layers that a run wrote in Manta's own database, so that Manta lists a run's results without asking Prefect, as [The layers of a run](../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
+    We plan to record the layers that a run wrote in Manta's own database, so that Manta lists a run's results without asking Prefect, as [The layers of a run](../../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
 
 From this lifecycle, you can judge where a new kind of failure is caught.
 A problem that the catalogue can describe is caught before the run starts.

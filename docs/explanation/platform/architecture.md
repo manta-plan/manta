@@ -80,12 +80,12 @@ Its block image is built on the local machine.
 
 !!! note "Playbook libraries outside this repository"
 
-    We plan to move `playbook-library` to a repository of its own, and to have each playbook library build and publish its own image, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+    We plan to move `playbook-library` to a repository of its own, and to have each playbook library build and publish its own image, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
 The identity provider is currently the only external system that Manta talks to.
-We plan to connect Manta to [a licence server for commercial solvers](../roadmap/what-manta-will-become.md#solver-licences) and to [the identity provider that an organisation already runs](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
+We plan to connect Manta to [a licence server for commercial solvers](../../roadmap/what-manta-will-become.md#solver-licences) and to [the identity provider that an organisation already runs](../../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
 
 ## The packages and their dependencies
 
@@ -148,7 +148,7 @@ A comment in `backend/pyproject.toml` marks the dependency as a shortcut.
 
 !!! note "A backend without playbook libraries"
 
-    We plan to stop the backend importing any playbook library, so that the catalogue and the playbooks of a library reach the backend through routes for syncing, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+    We plan to stop the backend importing any playbook library, so that the catalogue and the playbooks of a library reach the backend through routes for syncing, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
 
 The backend imports `playbook` itself, rather than talking to Prefect alone.
 With Prefect alone, the backend could start runs, but it could neither check a playbook nor describe its blocks.
@@ -277,7 +277,7 @@ The other explanation pages go deeper into one part each:
 - [Deployment](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
 - [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are, and what crosses each one.
 - [Technology choices](../technology-choices.md) explains why Manta uses each of its main technologies, and which alternative each one replaced.
-- [What Manta will become](../roadmap/what-manta-will-become.md) and [Open questions](../roadmap/open-questions.md) cover what is not built yet.
+- [What Manta will become](../../roadmap/what-manta-will-become.md) and [Open questions](../../roadmap/open-questions.md) cover what is not built yet.
 
 The reference pages list the interfaces:
 

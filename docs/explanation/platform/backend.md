@@ -56,7 +56,7 @@ It then starts the `run-playbook` flow run and records it, and later reads the r
 
 The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
 It currently stores no playbook of its own, and serves neither the catalogue nor a drawing of a playbook.
-We plan to [store playbooks in each project](../roadmap/what-manta-will-become.md#playbooks-that-users-write) and to add [routes that return the catalogue and a drawing of a playbook](../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook).
+We plan to [store playbooks in each project](../../roadmap/what-manta-will-become.md#playbooks-that-users-write) and to add [routes that return the catalogue and a drawing of a playbook](../../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook).
 
 !!! info "See also"
 

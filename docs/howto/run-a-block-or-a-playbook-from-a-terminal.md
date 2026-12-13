@@ -37,7 +37,7 @@ Today the [playbook README](https://github.com/manta-plan/manta/blob/main/playbo
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../explanation/roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) lists the work it needs.
+    [What Manta will become](../roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) lists the work it needs.
 
 Currently, no command runs a whole playbook, so a playbook runs from Python.
 We plan to add one, which [issue #122](https://github.com/manta-plan/manta/issues/122) tracks, and this guide then describes it.

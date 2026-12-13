@@ -31,8 +31,8 @@ Paths are relative to `docs/explanation/`, and an outline is a page or a section
 | Sign-in and access, `platform/sign-in.md`               | Not written. It was left out in review.                                                                              |
 | Deployment, `deployment/deployment.md`                  | The sections on one virtual machine, and on the path from code to a running container, are outlines.                 |
 | Trust boundaries, `deployment/trust-boundaries.md`      | Outline, with the security section of Deployment topology and a section on third-party blocks as text.               |
-| What Manta will become                                  | Written.                                                                                                             |
-| Open questions                                          | Six questions. The other seven are issues, and four of those issues are [drafts](#issues-to-open).                    |
+| What Manta will become, `../roadmap/what-manta-will-become.md` | Written.                                                                                                             |
+| Open questions, `../roadmap/open-questions.md` | Six questions. The other seven are issues, and four of those issues are [drafts](#issues-to-open).                    |
 
 The table below shows the pages outside `docs/explanation/` that the reading paths lead to.
 

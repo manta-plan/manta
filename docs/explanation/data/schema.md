@@ -50,7 +50,7 @@ It is for data engineers who know tables and schemas and have not read the platf
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../roadmap/what-manta-will-become.md#the-schema-of-a-data-record) lists the work it needs.
+    [What Manta will become](../../roadmap/what-manta-will-become.md#the-schema-of-a-data-record) lists the work it needs.
 
 - We plan to move to a schema that is less tied to one modelling framework.
 - Others are working on such a schema.

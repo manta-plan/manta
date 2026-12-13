@@ -12,7 +12,7 @@ This page explains the problem Manta answers, the kind of application it is, and
 !!! warning "Manta is still under development"
 
     This page describes what Manta is designed to become.
-    For more detail on the web app's current functionality, see the [user guide](index.md#what-the-web-app-supports-today).
+    For more detail on the web app's current functionality, see the [user guide](../roadmap/index.md#what-the-web-app-supports-today).
 
 ## The usability barrier
 

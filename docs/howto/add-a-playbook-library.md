@@ -33,7 +33,7 @@ Adding a library requires a change to this repository in three places:
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../explanation/roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
+    [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
 
 We plan to let a library reach Manta from its own repository, which [issue #188](https://github.com/manta-plan/manta/issues/188) tracks.
 Once that work is done, the guide will have these sections:

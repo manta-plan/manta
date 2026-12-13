@@ -57,7 +57,8 @@ Six rules follow from that.
 2. [The parts of Manta](../../explanation/parts.md) is the one page that every reader shares.
    It needs no knowledge of code, and a reader who does not change Manta can stop there.
    [Manta's purpose](../../user-guide/purpose.md) and [Users and scope](../../user-guide/scope.md) stay in the user guide.
-3. The folders of `docs/` and the sections of the site's top bar stay as they are, one for each kind of page.
+3. The folders of `docs/` and the sections of the site's top bar stay one for each kind of page, with one addition.
+   A Roadmap section, `docs/roadmap/`, contains the pages about what is built, what is planned, and what is still open.
    The docs home page, `docs/index.md`, gets a reading path for each reader: an ordered list of links across those folders.
    Explanation pages get the reader tags that the how-to guides have, and three tags are added: Everyone, Data engineers, and Operators.
 4. A page describes Manta as it is built.
@@ -120,7 +121,7 @@ The nav section is renamed from Architecture and design to How Manta works.
 "Explanation" is the Diátaxis name, and a reader who has not met Diátaxis does not know it.
 "Concepts" is the usual name on other docs sites, and the user guide already has a page with that name.
 
-The section has two pages at the root of `docs/explanation/` and five groups.
+The section has two pages at the root of `docs/explanation/` and four groups.
 Each group is a subfolder.
 The landing page of the section introduces each group, and a group gets an `index.md` of its own when its list of pages outgrows that page.
 
@@ -131,7 +132,6 @@ The landing page of the section introduces each group, and a group gets an `inde
 | Data                       | `data/`       | Data engineers            | Data records, The data schema, How the web app reads a data record                                    |
 | Platform                   | `platform/`   | Manta developers          | Architecture, The web app, The backend, Orchestration with Prefect, Run lifecycle, Sign-in and access |
 | Deployment and security    | `deployment/` | Operators                 | Deployment, Trust boundaries                                                                          |
-| Roadmap and open questions | `roadmap/`    | Everyone                  | What Manta will become, Open questions                                                                |
 
 Eleven of the eighteen pages are new or are split from a longer page.
 Sixteen of the eighteen exist after the first pull request.
@@ -148,16 +148,20 @@ The list below describes six of the pages:
   [Data records](../../explanation/data/data-records.md) does the same for `datarecord`, and links to its docs for the rest.
 - [The data schema](../../explanation/data/schema.md) describes the schema of a data record today, which follows PyPSA's data structure.
   Its planned section says only that Manta plans to move to a schema that is less tied to one framework.
-- [Open questions](../../explanation/roadmap/open-questions.md) keeps the questions that someone outside the team can weigh in on, such as how far Manta trusts a third-party block.
+- [Open questions](../../roadmap/open-questions.md) is in the Roadmap section, and keeps the questions that someone outside the team can weigh in on, such as how far Manta trusts a third-party block.
   A question about how the team builds something inside Manta becomes an issue.
 
 ### Built and planned
 
-[What Manta will become](../../explanation/roadmap/what-manta-will-become.md) describes Manta as it is designed to be, part by part.
+The Roadmap section is a section of the top bar and a folder of its own, `docs/roadmap/`, because its pages are for every reader and cover every part of Manta.
+Its landing page has the table of [what the web app supports today](../../roadmap/index.md#what-the-web-app-supports-today), which is the one list of what works now.
+The last column of the table describes what is planned for each stage, with a link to each issue that tracks it.
+The section has two more pages, What Manta will become and Open questions.
+
+[What Manta will become](../../roadmap/what-manta-will-become.md) describes Manta as it is designed to be, part by part.
 It covers the milestones after the MVP, and each of its sections names its milestone with a link to that milestone on GitHub.
 It replaces Planned changes.
 It is for every reader, so it stays short, and the technical detail of a planned change is in a planned section on the page of its part.
-It links to the table of [what the web app supports today](../../user-guide/index.md#what-the-web-app-supports-today), which stays the one list of what works now.
 
 Text that describes a planned state is labelled in two ways:
 
@@ -239,12 +243,13 @@ A separate issue is work that the plan lists and the first pull request does not
 | Where                                                                                | Change                                                                                                                                                              | When                               |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
 | `docs/index.md`                                                                      | The Where to start list becomes the reading paths, and the diagram of the parts is redrawn in draw.io.                                                              | First pull request                 |
-| `mkdocs.yml`                                                                         | The nav section is renamed and gets its groups. `tags_allowed` gets three tags. `extra_javascript` gets the pan and zoom script.                                    | First pull request, then each page |
+| `mkdocs.yml`                                                                         | The nav section is renamed and gets its groups, and a Roadmap section is added. `tags_allowed` gets three tags. `extra_javascript` gets the pan and zoom script.                                    | First pull request, then each page |
+| `docs/roadmap/` | A new folder and nav section, Roadmap, with a landing page, What Manta will become, and Open questions. | First pull request, then each page |
 | `docs/static/`                                                                       | A folder `diagrams/` for the draw.io files, the pan and zoom script, and the Panzoom library.                                                                        | First pull request                 |
 | `REUSE.toml`                                                                         | An entry for the licence of the draw.io files.                                                                                                                      | First pull request                 |
 | `docs/contributing/docs.md`                                                          | Two new sections: how to edit a diagram, and how to label planned text.                                                                                             | First pull request                 |
 | `.claude/skills/docs-writing/SKILL.md`, `.claude/skills/prose-writing/SKILL.md`      | The first gets the groups, the page rules, the legend, and the rules for a draw.io file. The second names six readers where it names two today, and its Voice rule links What Manta will become in place of Planned changes.                | First pull request                 |
-| `docs/user-guide/`                                                                   | No page moves. The warnings on three pages get the same title, Planned. Two diagrams are offered to its authors: a study with the parts behind each stage, and the concepts. | Separate issue                |
+| `docs/user-guide/`                                                                   | The table of what the web app supports today moves from `index.md` to `docs/roadmap/index.md`, and no page moves. The warnings on three pages get the same title, Planned. Two diagrams are offered to its authors: a study with the parts behind each stage, and the concepts. | Separate issue                |
 | `docs/howto/`                                                                        | Three stubs: write a block and run a playbook on your laptop, run a block or a playbook from a terminal, and add a playbook library to Manta.                       | First pull request, then separate issues |
 | `docs/reference/`                                                                    | One stub: the schema of a data record.                                                                                                                              | First pull request, then a separate issue |
 | The chat's docs index, in the backend                                                | The tool that builds the index reads the two labels for planned text.                                                                                               | Separate issue, after PR #571      |

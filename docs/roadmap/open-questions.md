@@ -59,7 +59,7 @@ These questions are open:
 
 These questions matter little while Manta uses public data and blocks that the team reviews.
 But because they shape the architecture more than any other security question, answering them late costs the most.
-[Trust boundaries](../deployment/trust-boundaries.md) describes whose code runs where today.
+[Trust boundaries](../explanation/deployment/trust-boundaries.md) describes whose code runs where today.
 
 ## Design questions
 
@@ -75,7 +75,7 @@ But a block that changes its settings then breaks saved playbooks, without their
 
 The question does not arise today.
 The playbooks and the blocks are in one repository, and its tests run them together, so a block cannot change without the playbooks that use it.
-[Technology choices](../technology-choices.md#one-repository-for-all-packages) gives this as one reason for the single repository.
+[Technology choices](../explanation/technology-choices.md#one-repository-for-all-packages) gives this as one reason for the single repository.
 The question arises when `playbook-library` moves to a repository of its own, and when users write or upload playbooks in the web app.
 
 Reproducible analysis is a goal of milestone M4, which argues for pinning.

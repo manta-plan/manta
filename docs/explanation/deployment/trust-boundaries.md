@@ -70,14 +70,14 @@ A block container gets the Prefect API address, the object store address and cre
 It gets no credentials for the application database or the identity provider.
 
 Third-party block code runs inside this tier, so these rules and the planned rules below are what contain it.
-[Open questions](../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
+[Open questions](../../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about it.
 
 ### Planned rules
 
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
+    [What Manta will become](../../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 
 We plan three more rules for a deployment on Kubernetes:
 
@@ -88,14 +88,14 @@ We plan three more rules for a deployment on Kubernetes:
 ## Third-party blocks
 
 Every block in the MVP is written by the Manta team and is in the Manta repository, so every block passes the project's code review.
-[Open questions](../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about third-party blocks.
+[Open questions](../../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about third-party blocks.
 
 ### Blocks from the community and from an organisation
 
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
+    [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) lists the work it needs.
 
 We expect every block and playbook in `playbook-library` to stay in a repository that the community owns and reviews in M4 as well.
 A contributed block or playbook then passes peer review and security checks there.

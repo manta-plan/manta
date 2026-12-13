@@ -59,6 +59,9 @@ Rationale about the code itself goes in the PR, not on a page.
   `Manta developers` change Manta.
 - How Manta works (`docs/explanation/`) contains the explanation pages, arranged by part of Manta.
   [Explanation pages](#explanation-pages) lists the groups and their readers.
+- Roadmap (`docs/roadmap/`) states what is built, what is planned, and what is still open, for every reader.
+  Its landing page has the table of what the web app supports today, and the last column of that table describes the plan for each stage, with a link to each issue that tracks it.
+  Its other pages are What Manta will become and Open questions.
 - Reference (`docs/reference/`) holds the Python API of `playbook` and `runner` and the REST API.
 - Contributing (`docs/contributing/`) is the section for someone who changes Manta, last in the nav.
   Its pages pull their content from `CONTRIBUTING.md` and the package READMEs.
@@ -90,7 +93,6 @@ The table below shows each group, its subfolder of `docs/explanation/`, and the 
 | Data | `data/` | `Data engineers` |
 | Platform | `platform/` | `Manta developers` |
 | Deployment and security | `deployment/` | `Operators` |
-| Roadmap and open questions | `roadmap/` | `Everyone` |
 
 A subfolder appears with the first page that goes into it, and the [plan of the ADR](../../../docs/contributing/decisions/0621-technical-docs-by-part/plan.md) lists the pages that are still to write.
 A page of a group requires [The parts of Manta](../../../docs/explanation/parts.md) and no page of another group.

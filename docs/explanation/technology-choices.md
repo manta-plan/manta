@@ -48,7 +48,7 @@ It requires no server, and it works offline.
 We rejected it because every user then needs permission to install it, and a computer large enough for their model.
 
 A web app has a cost: someone has to run an instance, with its servers, its sign-in, and its upgrades.
-Open Energy Transition hosts the instance of the first public version, and [What Manta will become](roadmap/what-manta-will-become.md#kubernetes) describes the plan for a deployment on an organisation's own servers.
+Open Energy Transition hosts the instance of the first public version, and [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) describes the plan for a deployment on an organisation's own servers.
 
 ## A container for each block
 
@@ -91,7 +91,7 @@ Prefect has a cost: an instance has a Prefect server and its database to run, an
 !!! warning "Planned"
 
     This section describes work that is not built yet.
-    [What Manta will become](roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
+    [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 
 Today Manta runs with Docker Compose, on a developer's laptop and on the single virtual machine that hosts the MVP for beta testing.
 We plan to run it in production on Kubernetes, the open-source system that runs containers across a group of machines.
@@ -104,7 +104,7 @@ We chose Kubernetes for two reasons:
 Kubernetes has two costs.
 A cluster requires more skill to run than one machine does.
 It also leaves out high-performance computing clusters, where a scheduler starts every job.
-For those, we plan [a command that runs a playbook](roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) without running Manta.
+For those, we plan [a command that runs a playbook](../roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) without running Manta.
 [Deployment](deployment/deployment.md#kubernetes) describes the planned target in detail.
 
 ## `datarecord` with DuckDB
@@ -151,7 +151,7 @@ Keycloak can also pass a sign-in to the identity provider that an organisation a
 The alternative was to build sign-in into the backend.
 
 Keycloak has a cost: it is a large service with a database of its own, and a small instance has to run and configure it.
-[What Manta will become](roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records) describes the planned sign-in through an organisation's own identity provider.
+[What Manta will become](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records) describes the planned sign-in through an organisation's own identity provider.
 
 ## One repository for all packages
 
@@ -168,5 +168,5 @@ We chose one repository for three reasons:
 The alternative was a repository for each package, each with versions of its own.
 
 One repository has a cost: a new block or a new modelling framework requires a change to Manta's repository, and no package has a version of its own.
-We plan to move `playbook-library` to a repository of its own, as [What Manta will become](roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
-A playbook then has to state which blocks it was written for, which is an [open question](roadmap/open-questions.md#catalogue-versions-and-pinned-playbooks).
+We plan to move `playbook-library` to a repository of its own, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+A playbook then has to state which blocks it was written for, which is an [open question](../roadmap/open-questions.md#catalogue-versions-and-pinned-playbooks).

@@ -12,14 +12,14 @@ SPDX-License-Identifier: CC-BY-4.0
 # What Manta will become
 
 This page describes the parts of Manta that are designed and not built, and what exists in place of each one today.
-It is for everyone who wants to know where Manta is going, and it assumes you have read [The parts of Manta](../parts.md).
+It is for everyone who wants to know where Manta is going, and it assumes you have read [The parts of Manta](../explanation/parts.md).
 Questions that are not decided yet are on [Open questions](open-questions.md).
 
 !!! warning "Planned"
 
     Everything on this page describes how Manta is meant to work, not how it works today.
     Each section states what exists today first.
-    For the features you can use now, see [what the web app supports today](../../user-guide/index.md#what-the-web-app-supports-today).
+    For the features you can use now, see [what the web app supports today](index.md#what-the-web-app-supports-today).
 
 ## Milestones
 
@@ -83,7 +83,7 @@ We plan to add one, so that a playbook can run from a terminal, for example on a
 Today every block uses PyPSA, and the web app and the data records follow the data structure of PyPSA.
 Our goal is to support as many modelling frameworks as the community is able to contribute.
 [Issue #121](https://github.com/manta-plan/manta/issues/121) tracks the use of a framework other than PyPSA in M5.
-To prepare a framework today, see [Prepare a modelling framework or workflow for Manta](../../howto/prepare-for-manta.md).
+To prepare a framework today, see [Prepare a modelling framework or workflow for Manta](../howto/prepare-for-manta.md).
 
 ## Data
 
@@ -162,7 +162,7 @@ We plan three changes in M4, for organisations that handle confidential data:
 Today Manta runs as a Docker Compose stack, on a developer's laptop and on the one virtual machine of the hosted instance.
 We plan to run Manta on Kubernetes, in the cloud and on an organisation's own servers.
 Each step of a run then runs in a pod of its own, with the resources that its block declares and with credentials for the data of its own run only.
-To learn more about that target and the changes it requires, see [Deployment](../deployment/deployment.md#kubernetes).
+To learn more about that target and the changes it requires, see [Deployment](../explanation/deployment/deployment.md#kubernetes).
 
 This work is in M4.
 [Issue #190](https://github.com/manta-plan/manta/issues/190) and [issue #77](https://github.com/manta-plan/manta/issues/77) track the execution of blocks on Kubernetes.
@@ -177,7 +177,7 @@ We plan for a block to check out a licence for a commercial solver from a licenc
 ### Confidential data
 
 Today Manta works on public data only, and collects no personal information beyond what a sign-in requires.
-[Users and scope](../../user-guide/scope.md#data-and-security) describes the data that Manta is designed to handle later.
+[Users and scope](../user-guide/scope.md#data-and-security) describes the data that Manta is designed to handle later.
 
 Before Manta handles confidential data, we plan to add single sign-on with multi-factor authentication, role-based access, a policy for reporting vulnerabilities, and service levels.
 [Issue #292](https://github.com/manta-plan/manta/issues/292) tracks the policy, and [issue #293](https://github.com/manta-plan/manta/issues/293) a guide to hardening a deployment on an organisation's own servers.

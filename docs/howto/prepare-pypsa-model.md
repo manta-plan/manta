@@ -27,7 +27,7 @@ You do not need to install Manta.
 !!! warning "Adding your data record to Manta"
 
     You currently cannot upload a model in the web app, so an administrator has to add your data record or you have to deploy Manta yourself.
-    See the [table of stages](../user-guide/index.md#what-the-web-app-supports-today) to see when we plan to support adding your own data record in our web app.
+    See the [table of stages](../roadmap/index.md#what-the-web-app-supports-today) to see how we plan to support adding your own data record in our web app.
 
 ## Make every component name unique
 

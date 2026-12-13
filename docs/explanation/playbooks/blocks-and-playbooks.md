@@ -93,7 +93,7 @@ Manta currently reads a catalogue without checking the number.
 
 !!! note "Checking the catalogue version"
 
-    We plan to have the backend check `catalogue_version` when it starts and refuse a catalogue whose shape it cannot read, as [What Manta will become](../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
+    We plan to have the backend check `catalogue_version` when it starts and refuse a catalogue whose shape it cannot read, as [What Manta will become](../../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
 
 A playbook step contains a `BlockSpec`: a block's description from the catalogue, plus the class itself where it can be imported.
 Building, checking, drawing, and dispatching a playbook need only the description.
@@ -169,7 +169,7 @@ The condition cannot refer to the data.
 
 This restriction means a playbook can be checked before it runs: the input values alone set which steps run.
 The cost is that a playbook cannot branch on the data, such as "run this step only if the network has more than 100 buses".
-[Open questions](../roadmap/open-questions.md#conditions-on-data) records whether that limit should stay.
+[Open questions](../../roadmap/open-questions.md#conditions-on-data) records whether that limit should stay.
 
 `plan`, in `playbook.playbooks`, is the one function that works out which steps run and with which settings.
 Because checking, dispatching, and reporting a run's steps all use `plan`, they always agree on which steps run.
@@ -195,7 +195,7 @@ For a nested step, the steps endpoint reports the status `UNKNOWN`.
 
 !!! note "Playbooks stored in Manta"
 
-    We plan to store playbooks in each project, with a `PlaybookLoader` that reads a locator from Manta's own database, as [What Manta will become](../roadmap/what-manta-will-become.md#playbooks-that-users-write) describes.
+    We plan to store playbooks in each project, with a `PlaybookLoader` that reads a locator from Manta's own database, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbooks-that-users-write) describes.
 
 ## Checking a playbook
 
