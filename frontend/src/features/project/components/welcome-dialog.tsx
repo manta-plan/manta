@@ -18,12 +18,12 @@ import { startProjectTour } from "../lib/workspace-tours";
 const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
   {
     label: "Build",
-    description: "Browse the record by level and see what its scenarios change.",
+    description: "View the model using maps, tables, or charts; and build scenarios.",
     icon: LuBoxes,
   },
   {
     label: "Run",
-    description: "Execute a playbook against a scenario and track its progress.",
+    description: "Execute a playbook on a scenario and track its progress.",
     icon: LuHistory,
   },
   {
