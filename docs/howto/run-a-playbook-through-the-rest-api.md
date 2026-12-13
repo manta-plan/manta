@@ -50,12 +50,15 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
-   The detail has the playbook's inputs, its `default_settings`, its steps as written under `doc`, and the settings schema of each block under `blocks`:
+   The detail has the playbook's inputs, its `default_settings`, its steps under `doc`, and the settings schema of each block under `blocks`:
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/playbooks/capacity-expansion -H "Authorization: Bearer $TOKEN"
    ```
+
+   The steps are as their author wrote them, except for the settings that the installation sets.
+   Under a [CPU limit on the block containers](../explanation/orchestration.md#how-much-memory-and-cpu-a-block-may-use), these are the solver threads.
 
 5. Check the inputs and settings of a run before you start it.
    The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.

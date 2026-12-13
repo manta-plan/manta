@@ -343,8 +343,17 @@ export function AiChatPanel({
         )}
         <div className="text-surface-300 mt-1.5 px-1 text-[10px]">
           <p>
-            AI answer, check important numbers. This chat is kept only in this browser tab, for up
-            to 2 hours.
+            Rai is AI and can make mistakes. This chat is kept only in this browser tab, for up to 2
+            hours. See our{" "}
+            <a
+              href="/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-surface-100 underline"
+            >
+              privacy policy
+            </a>
+            .
           </p>
           <div className="mt-0.5 flex items-center justify-between gap-x-3">
             <span>

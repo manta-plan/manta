@@ -13,7 +13,7 @@ To learn more about the reasons behind Manta's design, see [Manta's purpose](pur
 
     Currently, the web app supports some of the stages on this page only in part.
     For more detail on the current functionality of each stage, see the [table of stages](index.md#what-the-web-app-supports-today).
-    Our goal is a web app that supports all seven stages as this page describes them.
+    Our goal is an application that supports all seven stages as this page describes them.
 
 ## The stages of a project
 
@@ -48,7 +48,7 @@ In the first two stages, you sign in and then create a project or open one you m
 
 ## Models
 
-A model is a description of an energy system that a solver can optimise.
+A model is a description of an energy system.
 It contains the network of the system, its technologies and their costs, and its time series, such as demand and weather data.
 
 Every project starts from a model.
@@ -78,6 +78,12 @@ Examples are a carbon price that doubles by 2035, a new interconnector to a neig
 
 You define scenarios in the Model stage, starting from an existing scenario and then changing values or adding components.
 You can change a value for one component, or for every component that matches a type, a carrier, or a location.
+A change sets a value, multiplies it, or adds to it.
+A scenario that you define is a draft, which Manta keeps in your browser until you save it to the project.
+When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
+A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
+A draft with a new component cannot be saved yet.
+A run can start from a saved scenario.
 
 Manta stores each scenario not as a full copy of the model but as layers of changes on top of the model layer, called patch layers.
 To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
@@ -162,7 +168,8 @@ In the Run stage, you pick a playbook and a scenario, adjust the playbook's inpu
 While the run is in progress, you follow its status and its log.
 
 Manta runs each block in turn.
-Each block reads the input and the result layers of the blocks before it, then adds its own result layer on top.
+Each block reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
+It then adds its own result layer on top.
 The result layer of the last block is the final result layer.
 Manta keeps the result layer of every block, so you can inspect the intermediate results of a run.
 When a final result is unexpected, you can use the intermediate results to find the block that caused it.
@@ -180,8 +187,8 @@ Once it is frozen, you can print every tab or save them as a PDF from the print 
 
 !!! note "Run, Inspect, and Analyse today"
 
-    Currently, every run starts from the base model of the data record rather than from a scenario built on it.
-    We plan to let a run start from any scenario you choose.
+    A run starts from the saved scenario that you pick, or from the base case by default.
+    A draft that you have not saved to the project cannot be run.
     For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
 !!! info "See also"
