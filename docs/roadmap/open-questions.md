@@ -12,9 +12,10 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This page lists the design questions about Manta that are not decided yet, starting with those that hold up the most other work.
 Each question comes with its options and the cost of each.
-It is for everyone who wants to weigh in on Manta's design, and most of its questions assume you have read the pages they link.
+It is for everyone who wants to weigh in on Manta's design.
+Most of its questions assume you have read the pages they link.
 Decided work that is not built yet is on [What Manta will become](what-manta-will-become.md).
-A question about how the team builds something inside Manta is an [issue on GitHub](https://github.com/manta-plan/manta/issues), and is not on this page.
+A question about how the team builds something inside Manta is an [issue on GitHub](https://github.com/manta-plan/manta/issues) and is not on this page.
 
 ## Questions that hold up other work
 
@@ -36,7 +37,8 @@ Later, that infrastructure also holds confidential client data.
 
 Who may publish a block is decided for the first milestones:
 
-- In the MVP, the Manta team writes every block, and every block is in Manta's repository.
+- In the MVP, the Manta team writes every block.
+  Every block is in Manta's repository.
   So each block passes the project's code review.
 - We expect the same in milestone M4.
   `playbook-library` is likely to move to a repository of its own, which the community owns as it owns Manta.
@@ -55,7 +57,8 @@ These questions are open:
   Signing, provenance, and scanning are candidates.
   Someone also has to answer for a vulnerable dependency.
 - Does the web app show the user that a block comes from a third party?
-- Who governs a marketplace of blocks and playbooks, and who maintains a block after its author leaves?
+- Who governs a marketplace of blocks and playbooks?
+  Who maintains a block after its author leaves?
 
 These questions matter little while Manta uses public data and blocks that the team reviews.
 But because they shape the architecture more than any other security question, answering them late costs the most.
@@ -74,9 +77,10 @@ Always using the latest catalogue is simpler.
 But a block that changes its settings then breaks saved playbooks, without their owners changing anything.
 
 The question does not arise today.
-The playbooks and the blocks are in one repository, and its tests run them together, so a block cannot change without the playbooks that use it.
+The playbooks and the blocks are in one repository.
+Its tests run them together, so a block cannot change without the playbooks that use it.
 [Technology choices](../explanation/technology-choices.md#one-repository-for-all-packages) gives this as one reason for the single repository.
-The question arises when `playbook-library` moves to a repository of its own, and when users write or upload playbooks in the web app.
+The question arises when `playbook-library` moves to a repository of its own and when users write or upload playbooks in the web app.
 
 Reproducible analysis is a goal of milestone M4, which argues for pinning.
 The question needs deciding before Manta stores playbooks, because the answer decides what a stored playbook contains.

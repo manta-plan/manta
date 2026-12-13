@@ -25,7 +25,7 @@ Its features fall into four groups:
 - Orchestration: run analyses as playbooks and scale the compute they need.
 - Results: explore results in interactive charts and build reports.
 
-Three properties set Manta apart from other modelling tools: it is open source, it is not tied to one modelling framework, and you can change a modelling analysis by choosing blocks and settings, without writing code.
+Three properties set Manta apart from other modelling tools: it is open source, it is not tied to one modelling framework, and it lets you change a modelling analysis by choosing blocks and settings, without writing code.
 
 ## Who uses Manta
 

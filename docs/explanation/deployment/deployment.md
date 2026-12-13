@@ -10,13 +10,15 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Deployment
 
-Manta runs today as a Docker Compose stack in two places: a developer's laptop, and the one virtual machine of the hosted instance.
+Manta runs today as a Docker Compose stack in two places: a developer's laptop and the one virtual machine of the hosted instance.
 This page explains what each place needs, what stays the same between them, and how each change to a running system is rolled out.
-It is for operators who know containers, and it assumes you have read [The parts of Manta](../parts.md).
-We plan to run Manta on Kubernetes as well, and [Kubernetes](#kubernetes) describes that target.
+It is for operators who know containers.
+It assumes you have read [The parts of Manta](../parts.md).
+We plan to run Manta on Kubernetes as well.
+[Kubernetes](#kubernetes) describes that target.
 The [Installation](../../installation/index.md) pages show how to start the stack on a laptop.
 
-Two things differ between targets: how a block environment becomes something a worker can start, and what creates the work pools, the workers, and the deployments (the **apply layer**).
+Two things differ between targets: how a block environment becomes something a worker can start and what creates the work pools, the workers, and the deployments (the **apply layer**).
 The flows, the backend, and the blocks stay the same on every target.
 For how a block environment becomes an image, see [Environments and playbook libraries](../playbooks/environments.md).
 
@@ -53,24 +55,25 @@ The backend and the workers can therefore each restart without the other noticin
 !!! warning "Work in progress"
 
     This section is an outline.
-    The points below show its planned content, and the text is still to write.
+    The points below show its planned content, but the text is still to write.
 
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on one virtual machine.
-    It answers what runs where on the hosted instance, and what is open to the internet, for operators.
+    It answers what runs where on the hosted instance and what is open to the internet, for operators.
 
 - The hosted instance is one virtual machine on Google Cloud, at `<vm_name>.manta-plan.org`.
   [Test deployment](../../contributing/test-deployment.md) shows how the core team deploys it.
 - The machine runs the Compose stack of a laptop, from `docker/compose-dev-fullstack.yaml`, with `docker/compose-deploy.yaml` layered on top by `scripts/deploy/vm-deploy.sh`.
-  The backend and the frontend run as containers there too, and cAdvisor reports the memory and CPU of each container.
+  The backend and the frontend run as containers there too.
+  cAdvisor reports the memory and CPU of each container.
 - The machine builds no image.
-  It checks out the commit for its Compose files, and pulls the images that `.github/workflows/publish-images.yml` pushed to GitHub Container Registry for that commit.
+  It checks out the commit for its Compose files and pulls the images that `.github/workflows/publish-images.yml` pushed to GitHub Container Registry for that commit.
 - Only the frontend's Caddy publishes ports, 80 and 443.
   Caddy gets a Let's Encrypt certificate for the domain, serves the web app, and sends `/v1` to the backend and `/quack` to the user's datarecord session.
-- The settings come from `backend/.env` in the checkout, and then from `/etc/manta/instance.env`, which wins.
+- The settings come from `backend/.env` in the checkout and then from `/etc/manta/instance.env`, which wins.
   The Deploy workflow writes that file from the GitHub secrets and variables of the machine's environment, with the names in `scripts/deploy/instance-env.list`.
-- Compared with a laptop, every long-lived service restarts after a reboot, and no service but Caddy publishes a port.
+- Compared with a laptop, the machine restarts every long-lived service after a reboot and publishes no port but Caddy's.
   The machine sends its logs and metrics to Google Cloud.
 
 ## From code to a running container
@@ -78,7 +81,7 @@ The backend and the workers can therefore each restart without the other noticin
 !!! warning "Work in progress"
 
     This section is an outline.
-    The points below show its planned content, and the text is still to write.
+    The points below show its planned content, but the text is still to write.
 
 !!! warning "Work in progress: diagram"
 
@@ -90,7 +93,7 @@ The backend and the workers can therefore each restart without the other noticin
 - `.github/workflows/publish-images.yml` builds five images for the commit: the backend, the frontend, the runner, the block image of `pypsa`, and the datarecord session.
   It skips an image that exists already for the commit.
 - `playbook-library` is in the backend image and in the block image, so a change to a block or a playbook reaches the instance as new images of both.
-- `scripts/deploy/vm-deploy.sh` pulls the images and starts the stack, and the `playbooks-provision` service creates or updates the pools and the deployments.
+- `scripts/deploy/vm-deploy.sh` pulls the images and starts the stack, then the `playbooks-provision` service creates or updates the pools and the deployments.
 
 ## Kubernetes
 
@@ -143,14 +146,15 @@ flowchart TB
 
 The diagram reads from the top.
 The backend and the Prefect server run in one namespace; the workers and the step pods run in another.
-Each step pod reaches only the Prefect API and the object store, and pulls its image from a registry.
+Each step pod reaches only the Prefect API and the object store.
+It pulls its image from a registry.
 
 The playbook flow stays on a process pool on Kubernetes too.
 As a Kubernetes Job, a `run-playbook` flow run would be a pod idling for hours, exposed to eviction and node drains.
 If that pod stopped, its run would fail while its steps carried on without a parent.
 A long-lived process worker avoids this: it uses little CPU, starts a run at once, and stays up.
 The steps, on the other hand, run as Kubernetes Jobs.
-Each step gets its own pod, and no compute sits idle between runs.
+Each step gets its own pod, so no compute sits idle between runs.
 One Prefect server serves pools of both types without any change to the flows.
 
 The table compares the two targets:
@@ -258,4 +262,4 @@ What differs from the tested path is confined to the pool type, the manifests, a
 You can now judge which target a change touches.
 A change to a flow or a block reaches every target.
 A change to a pool type, an image, or a manifest reaches only one.
-For the security of the execution tier, and whose code runs where, see [Trust boundaries](trust-boundaries.md).
+For the security of the execution tier and whose code runs where, see [Trust boundaries](trust-boundaries.md).

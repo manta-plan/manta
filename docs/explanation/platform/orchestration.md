@@ -12,7 +12,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta runs every playbook through an open-source tool for tracked, remote Python jobs ([Prefect](https://docs.prefect.io)).
 This page explains the parts of Prefect that Manta relies on, then Manta's use of them.
-It is for Manta developers who know what a block and a playbook are, and it requires no knowledge of Prefect.
+It is for Manta developers who know what a block and a playbook are.
+It requires no knowledge of Prefect.
 After it, you can judge where a change to how runs execute belongs: in Manta's code, or in Prefect's configuration.
 
 Prefect already queues work, tracks its state, retries it, and keeps its logs and its history.
@@ -93,7 +94,7 @@ The parent fails as soon as a step fails.
 ### Results and logs
 
 A flow can publish a table artifact: a small table that Prefect stores and serves through its API.
-Because a parent and its child run in different processes, `run-block` publishes its output record as a table artifact, and the parent reads that artifact through the API.
+Because a parent and its child run in different processes, `run-block` publishes its output record as a table artifact, which the parent reads through the API.
 
 Prefect captures the log of each flow run and serves it through its API.
 Manta reads logs from there and captures none itself.
@@ -149,7 +150,8 @@ The playbooks pool has a concurrency limit, read from the `MANTA_MAX_CONCURRENT_
 Prefect counts the pool's `PENDING` and `RUNNING` flow runs against the limit.
 
 A run started beyond the limit is still accepted.
-It stays `SCHEDULED` until another run reaches a final state, and the web app shows it as **Queued** meanwhile.
+It stays `SCHEDULED` until another run reaches a final state.
+The web app shows it as **Queued** meanwhile.
 The blocks pool has no limit of its own, because a block runs only as a step of a playbook run.
 Instead, Manta can set [a memory limit and a CPU limit](#how-much-memory-and-cpu-a-block-may-use) on each block container.
 
@@ -226,7 +228,8 @@ That process can be another user's block or the database.
 With a limit, Linux kills only the block that went over it.
 
 A block that reaches its memory limit is killed, never slowed down.
-The container gets no swap, and a solver cannot work with less memory than its model needs.
+The container gets no swap.
+A solver cannot work with less memory than its model needs.
 The block worker then sets the `run-block` flow run to `CRASHED`, with a message that states the likely cause.
 The playbook run then fails without starting its later steps.
 The run page shows the step as crashed, with that message.
@@ -239,7 +242,7 @@ A library that starts one thread per core then starts more threads than can run 
 To prevent this, Manta tells the block its limit in three ways:
 
 - `python -m runner.deploy` sets `OMP_NUM_THREADS` in the block's container to the number of whole CPUs in the limit, which the numerical libraries read.
-- The backend writes the number of whole CPUs into the `with` of each step that has the solver option `threads`, and HiGHS starts that many threads.
+- The backend writes the number of whole CPUs into the `with` of each step that has the solver option `threads`, so HiGHS starts that many threads.
   The run form shows this value greyed out.
   If a run sends another value, the backend replaces it with the value from the limit.
 - DuckDB, which reads and writes the data record, reads the limit from the container itself.
@@ -248,7 +251,8 @@ To prevent this, Manta tells the block its limit in three ways:
 
 Because the process that executes a flow enforces its timeout, a timeout cannot end a playbook run whose process is gone, such as a run left behind by a playbook worker that was killed.
 Prefect keeps such a run in the state it was in.
-The run still counts against its user's limit, and the container of its step runs on.
+The run still counts against its user's limit.
+The container of its step runs on.
 
 To end such runs, a playbook run sends two reports at an interval.
 For each report, `python -m runner.deploy` registers one Prefect automation, which acts once the report has been missing for the heartbeat timeout:
@@ -258,7 +262,8 @@ For each report, `python -m runner.deploy` registers one Prefect automation, whi
 | The process is alive          | Prefect's own heartbeat event                       | `crash-silent-playbook-runs`      | Prefect sets the playbook run to `CRASHED`, which frees its slot. |
 | The run is waiting for a step | A `manta.playbook-step.awaited` event for that step | `cancel-unawaited-playbook-steps` | Prefect sets the step to `CANCELLING`, which stops its container. |
 
-`MANTA_PLAYBOOK_HEARTBEAT_SECONDS` sets the interval, and `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` the timeout.
+`MANTA_PLAYBOOK_HEARTBEAT_SECONDS` sets the interval.
+`MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` sets the timeout.
 `python -m runner.deploy` refuses an interval below 30 seconds, the shortest Prefect accepts, and a timeout below three intervals.
 With a timeout of at least three intervals, one late report ends nothing.
 

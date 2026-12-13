@@ -11,7 +11,8 @@ SPDX-License-Identifier: CC-BY-4.0
 # Technology choices
 
 This page explains the main technical choices behind Manta, which alternatives were considered, and what each choice costs.
-It is for everyone who is curious about Manta's design, and it assumes you have read [The parts of Manta](parts.md).
+It is for everyone who is curious about Manta's design.
+It assumes you have read [The parts of Manta](parts.md).
 It covers the early decisions and the high-level choices that matter to readers outside the team, such as users and stakeholders.
 The development team records its more technical decisions in [architecture decision records](../contributing/decisions/index.md).
 
@@ -35,20 +36,22 @@ Every part except the web app is written in Python, the language that blocks are
 
 ## A web app
 
-Manta is an application that runs in a browser (a web app), and its users install nothing.
+Manta is an application that runs in a browser (a web app), so its users install nothing.
 
 We chose a web app for three reasons:
 
-- Organisations that hold confidential grid data need to run Manta on their own servers, and their staff often cannot install software on their own computers.
+- Organisations that hold confidential grid data need to run Manta on their own servers.
+  Their staff often cannot install software on their own computers.
 - A large model requires more memory and more processors than a laptop has, so the modelling has to run on a server in any case.
 - A new user can try a hosted instance without any setup.
 
 The alternative was an application that each user installs on their own computer.
-It requires no server, and it works offline.
-We rejected it because every user then needs permission to install it, and a computer large enough for their model.
+It requires no server and works offline.
+We rejected it because every user then needs permission to install it and a computer large enough for their model.
 
 A web app has a cost: someone has to run an instance, with its servers, its sign-in, and its upgrades.
-Open Energy Transition hosts the instance of the first public version, and [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) describes the plan for a deployment on an organisation's own servers.
+Open Energy Transition hosts the instance of the first public version.
+[What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) describes the plan for a deployment on an organisation's own servers.
 
 ## A container for each block
 
@@ -65,7 +68,7 @@ We chose this for four reasons:
 The alternative was to call the modelling framework from the backend, in one shared Python environment.
 That is simpler to build, but it ties Manta to one framework and to one set of dependencies.
 
-The costs are the time to start a container for each step, and an image to build and publish for each environment.
+The costs are the time to start a container for each step and an image to build and publish for each environment.
 Data also moves between two steps through the object store, rather than in memory.
 [Environments and playbook libraries](playbooks/environments.md) explains how a block gets its image.
 
@@ -76,14 +79,17 @@ Data also moves between two steps through the object store, rather than in memor
 We chose Prefect for three reasons:
 
 - A workflow in Prefect is plain Python, the language of the blocks and the backend.
-- The same workflow runs in one process on a laptop, in Docker containers, or on Kubernetes, and the code stays the same.
+- The same workflow runs in one process on a laptop, in Docker containers, or on Kubernetes.
+  Its code stays the same.
 - Prefect already stores and shows the state and the logs of every run, so Manta doesn't have to build that itself.
 
 We compared it with two other tools.
 Dagster is built around the datasets that a workflow produces, which fits a tool that runs any chain of blocks badly.
-Argo Workflows runs only inside a Kubernetes cluster, and its workflows are YAML files, so a developer could not run one on a laptop.
+Argo Workflows describes its workflows in YAML files and runs them only inside a Kubernetes cluster, so a developer could not run one on a laptop.
 
-Prefect has a cost: an instance has a Prefect server and its database to run, and each block image contains Prefect.
+Prefect has two costs.
+An instance has a Prefect server and its database to run.
+Each block image contains Prefect.
 [Orchestration with Prefect](platform/orchestration.md) explains how Manta uses it.
 
 ## Kubernetes as the planned production target
@@ -98,8 +104,8 @@ We plan to run it in production on Kubernetes, the open-source system that runs 
 
 We chose Kubernetes for two reasons:
 
-- Every large cloud provider offers it, and an organisation can run it on its own servers, so one deployment setup covers both.
-- Each step of a run gets a machine's resources only while it runs, so an instance can run many scenarios at once, and costs less while nothing runs, for example overnight.
+- An organisation can run it on its own servers or use it from any large cloud provider, so one deployment setup covers both.
+- Each step of a run gets a machine's resources only while it runs, so an instance can run many scenarios at once and costs less while nothing runs, for example overnight.
 
 Kubernetes has two costs.
 A cluster requires more skill to run than one machine does.
@@ -120,7 +126,8 @@ We chose it for three reasons:
 - DuckDB queries the files where they are, on a server and in the browser, so the web app charts a result straight from the data record.
 
 The alternative was to keep each model and each result as a file of the modelling framework, such as a PyPSA network file.
-That ties the platform to one framework, and a file has no record of the model and the settings that it came from.
+That ties the platform to one framework.
+A file also has no record of the model and the settings that it came from.
 
 The costs are that `datarecord` is a young package, developed alongside Manta, and that another tool requires `datarecord` or DuckDB to read a data record.
 [Data records](data/data-records.md) explains the design.
@@ -132,7 +139,7 @@ The store has the interface of Amazon S3, which most storage services and tools 
 
 We chose an object store for two reasons:
 
-- Each step of a run starts in a new container with an empty disk, and reads its input from the store, so no two machines share a disk.
+- Each step of a run starts in a new container with an empty disk and reads its input from the store, so no two machines share a disk.
 - Every cloud provider offers such a store, so a deployment can use the one it has.
 
 Today every instance runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as its object store, which has an Apache licence.
@@ -150,7 +157,7 @@ We chose it because sign-in is security-critical code that we did not want to wr
 Keycloak can also pass a sign-in to the identity provider that an organisation already runs, through configuration and with no change to Manta.
 The alternative was to build sign-in into the backend.
 
-Keycloak has a cost: it is a large service with a database of its own, and a small instance has to run and configure it.
+Keycloak has a cost: it is a large service with a database of its own, so a small instance has to run and configure it.
 [What Manta will become](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records) describes the planned sign-in through an organisation's own identity provider.
 
 ## One repository for all packages
@@ -167,6 +174,8 @@ We chose one repository for three reasons:
 
 The alternative was a repository for each package, each with versions of its own.
 
-One repository has a cost: a new block or a new modelling framework requires a change to Manta's repository, and no package has a version of its own.
+One repository has two costs.
+A new block or a new modelling framework requires a change to Manta's repository.
+No package has a version of its own.
 We plan to move `playbook-library` to a repository of its own, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
 A playbook then has to state which blocks it was written for, which is an [open question](../roadmap/open-questions.md#catalogue-versions-and-pinned-playbooks).

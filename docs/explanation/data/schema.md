@@ -11,18 +11,21 @@ SPDX-License-Identifier: CC-BY-4.0
 # The data schema
 
 This page explains which schema a data record has today, where that schema is declared, and which parts of Manta depend on it.
-It is for data engineers who know tables and schemas and have not read the platform pages, and it assumes you have read [The parts of Manta](../parts.md).
+It is for data engineers who know tables and schemas and have not read the platform pages.
+It assumes you have read [The parts of Manta](../parts.md).
 
 !!! warning "Work in progress"
 
     This page is an outline.
-    The points below show its planned structure and content, and the text is still to write.
+    The points below show its planned structure and content.
+    The text is still to write.
 
 ## The schema of a data record today
 
 - The schema of a data record today follows the data structure of PyPSA, the modelling framework that the blocks Manta ships are built on.
 - A schema declares dimensions, the properties of each label of a dimension, and attributes, each with its dimensions, data type, and unit, as [Describe your model data as a schema](../../howto/prepare-for-manta.md#describe-your-model-data-as-a-schema) shows.
-- Components are labels of the dimension `entity`, with their PyPSA type in the property `ctype`, and buses, carriers, and snapshots are dimensions of their own.
+- Components are labels of the dimension `entity`, with their PyPSA type in the property `ctype`.
+  Buses, carriers, and snapshots are dimensions of their own.
 - Properties and attributes take PyPSA's names, such as `p_nom` and `marginal_price`.
 - The section will link [The schema of a data record](../../reference/data-record/schema.md) for the full list.
 
@@ -35,7 +38,8 @@ It is for data engineers who know tables and schemas and have not read the platf
 
 - Manta has no schema file of its own.
 - `datarecord`'s PyPSA tool declares the schema when it converts a PyPSA network to a record, from the attributes PyPSA declares.
-- `datarecord` writes the schema into the `manifest.json` file of each layer, and a child layer inherits the schema of its parent.
+- `datarecord` writes the schema into the `manifest.json` file of each layer.
+  A child layer inherits the schema of its parent.
 - `datarecord` checks every edit against the schema and refuses an edit that does not conform, before it writes anything.
 
 ## The parts that depend on the schema
@@ -54,4 +58,4 @@ It is for data engineers who know tables and schemas and have not read the platf
 
 - We plan to move to a schema that is less tied to one modelling framework.
 - Others are working on such a schema.
-- Manta works with them, and adopts the schema when it is ready.
+- Manta works with them and adopts the schema when it is ready.

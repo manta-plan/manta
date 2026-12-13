@@ -12,8 +12,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This page follows a playbook from the moment its blocks are built into an image to the moment a user reads its result.
 It starts with the calls of one run, then covers what happens before any run, while a user prepares a run, when the run starts, inside each step, and when something fails.
-It is for Manta developers, and it assumes you have read [The parts of Manta](../parts.md).
-Prefect runs each playbook and each of its steps as one run of a flow (a flow run), and Manta checks a playbook against the description of every block (the catalogue).
+It is for Manta developers and assumes you have read [The parts of Manta](../parts.md).
+Prefect runs each playbook and each of its steps as one run of a flow (a flow run).
+Manta checks a playbook against the description of every block (the catalogue).
 
 ## A run from click to result
 
@@ -55,12 +56,14 @@ sequenceDiagram
     API-->>B: Status of each step
 ```
 
-The backend takes part in calls 1 to 5, and again from call 16, when the web app asks for the state of each step.
+The backend takes part in calls 1 to 5 and again from call 16, when the web app asks for the state of each step.
 Between those calls, the run passes only between Prefect, the two workers, and the block containers, so it carries on while the backend restarts.
-Each step reads the model from the revision that the step before it wrote, and gets the record of that revision from the playbook worker.
+Each step reads the model from the revision that the step before it wrote and gets the record of that revision from the playbook worker.
 
-[When a run starts](#when-a-run-starts) gives the reasons for calls 1 to 5, and [Where a playbook is checked](#where-a-playbook-is-checked) compares the check of call 2 with the check of call 7.
-[Dispatching the steps](#dispatching-the-steps), [Inside a block container](#inside-a-block-container), and [How data moves between steps](#how-data-moves-between-steps) follow calls 8 to 14, and [Following a run](#following-a-run) covers calls 16 to 19.
+[When a run starts](#when-a-run-starts) gives the reasons for calls 1 to 5.
+[Where a playbook is checked](#where-a-playbook-is-checked) compares the check of call 2 with the check of call 7.
+[Dispatching the steps](#dispatching-the-steps), [Inside a block container](#inside-a-block-container), and [How data moves between steps](#how-data-moves-between-steps) follow calls 8 to 14.
+[Following a run](#following-a-run) covers calls 16 to 19.
 
 ## Before any run
 
@@ -140,7 +143,7 @@ Manta checks a run's playbook and settings in three places, each with what it ca
 
 The backend checks first, so that it refuses a run that cannot work before anything is queued.
 It checks the exact input values and settings the run carries.
-The input values decide which steps run, and so which checks apply.
+The input values decide which steps run and so which checks apply.
 A check made without them could pass a run that then fails.
 
 `run-playbook` checks again because `execute_playbook` always checks before it runs anything.
@@ -211,7 +214,7 @@ The table artifact is in Prefect's database, which every container reaches throu
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: The states of a run.
-    It answers which states a run and a step can be in, and what moves them, for Manta developers.
+    It answers which states a run and a step can be in and what moves them, for Manta developers.
 
 `GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run, with the times it started and ended.
 
@@ -223,7 +226,8 @@ The number is the run's position among the runs that the project has now, in the
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.
 The backend reads the run's child flow runs from Prefect and matches each to a step by the step name it was started with.
-A step that the input values switch off is `SKIPPED`, and a step with no flow run yet is `NOT_STARTED`.
+A step that the input values switch off is `SKIPPED`.
+A step with no flow run yet is `NOT_STARTED`.
 A run or a step that exceeded its timeout is `TIMED_OUT`, not `FAILED`, so a caller can tell the two apart.
 Because each step keeps the name it has in the playbook, a drawing of the playbook can show the state of each step.
 
@@ -252,7 +256,8 @@ A flow run that is still `SCHEDULED` has no worker yet, so Prefect sets it to `C
 Prefect sets a claimed or running flow run to `CANCELLING` instead.
 The playbook worker then ends the process of that run.
 On its way out, the process cancels the step it was waiting for, as it does [when the playbook timeout passes](orchestration.md#how-long-a-run-may-take).
-The container of that step then stops, the step ends as `CANCELLED`, and then the run does.
+The container of that step then stops.
+The step ends as `CANCELLED`, then the run does.
 If the process ends without cancelling its step, the `cancel-unawaited-playbook-steps` automation cancels the step after the heartbeat timeout.
 
 The worker misses a cancellation that arrives while it is starting the process of the run.
@@ -274,17 +279,17 @@ The table below shows where each failure stops and who notices it.
 
 | Failure                                       | What happens                                                                                     | Who notices                         |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------- |
-| The settings have issues                      | The backend refuses the run with HTTP 422 and every issue, and queues nothing.                    | The user, at once                   |
-| Prefect is unreachable when a run starts      | `POST /v1/runs` fails, and the backend writes no `runs` row.                                      | The user, at once                   |
-| The `runs` row cannot be written              | The flow run has already started and runs without a row, and the backend logs it as orphaned.     | The operator, from the backend log  |
+| The settings have issues                      | The backend refuses the run with HTTP 422 and every issue. It queues nothing.                    | The user, at once                   |
+| Prefect is unreachable when a run starts      | `POST /v1/runs` fails, so the backend writes no `runs` row.                                      | The user, at once                   |
+| The `runs` row cannot be written              | The flow run has already started and runs without a row. The backend logs it as orphaned.     | The operator, from the backend log  |
 | A pool has no worker                          | The flow run waits as `PENDING` with no end.                                                      | Nobody, unless someone watches the queue |
-| A block raises an exception                   | Its `run-block` flow run fails, `PrefectBlockRunner` raises an error naming the step and its flow run, and the playbook run fails. | The user, from the run's state and log |
-| A block exceeds the block timeout             | Its `run-block` flow run ends as timed out and its container is removed, and the playbook run ends as timed out, naming the step. | The user, from the run's state and log |
-| A block needs more memory than the block memory limit | Linux kills the block, its `run-block` flow run ends as `CRASHED` with [the likely cause](orchestration.md#how-much-memory-and-cpu-a-block-may-use), and the playbook run fails without starting its later steps. | The user, from the run's state and log |
-| A playbook exceeds the playbook timeout       | The `run-playbook` flow run ends as timed out, and the step it was waiting for is cancelled, which stops and removes its container. | The user, from the run's state      |
+| A block raises an exception                   | Its `run-block` flow run fails. `PrefectBlockRunner` raises an error naming the step and its flow run, so the playbook run fails. | The user, from the run's state and log |
+| A block exceeds the block timeout             | Its `run-block` flow run ends as timed out and its container is removed. The playbook run then ends as timed out, naming the step. | The user, from the run's state and log |
+| A block needs more memory than the block memory limit | Linux kills the block, so its `run-block` flow run ends as `CRASHED` with [the likely cause](orchestration.md#how-much-memory-and-cpu-a-block-may-use). The playbook run fails without starting its later steps. | The user, from the run's state and log |
+| A playbook exceeds the playbook timeout       | The `run-playbook` flow run ends as timed out. The step it was waiting for is cancelled, which stops and removes its container. | The user, from the run's state      |
 | The playbook worker stops during a run        | Prefect ends the `run-playbook` flow run as `CRASHED` and cancels the step it was waiting for, once both have been [silent for the heartbeat timeout](orchestration.md#what-ends-a-run-whose-process-is-gone). | The user, from the run's state      |
-| The backend restarts during a run             | The run carries on, and the next request reads its state from Prefect.                           | Nobody                              |
-| A block cannot reach the object store         | The block fails to read or write its record, and its step fails.                                 | The user, from the run's state      |
+| The backend restarts during a run             | The run carries on. The next request reads its state from Prefect.                           | Nobody                              |
+| A block cannot reach the object store         | The block fails to read or write its record, so its step fails.                                 | The user, from the run's state      |
 
 Because the playbook worker holds a run for its whole length, a stopped playbook worker is the failure to design against.
 Manta runs it as a long-lived process worker rather than a container per run, which makes that failure rare but not impossible.
@@ -298,7 +303,8 @@ The user sees the run at five moments:
 - While the run is going, they see its state and the state of each step.
 - When they stop the run, they see it as cancelling and then as cancelled.
 - When a step fails, its state names it as the failed step.
-- When the run ends, they see its final state, and the result is the last revision in the `datarecord` store.
+- When the run ends, they see its final state.
+  The result is the last revision in the `datarecord` store.
 
 The web app currently shows the run's state, its log, and the log of each step, as [Start and follow a run](../../howto/start-and-follow-a-run.md) describes.
 

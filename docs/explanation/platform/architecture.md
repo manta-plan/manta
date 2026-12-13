@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta keeps its modelling code separate from the code that schedules and runs it.
 This separation lets you write and test a block without any of Manta's services.
 This page covers the design principles, Manta's users and external systems, the packages and their dependencies, the running services, the interfaces between the parts, and the home of each kind of data.
-It is for Manta developers, and it assumes you know what a block and a playbook are, as the [user guide concepts page](../../user-guide/concepts.md) defines them.
+It is for Manta developers and assumes you know what a block and a playbook are, as the [user guide concepts page](../../user-guide/concepts.md) defines them.
 
 A project in Manta moves through seven stages, which the [user guide](../../user-guide/index.md) describes.
 In the Run stage, Manta runs a playbook.
@@ -80,7 +80,7 @@ Its block image is built on the local machine.
 
 !!! note "Playbook libraries outside this repository"
 
-    We plan to move `playbook-library` to a repository of its own, and to have each playbook library build and publish its own image, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+    We plan to move `playbook-library` to a repository of its own and to have each playbook library build and publish its own image, as [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
 
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
@@ -208,7 +208,8 @@ Two one-shot services run when the stack starts and then exit.
 
 ## The interfaces between the parts
 
-Each pair of parts that work together shares one document or one protocol, and a part reaches another only through it.
+Each pair of parts that work together shares one document or one protocol.
+A part reaches another only through it.
 The table below shows each pair, what they share, and where that is defined.
 
 !!! warning "Work in progress: diagram"
@@ -247,7 +248,7 @@ Prefect holds pointers to model data, but never the data itself.
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Postgres           | The backend's `users`, `projects`, and `runs` tables, plus Keycloak's and Prefect's own databases. A `runs` row has the project, the playbook name, the Prefect flow run id, and the inputs and settings the run was created with. An example run has a `snapshot` of its state, steps, and logs instead of a flow run id. |
 | Object store       | The versioned stores of model data (`datarecord` stores), where every block writes a new revision of the model. |
-| Prefect            | Each flow run's parameters, state, and logs, and the table artifact that holds each step's output record. The parameters of a `run-playbook` flow run are the playbook document, the input values, the starting record, and the catalogue. |
+| Prefect            | The parameters, state, and logs of each flow run, plus the table artifact that holds each step's output record. The parameters of a `run-playbook` flow run are the playbook document, the input values, the starting record, and the catalogue. |
 
 A record is a pointer, never the model itself: a store URL and the uuid of one revision in that store.
 A record can also carry a selection: the member of each dimension that a step's `select` names.
@@ -270,13 +271,13 @@ The package READMEs go into each package in detail:
 
 The other explanation pages go deeper into one part each:
 
-- [The backend](backend.md) explains what is inside the backend, and what it never does.
+- [The backend](backend.md) explains what is inside the backend and what it never does.
 - [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools, and why run state stays in Prefect.
-- [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks, and how a process that cannot import them still checks the playbook.
-- [Run lifecycle](run-lifecycle.md) follows one run from click to result, and explains where a run is checked and what happens when part of it fails.
-- [Deployment](../deployment/deployment.md) explains how the stack is set up, and what changes on Kubernetes.
-- [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are, and what crosses each one.
-- [Technology choices](../technology-choices.md) explains why Manta uses each of its main technologies, and which alternative each one replaced.
+- [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks and how a process that cannot import them still checks the playbook.
+- [Run lifecycle](run-lifecycle.md) follows one run from click to result and explains where a run is checked and what happens when part of it fails.
+- [Deployment](../deployment/deployment.md) explains how the stack is set up and what changes on Kubernetes.
+- [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are and what crosses each one.
+- [Technology choices](../technology-choices.md) explains why Manta uses each of its main technologies and which alternative each one replaced.
 - [What Manta will become](../../roadmap/what-manta-will-become.md) and [Open questions](../../roadmap/open-questions.md) cover what is not built yet.
 
 The reference pages list the interfaces:

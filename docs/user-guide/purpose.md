@@ -91,7 +91,7 @@ Contributors can bring the tools they know and run them in their own blocks.
 Parts of the web app currently use PyPSA's terms and views.
 This is a shortcut to a working application, not part of Manta's design.
 
-The first blocks answer two planning questions: what to build and when (capacity expansion), and how the system runs hour by hour (dispatch).
+The first blocks answer two planning questions: what to build and when (capacity expansion) and how the system runs hour by hour (dispatch).
 Both are optimisation problems.
 Other kinds of analysis, such as how power moves through the grid (power flow), fit the same structure of blocks and playbooks.
 

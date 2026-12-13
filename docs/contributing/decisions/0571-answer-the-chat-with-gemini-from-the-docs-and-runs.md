@@ -12,7 +12,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 > [!NOTE]
 > This ADR was drafted with AI assistance.
-> The author reviews it, and writes the intent and the "Decided in" row in their own words.
+> The author reviews it and writes the intent and the "Decided in" row in their own words.
 
 ## Context
 
@@ -22,7 +22,8 @@ To answer them in the app, Manta needs a language model, a way to find the right
 Four constraints shape the choice.
 
 - A model that guesses a run's status or a setting is worse than no chat, so the answer has to come from Manta's own data.
-- The chat must show a user only their own runs, and nothing the browser sends can widen that.
+- The chat must show a user only their own runs.
+  Nothing the browser sends can widen that.
 - No conversation may end up in Manta's database or logs, because a question can hold anything.
 - The app database is backed up and migrated with care, while a search index of the docs can be rebuilt from `docs/` at any time.
 
@@ -30,23 +31,27 @@ Four constraints shape the choice.
 
 The backend answers the chat through `/v1/chat`, streamed to the project drawer.
 The answer comes from Claude Haiku (`claude-haiku-5-5`), called through Anthropic's OpenAI-compatible API.
-The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs, and lookups of that user's runs, steps, logs and playbook settings.
+The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs and lookups of that user's runs, steps, logs and playbook settings.
 The docs search uses a pgvector index in its own Postgres, separate from the app database.
-The chat is off unless `CHAT_ENABLED=true`, and it runs in the dev stack only.
+The chat is off unless `CHAT_ENABLED=true`.
+It runs in the dev stack only.
 
 Other options were considered:
 
 - **A local chat model through Ollama.**
   An earlier version of the branch did this.
-  Ollama now only embeds the docs and the questions, with `bge-m3`, and Claude writes the answers.
+  Ollama now only embeds the docs and the questions, with `bge-m3`.
+  Claude writes the answers.
 - **The docs index in the app database.**
   An earlier version of the branch ran the app's `postgres` on the pgvector image, with `doc_chunks` in the app database.
-  Then the app database depends on an extension it does not otherwise need, and a rebuild of the index touches the database that holds users' projects.
+  Then the app database depends on an extension it does not otherwise need.
+  A rebuild of the index also touches the database that holds users' projects.
 - **Conversations stored on the server.**
   The server would then hold every question a user asked.
   The browser keeps the conversation instead.
 - **A model call from the browser.**
-  The API key would reach the browser, and the model could not look up runs as the user.
+  The API key would reach the browser.
+  The model could not look up runs as the user.
 
 ## Design
 
@@ -62,8 +67,9 @@ browser (project drawer)                     backend                            
 
 **The conversation.**
 The server keeps no conversation.
-The browser keeps it in `sessionStorage`, one entry per signed-in user, for two hours after its last change, and sends the earlier turns with each new message.
-The backend accepts only `user` and `assistant` turns from the browser, and builds the system message itself on every request.
+The browser keeps it in `sessionStorage`, one entry per signed-in user, for two hours after its last change.
+It sends the earlier turns with each new message.
+The backend accepts only `user` and `assistant` turns from the browser and builds the system message itself on every request.
 
 **The tools.**
 Every tool is read-only, takes the user from the session, and checks that the user owns the run.
@@ -78,7 +84,8 @@ Only public docs go into the index, never user data.
 
 **The key.**
 The Anthropic key is never written to a file.
-`backend/chat.op.env` contains a 1Password reference, and `op run` sets `CHAT_API_KEY` for the one command it starts.
+`backend/chat.op.env` contains a 1Password reference.
+`op run` sets `CHAT_API_KEY` for the one command it starts.
 Without a key the chat answers `model_unavailable`.
 
 **The limits.**
@@ -89,13 +96,16 @@ Settings in `backend/src/manta/config/chat_config.py` limit each answer: output 
 
 ## Consequences
 
-A user can ask about their runs and the docs in the app, and the answer comes from Manta's data, with the docs it used as citations.
-The app database keeps its plain `postgres:17-alpine` image, and the docs index can be dropped and rebuilt without touching it.
+A user can ask about their runs and the docs in the app.
+The answer comes from Manta's data, with the docs it used as citations.
+The app database keeps its plain `postgres:17-alpine` image.
+The docs index can be dropped and rebuilt without touching it.
 
 A question, the earlier turns and the tool results leave Manta for Anthropic's API.
 Running the chat costs money per message, which the limits bound.
-The dev stack gains three services (`vector-postgres`, `ollama` and `docs-ingest`), and a developer needs the 1Password CLI to run the chat.
+The dev stack gains three services (`vector-postgres`, `ollama` and `docs-ingest`).
+A developer needs the 1Password CLI to run the chat.
 Another provider is a change of `CHAT_BASE_URL` and `CHAT_MODEL`, as long as it serves an OpenAI-compatible API with tool calls.
 
-A deployed instance has no chat yet: `docker/compose-deploy.yaml` has none of the chat services, and the key has no path to a VM.
+A deployed instance has no chat yet, because `docker/compose-deploy.yaml` has none of the chat services and the key has no path to a VM.
 Revisit this ADR before the chat is deployed, to decide how the key reaches a VM and whether the embeddings move off Ollama.

@@ -61,7 +61,7 @@ To add a guide, start the page with a YAML block (front matter), above the licen
 ---
 tags:
   - App users
-description: Run a playbook on a model in the web app, and follow its status and log.
+description: Run a playbook on a model in the web app and follow its status and log.
 ---
 ```
 
@@ -78,7 +78,7 @@ The file is an image that also contains the diagram, so you edit it in place and
 
 To edit a diagram, open the file in the [draw.io desktop app](https://www.drawio.com/), or in VS Code with the [Draw.io Integration](https://marketplace.visualstudio.com/items?itemName=hediet.vscode-drawio) extension, and save it.
 To start a new diagram, copy an existing file, so that the new one has the colours, the text styles, and the legend.
-For a new label, switch off **Formatted Text** and **Word Wrap** in the **Text** tab of draw.io, and break the lines by hand.
+For a new label, switch off **Formatted Text** and **Word Wrap** in the **Text** tab of draw.io and break the lines by hand.
 
 Before you commit a diagram, save it again in its light form with the draw.io desktop app.
 On macOS, run this from the repository root, with the path of your file:
@@ -100,14 +100,16 @@ To show a diagram on a page, write a Markdown image with the class `diagram`:
 ```
 
 The text in the square brackets describes what the diagram shows, for a reader who cannot see it.
-The site adds buttons to zoom in, zoom out, and reset under every image with that class, and a link that opens the file alone.
+The site adds buttons to zoom in, zoom out, and reset under every image with that class.
+It also adds a link that opens the file alone.
 A reader can also zoom with a pinch on a trackpad, or with the wheel while holding Ctrl, and drag a zoomed diagram to pan.
 
 The colours, their meanings, and the other rules for a diagram are in [the docs-writing skill](https://github.com/manta-plan/manta/blob/main/.claude/skills/docs-writing/SKILL.md#figure-colours).
 
 ## Label planned text
 
-An explanation page describes Manta as it is built, and text about a planned state is labelled.
+An explanation page describes Manta as it is built.
+Text about a planned state is labelled.
 The index of the in-app chat splits a page at its headings, so each piece of a labelled section starts with its label.
 
 A page that is planned as a whole, such as [What Manta will become](../roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
@@ -120,7 +122,7 @@ tags:
 ---
 ```
 
-On any other page, put the planned text in a section of its own, and start the section with this warning:
+On any other page, put the planned text in a section of its own and start the section with this warning:
 
 ```markdown
 !!! warning "Planned"

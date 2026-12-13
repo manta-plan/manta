@@ -9,7 +9,7 @@ SPDX-License-Identifier: CC-BY-4.0
 | ---------- | ----------------------------------------------------------------------------------------------------------- |
 | Status     | Proposed, Accepted, Implemented, or Superseded by ADR N (linked), with its date                             |
 | Decided in | the meeting, issue, or PR where it was decided, linked                                                      |
-| Plan       | the plan folder while there is one, and then the plan at its last commit (omit if none)                     |
+| Plan       | the plan folder while there is one, then the plan at its last commit (omit if none)                         |
 
 ## Context
 

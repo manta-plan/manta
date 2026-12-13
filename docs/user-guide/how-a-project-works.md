@@ -82,7 +82,7 @@ A change sets a value, multiplies it, or adds to it.
 A scenario that you define starts as a draft, which Manta keeps in your browser until you save it to the project.
 When you save a draft, Manta turns it into a scenario of the project and removes the draft.
 A change that multiplies or adds to the time series of many components makes a large save.
-Manta asks you to confirm a save that takes minutes, and refuses a save that is too large.
+Manta asks you to confirm a save that takes minutes and refuses a save that is too large.
 Currently, you cannot save a draft that adds a component.
 Once you have saved a scenario, you can start a run from it.
 
@@ -117,9 +117,9 @@ The table below shows analyses from each group that Manta supports or that we ar
 | Capacity planning  | Network development plan     | Which reinforcements does the transmission network need over the coming decades?                                               |
 | Security of supply | Resource adequacy            | Do the planned generation and transmission capacities meet demand in thousands of conditions, such as a cold, windless winter? |
 | Security of supply | Capacity requirement setting | How much firm capacity must a system operator procure to keep loss of load within the national reliability standard?           |
-| Policy and markets | Policy target setting        | Which carbon budget meets a 2040 emissions target, and what does that target cost?                                             |
+| Policy and markets | Policy target setting        | Which carbon budget meets a 2040 emissions target? What does that target cost?                                                 |
 | Policy and markets | Bidding zone review          | Would splitting or merging bidding zones lower system costs and grid congestion?                                               |
-| Operations         | Day-ahead operations         | Which power plants should a utility run tomorrow, and when?                                                                    |
+| Operations         | Day-ahead operations         | Which power plants should a utility run tomorrow and when?                                                                     |
 | Robustness         | Sensitivity analysis         | How do the results of any other analysis change under a change such as doubled gas prices?                                     |
 
 ### Blocks

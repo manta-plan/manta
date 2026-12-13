@@ -11,8 +11,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # What Manta will become
 
-This page describes the parts of Manta that are designed and not built, and what exists in place of each one today.
-It is for everyone who wants to know where Manta is going, and it assumes you have read [The parts of Manta](../explanation/parts.md).
+This page describes the parts of Manta that are designed but not built.
+For each one, it also says what exists in its place today.
+It is for everyone who wants to know where Manta is going and assumes you have read [The parts of Manta](../explanation/parts.md).
 Questions that are not decided yet are on [Open questions](open-questions.md).
 The plans for AI have a page of their own, [AI in Manta](ai.md).
 
@@ -29,14 +30,17 @@ It is a live instance, hosted by Open Energy Transition, that works on public da
 The work on this page comes after the MVP, in two milestones:
 
 - [M4: Feature Parity](https://github.com/manta-plan/manta/milestone/2) adds the features of proprietary tools, still built on PyPSA, with analysis that can be reproduced and audited.
-- [M5: Flexible, Multi-framework](https://github.com/manta-plan/manta/milestone/3) adds more than one modelling framework, and blocks and playbooks that users write.
+- [M5: Flexible, Multi-framework](https://github.com/manta-plan/manta/milestone/3) adds more than one modelling framework.
+  It also adds blocks and playbooks that users write.
 
-Each section below names the milestone of its work, and the issue that tracks it.
-The milestones on GitHub have the dates, and a milestone wins where it differs from this page.
+Each section below names the milestone of its work and the issue that tracks it.
+The milestones on GitHub have the dates.
+A milestone wins where it differs from this page.
 
 ## Blocks and playbooks
 
-A block is one unit of work in an energy model workflow, and a playbook is blocks chained together into something you can run.
+A block is one unit of work in an energy model workflow.
+A playbook is blocks chained together into something you can run.
 A playbook library is a Python package of blocks and playbooks, with the modelling tool that its blocks use.
 
 ### Playbook libraries outside this repository
@@ -52,12 +56,14 @@ We plan four changes, which [issue #188](https://github.com/manta-plan/manta/iss
 - `playbook-library` moves to a repository of its own, where it depends on the published `playbook` and is the example for every other playbook library.
 - Each playbook library builds and publishes an image of its blocks and their dependencies.
   Manta builds only its own runtime layer on top of that image.
-- The backend imports no playbook library, and the catalogue and the playbooks of a library reach it through routes for syncing.
+- The backend imports no playbook library.
+  The catalogue and the playbooks of a library reach it through routes for syncing.
 
 A playbook library then pins the version of `playbook` it was built against, as Manta pins any other dependency.
 A new catalogue then reaches a running backend without a redeploy of Manta.
 
-The community owns the repository of `playbook-library`, as it owns Manta, and a contributed block passes peer review and security checks there.
+The community owns the repository of `playbook-library`, as it owns Manta.
+A contributed block passes peer review and security checks there.
 In M5, we plan to investigate a marketplace of blocks and playbooks, with a structure for governance, security, and maintenance.
 [Open questions](open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about blocks from third parties.
 
@@ -67,21 +73,23 @@ Today no block states the CPU or the memory that it requires.
 On one machine that is tolerable, but on a cluster a solver with no memory limit can take down the machine it runs on.
 
 Only the author of a block knows that a model requires 32 GiB, so we plan for a block to declare its requirements.
-Manta then passes them with each step to the infrastructure that starts the step, and can override them.
+Manta then passes them with each step to the infrastructure that starts the step and can override them.
 [Issue #192](https://github.com/manta-plan/manta/issues/192) tracks this work in M4.
 The first form is a fixed default that the author declares, which a user can override in the web app.
-A requirement that depends on the size of the data is a further goal, and its form is an [open question](open-questions.md#resource-requirements).
+A requirement that depends on the size of the data is a further goal.
+Its form is an [open question](open-questions.md#resource-requirements).
 
 ### A command that runs a playbook
 
-Today `playbook` runs a playbook from Python in one process, and has a command that runs one block.
+Today `playbook` runs a playbook from Python in one process and has a command that runs one block.
 No command runs a whole playbook.
 We plan to add one, so that a playbook can run from a terminal, for example on a computing cluster.
 [Issue #122](https://github.com/manta-plan/manta/issues/122) tracks the command in M5.
 
 ### Other modelling frameworks
 
-Today every block uses PyPSA, and the web app and the data records follow the data structure of PyPSA.
+Today every block uses PyPSA.
+The web app and the data records follow the data structure of PyPSA.
 Our goal is to support as many modelling frameworks as the community is able to contribute.
 [Issue #121](https://github.com/manta-plan/manta/issues/121) tracks the use of a framework other than PyPSA in M5.
 To prepare a framework today, see [Prepare a modelling framework or workflow for Manta](../howto/prepare-for-manta.md).
@@ -95,7 +103,7 @@ A data record is the store in which Manta keeps a project's model, scenarios, an
 Today the tables of a data record follow the data structure of PyPSA.
 We plan to move to a schema that is less tied to one modelling framework.
 Others are working on such a schema.
-Manta works with them, and adopts the schema when it is ready.
+Manta works with them and adopts the schema when it is ready.
 
 ### The layers of a run
 
@@ -105,7 +113,8 @@ The backend reads the results of a run from Prefect.
 Manta's own database has no list of the layers that a run read or wrote.
 
 We plan to record those layers in Manta's database, which [issue #370](https://github.com/manta-plan/manta/issues/370) tracks in M4.
-Where Manta keeps the description of each layer after the MVP is not decided, and [issue #369](https://github.com/manta-plan/manta/issues/369) has the options.
+Where Manta keeps the description of each layer after the MVP is not decided.
+[Issue #369](https://github.com/manta-plan/manta/issues/369) has the options.
 
 ## Platform
 
@@ -113,30 +122,31 @@ The platform is the web app, the backend, the runner, and the datarecord session
 
 ### Playbooks that users write
 
-Today a run names one of the playbooks that `playbook-library` includes, and gives values for the inputs and settings of that playbook.
+Today a run names one of the playbooks that `playbook-library` includes and gives values for the inputs and settings of that playbook.
 A user cannot save a playbook of their own in Manta.
 
-We plan for Manta to store playbooks in each project, and for a run to refer to a stored playbook.
+We plan for Manta to store playbooks in each project and for a run to refer to a stored playbook.
 [Issue #187](https://github.com/manta-plan/manta/issues/187) tracks how Manta stores playbooks and runs, in M4.
 Users can then arrange blocks into playbooks of their own, as text or in the web app, which [issue #18](https://github.com/manta-plan/manta/issues/18) tracks in M5.
 
-A playbook can contain another playbook, and Manta checks that no playbook contains itself.
+A playbook can contain another playbook.
+Manta checks that no playbook contains itself.
 That check compares identifiers, so each stored playbook is to keep one stable identifier.
 
 ### A drawing of a playbook
 
-Today the backend returns the steps of one playbook, and the schema of each block's configuration.
-The backend has no route that returns the whole catalogue, and no route that returns a drawing of a playbook.
+Today the backend returns the steps of one playbook and the schema of each block's configuration.
+The backend has no route that returns the whole catalogue and no route that returns a drawing of a playbook.
 
 We plan two routes:
 
 - One route returns the catalogue, so that the web app can offer every block and build a form for its settings.
-- One route returns a playbook as plain nodes and edges: the steps that run, and the dimensions before each step.
+- One route returns a playbook as plain nodes and edges: the steps that run and the dimensions before each step.
 
 `playbook` is to work out the drawing without running any step, because drawing a playbook must never start a solver.
 The web app can then draw the playbook, grey out the steps that the inputs switch off, and colour each step with its state during a run.
 The drawing data is to have a version number, because an older web app would otherwise draw a changed shape wrongly, with no error.
-The backend is also to check the `catalogue_version` of the catalogue when it starts, and refuse a catalogue whose shape it cannot read.
+The backend is also to check the `catalogue_version` of the catalogue when it starts and refuse a catalogue whose shape it cannot read.
 
 No issue tracks these routes yet.
 They prepare the web app for playbooks that users write, which is in M5.
@@ -145,7 +155,7 @@ They prepare the web app for playbooks that users write, which is in M5.
 
 Today Manta signs users in with Keycloak, an open-source identity service that runs as part of each instance.
 A visitor can also enter as a guest.
-Manta has no roles, and keeps no audit records.
+Manta has no roles and keeps no audit records.
 
 We plan three changes in M4, for organisations that handle confidential data:
 
@@ -167,7 +177,8 @@ To learn more about that target and the changes it requires, see [Deployment](..
 
 This work is in M4.
 [Issue #190](https://github.com/manta-plan/manta/issues/190) and [issue #77](https://github.com/manta-plan/manta/issues/77) track the execution of blocks on Kubernetes.
-[Issue #117](https://github.com/manta-plan/manta/issues/117) tracks the automated deployment of a cluster, and [issue #115](https://github.com/manta-plan/manta/issues/115) a deployment on an organisation's own servers.
+[Issue #117](https://github.com/manta-plan/manta/issues/117) tracks the automated deployment of a cluster.
+[Issue #115](https://github.com/manta-plan/manta/issues/115) tracks a deployment on an organisation's own servers.
 
 ### Solver licences
 
@@ -177,11 +188,12 @@ We plan for a block to check out a licence for a commercial solver from a licenc
 
 ### Confidential data
 
-Today Manta works on public data only, and collects no personal information beyond what a sign-in requires.
+Today Manta works on public data only and collects no personal information beyond what a sign-in requires.
 [Users and scope](../user-guide/scope.md#data-and-security) describes the data that Manta is designed to handle later.
 
 Before Manta handles confidential data, we plan to add single sign-on with multi-factor authentication, role-based access, a policy for reporting vulnerabilities, and service levels.
-[Issue #292](https://github.com/manta-plan/manta/issues/292) tracks the policy, and [issue #293](https://github.com/manta-plan/manta/issues/293) a guide to hardening a deployment on an organisation's own servers.
+[Issue #292](https://github.com/manta-plan/manta/issues/292) tracks the policy.
+[Issue #293](https://github.com/manta-plan/manta/issues/293) tracks a guide to hardening a deployment on an organisation's own servers.
 Both are in M4.
 
 ## Reading this page

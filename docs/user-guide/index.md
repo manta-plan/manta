@@ -16,7 +16,8 @@ For the current functionality of each stage and what we plan to add to it, see [
 
 - [Manta's purpose](purpose.md) states the problem Manta answers and the reasons for building Manta around a community.
 - [How a project works in Manta](how-a-project-works.md) describes a study from model to results and the kinds of analysis a playbook runs.
-- [Users and scope](scope.md) describes Manta's target users and target deployments, and how they influence its design.
+- [Users and scope](scope.md) describes Manta's target users and target deployments.
+  It also describes how they influence its design.
 - [Concepts](concepts.md) defines each term this guide uses.
 - [Playbooks and blocks](playbooks.md) explains what a playbook is made of and how Manta runs one.
 - [Start and follow a run](../howto/start-and-follow-a-run.md) shows how to start a run in the web app.

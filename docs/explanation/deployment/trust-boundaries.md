@@ -11,23 +11,25 @@ SPDX-License-Identifier: CC-BY-4.0
 # Trust boundaries
 
 This page explains which part of Manta runs where, what it can reach, and where untrusted data enters.
-It is for operators and reviewers of Manta's security, and it assumes you have read [The parts of Manta](../parts.md).
+It is for operators and reviewers of Manta's security.
+It assumes you have read [The parts of Manta](../parts.md).
 
 !!! warning "Work in progress"
 
     This page is an outline.
-    The points below show its planned content, and the text is still to write.
+    The points below show its planned content, but the text is still to write.
 
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: Trust boundaries.
-    It answers whose code runs where, and what crosses each boundary, for operators.
+    It answers whose code runs where and what crosses each boundary, for operators.
 
 ## Whose code runs where
 
 - The browser runs the web app, which the frontend's Caddy serves as static files.
 - The platform's services run code from the Manta repository and from well-established open-source projects: the backend, the two workers and the provisioning step from `runner`, Postgres, SeaweedFS, the Prefect server, and Keycloak.
-  On the hosted instance each runs as a container of the Compose stack, and [Deployment](deployment.md) describes the stack in each place it runs.
+  On the hosted instance each runs as a container of the Compose stack.
+  [Deployment](deployment.md) describes the stack in each place it runs.
 - A block container runs the code of a playbook library and of its dependencies, one container for each step.
   The block worker starts it through the host's Docker socket.
 - A datarecord session container runs the SQL queries that the web app sends, one container for each user and project.
@@ -42,27 +44,33 @@ It is for operators and reviewers of Manta's security, and it assumes you have r
 ## Where untrusted data enters
 
 - On the hosted instance, every request from the browser enters through the frontend's Caddy.
-  Caddy sends `/v1` to the backend, and `/quack` to the user's datarecord session.
-- Caddy forwards a `/quack` request only after the backend checks the user's token and project, and Caddy removes those headers before the request reaches the session.
-- A run's inputs and settings come from the browser, and the backend checks them against the playbook before it dispatches anything.
-- A change to a data record comes from the browser as a changeset, and Caddy refuses a changeset over 10 MB.
-- A guest can sign in when `GUEST_LOGIN_ENABLED` is on, and the backend limits guest sign-ins by the client address that Caddy sets.
+  Caddy sends `/v1` to the backend and `/quack` to the user's datarecord session.
+- Caddy forwards a `/quack` request only after the backend checks the user's token and project.
+  Caddy removes those headers before the request reaches the session.
+- A run's inputs and settings come from the browser.
+  The backend checks them against the playbook before it dispatches anything.
+- A change to a data record comes from the browser as a changeset.
+  Caddy refuses a changeset over 10 MB.
+- A guest can sign in when `GUEST_LOGIN_ENABLED` is on.
+  The backend limits guest sign-ins by the client address that Caddy sets.
 - A user cannot import a model file today.
   The data records of the Example project of each new account are a copy of the example data.
   The backend downloads that data from a public bucket at its first start, when `EXAMPLE_DATA_SEED` is on.
 - The backend calls two more outside services when they are set up:
-    - The chat sends questions to the language model provider at `CHAT_BASE_URL`, and is off unless `CHAT_ENABLED` is on.
-    - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`, and the backend answers `503` when it is not set.
-- The hosted instance pulls its images from GitHub Container Registry, and the third-party images from their own registries.
+    - The chat sends questions to the language model provider at `CHAT_BASE_URL` and is off unless `CHAT_ENABLED` is on.
+    - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`.
+      The backend answers `503` when it is not set.
+- The hosted instance pulls its images from GitHub Container Registry and the third-party images from their own registries.
 
 ## The data Manta handles
 
 - [Users and scope](../../user-guide/scope.md#data-and-security) states the data that Manta handles today and is designed to handle later.
-- Today Manta uses public data only, and collects no personal information beyond what a sign-in needs.
+- Today Manta uses public data only and collects no personal information beyond what a sign-in needs.
 
 ## Security of the execution tier
 
-The execution tier is where block code runs, and its security depends on how the parts are placed.
+The execution tier is where block code runs.
+Its security depends on how the parts are placed.
 These rules matter most once Manta handles confidential data, which the [scope](../../user-guide/scope.md#data-and-security) sets for a later release.
 
 The Prefect server is internal, because it has no sign-in for end users and its UI shows every run.
@@ -81,7 +89,8 @@ Third-party block code runs inside this tier, so these rules and the planned rul
 
 We plan three more rules for a deployment on Kubernetes:
 
-- Block pods run in their own namespace, and a network policy lets them reach only the Prefect API and the object store.
+- Block pods run in their own namespace.
+  A network policy lets them reach only the Prefect API and the object store.
 - Each pod gets credentials scoped to its own run's data, rather than to the whole bucket.
 - Each step has its own pod, so one run cannot read another's memory or scratch disk.
 

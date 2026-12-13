@@ -1,7 +1,7 @@
 ---
 tags:
   - App users
-description: Run a playbook on a model in the web app, and follow its status and log.
+description: Run a playbook on a model in the web app and follow its status and log.
 ---
 
 <!--
@@ -11,7 +11,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Start and follow a run
 
-This guide shows how to start a run of a [playbook](../user-guide/playbooks.md) in the web app, and follow its status and log.
+This guide shows how to start a run of a [playbook](../user-guide/playbooks.md) in the web app and follow its status and log.
 You need a Manta account, the web address of your Manta app, and a project with a copy of the data record you want to run on.
 
 !!! note "What the web app supports today"
@@ -72,10 +72,10 @@ Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **C
 The **Recent runs** table lists each run with its scenario and its number among that scenario's runs, such as **Base case #2**, its status, the time you created it, and its duration.
 The duration counts from when the run began to run, not from when you created it, so the time a run spent queued is not part of it.
 For a run that is still running, the duration is the time it has taken so far.
-The counters above the table show how many runs the project has, and how many are running, completed, or scheduled.
+The counters above the table show how many runs the project has and how many are running, completed, or scheduled.
 
 Manta runs a limited number of playbooks at once.
-A run started beyond that number has the status **Queued**, and starts once another run finishes.
+A run started beyond that number has the status **Queued** and starts once another run finishes.
 While a run in the table is not finished, the statuses update on their own.
 
 Manta also limits how long a run may take.
@@ -97,18 +97,20 @@ A stopped run has no result and cannot be resumed, so start a new run if you nee
    On the page of a run, **Stop** is in the top right corner.
 2. In the **Stop Run** dialog, select **Stop run**.
 
-Manta stops a queued run at once, and its status changes to **Cancelled**.
-A run that had started has the status **Cancelling** while Manta shuts down the step it was running, and then **Cancelled**.
+Manta stops a queued run at once.
+Its status changes to **Cancelled**.
+A run that had started has the status **Cancelling** while Manta shuts down the step it was running, then **Cancelled**.
 A cancelling run still counts toward your limit, so wait for **Cancelled** before you start another run.
 
-If the run finished before Manta could stop it, Manta shows a message that says so, and the run keeps its result.
+If the run finished before Manta could stop it, Manta shows a message that says so.
+The run keeps its result.
 
 ## Read the log of a run
 
 1. In the **Recent runs** table, select the arrow in the **Actions** column of the run.
    Its details open below it.
 2. Read the run UUID, the project UUID, the status, and the log of the run.
-   The **Playbook** tab is open first, and it shows the messages of the playbook itself, without the messages of its blocks.
+   The **Playbook** tab is open first and shows the messages of the playbook itself, without the messages of its blocks.
 3. To read the log of one block, such as a solver log or the traceback of a failed block, select the tab with the name of its step.
    A skipped step and a step that runs a nested playbook have no tab.
 4. To fetch the latest lines of the log you have open, select **Refresh** in the details.

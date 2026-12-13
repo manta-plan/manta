@@ -13,4 +13,4 @@ Each page below installs only what one kind of work needs, so pick the row that 
 | Use the whole web app in your browser        | [Full stack](full-stack.md)                     | Docker, uv, Node.js, and pnpm, or Docker alone                | yes    |
 | Write or run blocks and playbooks            | [Blocks and playbooks](blocks-and-playbooks.md) | pixi, and uv to work on the `playbook` framework alone        | no     |
 | Work on the REST API                         | [Backend](backend.md)                           | Docker and uv                                                 | yes    |
-| Work on the web app with live reloading      | [Frontend](frontend.md)                         | Node.js and pnpm, and the backend setup                       | yes    |
+| Work on the web app with live reloading      | [Frontend](frontend.md)                         | Node.js, pnpm, and the backend setup                          | yes    |

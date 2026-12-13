@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta describes every block as data.
 A process that cannot import a block can still build, check, and dispatch a playbook that uses it.
 This page explains that decision and the rest of the design of the `playbook` package that follows from it.
-It is for modelling tool developers who know Python, and it requires no knowledge of the platform.
+It is for modelling tool developers who know Python but requires no knowledge of the platform.
 [Playbooks and blocks](../../user-guide/playbooks.md) introduces the two terms from a modeller's side.
 To write a block, see the [`playbook` README](https://github.com/manta-plan/manta/blob/main/playbook/README.md).
 For every key of a playbook, see the [playbook syntax](../../reference/playbook/syntax.md).
@@ -133,7 +133,8 @@ If you have written a workflow, you can read a playbook.
 The match is loose, because a playbook chains blocks and a workflow runs commands.
 A playbook step has a `block` or a `playbook` key, where a workflow step has `uses` or `run`.
 It can also narrow its data to one member of a dimension with `select`, which has no counterpart in a workflow step.
-A playbook has no `on` and no `jobs`, and its expressions can refer only to `inputs`.
+A playbook has no `on` and no `jobs`.
+Its expressions can refer only to `inputs`.
 A playbook is not a workflow: GitHub Actions cannot run one.
 
 ## Settings and inputs
@@ -213,7 +214,7 @@ These checks find:
 - a nested playbook given an input it does not declare
 - a playbook inside itself
 
-Every other check depends on which steps run, and so on the input values.
+Every other check depends on which steps run, which in turn depend on the input values.
 
 Where a block can be imported, its own configuration checks its settings.
 Where it cannot, `playbook` checks them against the block's JSON schema from the catalogue instead.

@@ -1,7 +1,7 @@
 ---
 tags:
   - Modelling tool developers
-description: Run one block, or write the catalogue of a playbook library, from a terminal, and run a playbook from a Python script.
+description: Run one block, or write the catalogue of a playbook library, from a terminal. Run a playbook from a Python script.
 ---
 
 <!--
@@ -19,7 +19,7 @@ This guide shows how to run one block, describe the blocks of a playbook library
     The points below describe what it will contain.
 
 The reader starts with a playbook library, a data record in a local directory or an `s3://` store, and the environment that their blocks need.
-They finish with the revision that a block or a playbook wrote, and know where to find it.
+They finish with the revision that a block or a playbook wrote and know where to find it.
 
 The guide will have these sections:
 
@@ -27,7 +27,7 @@ The guide will have these sections:
 - Pass the settings of the block as JSON with `--config`.
 - Name the library with `--source`, once for each library, or with `MANTA_BLOCK_SOURCES` as a comma-separated list of modules.
 - Read the result from the `MANTA_BLOCK_RESULT` line on standard output, which contains the store and the id of the new revision, and from the exit code.
-- Describe the blocks of one environment with `python -m playbook.blocks <library> > catalogue.json`, and combine the files of several environments with `merge_catalogues`.
+- Describe the blocks of one environment with `python -m playbook.blocks <library> > catalogue.json` and combine the files of several environments with `merge_catalogues`.
 - Run a playbook from a Python script that calls `Playbook.run`, as `python -m playbook_library.examples [directory]` does for the example playbook.
 
 Today the [playbook README](https://github.com/manta-plan/manta/blob/main/playbook/README.md) describes the first two commands, under Running one block and Describing every block at once.
@@ -40,4 +40,4 @@ Today the [playbook README](https://github.com/manta-plan/manta/blob/main/playbo
     [What Manta will become](../roadmap/what-manta-will-become.md#a-command-that-runs-a-playbook) lists the work it needs.
 
 Currently, no command runs a whole playbook, so a playbook runs from Python.
-We plan to add one, which [issue #122](https://github.com/manta-plan/manta/issues/122) tracks, and this guide then describes it.
+We plan to add one, which [issue #122](https://github.com/manta-plan/manta/issues/122) tracks, and to describe it in this guide.

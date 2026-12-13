@@ -19,9 +19,9 @@ This guide shows how to make the blocks and playbooks of a playbook library of y
     The points below describe what it will contain.
 
 The reader starts with a playbook library whose blocks and playbooks run on their laptop.
-They finish with those playbooks listed in the web app, and each block running in a container built from its environment.
+They finish with those playbooks listed in the web app and each block running in a container built from its environment.
 
-Currently, Manta runs only `playbook-library`, and a library outside this repository cannot run in Manta.
+Currently, Manta runs only `playbook-library`, so a library outside this repository cannot run in Manta.
 Adding a library requires a change to this repository in three places:
 
 - `docker/block-image.Dockerfile` copies `playbook-library` and installs one of its pixi environments into the image that a block runs in.
@@ -38,10 +38,10 @@ Adding a library requires a change to this repository in three places:
 We plan to let a library reach Manta from its own repository, which [issue #188](https://github.com/manta-plan/manta/issues/188) tracks.
 Once that work is done, the guide will have these sections:
 
-- Depend on the published `playbook` package, and pin its version.
+- Depend on the published `playbook` package and pin its version.
 - Build and publish an image of the library's blocks and their dependencies, for Manta to build its runtime layer on.
-- Name the environment of each block, and map it to the published image.
+- Name the environment of each block and map it to the published image.
 - Send the catalogue and the playbooks of the library to Manta.
-- Run a playbook of the library in Manta, and check that each block runs in its own image.
+- Run a playbook of the library in Manta and check that each block runs in its own image.
 
 To learn how a block brings its own dependencies to Manta today, see [Environments and playbook libraries](../explanation/playbooks/environments.md).

@@ -12,29 +12,31 @@ A documentation page also follows [the docs-writing skill](../docs-writing/SKILL
 The form of a PR title is in [CONTRIBUTING.md](../../../CONTRIBUTING.md), under Commits.
 
 Most of this file describes how the prose should read, not which sentences are allowed.
-A page that was written to pass a checklist reads like it: every sentence takes the same safe shape, and a habit that one rule discourages comes back in another form.
+A page that was written to pass a checklist reads like it: every sentence takes the same safe shape.
+A habit that one rule discourages comes back in another form.
 Read the model passages below, write the text the way a colleague would explain it at a whiteboard, then read it back as its reader.
 
 ## The reader
 
-A page has one of six readers, and the tag in its front matter names the reader.
+A page has one of six readers.
+The tag in its front matter names the reader.
 The table below shows each reader and what they know already.
 No reader has read another page.
 
 | Tag | Reader | Knows already |
 | --- | --- | --- |
-| `Everyone` | Funders, stakeholders, project managers, and a client's technical lead | What an energy system study is, and no code |
-| `App users` | Analysts and modellers who use the web app | Energy modelling, and no code |
-| `Modelling tool developers` | People who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta | Python, and their own framework and workflow |
+| `Everyone` | Funders, stakeholders, project managers, and a client's technical lead | What an energy system study is, but no code |
+| `App users` | Analysts and modellers who use the web app | Energy modelling, but no code |
+| `Modelling tool developers` | People who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta | Python, their own framework, and their own workflow |
 | `Data engineers` | People who work on `datarecord`, the schema, or data that goes into Manta | Tables and schemas |
-| `Manta developers` | Backend and frontend developers | Python or TypeScript, and web services |
-| `Operators` | People who deploy and run Manta, and people who review its security | Containers, servers, and networks |
+| `Manta developers` | Backend and frontend developers | Web services and either Python or TypeScript |
+| `Operators` | People who deploy and run Manta or review its security | Containers, servers, and networks |
 
-A page with no tag is for the reader of its section: an app user in the user guide, and a Manta developer elsewhere.
+A page with no tag is for the reader of its section: an app user in the user guide and a Manta developer elsewhere.
 Manta has no public release yet, so most readers of a page today change Manta or write blocks and playbooks for it.
 
 A how-to guide with the tag `Modelling tool developers` has a second reader, who maintains a modelling framework or runs studies with one.
-They know their own framework and workflow, and they may not use PyPSA or have installed Manta.
+They know their own framework and workflow, but they may not use PyPSA or have installed Manta.
 Describe their side of a page in the words of their own work: a script, a notebook, a Snakemake workflow, a configuration file, a set of dependencies.
 On a page that is not about PyPSA, use an example that fits any framework, such as the `geometry` of a `node`, and not a PyPSA word such as `carrier`.
 
@@ -48,6 +50,7 @@ The reader should always know why a sentence follows the one before it.
 Sometimes a word says it: because, so, which, when, but, for example, this.
 Sometimes the order does, as when a short statement is followed by the detail that explains it.
 "And" between two clauses rarely says how they relate, so reach for it last.
+[Fixed rules](#fixed-rules) sets when a comma comes before "and".
 
 Let sentence length follow the content.
 A sentence that states one fact can stay short.
@@ -55,15 +58,16 @@ Merge it into its neighbour only when the reader needs the two ideas together.
 A sentence of three clauses held together by "which" and "and" is harder to follow than two sentences.
 When one joining word, one opening or one length repeats across a page, the cause is a habit.
 Rewrite a few of those sentences from scratch rather than swapping one word for another.
-On Manta's pages, ", and" between two clauses became ", so" once the first was discouraged, and then "Therefore" once the second was.
+On Manta's pages, ", and" between two clauses became ", so" once the first was discouraged, then "Therefore" once the second was.
 
 ### Revising a page
 
 Work one paragraph at a time and ask what the reader needs to know first.
-The general fact comes before its example, and the cause before its consequence.
+The general fact comes before its example.
+The cause comes before its consequence.
 The cause and the consequence are often clearer as two sentences.
 Where a page lists parts as "The first is …", name the parts in the opening sentence, so each paragraph can start with its part.
-Where a phrase is unclear, work out what it means from the page or the code, and write that meaning instead.
+Where a phrase is unclear, work out what it means from the page or the code, then write that meaning instead.
 
 The section "Before any run" in [the run lifecycle page](../../../docs/explanation/platform/run-lifecycle.md#before-any-run) was revised this way.
 It used to open like this:
@@ -95,7 +99,7 @@ This passage from the pandas getting-started tutorial (v1.3.0) leads into its co
 > Such a `Series` of boolean values can be used to filter the `DataFrame` by putting it in between the selection brackets `[]`.
 
 No sentence in it joins two clauses with "and".
-The explanation pages under `docs/explanation/` were revised to this standard, and they are the nearest examples of it in Manta's own words.
+The explanation pages under `docs/explanation/` were revised to this standard, so they are the nearest examples of it in Manta's own words.
 
 ## Voice
 
@@ -107,7 +111,7 @@ The explanation pages under `docs/explanation/` were revised to this standard, a
   "We plan to support data records that follow a common schema." "Our goal is to support as many modelling frameworks as the community is able to contribute."
 - **A limit comes with what the reader can do currently and with the plan beyond it.**
   State what Manta does "currently", then what that means for the reader, then the plan as "We plan to …" or "Our goal is …".
-  Put the plan in a sentence, a `note`, or a `warning` right after the limit, and link the section of `docs/roadmap/what-manta-will-become.md` or the current page that tracks it.
+  Put the plan in a sentence, a `note`, or a `warning` right after the limit and link the section of `docs/roadmap/what-manta-will-become.md` or the current page that tracks it.
   Never write "will support".
 - **State what Manta does and what the reader gains, not what cannot happen.**
   "Manta runs the block in a container built from that environment. This isolation ensures that blocks with conflicting dependencies can run in the same playbook."
@@ -131,10 +135,10 @@ The explanation pages under `docs/explanation/` were revised to this standard, a
 - **A page title in a sentence is a link, not the bare subject.**
   "Each entry on [The parts of Manta](…) gives …", not "The parts of Manta names …", which reads as a plural noun until the verb.
 - **Let "the" point at one thing the reader can tell apart.**
-  "The home page" is clear on a page that mentions one, and ambiguous on a page that also mentions the landing page of a section: there, write "the docs home page".
+  "The home page" is clear on a page that mentions one, but ambiguous on a page that also mentions the landing page of a section: there, write "the docs home page".
 - **Give a negation its own clause.**
   A negation added to the end of a sentence, as in "names a repository for each part, and no person", reads as an afterthought.
-  Join it with "but", and give its reason where the reason is the point: "… but no contact person, because the governance document decides who that is."
+  Join it with "but" and give its reason where the reason is the point: "… but no contact person, because the governance document decides who that is."
 - **Define a thing by its category first.**
   "A playbook is a set of blocks chained together into something you can run."
   Then say what it does.
@@ -192,8 +196,14 @@ These are mechanical, so check each one.
 - British spelling: optimisation, modelling, behaviour, licence (noun), -ise.
   Code, keys, identifiers and quoted messages keep their own spelling, so the prose has "normalises" and a method may stay `normalize`.
 - The Oxford comma in every list of three or more items: "format, lint, and type-check".
+- A comma before "and" ends a list of three or more items, or closes a phrase that the sentence sets off with commas.
+  Anywhere else, two parts that share a subject drop the comma: "Rai reads the log and explains the error".
+  Two clauses with different subjects take the word that names how they relate, such as because, so, but, or then.
+  If none of those words is true, write two sentences.
+  Before finishing a page, check every ", and" against this rule, then check that no ";", ", while", or ", with" took the place of one that it removed.
 - A semicolon may join two clauses that make one contrast: "It requires you to understand your framework's data model; it doesn't require you to have installed Manta."
-- Contractions such as "doesn't" are allowed, and so is "e.g." before an example.
+- Contractions such as "doesn't" are allowed.
+  So is "e.g." before an example.
 - No em dashes (—).
 - No grading words: powerful, elegant, robust, seamless, simply, just, of course, note that, crucially.
 - No sentence that describes the text ("this section covers", "the key point is").

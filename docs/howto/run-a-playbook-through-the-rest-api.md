@@ -28,7 +28,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Wait until the logs settle before going on.
    Two dashboards are then up, for following along in later steps:
 
-   - Prefect, at [localhost:4200](http://localhost:4200): each run, and the flow run of each of its steps, with their logs.
+   - Prefect, at [localhost:4200](http://localhost:4200): each run and the flow run of each of its steps, with their logs.
    - SeaweedFS, at [localhost:23646](http://localhost:23646): the `manta` bucket's files, such as the example data and the revisions runs write.
 
 2. In the second terminal, start the backend (from `backend/`) and leave it running:
@@ -74,16 +74,19 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
    Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
    An answer without issues also has the plan of the run.
-   `skipped_steps` lists the steps that the inputs leave out, and `resolved_settings` has the settings that each remaining block step receives.
+   `skipped_steps` lists the steps that the inputs leave out.
+   `resolved_settings` has the settings that each remaining block step receives.
    Do not send `resolved_settings` back as the `settings` of a run.
-   It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
+   It includes the values that the playbook sets from an input.
+   The backend refuses a run that sets one of those.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
-   By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
+   By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
-   `playbook.settings` has the settings of a step under its step path, such as `expansion`, and they are merged over the `default_settings`.
+   `playbook.settings` has the settings of a step under its step path, such as `expansion`.
+   They are merged over the `default_settings`.
    Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
 
    ```bash
@@ -96,10 +99,11 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Copy the returned `uuid` as `RUN_UUID`.
 
 7. Follow the run.
-   The first request returns the run's overall `status`, and the `inputs`, `settings`, and `data_record` it was started with.
+   The first request returns the run's overall `status` and the `inputs`, `settings`, and `data_record` it was started with.
    The `inputs` and `settings` are as the request gave them, so you can post them again to start the same run.
    The second returns each step's `status`: `SKIPPED` when the run's inputs turn the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
-   The third returns the playbook's own logs, and the fourth those of one step, such as its solver log:
+   The third returns the playbook's own logs.
+   The fourth returns those of one step, such as its solver log:
 
    ```bash
    curl -s http://localhost:8000/v1/runs/RUN_UUID -H "Authorization: Bearer $TOKEN"
@@ -127,7 +131,8 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
 !!! warning "Reset the stack"
     To start again from empty volumes, add `-v`.
-    This deletes every project, user, run, and stored file of the local stack, and the backend downloads the example data again at its next start.
+    This deletes every project, user, run, and stored file of the local stack.
+    The backend downloads the example data again at its next start.
 
     ```bash
     docker compose --env-file ../backend/.env -f compose-dev-services.yaml down -v

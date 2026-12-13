@@ -32,7 +32,8 @@ You do not need to install Manta.
 ## Make every component name unique
 
 In a data record, two components of different types cannot have the same name.
-For example, a load and a generator cannot both be called `Manchester Wind`, and a load and a line cannot both be called `10`.
+For example, a load and a generator cannot both be called `Manchester Wind`.
+A load and a line cannot both be called `10`.
 Buses and carriers are the exception, so a bus can have the same name as a load.
 
 To find clashing names, try to convert the network:
@@ -122,7 +123,8 @@ print(sorted(path.name for path in Path("ac-dc-meshed").iterdir()))
 ```
 
 The folder `ac-dc-meshed` now contains the revision under `layers/` and its name in `store.json`.
-The first `label` and `description` describe the data record, and the ones under `base` describe the base scenario.
+The first `label` and `description` describe the data record.
+The ones under `base` describe the base scenario.
 You can leave out either `description`, but Manta needs all the other keys.
 
 !!! note
