@@ -16,7 +16,8 @@ You need a Manta account, the web address of your Manta app, and a project with 
 
 !!! note "What the web app supports today"
 
-    A run starts from the input model of a data record, not from a scenario.
+    A run starts from a saved scenario of the data record, or from its base case, which is the default.
+    A draft that you have not saved to the project is not in the list of scenarios.
     Manta refuses a run on a data record that the project has no copy of.
     Manta can create an **Example project** for you when you first sign in, with a copy of each example data record.
     A project you create in the web app has no copies.
@@ -44,16 +45,18 @@ The **Runs** page opens, with the runs of this project.
 1. Select **New run**.
    The **Create a new run** dialog opens.
 2. In **Data record**, pick the data record to run on.
-3. In **Playbook**, pick a playbook.
+3. In **Scenario**, pick the saved scenario to start from.
+   It starts on the base case. The text under it says whether the run starts from the base case or from the saved scenario, with its changes.
+4. In **Playbook**, pick a playbook.
    The canvas shows its steps from left to right, set to the playbook's default settings.
-4. If the playbook has inputs, such as **Expansion Mode**, set a value for each under **Playbook**.
+5. If the playbook has inputs, such as **Expansion Mode**, set a value for each under **Playbook**.
    Each input starts at the default that the playbook gives it.
    The canvas shows only the steps that run with these values.
-5. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
+6. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
    A setting that the playbook sets for the step is greyed out, because a run cannot change it.
    The solver's **Threads** setting is greyed out too when block containers have a CPU limit.
    If a playbook input sets it, the note under the setting names that input, so you can change the input instead.
-6. Select **Create run**.
+7. Select **Create run**.
 
 Manta checks the settings before it starts the run.
 If it finds problems, the dialog lists every one of them, so you can fix them and select **Create run** again.
@@ -66,7 +69,7 @@ Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **C
 
 ## Follow a run
 
-The **Recent runs** table lists each run with its status, the time you created it, and its duration.
+The **Recent runs** table lists each run with its scenario and its number among that scenario's runs, such as **Base case #2**, its status, the time you created it, and its duration.
 The duration counts from when the run began to run, not from when you created it, so the time a run spent queued is not part of it.
 For a run that is still running, the duration is the time it has taken so far.
 The counters above the table show how many runs the project has, and how many are running, completed, or scheduled.
