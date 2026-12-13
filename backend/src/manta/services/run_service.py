@@ -8,7 +8,6 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, status
@@ -55,6 +54,7 @@ from manta.services.datarecord_store_file_service import (
     StoreFile,
     StoreReference,
 )
+from manta.services.datarecord_store_service import STORE_NAME
 from manta.services.errors import AuthorizationError, StoreNotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
@@ -615,16 +615,14 @@ class RunService:
 
     def _project_store_name(self, project: Project, store_url: str) -> str:
         """The name of the store at `store_url`. A run writes its revisions into it, so it
-        must be one of the project's own."""
-        url = urlparse(store_url)
-        project_prefix = f"/{project.uuid}/"
-        if (
-            url.scheme != "s3"
-            or url.netloc != self.storage.bucket
-            or not url.path.startswith(project_prefix)
-        ):
+        must be one of the project's own: a folder directly under the project's, with a
+        name a store may have. That refuses a URL that starts in the project's folder and
+        leaves it again with `..`, because the object store resolves such a path."""
+        project_root = f"s3://{self.storage.bucket}/{project.uuid}/"
+        store = store_url.removeprefix(project_root).rstrip("/")
+        if not store_url.startswith(project_root) or not STORE_NAME.fullmatch(store):
             raise AuthorizationError(detail="data record store is not in the project's storage")
-        return url.path.removeprefix(project_prefix).rstrip("/")
+        return store
 
     def _raise_if_at_run_limit(self, user: AuthenticatedUserResult) -> None:
         """Raises a 429 while the user has as many active runs as

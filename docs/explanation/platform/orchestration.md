@@ -331,7 +331,8 @@ That move would pay off if Prefect's queries slowed Manta's API, if Prefect's cl
 
 ### Who can reach Prefect
 
-The Prefect server has no sign-in for end users.
+The Prefect server refuses every API request that lacks one shared login, `PREFECT_API_AUTH_STRING`.
+The backend, the provisioner, both workers, and every block container hold it, but it is not a sign-in for end users.
 Because its UI shows every run of every project, a deployment open to the internet must keep the Prefect server internal.
 Users see runs only through Manta's API, which checks that the user owns the run's project.
 The local stack publishes the Prefect UI on `localhost:4200`, for development only.
