@@ -158,6 +158,7 @@ A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
 An input of the Deploy form that is filled in wins over the secret or variable of the same name, for that deployment.
 A value must not contain a single quote or a line break.
+Guests can sign in unless `GUEST_LOGIN_ENABLED` is `false`: set that variable on the environment of an instance that only existing users may use.
 The Prefect API requires the login in `PREFECT_API_AUTH_STRING`, as `user:password`: set it as a secret, because the default in `backend/.env` is public.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
 
@@ -197,23 +198,29 @@ To rotate the login, set both secrets again and deploy with `reset_data` again.
 
 A new instance needs no `reset_data`: set both secrets before its first deployment, as [Deploying a new instance](#deploying-a-new-instance) describes.
 
-## Deploying the `app` branch
+## The release instance
 
-[`deploy-app.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-app.yml) calls the same workflow on every push to the `app` branch and deploys it to `app.manta-plan.org`.
-Guest login is off on that instance, so only existing users can sign in: set the variable `GUEST_LOGIN_ENABLED` to `false` on the `app` environment (see Instance settings).
-Without it, guests can sign in.
-To release, fast-forward `app` to the commit you want to ship:
+The VM `app` is the release instance: the one that others rely on.
+The Deploy workflow treats it differently from every other VM in two ways:
+
+- It deploys to `app` only commits of the branch `release/mvp-beta`.
+  The preflight stops the run, before anything is built, when the commit of `ref` is not on that branch, so a commit of `main` or of a feature branch cannot reach `app` through a wrong `ref` input.
+  A run with `dry_run` ticked checks the same.
+- After a successful deployment, it tags the deployed commit with the branch name without `release/`, a dot, and the next free number: `mvp-beta.1`, `mvp-beta.2`, and so on.
+  A commit that already has such a tag gets no second one.
+
+To deploy, run the workflow with `vm_name` set to `app` and `ref` set to `release/mvp-beta`.
+To roll back, set `ref` to the tag of an earlier deployment, which you find in the list of tags:
 
 ```bash
-git push origin main:app
+git fetch origin --tags
+git tag --list 'mvp-beta.*' --sort=-version:refname
 ```
 
-It stays off until you set one repository variable (**Settings > Secrets and variables > Actions > Variables**): `AUTO_DEPLOY_GCP_PROJECT`, the GCP project that hosts the VM.
-Delete it to turn the automatic deploy off again.
-A push runs the workflow file of the pushed branch, so create `app` from a `main` that already has `deploy-app.yml`.
-Deployments to one VM queue rather than overlap.
+The preflight looks at the commit and not at the name in `ref`, so a tag passes as long as its commit is on the release branch.
 
-Pushing to `app` releases to the live instance, so restrict who can push to it in the branch settings.
+The VM name and the branch are set in [`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml), as `RELEASE_BRANCH`.
+A new release branch needs a change of that line.
 
 ## Monitoring
 
