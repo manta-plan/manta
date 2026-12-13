@@ -116,7 +116,7 @@ Kubernetes removes the pod afterwards.
 
 ```mermaid
 flowchart TB
-    subgraph app["Application namespace"]
+    subgraph app["Control namespace"]
         api["Backend"]
         prefect["Prefect server"]
     end
