@@ -8,7 +8,7 @@ SPDX-License-Identifier: CC-BY-4.0
 | ADR        | 497                                                                                   |
 | ---------- | ------------------------------------------------------------------------------------- |
 | Status     | Implemented in [#498](https://github.com/manta-plan/manta/pull/498), 2 December 2026. [ADR 666](0666-let-a-deploy-run-override-the-settings-of-an-instance.md) supersedes the order in which a value is looked up. |
-| Decided in | _To be filled in by the author: the issue, meeting or PR where this was decided._      |
+| Decided in | _To be filled in by the author: the issue, meeting, or PR where this was decided._     |
 
 > [!NOTE]
 > This ADR was drafted with AI assistance.
@@ -45,8 +45,8 @@ Other options were considered:
   The next deployment overwrites it.
 - **Pass each setting as an argument to `vm-deploy.sh`.**
   The value is visible in the VM's process list.
-  Every new setting needs a flag, a line in the workflow and a line in the script.
-- **Name each setting in the workflow, the script and `compose-deploy.yaml`, as `GUEST_LOGIN_ENABLED` was.**
+  Every new setting needs a flag, a line in the workflow, and a line in the script.
+- **Name each setting in the workflow, the script, and `compose-deploy.yaml`, as `GUEST_LOGIN_ENABLED` was.**
   This suits a setting with a default that the workflow computes, but it adds a line to three files for each secret.
 - **GCP Secret Manager.**
   It needs an identity on every VM, which the deployment avoids on purpose, and an IAM binding per VM.
@@ -106,14 +106,14 @@ A deployment that does not run the workflow, such as the manual one, does not wr
 
 ## Consequences
 
-Adding a setting takes one line in the repository and one entry in GitHub, but no change to the workflow, the script or the compose file.
+Adding a setting takes one line in the repository and one entry in GitHub, but no change to the workflow, the script, or the compose file.
 A value reaches an instance without entering git.
 An administrator can give each VM its own.
 
 The values now exist in plaintext in a root-only file on each VM.
 They change only through GitHub: rotating a secret means updating it there and deploying again.
 The workflow puts the `secrets` and `vars` contexts in the environment of one step that runs only the renderer, so that step sees every secret of the repository.
-Anyone who can change `instance-env.list`, `render-instance-env.sh` or `deploy.yml` on a branch the workflow runs from can therefore read them.
+Anyone who can change `instance-env.list`, `render-instance-env.sh`, or `deploy.yml` on a branch the workflow runs from can therefore read them.
 Review of those files has to treat them so.
 Restricting the deployment branches of the environments that hold production values limits the damage.
 

@@ -132,7 +132,7 @@ To understand what to include in a single block, it is important to understand t
 
 - the first block receives a data record with only input data and adds a property (e.g. a time dimension cluster mapping),
 - the next uses that property to aggregate a dimension and then solves the model and adds results,
-- the next takes some of those results (e.g. optimal capacities), fixes them in the math and then solves the model again; this time without aggregating a dimension.
+- the next takes some of those results (e.g. optimal capacities), fixes them in the math, and then solves the model again; this time without aggregating a dimension.
 
 Each time, only the new data being generated should be stored as a data record layer.
 Later blocks can access the entire history of those layers.

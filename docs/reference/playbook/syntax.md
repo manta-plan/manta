@@ -536,7 +536,7 @@ A JSON schema cannot state a rule that a block states in code.
 ### `if`
 
 `if` is one whole [expression](#expressions), with no text around it.
-When its value is false, `0`, `''` or `null`, the step does not run.
+When its value is false, `0`, `''`, or `null`, the step does not run.
 The next step receives the revision that the skipped step would have received.
 The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
@@ -619,7 +619,7 @@ It refers to a value by a dotted name that starts at `inputs`, such as `${{ inpu
 | A function | `format('text {0}', value, ...)` and `case(condition, value, ..., default)`. |
 
 The value of a whole expression has the type of its result, so `${{ inputs.horizon }}` is a number.
-`&&`, `||` and `!` return `true` or `false` and treat `false`, `0`, `''` and `null` as false.
+`&&`, `||`, and `!` return `true` or `false` and treat `false`, `0`, `''`, and `null` as false.
 
 `format` returns its text with each `{n}` replaced by the value after the text at position `n`, counting from `0`.
 `{{` and `}}` in the text stand for one brace.
@@ -651,7 +651,7 @@ with:
 
 With `segments` at `730` and `solver` at `highs`, `name` is `'seg_730'` and `label` is `'highs_730h'`.
 An expression inside text writes `true` and `false` as `true` and `false`.
-An expression whose value is `null`, a mapping or a list cannot be written into text and is an `inputs` issue.
+An expression whose value is `null`, a mapping, or a list cannot be written into text and is an `inputs` issue.
 To leave a setting `null` when an input is, write the whole setting with `case`, as in [Expressions](#expressions).
 An expression that cannot be evaluated with the input values, such as one that orders a number against text, is an `inputs` issue.
 `find_playbook_issues` returns the issue.
@@ -904,10 +904,10 @@ The expansion step before the dispatch writes an optimised value for each capaci
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
 
 The `initial_data` of both playbooks lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
-So both playbooks need a model with investment periods, a `country` bus property and a `technology_group` asset property, such as `HRV-SVN-full-res`.
+So both playbooks need a model with investment periods, a `country` bus property, and a `technology_group` asset property, such as `HRV-SVN-full-res`.
 
 !!! info "See also"
 
     - [Playbook schema](schema.md): every definition of the JSON schema of a playbook document.
     - [playbook](api.md): the Python API, generated from the docstrings.
-    - [Blocks, playbooks and the catalogue](../../explanation/playbooks/blocks-and-playbooks.md): why a playbook is checked before it runs.
+    - [Blocks, playbooks, and the catalogue](../../explanation/playbooks/blocks-and-playbooks.md): why a playbook is checked before it runs.

@@ -31,7 +31,7 @@ Four constraints shape the choice.
 
 The backend answers the chat through `/v1/chat`, streamed to the project drawer.
 The answer comes from Claude Haiku (`claude-haiku-5-5`), called through Anthropic's OpenAI-compatible API.
-The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs and lookups of that user's runs, steps, logs and playbook settings.
+The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs and lookups of that user's runs, steps, logs, and playbook settings.
 The docs search uses a pgvector index in its own Postgres, separate from the app database.
 The chat is off unless `CHAT_ENABLED=true`.
 It runs in the dev stack only.
@@ -77,7 +77,7 @@ A run that does not exist and a run of another user get the same answer, so a gu
 The backend redacts each tool's result before the model reads it.
 
 **The docs index.**
-`manta-ingest-docs` splits each page of `user-guide`, `installation` and `explanation` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
+`manta-ingest-docs` splits each page of `user-guide`, `installation`, and `explanation` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
 It skips a page whose hash and embedding model are unchanged, so a change of `CHAT_EMBED_MODEL` embeds every page again.
 A search merges the nearest chunks with the best full-text matches by reciprocal-rank fusion.
 Only public docs go into the index, never user data.
@@ -101,9 +101,9 @@ The answer comes from Manta's data, with the docs it used as citations.
 The app database keeps its plain `postgres:17-alpine` image.
 The docs index can be dropped and rebuilt without touching it.
 
-A question, the earlier turns and the tool results leave Manta for Anthropic's API.
+A question, the earlier turns, and the tool results leave Manta for Anthropic's API.
 Running the chat costs money per message, which the limits bound.
-The dev stack gains three services (`vector-postgres`, `ollama` and `docs-ingest`).
+The dev stack gains three services (`vector-postgres`, `ollama`, and `docs-ingest`).
 A developer needs the 1Password CLI to run the chat.
 Another provider is a change of `CHAT_BASE_URL` and `CHAT_MODEL`, as long as it serves an OpenAI-compatible API with tool calls.
 

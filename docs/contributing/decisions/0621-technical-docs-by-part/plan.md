@@ -19,7 +19,7 @@ An outline is a page or a section with a "Work in progress" banner and bullet po
 | The parts of Manta, `parts.md`                          | Written.                                                                                                             |
 | Technology choices, `technology-choices.md`             | Written. The author checks the reasons, which were drafted from the team's earlier notes.                            |
 | Why blocks and playbooks, `playbooks/why.md`            | Outline. The comparison with a workflow manager has no source yet.                                                   |
-| Blocks, playbooks and the catalogue                     | Moved, with the text of `main`, which [PR #696](https://github.com/manta-plan/manta/pull/696) revised.               |
+| Blocks, playbooks, and the catalogue                    | Moved, with the text of `main`, which [PR #696](https://github.com/manta-plan/manta/pull/696) revised.               |
 | Environments and playbook libraries, `playbooks/environments.md` | Two sections moved from Deployment topology. The section on how a playbook library reaches Manta is an outline. |
 | Data records, `data/data-records.md`                    | Outline.                                                                                                             |
 | The data schema, `data/schema.md`                       | Outline.                                                                                                             |
@@ -148,11 +148,11 @@ Check each statement below against the code, and correct the ones that still hol
 
 - Architecture's flowchart of the running system has no datarecord session and no Caddy proxy.
 - The backend's flowchart and text have four services. The backend also has services for data record stores, datarecord sessions, dashboards, the chat, and feedback.
-- Architecture, Run lifecycle, and Blocks, playbooks and the catalogue say "settings" where a run has inputs and settings.
+- Architecture, Run lifecycle, and Blocks, playbooks, and the catalogue say "settings" where a run has inputs and settings.
 - Run lifecycle does not describe the draft run of the web app, or the check that the starting record exists in the project's storage.
 - Orchestration with Prefect says that the flow runs of a deleted project stay. The backend deletes them, and refuses to delete a project with active runs.
 - Deployment, under On a laptop, says that the backend runs outside Compose. Two Compose files and the hosted instance run the backend in a container.
-- The page Blocks, playbooks and the catalogue says that a record does not yet describe the data it points at, which reads as if a data record had no schema.
+- The page Blocks, playbooks, and the catalogue says that a record does not yet describe the data it points at, which reads as if a data record had no schema.
 - The page Open questions says that the block image is built when the stack starts. The hosted instance pulls it from a registry.
 - Outside the explanation pages: `playbook-library/README.md` misspells the file name of one playbook, `docs/installation/blocks-and-playbooks.md` shows the output of a playbook that the example no longer runs, the repository layout in `README.md` leaves out `datarecord-session/`, and `docker/README.md` says that production deployment is not addressed.
 ```

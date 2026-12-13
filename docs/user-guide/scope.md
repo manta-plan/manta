@@ -47,7 +47,7 @@ The block author has the largest effect on the architecture.
 Their code comes with dependencies that Manta's own backend could never install side by side.
 Manta still has to run that code.
 The environment per block, the catalogue, and the container per step all follow from that one need.
-[Blocks, playbooks and the catalogue](../explanation/playbooks/blocks-and-playbooks.md) and [Deployment](../explanation/deployment/deployment.md) explain those parts.
+[Blocks, playbooks, and the catalogue](../explanation/playbooks/blocks-and-playbooks.md) and [Deployment](../explanation/deployment/deployment.md) explain those parts.
 
 Manta's main users are grid operators and regulators.
 They need security fit for industry, deployment on their own servers, and playbooks they can change without code.

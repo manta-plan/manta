@@ -2,12 +2,12 @@
 # SPDX-FileCopyrightText: Manta contributors
 # SPDX-License-Identifier: CC-BY-4.0
 name: prose-writing
-description: How prose in this project should read. Who reads it, how sentences follow from each other, the voice, the project's own words, and the few fixed rules. Use when writing or editing a Markdown page, a README, CONTRIBUTING.md, a docstring, a PR title or body, an issue, a review comment, a commit message, or an exception, warning or log message in the code.
+description: How prose in this project should read. Who reads it, how sentences follow from each other, the voice, the project's own words, and the few fixed rules. Use when writing or editing a Markdown page, a README, CONTRIBUTING.md, a docstring, a PR title or body, an issue, a review comment, a commit message, or an exception, warning, or log message in the code.
 ---
 
 # Writing prose for Manta
 
-This skill applies to every Markdown page, the READMEs and [CONTRIBUTING.md](../../../CONTRIBUTING.md), docstrings, PR titles and bodies, issues, comments, commit messages, and the exception, warning and log messages in the code.
+This skill applies to every Markdown page, the READMEs and [CONTRIBUTING.md](../../../CONTRIBUTING.md), docstrings, PR titles and bodies, issues, comments, commit messages, and the exception, warning, and log messages in the code.
 A documentation page also follows [the docs-writing skill](../docs-writing/SKILL.md), which sets the shape of each kind of page.
 The form of a PR title is in [CONTRIBUTING.md](../../../CONTRIBUTING.md), under Commits.
 
@@ -56,7 +56,7 @@ Let sentence length follow the content.
 A sentence that states one fact can stay short.
 Merge it into its neighbour only when the reader needs the two ideas together.
 A sentence of three clauses held together by "which" and "and" is harder to follow than two sentences.
-When one joining word, one opening or one length repeats across a page, the cause is a habit.
+When one joining word, one opening, or one length repeats across a page, the cause is a habit.
 Rewrite a few of those sentences from scratch rather than swapping one word for another.
 On Manta's pages, ", and" between two clauses became ", so" once the first was discouraged, then "Therefore" once the second was.
 
@@ -80,7 +80,7 @@ It now opens like this:
 
 > A run needs three things that are in place before any user can prepare or start a run: an image for each block environment, the work pools and deployments, and the catalogue.
 >
-> Each block environment has its own image, which contains `playbook-library`, the environment's own dependencies, Prefect and `runner`.
+> Each block environment has its own image, which contains `playbook-library`, the environment's own dependencies, Prefect, and `runner`.
 
 The opening names all three parts.
 The phrase "on a user's request path" is replaced by what it meant.
@@ -104,7 +104,7 @@ The explanation pages under `docs/explanation/` were revised to this standard, s
 ## Voice
 
 - **"You" is the reader of the page**, on every kind of page.
-  Address them where they act, decide or gain something: "You can stop a run after any block and inspect its result."
+  Address them where they act, decide, or gain something: "You can stop a run after any block and inspect its result."
   On a page about how Manta serves its web app, "a user" is the person using the app, a different person from the reader, so keep "a user" there.
   Manta stays the actor for what the software does.
 - **"We" states the plans and aims of the team.**
@@ -125,8 +125,8 @@ The explanation pages under `docs/explanation/` were revised to this standard, s
 ## Words
 
 - **Give the action to whoever acts.**
-  Manta, a function, a tool or the reader reads, writes, builds, refuses, raises and returns.
-  A file, an argument, a table or a page is, has, contains, lists, sets or requires.
+  Manta, a function, a tool, or the reader reads, writes, builds, refuses, raises, and returns.
+  A file, an argument, a table, or a page is, has, contains, lists, sets, or requires.
   "Manta refuses a negative timeout", not "the config refuses".
 - **Make the subject the thing the reader is asking about.**
   A page, a table, or a device of the text, such as a label, an entry, or a colour, is the subject only when the reader is asking about that device.
@@ -153,7 +153,7 @@ The explanation pages under `docs/explanation/` were revised to this standard, s
 - **A number on a page is a measurement**, with what was measured and on what.
 - **Name the thing instead of a metaphor** the reader has to decode.
 - **Keep the subject near the start of the main clause.**
-  A short phrase of time, place or condition can come first.
+  A short phrase of time, place, or condition can come first.
 
 ### Project words
 
@@ -165,7 +165,7 @@ Its last column lists the words that drift into the same meaning: write the proj
 | block | one unit of work in an energy model workflow | task, module, component |
 | playbook | blocks chained together into something you can run | workflow, pipeline |
 | step | one block, or one nested playbook, in a playbook | stage, node |
-| catalogue | the description of every block: names, settings as JSON schema and dimensions | registry, manifest |
+| catalogue | the description of every block: names, settings as JSON schema, and dimensions | registry, manifest |
 | data record | the store in which Manta keeps a project's model, scenarios, and results as layers of tables | tables, store, saved model, model file |
 | `datarecord` | the Python package that stores a data record, always in code format | datarecord, Datarecord, data record |
 | configuration | the settings of one block, each with its type and its default | settings model, config |
@@ -181,11 +181,11 @@ Write "block", "that point in the playbook", or "this guide".
 ## Messages in the code
 
 A message says what is wrong, where, and what to write instead.
-"`timeout` is -1, which no request can wait for. Pass a number of seconds, or `None` to wait without limit." has the argument, the fault and the rewrite, in that order.
+"`timeout` is -1, which no request can wait for. Pass a number of seconds, or `None` to wait without limit." has the argument, the fault, and the rewrite, in that order.
 
 - **Include the value the caller passed**, so they can find it in their script.
 - **Say which rule the input breaks.**
-  "Invalid", "illegal", "failed" or "error" on its own tells the caller nothing they can fix: "Invalid fill method. Expecting 'pad' or 'backfill'. Got 'forward'" does.
+  "Invalid", "illegal", "failed", or "error" on its own tells the caller nothing they can fix: "Invalid fill method. Expecting 'pad' or 'backfill'. Got 'forward'" does.
 - **Change a message together with what quotes it.**
   A test that matches the message text and a page that quotes the message change in the same commit.
 
@@ -194,7 +194,7 @@ A message says what is wrong, where, and what to write instead.
 These are mechanical, so check each one.
 
 - British spelling: optimisation, modelling, behaviour, licence (noun), -ise.
-  Code, keys, identifiers and quoted messages keep their own spelling, so the prose has "normalises" and a method may stay `normalize`.
+  Code, keys, identifiers, and quoted messages keep their own spelling, so the prose has "normalises" and a method may stay `normalize`.
 - The Oxford comma in every list of three or more items: "format, lint, and type-check".
 - A comma before "and" ends a list of three or more items, or closes a phrase that the sentence sets off with commas.
   Anywhere else, two parts that share a subject drop the comma: "Rai reads the log and explains the error".

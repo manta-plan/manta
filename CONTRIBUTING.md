@@ -128,7 +128,7 @@ uvx --from 'reuse[charset-normalizer]' reuse annotate --copyright "Manta contrib
 [`CONTRIBUTORS.md`](https://github.com/manta-plan/manta/blob/main/CONTRIBUTORS.md) lists the people that "Manta contributors" refers to.
 Add your name to it in your first pull request.
 
-A file that cannot take a comment, such as JSON, an image or a lock file, needs an entry in `REUSE.toml` instead.
+A file that cannot take a comment, such as JSON, an image, or a lock file, needs an entry in `REUSE.toml` instead.
 Check the whole repository with `uvx --from 'reuse[charset-normalizer]' reuse lint`.
 
 ### Markdown files

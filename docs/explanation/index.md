@@ -23,7 +23,7 @@ For every reader, with no knowledge of code required.
 For modelling tool developers, who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta.
 
 - [Why blocks and playbooks](playbooks/why.md): why you would describe a workflow as blocks and a playbook, with or without Manta.
-- [Blocks, playbooks and the catalogue](playbooks/blocks-and-playbooks.md): why blocks are described as data and how playbooks chain and check them.
+- [Blocks, playbooks, and the catalogue](playbooks/blocks-and-playbooks.md): why blocks are described as data and how playbooks chain and check them.
 - [Environments and playbook libraries](playbooks/environments.md): how a block gets its dependencies and how a playbook library reaches Manta.
 
 ## Data

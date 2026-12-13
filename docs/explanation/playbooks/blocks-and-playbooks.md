@@ -8,7 +8,7 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# Blocks, playbooks and the catalogue
+# Blocks, playbooks, and the catalogue
 
 Manta describes every block as data.
 A process that cannot import a block can still build, check, and dispatch a playbook that uses it.

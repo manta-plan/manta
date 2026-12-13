@@ -173,7 +173,7 @@ The headings are the page's table of contents.
   Never bold a whole sentence or a lead-in on a list item: make the first sentence of each item the claim instead.
 - A package or command name, as you install or import it, is always in monospace: `datarecord`, `playbook-library`, `runner`.
   It stays in monospace as a modifier and in link text: the `datarecord` store, the [`runner` README].
-  The name of a product in prose, such as Prefect, PyPSA or Docker, stays plain.
+  The name of a product in prose, such as Prefect, PyPSA, or Docker, stays plain.
 - A table is for what varies along one axis: accepted keys, options, formats.
   Prose is for what has an order or a reason.
 - A table cell that states a result is a full sentence with its actor.

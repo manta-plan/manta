@@ -62,7 +62,7 @@ This path is for people who maintain a modelling framework, a workflow, or a too
 3. [Blocks and playbooks](installation/blocks-and-playbooks.md) shows how to install `playbook` and run an example on your laptop.
 4. [Write a block and run a playbook on your laptop](howto/write-a-block-and-run-a-playbook.md) shows how to write a block of your own.
 5. [Prepare a modelling framework or workflow for Manta](howto/prepare-for-manta.md) shows how to split a workflow into blocks.
-6. [Blocks, playbooks and the catalogue](explanation/playbooks/blocks-and-playbooks.md) explains why a block is described as data.
+6. [Blocks, playbooks, and the catalogue](explanation/playbooks/blocks-and-playbooks.md) explains why a block is described as data.
 7. [Environments and playbook libraries](explanation/playbooks/environments.md) explains how a block gets its dependencies and how a playbook library reaches Manta.
 8. The [playbook and playbook-library guide](contributing/playbook.md) sets out how to add a block.
 9. The [playbook syntax](reference/playbook/syntax.md) and the [`playbook` reference](reference/playbook/api.md) list every key and call.

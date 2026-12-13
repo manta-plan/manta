@@ -58,7 +58,7 @@ It lists the filled-in inputs on the summary page of the run.
 
 **The lookup.**
 `scripts/deploy/render-instance-env.sh` looks each name of `instance-env.list` up among the inputs, then the secrets, then the variables.
-The workflow replaces `/etc/manta/instance.env` on every deployment, so the next deployment that leaves an input empty returns to the secret, the variable or the default.
+The workflow replaces `/etc/manta/instance.env` on every deployment, so the next deployment that leaves an input empty returns to the secret, the variable, or the default.
 
 **The disk size.**
 The form also has `disk_size_gb`, the boot disk size of a new VM.

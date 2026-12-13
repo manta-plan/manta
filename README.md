@@ -20,7 +20,7 @@ For more details on the vision and roadmap, see our website: https://manta-plan.
 <!-- --8<-- [start:docs-install] -->
 ## Running Manta locally
 
-The quickest way to try Manta is to run the whole stack (frontend, backend and all supporting services) in Docker.
+The quickest way to try Manta is to run the whole stack (frontend, backend, and all supporting services) in Docker.
 If you want to work on the backend or frontend, see [Development setup](#development-setup) below instead.
 
 ### Prerequisites
@@ -43,7 +43,7 @@ docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env up -
 ```
 
 This builds the backend and frontend images and starts them along with Postgres, SeaweedFS (S3 storage), Prefect, Keycloak, and the playbook workers.
-The backend starts a datarecord session container for each user and project when the project's page needs its data: the network, scenarios and values the Build, Inspect and Analyse tabs read.
+The backend starts a datarecord session container for each user and project when the project's page needs its data: the network, scenarios, and values the Build, Inspect, and Analyse tabs read.
 
 All configuration comes from [`backend/.env`](backend/.env), which already has working local defaults.
 Nothing needs to be filled in.
@@ -125,7 +125,7 @@ uv sync
 uv run uvicorn manta.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-On startup the backend applies database migrations, creates the storage bucket and checks that Prefect is reachable, then serves the API on `localhost:8000`.
+On startup the backend applies database migrations, creates the storage bucket, and checks that Prefect is reachable, then serves the API on `localhost:8000`.
 `--reload` restarts it whenever you save a file under `backend/`.
 This command runs one process, whatever `APP_WORKERS` sets.
 To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
@@ -156,13 +156,13 @@ It takes about fifteen minutes once the stack is up.
 
 Check out the PR's branch (`gh pr checkout <number>`), then follow [Running Manta locally](#running-manta-locally) with `up --build`, so the images are built from that branch.
 
-The volumes keep the database, Keycloak and the example data between runs.
-When the PR touches the database, the realm or the example data, start from clean volumes (`down -v`, see [Stopping](#stopping)) so you test what a new user gets.
+The volumes keep the database, Keycloak, and the example data between runs.
+When the PR touches the database, the realm, or the example data, start from clean volumes (`down -v`, see [Stopping](#stopping)) so you test what a new user gets.
 
 ### 2. Know what the app talks to
 
-The frontend talks to the main backend (`/v1`) for everything: login, the Projects page, the Run tab (playbooks and runs), a project's data stores and its datarecord session.
-The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user's datarecord session.
+The frontend talks to the main backend (`/v1`) for everything: login, the Projects page, the Run tab (playbooks and runs), a project's data stores, and its datarecord session.
+The Build, Inspect, and Analyse tabs send SQL to `/quack`, which reaches the user's datarecord session.
 
 That has consequences for what you see:
 
@@ -171,7 +171,7 @@ That has consequences for what you see:
 - The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
-  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
+  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country`, and assets by `technology_group`.
   The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
@@ -188,7 +188,7 @@ That has consequences for what you see:
 
 1. **Log in** at `localhost` as `manta-admin` with password `manta-admin`, or choose **Continue as guest**.
 2. **Open the existing project**, "Example project", from the Projects page.
-3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
+3. **Explore Build.** Click through the Record tree, a tile, or a table cell to open level pages, and open the table, the map, and the chart full screen.
    Everything here only reads.
 4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it. On an entity's page, the pencil beside an attribute in the Attributes table opens the same dialog for that entity and attribute, with its current value filled in. The same pencil shows in the cells of a component or carrier table, whose editable columns carry a small pencil in their header.
    It appears as a draft, kept in your browser until you save it.
@@ -224,20 +224,20 @@ That has consequences for what you see:
    Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
 8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
    The charts show the same results.
-9. **Open the feedback dialog** and check it opens, takes a message and closes.
+9. **Open the feedback dialog** and check it opens, takes a message, and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
-| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
-| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
+| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res`, and `HRV-SVN-aggregated`) but not checked with a run from the app |
+| Data shown in Build, Inspect, and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
 | Scenarios | Viewing the scenario, drafting, editing and removing scenarios and changes in the browser, saving a draft of value changes to the project, and running a playbook from a saved scenario | Creating entities and saving a draft with a new entity |
 | Login | Username and password, and guest | |
-| Privacy policy | A static page at `/privacy`, linked from the login card, the Help menu and the home sidebar. Its text is `frontend/src/features/legal/privacy-policy.md` | Editing the text from the app: change that file in a PR |
+| Privacy policy | A static page at `/privacy`, linked from the login card, the Help menu, and the home sidebar. Its text is `frontend/src/features/legal/privacy-policy.md` | Editing the text from the app: change that file in a PR |
 
-If you check another playbook, record or mode, add what you found to this table in your PR.
+If you check another playbook, record, or mode, add what you found to this table in your PR.
 
 ### If something breaks
 
@@ -304,9 +304,9 @@ The inputs are:
 | `gcp_project`  | GCP project that hosts the VM                                                       |
 | `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
 | `disk_size_gb` | boot disk size of a new VM, in GB (default 100)                                     |
-| `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
+| `ref`          | branch, tag, or SHA to deploy (default `main`)                                      |
 | `reset_data`   | delete the instance's data (database, files, users) first                           |
-| `dry_run`      | only check the configuration, authentication and permissions                        |
+| `dry_run`      | only check the configuration, authentication, and permissions                       |
 
 `machine_type` applies only when the workflow creates the VM.
 If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
@@ -375,7 +375,7 @@ The workflow adds a notice to a run that names another machine type and leaves o
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
 It then creates the VM and its firewall rules if they don't exist, points a Cloud DNS record at it, and runs [`scripts/deploy/vm-deploy.sh`](scripts/deploy/vm-deploy.sh) on the VM.
-The VM builds nothing: it checks out `ref` for the compose files, pulls the images and starts the stack ([`docker/compose-deploy.yaml`](docker/compose-deploy.yaml) points the services at them and adds restart policies).
+The VM builds nothing: it checks out `ref` for the compose files, pulls the images, and starts the stack ([`docker/compose-deploy.yaml`](docker/compose-deploy.yaml) points the services at them and adds restart policies).
 The frontend's Caddy gets and renews a Let's Encrypt certificate for the hostname by itself, so nothing else needs to be installed or configured by hand.
 The certificate lives in the `caddy-data` volume and survives redeployments, including `reset_data`.
 For how HTTPS is configured, see [docker/README.md](docker/README.md#https-on-a-domain).
@@ -397,7 +397,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `CARTO_API_KEY` and `ESRI_API_KEY` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `CARTO_API_KEY`, and `ESRI_API_KEY` are listed already.
    So are the settings that the [Deploy form](#deploying) has an input for.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
@@ -582,6 +582,6 @@ The instance is down while the VM is stopped, and its address and data stay as t
 
 ### Summary
 
-This is still a prototype: one VM, no backups and development credentials.
+This is still a prototype: one VM, no backups, and development credentials.
 A proper deployment with Terraform and the like is on the way.
 <!-- --8<-- [end:docs-test-deployment] -->

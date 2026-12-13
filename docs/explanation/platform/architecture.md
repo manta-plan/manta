@@ -50,7 +50,7 @@ This isolation lets one playbook chain blocks whose dependencies could never be 
 
 Manta describes every block as data (the [catalogue](../playbooks/blocks-and-playbooks.md#the-catalogue)), because no single Python environment can import every block.
 The backend reads the catalogue to check a playbook made of blocks it could never import.
-[Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains the design.
+[Blocks, playbooks, and the catalogue](../playbooks/blocks-and-playbooks.md) explains the design.
 
 
 5. A run carries its playbook as a document.
@@ -93,7 +93,7 @@ Manta is a monorepo of five packages.
 
 | Package            | Directory           | What it is                                                                                   |
 | ------------------ | ------------------- | -------------------------------------------------------------------------------------------- |
-| `manta`            | `backend/`          | The FastAPI web service: REST API, authentication, projects and runs.                        |
+| `manta`            | `backend/`          | The FastAPI web service: REST API, authentication, projects, and runs.                       |
 | frontend           | `frontend/`         | The React web app, served by Vite, which passes `/v1` requests to the backend.              |
 | `playbook`         | `playbook/`         | The modelling framework that defines blocks and playbooks, checks a playbook, and runs it.  |
 | `playbook-library` | `playbook-library/` | The blocks and playbooks Manta ships, built on PyPSA.                                        |
@@ -273,7 +273,7 @@ The other explanation pages go deeper into one part each:
 
 - [The backend](backend.md) explains what is inside the backend and what it never does.
 - [Orchestration with Prefect](orchestration.md) explains the two flows, the work pools, and why run state stays in Prefect.
-- [Blocks, playbooks and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks and how a process that cannot import them still checks the playbook.
+- [Blocks, playbooks, and the catalogue](../playbooks/blocks-and-playbooks.md) explains how a playbook names its blocks and how a process that cannot import them still checks the playbook.
 - [Run lifecycle](run-lifecycle.md) follows one run from click to result and explains where a run is checked and what happens when part of it fails.
 - [Deployment](../deployment/deployment.md) explains how the stack is set up and what changes on Kubernetes.
 - [Trust boundaries](../deployment/trust-boundaries.md) explains where Manta's trust boundaries are and what crosses each one.

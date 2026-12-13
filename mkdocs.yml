@@ -161,7 +161,7 @@ nav:
       - Technology choices: explanation/technology-choices.md
       - Blocks and playbooks:
           - Why blocks and playbooks: explanation/playbooks/why.md
-          - Blocks, playbooks and the catalogue: explanation/playbooks/blocks-and-playbooks.md
+          - Blocks, playbooks, and the catalogue: explanation/playbooks/blocks-and-playbooks.md
           - Environments and playbook libraries: explanation/playbooks/environments.md
       - Data:
           - Data records: explanation/data/data-records.md
