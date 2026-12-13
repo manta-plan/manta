@@ -79,9 +79,14 @@ Their blocks reach Manta in two forms: a container image that runs them and an e
 `playbook-library`, in this repository, is currently the only playbook library.
 Its block image is built on the local machine.
 
+!!! note "Playbook libraries outside this repository"
+
+    We plan to move `playbook-library` to a repository of its own, and to have each playbook library build and publish its own image, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
+
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
-[What Manta will become](../roadmap/what-manta-will-become.md) describes the external systems Manta does not talk to yet, such as a solver licence server and an organisation's own identity provider.
+The identity provider is currently the only external system that Manta talks to.
+We plan to connect Manta to [a licence server for commercial solvers](../roadmap/what-manta-will-become.md#solver-licences) and to [the identity provider that an organisation already runs](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
 
 ## The packages and their dependencies
 
@@ -141,6 +146,10 @@ Because of the `playbook.blocks` rule, the blocks of a playbook library can depe
 The backend's import of `playbook-library` is the one edge that goes against this design.
 The backend reads the shipped playbooks and the block catalogue from `playbook-library` directly.
 A comment in `backend/pyproject.toml` marks the dependency as a shortcut.
+
+!!! note "A backend without playbook libraries"
+
+    We plan to stop the backend importing any playbook library, so that the catalogue and the playbooks of a library reach the backend through routes for syncing, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
 
 The backend imports `playbook` itself, rather than talking to Prefect alone.
 With Prefect alone, the backend could start runs, but it could neither check a playbook nor describe its blocks.

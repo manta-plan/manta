@@ -91,6 +91,10 @@ A catalogue has a `catalogue_version` integer, which a developer raises by hand 
 A process that reads a catalogue of an unfamiliar shape can then tell from this number, instead of misreading it.
 Manta currently reads a catalogue without checking the number.
 
+!!! note "Checking the catalogue version"
+
+    We plan to have the backend check `catalogue_version` when it starts and refuse a catalogue whose shape it cannot read, as [What Manta will become](../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
+
 A playbook step contains a `BlockSpec`: a block's description from the catalogue, plus the class itself where it can be imported.
 Building, checking, drawing, and dispatching a playbook need only the description.
 Only running a block needs the class.
@@ -188,6 +192,10 @@ It reports a problem inside one with the full path of step ids.
 Manta currently has only a loader that reads files.
 No shipped playbook nests another.
 For a nested step, the steps endpoint reports the status `UNKNOWN`.
+
+!!! note "Playbooks stored in Manta"
+
+    We plan to store playbooks in each project, with a `PlaybookLoader` that reads a locator from Manta's own database, as [What Manta will become](../roadmap/what-manta-will-become.md#playbooks-that-users-write) describes.
 
 ## Checking a playbook
 

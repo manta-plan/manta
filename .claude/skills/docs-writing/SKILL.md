@@ -100,7 +100,8 @@ Three rules apply to every page in `docs/explanation/`:
 - After its first sentence, a page names its reader and what the reader needs to know already.
   Its front matter has the reader's tag, from the six in `tags_allowed` in `mkdocs.yml`.
 - A page describes what Manta does today in the present tense.
-  Text about a planned state has a section of its own, and the first block of that section is a `!!! warning "Planned"` admonition with a link to the page that describes the plan.
+  A sentence that states a limit is followed by the plan that lifts it, as the prose-writing skill describes: a sentence, a `note`, or a `warning` that links the section of What Manta will become, or the planned section of the page, that has the detail.
+  Text about a planned state that is longer than that has a section of its own, and the first block of that section is a `!!! warning "Planned"` admonition.
 - A page keeps to what changes slowly: the parts, their interfaces, and the reasons.
   A detail that a reference page or the code already has, such as a route's arguments, is a link.
 

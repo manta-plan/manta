@@ -131,6 +131,19 @@ On any other page, put the planned text in a section of its own, and start the s
 
 Link the section of What Manta will become that covers the plan, because that section names the milestone.
 
+A plan that lifts one limit can instead follow the sentence that states the limit, in a sentence, a `note`, or a `warning`:
+
+```markdown
+Manta currently reads a catalogue without checking the number.
+
+!!! note "Checking the catalogue version"
+
+    We plan to have the backend check `catalogue_version` when it starts, as [What Manta will become](../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
+```
+
+Every limit that a plan lifts is followed by the plan or a link to it.
+The chat's index then usually keeps the plan in the same piece of text as the limit.
+
 ## Refresh the playbook schema reference
 
 The [playbook schema](../reference/playbook/schema.md) page is generated from `playbook/src/playbook/playbooks/playbook.schema.json`, the JSON schema of a playbook document.

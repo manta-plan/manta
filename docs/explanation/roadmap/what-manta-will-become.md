@@ -135,6 +135,7 @@ We plan two routes:
 `playbook` is to work out the drawing without running any step, because drawing a playbook must never start a solver.
 The web app can then draw the playbook, grey out the steps that the inputs switch off, and colour each step with its state during a run.
 The drawing data is to have a version number, because an older web app would otherwise draw a changed shape wrongly, with no error.
+The backend is also to check the `catalogue_version` of the catalogue when it starts, and refuse a catalogue whose shape it cannot read.
 
 No issue tracks these routes yet.
 They prepare the web app for playbooks that users write, which is in M5.

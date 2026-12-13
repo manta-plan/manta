@@ -70,6 +70,10 @@ It calls none of these endpoints.
 
 The request currently states the starting record, as a store URL and a revision uuid, because the backend does not look up a project's model for itself.
 
+!!! note "Runs that start from a project's model"
+
+    We plan to record in Manta's own database the layers of a data record that each run reads and writes, as [The layers of a run](../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
+
 The flow run receives the playbook as its document, not as a name.
 The run uses the playbook as it was at step 5, even if the library changes a second later.
 The backend also reads that document back from the flow run when it reports the run's steps.
@@ -251,7 +255,10 @@ The user sees the run at five moments:
 - When the run ends, they see its final state, and the result is the last revision in the `datarecord` store.
 
 The web app currently shows the run's state, its log, and the log of each step, as [Start and follow a run](../../howto/start-and-follow-a-run.md) describes.
-[What Manta will become](../roadmap/what-manta-will-become.md) describes the parts still to come.
+
+!!! note "A run's results in Manta's database"
+
+    We plan to record the layers that a run wrote in Manta's own database, so that Manta lists a run's results without asking Prefect, as [The layers of a run](../roadmap/what-manta-will-become.md#the-layers-of-a-run) describes.
 
 From this lifecycle, you can judge where a new kind of failure is caught.
 A problem that the catalogue can describe is caught before the run starts.

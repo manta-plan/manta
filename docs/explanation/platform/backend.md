@@ -50,11 +50,12 @@ flowchart LR
 `PlaybookService` serves the playbooks that `playbook-library` ships.
 It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of settings against one.
 `RunService` checks the settings through `PlaybookService` before it starts a run.
-It then starts the `run-playbook` flow run and records it, and later reads the run's state, steps, log and output files back.
+It then starts the `run-playbook` flow run and records it, and later reads the run's state, steps, log, and the output record of each step back.
 `AuthService` logs a user in through Keycloak and checks each request's token.
 
 The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
-It stores no playbook of its own and serves no catalogue or playbook drawing yet, which [What Manta will become](../roadmap/what-manta-will-become.md) covers.
+It currently stores no playbook of its own, and serves neither the catalogue nor a drawing of a playbook.
+We plan to [store playbooks in each project](../roadmap/what-manta-will-become.md#playbooks-that-users-write) and to add [routes that return the catalogue and a drawing of a playbook](../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook).
 
 !!! info "See also"
 

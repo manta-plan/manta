@@ -165,7 +165,13 @@ Text that describes a planned state is labelled in two ways:
 - A planned section on any other page has a heading of its own.
   Its first block is a `!!! warning "Planned"` admonition, with a link to the section of What Manta will become that covers it.
 
+A sentence that states a limit can also be followed by the plan that lifts it, in a sentence, a `note`, or a `warning`.
+That text says "We plan …", and links the section of What Manta will become, or the planned section of the page, that has the detail.
+Every limit that a plan lifts is followed by the plan or a link to it.
+
 The chat's index splits a page at its headings, so each piece of a planned section starts with its label.
+The index also splits a long section at its paragraphs, into pieces of at most 1,800 characters, and keeps the text of each piece, links included.
+A plan stated after its limit is usually in the same piece as the limit, so an answer that uses the limit also has the plan and its link.
 The tool that builds the index also reads the front matter, and stores with each piece whether it is planned.
 When an answer uses such a piece, the chat says that the feature is planned and not in Manta today.
 
