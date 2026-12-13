@@ -13,7 +13,7 @@ To learn more about the reasons behind Manta's design, see [Manta's purpose](pur
 
     Currently, the web app supports only some of the stages on this page, and some of those only in part.
     For more detail on the current functionality of each stage, see the [table of stages](index.md#what-the-web-app-supports-today).
-    Our goal is a web app that supports all seven stages as this page describes them.
+    Our goal is an application that supports all seven stages as this page describes them.
 
 ## The stages of a project
 
@@ -47,7 +47,7 @@ Manta keeps every change to the data of a project.
 
 ## Models
 
-A model is a description of an energy system that a solver can optimise.
+A model is a description of an energy system.
 It contains the network of the system, its technologies and their costs, and its time series, such as demand and weather data.
 
 Every project starts from a model.
@@ -167,8 +167,8 @@ In the Run stage, you pick a playbook and a scenario, adjust the playbook's conf
 While the run is in progress, you follow its status and its log.
 
 Manta runs each block in turn.
-Each block reads the layers from preceding blocks (or the initial input) and adds its own result layer on top;
-the last block adds the final result layer.
+Each block reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
+It then adds its own result layer, and the last block adds the final result layer.
 Manta keeps the result layer of every block, so you can inspect the intermediate results of a run.
 When a final result is unexpected, you can find the block that caused it.
 
@@ -177,7 +177,7 @@ It is structured just like the Build stage, but now with access to result data.
 You can see overviews of your system or drill down to specific points of interest to ensure your results look sensible and to prepare for analysis.
 
 In the Analyse stage, you can communicate model insights in dashboards.
-A dashboard is a set of tabs, and each tab holds elements: charts, tables, notes and filters.
+A dashboard is a set of tabs, and each tab holds elements: charts, tables, notes, and filters.
 Each dashboard shows the results of the run that you choose for it, and you can compare it with a second run.
 A tab or a single element can show a different run.
 You can freeze a dashboard to keep its layout and numbers as they are, for example to report on a run.

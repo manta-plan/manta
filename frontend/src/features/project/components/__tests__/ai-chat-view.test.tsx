@@ -73,7 +73,7 @@ describe("AiChatPanel", () => {
     expect(html).toContain("I&#x27;m Rai, the little brother of the famous Manta Ray");
     expect(html).toContain('role="log"');
     expect(html).toContain('aria-live="polite"');
-    expect(html.match(/AI answer, check important numbers/g)).toHaveLength(1);
+    expect(html.match(/Rai is AI and can make mistakes./g)).toHaveLength(1);
     expect(html.match(/kept only in this browser tab, for up to 2 hours/g)).toHaveLength(1);
     expect(html).toContain("17 of 20 questions left today");
     expect(html).not.toContain("Clear chat");
@@ -96,7 +96,7 @@ describe("AiChatPanel", () => {
     expect(html).toContain("Why did this run fail?");
     expect(html).toContain('aria-hidden="true"><svg');
     expect(html).toContain('<p class="break-words whitespace-pre-wrap">The solver</p>');
-    expect(html.match(/AI answer, check important numbers/g)).toHaveLength(1);
+    expect(html.match(/Rai is AI and can make mistakes./g)).toHaveLength(1);
     expect(html.match(/kept only in this browser tab, for up to 2 hours/g)).toHaveLength(1);
   });
 
@@ -206,7 +206,10 @@ describe("AiChatPanel", () => {
     expect(html).toContain("[1]");
     expect(html).toContain("Run › Start a run");
     expect(html.indexOf("Run › Start a run")).toBeLessThan(html.indexOf("Inspect › Charts"));
-    expect(html.slice(html.indexOf("Sources")), "sources are text, not links").not.toContain("<a ");
+    expect(
+      html.slice(html.indexOf("Sources"), html.indexOf("Rai is AI and can make mistakes")),
+      "sources are text, not links",
+    ).not.toContain("<a ");
     expect(html).not.toContain("user-guide/run.md");
   });
 

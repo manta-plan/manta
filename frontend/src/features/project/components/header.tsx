@@ -134,6 +134,10 @@ export function Header() {
         },
         { label: "Send Feedback…", onSelect: () => setIsFeedbackDialogOpen(true) },
         { label: "About", onSelect: () => setIsAboutDialogOpen(true) },
+        {
+          label: "Privacy Policy",
+          onSelect: () => window.open("/privacy", "_blank", "noopener,noreferrer"),
+        },
       ],
     },
   ];

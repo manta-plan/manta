@@ -90,6 +90,8 @@ import { ElementCard } from "./element-card";
 import { ElementIconButton } from "./element-icon-button";
 import { ElementMessage, ElementNoMap } from "../../../components/element-states";
 import { VIRIDIS } from "../../../utils/palette";
+import { useBasemapKeys } from "../../basemap/api";
+import { cartoRequests } from "../../basemap/basemap";
 
 // An element the user builds from a query of a result table. It draws bars,
 // lines, areas, a table, a single number or a bus map, and with a
@@ -892,6 +894,9 @@ export function ResultMapPanel({
 }) {
   const theme = useElementColorScheme();
   const regions = useRegionFeatures();
+  const basemapKeys = useBasemapKeys();
+  const cartoKey = basemapKeys?.carto_api_key ?? null;
+  const transformRequest = useMemo(() => cartoRequests(cartoKey), [cartoKey]);
   const [hovered, setHovered] = useState<{ name: string; value: number | null } | null>(null);
   const [hoveredLine, setHoveredLine] = useState<{
     from: string;
@@ -960,43 +965,46 @@ export function ResultMapPanel({
 
   return (
     <div className="absolute inset-0 overflow-hidden">
-      <Map
-        {...viewState}
-        onLoad={(event) => bounds && event.target.fitBounds(bounds, { padding: 24, duration: 0 })}
-        onMove={(event) => onViewStateChange(event.viewState)}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => {
-          setHovered(null);
-          setHoveredLine(null);
-        }}
-        interactiveLayerIds={[
-          ...(linesOnly ? [] : ["custom-values-fill"]),
-          ...(lines ? [LINE_LAYER_ID] : []),
-        ]}
-        cursor={hovered || hoveredLine ? "pointer" : undefined}
-        mapStyle={CARTO_BASEMAP_STYLE[theme]}
-        attributionControl={false}
-        style={{ position: "absolute", inset: 0 }}
-      >
-        <Source id="custom-values" type="geojson" data={areaData}>
-          <Layer
-            id="custom-values-fill"
-            type="fill"
-            paint={{
-              "fill-color": fillColor,
-              "fill-opacity": ["case", ["==", ["get", "name"], hovered?.name ?? ""], 0.95, 0.8],
-            }}
-          />
-          <Layer
-            id="custom-values-outline"
-            type="line"
-            paint={{ "line-color": "#ffffff", "line-width": 0.5, "line-opacity": 0.6 }}
-          />
-        </Source>
-        {lines && <MapLineLayers data={lines} scale={scale} dark={theme === "dark"} />}
-        <ScaleControl position="bottom-left" />
-        <AttributionControl position="bottom-right" compact />
-      </Map>
+      {basemapKeys !== undefined && (
+        <Map
+          {...viewState}
+          onLoad={(event) => bounds && event.target.fitBounds(bounds, { padding: 24, duration: 0 })}
+          onMove={(event) => onViewStateChange(event.viewState)}
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => {
+            setHovered(null);
+            setHoveredLine(null);
+          }}
+          interactiveLayerIds={[
+            ...(linesOnly ? [] : ["custom-values-fill"]),
+            ...(lines ? [LINE_LAYER_ID] : []),
+          ]}
+          cursor={hovered || hoveredLine ? "pointer" : undefined}
+          mapStyle={CARTO_BASEMAP_STYLE[theme]}
+          transformRequest={transformRequest}
+          attributionControl={false}
+          style={{ position: "absolute", inset: 0 }}
+        >
+          <Source id="custom-values" type="geojson" data={areaData}>
+            <Layer
+              id="custom-values-fill"
+              type="fill"
+              paint={{
+                "fill-color": fillColor,
+                "fill-opacity": ["case", ["==", ["get", "name"], hovered?.name ?? ""], 0.95, 0.8],
+              }}
+            />
+            <Layer
+              id="custom-values-outline"
+              type="line"
+              paint={{ "line-color": "#ffffff", "line-width": 0.5, "line-opacity": 0.6 }}
+            />
+          </Source>
+          {lines && <MapLineLayers data={lines} scale={scale} dark={theme === "dark"} />}
+          <ScaleControl position="bottom-left" />
+          <AttributionControl position="bottom-right" compact />
+        </Map>
+      )}
       <div className="border-surface-600 bg-surface-900/90 pointer-events-none absolute top-2 left-2 w-44 rounded border px-2 py-1.5 backdrop-blur">
         {!linesOnly && (
           <>
