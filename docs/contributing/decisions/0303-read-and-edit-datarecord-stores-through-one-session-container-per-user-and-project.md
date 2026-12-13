@@ -31,7 +31,8 @@ Constraints:
 - Users send their own SQL, so a query must not reach another user's or another project's data.
 - A query result can be large.
   The backend should not carry the data bytes.
-- Two commits on one scenario can race, but only one of them may move the scenario's name.
+- Two commits on one scenario can race.
+  Only one of them may move the scenario's name.
 - For the MVP, the context of scenarios and revisions stays in datarecord's metadata and the store's `store.json`, with no new tables in Postgres ([#283](https://github.com/manta-plan/manta/issues/283)).
 
 ## Decision

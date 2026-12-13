@@ -38,7 +38,8 @@ This includes a decision made for the MVP and revisited after it.
    `NNNN` is the number of the PR that adds the ADR, or of the issue where the decision was made, padded to four digits.
    Keep the title and the file name short, because both appear in the nav, in links, and in every review.
    The title is the decision in roughly ten words or fewer.
-   The file name is the number and at most five words that name the subject but does not repeat the title.
+   The file name is the number and at most five words that name the subject.
+   It does not repeat the title.
    For PR #303, that is `0303-datarecord-session-containers.md`.
    Issues and PRs share one sequence of numbers on GitHub, so two ADRs never get the same number.
    None is renumbered when another is rejected.

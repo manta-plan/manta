@@ -53,4 +53,4 @@ For operators, who deploy and run Manta, and for people who review its security.
 ## Planned work
 
 These pages describe Manta as it is built today.
-For the parts that are designed but not built and the design questions that are still open, see the [roadmap](../roadmap/index.md).
+The [roadmap](../roadmap/index.md) describes the parts that we plan to build and the open design questions.

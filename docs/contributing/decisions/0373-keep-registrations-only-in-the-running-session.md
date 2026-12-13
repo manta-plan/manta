@@ -160,7 +160,7 @@ RecordHandle.serverQuery
 
 A registration of a revision builds `attribute_summary`, a table that the session fills by reading every stored row of every attribute of the revision.
 Nobody has timed this on `BEL-full-res` yet.
-If it is slow, the first read of each revision after a restart is slow too, so the frontend registers the shown revision before the others.
+If it is slow, the first read of each revision after a restart is slow too, and the frontend registers the shown revision before the others.
 The wait of 60 seconds for the session applies between two lines of the stream.
 A build fails with an `error` line only if one step, one attribute statement, or one pack is silent for that long.
 

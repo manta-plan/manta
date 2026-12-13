@@ -157,7 +157,8 @@ We chose it because sign-in is security-critical code that we did not want to wr
 Keycloak can also pass a sign-in to the identity provider that an organisation already runs, through configuration and with no change to Manta.
 The alternative was to build sign-in into the backend.
 
-Keycloak has a cost: it is a large service with a database of its own, so a small instance has to run and configure it.
+Keycloak has a cost: it is a large service with a database of its own.
+Even a small instance has to run and configure it.
 [What Manta will become](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records) describes the planned sign-in through an organisation's own identity provider.
 
 ## One repository for all packages

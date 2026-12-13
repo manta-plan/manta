@@ -13,7 +13,8 @@ SPDX-License-Identifier: CC-BY-4.0
 Manta describes every block as data.
 A process that cannot import a block can still build, check, and dispatch a playbook that uses it.
 This page explains that decision and the rest of the design of the `playbook` package that follows from it.
-It is for modelling tool developers who know Python but requires no knowledge of the platform.
+It is for modelling tool developers who know Python.
+It requires no knowledge of the platform.
 [Playbooks and blocks](../../user-guide/playbooks.md) introduces the two terms from a modeller's side.
 To write a block, see the [`playbook` README](https://github.com/manta-plan/manta/blob/main/playbook/README.md).
 For every key of a playbook, see the [playbook syntax](../../reference/playbook/syntax.md).
