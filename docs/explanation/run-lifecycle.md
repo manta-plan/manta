@@ -64,7 +64,7 @@ It calls none of these endpoints.
 4. It counts the user's active runs and refuses the run with HTTP 429 if they already have as many as one user may have at once.
 5. It starts a `run-playbook` flow run, without waiting for it.
    The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-6. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs, the settings and the scenario as the request gave them.
+6. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs, the settings, and the scenario as the request gave them.
 
 The request currently states the starting record, as a store URL and a revision uuid, because the backend does not look up a project's model for itself.
 
@@ -163,9 +163,9 @@ The table artifact is in Prefect's database, which every container reaches throu
 `GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run, with the times it started and ended.
 
 The response also names the scenario that the run started from, the run's `number` among the runs of that scenario, and the revision of its results once they are published.
-Manta reads these from the project's stores, not from Prefect.
-The scenario is the one that the run was created with.
-A run created without one, such as an older run, gets the scenario whose reference points to its revision now, so it has none once that scenario has been saved to a new revision.
+The scenario is the one that the run was created with, which Manta keeps on the run's `runs` row.
+Manta reads the other two from the project's stores, not from Prefect.
+For a run created without a scenario, such as an older run, it also reads the scenario from the stores: the one whose reference points to the run's revision now, so the run has none once that scenario has been saved to a new revision.
 The number is the run's position among the runs of that scenario that the project has now, in the order they were created.
 `GET /v1/runs?scenario=<name>` lists the runs of one scenario, oldest first by `number`.
 
