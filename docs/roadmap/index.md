@@ -29,7 +29,8 @@ Each plan links the issue that tracks it, and the issue names its milestone.
 ## Plans and open questions
 
 The table above covers the web app only.
-Two more pages cover the rest of Manta, such as playbook libraries, the data schema, and deployment on Kubernetes.
+Three more pages cover the rest of Manta, such as playbook libraries, the data schema, deployment on Kubernetes, and AI.
 
 - [What Manta will become](what-manta-will-become.md): the parts that are designed and not built, with the milestone of each.
+- [AI in Manta](ai.md): what the assistant in the web app does today, and how we plan to bring AI to every stage of a study.
 - [Open questions](open-questions.md): the design questions still to answer, and the options for each.

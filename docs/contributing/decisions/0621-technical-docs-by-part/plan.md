@@ -42,6 +42,7 @@ The table below shows the pages outside `docs/explanation/` that the reading pat
 | Run a block or a playbook from a terminal           | How-to    | Stub, `docs/howto/run-a-block-or-a-playbook-from-a-terminal.md`.                                              |
 | Add a playbook library to Manta                     | How-to    | Stub, `docs/howto/add-a-playbook-library.md`. The guide waits for [issue #188](https://github.com/manta-plan/manta/issues/188). |
 | The schema of a data record                         | Reference | Stub, `docs/reference/data-record/schema.md`.                                                                 |
+| AI in Manta                                         | Explanation | Written, `docs/roadmap/ai.md`, with one draw.io diagram that is not in the table of diagrams below.         |
 
 ## Diagrams
 

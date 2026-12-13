@@ -14,6 +14,7 @@ SPDX-License-Identifier: CC-BY-4.0
 This page describes the parts of Manta that are designed and not built, and what exists in place of each one today.
 It is for everyone who wants to know where Manta is going, and it assumes you have read [The parts of Manta](../explanation/parts.md).
 Questions that are not decided yet are on [Open questions](open-questions.md).
+The plans for AI have a page of their own, [AI in Manta](ai.md).
 
 !!! warning "Planned"
 

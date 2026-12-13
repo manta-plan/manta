@@ -37,7 +37,8 @@ Funders, stakeholders, and project managers may need no other path.
 2. [The parts of Manta](explanation/parts.md) describes what Manta is made of and what is built today.
 3. [Users and scope](user-guide/scope.md) describes Manta's target users and where it is meant to run.
 4. [What Manta will become](roadmap/what-manta-will-become.md) describes the parts that are designed and not built, with the milestone of each.
-5. [Technology choices](explanation/technology-choices.md) explains why Manta is built on each of its main technologies, and what each choice costs.
+5. [AI in Manta](roadmap/ai.md) describes how AI helps with a study today, and what we plan to add.
+6. [Technology choices](explanation/technology-choices.md) explains why Manta is built on each of its main technologies, and what each choice costs.
 
 ### App users
 
@@ -48,6 +49,7 @@ This path is for analysts and modellers who use the web app.
 3. [Start and follow a run](howto/start-and-follow-a-run.md) shows how to run a playbook on a model.
 4. [Prepare a PyPSA model for Manta](howto/prepare-pypsa-model.md) shows how to store a PyPSA model as a data record that Manta can open.
 5. [What Manta will become](roadmap/what-manta-will-become.md) describes the features that are planned and not in Manta today.
+6. [AI in Manta](roadmap/ai.md) describes what you can ask the assistant in the web app today, and the work we plan for it to do.
 
 ### Modelling tool developers
 

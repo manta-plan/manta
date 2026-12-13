@@ -178,6 +178,7 @@ nav:
   - Roadmap:
       - roadmap/index.md
       - What Manta will become: roadmap/what-manta-will-become.md
+      - AI in Manta: roadmap/ai.md
       - Open questions: roadmap/open-questions.md
   - Reference:
       - reference/index.md
