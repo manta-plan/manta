@@ -10,12 +10,15 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # The parts of Manta
 
-Manta is built from separate parts, each with one job, so that other projects can reuse them.
-For example, another tool can run playbooks with the `playbook` package, or keep its data with `datarecord`, without the rest of Manta.
-A contributor can also work on the part that matches their expertise, without learning how the whole system works.
+Manta is built as a combination of modular parts, each with one job.
+This has two benefits.
+First, other projects can reuse some of the foundations.
+For example, another tool can run playbooks with the `playbook` package, or maintain its data with `datarecord`, without adopting the rest of Manta.
+Second, a contributor can work on the part that matches their expertise, without learning how the whole system works.
+
 The parts are in three areas: the platform, blocks and playbooks, and data.
 This page describes each part, where its code is, what it depends on, and what is built today.
-It is for everyone who wants to know what Manta is made of, and it requires no knowledge of code.
+It is for everyone who wants to know what Manta is made of.
 
 ## Manta and its surroundings
 
