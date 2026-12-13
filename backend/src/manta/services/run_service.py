@@ -638,15 +638,12 @@ class RunService:
         a result, that points to `revision_uuid`: the run would be named after a scenario
         it did not start from."""
         store = self._project_store_name(project, store_url)
-        file = stores.store_file(project.uuid, store)
-        if file is None:
-            raise StoreNotFoundError(project.uuid, store)
-        kinds = {
-            reference.name: reference.kind
+        references = {
+            reference.name: reference
             for reference in stores.list_revisions(project.uuid, store, user).references
         }
-        reference = file.references.get(scenario)
-        if reference is None or kinds.get(scenario) == RESULT_KIND:
+        reference = references.get(scenario)
+        if reference is None or reference.kind == RESULT_KIND:
             raise HTTPException(
                 status_code=422,
                 detail=f"{scenario!r} is not a scenario of store {store!r}",
@@ -1104,7 +1101,7 @@ class RunService:
             }
             base = (
                 run.scenario
-                if run.scenario in file.references
+                if run.scenario in file.references and kinds.get(run.scenario) != RESULT_KIND
                 else _scenario_reference(kinds, record.revision_uuid, file)
             )
             if base is None:

@@ -2120,6 +2120,7 @@ class _FakeStoreService:
             references=[
                 SimpleNamespace(
                     name=name,
+                    revision=reference.revision,
                     kind=reference.kind or self.meta_kinds.get(str(reference.revision)),
                 )
                 for name, reference in self.file.references.items()
@@ -2358,6 +2359,25 @@ def test_publish_results_names_the_stored_scenario_after_it_moved_on(
 
     # Then the results are still based on the scenario the run was created from
     assert {r.base for r in result.results} == {"base/other"}
+
+
+def test_publish_results_does_not_take_a_result_for_the_stored_scenario(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run whose stored scenario name is a result reference now
+    project, run, db, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", _ALL_STEPS)
+    run.scenario = "base/seeded"
+    store = _store_json(
+        _OTHER_REVISION,
+        **{"base/seeded": {"revision": str(uuid4()), "label": "Seeded", "kind": "result"}},
+    )
+    service, references = _publishing_service(db, store)
+
+    # When
+    result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
+
+    # Then the results are based on the scenario that points to the run's revision
+    assert {r.base for r in result.results} == {"base"}
 
 
 def test_publish_results_of_a_snapshot_run_is_empty_without_prefect(
@@ -2635,19 +2655,25 @@ def test_create_run_keeps_the_scenario_it_was_created_from(
     [
         pytest.param("missing", _REVISION_UUID, id="not-a-reference"),
         pytest.param("base", _OTHER_REVISION, id="points-to-another-revision"),
+        pytest.param("base/result", _REVISION_UUID, id="is-a-result"),
     ],
 )
 def test_create_run_refuses_a_scenario_it_did_not_start_from(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, scenario, revision
 ) -> None:
-    # Given a scenario the store has no such reference for, or one that moved on
+    # Given a scenario the store has no such reference for, one that moved on, or a result
     # When / Then
     with pytest.raises(HTTPException) as exc_info:
         _create_from_scenario(
             monkeypatch,
             mock_db_class,
             mock_s3_client,
-            _store_json(_OTHER_REVISION),
+            _store_json(
+                _OTHER_REVISION,
+                **{
+                    "base/result": {"revision": str(_REVISION_UUID), "label": "R", "kind": "result"}
+                },
+            ),
             revision_uuid=revision,
             scenario=scenario,
         )
