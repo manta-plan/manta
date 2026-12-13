@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # How Manta works
 
-These pages explain how Manta is built and why, one part at a time.
+These pages explain how Manta is built and why.
 They are grouped by reader, and each group requires only [The parts of Manta](parts.md), so you can read your group without the others.
 For exact interfaces, see the [reference pages](../reference/index.md).
 For the pages for your role across the whole documentation, see the [reading paths](../index.md#where-to-start) on the docs home page.
