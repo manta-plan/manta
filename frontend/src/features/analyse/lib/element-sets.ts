@@ -3,13 +3,27 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { ViewState } from "../../project/store/types";
+import type { ChartOptions } from "./chart-options";
 import { querySql, type CustomQuery } from "./custom-query";
+import type { MapScale } from "./map-lines";
 import type { FilterControl, FilterDimension, FilterSelection } from "./inspect-filters";
 import type { RunRefs } from "./run-source";
 
 // The elements on a dashboard tab: each item is one element and where it sits on the tab's grid.
 
-export type CustomChart = "bar" | "stacked-bar" | "line" | "area" | "table" | "number" | "map";
+export type CustomChart =
+  | "bar"
+  | "stacked-bar"
+  | "line"
+  | "area"
+  | "table"
+  | "number"
+  | "map"
+  | "heatmap"
+  | "duration"
+  | "merit-order"
+  | "violin"
+  | "sankey";
 
 /** An element the user builds: a query of a result table and how to draw it. */
 export interface CustomElementState {
@@ -22,7 +36,13 @@ export interface CustomElementState {
   /** What the element shows: the builder's query, or the last SQL that ran. */
   query: CustomQuery;
   chart: CustomChart;
+  /** What the chart draws on top of its query; see chart-options.ts. */
+  options?: ChartOptions;
   mapViewState: ViewState;
+  /** A map's second query, drawn as lines between locations over the first's shapes. */
+  overlay?: CustomQuery;
+  /** How a map colours its values. */
+  mapScale?: MapScale;
 }
 
 /** What the author sets on a filter element; the visitor's choice is not part of it. */
@@ -33,6 +53,8 @@ export interface FilterSettings {
   label: string;
   /** What the filter starts on: null for all values. */
   selection: FilterSelection;
+  /** A dropdown with no "All" choice: the tab always runs under one value. */
+  required?: boolean;
 }
 
 /** Where an item sits on its tab's grid. */
@@ -71,7 +93,8 @@ export function builtInItems(elementIds: string[]): ElementSetItem[] {
 }
 
 export function newCustomItem(
-  state: Pick<CustomElementState, "title" | "subtitle" | "query" | "chart" | "mapViewState">,
+  state: Pick<CustomElementState, "title" | "subtitle" | "query" | "chart" | "mapViewState"> &
+    Partial<Pick<CustomElementState, "options" | "overlay" | "mapScale">>,
 ): CustomItem {
   return {
     id: crypto.randomUUID(),

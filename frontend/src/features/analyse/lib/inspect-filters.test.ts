@@ -11,7 +11,12 @@ import {
   combineFilters,
   controlAvailable,
   fittingControl,
+  parseWeek,
+  toggleSelection,
+  weekDays,
+  weekLabel,
 } from "./inspect-filters";
+import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
 import { busConditions } from "./record-result-source";
 import { filterItems, itemFilteredBy, tabFilters, elementsUsing } from "./tab-filters";
 import { newFilterItem, presetItem, type FilterItem, type ElementSetItem } from "./element-sets";
@@ -44,14 +49,24 @@ describe("combineFilters", () => {
       { dimension: "carrier", selection: ["solar", "gas"] },
       { dimension: "country", selection: ["DE"] },
       { dimension: "bus", selection: ["North"] },
+      { dimension: "bus_carrier", selection: ["AC"] },
     ]);
     expect(combined).toEqual({
       period: "2030",
       carriers: ["solar", "gas"],
       countries: ["DE"],
       buses: ["North"],
+      busCarriers: ["AC"],
+      timeRange: null,
+      week: null,
     });
-    expect(activeDimensions(combined)).toEqual(["period", "bus", "country", "carrier"]);
+    expect(activeDimensions(combined)).toEqual([
+      "period",
+      "bus",
+      "country",
+      "carrier",
+      "bus_carrier",
+    ]);
   });
 
   it("keeps nothing when a filter has picked none", () => {
@@ -178,5 +193,84 @@ describe("tabFilters", () => {
 
   it("finds the filter elements of a tab", () => {
     expect(filterItems(items)).toEqual([carrier, country]);
+  });
+
+  it("keeps the days that every time filter keeps", () => {
+    const combined = combineFilters([
+      { dimension: "time", selection: ["10", "200"] },
+      { dimension: "time", selection: ["50", "300"] },
+    ]);
+    expect(combined.timeRange).toEqual([50, 200]);
+    expect(activeDimensions(combined)).toEqual(["time"]);
+    expect(combineFilters([{ dimension: "time", selection: null }]).timeRange).toBeNull();
+  });
+});
+
+describe("toggleSelection", () => {
+  const values = ["AC", "H2", "heat"];
+
+  it("switches a value off from all of them", () => {
+    expect(toggleSelection(values, null, "H2")).toEqual(["AC", "heat"]);
+  });
+
+  it("switches a value on in the order of the values", () => {
+    expect(toggleSelection(values, ["heat"], "AC")).toEqual(["AC", "heat"]);
+  });
+
+  it("is all of them, null, once every value is on", () => {
+    expect(toggleSelection(values, ["AC", "H2"], "heat")).toBeNull();
+  });
+
+  it("can switch the last value off", () => {
+    expect(toggleSelection(values, ["AC"], "AC")).toEqual([]);
+  });
+});
+
+describe("the week filter", () => {
+  it("is one week, and a second week that differs keeps nothing", () => {
+    expect(combineFilters([{ dimension: "week", selection: ["12"] }]).week).toBe(12);
+    expect(
+      combineFilters([
+        { dimension: "week", selection: ["12"] },
+        { dimension: "week", selection: ["13"] },
+      ]).week,
+    ).toBe(0);
+  });
+
+  it("keeps nothing for a week that is not one", () => {
+    expect(combineFilters([{ dimension: "week", selection: ["x"] }]).week).toBe(0);
+    expect(combineFilters([{ dimension: "week", selection: ["54"] }]).week).toBe(0);
+  });
+
+  it("is off when not asked for, and active when it is", () => {
+    expect(combineFilters([{ dimension: "week", selection: null }]).week).toBeNull();
+    expect(activeDimensions(combineFilters([{ dimension: "week", selection: ["3"] }]))).toEqual([
+      "week",
+    ]);
+  });
+
+  it("takes a slider or a dropdown, not chips or a range", () => {
+    expect(controlAvailable("week", "slider")).toBe(true);
+    expect(controlAvailable("week", "dropdown")).toBe(true);
+    expect(controlAvailable("week", "multi")).toBe(false);
+    expect(controlAvailable("week", "range")).toBe(false);
+    expect(fittingControl("week", "multi")).toBe("slider");
+  });
+
+  it("counts weeks from 1 January and ends with the year's last days", () => {
+    expect(weekDays(1)).toEqual([1, 7]);
+    expect(weekDays(2)).toEqual([8, 14]);
+    expect(weekDays(53)).toEqual([365, 366]);
+    expect(weekLabel(2)).toBe("Week 2 · Jan 8 – Jan 14");
+    expect(parseWeek(["7"])).toBe(7);
+  });
+});
+
+describe("the weekly electricity balance", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+
+  it("follows the week, the countries and the carriers, and keeps the AC buses", () => {
+    expect(queryFilteredBy(query).sort()).toEqual(["carrier", "country", "period", "week"]);
+    expect(query.where).toContainEqual({ column: "bus_carrier", values: ["AC"] });
   });
 });

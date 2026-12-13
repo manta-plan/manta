@@ -13,14 +13,11 @@ export const PRIMARY_BUTTON_CLASS =
 export const SECONDARY_BUTTON_CLASS =
   "h-8 rounded px-3 text-[12px] font-medium text-surface-300 outline-none hover:bg-surface-700 hover:text-surface-50";
 
-export const SCENARIO_CREATION_NOTICE =
-  "Creating scenarios is coming soon. For now, this form is a preview and can't be submitted.";
-export const CHANGE_CREATION_NOTICE =
-  "Adding changes is coming soon. For now, this form is a preview and can't be submitted.";
+export const DRAFT_NOTICE = "Drafts are kept in this browser until you save them to the project.";
 export const COMING_SOON_HINT = "Coming soon";
 
-/** Sits above a dialog's footer where its create action is switched off for the MVP. */
-export function ComingSoonNotice({ children }: { children: ReactNode }) {
+/** Sits above a dialog's footer, and says where a draft is kept. */
+export function DraftNotice({ children }: { children: ReactNode }) {
   return (
     <p
       role="note"

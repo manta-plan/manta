@@ -17,7 +17,7 @@ import {
 } from "../../lib/record-server/queries";
 import {
   loadProjectRecordInfo,
-  registerScenarioDiffs,
+  scenarioDiffs,
   withNewRevisions,
 } from "../../lib/record-server/record-info";
 import { RecordHandle } from "../../lib/record-server/handle";
@@ -52,6 +52,22 @@ function changedScenarios(info: RecordInfo): string[] {
   return info.revisions
     .filter((revision) => revision.kind === "scenario" && revision.parent)
     .map((revision) => revision.name);
+}
+
+/**
+ * What a scenario made after the record loaded changes: its diff pair, which a
+ * read registers when it names it, and its row of changes, which the load reads for the scenarios it found.
+ * Null when `info` holds no such scenario.
+ */
+async function changesOfNewScenarios(record: LoadedRecord, info: RecordInfo) {
+  const known = new Set(changedScenarios(record.info));
+  if (changedScenarios(info).every((name) => known.has(name))) return null;
+  const diffs = scenarioDiffs(info);
+  const scenarioChanges = await getScenarioChanges(
+    record.handle.withDiffs(diffs),
+    changedScenarios(info),
+  );
+  return { diffs, scenarioChanges };
 }
 
 // What differs per scenario: read from its registration, through the handle
@@ -90,8 +106,7 @@ async function fetchRecord(
 ): Promise<LoadedRecord> {
   const opened = await loadProjectRecordInfo(project, store, signal);
   signal.throwIfAborted();
-  const diffs = await registerScenarioDiffs(project, opened);
-  signal.throwIfAborted();
+  const diffs = scenarioDiffs(opened);
   const recordHandle = new RecordHandle(
     project,
     opened.id,
@@ -172,10 +187,20 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       const { record } = get();
       if (!record) return;
       const info = await withNewRevisions(record.handle.project, record.info);
+      if (info === record.info) return;
+      const changed = await changesOfNewScenarios(record, info);
       const current = get().record;
-      if (info !== record.info && current?.info === record.info) {
-        set({ record: { ...current, info } });
-      }
+      if (current?.info !== record.info) return;
+      set({
+        record: {
+          ...current,
+          info,
+          ...(changed && {
+            handle: current.handle.withDiffs(changed.diffs),
+            scenarioChanges: changed.scenarioChanges,
+          }),
+        },
+      });
     },
 
     switchingScenario: null,

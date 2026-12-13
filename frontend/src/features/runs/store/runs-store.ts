@@ -37,6 +37,7 @@ import {
 import { publishCompletedRuns } from "../publish-run-results";
 import { normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
+import { runDurationSeconds } from "../utils";
 import type {
   DataRecordChoice,
   ExpandedRunState,
@@ -180,7 +181,9 @@ export function toRunListItem(run: GetRunResponse, owner: string): RunListItem {
     playbook: run.playbook,
     status: normalizeRunStatus(run.status),
     startedAt: run.created_at,
-    durationSeconds: null,
+    scenario: run.scenario,
+    number: run.number,
+    durationSeconds: runDurationSeconds(run.start_time, run.end_time),
     trigger: "Manual",
     owner,
   };

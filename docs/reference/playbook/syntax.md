@@ -532,7 +532,7 @@ When its value is false, `0`, `''` or `null`, the step does not run, and the nex
 The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
-For why, see [Conditions look only at inputs](../../explanation/playbooks/blocks-and-playbooks.md#conditions-look-only-at-inputs).
+For why, see [Conditions](../../explanation/playbooks/blocks-and-playbooks.md#conditions).
 
 ### `select`
 

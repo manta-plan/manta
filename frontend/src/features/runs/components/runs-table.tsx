@@ -9,6 +9,7 @@ import { Link, useParams } from "wouter";
 import { projectRunHref } from "../../project/lib/project-route";
 import type { ExpandedRunState, RunListItem } from "../types";
 import { formatRunDuration, formatRunStartedAt } from "../utils";
+import { useRunScenarioText } from "../run-scenario";
 import { RunDetailsPanel } from "./run-details-panel";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
@@ -29,6 +30,7 @@ export function RunsTable({
   onToggleRunDetails,
 }: RunsTableProps) {
   const { projectId } = useParams<{ projectId: string }>();
+  const scenarioText = useRunScenarioText();
 
   return (
     <div className="overflow-x-auto">
@@ -63,6 +65,12 @@ export function RunsTable({
                       <span>{run.id}</span>
                       <span aria-hidden="true">/</span>
                       <span>{run.playbook}</span>
+                      {scenarioText(run) === null ? null : (
+                        <>
+                          <span aria-hidden="true">/</span>
+                          <span>{scenarioText(run)}</span>
+                        </>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-3">

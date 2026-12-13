@@ -25,7 +25,7 @@ It assumes you have read [The parts of Manta](../parts.md) and no other page abo
 - The tables are of three kinds, each declared by the record's schema: dimensions, properties of each label of a dimension, and attributes that vary over one or more dimensions.
 - Each commit to a store writes one layer, the rows it changes from its parent, and makes one revision.
   Reading a revision combines its layers from the root down, and the layer nearer the revision wins where two set the same row.
-- A record is a pointer: a store URL and the uuid of one revision, sent between processes as JSON, as [A record is a pointer](../playbooks/blocks-and-playbooks.md#a-record-is-a-pointer) describes.
+- A record is a pointer: a store URL and the uuid of one revision, sent between processes as JSON, as [Records](../playbooks/blocks-and-playbooks.md#records) describes.
 - Each store has a `store.json` file, which contains the store's label and its references: named pointers to revisions, such as a scenario.
   The reference named `base` is the root scenario of the store.
 

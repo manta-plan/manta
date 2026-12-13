@@ -319,7 +319,7 @@ export function DraftEntityDialog() {
       open={seed !== null}
       onClose={close}
       title={isEditing ? "Edit new entity" : "Add an entity"}
-      description="It stays in this draft until scenarios can be saved to the record, so the map, tree and pages don't show it yet."
+      description="It stays in this draft, so the map, tree and pages don't show it yet. A draft with a new entity cannot be saved to the project yet."
       footer={
         <>
           {isEditing && seed?.draftId && seed.change && (

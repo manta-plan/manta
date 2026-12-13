@@ -179,7 +179,7 @@ class S3FileStorageService:
         logger.info("Deleted %d file(s) of project %s", len(keys), project_uuid)
 
     def ensure_bucket_exists(self) -> None:
-        """Called once at app startup (see create_app()) — CRUD methods assume
+        """Called once at app startup (see main.prepare()) — CRUD methods assume
         the bucket already exists and let a missing one surface as a normal
         S3StorageError, the same as any other storage failure."""
         try:

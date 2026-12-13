@@ -15,8 +15,12 @@ It is for Manta developers who change the backend, and it assumes you have read 
 
 ## Inside the backend
 
-The backend is one FastAPI process.
-Each route checks its request and hands it to one service, and each service holds the logic for one kind of thing.
+The backend is one FastAPI app, which the backend image serves with the `manta` command.
+`manta` starts as many worker processes as `APP_WORKERS` sets.
+In local development, `uvicorn --reload` serves the backend from one process instead.
+The workers keep the counts of the guest sign-in limits and the chat limits in files that they share, so each limit holds across all the workers ([ADR 328](../../contributing/decisions/0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md)).
+Each route checks its request and hands it to one service.
+Each service holds the logic for one kind of thing.
 
 !!! warning "Work in progress: diagram"
 

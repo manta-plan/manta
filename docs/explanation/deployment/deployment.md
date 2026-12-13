@@ -18,8 +18,8 @@ The [Installation](../../installation/index.md) pages show how to start the stac
 
 Two things differ between targets.
 One is how a block environment becomes something a worker can start.
-The other is what creates the work pools, the workers and the deployments, which this page calls the apply layer.
-The flows, the backend and the blocks stay the same on every target.
+The other is what creates the work pools, the workers, and the deployments, which this page calls the apply layer.
+The flows, the backend, and the blocks stay the same on every target.
 For how a block environment becomes an image, see [Environments and playbook libraries](../playbooks/environments.md).
 
 ## On a laptop
@@ -33,20 +33,22 @@ The local stack is Docker Compose, from `docker/compose-dev-services.yaml`.
 [Architecture](../platform/architecture.md#the-running-system) draws its services and the connections between them.
 
 The stack is its own apply layer.
-The `playbooks-provision` service creates the pools and deployments, and the workers are two Compose services.
-Neither has a restart policy, so a crashed service stays visible rather than restarting quietly.
+The `playbooks-provision` service creates the pools and deployments.
+The two workers are Compose services as well.
+Compose restarts none of these three services, so a crashed service stays visible rather than restarting quietly.
 The backend runs outside Compose, as a process on the host.
 
 The block worker starts each block container through the host's Docker socket.
-Those containers are siblings of the Compose services, joined to the stack's network so that they reach the object store.
+Those containers are siblings of the Compose services.
+They join the stack's network so that they can reach the object store.
 Access to the Docker socket gives control of the host's Docker, which is acceptable for a development stack only.
 
 The backend's integration tests start the same services from `docker/compose-test-services.yaml`.
-That file includes the development stack as it is, under its own Compose project name and with random host ports.
-So a test run never clashes with a development stack that is already running.
+That file includes the development stack as it is, but under its own Compose project name and with random host ports.
+You can then run the tests while a development stack is already running.
 
-The workers, not the backend, are started by whatever manages the infrastructure.
-Then the backend and the workers can each restart without the other noticing.
+Whatever manages the infrastructure starts the workers, not the backend.
+The backend and the workers can therefore each restart without the other noticing.
 
 ## On one virtual machine
 
@@ -96,13 +98,14 @@ Then the backend and the workers can each restart without the other noticing.
 
 !!! warning "Planned"
 
-    Manta has no Kubernetes deployment yet.
+    Currently Manta has no Kubernetes deployment.
     This section describes the planned production target.
     [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) names its milestone and the issues that track it.
 
 On Kubernetes, each block step runs as a Kubernetes Job.
 The block worker runs no flow itself.
-It watches its work pool and creates a fresh pod for each step from the step's image, and Kubernetes removes the pod afterwards.
+It watches its work pool and creates a fresh pod for each step from the step's image.
+Kubernetes removes the pod afterwards.
 
 !!! warning "Work in progress: diagram"
 
@@ -141,14 +144,15 @@ flowchart TB
 ```
 
 The diagram reads from the top.
-The backend and the Prefect server run in one namespace, and the workers and the step pods in another.
+The backend and the Prefect server run in one namespace; the workers and the step pods run in another.
 Each step pod reaches only the Prefect API and the object store, and pulls its image from a registry.
 
 The playbook flow stays on a process pool on Kubernetes too.
 As a Kubernetes Job, a `run-playbook` flow run would be a pod idling for hours, exposed to eviction and node drains.
-If it stopped, its run would fail while its steps carried on without a parent.
-A long-lived process worker uses little CPU, starts a run at once, and stays up.
-Kubernetes Jobs for the steps give each step its own pod and leave no compute idle between runs.
+If that pod stopped, its run would fail while its steps carried on without a parent.
+A long-lived process worker avoids this: it uses little CPU, starts a run at once, and stays up.
+The steps, on the other hand, run as Kubernetes Jobs.
+Each step gets its own pod, and no compute sits idle between runs.
 One Prefect server serves pools of both types without any change to the flows.
 
 The table compares the two targets:
@@ -159,11 +163,11 @@ The table compares the two targets:
 | The block pool type                 | `docker`                            | `kubernetes`                              |
 | The playbook pool type              | `process`                           | `process`                                 |
 | A step runs in                      | A fresh container                   | A fresh pod, as a Job                     |
-| Pools, workers and deployments come from | `docker/` and `runner.deploy`  | Kubernetes manifests, and `runner.deploy` |
+| Pools, workers, and deployments come from | `docker/` and `runner.deploy`  | Kubernetes manifests and `runner.deploy`  |
 | Data passes between steps through   | The object store                    | The object store                          |
 | Steps are isolated by               | Containers                          | Pods                                      |
 
-The flows, `run_deployment` and the backend's reads from Prefect stay the same.
+The flows, `run_deployment`, and the backend's reads from Prefect stay the same.
 Moving to Kubernetes changes the deployment target, not the architecture.
 
 ### What running on Kubernetes requires
@@ -185,64 +189,75 @@ The hosted instance already pulls its block image from a container registry.
 
 ## Changing a running system
 
-A running system changes in four ways, and each costs a different amount:
+A running system can change in four ways, each with a different cost:
 
-| Change                                    | What it needs today                                                                                           |
+| Change                                    | What it currently needs                                                                                           |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| A new or changed playbook                 | A new `playbook-library` in the backend. No image, pool, worker or deployment changes.                        |
-| A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image and a new `playbook-library` in the backend. No pool, worker or deployment changes. |
+| A new or changed playbook                 | Only a new `playbook-library` in the backend.                                                                   |
+| A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image, and a new `playbook-library` in the backend. |
 | A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, and a restart of the playbook worker. |
 | A new version of an environment's dependencies | A rebuilt block image under the same tag.                                                              |
 
 No change needs a new deployment, because both deployments take the block and the playbook as parameters.
 No change needs a new pool or worker, because one docker pool serves every environment.
-The cost that remains comes from the playbook library sitting in this repository, so the backend and the images change with it.
+The cost that remains comes from where the playbook library lives.
+Because it sits in this repository, a change to it also changes the backend and the images.
 [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
 
 Each playbook run is one flow run on the playbook worker, which mostly waits for its steps.
-So one playbook worker runs many playbooks at once, and the number of playbooks has no effect on the infrastructure.
+One playbook worker can therefore run many playbooks at once.
+The number of playbooks has no effect on the infrastructure.
 
-Three settings bound how many runs go at once, from the first to reach for:
+Three values bound how many runs go at once, listed in the order you would reach for them:
 
 1. The work pool's concurrency limit, set in Prefect, caps the flow runs of a pool that run at once.
 2. The worker's own limit caps the flow runs one worker process takes.
 3. The number of worker replicas sets the total capacity.
 
-Manta sets the first on the playbooks pool, from the `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` variable, and runs one worker of each kind.
+Manta runs one worker of each kind.
+It sets the first of these limits on the playbooks pool, from the `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` variable.
 A run started beyond that limit waits in Prefect until a slot frees up.
-The backend keeps one user from filling that queue: it refuses a run from a user who already has `MANTA_MAX_CONCURRENT_RUNS_PER_USER` active runs.
+To keep one user from filling that queue, the backend refuses a run from a user who already has `MANTA_MAX_CONCURRENT_RUNS_PER_USER` active runs.
 The blocks pool has no limit of its own.
-A long playbook holds a slot on the playbook worker for its whole length.
-So the limits of the playbook pool follow the number of playbooks expected at once, not the number of steps.
+One [memory limit and one CPU limit](../platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) apply to every block container.
+A playbook runs one block at a time.
+So the blocks of all runs together use at most `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` times the memory limit.
 
-Containers and pods are created per step and removed afterwards, so the compute for steps scales to zero between runs without configuration.
+Because a long playbook holds a slot on the playbook worker for its whole length, the limits of the playbook pool follow the number of playbooks expected at once, not the number of steps.
+
+The compute for steps scales to zero between runs without any configuration, because containers and pods are created per step and removed afterwards.
 That suits the expected load: many runs at once, such as twenty scenario variants started together, then nothing overnight.
+
 Workers do not scale themselves, because a worker is a polling loop.
-One docker or Kubernetes worker starts many steps at once, so the pool limit and the machine or cluster are the real bounds.
-For a process pool, the worker replicas are the capacity, and a tool such as KEDA could scale them on Prefect's queue length.
-A self-hosted Prefect server has no serverless pools that need no worker, which Prefect Cloud offers.
+One docker or Kubernetes worker starts many steps at once.
+The real bounds are the pool limit and the machine or cluster.
+For a process pool, the worker replicas are the capacity.
+A tool such as KEDA could scale them on the length of Prefect's queue.
+Prefect Cloud offers serverless pools, which need no worker, but a self-hosted Prefect server has none.
 
 A `docker` pool, which the local stack uses, also suits a deployment on one virtual machine.
 It isolates each step in its own container, as Kubernetes does, without a cluster.
 
 ## Testing on each target
 
-Each test level replaces one more part with a real one:
+Each level of tests replaces one more part with a real one:
 
 - The `runner` unit tests replace `run_deployment` with a stub, so they need no Prefect server and no Docker daemon.
 - The `playbook` tests run playbooks in one process with `LocalBlockRunner`, on fake blocks.
-- The `playbook-library` tests run each block, and a whole playbook, on a tiny network.
-- The backend's integration tests start the Compose stack, with a real Prefect server, real Postgres and a real object store.
+- The `playbook-library` tests run each block and a whole playbook on a tiny network.
+- The backend's integration tests start the Compose stack, with a real Prefect server, real Postgres, and a real object store.
 
-Test data is synthetic first, and production grid data is never used outside production.
+The tests run on synthetic data that the test code generates, such as small PyPSA networks.
+Production grid data is never used outside production.
 
-Nothing tests a Kubernetes target yet.
-What differs from the tested path is confined to the pool type, the manifests and the Job specification.
+Nothing currently tests a Kubernetes target.
+What differs from the tested path is confined to the pool type, the manifests, and the Job specification.
 
-## Reading this page
+## Which target a change reaches
 
-From this page you can judge which target a change touches.
-A change to a flow or a block reaches every target, and a change to a pool type, an image or a manifest reaches one.
+You can now judge which target a change touches.
+A change to a flow or a block reaches every target.
+A change to a pool type, an image, or a manifest reaches only one.
 For the security of the execution tier, and whose code runs where, see [Trust boundaries](trust-boundaries.md).

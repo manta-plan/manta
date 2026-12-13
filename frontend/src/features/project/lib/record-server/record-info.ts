@@ -5,7 +5,8 @@
 import { pickStore } from "../default-store";
 import { listRevisions, listStores } from "./api";
 import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
-import { registerDiff, registerView } from "./registrations";
+import type { DiffPair } from "./handle";
+import { registerView } from "./registrations";
 import type { Manifest, RecordInfo, Revision } from "./types";
 
 // A project's store as the app sees it: the store's references as scenarios
@@ -154,23 +155,17 @@ export function forkPoint(
   return null;
 }
 
-// What each scenario changed, by scenario name: the prefix of a diff
-// registration of the scenario against its fork point with the scenario it
-// was made from.
-export async function registerScenarioDiffs(
-  project: string,
-  info: RecordInfo,
-): Promise<ReadonlyMap<string, string>> {
+// What each scenario changed, by scenario name: the revisions of a diff of the
+// scenario against its fork point with the scenario it was made from. The diff
+// is registered when a read of it first needs it, by the RecordHandle.
+export function scenarioDiffs(info: RecordInfo): ReadonlyMap<string, DiffPair> {
   const byName = new Map(info.revisions.map((revision) => [revision.name, revision]));
-  const diffs = await Promise.all(
-    info.revisions.map(async (revision): Promise<[string, string][]> => {
-      const parent = revision.kind === "scenario" && revision.parent && byName.get(revision.parent);
-      if (!parent) return [];
-      const before = forkPoint(info.lineage, revision.id, parent.id);
-      if (!before) return [];
-      const registration = await registerDiff(project, info.id, revision.id, before);
-      return [[revision.name, registration.prefix]];
-    }),
-  );
-  return new Map(diffs.flat());
+  const diffs: [string, DiffPair][] = [];
+  for (const revision of info.revisions) {
+    const parent = revision.kind === "scenario" && revision.parent && byName.get(revision.parent);
+    if (!parent) continue;
+    const before = forkPoint(info.lineage, revision.id, parent.id);
+    if (before) diffs.push([revision.name, { after: revision.id, before }]);
+  }
+  return new Map(diffs);
 }

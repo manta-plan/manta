@@ -16,17 +16,23 @@ import {
   LuChevronDown,
   LuHash,
   LuLock,
+  LuGrid3X3,
+  LuTrendingDown,
+  LuChartNoAxesColumn,
+  LuAudioWaveform,
   LuMap,
   LuPlay,
   LuPlus,
   LuTable2,
   LuTriangleAlert,
+  LuWorkflow,
   LuX,
 } from "react-icons/lu";
 import {
   AGGREGATE_LABELS,
   PLACEHOLDERS,
   PLACEHOLDER_COLUMNS,
+  RESOLUTION_LABELS,
   defaultQuery,
   isPlaceholderCondition,
   parseQuerySql,
@@ -46,6 +52,7 @@ import type { CustomChart, CustomElementState } from "../lib/element-sets";
 import { useHasMapRegions } from "../lib/map-availability";
 import { FormSelect } from "../../../components/form-select";
 import { TableRegistryDialog } from "./table-registry";
+import { availableOptions } from "../lib/chart-options";
 
 // The custom element's editor: a builder for the common shapes, and a SQL
 // editor for the same query. The builder writes the SQL as it goes; SQL
@@ -59,12 +66,21 @@ const CHARTS: { id: CustomChart; label: string; icon: IconType }[] = [
   { id: "table", label: "Table", icon: LuTable2 },
   { id: "number", label: "Single number", icon: LuHash },
   { id: "map", label: "Bus map", icon: LuMap },
+  { id: "heatmap", label: "Heat map", icon: LuGrid3X3 },
+  { id: "duration", label: "Duration curve", icon: LuTrendingDown },
+  { id: "merit-order", label: "Merit order", icon: LuChartNoAxesColumn },
+  { id: "violin", label: "Violin plot", icon: LuAudioWaveform },
+  { id: "sankey", label: "Sankey diagram", icon: LuWorkflow },
 ];
 
 const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
   period: "Period filter",
   buses: "Bus filter",
   carriers: "Carrier filter",
+  bus_carriers: "Sector filter",
+  time_range: "Time filter",
+  week: "Week filter",
+  countries: "Country filter",
 };
 
 type SortValue = "none" | "value-desc" | "value-asc" | "label-asc" | "label-desc";
@@ -279,6 +295,7 @@ function Builder({
     if (chart === "number")
       onQueryChange({ ...query, groupBy: [], orderBy: null, limit: null }, chart);
     else if (chart === "map") onQueryChange({ ...query, groupBy: ["bus"] }, chart);
+    else if (chart === "sankey") onQueryChange({ ...query, groupBy: ["source", "target"] }, chart);
     else if (!x)
       onQueryChange(
         {
@@ -307,7 +324,13 @@ function Builder({
             const hasBus = nextTable.columns.includes("bus");
             if (state.chart === "map" && hasBus) onQueryChange({ ...next, groupBy: ["bus"] });
             else if (state.chart === "number") onQueryChange({ ...next, groupBy: [] });
-            else onQueryChange(next, state.chart === "map" ? "bar" : undefined);
+            else if (state.chart === "sankey" && nextTable.columns.includes("source"))
+              onQueryChange({ ...next, groupBy: ["source", "target"] });
+            else
+              onQueryChange(
+                next,
+                state.chart === "map" || state.chart === "sankey" ? "bar" : undefined,
+              );
           }}
           options={tables.map((item) => ({
             value: item.name,
@@ -372,7 +395,7 @@ function Builder({
               setGroupBy(value === NONE ? null : value, value === series ? null : series)
             }
             options={[{ value: NONE, label: "None" }, ...columnOptions]}
-            disabled={state.chart === "number" || state.chart === "map"}
+            disabled={state.chart === "number" || state.chart === "map" || state.chart === "sankey"}
             ariaLabel="X axis"
           />
         </Field>
@@ -384,7 +407,7 @@ function Builder({
               { value: NONE, label: "None" },
               ...columnOptions.filter((option) => option.value !== x),
             ]}
-            disabled={!x || state.chart === "map"}
+            disabled={!x || state.chart === "map" || state.chart === "sankey"}
             ariaLabel="Split by"
           />
         </Field>
@@ -636,6 +659,63 @@ function SqlEditor({
   );
 }
 
+/** The extras the chart draws over its query, and the resolution of a snapshot axis. */
+function ChartOptionsField({
+  state,
+  onChange,
+}: {
+  state: CustomElementState;
+  onChange: (patch: Partial<CustomElementState>) => void;
+}) {
+  const choices = availableOptions(state.chart, state.query);
+  const hasResolution = state.chart === "line" && state.query.groupBy[0] === "snapshot";
+  if (choices.length === 0 && !hasResolution) return null;
+  return (
+    <Field label="Chart options">
+      <div className="mb-3 flex flex-col gap-1.5">
+        {hasResolution && (
+          <Segmented
+            kind="radio"
+            equal
+            ariaLabel="Resolution"
+            value={state.query.resolution ?? "snapshot"}
+            onChange={(value) => {
+              const { resolution: _unused, ...rest } = state.query;
+              onChange({ query: value === "snapshot" ? rest : { ...rest, resolution: value } });
+            }}
+            options={(["snapshot", "day", "week"] as const).map((value) => ({
+              value,
+              label: RESOLUTION_LABELS[value],
+            }))}
+          />
+        )}
+        {choices.map(({ key, label }) => (
+          <label key={key} className="text-surface-200 flex items-center gap-2 text-[12px]">
+            <input
+              type="checkbox"
+              checked={state.options?.[key] === true}
+              onChange={(event) =>
+                onChange({
+                  options: { ...state.options, [key]: event.target.checked || undefined },
+                })
+              }
+              className="accent-accent-500"
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+/** A query read from SQL, with the resolution of the one it replaces, which SQL has no way to say. */
+function keepResolution(query: CustomQuery, previous: CustomQuery): CustomQuery {
+  return previous.resolution && query.groupBy[0] === "snapshot"
+    ? { ...query, resolution: previous.resolution }
+    : query;
+}
+
 export function CustomElementEditor({
   state,
   onChange,
@@ -665,7 +745,8 @@ export function CustomElementEditor({
     const parsed = parseQuerySql(state.sql, tables);
     if (!parsed.ok) return setModeError(`The builder can't read this SQL: ${parsed.error}`);
     setModeError(null);
-    onChange({ mode, query: parsed.query, sql: querySql(parsed.query) });
+    const query = keepResolution(parsed.query, state.query);
+    onChange({ mode, query, sql: querySql(query) });
   };
 
   return (
@@ -762,10 +843,11 @@ export function CustomElementEditor({
             <SqlEditor
               state={state}
               readOnly={readOnly}
-              onRun={(sql, query) => onChange({ sql, query })}
+              onRun={(sql, query) => onChange({ sql, query: keepResolution(query, state.query) })}
             />
           </>
         )}
+        <ChartOptionsField state={state} onChange={onChange} />
       </fieldset>
     </aside>
   );
