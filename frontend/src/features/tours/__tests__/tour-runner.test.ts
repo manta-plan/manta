@@ -70,6 +70,16 @@ describe("tour runner", () => {
     expect(tours[0].config.steps).toBe(STEPS);
   });
 
+  it("resumes a paused tour at the step it stopped before", async () => {
+    const runner = await loadRunner();
+    runner.enterTourPage("run");
+
+    runner.startTour("run", STEPS, undefined, 2);
+    runFrames();
+
+    expect(tours[0].drive, "the step count carries on").toHaveBeenCalledWith(2);
+  });
+
   it("is no longer running once the user dismisses it", async () => {
     const runner = await loadRunner();
     runner.enterTourPage("run");

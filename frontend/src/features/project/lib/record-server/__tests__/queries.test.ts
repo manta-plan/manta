@@ -7,6 +7,14 @@ import { openedSession, session, stubBrowser } from "./fake-session";
 
 vi.mock("../api", () => ({
   openSession: async (project: string) => openedSession(project, 1),
+  putRegistration: async (_project: string, name: string) => ({
+    name,
+    prefix: `manta."${name}"`,
+    kind: "view",
+    views: {},
+    manifest: { schema: {} },
+  }),
+  onSessionOpened: () => () => {},
 }));
 vi.mock("@duckdb/duckdb-wasm", async () => (await import("./fake-session")).duckdb);
 vi.mock("../../../../auth/session", async (importOriginal) => ({

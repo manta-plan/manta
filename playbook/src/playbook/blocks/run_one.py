@@ -17,7 +17,6 @@ the driving, which is what lets block images stay free of any orchestration code
 import argparse
 import json
 import sys
-from contextlib import closing
 
 from playbook.blocks.core import RevisionRef
 from playbook.blocks.registry import get_block, load_block_sources
@@ -67,18 +66,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    from datarecord import Workspace
-
-    from playbook.blocks.run import open_revision
+    from playbook.blocks.run import run_block_on
 
     # Blocks live in libraries this package knows nothing about, so the library
     # holding the one being asked for has to be named before it can be looked up.
     load_block_sources(args.source or None)
 
-    block = get_block(args.block)(json.loads(args.config))
-    with closing(Workspace()) as workspace:
-        base = open_revision(workspace, RevisionRef.from_dict(json.loads(args.revision)))
-        result = RevisionRef.from_revision(block.run(base))
+    block_cls = get_block(args.block)
+    revision = RevisionRef.from_dict(json.loads(args.revision))
+    result = run_block_on(block_cls, json.loads(args.config), revision)
 
     print(result_line(result), flush=True)
     return 0

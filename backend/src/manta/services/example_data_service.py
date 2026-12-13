@@ -6,7 +6,7 @@
 
 TODO: temporary, until projects can get real data in some other way. It is deliberately
 self-contained, so removing it means deleting this module, its config and its callers
-(create_app() and AuthService). That is also why it talks to S3 directly
+(main.prepare() and AuthService). That is also why it talks to S3 directly
 rather than through S3FileStorageService: the originals live outside every project,
 which that service rightly refuses to address, and growing it for this alone isn't
 worth it. The resulting duplication of key building and error handling is accepted.
@@ -47,7 +47,7 @@ PUBLIC_OBJECTS_URL = "https://storage.googleapis.com/storage/v1/b/manta-public-t
 """The public bucket of example datarecord stores (the same ones playbook-library's
 own tests run on), listed through Google Cloud Storage's JSON API."""
 
-PUBLIC_DATA_VERSION = "2026-12-08"
+PUBLIC_DATA_VERSION = "2026-12-09"
 """The bucket folder holding the stores written with the pinned datarecord version."""
 
 _PUBLIC_PREFIX = f"{PUBLIC_DATA_VERSION}/"
@@ -233,6 +233,7 @@ class ExampleDataService:
         return DataRecordResult(
             store_url=f"s3://{self.bucket}/{prefix}",
             revision_uuid=references[ROOT_REFERENCE]["revision"],
+            selection={},
         )
 
     def _fill_project(self, project_uuid: UUID) -> list[str]:

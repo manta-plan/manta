@@ -45,6 +45,17 @@ describe("encodeElement and parseImport", () => {
     expect(parsed.item.id, "the import gets an id of its own").not.toBe(original.id);
   });
 
+  it("keeps the chart options and the resolution of a snapshot axis", () => {
+    const original = {
+      ...element("Price over time"),
+      options: { extremes: true as const },
+      query: { ...query, groupBy: ["snapshot"], resolution: "week" as const },
+    };
+    const parsed = parseImport(encodeElement(original));
+    expect(parsed.ok && parsed.item.options).toEqual({ extremes: true });
+    expect(parsed.ok && parsed.item.query.resolution).toBe("week");
+  });
+
   it("keeps SQL written in the editor, not the SQL its query would make", () => {
     const sql = "SELECT carrier, SUM(value) AS value\nFROM withdrawal\nGROUP BY carrier";
     const original = { ...element("Withdrawal"), mode: "sql" as const, sql };

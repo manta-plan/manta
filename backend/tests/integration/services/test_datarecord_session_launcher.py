@@ -12,6 +12,7 @@ from testcontainers.compose import DockerCompose
 
 from manta.config.s3_config import S3Credential
 from manta.services.datarecord_session_launcher import (
+    DatarecordSessionLimits,
     DatarecordSessionSpec,
     DockerDatarecordSessionLauncher,
 )
@@ -19,6 +20,53 @@ from manta.services.datarecord_session_launcher import (
 NETWORK = dotenv_values(Path(__file__).resolve().parents[4] / "docker" / ".env.test")[
     "MANTA_DOCKER_NETWORK"
 ]
+
+
+def _spec() -> DatarecordSessionSpec:
+    secret = str(uuid4())
+    return DatarecordSessionSpec(
+        session_uuid=uuid4(),
+        user_uuid=uuid4(),
+        project_uuid=uuid4(),
+        store_root="s3://manta/project/",
+        s3_credential=S3Credential(key_id="key", secret=secret),
+        quack_token=secret,
+        api_secret=secret,
+    )
+
+
+@pytest.mark.parametrize(
+    ("limits", "memory", "nano_cpus"),
+    [
+        (DatarecordSessionLimits(), 0, 0),
+        (DatarecordSessionLimits(memory_mb=256, cpus=0.5), 256 * 1024 * 1024, 500_000_000),
+    ],
+    ids=["no-limits", "limits"],
+)
+def test_docker_launcher_holds_a_container_to_its_limits(
+    docker_services: DockerCompose, limits: DatarecordSessionLimits, memory: int, nano_cpus: int
+) -> None:
+    # Given a launcher with limits, on the test stack's network
+    client = docker.from_env()
+    launcher = DockerDatarecordSessionLauncher(
+        client,
+        image="postgres:17-alpine",
+        network=NETWORK,
+        s3_endpoint="http://seaweedfs:8333",
+        limits=limits,
+    )
+
+    # When an instance starts
+    instance = launcher.start(_spec())
+    try:
+        host_config = client.containers.get(instance.ref).attrs["HostConfig"]
+    finally:
+        launcher.stop(instance.ref)
+
+    # Then Docker holds it to them, with no swap on top of the memory, and zero is no limit
+    assert host_config["Memory"] == memory
+    assert host_config["MemorySwap"] == memory
+    assert host_config["NanoCpus"] == nano_cpus
 
 
 @pytest.mark.parametrize("exited", [False, True], ids=["running", "exited"])
@@ -30,16 +78,7 @@ def test_docker_launcher_starts_a_labelled_container_on_the_network_and_removes_
     launcher = DockerDatarecordSessionLauncher(
         client, image="postgres:17-alpine", network=NETWORK, s3_endpoint="http://seaweedfs:8333"
     )
-    secret = str(uuid4())
-    spec = DatarecordSessionSpec(
-        session_uuid=uuid4(),
-        user_uuid=uuid4(),
-        project_uuid=uuid4(),
-        store_root="s3://manta/project/",
-        s3_credential=S3Credential(key_id="key", secret=secret),
-        quack_token=secret,
-        api_secret=secret,
-    )
+    spec = _spec()
 
     # When an instance starts
     instance = launcher.start(spec)

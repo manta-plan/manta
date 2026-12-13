@@ -16,20 +16,21 @@ The blocks — single units of work on a model:
 | Block | What it does |
 | --- | --- |
 | `time_partition` | Group a model's time series into stretches, so later blocks can solve less |
-| `overnight_capacity_expansion` | Decide what to build, treating the whole model as one moment in time |
+| `overnight_capacity_expansion` | Decide what to build, treating the whole model as one moment in time; on a model with investment periods, its step selects one `period` |
 | `myopic_capacity_expansion` | Decide what to build one investment period at a time, in order |
 | `perfect_capacity_expansion` | Decide what to build in every investment period at once, with perfect foresight |
-| `rolling_horizon_dispatch` | Decide how to run a system, a stretch of time at a time |
+| `rolling_horizon_dispatch` | Decide how to run a system, a stretch of time at a time; it dispatches every investment period, or the one its step selects |
 
 The playbooks chain those blocks into something you can run.
 Each one declares its inputs with defaults, so a user can run it without setting any input:
 
 | Playbook | What it does |
 | --- | --- |
-| `capacity-expansion` | Aggregate the time series, then optimise capacities overnight, myopically or with perfect foresight |
+| `capacity-expansion` | Aggregate the time series into segments, 730 by default, then optimise capacities overnight, myopically or with perfect foresight |
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
 
-Both playbooks set their aggregation in the `with` of each step: 730 segments in each investment period, buses merged by `country` and assets by `technology_group`.
+Both playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.
+Both also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
 So they run on a model with investment periods and those two properties, such as `HRV-SVN-full-res`.
 
 > This directory is developed inside the `manta` monorepo for now, but is written as a standalone package: it is also the reference for anyone writing their own library of blocks and playbooks, so it must not depend on the Manta app — only on `playbook`.
@@ -44,11 +45,10 @@ src/playbook_library/
   time_partition.py             ... one module per block ...
   pypsa_helpers.py              Where blocks meet their data, and PyPSA work they share
   pypsa_configs.py              Settings models mirroring PyPSA's optimize options
-  datarecord_helpers.py         What block settings can name in a datarecord revision
+  datarecord_helpers.py         What block settings can name in a datarecord revision, and a revision narrowed to a block's selection
   examples.py                   The example run: `capacity-expansion-plus-dispatch` on the aggregated Croatian-Slovenian test model
   public_data.py                Downloads of the stores in the public test data bucket
   playbooks/                    The playbooks this library ships
-    configs/                    The default settings of each playbook, by step id
 ```
 
 ## Getting started
@@ -103,6 +103,12 @@ That `dev` has no PyPSA and its tests still pass is the check that a block's dep
    Registering the location rather than importing the class is what keeps this package importable without PyPSA.
 3. Read and write data through `pypsa_helpers`: `to_network(base)` in, `write_network(n, base)` out, as a new revision in the store of the `base` revision the block's `run` was given.
    Blocks never open files themselves, which is what lets the same block run against a local file or object storage unchanged.
+   Where a step's `select` names a member, `base` is the revision without that dimension, and `write_network` writes the results at that member.
+   A block that cannot run on a dimension, as `overnight_capacity_expansion` cannot run on `period`, lists it in `DIMS.excludes`.
+   A block that solves a network subclasses `PyPSABlock` instead, declares `CAPACITIES`, and calls `fit_capacities` on the network before it solves it.
+   A `PyPSABlock` without `CAPACITIES` fails as soon as its class is defined.
+   `Capacities.EXPAND` ignores the optimal capacities of earlier revisions, as the capacity expansion blocks do.
+   `Capacities.FIXED` fixes them, as `rolling_horizon_dispatch` does.
    A helper only one block needs is a method on that block's class; `pypsa_helpers` holds only what blocks share.
 4. Regenerate the catalogue (below) and add tests (below).
 
@@ -119,18 +125,16 @@ Keep PyPSA imports inside the block modules.
    A run can also give every other setting of the block.
 3. Declare an input for a value that decides which steps run, or that several steps share.
    `capacity_expansion_plus_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
-   Give every input a default, so that a user can run the playbook without setting any.
-4. Write the default of every other setting in `playbooks/configs/`, in a file with the same name as the playbook file, by step id.
-   `configs/capacity_expansion_plus_dispatch.yaml` sets the dispatch windows and the load shedding of `dispatch`.
-   A run starts from these settings and can change each of them.
-5. Run the tests.
-   The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs and default settings, so a default that cannot run fails there.
+   Give an input a default only if it suits any model.
+   Leave out the default of an input that depends on the model, and write the steps to run without it.
+   Do not ship any other default settings: every setting a run does not give is the default of its block.
+4. Run the tests.
+   The tests in `tests/test_playbooks.py` check every playbook in `playbooks/` with its default inputs, so a default that cannot run fails there.
    Add a case for anything else the playbook has to get right.
    Anything that offers playbooks to a user cannot import the blocks they name.
    So most of those tests run without PyPSA, and check against the catalogue.
 
 Playbooks are found by the name written inside the document, not by filename, so two playbooks claiming one name is an error.
-Their default settings are found by filename, so a renamed playbook file needs its file in `configs/` renamed too.
 
 ## The catalogue
 

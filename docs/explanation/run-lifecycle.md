@@ -140,14 +140,18 @@ flowchart LR
 ```
 
 Two paths have to work for a step to read the step before it.
-The record, a store URL and a revision uuid, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
+The record, a store URL, a revision uuid and an optional selection, goes through a table artifact in Prefect to the playbook worker, which passes it to the next step.
 The model data goes through the datarecord store, written by one container and read by the next.
 The model data is on the object store, because a shared volume would tie every container to one machine.
 The table artifact is in Prefect's database, which every container reaches through the Prefect API.
 
 ## Following a run
 
-`GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run.
+`GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run, with the times it started and ended.
+
+The run also says which scenario it started from, its `number` among the runs of that scenario, and the revision of its results once they are published.
+Manta reads these from the project's stores, not from Prefect: the scenario is the one whose reference points to the revision the run started from, and the number counts the runs the project has now, in the order they were created.
+`GET /v1/runs?scenario=<name>` lists the runs of one scenario, oldest first by `number`.
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.
 The backend reads the run's child flow runs from Prefect and matches each to a step by the step name it was started with.
@@ -158,6 +162,7 @@ Because each step keeps the name it has in the playbook, a drawing of the playbo
 `GET /v1/runs/{run_uuid}/logs` returns the log of the `run-playbook` flow run, with the run's state, so a caller knows whether the log is still growing.
 Each block's own log stays on its `run-block` flow run.
 With `?step=<name>`, the endpoint returns the log of that step's flow run instead, such as the solver log or a traceback.
+Each line starts with the time Prefect recorded for it, in UTC.
 A step with no flow run yet has no lines, and a name the playbook has no step of is a `404`.
 
 One request returns at most 200 lines.
@@ -200,6 +205,7 @@ Each failure stops at a known point, and each has someone who notices it:
 | A pool has no worker                          | The flow run waits as `PENDING` with no end                                                       | Nobody, unless someone watches the queue |
 | A block raises an exception                   | Its `run-block` flow run fails, `PrefectBlockRunner` raises an error naming the step and its flow run, and the playbook run fails | The user, from the run's state and log |
 | A block exceeds the block timeout             | Its `run-block` flow run ends as timed out and its container is removed, and the playbook run ends as timed out, naming the step | The user, from the run's state and log |
+| A block needs more memory than the block memory limit | Linux kills the block, its `run-block` flow run ends as `CRASHED` with [the likely cause](orchestration.md#how-much-memory-and-cpu-a-block-may-use), and the playbook run fails without starting its later steps | The user, from the run's state and log |
 | A playbook exceeds the playbook timeout       | The `run-playbook` flow run ends as timed out, and the step it was waiting for is cancelled, which stops and removes its container | The user, from the run's state      |
 | The playbook worker stops during a run        | Prefect ends the `run-playbook` flow run as `CRASHED` and cancels the step it was waiting for, once both have been [silent for the heartbeat timeout](orchestration.md#what-ends-a-run-whose-process-is-gone) | The user, from the run's state      |
 | The backend restarts during a run             | Nothing: the run carries on, and the next request reads its state from Prefect                    | Nobody                              |

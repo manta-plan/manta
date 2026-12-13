@@ -3,12 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import math
 import threading
 
-import pandas as pd
 import pypsa
 from datarecord import Revision
-from playbook.blocks.core import BlockDims, MantaBlock, SolveError
+from playbook.blocks.core import BlockDims, SolveError
 from pydantic import ConfigDict, Field
 
 from playbook_library.pypsa_configs import (
@@ -18,13 +18,17 @@ from playbook_library.pypsa_configs import (
     PyPSAOptimizeRollingHorizonConfig,
 )
 from playbook_library.pypsa_helpers import (
-    BUILT_COMPONENTS,
+    Capacities,
+    PyPSABlock,
+    decided_capacities,
+    fit_capacities,
     investment_periods,
-    nominal_attr,
-    remove_unbuilt_cohorts,
+    selected_labels,
+    set_framework_log_levels,
     solve_and_write,
     to_network,
     unscope_global_constraints,
+    whole_network,
     write_network,
 )
 from playbook_library.pypsa_spatial_aggregation import STATUS
@@ -71,15 +75,14 @@ class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
     preparation: DispatchPreparation = Field(default_factory=DispatchPreparation)
     """Changes applied to the model after aggregation and before solving."""
 
-    periods: list[int] | None = Field(default=None, min_length=1)
-    """Investment periods to dispatch. None dispatches all of them."""
 
-
-class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
+class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
     """Decide how to run a system, one window of time at a time.
 
-    Only the results are written, whichever periods are dispatched. So the capacities
-    dispatched against appear as `p_nom_opt` and the like, not as inputs.
+    In a model with investment periods, it dispatches every period. A step that selects
+    one period has it dispatch that period alone. It runs against the optimal capacities
+    of an earlier capacity expansion (`Capacities.FIXED`). Only the results are written, so
+    the capacities dispatched against appear as `p_nom_opt` and the like, not as inputs.
 
     It never solves over investment periods (`multi_investment_periods`), so PyPSA ignores
     the settings that make storage cycle or start afresh in each period, and storage
@@ -89,101 +92,48 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
     ENV = "pypsa"
     CONFIG = RollingHorizonDispatchConfig
     DIMS = BlockDims(requires=frozenset({"snapshot"}))
+    CAPACITIES = Capacities.FIXED
 
     @staticmethod
     def solved_periods(rev: Revision) -> list[int]:
         """Return the investment periods that `rev` has results for, without building a network.
 
-        A revision without the result `p` or without investment periods has none.
+        A revision without the result `p` or without investment periods has none. One that
+        a step narrowed to a period has that period, if it has results there.
         """
-        if "p" not in rev.record.attributes or "period" not in rev.record.dimensions:
+        periods = investment_periods(rev)
+        if "p" not in rev.record.attributes or not periods:
             return []
         solved = rev.record.attributes["p"].filter("snapshot IS NOT NULL")
+        if "period" in selected_labels(rev):
+            return periods if solved.limit(1).fetchall() else []
         held = solved.project("snapshot.period").distinct()
         return sorted(period for (period,) in held.fetchall())
 
-    @staticmethod
-    def decided_capacities(rev: Revision) -> pd.Series:
-        """Return the optimised capacity of each asset that `rev` has one for, by asset name.
+    def fix_capacities(self, n: pypsa.Network, base: Revision, periods: list[int]) -> None:
+        """Fix in `n` the capacities that `base` decided for `periods` (`Capacities.FIXED`).
 
-        It reads the revision, not a network built from it, because a network fills an
-        undecided capacity with 0.
+        A `base` that decided no capacity needs no results: its model dispatches on its
+        own, as long as every capacity in it is fixed already. Raises `ValueError` if
+        `base` decided capacities but has no results for one of `periods`, or if an asset
+        of `n` is left without a decided capacity.
         """
-        names = {nominal_attr(c) + "_opt" for c in BUILT_COMPONENTS} & set(rev.record.attributes)
-        frames = [rev.record.attributes[name].df().set_index("entity")["value"] for name in names]
-        return pd.concat(frames) if frames else pd.Series(dtype=float)
-
-    @staticmethod
-    def apply_decided_capacities(n: pypsa.Network, decided: pd.Series) -> None:
-        """Fix in `n` the capacity of each asset that `decided` has one for, matched by name.
-
-        The rolling horizon dispatch then runs against the capacities that an earlier
-        capacity expansion block optimised. Each such asset takes its capacity as given
-        and is not extendable, so the dispatch cannot change it. An asset that `decided`
-        lacks keeps its settings.
-        """
-        for c in n.components[BUILT_COMPONENTS]:
-            attr = nominal_attr(c.name)
-            static = c.static
-            fixed = static.index.intersection(decided.index)
-            static.loc[fixed, attr] = decided[fixed]
-            static.loc[fixed, attr + "_extendable"] = False
+        decided = decided_capacities(base)
+        if not decided.empty:
+            unsolved = sorted(set(periods).difference(self.solved_periods(base)))
+            if unsolved:
+                raise ValueError(f"The revision holds no results of the periods {unsolved}.")
+        fit_capacities(self, n, base, decided)
 
     @staticmethod
-    def refuse_undecided_capacities(n: pypsa.Network) -> None:
-        """Raise `ValueError` if an asset of `n` is still extendable, its capacity undecided."""
-        undecided = {}
-        for c in n.components[BUILT_COMPONENTS]:
-            static = c.static
-            extendable = static.index[static[nominal_attr(c.name) + "_extendable"]]
-            if not extendable.empty:
-                undecided[c.name] = extendable.tolist()
-        if undecided:
-            raise ValueError(f"The revision decided no capacity of {undecided}")
-
-    def selected_periods(self, base: Revision) -> list[int]:
-        """Return the investment periods of `base` to dispatch, in model order.
-
-        Raises `ValueError` if `periods` is set and the model has no investment periods,
-        or lacks one of those set.
-        """
-        periods = investment_periods(base)
-        if self.config.periods is None:
-            return periods
-        if not periods:
-            raise ValueError("The model has no investment periods to dispatch some of.")
-        missing = sorted(set(self.config.periods) - set(periods))
-        if missing:
-            raise ValueError(f"The model has no investment periods {missing}: {periods}.")
-        return [period for period in periods if period in self.config.periods]
-
-    def fix_capacities(
-        self, n: pypsa.Network, base: Revision, decided: pd.Series, periods: list[int]
-    ) -> None:
-        """Fix in `n` the capacities `decided` that `base` holds for `periods`, the periods `n` has.
-
-        Over a single period, overnight expansion removes the cohorts only an earlier period
-        could have built. So this removes them too, where `base` has no capacity for them. Raises
-        `ValueError` if `base` has no results for one of `periods`, or if an asset of `n`
-        is left without a decided capacity.
-        """
-        unsolved = sorted(set(periods).difference(self.solved_periods(base))) if periods else []
-        if unsolved:
-            raise ValueError(f"The revision holds no results of the periods {unsolved}.")
-        self.apply_decided_capacities(n, decided)
-        if len(periods) == 1:
-            remove_unbuilt_cohorts(n)
-        self.refuse_undecided_capacities(n)
-
-    def drop_split_global_constraints(self, n: pypsa.Network) -> None:
-        """Remove the limits over time of `n` other than 0 where `n` takes more than one window.
+    def drop_split_global_constraints(n: pypsa.Network, window: dict[str, int]) -> None:
+        """Remove the limits over time of `n` other than 0 where its snapshots span several windows.
 
         A rolling horizon holds each global constraint within each window in full, so a
         limit over the whole horizon, such as on emissions, would apply to every window. A
         limit of 0 holds the same either way, and so does a limit on capacity, so those stay.
         """
-        config = self.config.optimize_config
-        if len(n.snapshots) <= config.horizon - config.overlap:
+        if len(n.snapshots) <= window["horizon"] - window["overlap"]:
             return
         static = n.c.global_constraints.static
         over_time = static["type"].isin(LIMITS_OVER_TIME) & (static["constant"] != 0)
@@ -200,11 +150,12 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
     def with_load_shedding(self, base: Revision) -> Revision:
         """Add load shedding to the network of `base`, and store it as a child revision of it.
 
-        The load-shedding generators are then part of the stored model, so a later
-        results-only write includes their results. They are `existing` assets with their
-        carrier as the value of the entity property, so that an entity aggregation merges them.
+        The load-shedding generators are then part of the stored model, in every
+        investment period, so a later results-only write includes their results. They are
+        `existing` assets with their carrier as the value of the entity property, so that an
+        entity aggregation merges them.
         """
-        n = to_network(base)
+        n = whole_network(base)
         before = n.c.generators.static.index
         n.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
         added = n.c.generators.static.index.difference(before)
@@ -229,6 +180,45 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
                     f"{restarting[restarting].index.tolist()}, which each window restarts"
                 )
 
+    def window(self, n: pypsa.Network) -> dict[str, int]:
+        """Return the `horizon` and `overlap` of PyPSA's rolling horizon, in snapshots of `n`.
+
+        Without a time aggregation, a snapshot lasts the hours of its `stores` weighting,
+        the hours that storage carries its state over. With one, `n` is clustered, and
+        `horizon_hours` and `overlap_hours` count its clusters as they are. Raises
+        `ValueError` if the snapshots do not all last the same hours, or if
+        `horizon_hours` or `overlap_hours` is not a whole number of snapshots.
+        """
+        if self.config.aggregation.snapshot is None:
+            length = self.snapshot_hours(n)
+            unit = f"snapshots of {length:g} hours"
+        else:
+            length, unit = 1.0, "clusters"
+        config = self.config.optimize_config
+        hours = {"horizon": config.horizon_hours, "overlap": config.overlap_hours}
+        for key, value in hours.items():
+            if not math.isclose(value / length, round(value / length)):
+                raise ValueError(
+                    f"`{key}_hours` is {value:g}, which is not a whole number of {unit}. "
+                    f"Set it to a multiple of {length:g}."
+                )
+        return {key: round(value / length) for key, value in hours.items()}
+
+    @staticmethod
+    def snapshot_hours(n: pypsa.Network) -> float:
+        """Return the hours that each snapshot of `n` lasts, by its `stores` weighting.
+
+        Raises `ValueError` if the snapshots do not all last the same hours.
+        """
+        lengths = sorted(n.snapshot_weightings["stores"].unique().tolist())
+        if len(lengths) != 1:
+            raise ValueError(
+                f"The snapshots last {lengths} hours, but a rolling horizon in hours needs "
+                "every snapshot to last the same. Dispatch a model at uniform resolution."
+            )
+        (length,) = lengths
+        return length
+
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
         """Solve `n` one window at a time, and return it.
 
@@ -237,14 +227,17 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         it are missing values. Raises `SolveError` at the first window that does not solve,
         which PyPSA itself only logs.
         """
-        self.drop_split_global_constraints(n)
+        window = self.window(n)
+        self.drop_split_global_constraints(n, window)
+        options = self.config.optimize_config.model_dump(exclude={"horizon_hours", "overlap_hours"})
+        set_framework_log_levels()
         logger = logging.getLogger("pypsa.optimization.abstract")
         failed = FailedWindows()
         level = logger.level
         logger.setLevel(min(logger.getEffectiveLevel(), logging.WARNING))
         logger.addHandler(failed)
         try:
-            n.optimize.optimize_with_rolling_horizon(**self.config.optimize_config.model_dump())
+            n.optimize.optimize_with_rolling_horizon(**options, **window)
         finally:
             logger.removeHandler(failed)
             logger.setLevel(level)
@@ -254,11 +247,9 @@ class RollingHorizonDispatch(MantaBlock[RollingHorizonDispatchConfig]):
         return n
 
     def run(self, base: Revision) -> Revision:
-        periods = self.selected_periods(base)
-        n_new = to_network(base, select={"period": periods}) if periods else to_network(base)
-        decided = self.decided_capacities(base)
-        if not decided.empty:
-            self.fix_capacities(n_new, base, decided, periods)
+        periods = investment_periods(base)
+        n_new = to_network(base)
+        self.fix_capacities(n_new, base, periods)
         unscope_global_constraints(n_new)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)

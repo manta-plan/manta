@@ -109,4 +109,22 @@ describe("PlaybookConfigForm", () => {
       /<input[^>]*id="step\.optimize_config\.transmission_losses\.segments"/,
     );
   });
+
+  it.each([
+    ["the evaluated value once resolved", { horizon: 24 }, ">24<"],
+    ["the expression until resolved", undefined, ">${{ inputs.horizon }}<"],
+  ])("shows a setting that an expression in `with` sets as %s", (_, resolved, shown) => {
+    const html = renderToString(
+      <PlaybookConfigForm
+        idPrefix="step"
+        onChange={() => {}}
+        resolved={resolved}
+        schema={schema}
+        value={{}}
+        written={{ horizon: "${{ inputs.horizon }}" }}
+      />,
+    );
+
+    expect(html.slice(html.indexOf('aria-labelledby="step.horizon"'))).toContain(shown);
+  });
 });

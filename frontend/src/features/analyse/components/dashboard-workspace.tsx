@@ -14,6 +14,7 @@ import {
   LuRotateCcw,
   LuShare2,
   LuSnowflake,
+  LuSettings2,
   LuUndo2,
   LuFileDown,
   LuX,
@@ -39,6 +40,7 @@ import {
   type LibraryRef,
 } from "../lib/library-drag";
 import { printDashboard } from "../lib/print-dashboard";
+import { CarrierRolesDialog } from "./carrier-roles-dialog";
 import { FreezeDialog } from "./freeze-dialog";
 import {
   FrozenBanner,
@@ -279,6 +281,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     return () => controller.abort();
   }, [isPrinting]);
   const [isFreezeOpen, setFreezeOpen] = useState(false);
+  const [isCarriersOpen, setCarriersOpen] = useState(false);
+  const recordProject = useProjectStore((s) => s.record?.handle.project ?? null);
   const [dataItemId, setDataItemId] = useState<string | null>(null);
   const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
   const [dataDrawerBody, setDataDrawerBody] = useState<HTMLDivElement | null>(null);
@@ -421,7 +425,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       subtitle: spec.subtitle,
       query: spec.query,
       chart: spec.chart,
+      options: spec.options,
       mapViewState: store().viewState,
+      overlay: spec.overlay,
+      mapScale: spec.mapScale,
     });
     store().setFreshItemId(copy.id);
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
@@ -686,6 +693,17 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                 </button>
               </>
             )}
+            {!frozen && recordProject !== null && (
+              <button
+                type="button"
+                onClick={() => setCarriersOpen(true)}
+                title="Which carriers are variable, and which stands for load shedding"
+                className={buttonClassName}
+              >
+                <LuSettings2 size={13} />
+                Carriers
+              </button>
+            )}
             {!frozen && (
               <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
                 <LuSnowflake size={13} />
@@ -820,6 +838,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           )}
         </ElementDataDrawerContext.Provider>
       </InspectFilterContext.Provider>
+      {!frozen && recordProject !== null && (
+        <CarrierRolesDialog
+          project={recordProject}
+          open={isCarriersOpen}
+          onOpenChange={setCarriersOpen}
+        />
+      )}
       {!frozen && (
         <FreezeDialog
           dashboard={dashboard}

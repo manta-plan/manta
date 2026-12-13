@@ -62,7 +62,7 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-08` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-09` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
@@ -79,19 +79,14 @@ The stores, sizes and `base` revisions:
 | --- | --- | --- |
 | `ac-dc-meshed` | 0.1 MB | `747e1fe5-2f22-487b-a2df-7ea04436b701` |
 | `model-energy` | 0.3 MB | `de7784bd-9423-4754-acf4-7abfcd7cf091` |
-| `BEL-pre-aggregated` | 0.5 MB | `34329fae-7b73-47ad-9d75-c272402d9bef` |
-| `BEL-pre-aggregated-hourly` | 2.5 MB | `e2644490-52cc-4cb9-8b0a-b61676a3c193` |
-| `BEL-pre-aggregated-incl-patches-incl-results` | 13.3 MB | `ae494e77-68a6-4a05-87bd-ca2229eec703` |
-| `HRV-SVN-aggregated` | 0.7 MB | `3a8848c2-8c11-42f7-8eb7-3d966dfeb853` |
-| `HRV-SVN-full-res` | 16.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
-| `BEL-full-res` | 25.9 MB | `71869ed7-15b8-458f-ba56-2f7ce0249e5e` |
-| `HRV-SVN-full-res-incl-results` | 53.7 MB | `dbabc742-6cd9-45f3-91ef-53f6d5ebebf0` |
-| `HRV-SVN-full-res-weather-years` | 116.4 MB | `7629601e-e454-4986-b857-fe14493144fa` |
+| `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
+| `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`backend/.env` leaves the Belgian stores out of `EXAMPLE_DATA_STORES`, because the app offers the Croatian-Slovenian model and each store is copied into every new account's project.
-It also leaves out `HRV-SVN-full-res-weather-years`, for its size.
+`backend/.env` leaves `HRV-SVN-full-res-weather-years` out of `EXAMPLE_DATA_STORES`, for its size, because each store is copied into every new account's project.
 `HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
 The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
 To replace the run, on a deployment where it ran:
@@ -136,11 +131,11 @@ Three tests on the chat branch held fake secrets, and were removed for now:
 
 | Removed test | What it checked |
 | --- | --- |
-| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before Claude reads them. |
-| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to Claude. |
+| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before the chat model reads them. |
+| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to the chat model. |
 | `test_the_vector_engine_gives_up_connecting_within_seconds` in `tests/unit/config/test_vector_database_config.py` | The vector database URL is built from the `VECTOR_POSTGRES_*` environment variables, with a connect timeout. |
 
-The chat sends what its tools return to Claude, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
+The chat sends what its tools return to the chat model, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
 Until they come back, check that behaviour by hand when you change the redaction or a run tool.
 
 The fake values are still in the branch's history, in the commits that added these tests.
@@ -148,7 +143,7 @@ The fake values are still in the branch's history, in the commits that added the
 Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
 Never add a line for a new finding; remove the secret instead.
 
-The only real secret the backend needs is the Claude API key for the chat.
+The only real secret the backend needs is the Gemini API key for the chat.
 It goes in your 1password secret manager, never in git.
 
 ## Testing
@@ -207,6 +202,7 @@ The backend proxies Keycloak's token calls.
   No `Authorization` header.
 - The session's refresh tokens stop working, and so do its access tokens: the backend asks Keycloak whether a token's session is still active.
   A token the backend accepted in the last 30 seconds can keep working for up to 30 seconds after logout.
+  A query to a datarecord session can keep working for 10 seconds more, because the backend reuses its answer to the Quack check for that long.
 - Logging out an already-ended session returns `204`.
   An invalid refresh token returns `401`.
 

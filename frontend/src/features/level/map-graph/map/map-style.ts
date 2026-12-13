@@ -7,28 +7,37 @@ import type { BasemapId } from "../../../project/store/types";
 
 // Basemaps (CARTO vector, Esri imagery) and the map's own colours.
 
-export const BASEMAP_STYLE: Record<BasemapId, string | StyleSpecification> = {
-  "vector-dark": "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-  "vector-light": "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-  satellite: {
+/**
+ * A basemap's style: CARTO's hosted style for a vector basemap, or Esri's World Imagery from
+ * `imageryTiles`, credited with `imageryAttribution`, for the satellite one.
+ */
+export function basemapStyle(
+  basemap: BasemapId,
+  imageryTiles: string,
+  imageryAttribution: string,
+): string | StyleSpecification {
+  if (basemap === "vector-dark") {
+    return "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
+  }
+  if (basemap === "vector-light") {
+    return "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+  }
+  return {
     version: 8,
     // CARTO's glyphs, so labels still have fonts.
     glyphs: "https://tiles.basemaps.cartocdn.com/fonts/{fontstack}/{range}.pbf",
     sources: {
       "esri-world-imagery": {
         type: "raster",
-        tiles: [
-          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        ],
+        tiles: [imageryTiles],
         tileSize: 256,
         maxzoom: 19,
-        attribution:
-          "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+        attribution: imageryAttribution,
       },
     },
     layers: [{ id: "esri-world-imagery", type: "raster", source: "esri-world-imagery" }],
-  },
-};
+  };
+}
 
 export const COLORS = {
   accent: "#2c73ff",

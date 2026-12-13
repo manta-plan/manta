@@ -18,7 +18,7 @@ The first command installs the environment it names, which takes a few minutes.
 The example run logs each solver call, then ends with two lines like these:
 
 ```text
-Running 'capacity-expansion-plus-dispatch' on revision dbabc742-6cd9-45f3-91ef-53f6d5ebebf0 of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
+Running 'capacity-expansion-plus-dispatch' on revision 9e9ee96a-8af7-466f-9252-aae4646eb664 of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
 Done. Final result: revision 9f9cb669-10cc-4e1d-b0fe-0acf6711624a of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
 ```
 

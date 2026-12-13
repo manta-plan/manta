@@ -1222,6 +1222,7 @@ name = "playbook"
 version = "0.1.0"
 source = { editable = "../playbook" }
 dependencies = [
+    { name = "annotated-types" },
     { name = "jsonschema" },
     { name = "lark" },
     { name = "pydantic" },
@@ -1235,6 +1236,7 @@ run = [
 
 [package.metadata]
 requires-dist = [
+    { name = "annotated-types", specifier = ">=0.6" },
     { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a3" },
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "lark", specifier = ">=1.2" },

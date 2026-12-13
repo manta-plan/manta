@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from manta.config.chat_config import (
     chat_docs_dir,
     chat_docs_sections,
+    chat_embed_api,
     chat_embed_api_key,
     chat_embed_base_url,
     chat_embed_model,
@@ -63,7 +64,12 @@ def main() -> None:
     # A first request loads the model into memory, which is slow on a CPU.
     with Session(get_vector_engine()) as db, httpx2.Client(timeout=300) as client:
         service = DocIngestService(
-            db, client, chat_embed_base_url(), chat_embed_model(), chat_embed_api_key()
+            db,
+            client,
+            chat_embed_base_url(),
+            chat_embed_model(),
+            chat_embed_api_key(),
+            chat_embed_api(),
         )
         started = time.perf_counter()
         if args.command == "status":

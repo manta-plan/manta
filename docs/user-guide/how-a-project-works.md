@@ -13,7 +13,7 @@ To learn more about the reasons behind Manta's design, see [Manta's purpose](pur
 
     Currently, the web app supports only some of the stages on this page, and some of those only in part.
     For more detail on the current functionality of each stage, see the [table of stages](index.md#what-the-web-app-supports-today).
-    Our goal is a web app that supports all seven stages as this page describes them.
+    Our goal is an application that supports all seven stages as this page describes them.
 
 ## The stages of a project
 
@@ -47,7 +47,7 @@ Manta keeps every change to the data of a project.
 
 ## Models
 
-A model is a description of an energy system that a solver can optimise.
+A model is a description of an energy system.
 It contains the network of the system, its technologies and their costs, and its time series, such as demand and weather data.
 
 Every project starts from a model.
@@ -78,6 +78,12 @@ Examples are a carbon price that doubles by 2035, a new interconnector to a neig
 You define scenarios in the Model stage.
 To define a scenario, you start from an existing one, and then you change values or add components.
 You can change a value for one component, or for every component that matches a type, a carrier, or a location.
+A change sets a value, multiplies it, or adds to it.
+A scenario that you define is a draft, which Manta keeps in your browser until you save it to the project.
+When you save a draft, Manta makes a scenario of the project from it, and the draft is removed.
+A change that multiplies or adds to the time series of many components is large, so Manta asks first when the save takes minutes, and refuses a save that is too large.
+A draft with a new component cannot be saved yet.
+A run can start from a saved scenario.
 
 Manta stores each scenario as layers of changes on top of the model layer (patch layers), and not as a full copy of the model.
 To show you the network of a scenario, Manta reads the model layer together with the patch layers of that scenario.
@@ -161,8 +167,8 @@ In the Run stage, you pick a playbook and a scenario, adjust the playbook's conf
 While the run is in progress, you follow its status and its log.
 
 Manta runs each block in turn.
-Each block reads the layers from preceding blocks (or the initial input) and adds its own result layer on top;
-the last block adds the final result layer.
+Each block reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
+It then adds its own result layer, and the last block adds the final result layer.
 Manta keeps the result layer of every block, so you can inspect the intermediate results of a run.
 When a final result is unexpected, you can find the block that caused it.
 
@@ -171,7 +177,7 @@ It is structured just like the Build stage, but now with access to result data.
 You can see overviews of your system or drill down to specific points of interest to ensure your results look sensible and to prepare for analysis.
 
 In the Analyse stage, you can communicate model insights in dashboards.
-A dashboard is a set of tabs, and each tab holds elements: charts, tables, notes and filters.
+A dashboard is a set of tabs, and each tab holds elements: charts, tables, notes, and filters.
 Each dashboard shows the results of the run that you choose for it, and you can compare it with a second run.
 A tab or a single element can show a different run.
 You can freeze a dashboard to keep its layout and numbers as they are, for example to report on a run.
@@ -179,8 +185,8 @@ You can print every tab of a frozen dashboard, or save them as a PDF from the pr
 
 !!! note "Run, Inspect, and Analyse today"
 
-    Currently, a run starts from the base model of the data record, so a scenario built from that base cannot be run.
-    We plan for a run to start from any scenario of your choice.
+    A run starts from the saved scenario that you pick, or from the base case by default.
+    A draft that you have not saved to the project cannot be run.
     For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
 
 !!! info "See also"
