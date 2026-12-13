@@ -102,7 +102,7 @@ The diagram below shows how an assistant reaches Manta and what stands between t
 
 ![You can reach Manta's AI tools in two ways: through Rai, the assistant in the web app, or through your own AI assistant or coding agent, which connects through an MCP server that is planned and not built. Rai uses a language model, which is Gemini by default, or the model your organisation picks. Rai and the MCP server use one set of tools. The tools that look up docs, runs, logs, and playbook settings are built. The tools that propose and change scenarios, runs, charts, and reports, after you approve, are planned. Every tool goes to the backend, which runs it as the signed-in user. The backend reaches the docs index, the runs and logs, the playbooks and the catalogue, and the data record, which holds models, scenarios, and results.](../static/diagrams/ai-tools.drawio.svg){ .diagram }
 
-### The model proposes, then Manta computes
+### The model proposes, but Manta computes
 
 A language model never computes a result in Manta.
 It proposes a scenario, the settings of a run, or a query.
