@@ -16,7 +16,8 @@ You need a Manta account, the web address of your Manta app, and a project with 
 
 !!! note "What the web app supports today"
 
-    A run starts from the input model of a data record, not from a scenario.
+    A run starts from a saved scenario of the data record, or from its base model when you pick no scenario.
+    A draft that you have not saved to the project is not in the list of scenarios.
     Manta refuses a run on a data record that the project has no copy of.
     Manta can create an **Example project** for you when you first sign in, with a copy of each example data record.
     A project you create in the web app has no copies.
@@ -44,16 +45,18 @@ The **Runs** page opens, with the runs of this project.
 1. Select **New run**.
    The **Create a new run** dialog opens.
 2. In **Data record**, pick the data record to run on.
-3. In **Playbook**, pick a playbook.
+3. In **Scenario**, pick the saved scenario to start from.
+   The text under it says whether the run starts from the base model or from the saved scenario, with its changes.
+4. In **Playbook**, pick a playbook.
    The canvas shows its steps from left to right, set to the playbook's default settings.
-4. If the playbook has inputs, such as **Expansion Mode**, set a value for each under **Playbook**.
+5. If the playbook has inputs, such as **Expansion Mode**, set a value for each under **Playbook**.
    Each input starts at the default that the playbook gives it.
    The canvas shows only the steps that run with these values.
-5. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
+6. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
    A setting that the playbook sets for the step is greyed out, because a run cannot change it.
    The solver's **Threads** setting is greyed out too when block containers have a CPU limit.
    If a playbook input sets it, the note under the setting names that input, so you can change the input instead.
-6. Select **Create run**.
+7. Select **Create run**.
 
 Manta checks the settings before it starts the run.
 If it finds problems, the dialog lists every one of them, so you can fix them and select **Create run** again.
