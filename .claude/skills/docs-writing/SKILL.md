@@ -54,11 +54,14 @@ Rationale about the code itself goes in the PR, not on a page.
   The contributing pages keep tests, linting, and coding rules.
 - How-to (`docs/howto/`) contains every task guide: a page that gives the steps for a task the reader has.
   Only setup stays outside it, in Installation.
-  A guide has one or more of three readers.
+  A guide has one or more of six readers.
+  `Everyone` is any reader.
   `App users` work in the web app.
   `Modelling tool developers` maintain a modelling framework, a workflow, or a tool that a workflow uses.
   They write blocks and playbooks for Manta.
+  `Data engineers` prepare and read the data records.
   `Manta developers` change Manta.
+  `Operators` deploy Manta and keep an instance running.
 - How Manta works (`docs/explanation/`) contains the explanation pages, arranged by part of Manta.
   [Explanation pages](#explanation-pages) lists the groups and their readers.
 - Roadmap (`docs/roadmap/`) states what is built, what is planned, and what is still open, for every reader.

@@ -77,7 +77,7 @@ It contains `runner` and `playbook` but no playbook library.
   `MANTA_ENV_IMAGES` in `backend/.env` maps `pypsa` to that image.
 - For the hosted instance, `.github/workflows/publish-images.yml` builds the same image and pushes it to GitHub Container Registry as `manta-block-pypsa`, tagged with the commit.
   `docker/compose-deploy.yaml` then sets `MANTA_ENV_IMAGES` to that image, for the backend, the provisioning step, and the playbook worker.
-- For the steps to add a playbook library today, see [Add a playbook library to Manta](../../howto/add-a-playbook-library.md).
+- For what adding a playbook library takes today, see [Add a playbook library to Manta](../../howto/add-a-playbook-library.md).
 
 ## Playbook libraries outside this repository
 

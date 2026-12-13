@@ -303,7 +303,7 @@ The table below shows where each failure stops and who notices it.
 
 Because the playbook worker holds a run for its whole length, a stopped playbook worker is the failure to design against.
 Manta runs it as a long-lived process worker rather than a container per run, which makes that failure rare but not impossible.
-A run that ends this way cannot resume from its last finished step, so the user starts a new run, which runs every step again.
+A run that ends this way cannot resume from its last finished step, so the user starts a new run, which starts again from the first step.
 
 ## What the user sees
 

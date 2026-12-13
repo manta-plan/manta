@@ -110,7 +110,8 @@ The colours, their meanings, and the other rules for a diagram are in [the docs-
 
 An explanation page describes Manta as it is built.
 Text about a planned state is labelled.
-The index of the in-app chat splits a page at its headings, so each piece of a labelled section starts with its label.
+The index of the in-app chat splits a page at its headings and keeps only the heading path with each piece, so a labelled section has no subheadings.
+The one piece of the section then starts with its label.
 
 A page that is planned as a whole, such as [What Manta will become](../roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
 

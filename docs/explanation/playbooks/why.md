@@ -62,7 +62,7 @@ A playbook is blocks chained together into something you can run.
 
 - Manta runs each block in a container built from the environment that the block names, so blocks with conflicting dependencies can run in one playbook.
 - Manta checks a playbook against the catalogue, without importing any block, before it starts a run.
-- From the catalogue, the web app builds a settings form for each step and marks each problem that the check reports.
+- From the catalogue, the web app builds a settings form for each step and shows each problem that the check reports, on its field or in a list.
 - Manta keeps each run's revisions in the project's data record, where the web app reads the results.
 - To learn how a block brings its own dependencies to Manta, see [Environments and playbook libraries](environments.md).
 

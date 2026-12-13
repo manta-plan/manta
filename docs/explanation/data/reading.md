@@ -44,10 +44,10 @@ It assumes you have read [The parts of Manta](../parts.md).
 
 ## Who starts and stops a session
 
-- The web app opens a session through the backend, which starts the container if none runs and registers the revisions the session had before.
+- The web app opens a session through the backend, which starts the container if none runs.
 - The backend stops a session after 10 minutes in which no query or session request used it.
-  It keeps the session's registrations.
-- When the web app sends a query to a stopped session, it gets 409, opens the session again, and repeats the query.
+  The session's registrations end with it, because only the running session keeps them, as [ADR 373](../../contributing/decisions/0373-keep-registrations-only-in-the-running-session.md) records.
+- When the web app sends a query to a stopped session, it gets 409, opens the session again, registers each revision it reads again, and repeats the query.
 - The backend also removes every session container that no active session points to.
 
 ## What the web app can and cannot do

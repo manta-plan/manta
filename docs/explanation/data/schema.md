@@ -46,7 +46,7 @@ It assumes you have read [The parts of Manta](../parts.md).
 
 - The blocks Manta ships read a record as a PyPSA network and write their results back with `datarecord`'s PyPSA tool, so they need the record to follow PyPSA's structure.
 - The views of the datarecord session, such as the static values over `entity` and `connection` and the `pypsa-eur` pack of map and topology views, use PyPSA and PyPSA-Eur names, as [`datarecord-session/README.md`](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md) lists.
-- The chart queries of the web app name PyPSA dimensions and attributes, such as `snapshot` and `snapshot_weighting_generators`, and ask for the `pypsa-eur` pack on every registration.
+- The chart queries of the web app name PyPSA dimensions and attributes, such as `snapshot` and `snapshot_weighting_generators`, and ask for the `pypsa-eur` pack on every registration of the kind `view`.
 - The section will state what a change to the schema means for each of these parts.
 
 ## A schema less tied to one framework

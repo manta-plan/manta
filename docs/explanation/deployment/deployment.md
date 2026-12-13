@@ -76,7 +76,8 @@ The backend and the workers can therefore each restart without the other noticin
   The Deploy workflow writes that file with the names in `scripts/deploy/instance-env.list`.
   For each name, it takes the input of the workflow run if one is filled in, then the GitHub secret, then the GitHub variable.
 - Compared with a laptop, the machine restarts every long-lived service after a reboot and publishes no port but Caddy's.
-  The machine sends its logs and metrics to Google Cloud.
+  When the machine runs as a service account, which `scripts/deploy/gcp-ensure-vm.sh` gives every new one, it sends its logs and metrics to Google Cloud.
+  `scripts/deploy/vm-deploy.sh` skips that monitoring on a machine without one.
 
 ## From code to a running container
 
@@ -92,6 +93,7 @@ The backend and the workers can therefore each restart without the other noticin
 
 - On a laptop, Compose builds every image from the checkout.
 - For the hosted instance, `.github/workflows/deploy.yml` runs by hand, or from `.github/workflows/deploy-app.yml` on every push to the `app` branch, which deploys to `app.manta-plan.org`.
+  A push deploys only when the GitHub variable `AUTO_DEPLOY_GCP_PROJECT` is set.
 - `.github/workflows/publish-images.yml` builds five images for the commit: the backend, the frontend, the runner, the block image of `pypsa`, and the datarecord session.
   It skips an image that exists already for the commit.
 - `playbook-library` is in the backend image and in the block image, so a change to a block or a playbook reaches the instance as new images of both.
