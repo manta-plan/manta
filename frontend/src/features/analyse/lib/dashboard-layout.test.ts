@@ -13,7 +13,7 @@ import {
   nextWidth,
   snapHeight,
 } from "./dashboard-layout";
-import { newNoteItem } from "./element-sets";
+import { newNoteItem, presetItem } from "./element-sets";
 
 describe("dashboard layout", () => {
   it("keeps widths within 2 to 12 columns", () => {
@@ -39,6 +39,15 @@ describe("dashboard layout", () => {
     expect(itemColumns(note), "a note spans the full width by default").toBe(12);
     expect(itemHeight(note), "a note fits its content by default").toBeNull();
     expect(itemHeight({ ...note, height: 333 })).toBe(330);
+  });
+
+  it("defaults a single-number built-in element to a third of the width", () => {
+    expect(itemColumns(presetItem("renewable-share-last-period")), "a number is a third").toBe(4);
+    expect(itemColumns(presetItem("capacity-per-period")), "a chart is the full width").toBe(12);
+    expect(itemColumns({ ...presetItem("total-cost"), cols: 6 }), "its own width wins").toBe(6);
+    expect(itemColumns(presetItem("not-an-element")), "an unknown element is the full width").toBe(
+      12,
+    );
   });
 
   it("announces the size", () => {
