@@ -5,7 +5,7 @@
 import { Button } from "@base-ui/react/button";
 import type { FormEvent } from "react";
 import { FiChevronLeft, FiChevronRight, FiPlay, FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
-import { runsPageSize, useRunsStore } from "../store/runs-store";
+import { runSearchMaxLength, runsPageSize, useRunsStore } from "../store/runs-store";
 import { OverviewSectionHeader } from "./workspace-overview-parts";
 import { RunsTable } from "./runs-table";
 import { StopRunError } from "./stop-run-button";
@@ -60,6 +60,7 @@ export function RecentRuns() {
           <input
             className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
             id="run-search"
+            maxLength={runSearchMaxLength}
             onChange={(event) => setSearchText(event.target.value)}
             placeholder="Search runs"
             type="search"
@@ -129,8 +130,8 @@ export function RecentRuns() {
       {shouldShowTableArea ? (
         <div className="border-surface-700 flex flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-surface-400 text-[12px]">
-            {`Showing ${pageStart}-${pageEnd} of ${runsTotal}`}
-            {hasRunSearch ? ` for "${activeSearch}"` : ""}
+            {runsTotal > 0 ? `Showing ${pageStart}-${pageEnd} of ${runsTotal}` : ""}
+            {runsTotal > 0 && hasRunSearch ? ` for "${activeSearch}"` : ""}
           </p>
           <div className="flex items-center gap-2">
             <Button

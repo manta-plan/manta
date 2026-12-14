@@ -39,7 +39,12 @@ import { ApiError } from "../../../api/manta";
 import * as runsApi from "../api";
 import * as playbooksApi from "../../playbooks/api";
 import * as recordApi from "../../project/lib/record-server/api";
-import { getDraftStartError, runsPageSize, useRunsStore } from "../store/runs-store";
+import {
+  getDraftStartError,
+  runSearchMaxLength,
+  runsPageSize,
+  useRunsStore,
+} from "../store/runs-store";
 
 const playbook = fixture as unknown as PlaybookDetail;
 const defaultSettings = getInitialSettings(playbook);
@@ -271,6 +276,15 @@ describe("searching", () => {
       project,
       expect.objectContaining({ search: "" }),
     );
+  });
+
+  it("cuts a search to the length the backend accepts", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+    useRunsStore.setState({ searchText: "x".repeat(runSearchMaxLength + 50) });
+
+    await useRunsStore.getState().submitSearch();
+
+    expect(vi.mocked(runsApi.listRuns).mock.calls[0][1].search).toHaveLength(runSearchMaxLength);
   });
 
   it("returns to the list when the search is empty", async () => {

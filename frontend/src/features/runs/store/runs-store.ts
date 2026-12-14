@@ -52,6 +52,8 @@ import type {
 } from "../types";
 
 export const runsPageSize = 10;
+/** The longest search the backend accepts (ListRunsRequest.search); a longer one is a 422. */
+export const runSearchMaxLength = 200;
 // A draft's id starts with this, which tells it from a run's UUID in the URL.
 export const draftIdPrefix = "draft-";
 export const emptyRunSummary: GetRunSummaryResponse = { total: 0, statuses: {} };
@@ -371,7 +373,9 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
-      set({ activeSearch: get().searchText.trim(), runsOffset: 0 });
+      const activeSearch = get().searchText.trim().slice(0, runSearchMaxLength);
+
+      set({ activeSearch, runsOffset: 0 });
       await loadPage(project, 0, get().selectedStatuses);
     },
 
