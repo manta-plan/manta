@@ -19,6 +19,9 @@ For the `pypsa` environment, the one-shot `block-image-builder-pypsa` service bu
 `MANTA_ENV_IMAGES` lists the image of each environment by name.
 
 The work pools and deployments come from a second one-shot service, `playbooks-provision`, which runs `python -m runner.deploy` to create or update all of them.
+It also pins each image in `MANTA_ENV_IMAGES` to its digest, and gives the pinned images to the `run-playbook` deployment.
+A tag such as `block-prefect-runtime:pypsa` moves to each new build, but a digest identifies one build.
+So the image of a step identifies the block code that ran in it.
 The two workers start once it has finished.
 
 Each block library builds its catalogue in its own environment, because only there can its blocks be imported.
@@ -60,10 +63,11 @@ It calls none of these endpoints.
 3. It merges the playbook's default settings, then the request's settings, into each step's `with` using `apply_settings`.
    It then checks the playbook against the input values.
    If it finds any issues, it refuses the run with HTTP 422 and returns every one of them.
+   When the request names a `scenario` under `data_record`, it also checks that the store has a scenario of that name, which is not a result and points to the revision the run starts from, and refuses the run with HTTP 422 if not.
 4. It counts the user's active runs and refuses the run with HTTP 429 if they already have as many as one user may have at once.
 5. It starts a `run-playbook` flow run, without waiting for it.
    The flow run gets the playbook document with the merged settings, the input values, the starting record, and the catalogue.
-6. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs and settings as the request gave them.
+6. It inserts a `runs` row that has the project, the playbook name, and the flow run id, with the inputs, the settings, and the scenario as the request gave them.
 
 The request currently states the starting record, as a store URL and a revision uuid, because the backend does not look up a project's model for itself.
 
@@ -123,6 +127,33 @@ It reads each returned record from the table artifact that the `run-block` flow 
 A nested playbook runs inside the same `run-playbook` flow run.
 Its blocks become child flow runs of the top-level run, each named after its path of step ids and its block.
 
+### Reusing an earlier output
+
+Manta does not run a step again when an earlier run already wrote its output.
+Before the worker starts a `run-block` flow run, it looks for an output of the same block, written with the same settings from the same input record, in the same image.
+If it finds one, it takes that output as the input record of the next step and starts no container.
+So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
+A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.
+The settings are compared after the block's defaults are filled in, as the block receives them.
+A step that leaves a setting out therefore matches a step that writes out its default value, also inside nested groups of settings.
+Defaults inside a list of settings groups, or inside a setting that takes anything besides one group or no value, are not filled in, so there a left-out default and a written-out one run separately.
+
+Manta currently treats every block as deterministic: the same block code, settings, and input record give the same output.
+A record never changes once it is written, and provisioning pins each image to a digest, so these four things identify an output exactly.
+The defaults that fill in the settings come from the catalogue the run was started with, so an output is reused only for a run whose catalogue describes the block's settings in the same way.
+This matters for a run that waits in the queue while provisioning installs a newer image: its catalogue may then give a default that the new image does not use.
+Such a run matches no earlier output, and its block refuses to start once it finds that its own settings differ from the catalogue's.
+Start the run again to run it in the new image.
+A block whose output varies from run to run would therefore be reused when it should run again.
+One example is a block that samples at random without a seed among its settings.
+
+A reused step appears among the run's steps as a completed `run-block` flow run with the state name `Cached`, and with the output artifact of the step that wrote the output.
+The REST API reports it as a `COMPLETED` step with `cached: true`, and the Run tab labels it **Reused**, with a link to the run that computed the output.
+The worker finds earlier outputs through table artifacts in Prefect.
+After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input record, the image, and the catalogue's description of the block's settings.
+It publishes none for a step that fails.
+Deleting a project deletes these artifacts with its runs, as it deletes the data records the outputs are stored in.
+
 ## Inside a block container
 
 The block worker starts a fresh container from the image that the flow run was started with.
@@ -162,9 +193,10 @@ The table artifact is in Prefect's database, which every container reaches throu
 `GET /v1/runs/{run_uuid}` returns the state of the run's `run-playbook` flow run, with the times it started and ended.
 
 The response also names the scenario that the run started from, the run's `number` among the runs of that scenario, and the revision of its results once they are published.
-Manta reads these from the project's stores, not from Prefect.
-The scenario is the one whose reference points to the revision that the run started from.
-The number is the run's position among the runs that the project has now, in the order they were created.
+The scenario is the one that the run was created with, which Manta keeps on the run's `runs` row.
+Manta reads the other two from the project's stores, not from Prefect.
+For a run created without a scenario, such as an older run, it also reads the scenario from the stores: the one whose reference points to the run's revision now, so the run has none once that scenario has been saved to a new revision.
+The number is the run's position among the runs of that scenario that the project has now, in the order they were created.
 `GET /v1/runs?scenario=<name>` lists the runs of one scenario, oldest first by `number`.
 
 `GET /v1/runs/{run_uuid}/steps` returns the state of each step.

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
 import { busCarrierOrder } from "../graph/graph-data";
@@ -32,7 +32,9 @@ import {
   isMissingRelation,
   levelOnlyScope,
   lineEndsOf,
+  loadLocationCountries,
   mapSummaryOf,
+  mostCommonCountry,
   routePoints,
   type BranchRow,
   type BusRow,
@@ -562,5 +564,84 @@ describe("map summary", () => {
       "1 of 1 entities have their own location; siting hidden",
     );
     expect(mapSummaryText(one, true)).toContain("; dashed lines join them to their bus");
+  });
+});
+
+describe("loadLocationCountries", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("maps each location to its buses' most common country, in the handle's revision", async () => {
+    const serverQuery = vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([
+      { location: "HR0 1", country: "HR", buses: 3 },
+      { location: "HR0 1", country: "SI", buses: 1 },
+      { location: "SI0 1", country: "SI", buses: 2 },
+    ]);
+    const countries = await loadLocationCountries(handle);
+    expect(countries).toEqual(
+      new Map([
+        ["HR0 1", "HR"],
+        ["SI0 1", "SI"],
+      ]),
+    );
+    const sql = String(serverQuery.mock.calls[0][0]);
+    expect(sql, "reads the revision's views").toContain(handle.name("manta.bus_location"));
+    expect(sql).toContain(handle.name("properties.bus"));
+    expect(sql, "counts buses per location and country").toContain(
+      "GROUP BY bl.location, b.country",
+    );
+    expect(sql, "skips virtual buses").toContain("NOT bl.virtual");
+    expect(sql, "skips empty countries").toContain("b.country <> ''");
+  });
+
+  it("is empty when no bus has a country", async () => {
+    vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([]);
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("is empty, not an error, when properties.bus has no country column", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(
+      new Error('Binder Error: Referenced column "country" not found in FROM clause!'),
+    );
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("is empty when DuckDB names the missing column on the bus table", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(
+      new Error('Binder Error: Table "b" does not have a column named "country"'),
+    );
+    expect(await loadLocationCountries(handle)).toEqual(new Map());
+  });
+
+  it("throws any other failure, so the read shows as an error", async () => {
+    vi.spyOn(handle, "serverQuery").mockRejectedValueOnce(new Error("Query timed out"));
+    await expect(loadLocationCountries(handle)).rejects.toThrow("Query timed out");
+  });
+});
+
+describe("mostCommonCountry", () => {
+  it("breaks an even split by the code first in alphabetical order", () => {
+    const evenSplit = [
+      { location: "L", country: "SI", buses: 2 },
+      { location: "L", country: "HR", buses: 2 },
+    ];
+    expect(mostCommonCountry(evenSplit), "HR before SI, whatever the row order").toEqual(
+      new Map([["L", "HR"]]),
+    );
+    expect(mostCommonCountry([...evenSplit].reverse())).toEqual(new Map([["L", "HR"]]));
+  });
+
+  it("prefers more buses over the alphabet", () => {
+    expect(
+      mostCommonCountry([
+        { location: "L", country: "HR", buses: 1 },
+        { location: "L", country: "SI", buses: 2 },
+      ]),
+    ).toEqual(new Map([["L", "SI"]]));
+  });
+
+  it("is empty with no rows", () => {
+    expect(mostCommonCountry([])).toEqual(new Map());
   });
 });
