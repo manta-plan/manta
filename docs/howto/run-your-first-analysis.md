@@ -70,7 +70,7 @@ You start one run on the base case and one on the scenario, with the same inputs
 3. In **Playbook**, pick `capacity-expansion`.
    Keep its inputs as they are: **Expansion Mode** `overnight`, **Period** 2050, and **Time Segments** 730.
    With these inputs the run plans the system of 2050 in one step, on 730 stretches of grouped, consecutive hours in place of 8,760 single hours.
-    For more details, see the PyPSA documentation on [time series aggregation](https://docs.pypsa.org/latest/examples/time-series-aggregation).
+   For more details, see the PyPSA documentation on [time series aggregation](https://docs.pypsa.org/latest/examples/time-series-aggregation).
 4. Select **Create Run**.
    The run opens as a draft, with its two blocks under **Planned Flow**.
    ![The draft of a capacity-expansion run on the base case, with its three inputs and the blocks cluster and expansion_overnight under Planned Flow.](../static/first-analysis-run.webp)
@@ -128,18 +128,22 @@ The **Analyse** tab charts the results of runs in dashboards, and can show one r
 
 1. Select the **Analyse** tab, then **Energy system** under **Built-in** in the **Dashboards** panel.
    The dashboard shows the latest run of the base case.
-2. Open the **Result** menu, which reads **Latest Base case**, and choose the latest result of **Cheaper offshore wind**.
+2. Select the tab **Energy balance**, which opens on week 1, in January.
+   The chart **Electricity balance in one week** shows how the base case gets through winter: solar supplies most of the electricity each day, batteries charge around midday and discharge overnight.
+   On the tab **Dispatch decisions**, **Curtailed share of available energy** shows how much of the available wind and solar generation the base case discards.
+   This is the pattern that cheaper offshore wind could change.
+3. Open the **Result** menu, which reads **Latest Base case**, and choose the latest result of **Cheaper offshore wind**.
    Manta keeps the built-in dashboard as it is and opens a copy of your own, **Energy system (copy)**.
-3. Open the **Compare with** menu, which reads **None**, and choose the latest result of **Base case**.
+4. Open the **Compare with** menu, which reads **None**, and choose the latest result of **Base case**.
    Every element now shows the scenario, with its difference from the base case.
    On the tab **Investment decisions**, **Total generation capacity in the last period** is about a quarter lower than in the base case.
    The 2050 row of the table **Installed capacity per investment period** shows `offwind-dc` up several times, and `solar` and `battery` each down by about a third.
-4. Select **Edit layout**, and change the name at the top to `Offshore wind cost`.
-5. In the **Elements** panel, select **New note**.
+5. Select **Edit layout**, and change the name at the top to `Offshore wind cost`.
+6. In the **Elements** panel, select **New note**.
    Manta adds an empty note at the end of the tab.
    Write your finding in it, in Markdown, and press Esc to finish.
-6. Select **Done**.
-7. Select **Freeze**, then **Freeze** in the dialog.
+7. Select **Done**.
+8. Select **Freeze**, then **Freeze** in the dialog.
    The dialog names the two runs that the frozen copy keeps: **Cheaper offshore wind #1** and **Base case #2**.
 
 ![The dashboard Offshore wind cost on the tab Investment decisions, with Result set to the scenario and Compare with set to the base case: total generation capacity about a quarter lower than in the base case.](../static/first-analysis-analyse.webp)
