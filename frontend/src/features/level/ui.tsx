@@ -21,14 +21,18 @@ export function Card({
   loading?: boolean;
 }) {
   return (
-    <div className="border-surface-700 bg-surface-900 flex min-w-0 flex-col gap-1 border px-4 py-3">
-      <div className="text-surface-400 flex items-center gap-2 text-[10px] font-medium tracking-wide uppercase">
+    <div className="border-surface-700 bg-surface-900 flex min-w-0 flex-col gap-1 border px-4 py-3 @max-[1100px]:gap-0 @max-[1100px]:px-1.5 @max-[1100px]:py-1">
+      <div className="text-surface-400 flex h-6 items-center gap-2 text-[10px] font-medium tracking-wide uppercase @max-[820px]:h-9">
         <span className="truncate">{label}</span>
       </div>
       {loading ? (
-        <div role="status" aria-label={`Loading ${label}`} className="flex flex-col gap-1">
+        <div
+          role="status"
+          aria-label={`Loading ${label}`}
+          className="flex flex-col gap-1 @max-[1100px]:gap-0"
+        >
           {/* The value's and detail's line heights, so nothing moves when they arrive. */}
-          <div className="flex h-[33px] items-center">
+          <div className="flex h-[33px] items-center @max-[1100px]:h-6">
             <SkeletonBlock className="h-6 w-28" />
           </div>
           <div className="flex h-[16.5px] items-center">
