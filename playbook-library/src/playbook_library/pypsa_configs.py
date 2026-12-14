@@ -18,7 +18,7 @@ class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
     only `tangents`: straight lines that touch the loss curve, which underestimate the
     losses between the points they touch."""
 
-    segments: int = Field(2, ge=1)
+    segments: int = Field(2, ge=1, le=10)
     """Number of straight lines per flow direction. Each adds two constraints per line or
     transformer and snapshot, so fewer segments give a smaller model but a rougher
     approximation. A line that carries less than 1/(2 × `segments`) of its largest
@@ -56,7 +56,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # to maintain it manually.
     model_config = ConfigDict(title="Rolling Horizon Optimisation")
 
-    horizon_hours: float = Field(default=336, gt=0)
+    horizon_hours: float = Field(default=336, gt=0, le=8784)
     """Hours of each window to solve at once.
 
     It must be a whole number of snapshots of the network solved. Solved by a time
@@ -109,7 +109,7 @@ class Aggregation(ConfigSchema):
 class Preparation(ConfigSchema):
     model_config = ConfigDict(title="Model Preparation")
 
-    clip_p_max_pu: float | None = Field(None, ge=0.0, title="Clip `p_max_pu`")
+    clip_p_max_pu: float | None = Field(None, ge=0.0, le=1.0, title="Clip `p_max_pu`")
     """Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero
     when their absolute value is at or below this threshold. This removes tiny values that
     slow the solver. Choose None to leave these values unchanged."""
@@ -133,12 +133,16 @@ class LoadSheddingConfig(ConfigSchema):
     model_config = ConfigDict(title="Load Shedding")
 
     marginal_cost: float = Field(100.0, ge=0.0)
-    """Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:
-    with the default `sign`, per kWh."""
+    """Cost of shedding one unit of load, in the model's currency per unit that `scale` sets:
+    with the default `scale`, per kWh."""
 
     p_nom: float = Field(1e9, ge=0.0, title="Capacity (`p_nom`)")
-    """Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW."""
+    """Most load each bus can shed, in the unit that `scale` sets: with the default `scale`, kW."""
 
-    sign: float = Field(1e-3, gt=0.0)
+    scale: float = Field(1e-3, gt=0.0, le=1.0)
     """Scale of shed load against the model's power unit. The default 1e-3 measures shed load
     in kW where the model uses MW."""
+
+    def pypsa_options(self) -> dict[str, float]:
+        """Return the options of PyPSA's `add_load_shedding`, which calls `scale` its `sign`."""
+        return {"marginal_cost": self.marginal_cost, "p_nom": self.p_nom, "sign": self.scale}
