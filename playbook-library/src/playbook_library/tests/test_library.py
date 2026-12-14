@@ -25,7 +25,10 @@ from pydantic import ValidationError
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
-from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
+from playbook_library.pypsa_configs import (
+    PyPSAOptimizeBlockConfig,
+    PyPSAOptimizeRollingHorizonConfig,
+)
 from playbook_library.pypsa_helpers import (
     PyPSABlock,
     apply_decided_capacities,
@@ -36,6 +39,7 @@ from playbook_library.pypsa_helpers import (
     to_network,
     write_network,
 )
+from playbook_library.pypsa_rolling_horizon import optimize_rolling_horizon
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
 from playbook_library.tests.networks import new_zoned_network
@@ -869,6 +873,110 @@ def test_transmission_losses_take_power_from_the_lines_that_carry_it(
     losses = (lines.p0 + lines.p1).to_numpy()
     assert losses.min() > -1e-6
     assert (losses.sum() > 1e-3) == lossy, "only a solve with losses loses power on lines"
+
+
+def _rolling_network(periods: list[int] | None, **store) -> pypsa.Network:
+    """Build a bus with wind, gas dearer by the hour, a peaker, a battery and a hydrogen store.
+
+    Every way to move energy in time costs differently, so each window has one optimum.
+    """
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=30 if periods is None else 12, freq="h")
+    if periods is None:
+        n.set_snapshots(hours)
+    else:
+        n.set_snapshots(pd.MultiIndex.from_product([periods, hours], names=["period", "timestep"]))
+        n.investment_periods = periods
+    t = np.arange(len(n.snapshots))
+    for weighting in n.snapshot_weightings.columns:
+        n.snapshot_weightings[weighting] = np.where(t % 3 == 0, 2.0, 1.0)
+    n.add("Bus", ["bus", "h2"])
+    n.add("Load", "load", bus="bus", p_set=pd.Series(60 + 30 * np.cos(t / 3), n.snapshots))
+    wind = pd.Series((np.sin(t / 2) + 1) / 2, n.snapshots)
+    n.add("Generator", "wind", bus="bus", p_nom=60.0, p_max_pu=wind)
+    gas_cost = pd.Series(50 + 0.1 * t, n.snapshots)
+    n.add(
+        "Generator",
+        "gas",
+        bus="bus",
+        p_nom=70.0,
+        marginal_cost=gas_cost,
+        ramp_limit_up=0.3,
+        ramp_limit_down=0.3,
+    )
+    n.add("Generator", "peak", bus="bus", p_nom=200.0, marginal_cost=200.0)
+    n.add(
+        "StorageUnit",
+        "battery",
+        bus="bus",
+        p_nom=20.0,
+        max_hours=3,
+        efficiency_store=0.9,
+        efficiency_dispatch=0.9,
+        standing_loss=0.01,
+        state_of_charge_initial=10.0,
+        marginal_cost=0.1,
+    )
+    electrolysis = pd.Series(0.7 - 0.002 * t, n.snapshots)
+    n.add("Link", "electrolysis", bus0="bus", bus1="h2", p_nom=20.0, efficiency=electrolysis)
+    n.add("Link", "fuel cell", bus0="h2", bus1="bus", p_nom=15.0, efficiency=0.5, marginal_cost=1.0)
+    n.add("Store", "h2 store", bus="h2", e_nom=100.0, standing_loss=0.005, **store)
+    return n
+
+
+WINDOW_8 = {"horizon": 8, "overlap": 0}
+
+ROLLING_CASES = {
+    "one period": (None, False, {"e_initial": 20.0}),
+    "cyclic store": (None, False, {"e_cyclic": True}),
+    "periods solved apart": ([2030, 2040, 2050], False, {"e_initial": 20.0}),
+    "periods solved together": ([2030, 2040, 2050], True, {"e_initial": 20.0}),
+}
+
+
+@pytest.mark.parametrize(("horizon", "overlap"), [(8, 2), (6, 0)])
+@pytest.mark.parametrize("case", ROLLING_CASES)
+def test_rolling_horizon_matches_pypsa(case, horizon, overlap):
+    periods, together, store = ROLLING_CASES[case]
+    config = PyPSAOptimizeRollingHorizonConfig(
+        multi_investment_periods=together, solver_options={"solver": "simplex"}
+    )
+    window = {"horizon": horizon, "overlap": overlap}
+    expected = _rolling_network(periods, **store)
+    expected.optimize.optimize_with_rolling_horizon(
+        **config.model_dump(exclude={"horizon_hours", "overlap_hours"}), **window
+    )
+
+    solved = optimize_rolling_horizon(_rolling_network(periods, **store), config, window)
+
+    assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
+    for c in ("Generator", "Link", "StorageUnit", "Store"):
+        attr = "p0" if c == "Link" else "p"
+        pd.testing.assert_frame_equal(
+            solved.components[c].dynamic[attr], expected.components[c].dynamic[attr], atol=1e-5
+        )
+
+
+@pytest.mark.parametrize(
+    ("component", "name", "attr", "value"),
+    [("Generator", "gas", "committable", True), ("Link", "electrolysis", "delay", 1)],
+)
+def test_rolling_horizon_refuses_assets_whose_state_reaches_back_further(
+    component, name, attr, value
+):
+    n = _rolling_network(None, e_initial=20.0)
+    n.components[component].static.loc[name, attr] = value
+    with pytest.raises(
+        NotImplementedError,
+        match=f"committable or delayed assets {{'{component}': \\['{name}'\\]}}",
+    ):
+        optimize_rolling_horizon(n, PyPSAOptimizeRollingHorizonConfig(), WINDOW_8)
+
+
+def test_rolling_horizon_refuses_frozen_constraints():
+    config = PyPSAOptimizeRollingHorizonConfig(model_kwargs={"freeze_constraints": True})
+    with pytest.raises(NotImplementedError, match="frozen constraints"):
+        optimize_rolling_horizon(_rolling_network(None, e_initial=20.0), config, WINDOW_8)
 
 
 def test_a_rolling_horizon_must_move_forward():
