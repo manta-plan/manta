@@ -77,8 +77,6 @@ export function BlockFullscreenDialog() {
       if (
         event.key === "Escape" &&
         !event.defaultPrevented &&
-        event.target instanceof Node &&
-        box.current?.contains(event.target) &&
         !document.querySelector("[data-popup-open]")
       ) {
         setExpanded(null);

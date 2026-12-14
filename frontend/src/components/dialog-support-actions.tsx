@@ -20,6 +20,7 @@ export function RaiButton({ modal }: { modal: boolean }) {
         <RaiIcon />
       </Dialog.Trigger>
       <Dialog.Portal>
+        {modal && <Dialog.Backdrop forceRender className="fixed inset-0 z-[60] bg-black/50" />}
         <Dialog.Popup
           className={clsx(
             "border-surface-600 bg-surface-800 fixed top-11 right-0 bottom-0 flex w-96 max-w-full flex-col border-l shadow-xl",

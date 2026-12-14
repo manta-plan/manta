@@ -158,6 +158,7 @@ export function FeedbackDialog({
       {trigger && <Dialog.Trigger render={trigger} />}
       <Dialog.Portal>
         <Dialog.Backdrop
+          forceRender
           data-capture-exclude
           className={clsx("fixed inset-0 z-[70] bg-black/50", overlayActive && "invisible")}
         />
