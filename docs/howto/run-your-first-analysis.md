@@ -27,7 +27,7 @@ The work follows the four tabs of a project: **Build**, **Run**, **Inspect**, an
    At your first sign-in, Manta first shows the dialog **Welcome to the Manta beta**, which lists the limits of the instance; select **Got it** to close it.
    The **Build** tab opens on the page **All entities**, with the base case of the model.
 2. Next to **Investment period**, select **2050**.
-   The page now counts 1,163 entities, which are the assets that exist or can be built in 2050.
+   The page now counts only the entities that exist or can be built in 2050.
    The map shows the 32 locations of the model and the lines between them.
    The chart below shows the **Starting residual load**, the demand left after the dispatch from today's power plants modelled as still present in 2050.
    The chart can be changed to show other statistics, which combine different input attributes, or individual attributes such as the capacity factor profiles of renewable power plants (`p_max_pu` in PyPSA).
@@ -36,7 +36,7 @@ The work follows the four tabs of a project: **Build**, **Run**, **Inspect**, an
    The table below the tiles lists the individual generators: existing assets and asset candidates, which have no capacity yet and which a run can decide to build.
 4. Under **Generator**, select **Offshore Wind (DC)**.
    The page lists 18 candidates and no existing plant; the map now highlights only the six offshore regions they belong to.
-   The column `capital_cost` holds the yearly cost of building each one, about 310,000 €/MW for those built in 2050.
+   The column `capital_cost` holds the yearly cost of building each one, per MW.
 
 ![The Build tab with Offshore Wind (DC) open for 2050: six tiles, a table of 18 candidates, a map with the offshore regions along the Croatian coast, and a chart of hourly availability.](../static/first-analysis-build.webp)
 
@@ -104,23 +104,23 @@ The **Inspect** tab has the same pages as **Build**, with the results of a run a
 4. In the **Scenarios** panel, under **Base case**, select the result of your own run, whose name also ends with **(run …)**, and read the same tiles.
 5. For each result, select **Offshore Wind (DC)** in the tree to see its capacity.
 
-![The Inspect tab with the Generator page of the scenario's result for 2050: 18.2 GW of actual total capacity, Solar as the largest carrier with 14.5 GW, and 13.2% curtailment.](../static/first-analysis-inspect.webp)
+![The Inspect tab with the Generator page of the scenario's result for 2050: tiles with the actual total capacity, Solar as the largest carrier, and the curtailment.](../static/first-analysis-inspect.webp)
 
-The table below shows the 2050 figures of the two results.
+The table below compares the 2050 figures of the scenario's result with those of the base case.
 
-| Figure | Base case | Cheaper offshore wind |
-| --- | --- | --- |
-| Offshore Wind (DC), **Actual total capacity** | 388 MW | 2.13 GW |
-| Generator, **Actual total capacity** | 24.5 GW | 18.2 GW |
-| Generator, **Actual largest carrier** | Solar, 22.5 GW | Solar, 14.5 GW |
-| Generator, **Curtailment** | 26.6% | 13.2% |
-| Generator, mean price under **Market value** | 121.6 €/MWh | 109.1 €/MWh |
+| Figure | Cheaper offshore wind, against the base case |
+| --- | --- |
+| Offshore Wind (DC), **Actual total capacity** | About five times as much |
+| Generator, **Actual total capacity** | About a quarter less |
+| Generator, **Actual largest carrier** | Still Solar, with about a third less |
+| Generator, **Curtailment** | About half |
+| Generator, mean price under **Market value** | About 10% lower |
 
-The run builds 1.7 GW more offshore wind and 8 GW less solar.
+The run builds several times as much offshore wind and about a third less solar.
 Offshore wind also produces at night and in winter, when solar plants produce little, as the chart on the **Build** tab shows when you compare the `p_max_pu` profiles of **Offshore Wind (DC)** and **Solar**.
 The base case covers those hours by building far more solar than it can use.
-It stores part of the surplus generation but still discards 26.6% of the available generation.
-With cheaper offshore wind, half as much is discarded and the average price falls by 12.5 €/MWh.
+It stores part of the surplus generation but still discards about a quarter of the available generation.
+With cheaper offshore wind, about half as much is discarded and the average price falls by about 10%.
 
 ## Compare the runs in a dashboard
 
@@ -132,8 +132,8 @@ The **Analyse** tab charts the results of runs in dashboards, and can show one r
    Manta keeps the built-in dashboard as it is and opens a copy of your own, **Energy system (copy)**.
 3. Open the **Compare with** menu, which reads **None**, and choose the latest result of **Base case**.
    Every element now shows the scenario, with its difference from the base case.
-   On the tab **Investment decisions**, **Total generation capacity in the last period** reads 22.4 GW, 7.4 less than the base case.
-   The 2050 row of the table **Installed capacity per investment period** shows `solar` at 14.5 GW (−8), `offwind-dc` at 2.1 GW (+1.7), and `battery` at 2 GW (−1.1).
+   On the tab **Investment decisions**, **Total generation capacity in the last period** is about a quarter lower than in the base case.
+   The 2050 row of the table **Installed capacity per investment period** shows `offwind-dc` up several times, and `solar` and `battery` each down by about a third.
 4. Select **Edit layout**, and change the name at the top to `Offshore wind cost`.
 5. In the **Elements** panel, select **New note**.
    Manta adds an empty note at the end of the tab.
@@ -142,10 +142,10 @@ The **Analyse** tab charts the results of runs in dashboards, and can show one r
 7. Select **Freeze**, then **Freeze** in the dialog.
    The dialog names the two runs that the frozen copy keeps: **Cheaper offshore wind #1** and **Base case #2**.
 
-![The dashboard Offshore wind cost on the tab Investment decisions, with Result set to the scenario and Compare with set to the base case: 22.4 GW of generation capacity, 7.4 less than the base case.](../static/first-analysis-analyse.webp)
+![The dashboard Offshore wind cost on the tab Investment decisions, with Result set to the scenario and Compare with set to the base case: total generation capacity about a quarter lower than in the base case.](../static/first-analysis-analyse.webp)
 
 The frozen dashboard opens, named **Offshore wind cost** with the date.
 It keeps showing these two runs when you run either scenario again, while the live dashboard follows the latest run of each.
 To save it as a PDF, select **Export PDF**.
 
-You now have a scenario, the two runs that test it, and a frozen dashboard that states the result: at 60% of its assumed cost, offshore wind replaces 8 GW of solar in the 2050 system and lowers the average price.
+You now have a scenario, the two runs that test it, and a frozen dashboard that states the result: at 60% of its assumed cost, offshore wind replaces about a third of the solar in the 2050 system and lowers the average price.
