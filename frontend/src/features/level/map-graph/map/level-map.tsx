@@ -53,12 +53,15 @@ import {
   useBuses,
   useFocusTarget,
   levelOnlyScope,
+  NO_COUNTRIES,
   useHighlight,
+  useLocationCountries,
   useRegions,
   useRoutes,
   useSites,
   type RegionRow,
 } from "../map-graph-data";
+import { NO_BORDERS, countryBorders } from "./country-borders";
 import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-click";
 import {
   LEVEL_PADDING,
@@ -66,7 +69,9 @@ import {
   cameraBounds,
   locationPoints,
   padBounds,
+  recordBounds,
   selectionBounds,
+  type Bounds,
   type LngLat,
 } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
@@ -77,18 +82,20 @@ import { COLORS, basemapStyle, branchWidth, diamondIcon, drawDiamond } from "./m
 import { useBoxSelect } from "./use-box-select";
 
 // Map & graph's map: bus regions (onshore solid, offshore dashed and
-// fainter), location points, lines between locations and located entities,
-// over a CARTO or Esri basemap. The level highlights its members' buses and
-// lines (the far ends grey); at a location, bus or entity the map zooms to
-// them. A click selects a location or a line (lit like the level, and what
-// the table, tiles and chart show), Ctrl/⌘+click adds or removes one, a
-// click on a site opens it and one on empty map clears the selection;
-// Shift+drag and "Select locations" select locations by box.
+// fainter) under each country's border, location points, lines between
+// locations and located entities, over a CARTO or Esri basemap. The level
+// highlights its members' buses and lines (the far ends grey); at a
+// location, bus or entity the map zooms to them. A click selects a
+// location or a line (lit like the level, and what the table, tiles and
+// chart show), Ctrl/⌘+click adds or removes one, a click on a site opens
+// it and one on empty map clears the selection; Shift+drag and "Select
+// locations" select locations by box.
 
 const LAYER = {
   regionFill: "level-regions-fill",
   regionLine: "level-regions-line",
   regionLineOffshore: "level-regions-line-offshore",
+  countryBorders: "level-countries-line",
   branches: "level-branches",
   branchHit: "level-branches-hit",
   branchHover: "level-branches-hover",
@@ -104,6 +111,7 @@ const LAYER = {
   labels: "level-labels",
 };
 const NO_REGIONS: RegionRow[] = [];
+const FIT_OPTIONS = { padding: 16, maxZoom: 12 };
 const PULSE_SOURCE = "level-pulse-source";
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
 const CLICK_LAYERS: ClickLayer[] = [
@@ -185,6 +193,7 @@ export function LevelMap() {
   const transformRequest = useMemo(() => cartoRequests(cartoKey), [cartoKey]);
 
   const mapRef = useRef<MapRef>(null);
+  const recordFrame = useRef<{ bounds: Bounds; zoom: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
@@ -209,7 +218,19 @@ export function LevelMap() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const observer = new ResizeObserver(() => mapRef.current?.resize());
+    const observer = new ResizeObserver(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.resize({ resizing: true });
+      const frame = recordFrame.current;
+      if (frame && (map.isMoving() || frame.zoom === map.getZoom())) {
+        map.fitBounds(
+          frame.bounds,
+          { ...FIT_OPTIONS, duration: 0 },
+          { recordBounds: frame.bounds },
+        );
+      }
+    });
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
@@ -226,6 +247,8 @@ export function LevelMap() {
   const buses = busesData.status === "ready" ? busesData.data : null;
   const regionsData = useRegions();
   const regions = regionsData.status === "ready" ? regionsData.data : NO_REGIONS;
+  const countriesData = useLocationCountries();
+  const countries = countriesData.status === "ready" ? countriesData.data : NO_COUNTRIES;
   const branchesData = useBranches(scope);
   const branches = branchesData.status === "ready" ? branchesData.data : null;
   const routesData = useRoutes();
@@ -308,6 +331,11 @@ export function LevelMap() {
         }),
       ),
     [regions, highlight, shading, shadeScale],
+  );
+
+  const borderFeatures = useMemo(
+    () => (layers.showCountryBorders ? countryBorders(regions, countries) : NO_BORDERS),
+    [layers.showCountryBorders, regions, countries],
   );
 
   const lineScale = useMemo(() => scaleOf(colouring), [colouring]);
@@ -472,9 +500,9 @@ export function LevelMap() {
   // ---------------------------------------------------------- Fit
 
   const allBounds = useMemo(() => {
-    const found = boundsOf(points.values());
-    return found && padBounds(found, 0.04);
-  }, [points]);
+    if (busesData.status === "loading" || regionsData.status === "loading") return null;
+    return recordBounds(points.values(), regions);
+  }, [points, regions, busesData.status, regionsData.status]);
 
   const levelBounds = useMemo(() => {
     if (!zoomable) return null;
@@ -542,7 +570,11 @@ export function LevelMap() {
     const map = mapRef.current;
     if (!isLoaded || !map || !wanted) return;
     setIsManual(false);
-    map.fitBounds(wanted, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(
+      wanted,
+      { ...FIT_OPTIONS, duration: 600 },
+      { recordBounds: wanted === allBounds ? wanted : null },
+    );
     // wanted is rebuilt each render; wantedKey says when it changed.
   }, [isLoaded, wantedKey, refit]);
 
@@ -556,7 +588,7 @@ export function LevelMap() {
     );
     if (flyToSelection === 0 || !map || !bounds) return;
     setIsManual(false);
-    map.fitBounds(bounds, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(bounds, { ...FIT_OPTIONS, duration: 600 });
     // Only on a click's request: a selection changed elsewhere, or data arriving, never moves the camera.
   }, [flyToSelection]);
 
@@ -569,6 +601,14 @@ export function LevelMap() {
     setFit("all");
     setRefit((n) => n + 1);
   }, [appFocus, setMapFocus]);
+
+  const onMove = (event: ViewStateChangeEvent & { recordBounds?: Bounds | null }) => {
+    if ("resizing" in event) return;
+    recordFrame.current = event.recordBounds
+      ? { bounds: event.recordBounds, zoom: event.viewState.zoom }
+      : null;
+    setViewState(event.viewState);
+  };
 
   const onMoveStart = (event: ViewStateChangeEvent) => {
     // A move the user started (wheel, drag), not a fit.
@@ -713,8 +753,9 @@ export function LevelMap() {
         <Map
           ref={mapRef}
           {...viewState}
-          onMove={(event) => setViewState(event.viewState)}
+          onMove={onMove}
           onMoveStart={onMoveStart}
+          trackResize={false}
           onLoad={() => setIsLoaded(true)}
           onMouseMove={onMouseMove}
           onMouseLeave={() => {
@@ -760,6 +801,19 @@ export function LevelMap() {
                 "line-opacity": ["*", 0.75, ["get", "strokeOpacity"]],
                 "line-width": ["get", "width"],
                 "line-dasharray": [3, 2],
+              }}
+            />
+          </Source>
+
+          <Source id="level-countries" type="geojson" data={borderFeatures}>
+            <Layer
+              id={LAYER.countryBorders}
+              type="line"
+              layout={{ visibility: layers.showCountryBorders ? "visible" : "none" }}
+              paint={{
+                "line-color":
+                  basemap === "vector-light" ? COLORS.countryBorder : COLORS.countryBorderOnDark,
+                "line-width": 2.5,
               }}
             />
           </Source>
