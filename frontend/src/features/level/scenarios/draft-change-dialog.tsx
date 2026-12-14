@@ -254,6 +254,7 @@ export function DraftChangeDialog() {
     target &&
     attribute &&
     valid &&
+    (target.kind !== "filter" || period !== null) &&
     (draftId !== NEW_DRAFT ? true : newParent && newName.trim()),
   );
 
