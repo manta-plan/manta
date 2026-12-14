@@ -6,17 +6,11 @@ import type { ReactNode } from "react";
 import { LuChevronRight } from "react-icons/lu";
 import { Card } from "../ui";
 
-// One stat tile. While loading it is the page's Card skeleton. A tile that
-// opens a level is a button: › after its label and a dotted underline under
-// its value. A run result's value is blue; a failed read shows "—" with the
-// error as its tooltip.
-
 export interface TileSpec {
   key: string;
   label: string;
   value: string;
   detail?: ReactNode;
-  /** The value is a run result's (shown in the accent colour). */
   result?: boolean;
   /** A carrier colour dot before the value. */
   dot?: string | null;
@@ -34,17 +28,17 @@ export interface TileSpec {
 
 export function Tile({ spec }: { spec: TileSpec }) {
   if (spec.loading) return <Card label={spec.label} value="" loading />;
-  const valueClass = `${spec.small ? "text-[15px]" : "text-[22px]"} truncate font-semibold tabular-nums ${spec.result ? "text-accent-300" : "text-surface-50"}`;
+  const valueClass = `${spec.small ? "text-[15px]" : "text-[22px]"} truncate text-surface-50 tabular-nums ${spec.result ? "font-bold" : "font-semibold"}`;
   const linkValue = spec.onOpen
-    ? "underline decoration-dotted decoration-surface-500 underline-offset-4 group-hover:text-accent-300 group-hover:decoration-accent-400"
+    ? "underline decoration-dotted decoration-surface-500 underline-offset-4 group-hover/tile:text-accent-300 group-hover/tile:decoration-accent-400"
     : "";
   const body = (
     <>
-      <div className="text-surface-400 flex items-center gap-1 text-[10px] font-medium tracking-wide uppercase">
-        <span className="truncate">{spec.label}</span>
+      <div className="text-surface-400 flex h-6 items-center gap-1 text-[10px] leading-3 font-medium tracking-wide uppercase @max-[1100px]:tracking-normal @max-[1100px]:normal-case @max-[820px]:h-9">
+        <span className="line-clamp-2 text-balance @max-[820px]:line-clamp-3">{spec.label}</span>
         {spec.onOpen && <LuChevronRight aria-hidden className="text-accent-400 h-3 w-3 shrink-0" />}
       </div>
-      <div className="flex h-[33px] min-w-0 items-center gap-2">
+      <div className="flex h-[33px] min-w-0 items-center gap-2 @max-[1100px]:h-6">
         {spec.dot !== undefined && (
           <span
             aria-hidden
@@ -52,16 +46,21 @@ export function Tile({ spec }: { spec: TileSpec }) {
             style={{ background: spec.dot ?? "var(--color-surface-500)" }}
           />
         )}
-        <span className={`${valueClass} ${linkValue}`}>{spec.value}</span>
+        <span className={`${valueClass} ${linkValue} @max-[1100px]:text-[15px]`}>{spec.value}</span>
       </div>
       {spec.detail !== undefined && (
-        <div className="text-surface-400 truncate text-[11px]">{spec.detail}</div>
+        <div
+          className="text-surface-400 truncate text-[11px]"
+          title={typeof spec.detail === "string" ? spec.detail : undefined}
+        >
+          {spec.detail}
+        </div>
       )}
       {spec.bar && <CapacityBar {...spec.bar} />}
     </>
   );
   const frame =
-    "flex min-w-0 flex-col gap-1 border border-surface-700 bg-surface-900 px-4 py-3 text-left";
+    "flex min-w-0 flex-col gap-1 border border-surface-700 bg-surface-900 px-4 py-3 text-left focus-visible:-outline-offset-2 @max-[1100px]:gap-0 @max-[1100px]:px-1.5 @max-[1100px]:py-1";
   if (spec.onOpen) {
     return (
       <button
@@ -69,7 +68,7 @@ export function Tile({ spec }: { spec: TileSpec }) {
         onClick={spec.onOpen}
         title={spec.title ?? spec.openLabel}
         aria-label={`${spec.label}: ${spec.value}. ${spec.openLabel ?? ""}`}
-        className={`group ${frame} hover:bg-surface-800 focus-visible:outline-accent-400 focus-visible:outline`}
+        className={`group/tile ${frame} hover:bg-surface-800 focus-visible:outline-accent-400 focus-visible:outline`}
       >
         {body}
       </button>

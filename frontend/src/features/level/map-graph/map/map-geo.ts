@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { Selection } from "../../level-store";
-import type { BranchRow, BusRow } from "../map-graph-data";
+import type { BranchRow, BusRow, RegionRow } from "../map-graph-data";
 
 // Points and boxes for the map, in lon/lat.
 
@@ -50,6 +50,24 @@ export function boundsOf(points: Iterable<LngLat>): Bounds | null {
         [east, north],
       ]
     : null;
+}
+
+export function recordBounds(
+  points: Iterable<LngLat>,
+  regions: readonly Pick<RegionRow, "geometry">[],
+): Bounds | null {
+  function* coordinates(): Generator<LngLat> {
+    yield* points;
+    for (const { geometry } of regions) {
+      const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
+      for (const [outline] of polygons) {
+        if (!outline) continue;
+        for (const [x, y] of outline) yield [x, y];
+      }
+    }
+  }
+  const found = boundsOf(coordinates());
+  return found && padBounds(found, 0.04);
 }
 
 /** The box grown by `share` of its larger side on every side (and at least `min` degrees across). */

@@ -2,10 +2,17 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { createStore } from "zustand";
 import { ApiError } from "../../api/manta";
 import { streamChatReply } from "./api";
-import { interruptedNote } from "./storage";
-import type { ChatCitation, ChatHistoryMessage, ChatStatus, ChatStreamEvent } from "./types";
+import { interruptedNote, loadStoredChat, saveStoredChat } from "./storage";
+import type {
+  ChatCitation,
+  ChatHistoryMessage,
+  ChatRun,
+  ChatStatus,
+  ChatStreamEvent,
+} from "./types";
 
 /** `streaming` while the reply is written; `stopped` by the user; `interrupted` by the connection. */
 export type ChatMessageStatus = "streaming" | "complete" | "stopped" | "interrupted" | "error";
@@ -291,6 +298,73 @@ export async function runChatTurn(
   }
 
   void refreshStatus().catch(() => {});
+}
+
+export function createChatSession(userId: string) {
+  const kept = loadStoredChat(userId);
+  const store = createStore<{ chat: ChatState; run: ChatRun | null; savedAt: number | null }>(
+    () => ({
+      chat: { messages: kept?.messages ?? [], isStreaming: false },
+      run: kept?.run ?? null,
+      savedAt: kept?.savedAt ?? null,
+    }),
+  );
+  let controller: AbortController | null = null;
+  let sequence = 0;
+  const nextId = (prefix: string) => `${prefix}-${Date.now()}-${sequence++}`;
+
+  function cancel() {
+    controller?.abort();
+    controller = null;
+  }
+
+  function reset(run: ChatRun | null = null) {
+    cancel();
+    const savedAt = saveStoredChat(userId, { messages: [], run });
+    store.setState({ chat: initialChatState, run, savedAt });
+  }
+
+  function dispatch(action: ChatAction) {
+    const { chat, run } = store.getState();
+    const next = chatReducer(chat, action);
+    if (next === chat) return false;
+    if (chat.isStreaming && next.isStreaming) {
+      store.setState({ chat: next });
+    } else {
+      const savedAt = saveStoredChat(userId, { messages: next.messages, run });
+      store.setState({ chat: next, savedAt });
+    }
+    return true;
+  }
+
+  function ask(messages: ChatHistoryMessage[], refresh: () => Promise<unknown>) {
+    const current = new AbortController();
+    controller = current;
+    return runChatTurn(
+      { messages, runUuid: store.getState().run?.id ?? null, signal: current.signal },
+      (action) => {
+        if (controller === current) dispatch(action);
+      },
+      refresh,
+    );
+  }
+
+  function send(text: string, status: ChatStatus, refresh: () => Promise<unknown>) {
+    const { messages } = store.getState().chat;
+    if (dispatch({ type: "send", userId: nextId("u"), assistantId: nextId("a"), text })) {
+      return ask(buildHistory(messages, text, status), refresh);
+    }
+  }
+
+  function retry(status: ChatStatus, refresh: () => Promise<unknown>) {
+    const { messages } = store.getState().chat;
+    const asked = messages.findLastIndex((message) => message.role === "user");
+    if (asked !== -1 && dispatch({ type: "retry", assistantId: nextId("a") })) {
+      return ask(buildHistory(messages.slice(0, asked), messages[asked].text, status), refresh);
+    }
+  }
+
+  return { store, send, retry, stop: () => controller?.abort(), reset, cancel };
 }
 
 function describeFailure(error: unknown) {
