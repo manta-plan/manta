@@ -20,7 +20,6 @@ import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
-import { queuedQuery } from "./query-queue";
 import { useIsElementNear } from "./element-visibility";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
@@ -173,7 +172,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     "query",
     result,
     args,
-    (handle) => queuedQuery(() => resultSource.runQuery(handle, request!)),
+    (handle) => resultSource.runQuery(handle, request!),
     true,
   );
   return useMemo((): QueryState => {
