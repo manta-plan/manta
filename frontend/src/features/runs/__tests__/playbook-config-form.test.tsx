@@ -83,14 +83,13 @@ describe("PlaybookConfigForm", () => {
       "None sets the value to null. Reset restores the block default (None).",
     );
     expect(selected).toMatch(/<input[^>]*aria-label="None for Clip p_max_pu"[^>]*checked=""/);
-    expect(selected).toContain("Value set to None");
+    expect(selected).not.toContain("Value set to None");
     expect(selected).toContain('aria-label="Reset to default for Clip p_max_pu"');
 
     const reset = render({});
     expect(reset).toMatch(
       /<input[^>]*id="expand\.preparation\.clip_p_max_pu"[^>]*placeholder="Default \(None\)"/,
     );
-    expect(reset).not.toContain("Value set to None");
     expect(reset).not.toContain("Reset to default for Clip p_max_pu");
   });
 

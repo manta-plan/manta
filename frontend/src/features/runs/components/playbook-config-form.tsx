@@ -301,7 +301,6 @@ function Field({
   );
   const footer = (
     <>
-      {isNull ? <p className="text-surface-200 text-xs">Value set to None</p> : null}
       {reason !== null ? (
         <p className="text-surface-200 text-xs">{withInlineCode(reason)}</p>
       ) : null}
