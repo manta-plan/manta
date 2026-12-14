@@ -18,6 +18,7 @@ import {
 import { chatRetentionMs, loadStoredChat, saveStoredChat } from "../../chat/storage";
 import type { ChatHistoryMessage, ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
+import { DOCUMENTATION_URL } from "../../../components/documentation-link";
 
 const GREETING =
   "Hi! I'm Rai, the little brother of the famous Manta Ray. Smaller fins, bigger brain (the AI is in my name), and I swim through energy systems instead of oceans. Ask me about your project, scenarios, or results!";
@@ -78,6 +79,30 @@ export type ChatAvailability = "loading" | "disabled" | "ready";
 
 const typingClassName = "text-surface-400 animate-pulse motion-reduce:animate-none";
 
+function citationLabel(title: string, heading: string) {
+  if (heading === "" || heading === title) return title;
+  if (heading.startsWith(`${title} > `) || heading.startsWith(`${title} › `)) return heading;
+  return `${title} · ${heading}`;
+}
+
+function CitationLink({ url, children }: { url: string; children: string }) {
+  const match = /^((?:[\w-]+\/)*)([\w-]+)\.md(#.*)?$/.exec(url);
+  if (!match) return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+
+  const [, directory, page, fragment = ""] = match;
+  const path = page === "index" ? directory : `${directory}${page}/`;
+  return (
+    <a
+      href={`${DOCUMENTATION_URL}${path}${fragment}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-accent-200 hover:text-surface-50 min-w-0 break-words underline underline-offset-2"
+    >
+      {children}
+    </a>
+  );
+}
+
 // One reply of Rai: the text as plain text, then what it looked up, its sources and how it ended.
 function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   const isStreaming = message.status === "streaming";
@@ -120,12 +145,9 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
               {message.citations.map((citation) => (
                 <li key={citation.index} className="flex gap-1.5">
                   <span className="text-surface-300 shrink-0">[{citation.index}]</span>
-                  <span className="break-words">
-                    {citation.title}
-                    {citation.heading_path !== "" && citation.heading_path !== citation.title && (
-                      <span className="text-surface-300"> · {citation.heading_path}</span>
-                    )}
-                  </span>
+                  <CitationLink url={citation.url}>
+                    {citationLabel(citation.title, citation.heading_path)}
+                  </CitationLink>
                 </li>
               ))}
             </ol>
