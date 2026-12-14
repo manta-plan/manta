@@ -12,18 +12,19 @@ import { HOME_ROUTES } from "./features/home/routes";
 import { useAppStore } from "./features/home/store";
 import { HomePage } from "./pages/home";
 import { LoginPage } from "./pages/login";
+import { ChatProvider } from "./features/project/components/ai-chat-view";
 import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
 function App() {
-  const isSignedIn = useSessionUser() !== null;
+  const user = useSessionUser();
   const theme = useAppStore((state) => state.theme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  if (!isSignedIn) {
+  if (user === null) {
     return (
       <Switch>
         <Route path="/login">
@@ -41,22 +42,24 @@ function App() {
     <SWRConfig value={recordSWRConfig}>
       <Tooltip.Provider delay={400} closeDelay={0}>
         <AppToasts>
-          <Switch>
-            <Route path="/login">
-              <Redirect to="/" replace />
-            </Route>
-            <Route path="/project/:projectId/:tab?/:detailId?">
-              <ProjectPage />
-            </Route>
-            {HOME_ROUTES.map((route) => (
-              <Route key={route.id} path={route.path}>
-                <HomePage />
+          <ChatProvider key={user.claims.sub} userId={user.claims.sub}>
+            <Switch>
+              <Route path="/login">
+                <Redirect to="/" replace />
               </Route>
-            ))}
-            <Route>
-              <Redirect to="/" replace />
-            </Route>
-          </Switch>
+              <Route path="/project/:projectId/:tab?/:detailId?">
+                <ProjectPage />
+              </Route>
+              {HOME_ROUTES.map((route) => (
+                <Route key={route.id} path={route.path}>
+                  <HomePage />
+                </Route>
+              ))}
+              <Route>
+                <Redirect to="/" replace />
+              </Route>
+            </Switch>
+          </ChatProvider>
         </AppToasts>
       </Tooltip.Provider>
     </SWRConfig>
