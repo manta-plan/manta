@@ -7,6 +7,7 @@ import clsx from "clsx";
 import { Popover } from "@base-ui/react/popover";
 import { LuChevronDown, LuListFilter } from "react-icons/lu";
 import { FormSelect } from "../../../components/form-select";
+import { countryName } from "../../project/lib/record-format";
 import { Segmented } from "../../../components/segmented";
 import { RangeSlider } from "./range-slider";
 import { itemHeight } from "../lib/dashboard-layout";
@@ -48,14 +49,6 @@ interface DimensionOption {
 const ALL_VALUE = "__all__";
 
 const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-
-function countryName(code: string) {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 interface DimensionOptions {
   /** The values a filter can pick, in the order a slider walks them; null while loading or failed. */
