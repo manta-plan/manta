@@ -18,12 +18,12 @@ import type { ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
 import { DOCUMENTATION_URL } from "../../../components/documentation-link";
 
-const GREETING =
-  "Hi! I'm Rai, the little brother of the famous Manta Ray. Smaller fins, bigger brain (the AI is in my name), and I swim through energy systems instead of oceans. Ask me about your project, scenarios, or results!";
+const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
+
+In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you.`;
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
-const DISABLED_GREETING =
-  "Chat isn't enabled in this deployment. Coming soon: answers from the Manta documentation, and questions about your results, answered with tables.";
+const DISABLED_GREETING = "Chat isn't enabled in this deployment.";
 
 // The share of the message limit from which the character count shows.
 const COUNTER_FROM = 0.8;
@@ -262,10 +262,15 @@ export function AiChatPanel({
             {/* Rai waves hello on the greeting, then settles. */}
             <RaiAnimated motion="wave" size={24} className="text-accent-500 mt-1.5 shrink-0" />
             <div className="bg-surface-700/60 text-surface-100 max-w-[85%] rounded-lg px-3 py-1.5 text-[12px] leading-relaxed">
-              <TypewriterText
-                key={availability}
-                text={availability === "ready" ? GREETING : DISABLED_GREETING}
-              />
+              <p className="whitespace-pre-line">
+                <TypewriterText
+                  key={availability}
+                  text={availability === "ready" ? GREETING : DISABLED_GREETING}
+                />
+              </p>
+              {availability === "ready" && status !== undefined && status.model !== null && (
+                <p className="text-surface-300 mt-1.5 text-[11px]">Running on {status.model}.</p>
+              )}
             </div>
           </div>
         )}
