@@ -12,7 +12,7 @@ import {
   useSchematic,
   type SchematicEntity,
 } from "./graph-data";
-import { shortId, useCarrierLook } from "./graph-look";
+import { labelLines, useCarrierLook } from "./graph-look";
 import { EntityShape, FOCUS, HALO, Hit, LINE } from "./graph-parts";
 import { ZoomPanSvg } from "./zoom-pan-svg";
 
@@ -26,11 +26,23 @@ import { ZoomPanSvg } from "./zoom-pan-svg";
 
 const W = 660;
 const H = 400;
+const BUS_SPACING = 130;
+const ID_FONT_SIZE = 9;
+const ID_LINE_HEIGHT = 11;
+const ID_CHAR_WIDTH = ID_FONT_SIZE * 0.6;
 const BUS_Y = 165;
 const BUS_R = 30;
-const BOTTOM_Y = 352;
+const BOTTOM_Y = 366;
 const FADED = 0.22;
 const NO_BUSES: BusRow[] = [];
+
+function labelRows(lines: string[], x: number, lineHeight: number) {
+  return lines.map((part, index) => (
+    <tspan key={index} x={x} dy={index === 0 ? 0 : lineHeight}>
+      {part}
+    </tspan>
+  ));
+}
 
 interface Group {
   key: string;
@@ -100,11 +112,10 @@ export function BusSchematic({
 
   // Buses in a row.
   const n = busesHere.length;
-  const spread = Math.min(260, 130 * (n - 1));
   const busAt = new Map(
     busesHere.map((bus, index) => [
       bus.bus,
-      { x: n === 1 ? 330 : 330 - spread / 2 + (spread * index) / (n - 1), y: BUS_Y },
+      { x: W / 2 + (index - (n - 1) / 2) * BUS_SPACING, y: BUS_Y },
     ]),
   );
   const first = busesHere[0].bus;
@@ -178,11 +189,17 @@ export function BusSchematic({
       let path: string;
       let text: { x: number; y: number; anchor: "start" | "end" | "middle" };
       if (side === "left") {
-        p = { x: 110, y: BUS_Y - (step * (groups.length - 1)) / 2 + index * step };
+        p = {
+          x: Math.min(110, bus.x - 90),
+          y: BUS_Y - (step * (groups.length - 1)) / 2 + index * step,
+        };
         path = `M${p.x + 9} ${p.y} C${p.x + 80} ${p.y} ${bus.x - 90} ${bus.y} ${bus.x - BUS_R - 2} ${bus.y}`;
         text = { x: p.x - 13, y: p.y + 4, anchor: "end" };
       } else if (side === "right") {
-        p = { x: 600, y: BUS_Y - (step * (groups.length - 1)) / 2 + index * step };
+        p = {
+          x: Math.max(550, bus.x + 90),
+          y: BUS_Y - (step * (groups.length - 1)) / 2 + index * step,
+        };
         path = `M${p.x - 9} ${p.y} C${p.x - 60} ${p.y} ${bus.x + 70} ${bus.y} ${bus.x + BUS_R + 2} ${bus.y}`;
         text = { x: p.x + 13, y: p.y + 4, anchor: "start" };
       } else {
@@ -272,17 +289,21 @@ export function BusSchematic({
   }
 
   // Lines and links to other locations: along the bottom.
+  const spacing = Math.max(100, 480 / Math.max(1, outer.length - 1));
+  const maxChars = Math.min(28, Math.floor((spacing - 10) / ID_CHAR_WIDTH));
+  let captionY = BOTTOM_Y;
   outer.forEach((entity, index) => {
     const localBus = here(entity.bus) ? entity.bus! : entity.bus1!;
     const farBus = here(entity.bus) ? entity.bus1! : entity.bus!;
     const far = busInfo.get(farBus);
     const farLocation = far?.location ?? (here(entity.bus) ? entity.location1 : entity.location);
     const from = busAt.get(localBus)!;
-    const x = outer.length > 1 ? 90 + (index * 480) / (outer.length - 1) : from.x;
+    const x = outer.length > 1 ? W / 2 + (index - (outer.length - 1) / 2) * spacing : from.x;
+    const destination = labelLines(farLocation ?? farBus, maxChars);
+    captionY = Math.max(captionY, BOTTOM_Y + 32 + ID_LINE_HEIGHT * destination.length);
     const me = entity.entity === focusEntity;
     const on = focusEntity ? me : focusBus ? focusBus === localBus : true;
-    const mx = (from.x + x) / 2;
-    const my = (from.y + BUS_R + BOTTOM_Y - 12) / 2;
+    const line = outer.length <= 12 ? labelLines(entity.entity, maxChars) : null;
     parts.push(
       <g key={`outer-${entity.entity}`}>
         <Hit
@@ -307,17 +328,19 @@ export function BusSchematic({
             strokeWidth={me ? 3.5 : 1.6}
             strokeDasharray={me ? undefined : "5 3"}
           />
-          {outer.length <= 12 && (
+          {line && (
             <text
-              x={mx + 4}
-              y={my}
-              fontSize={9}
+              x={x}
+              y={BOTTOM_Y - 22 - (line.length - 1) * ID_LINE_HEIGHT}
+              textAnchor="middle"
+              className="font-mono"
+              fontSize={ID_FONT_SIZE}
               fill="var(--color-surface-300)"
               stroke="var(--color-surface-950)"
               strokeWidth={3}
               paintOrder="stroke"
             >
-              {shortId(entity.entity, 16)}
+              {labelRows(line, x, ID_LINE_HEIGHT)}
             </text>
           )}
         </Hit>
@@ -343,11 +366,11 @@ export function BusSchematic({
             x={x}
             y={BOTTOM_Y + 24}
             textAnchor="middle"
-            fontSize={9}
+            fontSize={ID_FONT_SIZE}
             fill="var(--color-surface-200)"
             className="font-mono"
           >
-            {shortId(farLocation ?? farBus, 16)}
+            {labelRows(destination, x, ID_LINE_HEIGHT)}
           </text>
         </Hit>
       </g>,
@@ -358,6 +381,9 @@ export function BusSchematic({
   for (const bus of busesHere) {
     const p = busAt.get(bus.bus)!;
     const color = look.color(bus.carrier);
+    const carrier = labelLines(look.name(bus.carrier), 8);
+    const size = Math.min(10, 36 / carrier.length);
+    const name = labelLines(bus.bus, 20);
     parts.push(
       <Hit
         key={`bus-${bus.bus}`}
@@ -379,32 +405,34 @@ export function BusSchematic({
         />
         <text
           x={p.x}
-          y={p.y + 4}
+          y={p.y + size * (0.35 - (carrier.length - 1) * 0.55)}
           textAnchor="middle"
-          fontSize={11.5}
+          className="font-mono"
+          fontSize={size}
           fontWeight={600}
           fill="#0a121d"
         >
-          {shortId(look.name(bus.carrier), 9)}
+          {labelRows(carrier, p.x, size * 1.1)}
         </text>
         <text
           x={p.x}
-          y={p.y - BUS_R - 10}
+          y={p.y - BUS_R - 10 - 12 * (name.length - 1)}
           textAnchor="middle"
           fontSize={10}
           fill="var(--color-surface-300)"
           className="font-mono"
         >
-          {shortId(bus.bus, 22)}
+          {labelRows(name, p.x, 12)}
         </text>
       </Hit>,
     );
   }
 
   return (
-    <div className="relative h-full w-full">
+    <div className="flex h-full flex-col">
       <ZoomPanSvg
         width={W}
+        fitContent
         height={H}
         resetKey={`schematic:${location}`}
         label={`Buses at ${location}`}
@@ -424,12 +452,18 @@ export function BusSchematic({
         </defs>
         {parts}
         {outer.length > 0 && (
-          <text x={W - 12} y={H - 6} textAnchor="end" fontSize={10} fill="var(--color-surface-400)">
+          <text
+            x={W - 12}
+            y={captionY}
+            textAnchor="end"
+            fontSize={10}
+            fill="var(--color-surface-400)"
+          >
             Buses at other locations along the bottom
           </text>
         )}
       </ZoomPanSvg>
-      <div className="bg-surface-900/80 text-surface-300 pointer-events-none absolute bottom-2 left-2 rounded px-1.5 py-1 text-[10px]">
+      <div className="bg-surface-900 text-surface-300 max-h-1/3 shrink-0 overflow-y-auto px-2 py-1 text-[10px]">
         Click a bus, a line or a neighbouring bus to open it. A group (×n) filters the table.
       </div>
     </div>
