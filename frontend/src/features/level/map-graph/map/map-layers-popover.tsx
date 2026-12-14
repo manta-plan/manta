@@ -13,7 +13,8 @@ import {
 } from "./map-layer-store";
 
 // "Map layers": topology, siting and country borders on or off, one region
-// shading and one line colouring. Options read from run results are greyed out in Build.
+// shading and one line colouring. Options read from run results are greyed
+// out in Build.
 
 const NEEDS_RESULTS = "Needs results: switch to Inspect";
 

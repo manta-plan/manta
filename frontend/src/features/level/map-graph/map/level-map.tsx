@@ -53,6 +53,7 @@ import {
   useBuses,
   useFocusTarget,
   levelOnlyScope,
+  NO_COUNTRIES,
   useHighlight,
   useLocationCountries,
   useRegions,
@@ -60,7 +61,7 @@ import {
   useSites,
   type RegionRow,
 } from "../map-graph-data";
-import { countryBorders } from "./country-borders";
+import { NO_BORDERS, countryBorders } from "./country-borders";
 import { fliesTo, mapClick, selectionClick, type ClickLayer } from "./location-click";
 import {
   LEVEL_PADDING,
@@ -80,12 +81,13 @@ import { useBoxSelect } from "./use-box-select";
 
 // Map & graph's map: bus regions (onshore solid, offshore dashed and
 // fainter) under each country's border, location points, lines between
-// locations and located entities, over a CARTO or Esri basemap. The level highlights its members' buses and
-// lines (the far ends grey); at a location, bus or entity the map zooms to
-// them. A click selects a location or a line (lit like the level, and what
-// the table, tiles and chart show), Ctrl/⌘+click adds or removes one, a
-// click on a site opens it and one on empty map clears the selection;
-// Shift+drag and "Select locations" select locations by box.
+// locations and located entities, over a CARTO or Esri basemap. The level
+// highlights its members' buses and lines (the far ends grey); at a
+// location, bus or entity the map zooms to them. A click selects a
+// location or a line (lit like the level, and what the table, tiles and
+// chart show), Ctrl/⌘+click adds or removes one, a click on a site opens
+// it and one on empty map clears the selection; Shift+drag and "Select
+// locations" select locations by box.
 
 const LAYER = {
   regionFill: "level-regions-fill",
@@ -107,7 +109,6 @@ const LAYER = {
   labels: "level-labels",
 };
 const NO_REGIONS: RegionRow[] = [];
-const NO_COUNTRIES: ReadonlyMap<string, string> = new globalThis.Map();
 const PULSE_SOURCE = "level-pulse-source";
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
 const CLICK_LAYERS: ClickLayer[] = [
@@ -316,7 +317,10 @@ export function LevelMap() {
     [regions, highlight, shading, shadeScale],
   );
 
-  const borderFeatures = useMemo(() => countryBorders(regions, countries), [regions, countries]);
+  const borderFeatures = useMemo(
+    () => (layers.showCountryBorders ? countryBorders(regions, countries) : NO_BORDERS),
+    [layers.showCountryBorders, regions, countries],
+  );
 
   const lineScale = useMemo(() => scaleOf(colouring), [colouring]);
   const showLines = layers.showTopology || colouring !== null;
