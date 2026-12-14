@@ -45,12 +45,13 @@ Who may publish a block is decided for the first milestones:
   The security checks of those blocks are then the responsibility of that organisation, or of a provider that deploys and secures Manta for it.
 - In milestone M5, we plan to investigate a marketplace of blocks and playbooks, with a structure for governance, security, and maintenance.
 
+Two rules are already planned for Kubernetes, as [Security of the execution tier](../explanation/deployment/trust-boundaries.md#security-of-the-execution-tier) describes:
+
+- A network policy lets a step reach the Prefect API and the object store only, with no internet and no application database.
+- The credentials of a step cover the data of its own run only, which limits what a careless or hostile block can reach.
+
 These questions are open:
 
-- What may a step reach?
-  The planned network policy allows the Prefect API and the object store only, with no internet and no application database.
-- Which records may a step read?
-  The planned credentials cover the data of one run only, which limits what a careless or hostile block can reach.
 - How does Manta know an image is safe?
   Signing, provenance, and scanning are candidates.
   Someone also has to answer for a vulnerable dependency.
