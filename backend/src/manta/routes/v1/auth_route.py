@@ -15,6 +15,7 @@ from manta.services.auth_service import AuthService
 from manta.services.rate_limiter import RateLimiter
 from manta.services.results.auth_config_result import AuthConfigResult
 from manta.services.results.login_result import LoginResult
+from manta.services.worker_state import SharedHits, worker_state_path
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -24,8 +25,14 @@ _HOUR_SECONDS = 60 * 60
 @cache
 def _guest_limiters() -> tuple[RateLimiter, RateLimiter]:
     return (
-        RateLimiter(guest_logins_per_client_per_hour(), _HOUR_SECONDS),
-        RateLimiter(guest_logins_per_hour(), _HOUR_SECONDS),
+        RateLimiter(
+            guest_logins_per_client_per_hour(),
+            _HOUR_SECONDS,
+            SharedHits(worker_state_path("guest-logins-per-client")),
+        ),
+        RateLimiter(
+            guest_logins_per_hour(), _HOUR_SECONDS, SharedHits(worker_state_path("guest-logins"))
+        ),
     )
 
 

@@ -4,11 +4,13 @@
 
 import { createContext, useContext, useMemo } from "react";
 import { isPlaceholderCondition, type CustomQuery, type QueryResult } from "./custom-query";
+import { useCarrierRoles } from "./carrier-roles";
 import { useInspectFilters, type InspectFilters } from "./inspect-filters";
 import { resultSource, type QueryRequest, type ResultCatalogue } from "./result-source";
 import type { InspectResult } from "../../project/lib/record-results";
 import {
   loadColumnValues,
+  loadBusCarriers,
   loadCountries,
   queryTableInfo,
   reproducingSql,
@@ -18,6 +20,7 @@ import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
+import { queuedQuery } from "./query-queue";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
@@ -132,12 +135,17 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
   return {
     ...(placeholders.has("buses")
       ? { buses: request.filters.buses, countries: request.filters.countries }
-      : {}),
+      : placeholders.has("countries")
+        ? { countries: request.filters.countries }
+        : {}),
     // Snapshot labels carry their period only while no single period is picked.
     ...(placeholders.has("period") || request.query.groupBy.includes("snapshot")
       ? { period: request.filters.period }
       : {}),
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
+    ...(placeholders.has("time_range") ? { timeRange: request.filters.timeRange } : {}),
+    ...(placeholders.has("week") ? { week: request.filters.week } : {}),
+    ...(placeholders.has("bus_carriers") ? { busCarriers: request.filters.busCarriers } : {}),
   };
 }
 
@@ -149,15 +157,20 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
 export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
-  const request: QueryRequest | null = query ? { query, filters } : null;
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const request: QueryRequest | null = query ? { query, filters, roles } : null;
   const args = request
-    ? [JSON.stringify(request.query), JSON.stringify(followedFilters(request))]
+    ? [
+        JSON.stringify(request.query),
+        JSON.stringify(followedFilters(request)),
+        JSON.stringify(roles),
+      ]
     : null;
   const { data, error, isLoading, mutate } = useResultRead(
     "query",
     result,
     args,
-    (handle) => resultSource.runQuery(handle, request!),
+    (handle) => queuedQuery(() => resultSource.runQuery(handle, request!)),
     true,
   );
   return useMemo((): QueryState => {
@@ -173,11 +186,12 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
 export function useReproducingSql(query: CustomQuery, resultId: string | null) {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
-  const request: QueryRequest = { query, filters };
+  const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
+  const request: QueryRequest = { query, filters, roles };
   const { data, error } = useResultRead(
     "sql",
     result,
-    [JSON.stringify(query), JSON.stringify(followedFilters(request))],
+    [JSON.stringify(query), JSON.stringify(followedFilters(request)), JSON.stringify(roles)],
     (handle) => reproducingSql(handle, request),
   );
   return { sql: data, error: error === undefined ? null : errorMessage(error) };
@@ -220,11 +234,39 @@ export function combineStates(primary: QueryState, compared: QueryState | null):
   };
 }
 
-/** The countries of the record's buses in a result, read when first asked; null while loading (or if it failed). */
-export function useCountries(resultId: string | null, enabled = true): string[] | null {
+/** A list read from the record for a picker: loading, failed with a way to retry, or ready. */
+export type ListState =
+  | { status: "loading" }
+  | { status: "error"; error: string; retry: () => void }
+  | { status: "ready"; values: string[] };
+
+function listState(read: {
+  data: string[] | undefined;
+  error: unknown;
+  mutate: () => unknown;
+}): ListState {
+  if (read.data) return { status: "ready", values: read.data };
+  if (read.error !== undefined)
+    return {
+      status: "error",
+      error: errorMessage(read.error),
+      retry: () => void read.mutate(),
+    };
+  return { status: "loading" };
+}
+
+/** The carriers of the record's buses in a result, read when first asked. */
+export function useBusCarriers(resultId: string | null, enabled = true): ListState {
   const catalogue = useContext(ResultCatalogueContext);
   const result =
     catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
-  const { data } = useResultRead("countries", result, enabled ? [] : null, loadCountries);
-  return data ?? null;
+  return listState(useResultRead("busCarriers", result, enabled ? [] : null, loadBusCarriers));
+}
+
+/** The countries of the record's buses in a result, read when first asked. */
+export function useCountries(resultId: string | null, enabled = true): ListState {
+  const catalogue = useContext(ResultCatalogueContext);
+  const result =
+    catalogue?.results.find((item) => item.id === resultId) ?? catalogue?.results[0] ?? null;
+  return listState(useResultRead("countries", result, enabled ? [] : null, loadCountries));
 }

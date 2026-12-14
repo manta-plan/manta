@@ -29,7 +29,10 @@ dependencies = [
 # Only what creates and drains the docker work pool needs this: the one-shot
 # provisioner and the worker. Block containers never import it, which is what
 # lets the execution image stay a thin layer on the bare blocks image.
-docker = ["prefect-docker>=0.6"]
+docker = [
+    "docker>=7.1",
+    "prefect-docker>=0.6",
+]
 
 [tool.uv.sources]
 playbook = { path = "../playbook", editable = true }

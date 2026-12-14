@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from pathlib import Path
+
 import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from starlette.requests import Request
@@ -12,8 +14,10 @@ from manta.routes.v1.auth_route import _guest_limiters, limit_guest_logins
 
 
 @pytest.fixture(autouse=True)
-def _fresh_limiters():
-    # The limiters are built once per process from the env, so each test needs new ones.
+def _fresh_limiters(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """New limiters with no hits for each test: they are built once per process from the
+    env, and their hits are in files of the worker state directory."""
+    monkeypatch.setenv("MANTA_WORKER_STATE_DIRECTORY", str(tmp_path))
     _guest_limiters.cache_clear()
     yield
     _guest_limiters.cache_clear()
