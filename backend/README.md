@@ -102,7 +102,8 @@ To replace the run, on a deployment where it ran:
 A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
 So after replacing a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or start it with its data reset, before the next start downloads the store again.
 Accounts that already exist keep their own copies and get no example run, because the backend only copies stores and adds the run when an account is created.
-So to give every account the new stores and the example run, deploy with `--reset-data`, which deletes all users, projects and runs.
+So to give every account the new stores and the example run, deploy with `--reset-data`, which deletes all projects and runs.
+It keeps the accounts in Keycloak, and the backend sets each one up again at its next sign-in, with the new stores and the example run.
 The integration tests download only `HRV-SVN-aggregated`.
 
 Keycloak only imports the realm into a fresh database.
@@ -227,7 +228,7 @@ Users who are already signed in keep their old session limits until they sign in
 The backend adds the username and gives an optional screenshot (a base64 PNG) a random UUID, which the script saves the file under and records in the row.
 
 The backend can only add feedback, never read or delete it, so it survives a compromised or wiped app.
-A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from GitHub, as described in the README under "Internal test deployment".
+A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from GitHub, as described in `docs/contributing/test-deployment.md`, under "Instance settings".
 For local work, set them in `backend/.env` and do not commit them.
 Without a URL the endpoint returns `503`.
 

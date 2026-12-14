@@ -128,7 +128,7 @@ function ObjectFields({
   const context = { ...form, blocked, properties };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid items-start gap-x-5 gap-y-3 @2xl:grid-cols-2 [&>*]:min-w-0">
       {entries.map(([key, property]) => {
         const fieldPath = [...path, key];
         const id = `${context.idPrefix}.${fieldPath.join(".")}`;

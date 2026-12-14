@@ -71,7 +71,7 @@ VM
 
 **The VM's identity.**
 Each hosting project has a service account `manta-vm-monitoring` with the roles `roles/logging.logWriter` and `roles/monitoring.metricWriter`, and the Deploy workflow's identity may create VMs that run as it.
-Someone who administers IAM in the project sets this up once, by hand, with four `gcloud` commands that the README lists.
+Someone who administers IAM in the project sets this up once, by hand, with four `gcloud` commands that [Prepare a project](../test-deployment.md#prepare-a-project) lists.
 `gcp-ensure-vm.sh` creates a VM with that service account and the two scopes that match the roles.
 `gcp-preflight.sh` fails a deployment that would create a VM while the service account is missing or out of the workflow's reach.
 
@@ -93,7 +93,7 @@ The agent reads it every 10 seconds, the shortest interval it accepts, and keeps
 **Existing VMs.**
 A VM keeps the identity it was created with.
 On one without a service account, `vm-deploy.sh` sets up none of the above, and the deployment proceeds as before.
-The README states how to give such a VM the service account.
+[Add monitoring to an existing VM](../test-deployment.md#add-monitoring-to-an-existing-vm) states how to give such a VM the service account.
 
 ## Consequences
 

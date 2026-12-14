@@ -4,8 +4,9 @@
 
 import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
+import { useInFullscreen } from "../fullscreen/fullscreen-context";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LuChartLine, LuMousePointerClick } from "react-icons/lu";
+import { LuChartLine, LuChevronDown, LuChevronRight, LuMousePointerClick } from "react-icons/lu";
 import { useShownData } from "../../project/lib/record-data";
 import { useLevelPage } from "../level-page-context";
 import { NO_PERIOD, scopeKey } from "../level-sql";
@@ -34,6 +35,9 @@ export function DrawerFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const inDialog = useInFullscreen();
+  const open = useLevelStore((s) => s.isChartOpen) || inDialog;
+  const setOpen = useLevelStore((s) => s.setChartOpen);
   const body = useRef<HTMLDivElement>(null);
   const [space, setSpace] = useState<number | null>(null);
   useEffect(() => {
@@ -44,28 +48,56 @@ export function DrawerFrame({
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [open]);
+  const title = (
+    <>
+      <LuChartLine size={13} className="text-surface-400" />
+      Chart
+    </>
+  );
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col pb-2">
-      <div className="border-surface-700 bg-surface-800 flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
-        <span className="text-surface-100 flex items-center gap-1.5 text-[12px] font-medium">
-          <LuChartLine size={13} className="text-surface-400" />
-          Chart
-        </span>
-        <ModeSwitch mode={mode} statisticsOn={statisticsOn} />
-        {controls}
-        <span className="flex-1" />
-        <PeriodNote />
-        {actions}
-        <FullscreenButton block="chart" />
+    <div className={`flex h-full min-h-0 min-w-0 flex-col ${open ? "pb-2" : ""}`}>
+      <div
+        className={`border-surface-700 bg-surface-800 flex shrink-0 flex-wrap items-center gap-2 border-b px-3 ${open ? "min-h-11 py-1.5" : "py-1"}`}
+      >
+        {inDialog ? (
+          <span className="text-surface-100 flex items-center gap-1.5 text-[12px] font-medium">
+            {title}
+          </span>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            title={open ? "Collapse chart" : "Expand chart"}
+            onClick={() => setOpen(!open)}
+            className={`text-surface-100 hover:bg-surface-700 focus-visible:ring-accent-500 -ml-1 flex h-7 items-center gap-1.5 rounded px-1 text-[12px] font-medium outline-none focus-visible:ring-1 ${open ? "" : "flex-1"}`}
+          >
+            {open ? <LuChevronDown size={14} /> : <LuChevronRight size={14} />}
+            {title}
+          </button>
+        )}
+        {open && (
+          <>
+            <ModeSwitch mode={mode} statisticsOn={statisticsOn} />
+            {controls}
+            <span className="flex-1" />
+            <PeriodNote />
+            {actions}
+            <FullscreenButton block="chart" />
+          </>
+        )}
       </div>
-      <div ref={body} className="min-h-0 flex-1 overflow-y-auto max-[860px]:overflow-visible">
-        <ChartSpaceContext.Provider value={space}>{children}</ChartSpaceContext.Provider>
-      </div>
-      <div className="text-surface-500 flex shrink-0 items-center gap-1.5 px-3 pt-1 text-[11px]">
-        <LuMousePointerClick size={12} className="shrink-0" />
-        Or click time series cells in the table to pick individual series of one attribute.
-      </div>
+      {open && (
+        <>
+          <div ref={body} className="min-h-0 flex-1 overflow-y-auto max-[860px]:overflow-visible">
+            <ChartSpaceContext.Provider value={space}>{children}</ChartSpaceContext.Provider>
+          </div>
+          <div className="text-surface-500 flex shrink-0 items-center gap-1.5 px-3 pt-1 text-[11px]">
+            <LuMousePointerClick size={12} className="shrink-0" />
+            Or click time series cells in the table to pick individual series of one attribute.
+          </div>
+        </>
+      )}
     </div>
   );
 }

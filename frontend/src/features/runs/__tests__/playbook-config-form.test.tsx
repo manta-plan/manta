@@ -5,6 +5,7 @@
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BlockConfigSchema } from "../../../utils/playbookTypes";
+import { RunNodeConfigForm } from "../components/run-node-config-form";
 import { PlaybookConfigForm } from "../components/playbook-config-form";
 import detail from "../../playbook-config/__fixtures__/playbook-detail.json";
 import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
@@ -196,5 +197,66 @@ describe("PlaybookConfigForm", () => {
     );
 
     expect(html.slice(html.indexOf('aria-labelledby="step.horizon"'))).toContain(shown);
+  });
+});
+
+describe("RunNodeConfigForm", () => {
+  const step = { id: "dispatch", block: "dispatch", summary: null, with: {}, configSchema: schema };
+  const settings = { dispatch: { horizon: 336 } };
+
+  it("shows only the selected step's field issues, including nested settings", () => {
+    const draft = {
+      id: "draft-1",
+      projectId: "project",
+      playbook: "example",
+      scenarioId: null,
+      scenarioLabel: null,
+      createdAt: "2026-01-01T00:00:00Z",
+      dataRecord: { name: "example", revision_uuid: "revision" },
+      inputs: {},
+      settings,
+    };
+    const issue = {
+      kind: "config",
+      step_path: ["dispatch"],
+      setting_path: ["aggregation", "bus"],
+      input_path: null,
+      message: "Unknown bus",
+    };
+    const form = renderToString(
+      <RunNodeConfigForm
+        step={step}
+        draft={draft}
+        runSettings={null}
+        defaults={{}}
+        errors={[{ path: "horizon", message: "Invalid horizon" }]}
+        startIssues={[
+          { ...issue, step_path: ["expansion"], message: "Other step" },
+          { ...issue, step_path: ["dispatch", "nested"], message: "Nested step" },
+          issue,
+        ]}
+      />,
+    );
+    expect(form).toContain("Invalid horizon");
+    expect(form).toMatch(/id="dispatch.aggregation.bus"[^>]*>.*Unknown bus/);
+    expect(form).not.toContain("Other step");
+    expect(form).not.toContain("Nested step");
+    expect(form).not.toMatch(/<fieldset[^>]*disabled/);
+  });
+
+  it("shows a started run's recorded values in a disabled fieldset", () => {
+    const form = renderToString(
+      <RunNodeConfigForm
+        step={step}
+        draft={null}
+        runSettings={settings}
+        defaults={{}}
+        errors={[]}
+        startIssues={[]}
+      />,
+    );
+    expect(form).toMatch(/<fieldset[^>]*disabled/);
+    expect(form).toMatch(/id="dispatch.horizon"[^>]*value="336"/);
+    expect(form).toContain("read-only");
   });
 });
