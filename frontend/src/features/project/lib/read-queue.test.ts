@@ -1,0 +1,90 @@
+// SPDX-FileCopyrightText: Manta contributors
+//
+// SPDX-License-Identifier: Apache-2.0
+
+import { describe, expect, it } from "vitest";
+import { Dropped, queued, want } from "./read-queue";
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
+const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("queued", () => {
+  it("runs reads one at a time, in the order asked", async () => {
+    const order: string[] = [];
+    const first = deferred();
+    const a = queued("a", async () => {
+      order.push("a starts");
+      await first.promise;
+      order.push("a ends");
+      return 1;
+    });
+    const b = queued("b", async () => {
+      order.push("b starts");
+      return 2;
+    });
+    await turn();
+    expect(order, "b waits for a").toEqual(["a starts"]);
+    first.resolve();
+    expect(await Promise.all([a, b])).toEqual([1, 2]);
+    expect(order).toEqual(["a starts", "a ends", "b starts"]);
+  });
+
+  it("drops a waiting read whose every reader let go, and runs the ones after it", async () => {
+    const hold = deferred();
+    const release = want("held");
+    const held = queued("held", () => hold.promise);
+    const releaseGone = want("gone");
+    let ran = false;
+    const gone = queued("gone", async () => {
+      ran = true;
+    });
+    const releaseKept = want("kept");
+    const kept = queued("kept", async () => "kept");
+    releaseGone();
+    hold.resolve();
+    await held;
+    await expect(gone).rejects.toBeInstanceOf(Dropped);
+    expect(ran, "a dropped read never runs").toBe(false);
+    expect(await kept).toBe("kept");
+    release();
+    releaseKept();
+  });
+
+  it("keeps a waiting read a reader came back to", async () => {
+    const hold = deferred();
+    const releaseHeld = want("held");
+    const held = queued("held", () => hold.promise);
+    const releaseFirst = want("again");
+    const again = queued("again", async () => "ran");
+    releaseFirst();
+    const releaseSecond = want("again");
+    hold.resolve();
+    await held;
+    expect(await again, "a new reader keeps it").toBe("ran");
+    releaseHeld();
+    releaseSecond();
+  });
+
+  it("never drops a read nobody has said anything about yet", async () => {
+    const hold = deferred();
+    const held = queued("held", () => hold.promise);
+    const fresh = queued("fresh", async () => "ran");
+    hold.resolve();
+    await held;
+    expect(await fresh, "a reader still mounting has not wanted it yet").toBe("ran");
+  });
+
+  it("gives the turn on after a read fails", async () => {
+    const failing = queued("fails", async () => {
+      throw new Error("boom");
+    });
+    const next = queued("next", async () => "ran");
+    await expect(failing).rejects.toThrow("boom");
+    expect(await next).toBe("ran");
+  });
+});
