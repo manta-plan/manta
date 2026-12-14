@@ -29,6 +29,8 @@
 #   a compose file sets without such a substitution is out of its reach.
 # - Measures the memory and CPU of every container (cadvisor), for the
 #   monitoring that scripts/deploy/vm-deploy.sh sets up on the VM.
+# - Keeps the docs index of the AI chat in line with docs/ (docs-ingest), on an
+#   instance that has the chat on.
 #
 # A new service needs a line here, with `ports: !reset []` when it publishes a
 # port, and a matching entry in publish-images.yml if it has its own image.
@@ -70,6 +72,32 @@ services:
     environment:
       <<: *env-images
       DATARECORD_SESSION_IMAGE: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}
+
+  # One-shot on every deployment: embeds new and changed docs pages for the AI
+  # chat, deletes removed ones, and skips the rest by their hash, then exits.
+  # The pages are the checkout's docs/ on the VM. Only started with the profile
+  # `chat`, which scripts/deploy/vm-deploy.sh sets when the instance has
+  # CHAT_ENABLED=true. It calls Vertex AI as the VM's service account, so it
+  # needs no key. The dev stack's own docs-ingest is in compose-dev-chat.yaml,
+  # which a deployment does not use.
+  docs-ingest:
+    profiles: [chat]
+    image: ${MANTA_IMAGE_PREFIX:?}/manta-backend:${IMAGE_TAG:?}
+    command: uv run --no-sync manta-ingest-docs ingest
+    env_file:
+      - path: ../backend/.env
+      - path: /etc/manta/instance.env
+        required: false
+    environment:
+      CHAT_DOCS_DIR: /docs
+      VECTOR_POSTGRES_HOST: vector-postgres
+      VECTOR_POSTGRES_PORT: 5432
+    volumes:
+      - ../docs:/docs:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "no"
 
   datarecord-session-image-builder:
     image: ${MANTA_IMAGE_PREFIX:?}/manta-datarecord-session:${IMAGE_TAG:?}

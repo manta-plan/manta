@@ -4,6 +4,7 @@
 
 import type { Aggregate, CustomQuery, QueryResult } from "./custom-query";
 import type { ValueKind } from "./result-queries";
+import type { CarrierRoles } from "./carrier-roles";
 import type { InspectFilters } from "./inspect-filters";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import type { InspectResult } from "../../project/lib/record-results";
@@ -43,6 +44,8 @@ export interface QueryRequest {
   query: CustomQuery;
   /** The page filters the query's placeholders fill in. */
   filters: InspectFilters;
+  /** The carrier roles the request was keyed and is compiled under; absent, the project's current ones. */
+  roles?: CarrierRoles;
 }
 
 export interface ResultSource {

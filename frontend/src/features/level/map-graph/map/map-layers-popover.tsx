@@ -84,6 +84,7 @@ export function MapLayersPopover({ withResults }: { withResults: boolean }) {
       <Popover.Portal>
         <Popover.Positioner className="z-50 outline-none" side="left" align="start" sideOffset={8}>
           <Popover.Popup
+            data-map-layers-popup=""
             aria-label="Map layers"
             className="border-surface-600 bg-surface-800 text-surface-200 flex w-80 flex-col gap-2 rounded-md border p-3 text-[11px] shadow-2xl shadow-black/50 outline-none"
           >

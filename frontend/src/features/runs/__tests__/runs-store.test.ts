@@ -33,7 +33,7 @@ vi.mock("../../playbooks/api", () => ({
 import { ApiError } from "../../../api/manta";
 import * as runsApi from "../api";
 import * as playbooksApi from "../../playbooks/api";
-import { runsPageSize, useRunsStore } from "../store/runs-store";
+import { getDraftStartError, runsPageSize, useRunsStore } from "../store/runs-store";
 
 const playbook = fixture as unknown as PlaybookDetail;
 const defaultSettings = getInitialSettings(playbook);
@@ -60,6 +60,12 @@ function run(uuid: string, status = "COMPLETED"): GetRunResponse {
     playbook: playbook.name,
     status,
     created_at: "2026-11-01T10:00:00Z",
+    start_time: "2026-11-01T10:00:05Z",
+    end_time: "2026-11-01T10:02:10Z",
+    data_record: { store_url: "s3://manta/project-1/ac-dc-meshed", revision_uuid: "rev-1" },
+    scenario: "base",
+    number: 1,
+    result_revision_uuid: null,
     inputs: {},
     settings: {},
   };
@@ -258,7 +264,13 @@ describe("drafts", () => {
 
   it("replaces the inputs with a new object, and clears the start error", () => {
     const draft = newDraft(defaultSettings, { expansion_mode: "overnight" });
-    useRunsStore.setState({ startError: "This configuration cannot be run yet." });
+    useRunsStore.setState({
+      startError: {
+        draftId: draft.id,
+        message: "This configuration cannot be run yet.",
+        issues: [],
+      },
+    });
 
     useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
 
@@ -271,11 +283,11 @@ describe("drafts", () => {
 
   it("forgets the settings resolved for the old inputs", () => {
     const draft = newDraft();
-    useRunsStore.setState({ draftResolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
+    useRunsStore.setState({ resolvedSettings: { [draft.id]: { cluster: { segments: 12 } } } });
 
     useRunsStore.getState().setDraftInputs(draft.id, { expansion_mode: "myopic" });
 
-    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toBeUndefined();
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toBeUndefined();
   });
 
   it("deletes a draft", () => {
@@ -312,7 +324,7 @@ describe("planDraft", () => {
       resolved_settings: resolved,
     });
     await useRunsStore.getState().planDraft(draft.id);
-    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
 
     const ofInput = { ...noPlanIssue, kind: "inputs", input_path: ["expansion_mode"] };
     const ofStep = { ...noPlanIssue, kind: "dims", step_path: ["expansion_myopic"] };
@@ -327,7 +339,7 @@ describe("planDraft", () => {
 
     const state = useRunsStore.getState();
     expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
-    expect(state.draftResolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
+    expect(state.resolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
       "a config issue is about the settings the check leaves out",
@@ -355,7 +367,7 @@ describe("planDraft", () => {
 
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
     expect(
-      useRunsStore.getState().draftResolvedSettings[draft.id],
+      useRunsStore.getState().resolvedSettings[draft.id],
       "no setting is resolved for the current inputs",
     ).toBeUndefined();
   });
@@ -376,7 +388,7 @@ describe("planDraft", () => {
     failEarlier();
     await earlier;
 
-    expect(useRunsStore.getState().draftResolvedSettings[draft.id]).toEqual(resolved);
+    expect(useRunsStore.getState().resolvedSettings[draft.id]).toEqual(resolved);
   });
 
   it("ignores the plan of a draft that was deleted while it was checked", async () => {
@@ -436,7 +448,7 @@ describe("startDraft", () => {
 
     expect(uuid).toBeNull();
     expect(useRunsStore.getState().drafts).toHaveLength(1);
-    expect(useRunsStore.getState().startError).toBe("Revision missing");
+    expect(useRunsStore.getState().startError?.message).toBe("Revision missing");
     expect(useRunsStore.getState().startingDraftId).toBeNull();
   });
 
@@ -448,7 +460,7 @@ describe("startDraft", () => {
 
     expect(playbooksApi.validatePlaybookConfig).not.toHaveBeenCalled();
     expect(runsApi.createRun).not.toHaveBeenCalled();
-    expect(useRunsStore.getState().startError).toBe(
+    expect(useRunsStore.getState().startError?.message).toBe(
       "Resolve the settings of Cluster before starting the run.",
     );
   });
@@ -475,8 +487,33 @@ describe("startDraft", () => {
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
     expect(runsApi.createRun).not.toHaveBeenCalled();
-    expect(useRunsStore.getState().startIssues).toEqual(issues);
+    expect(getDraftStartError(useRunsStore.getState(), draft.id)?.issues).toEqual(issues);
     expect(useRunsStore.getState().drafts).toHaveLength(1);
+  });
+
+  it("keeps a late validation failure on the draft that started it", async () => {
+    ready();
+    const draft = newDraft();
+    const issue = {
+      ...noPlanIssue,
+      kind: "config",
+      step_path: ["cluster"],
+      setting_path: ["segments"],
+    };
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      valid: false,
+      issues: [issue],
+      skipped_steps: null,
+    });
+
+    const pending = useRunsStore.getState().startDraft(draft.id);
+    const other = newDraft();
+    await pending;
+
+    const state = useRunsStore.getState();
+    expect(getDraftStartError(state, other.id)).toBeNull();
+    expect(getDraftStartError(state, draft.id)?.issues).toEqual([issue]);
   });
 
   it("does not create the run when the draft was edited while it was checked", async () => {
@@ -517,7 +554,7 @@ describe("startDraft", () => {
       const draft = newDraft({ ...defaultSettings, cluster });
 
       expect(await useRunsStore.getState().startDraft(draft.id)).toBe(expectedUuid);
-      expect(useRunsStore.getState().startError).toBe(expectedError);
+      expect(useRunsStore.getState().startError?.message ?? null).toBe(expectedError);
     },
   );
 
@@ -526,7 +563,7 @@ describe("startDraft", () => {
 
     expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
 
-    expect(useRunsStore.getState().startError).toMatch(/still loading/);
+    expect(useRunsStore.getState().startError?.message).toMatch(/still loading/);
   });
 });
 
@@ -635,6 +672,31 @@ describe("run details", () => {
     await useRunsStore.getState().refreshRunDetails("a");
 
     expect(useRunsStore.getState().expandedRuns.a.stepsError).toBeNull();
+  });
+
+  it("asks the backend what each step of the loaded run received", async () => {
+    const started = { ...run("a"), inputs: { solver_name: "highs" }, settings: { cluster: {} } };
+    const resolved = { expansion_overnight: { optimize_config: { solver_name: "highs" } } };
+    vi.mocked(runsApi.getRun).mockResolvedValue(started);
+    vi.mocked(runsApi.getRunLogs).mockResolvedValue({
+      uuid: "a",
+      logs: [],
+      run_status: "COMPLETED",
+    });
+    vi.mocked(runsApi.getRunSteps).mockResolvedValue(steps);
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_settings: resolved,
+    });
+    await useRunsStore.getState().refreshRunDetails("a");
+
+    await useRunsStore.getState().resolveRunSettings("a");
+
+    expect(playbooksApi.validatePlaybookConfig).toHaveBeenCalledWith(playbook.name, {
+      inputs: started.inputs,
+      settings: started.settings,
+    });
+    expect(useRunsStore.getState().resolvedSettings.a).toEqual(resolved);
   });
 
   describe("logs", () => {

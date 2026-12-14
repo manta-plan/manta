@@ -5,43 +5,56 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Concepts
 
-This page defines the terms the user guide uses, in the order you will come across them.
-Some terms name stages the web app does not support today.
-See the [table of stages](index.md#what-the-web-app-supports-today) for when to expect them.
+This page defines the terms and concepts that Manta uses.
 
-Project
-:   A project is one energy system study.
-You attach a model to it, and its data record holds that model with the scenarios, runs, and results of the study.
+## Project
 
-Model
-:   A model is a description of an energy system that a solver can optimise: its network, technologies, costs, and time series.
-Manta currently represents models using the [PyPSA](https://pypsa.org) energy modelling framework terminology and can import PyPSA models.
-We aim to support models from several modelling frameworks and to represent the model in Manta using a common schema.
+A project is one energy system study.
+Its [data record](#data-record) holds the model you attach to it, together with the scenarios, runs, and results of the study.
 
-Scenario
-:   A scenario is the base model plus an ordered set of changes, such as a higher carbon price or a new interconnector.
+## Model
 
-Playbook
-:   A playbook is a ready-made sequence of configurable analysis steps.
-[Playbooks and blocks](playbooks.md) explains what one is made of.
+A model is a description of an energy system.
+It contains the network of the system, its technologies and their costs, and its time series.
 
-Block
-:   A block is one step of an analysis applied to a model (a _playbook_), such as aggregating its time series or optimising future technology capacities.
+## Scenario
 
-Run
-:   A run is one pass of a playbook over a model, with the settings you chose.
-Its status shows whether it is waiting, running, completed, or failed.
+A scenario is the base model plus an ordered set of changes, such as a higher carbon price or a new interconnector.
 
-Data record
-:   A data record is the store that holds a project's model, scenarios, and results as layers, each on top of the one before.
-The input model is the first layer, each scenario adds patch layers, and each block in a run adds a result layer.
-Each stage also reads from the data record.
-The Model stage reads the input model and scenario layers, and each block in a run reads the layer the block before it added.
-The Inspect and Analyse stages read a run's final result layer.
+## Playbook
 
-Dashboard
-:   A dashboard is a set of tabs of elements that chart the results of one or more runs.
+A playbook is a ready-made sequence of analysis steps, each with settings that you can change.
+For more detail on playbooks, see [Playbooks and blocks](playbooks.md).
+
+## Block
+
+A block is one unit of work in a playbook, such as aggregating a model's time series or optimising future technology capacities.
+
+## Run
+
+A run is one analysis of a model, from input to results: a playbook applied to the model with the settings you chose.
+Manta keeps a version of everything a run uses: the input model, the playbook, the software each block runs, and the settings.
+So the same run always gives the same results (it is deterministic).
+Anyone can repeat a run and trace each of its results back to what produced it.
+
+## Data record
+
+A data record is the store in which Manta keeps a project's model, scenarios, and results as layers of tables.
+The input model is the first layer.
+Each scenario adds a layer of changes on top of it.
+Each block in a run reads the layers it needs, which can include the input model, scenario layers, and the result layers of earlier blocks.
+It then adds a result layer of its own.
+
+## Dashboard
+
+A dashboard is a set of tabs whose elements chart the results of one or more runs.
 A frozen dashboard keeps its layout and numbers as they were when you froze it.
 
-Element
-:   An element is one chart, table, note or filter on a dashboard tab.
+## Element
+
+An element is one chart, table, note, or filter on a dashboard tab.
+
+## See also
+
+- [How a project works in Manta](how-a-project-works.md) explains each stage of a project.
+- [Playbooks and blocks](playbooks.md) lists the playbooks and blocks that Manta includes.
