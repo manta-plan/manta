@@ -1148,6 +1148,7 @@ def test_a_rolling_horizon_in_hours_refuses_snapshots_it_cannot_count(
         ("optimize_config.horizon_hours", 8785),
         ("optimize_config.overlap_hours", -1),
         ("preparation.load_shedding.marginal_cost", -1.0),
+        ("preparation.load_shedding.marginal_cost", 1.1e4),
         ("preparation.load_shedding.p_nom", -1.0),
         ("preparation.load_shedding.scale", 0.0),
         ("preparation.load_shedding.scale", 1.1),

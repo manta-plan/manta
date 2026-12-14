@@ -984,6 +984,7 @@
               "marginal_cost": {
                 "default": 100.0,
                 "description": "Cost of shedding one unit of load, in the model's currency per unit that `scale` sets:\nwith the default `scale`, per kWh.",
+                "maximum": 10000.0,
                 "minimum": 0.0,
                 "title": "Marginal Cost",
                 "type": "number"
@@ -991,6 +992,7 @@
               "p_nom": {
                 "default": 1000000000.0,
                 "description": "Most load each bus can shed, in the unit that `scale` sets: with the default `scale`, kW.",
+                "maximum": 10000000000.0,
                 "minimum": 0.0,
                 "title": "Capacity (`p_nom`)",
                 "type": "number"
