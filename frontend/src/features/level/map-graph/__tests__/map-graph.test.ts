@@ -13,6 +13,7 @@ import {
   cameraBounds,
   locationPoints,
   padBounds,
+  recordBounds,
   selectionBounds,
   type Bounds,
   type LngLat,
@@ -101,6 +102,41 @@ describe("map geometry", () => {
       [3, 5],
     ]);
     expect(boundsOf([])).toBeNull();
+  });
+
+  it("frames every part of the regions and buses beyond their outlines", () => {
+    const island = (x: number, y: number) => [
+      [
+        [x, y],
+        [x + 1, y],
+        [x, y + 1],
+        [x, y],
+      ],
+    ];
+    const record = recordBounds(
+      [[19, 45]],
+      [
+        { geometry: { type: "Polygon", coordinates: island(13, 46) } },
+        { geometry: { type: "MultiPolygon", coordinates: [island(15, 44), island(16, 41)] } },
+      ],
+    );
+    const expected = padBounds(
+      [
+        [13, 41],
+        [19, 47],
+      ],
+      0.04,
+    );
+    expect(record).toEqual(expected);
+  });
+
+  it("keeps the bus extent for a record without regions and skips an empty record", () => {
+    const points: Bounds = [
+      [4, 50],
+      [6, 51],
+    ];
+    expect(recordBounds(points, [])).toEqual(padBounds(points, 0.04));
+    expect(recordBounds([], [])).toBeNull();
   });
 
   it("pads bounds by a share of the larger side, at least min degrees across", () => {

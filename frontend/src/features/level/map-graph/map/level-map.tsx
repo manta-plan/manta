@@ -66,7 +66,9 @@ import {
   cameraBounds,
   locationPoints,
   padBounds,
+  recordBounds,
   selectionBounds,
+  type Bounds,
   type LngLat,
 } from "./map-geo";
 import { MapLayersPopover } from "./map-layers-popover";
@@ -104,6 +106,7 @@ const LAYER = {
   labels: "level-labels",
 };
 const NO_REGIONS: RegionRow[] = [];
+const FIT_OPTIONS = { padding: 16, maxZoom: 12 };
 const PULSE_SOURCE = "level-pulse-source";
 const ZOOMABLE = new Set(["location", "bus", "entity"]);
 const CLICK_LAYERS: ClickLayer[] = [
@@ -185,6 +188,7 @@ export function LevelMap() {
   const transformRequest = useMemo(() => cartoRequests(cartoKey), [cartoKey]);
 
   const mapRef = useRef<MapRef>(null);
+  const recordFrame = useRef<{ bounds: Bounds; zoom: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
   const [isHovering, setIsHovering] = useState(false);
@@ -209,7 +213,19 @@ export function LevelMap() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const observer = new ResizeObserver(() => mapRef.current?.resize());
+    const observer = new ResizeObserver(() => {
+      const map = mapRef.current;
+      if (!map) return;
+      map.resize({ resizing: true });
+      const frame = recordFrame.current;
+      if (frame && (map.isMoving() || frame.zoom === map.getZoom())) {
+        map.fitBounds(
+          frame.bounds,
+          { ...FIT_OPTIONS, duration: 0 },
+          { recordBounds: frame.bounds },
+        );
+      }
+    });
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
@@ -472,9 +488,9 @@ export function LevelMap() {
   // ---------------------------------------------------------- Fit
 
   const allBounds = useMemo(() => {
-    const found = boundsOf(points.values());
-    return found && padBounds(found, 0.04);
-  }, [points]);
+    if (busesData.status === "loading" || regionsData.status === "loading") return null;
+    return recordBounds(points.values(), regions);
+  }, [points, regions, busesData.status, regionsData.status]);
 
   const levelBounds = useMemo(() => {
     if (!zoomable) return null;
@@ -542,7 +558,11 @@ export function LevelMap() {
     const map = mapRef.current;
     if (!isLoaded || !map || !wanted) return;
     setIsManual(false);
-    map.fitBounds(wanted, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(
+      wanted,
+      { ...FIT_OPTIONS, duration: 600 },
+      { recordBounds: wanted === allBounds ? wanted : null },
+    );
     // wanted is rebuilt each render; wantedKey says when it changed.
   }, [isLoaded, wantedKey, refit]);
 
@@ -556,7 +576,7 @@ export function LevelMap() {
     );
     if (flyToSelection === 0 || !map || !bounds) return;
     setIsManual(false);
-    map.fitBounds(bounds, { padding: 16, duration: 600, maxZoom: 12 });
+    map.fitBounds(bounds, { ...FIT_OPTIONS, duration: 600 });
     // Only on a click's request: a selection changed elsewhere, or data arriving, never moves the camera.
   }, [flyToSelection]);
 
@@ -569,6 +589,14 @@ export function LevelMap() {
     setFit("all");
     setRefit((n) => n + 1);
   }, [appFocus, setMapFocus]);
+
+  const onMove = (event: ViewStateChangeEvent & { recordBounds?: Bounds | null }) => {
+    if ("resizing" in event) return;
+    recordFrame.current = event.recordBounds
+      ? { bounds: event.recordBounds, zoom: event.viewState.zoom }
+      : null;
+    setViewState(event.viewState);
+  };
 
   const onMoveStart = (event: ViewStateChangeEvent) => {
     // A move the user started (wheel, drag), not a fit.
@@ -713,8 +741,9 @@ export function LevelMap() {
         <Map
           ref={mapRef}
           {...viewState}
-          onMove={(event) => setViewState(event.viewState)}
+          onMove={onMove}
           onMoveStart={onMoveStart}
+          trackResize={false}
           onLoad={() => setIsLoaded(true)}
           onMouseMove={onMouseMove}
           onMouseLeave={() => {
