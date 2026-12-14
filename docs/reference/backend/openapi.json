@@ -3691,6 +3691,17 @@
             "type": "boolean",
             "title": "Enabled"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "max_messages": {
             "type": "integer",
             "title": "Max Messages"
@@ -3715,6 +3726,7 @@
         "type": "object",
         "required": [
           "enabled",
+          "model",
           "max_messages",
           "max_message_chars",
           "max_history_chars",
