@@ -8,11 +8,11 @@ import { Redirect, Route, Switch } from "wouter";
 import { SWRConfig } from "swr";
 import { AppToasts } from "./components/app-toasts";
 import { useSessionUser } from "./features/auth/session";
+import { ChatProvider } from "./features/project/components/ai-chat-view";
 import { HOME_ROUTES } from "./features/home/routes";
 import { useAppStore } from "./features/home/store";
 import { HomePage } from "./pages/home";
 import { LoginPage } from "./pages/login";
-import { ChatProvider } from "./features/project/components/ai-chat-view";
 import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
@@ -38,28 +38,34 @@ function App() {
   }
 
   return (
+    <ChatProvider key={user.claims.sub} userId={user.claims.sub}>
+      <SignedInApp />
+    </ChatProvider>
+  );
+}
+
+function SignedInApp() {
+  return (
     // One cache of record reads for every tab (record-data.ts).
     <SWRConfig value={recordSWRConfig}>
       <Tooltip.Provider delay={400} closeDelay={0}>
         <AppToasts>
-          <ChatProvider key={user.claims.sub} userId={user.claims.sub}>
-            <Switch>
-              <Route path="/login">
-                <Redirect to="/" replace />
+          <Switch>
+            <Route path="/login">
+              <Redirect to="/" replace />
+            </Route>
+            <Route path="/project/:projectId/:tab?/:detailId?">
+              <ProjectPage />
+            </Route>
+            {HOME_ROUTES.map((route) => (
+              <Route key={route.id} path={route.path}>
+                <HomePage />
               </Route>
-              <Route path="/project/:projectId/:tab?/:detailId?">
-                <ProjectPage />
-              </Route>
-              {HOME_ROUTES.map((route) => (
-                <Route key={route.id} path={route.path}>
-                  <HomePage />
-                </Route>
-              ))}
-              <Route>
-                <Redirect to="/" replace />
-              </Route>
-            </Switch>
-          </ChatProvider>
+            ))}
+            <Route>
+              <Redirect to="/" replace />
+            </Route>
+          </Switch>
         </AppToasts>
       </Tooltip.Provider>
     </SWRConfig>
