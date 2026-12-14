@@ -76,6 +76,7 @@ type InputBase = {
 
 /** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
 export type InputSpec =
+  | (InputBase & { type: "coordinate"; dim: string; default: string | number | null })
   | (InputBase & { type: "string"; default: string | null })
   | (InputBase & { type: "number"; default: number | null })
   | (InputBase & { type: "boolean"; default: boolean | null })
@@ -90,6 +91,7 @@ export type StepSettings = Record<string, unknown>;
 
 export type BlockStepDoc = {
   id: string;
+  select?: Record<string, string | number>;
   /** An expression such as `${{ inputs.mode == 'overnight' }}`. Only the backend evaluates it. */
   if: string | null;
   block: string;

@@ -24,7 +24,7 @@ export interface PeriodSpan {
   snapshots: number;
 }
 
-async function loadPeriods(handle: RecordHandle): Promise<PeriodSpan[]> {
+export async function loadPeriods(handle: RecordHandle): Promise<PeriodSpan[]> {
   const [shape] = await handle.serverQuery<{ type: string }>(
     `SELECT typeof(snapshot)::VARCHAR AS type FROM ${handle.name("dimensions.snapshot")} LIMIT 1`,
   );

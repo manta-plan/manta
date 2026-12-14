@@ -5,7 +5,12 @@
 import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
-import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
+import type {
+  PlaybookDetail,
+  PlaybookIssue,
+  RunInputs,
+  RunSettings,
+} from "../../utils/playbookTypes";
 import type { RunStep } from "./types";
 
 /**
@@ -14,6 +19,62 @@ import type { RunStep } from "./types";
  */
 export function getActiveSteps(detail: PlaybookDetail, skippedStepIds: string[]): PlaybookStep[] {
   return getPlaybookSteps(detail).filter((step) => !skippedStepIds.includes(step.id));
+}
+
+export function supportsCoverage(name: string): boolean {
+  return name === "capacity-expansion" || name === "capacity-expansion-plus-dispatch";
+}
+
+export function expectedCoverage(
+  detail: PlaybookDetail,
+  inputs: RunInputs,
+  resolved: RunSettings | undefined,
+  periods: string[],
+): string | null {
+  if (!supportsCoverage(detail.name) || !resolved || periods.length === 0 || periods.includes(""))
+    return null;
+
+  const dispatch = detail.name === "capacity-expansion-plus-dispatch";
+  const active = detail.doc.steps.filter((step) => Object.hasOwn(resolved, step.id));
+  const [cluster, expansion, last] = active;
+  if (active.length !== (dispatch ? 3 : 2)) return null;
+  if (
+    !("block" in cluster) ||
+    cluster.block !== "time_partition" ||
+    cluster.select?.period !== undefined
+  )
+    return null;
+  if (!("block" in expansion) || !expansion.select) return null;
+
+  const overnight = expansion.block === "overnight_capacity_expansion";
+  if (
+    !overnight &&
+    expansion.block !== "myopic_capacity_expansion" &&
+    expansion.block !== "perfect_capacity_expansion"
+  )
+    return null;
+  if (!overnight && expansion.select.period !== undefined) return null;
+  if (!overnight && !dispatch) return "Capacity results for all periods";
+
+  const name = dispatch ? "dispatch_period" : "period";
+  const spec = detail.inputs[name];
+  const selection = dispatch ? "${{ inputs.dispatch_period }}" : "${{ inputs.period }}";
+  if (spec?.type !== "coordinate" || spec.dim !== "period") return null;
+  if (overnight && expansion.select.period !== selection) return null;
+  if (
+    dispatch &&
+    (!("block" in last) ||
+      last.block !== "rolling_horizon_dispatch" ||
+      last.select?.period !== selection)
+  )
+    return null;
+
+  const period = Object.hasOwn(inputs, name) ? inputs[name] : spec.default;
+  if (typeof period !== "string" && typeof period !== "number") return null;
+  if (!periods.includes(String(period))) return "Selected period is not in this model";
+  if (!dispatch) return `Capacity results for ${period} only`;
+  if (overnight) return `Capacity and dispatch results for ${period} only`;
+  return `Capacity results for all periods · Dispatch results for ${period} only`;
 }
 
 /** The top-level steps among the step paths a check says are skipped. */

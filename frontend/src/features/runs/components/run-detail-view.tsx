@@ -7,16 +7,20 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import { LuArrowLeft, LuCircleDashed, LuCirclePlay } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
-import type { PlaybookIssue } from "../../../utils/playbookTypes";
+import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../../utils/playbookTypes";
+import { loadPeriods } from "../../level/periods";
 import { splitInputIssues } from "../../playbook-config/inputs";
 import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
+import { useRecordData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import {
   describeStepErrors,
+  expectedCoverage,
   getActiveSteps,
   getSkippedRunStepIds,
   getStepErrors,
+  supportsCoverage,
   toSentence,
 } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
@@ -53,6 +57,41 @@ function InputRow({ label, value, mono }: { label: string; value: string; mono?:
         {value}
       </dd>
     </div>
+  );
+}
+
+function DraftCoverage({
+  draft,
+  playbook,
+  resolved,
+}: {
+  draft: RunDraft;
+  playbook: PlaybookDetail;
+  resolved?: RunSettings;
+}) {
+  const record = useProjectStore((s) => s.record);
+  const handle =
+    record?.handle.project === draft.projectId && record.handle.store === draft.dataRecord.name
+      ? record.handle.withRevision(draft.dataRecord.revision_uuid)
+      : null;
+  const { data, error } = useRecordData("draft-periods", handle, [], loadPeriods);
+  const summary = error
+    ? "Could not load the model’s investment periods"
+    : data &&
+      expectedCoverage(
+        playbook,
+        draft.inputs,
+        resolved,
+        data.map((item) => item.period),
+      );
+
+  return (
+    <p
+      role="status"
+      className="text-surface-100 ml-auto text-right text-xs font-medium text-balance max-xl:max-w-52"
+    >
+      {summary}
+    </p>
   );
 }
 
@@ -314,6 +353,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         <h1 className="text-surface-50 min-w-0 truncate text-[13px] font-semibold">
           {draft?.playbook ?? (selected.kind === "run" ? selected.run.name : "")}
         </h1>
+        {draft && playbook && supportsCoverage(playbook.name) ? (
+          <DraftCoverage draft={draft} playbook={playbook} resolved={resolvedSettings} />
+        ) : null}
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
           <button
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
