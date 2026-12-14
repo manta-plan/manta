@@ -57,7 +57,8 @@ It assumes you have read [The parts of Manta](../parts.md).
   The data records of the Example project of each new account are a copy of the example data.
   The backend downloads that data from a public bucket at its first start, when `EXAMPLE_DATA_SEED` is on.
 - The backend calls two more outside services when they are set up:
-    - The chat sends questions to the language model provider at `CHAT_BASE_URL` and is off unless `CHAT_ENABLED` is on.
+    - The chat sends each question to the language model provider at `CHAT_BASE_URL`, with the earlier messages and the results of its lookups.
+      It is off unless `CHAT_ENABLED` is on.
     - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`.
       The backend answers `503` when it is not set.
 - The hosted instance pulls its images from GitHub Container Registry and the third-party images from their own registries.
