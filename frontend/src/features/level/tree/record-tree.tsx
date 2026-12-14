@@ -46,7 +46,7 @@ import {
   type RevealStep,
 } from "./tree-reveal";
 import { loadEntityPlace } from "../scenarios/change-sql";
-import { useLocationCountries } from "../map-graph/map-graph-data";
+import { NO_COUNTRIES, useLocationCountries } from "../map-graph/map-graph-data";
 
 // The record's tree beside its pages (Build and Inspect): Entities › type ›
 // carrier › entity, and Locations › (country ›) location › bus › entity, built by
@@ -68,7 +68,6 @@ const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, t
 // react-arborist indents from 0; rows start 12px in, like the other sidebar lists.
 const BASE_LEFT_PADDING = 12;
 const INITIAL_OPEN_STATE = { entities: true, locations: false };
-const NO_COUNTRIES = new Map<string, string>();
 
 /** Opens a level on the current tab, in place of the map's selection. */
 function useOpenLevel() {
@@ -258,9 +257,7 @@ export function RecordTree() {
       treeLocations(handle, period!),
     ),
   );
-  const countryData = useLocationCountries();
-  const countries =
-    useLastReady(countryData) ?? (countryData.status === "error" ? NO_COUNTRIES : null);
+  const countries = useLastReady(useLocationCountries()) ?? NO_COUNTRIES;
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Record<string, TreeNode[]>>({});
   const [search, setSearch] = useState("");
@@ -273,7 +270,7 @@ export function RecordTree() {
 
   const treeData = useMemo(
     () =>
-      record && counts && locations && countries
+      record && counts && locations
         ? buildTree(record, counts, locations, loaded, countries)
         : null,
     [counts, countries, loaded, locations, record],

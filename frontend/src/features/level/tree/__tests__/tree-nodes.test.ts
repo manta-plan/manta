@@ -33,6 +33,7 @@ import {
 } from "../tree-nodes";
 import { contains } from "../tree-queries";
 import { activateTreeRow } from "../tree-actions";
+import { NO_COUNTRIES } from "../../map-graph/map-graph-data";
 import type { NodeApi } from "react-arborist";
 
 const record = {
@@ -168,6 +169,22 @@ describe("buildTree by country", () => {
     ]);
     expect(buildTree(record, counts, withNone, {}, oneCountry)).toEqual(flat);
     expect(buildTree(record, counts, withNone, {}, new Map([["BE0 0", "HR"]]))).toEqual(flat);
+  });
+
+  it("is flat before the countries arrive, then groups the same location rows", () => {
+    const [, before] = buildTree(record, counts, withNone, {}, NO_COUNTRIES);
+    const locationIds = (nodes: TreeNode[]): string[] =>
+      nodes.flatMap((node) =>
+        node.kind === "location" ? [node.id] : locationIds(node.children ?? []),
+      );
+    expect(
+      before.children?.map((node) => node.kind),
+      "no countries yet: locations sit right under Locations",
+    ).toEqual(["location", "location", "location", "location"]);
+    expect(
+      new Set(locationIds(locs.children ?? [])),
+      "grouping keeps each location's id, so open folders and the marked row carry over",
+    ).toEqual(new Set(locationIds(before.children ?? [])));
   });
 });
 

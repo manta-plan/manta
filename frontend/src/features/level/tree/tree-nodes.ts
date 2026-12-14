@@ -143,7 +143,7 @@ function attach(nodes: TreeNode[], loaded: Record<string, TreeNode[]>): TreeNode
  */
 function byCountry(
   locations: TreeLocation[],
-  countries: Map<string, string>,
+  countries: ReadonlyMap<string, string>,
   locationNode: (item: TreeLocation) => TreeNode,
 ): TreeNode[] {
   const groups = new Map<string | null, TreeLocation[]>();
@@ -171,7 +171,7 @@ export function buildTree(
   counts: TreeCount[],
   locations: TreeLocation[],
   loaded: Record<string, TreeNode[]>,
-  countries: Map<string, string> = new Map(),
+  countries: ReadonlyMap<string, string> = new Map(),
 ): TreeNode[] {
   const byCtype = new Map<string, TreeCount[]>();
   for (const item of counts) byCtype.set(item.ctype, [...(byCtype.get(item.ctype) ?? []), item]);
