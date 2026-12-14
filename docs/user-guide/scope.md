@@ -66,7 +66,7 @@ Until those releases, Manta uses public data only and collects no personal infor
 The [security policy](https://github.com/manta-plan/manta/blob/main/SECURITY.md) states what Manta currently guarantees: nothing beyond best effort while it is in alpha.
 
 Manta is designed for the data it handles to move from public data to internal and confidential data.
-Keeping runs apart from each other is a security control, not only a convenience for operators.
+Keeping runs apart from each other is a security control, not only a convenience for administrators.
 A block runs its author's code, which is meant to run next to confidential grid data one day.
 [Open questions](../roadmap/open-questions.md#the-trust-boundary-for-third-party-blocks) lists what is still to decide about third-party blocks.
 

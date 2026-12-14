@@ -1,6 +1,6 @@
 ---
 tags:
-  - Operators
+  - Administrators
 ---
 
 <!--
@@ -12,7 +12,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta runs today as a Docker Compose stack in two places: a developer's laptop and one virtual machine for each hosted instance.
 This page explains what each place needs, what stays the same between them, and how a change to a running system is rolled out.
-It is for operators who know containers.
+It is for administrators who know containers.
 It assumes you have read [The parts of Manta](../parts.md).
 The [Installation](../../installation/index.md) pages show how to start the stack on a laptop.
 We plan to run Manta on Kubernetes as well.
@@ -27,7 +27,7 @@ For how a block environment becomes an image, see [Environments and playbook lib
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on a laptop.
-    It answers what the Compose stack starts, for operators.
+    It answers what the Compose stack starts, for administrators.
 
 The local stack is Docker Compose, from `docker/compose-dev-services.yaml`.
 [Architecture](../platform/architecture.md#the-running-system) draws its services and the connections between them.
@@ -64,7 +64,7 @@ The backend and the workers can therefore each restart without the other noticin
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on one virtual machine.
-    It answers what runs where on the hosted instance and what is open to the internet, for operators.
+    It answers what runs where on the hosted instance and what is open to the internet, for administrators.
 
 - Each hosted instance is one virtual machine on Google Cloud, at `<vm_name>.manta-plan.org`.
   [Test deployment](../../contributing/test-deployment.md) shows how the core team deploys it.
@@ -92,7 +92,7 @@ The backend and the workers can therefore each restart without the other noticin
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: From code to a running container.
-    It answers how a change, or a playbook library, becomes an image that runs, for operators.
+    It answers how a change, or a playbook library, becomes an image that runs, for administrators.
 
 - On a laptop, Compose builds Manta's own images from the checkout.
 - For a hosted instance, `.github/workflows/deploy.yml` runs by hand.
@@ -120,7 +120,7 @@ Kubernetes removes the pod afterwards.
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: Manta on Kubernetes.
-    It answers what runs in which namespace, for operators.
+    It answers what runs in which namespace, for administrators.
     It replaces the flowchart below.
 
 ```mermaid

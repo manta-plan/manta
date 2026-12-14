@@ -1,6 +1,6 @@
 ---
 tags:
-  - Operators
+  - Administrators
 ---
 
 <!--
@@ -11,7 +11,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # Trust boundaries
 
 This page explains which part of Manta runs where, what it can reach, and where untrusted data enters.
-It is for operators and reviewers of Manta's security.
+It is for administrators and reviewers of Manta's security.
 It assumes you have read [The parts of Manta](../parts.md).
 
 !!! warning "Work in progress"
@@ -22,7 +22,7 @@ It assumes you have read [The parts of Manta](../parts.md).
 !!! warning "Work in progress: diagram"
 
     A diagram is planned here: Trust boundaries.
-    It answers whose code runs where and what crosses each boundary, for operators.
+    It answers whose code runs where and what crosses each boundary, for administrators.
 
 ## Whose code runs where
 

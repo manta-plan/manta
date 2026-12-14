@@ -45,7 +45,7 @@ For Manta developers, who change the web app, the backend, or the runner.
 
 ## Deployment and security
 
-For operators, who deploy and run Manta, and for people who review its security.
+For administrators, who deploy and run Manta, and for people who review its security.
 
 - [Deployment](deployment/deployment.md): where Manta runs today, what each place requires, and what changes on Kubernetes.
 - [Trust boundaries](deployment/trust-boundaries.md): whose code runs where and what that code can reach.

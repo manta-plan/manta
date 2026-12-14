@@ -85,7 +85,7 @@ plugins:
         - Modelling tool developers
         - Data engineers
         - Manta developers
-        - Operators
+        - Administrators
   - autorefs
   - mkdocstrings:
       handlers:

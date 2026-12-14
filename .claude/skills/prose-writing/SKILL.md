@@ -30,7 +30,7 @@ No reader has read another page.
 | `Modelling tool developers` | People who maintain a modelling framework, a workflow, or a tool that a workflow uses, and want to run it in Manta | Python, their own framework, and their own workflow |
 | `Data engineers` | People who work on `datarecord`, the schema, or data that goes into Manta | Tables and schemas |
 | `Manta developers` | Backend and frontend developers | Web services and either Python or TypeScript |
-| `Operators` | People who deploy and run Manta or review its security | Containers, servers, and networks |
+| `Administrators` | People who deploy and run Manta or review its security | Containers, servers, and networks |
 
 A page with no tag is for the reader of its section: an app user in the user guide and a Manta developer elsewhere.
 Manta has no public release yet, so most readers of a page today change Manta or write blocks and playbooks for it.

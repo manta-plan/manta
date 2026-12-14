@@ -39,7 +39,7 @@ Currently Rai reads and explains, but you make every change yourself.
 
 Rai currently uses Gemini, a language model from Google.
 However, Rai is built with a flexible API that allows integrating Manta with other language models, including local ones.
-The operator can pick the model, as [Any model provider](#any-model-provider) describes.
+The administrator can pick the model, as [Any model provider](#any-model-provider) describes.
 
 ## What we plan
 
@@ -146,11 +146,11 @@ We plan to add a record of every action in Manta, with the user who took it and 
 
 Manta works with any language model that is served through the widely used OpenAI-compatible interface and supports tool calls.
 That includes a model that your organisation hosts on its own servers.
-The documentation search uses a second model, which turns text into vectors (an embedding model), and the operator picks its provider in the same way.
+The documentation search uses a second model, which turns text into vectors (an embedding model), and the administrator picks its provider in the same way.
 
 Manta stores no conversation and writes none to its logs.
 Your browser keeps the conversation in its tab for up to two hours after the last message and removes it when you sign out.
-Each question goes to the model provider that the operator picked, with the earlier messages and the results of the lookups.
+Each question goes to the model provider that the administrator picked, with the earlier messages and the results of the lookups.
 Each search of the documentation goes to the provider of the embedding model.
 
 An organisation that cannot send a study's data to an outside provider can therefore point Manta at models inside its own network, or switch the assistant off.
@@ -165,7 +165,7 @@ The table below shows what each kind of reader gains, today and with the planned
 | Modelling tool developers | You write blocks and playbooks with your own AI coding tool, because both are files in open formats. | Your coding tool reads the catalogue, checks a playbook, starts a run, and reads its log through the MCP server. |
 | Data engineers | You convert data to a data record with your own tools, because a data record is Parquet and JSON. | An assistant checks a model that you upload against the schema and explains each mismatch. |
 | Manta developers | You add a tool for Rai as a typed function over a service of the backend. | One set of tools serves Rai and the MCP server, so you write each tool once. |
-| Operators and security reviewers | You pick the model provider and can switch the assistant off. Manta limits each user's messages in a day. | You see every action of an assistant in the audit records, under the role of its user. |
+| Administrators and security reviewers | You pick the model provider and can switch the assistant off. Manta limits each user's messages in a day. | You see every action of an assistant in the audit records, under the role of its user. |
 | Funders and decision makers | The studies you rely on stay reproducible, because no language model computes a result. | Analysts answer a follow-up question in minutes, with the run behind each answer on record. |
 
 You can now tell the uses of AI that are in Manta today from the planned ones and judge how an answer from Manta's assistant can be checked.

@@ -27,12 +27,12 @@ Data is each project's model, scenarios, and results, which Manta keeps in one s
 
 The diagram below shows who works with Manta, its three areas, and the open-source projects that each area is built on.
 
-![Analysts and modellers run studies in a browser. Operators deploy and run an instance. Modelling tool developers write blocks and playbooks. Manta has three areas: the platform, data, and blocks and playbooks. The platform is built on Prefect, Keycloak, PostgreSQL, and SeaweedFS. Data is built on datarecord and DuckDB. Blocks and playbooks are built on a modelling framework, such as PyPSA, and a solver, such as HiGHS or a proprietary solver. Docker runs the parts of Manta, and each block, in containers. Kubernetes is planned to run them.](../static/diagrams/parts-neighbours.drawio.svg){ .diagram }
+![Analysts and modellers run studies in a browser. Administrators deploy and run an instance. Modelling tool developers write blocks and playbooks. Manta has three areas: the platform, data, and blocks and playbooks. The platform is built on Prefect, Keycloak, PostgreSQL, and SeaweedFS. Data is built on datarecord and DuckDB. Blocks and playbooks are built on a modelling framework, such as PyPSA, and a solver, such as HiGHS or a proprietary solver. Docker runs the parts of Manta, and each block, in containers. Kubernetes is planned to run them.](../static/diagrams/parts-neighbours.drawio.svg){ .diagram }
 
 Three groups of people work with Manta.
 Analysts and modellers run studies in a browser.
 Modelling tool developers write the analyses that those studies run.
-Operators deploy Manta and keep one installation of it running (an instance).
+Administrators deploy Manta and keep one installation of it running (an instance).
 To learn more about who Manta is built for, see [Users and scope](../user-guide/scope.md#who-uses-manta).
 
 Manta is built on existing open-source tools; it does not replace or rebuild them.
@@ -150,7 +150,7 @@ The web app reads a data record through the [datarecord session](#datarecord-ses
 
 ## Deployment files
 
-An operator starts an instance of Manta with the deployment files.
+An administrator starts an instance of Manta with the deployment files.
 Currently, they are Docker Compose files, GitHub workflows, and deployment scripts.
 They start Manta on a developer's laptop and on one virtual machine in the cloud for each hosted instance.
 We plan to deploy Manta with [Kubernetes](../roadmap/what-manta-will-become.md#kubernetes), in the cloud and on an organisation's own servers.
@@ -160,7 +160,7 @@ For more detail, see [Deployment](deployment/deployment.md).
 
 The diagram below shows which part each kind of contributor works in.
 
-![A modelling tool developer changes a block or a playbook in the playbook library and what a block or a playbook may declare in the playbook package. A data engineer changes how a data record is stored in datarecord and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend and how a run is scheduled in the runner. An operator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
+![A modelling tool developer changes a block or a playbook in the playbook library and what a block or a playbook may declare in the playbook package. A data engineer changes how a data record is stored in datarecord and the views that the web app queries in the datarecord session. A frontend developer changes a page or a chart in the web app. A backend developer changes a route or a check in the backend and how a run is scheduled in the runner. An administrator changes where and how Manta runs in the deployment files.](../static/diagrams/parts-contributions.drawio.svg){ .diagram }
 
 Each part has its own folder, its own tests, and its own guide, so a contributor to one part doesn't need to understand the others.
 Tests in the repository keep the parts separate.

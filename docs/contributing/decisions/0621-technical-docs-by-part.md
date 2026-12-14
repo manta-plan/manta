@@ -64,7 +64,7 @@ Six rules follow from that.
    A Roadmap section, `docs/roadmap/`, contains the pages about what is built, what is planned, and what is still open.
    The docs home page, `docs/index.md`, gets a reading path for each reader: an ordered list of links across those folders.
    Explanation pages get the reader tags that the how-to guides have.
-   Three tags are added: Everyone, Data engineers, and Operators.
+   Three tags are added: Everyone, Data engineers, and Administrators.
 4. A page describes Manta as it is built.
    One page, What Manta will become, describes what is planned.
    On every other page, planned text is in a section of its own, with a label that a person and the chat can both read.
@@ -114,7 +114,7 @@ The [plan](0621-technical-docs-by-part/plan.md) has the description of the first
 
 The table below shows the six readers and the tag each one has.
 Three of the tags came with PR #384.
-This ADR adds Everyone, Data engineers, and Operators.
+This ADR adds Everyone, Data engineers, and Administrators.
 
 | Tag                       | Who                                                                           | What they need from the technical docs                                         |
 | ------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -123,7 +123,7 @@ This ADR adds Everyone, Data engineers, and Operators.
 | Modelling tool developers | Maintainers of a modelling framework and authors of blocks and playbooks      | Blocks and playbooks, with no backend in the picture                           |
 | Data engineers            | People who work on `datarecord`, the schema, or data that goes into Manta     | The data record, its schema, and how each part reads the data                  |
 | Manta developers          | Backend and frontend developers                                               | The services, their interfaces, and what one part may assume about another     |
-| Operators                 | People who deploy and run Manta and people who review its security            | Where Manta runs, what it needs, and whose code can reach what                 |
+| Administrators            | People who deploy and run Manta and people who review its security            | Where Manta runs, what it needs, and whose code can reach what                 |
 
 ### Groups and pages
 
@@ -142,7 +142,7 @@ A group gets an `index.md` of its own when its list of pages outgrows that page.
 | Blocks and playbooks       | `playbooks/`  | Modelling tool developers | Why blocks and playbooks, Blocks, playbooks, and the catalogue, Environments and playbook libraries      |
 | Data                       | `data/`       | Data engineers            | Data records, The data schema, How the web app reads a data record                                    |
 | Platform                   | `platform/`   | Manta developers          | Architecture, The web app, The backend, Orchestration with Prefect, Run lifecycle, Sign-in and access |
-| Deployment and security    | `deployment/` | Operators                 | Deployment, Trust boundaries                                                                          |
+| Deployment and security    | `deployment/` | Administrators            | Deployment, Trust boundaries                                                                          |
 
 Eleven of the eighteen pages are new or are split from a longer page.
 Sixteen of the eighteen exist after the first pull request.

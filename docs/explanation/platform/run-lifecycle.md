@@ -323,7 +323,7 @@ The table below shows where each failure stops and who notices it.
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------- |
 | The input values or settings have issues      | The backend refuses the run with HTTP 422 and every issue. It queues nothing.                    | The user, at once                   |
 | Prefect is unreachable when a run starts      | `POST /v1/runs` fails, so the backend writes no `runs` row.                                      | The user, at once                   |
-| The `runs` row cannot be written              | The flow run has already started and runs without a row. The backend logs it as orphaned.     | The operator, from the backend log  |
+| The `runs` row cannot be written              | The flow run has already started and runs without a row. The backend logs it as orphaned.     | The administrator, from the backend log  |
 | A pool has no worker                          | The flow run waits as `SCHEDULED` with no end, which Prefect names `Late` once its start time has passed. | Nobody, unless someone watches the queue |
 | A block raises an exception                   | Its `run-block` flow run fails. `PrefectBlockRunner` raises an error naming the step and its flow run, so the playbook run fails. | The user, from the run's state and log |
 | A block exceeds [the block timeout](orchestration.md#how-long-a-run-may-take) | Its `run-block` flow run ends as timed out and its container is removed. The playbook run then ends as timed out, naming the step. | The user, from the run's state and log |

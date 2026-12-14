@@ -104,7 +104,7 @@ If you work on the web app, read these pages:
    The [frontend guide](contributing/frontend.md) sets out how to change it.
 5. The [REST API reference](reference/backend/rest-api.md) lists every route.
 
-### Operators
+### Administrators
 
 This path is for people who deploy and run Manta and for people who review its security.
 

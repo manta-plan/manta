@@ -61,7 +61,7 @@ Rationale about the code itself goes in the PR, not on a page.
   They write blocks and playbooks for Manta.
   `Data engineers` prepare and read the data records.
   `Manta developers` change Manta.
-  `Operators` deploy Manta and keep an instance running.
+  `Administrators` deploy Manta and keep an instance running.
 - How Manta works (`docs/explanation/`) contains the explanation pages, arranged by part of Manta.
   [Explanation pages](#explanation-pages) lists the groups and their readers.
 - Roadmap (`docs/roadmap/`) states what is built, what is planned, and what is still open, for every reader.
@@ -98,7 +98,7 @@ The table below shows each group, its subfolder of `docs/explanation/`, and the 
 | Blocks and playbooks | `playbooks/` | `Modelling tool developers` |
 | Data | `data/` | `Data engineers` |
 | Platform | `platform/` | `Manta developers` |
-| Deployment and security | `deployment/` | `Operators` |
+| Deployment and security | `deployment/` | `Administrators` |
 
 A subfolder appears with the first page that goes into it.
 The [plan of the ADR](../../../docs/contributing/decisions/0621-technical-docs-by-part/plan.md) lists the pages that are still to write.
