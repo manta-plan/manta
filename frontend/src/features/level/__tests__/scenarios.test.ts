@@ -240,6 +240,7 @@ describe("draftParent", () => {
       description: "",
       open: true,
       results: [],
+      aggregation: null,
     }) as Revision;
   const revisions = [
     revision("base", "scenario", null),

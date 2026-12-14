@@ -56,6 +56,7 @@ const revisionsOf = (project: string): StoreRevisions => {
       parent: name === "root" ? null : id("root"),
       status: "committed" as const,
       kind: null,
+      meta: {},
     })),
     references: [scenario("x", "root"), scenario("root", null), scenario("y", "root")],
   };
@@ -131,7 +132,13 @@ describe("the record slice", () => {
     );
     api.listRevisions.mockImplementation(async (project: string) => {
       const found = revisionsOf(project);
-      found.revisions.push({ id: "p1-run", parent: "p1-root", status: "committed", kind: null });
+      found.revisions.push({
+        id: "p1-run",
+        parent: "p1-root",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
       found.references.push({
         name: "run",
         kind: "result",
@@ -156,6 +163,44 @@ describe("the record slice", () => {
     expect(revisions.find((revision) => revision.name === "x")?.open).toBe(true);
   });
 
+  it("gives a run result what every step of its run merged before it solved", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      const step = (id: string, parent: string, meta: Record<string, unknown>) =>
+        ({ id, parent, status: "committed", kind: null, meta }) as const;
+      found.revisions.push(
+        step("p1-cluster", "p1-root", {}),
+        step("p1-expansion", "p1-cluster", {
+          aggregation: { snapshot: "seg_730", bus: "country" },
+        }),
+      );
+      found.references.push({
+        name: "run",
+        kind: "result",
+        revision: "p1-expansion",
+        base: "root",
+        label: "run",
+        description: null,
+      });
+      return found;
+    });
+
+    await get().refreshRevisions();
+
+    const revisions = get().record!.info.revisions;
+    expect(revisions.find((revision) => revision.name === "run")?.aggregation).toEqual({
+      snapshot: ["seg_730"],
+      bus: ["country"],
+    });
+    expect(
+      revisions.find((revision) => revision.name === "x")?.aggregation,
+      "a scenario is no solve",
+    ).toBeNull();
+  });
+
   it("registers the diff of a scenario that a refresh found, so its changes can be read", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
@@ -163,7 +208,13 @@ describe("the record slice", () => {
     expect(get().record!.handle.diffs.has("z"), "z does not exist yet").toBe(false);
     api.listRevisions.mockImplementation(async (project: string) => {
       const found = revisionsOf(project);
-      found.revisions.push({ id: "p1-z", parent: "p1-root", status: "committed", kind: null });
+      found.revisions.push({
+        id: "p1-z",
+        parent: "p1-root",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
       found.references.push({
         name: "z",
         kind: "scenario",

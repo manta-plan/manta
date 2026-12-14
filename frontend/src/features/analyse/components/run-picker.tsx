@@ -17,6 +17,7 @@ import {
   runShortName,
 } from "../lib/run-refs";
 import type { Run } from "../lib/run-source";
+import { AggregationMark } from "./aggregation-mark";
 import { ElementTooltipPopup } from "./element-icon-button";
 
 const itemClassName =
@@ -115,6 +116,7 @@ export function RunPickerMenu({
   const effective = value === undefined ? (inherited ?? null) : value;
   const isInherited = value === undefined && inheritsFrom !== undefined;
   const scenarios = scenariosOf(runs);
+  const selected = isInherited ? null : resolveRun(runs, effective);
   return (
     <Menu.Root>
       <Menu.Trigger
@@ -128,6 +130,7 @@ export function RunPickerMenu({
         <span className="truncate">{refText(runs, effective)}</span>
         <LuChevronDown size={11} className="shrink-0" aria-hidden />
       </Menu.Trigger>
+      {selected && <AggregationMark result={selected.id} labelled={!inheritsFrom} />}
       <Menu.Portal>
         <Menu.Positioner className="z-50 outline-none" sideOffset={4} align="start">
           <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-56 rounded-md border py-1 text-[12px] shadow-2xl shadow-black/50 outline-none">
