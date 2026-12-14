@@ -8,10 +8,7 @@ import {
   reconnectRecord,
 } from "../../lib/record-server/client";
 import {
-  getCarriers,
-  getEntityCounts,
-  getLocationZones,
-  getLocations,
+  getSetup,
   getScenarioChanges,
   getScenarioChangeValues,
 } from "../../lib/record-server/queries";
@@ -79,11 +76,8 @@ async function fetchScenario(
   scenario: string | null,
 ): Promise<ScenarioParts> {
   const handle = recordHandle.withRevision(revisionId(info, scenario));
-  const [carriers, entityCounts, locations, zones, changes] = await Promise.all([
-    getCarriers(handle),
-    getEntityCounts(handle),
-    getLocations(handle),
-    getLocationZones(handle),
+  const [{ carriers, entityCounts, locations, zones }, changes] = await Promise.all([
+    getSetup(handle),
     scenario ? getScenarioChangeValues(handle, scenario) : Promise.resolve(new Map()),
   ]);
   return {
