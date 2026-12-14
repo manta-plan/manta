@@ -68,6 +68,10 @@ export type NewDraftInput = {
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
 
+export function getDraftStartError(state: RunsState, draftId: string) {
+  return state.startError?.draftId === draftId ? state.startError : null;
+}
+
 export type RunsState = {
   /** The project the Run tab is open in; null until init. */
   projectId: string | null;
@@ -128,8 +132,7 @@ export type RunsState = {
 
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
-  startError: string | null;
-  startIssues: PlaybookIssue[];
+  startError: { draftId: string; message: string; issues: PlaybookIssue[] } | null;
 
   init: (projectId: string, owner: string) => Promise<void>;
   refresh: () => Promise<void>;
@@ -338,7 +341,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
     startingDraftId: null,
     startPhase: null,
     startError: null,
-    startIssues: [],
 
     init: async (projectId, owner) => {
       if (get().projectId !== projectId) {
@@ -666,7 +668,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
           drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
           resolvedSettings,
           startError: null,
-          startIssues: [],
         };
       }),
 
@@ -677,7 +678,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
           draft.id === id ? { ...draft, settings: { ...draft.settings, [stepId]: value } } : draft,
         ),
         startError: null,
-        startIssues: [],
       })),
 
     planDraft: async (id) => {
@@ -763,14 +763,14 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return null;
       }
 
+      const fail = (message: string, issues: PlaybookIssue[] = []) => {
+        set({ startError: { draftId: id, message, issues } });
+        return null;
+      };
       const detail = get().playbookDetails[draft.playbook];
 
       if (detail === undefined) {
-        set({
-          startError: "The playbook is still loading. Try again in a moment.",
-          startIssues: [],
-        });
-        return null;
+        return fail("The playbook is still loading. Try again in a moment.");
       }
 
       const stepErrorFor = (skippedStepIds: string[], resolved?: RunSettings) =>
@@ -778,11 +778,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
       const stepError = stepErrorFor(get().draftSkippedSteps[id] ?? [], get().resolvedSettings[id]);
 
       if (stepError !== null) {
-        set({ startError: stepError, startIssues: [] });
-        return null;
+        return fail(stepError);
       }
 
-      set({ startingDraftId: id, startPhase: "validating", startError: null, startIssues: [] });
+      set({ startingDraftId: id, startPhase: "validating", startError: null });
 
       // Values are taken before the first await and used after it.
       const request = {
@@ -807,12 +806,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
           }
 
           if (!result.valid) {
-            set({
-              startError:
-                "This configuration cannot be run yet. Please resolve the following issues:",
-              startIssues: result.issues,
-            });
-            return null;
+            return fail(
+              "This configuration cannot be run yet. Please resolve the following issues:",
+              result.issues,
+            );
           }
 
           // The local check leaves out what an expression sets until it is resolved: it is now.
@@ -822,14 +819,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
           );
 
           if (resolvedError !== null) {
-            set({ startError: resolvedError, startIssues: [] });
-            return null;
+            return fail(resolvedError);
           }
         } catch (error) {
-          set({
-            startError: toMessage(error, "Unable to validate the configuration. Please try again."),
-          });
-          return null;
+          return fail(toMessage(error, "Unable to validate the configuration. Please try again."));
         }
 
         set({ startPhase: "submitting" });
@@ -855,8 +848,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             scenario: draft.scenarioId,
           });
         } catch (error) {
-          set({ startError: toMessage(error, "Failed to create run.") });
-          return null;
+          return fail(toMessage(error, "Failed to create run."));
         }
 
         set((state) => ({
@@ -873,7 +865,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    clearStartError: () => set({ startError: null, startIssues: [] }),
+    clearStartError: () => set({ startError: null }),
 
     stopRun: async (runId) => {
       if (get().stoppingRunIds[runId] === true) {
