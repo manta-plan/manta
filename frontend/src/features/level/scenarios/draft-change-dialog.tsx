@@ -44,7 +44,7 @@ const FORM_ID = "draft-change-form";
 // entity of a type (narrowed by carrier and location), set to a value or
 // multiplied or added to. Opened from the Scenarios panel and a level page's
 // "Change…", prefilled with what it was opened on (else the open level).
-// Matches are the entities active in the period shown, as on the pages.
+// Matches are the entities active in the period shown, as on the pages. A saved filter keeps that period.
 
 const NEW_DRAFT = "__new__";
 const ANY = "__any__";
@@ -161,6 +161,7 @@ export function DraftChangeDialog() {
         ctype,
         carrier: carrier === ANY ? null : carrier,
         location: location === ANY ? null : location,
+        ...(period === null ? {} : { period }),
       }
     : null;
   const target: DraftChangeTarget | null = mode === "entity" && seedEntity ? seedEntity : filter;
