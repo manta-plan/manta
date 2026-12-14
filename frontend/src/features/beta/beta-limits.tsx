@@ -4,6 +4,7 @@
 
 import { Dialog } from "@base-ui/react/dialog";
 import { DOCUMENTATION_URL } from "../../components/documentation-link";
+import { MantaLogo } from "../home/components/manta-logo";
 import { useTourUserId } from "../tours/first-use";
 import { markBetaLimitsSeen, useBetaLimitsDue } from "./beta-limits-seen";
 
@@ -64,12 +65,17 @@ export function BetaLimitsDialog() {
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none">
-          <Dialog.Title className="text-surface-50 mb-2 text-[15px] font-semibold">
-            {BETA_LIMITS_TITLE}
-          </Dialog.Title>
-          <Dialog.Description render={<div />}>
-            <BetaLimits />
-          </Dialog.Description>
+          <div className="flex justify-center pb-4">
+            <MantaLogo />
+          </div>
+          <div className="border-surface-600 border-t pt-4">
+            <Dialog.Title className="text-surface-50 mb-2 text-[15px] font-semibold">
+              {BETA_LIMITS_TITLE}
+            </Dialog.Title>
+            <Dialog.Description render={<div />}>
+              <BetaLimits />
+            </Dialog.Description>
+          </div>
           <div className="mt-5 flex justify-end">
             <Dialog.Close className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 h-8 rounded px-3 text-[12px] font-medium text-white outline-none focus-visible:outline-2 focus-visible:outline-offset-2">
               Got it
