@@ -4,6 +4,7 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DOCUMENTATION_URL } from "../../../../components/documentation-link";
 import {
   chatReducer,
   initialChatState,
@@ -182,37 +183,74 @@ describe("AiChatPanel", () => {
     expect(html).not.toContain("Retry");
   });
 
-  it("lists numbered sources as text, in order, without a link", () => {
+  it("links numbered sources in order to the published page and index sections", () => {
     const html = render({
       chat: chatAfter(
-        { type: "text_delta", text: "Start it from the Run tab [1]." },
+        { type: "text_delta", text: "See the scenario definition [1]." },
         {
           type: "citation",
           index: 2,
-          title: "Inspect",
-          heading_path: "Inspect › Charts",
-          url: "user-guide/inspect.md#charts",
+          title: "User guide",
+          heading_path: "User guide › Next steps",
+          url: "user-guide/index.md#next-steps",
         },
         {
           type: "citation",
           index: 1,
-          title: "Run",
-          heading_path: "Run › Start a run",
-          url: "user-guide/run.md#start-a-run",
+          title: "Concepts",
+          heading_path: "Concepts > Scenario",
+          url: "user-guide/concepts.md#scenario",
         },
         { type: "done", finish_reason: "stop" },
       ),
     });
 
     expect(html).toContain("Sources");
-    expect(html).toContain("[1]");
-    expect(html).toContain("Run › Start a run");
-    expect(html.indexOf("Run › Start a run")).toBeLessThan(html.indexOf("Inspect › Charts"));
-    expect(
-      html.slice(html.indexOf("Sources"), html.indexOf("Rai is AI and can make mistakes")),
-      "sources are text, not links",
-    ).not.toContain("<a ");
-    expect(html).not.toContain("user-guide/run.md");
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources).toMatch(
+      /\[1\].*>Concepts &gt; Scenario<\/a>.*\[2\].*>User guide › Next steps<\/a>/,
+    );
+    const links = Array.from(sources.matchAll(/<a [^>]*>/g), ([tag]) => tag);
+    expect(links).toHaveLength(2);
+    expect(links[0]).toContain(`href="${DOCUMENTATION_URL}user-guide/concepts/#scenario"`);
+    expect(links[1]).toContain(`href="${DOCUMENTATION_URL}user-guide/#next-steps"`);
+    for (const link of links) {
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener noreferrer"');
+    }
+  });
+
+  it("links the root index without repeating its title", () => {
+    const html = render({
+      chat: chatAfter(
+        { type: "citation", index: 1, title: "Manta", heading_path: "Manta", url: "index.md" },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain(`href="${DOCUMENTATION_URL}"`);
+    expect(html).toContain(">Manta</a>");
+  });
+
+  it.each([
+    "https://example.org/page.md",
+    "//example.org/page.md",
+    "javascript:alert(1)",
+    "/page.md",
+    "../page.md",
+    "%2e%2e/page.md",
+    "",
+  ])("keeps an invalid source unlinked for %j", (url) => {
+    const html = render({
+      chat: chatAfter(
+        { type: "citation", index: 1, title: "Concepts", heading_path: "", url },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources).toContain("Concepts (link unavailable)");
+    expect(sources).not.toContain("<a ");
   });
 
   it("shows an error as an alert with a retry", () => {

@@ -28,6 +28,7 @@ import { isRunResult, writeScenarioToUrl } from "../features/project/lib/record-
 import { startProjectTabTour } from "../features/project/lib/project-tab-tours";
 import { useProjectStore } from "../features/project/store/project-store";
 import { RunsView } from "../features/runs/components/runs-view";
+import { useBetaLimitsDue } from "../features/beta/beta-limits-seen";
 import { markTourSeen, nextProjectFirstUseTour, useTourUserId } from "../features/tours/first-use";
 import { enterTourPage, isTourRunning, leaveTourPage } from "../features/tours/tour-runner";
 
@@ -132,8 +133,9 @@ export function ProjectPage() {
 
   const tourUserId = useTourUserId();
   const isTabReadyForTour = recordStatus === "ready";
+  const isBetaLimitsDue = useBetaLimitsDue();
   useEffect(() => {
-    if (!tourUserId || !isTabReadyForTour) return;
+    if (!tourUserId || !isTabReadyForTour || isBetaLimitsDue) return;
     if (isTourRunning() || useProjectStore.getState().isWelcomeDialogOpen) return;
     const due = nextProjectFirstUseTour(tourUserId, activeTab);
     if (due === "project") {
@@ -141,7 +143,7 @@ export function ProjectPage() {
     } else if (due !== null) {
       startProjectTabTour(due, () => markTourSeen(tourUserId, due));
     }
-  }, [activeTab, isTabReadyForTour, openWelcomeDialog, tourUserId]);
+  }, [activeTab, isBetaLimitsDue, isTabReadyForTour, openWelcomeDialog, tourUserId]);
 
   // /project/:id, and any tab that isn't one, opens Build (keeping `?scenario=`).
   if (!tab || !TABS.includes(tab)) {

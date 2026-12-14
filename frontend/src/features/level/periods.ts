@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useMemo } from "react";
-import { useShownData } from "../project/lib/record-data";
+import { useShownData, useShownHandle } from "../project/lib/record-data";
+import { useRecordPageTab } from "../project/lib/use-record-page";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
@@ -24,7 +25,12 @@ export interface PeriodSpan {
   snapshots: number;
 }
 
-async function loadPeriods(handle: RecordHandle): Promise<PeriodSpan[]> {
+type PeriodOption = PeriodSpan & { disabled?: boolean };
+
+export async function loadPeriods(
+  handle: RecordHandle,
+  mode: "build" | "result" | "unselected",
+): Promise<PeriodOption[]> {
   const [shape] = await handle.serverQuery<{ type: string }>(
     `SELECT typeof(snapshot)::VARCHAR AS type FROM ${handle.name("dimensions.snapshot")} LIMIT 1`,
   );
@@ -35,37 +41,58 @@ async function loadPeriods(handle: RecordHandle): Promise<PeriodSpan[]> {
              strftime(max(snapshot), '%Y-%m-%dT%H:%M:00Z') AS "end",
              count(*)::INTEGER AS snapshots
       FROM ${handle.name("dimensions.snapshot")}`);
-  return handle.serverQuery<PeriodSpan>(`
+  const periods = await handle.serverQuery<PeriodSpan>(`
     SELECT snapshot.period::VARCHAR AS period,
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
            strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
            count(*)::INTEGER AS snapshots
     FROM ${handle.name("dimensions.snapshot")}
     GROUP BY ALL ORDER BY min(snapshot.period)`);
+  if (mode === "build") return periods;
+  const solved = new Set<string>();
+  if (mode === "result" && (await handle.register()).views.attributes?.includes("p")) {
+    const rows = await handle.serverQuery<{ period: string }>(`
+      SELECT DISTINCT snapshot.period::VARCHAR AS period
+      FROM ${handle.name("attributes.p")}
+      WHERE snapshot IS NOT NULL`);
+    for (const row of rows) solved.add(row.period);
+  }
+  return periods.map((span) => ({ ...span, disabled: !solved.has(span.period) }));
 }
 
-/** The periods (none shown to the user for NO_PERIOD), and the one shown (kept valid: the first when the shown one isn't the record's). */
+export function selectedSpan(periods: PeriodOption[], period: string | null) {
+  return (
+    periods.find((item) => item.period === period && !item.disabled) ??
+    periods.find((item) => !item.disabled) ??
+    null
+  );
+}
+
 export function usePeriods(): {
-  periods: PeriodSpan[];
+  periods: PeriodOption[];
   period: string | null;
   span: PeriodSpan | null;
   isLoading: boolean;
   error: string | null;
 } {
-  const data = useShownData("level-periods", [], loadPeriods);
+  const { handle, isResult } = useShownHandle();
+  const mode = useRecordPageTab() === "build" ? "build" : isResult ? "result" : "unselected";
+  const data = useShownData("level-periods", handle && [mode, handle.revision], (shown) =>
+    loadPeriods(shown, mode),
+  );
   const ready = data.status === "ready" ? data.data : null;
   const periods = useMemo(() => ready ?? [], [ready]);
   const period = useLevelStore((s) => s.period);
   const setPeriod = useLevelStore((s) => s.setPeriod);
-  const valid = periods.some((item) => item.period === period);
+  const span = selectedSpan(periods, period);
+  const shown = span?.period ?? null;
   useEffect(() => {
-    if (!valid && periods.length > 0) setPeriod(periods[0].period);
-  }, [periods, setPeriod, valid]);
-  const shown = valid ? period : (periods[0]?.period ?? null);
+    if (shown !== null && shown !== period) setPeriod(shown);
+  }, [period, setPeriod, shown]);
   return {
     periods,
     period: shown,
-    span: periods.find((item) => item.period === shown) ?? null,
+    span,
     isLoading: data.status === "loading",
     error: data.status === "error" ? data.error : null,
   };
@@ -74,7 +101,7 @@ export function usePeriods(): {
 /** What a level's queries read: the level, the period and window, the map's selection. Null until the periods are read. */
 export function useLevelScope(level: Level): LevelQueryScope | null {
   const { period } = usePeriods();
-  const timeWindow = useLevelStore((s) => s.timeWindow);
+  const timeWindow = useLevelStore((s) => (s.period === period ? s.timeWindow : null));
   const locations = useLevelStore((s) => s.selectedLocations);
   const lines = useLevelStore((s) => s.selectedLines);
   const filter = useCrossFilter(level);
