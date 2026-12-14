@@ -21,7 +21,7 @@ class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
     segments: int = Field(2, ge=1, le=10)
     """Number of straight lines per flow direction. Each adds two constraints per line or
     transformer and snapshot, so fewer segments give a smaller model but a rougher
-    approximation. A line that carries less than 1/(2 × `segments`) of its largest
+    approximation. A line that carries less than 1/(2 x `segments`) of its largest
     possible flow has no losses: with 2 segments, less than a quarter."""
 
 
@@ -56,7 +56,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # to maintain it manually.
     model_config = ConfigDict(title="Rolling Horizon Optimisation")
 
-    horizon_hours: float = Field(default=336, gt=0, le=8784)
+    horizon_hours: int = Field(default=336, gt=0, le=8784)
     """Hours of each window to solve at once.
 
     It must be a whole number of snapshots of the network solved. Solved by a time
@@ -64,7 +64,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     and must be a whole number.
     """
 
-    overlap_hours: float = Field(default=168, ge=0)
+    overlap_hours: int = Field(default=168, ge=0)
     """Hours that each window shares with the next, so each window moves forward by
     `horizon_hours` less this.
 
@@ -132,14 +132,14 @@ class PyPSAOptimizeBlockConfig(ConfigSchema):
 class LoadSheddingConfig(ConfigSchema):
     model_config = ConfigDict(title="Load Shedding")
 
-    marginal_cost: float = Field(100.0, ge=0.0, le=1e4)
+    marginal_cost: float = Field(1.0e2, ge=0.0, le=1.0e4)
     """Cost of shedding one unit of load, in the model's currency per unit that `scale` sets:
     with the default `scale`, per kWh."""
 
-    p_nom: float = Field(1e9, ge=0.0, le=1e10, title="Capacity (`p_nom`)")
+    p_nom: float = Field(1.0e9, ge=0.0, le=1.0e10, title="Capacity (`p_nom`)")
     """Most load each bus can shed, in the unit that `scale` sets: with the default `scale`, kW."""
 
-    scale: float = Field(1e-3, gt=0.0, le=1.0)
+    scale: float = Field(1.0e-03, gt=1.0e-06, le=1.0e06)
     """Scale of shed load against the model's power unit. The default 1e-3 measures shed load
     in kW where the model uses MW."""
 
