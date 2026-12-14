@@ -243,7 +243,7 @@ services:
       KC_HOSTNAME: localhost
       # The login of the user manta-realm.json creates. The realm file is only
       # imported into a fresh database, so on an instance that has data a new
-      # value needs a deployment with reset_data.
+      # value needs a deployment with reset_data and reset_accounts.
       MANTA_ADMIN_USERNAME: ${MANTA_ADMIN_USERNAME:-manta-admin}
       MANTA_ADMIN_PASSWORD: ${MANTA_ADMIN_PASSWORD:-manta-admin}
     ports:
