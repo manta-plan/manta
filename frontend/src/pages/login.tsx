@@ -125,7 +125,7 @@ export function LoginPage() {
                 <FiCheck className="size-3" strokeWidth={3} aria-hidden="true" />
               </Checkbox.Indicator>
             </Checkbox.Root>
-            Remember me
+            Stay signed in
           </label>
 
           {signInError !== null ? (
