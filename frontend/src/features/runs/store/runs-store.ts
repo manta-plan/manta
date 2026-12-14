@@ -87,9 +87,12 @@ export type RunsState = {
   runsError: string | null;
   selectedStatuses: RunStatus[];
   /** What the search box holds. */
-  searchRunId: string;
-  /** The search that is applied; "" for none. */
-  activeSearchRunId: string;
+  searchText: string;
+  /**
+   * The search that is applied; "" for none. The backend looks for it in a run's UUID, playbook,
+   * data record and scenario, and the sidebar in a draft's (see draftMatchesSearch).
+   */
+  activeSearch: string;
   expandedRunId: string | null;
   expandedRuns: Record<string, ExpandedRunState>;
   /** A run opened by its URL that is not on the page loaded; null if the backend has none. */
@@ -137,7 +140,7 @@ export type RunsState = {
   init: (projectId: string, owner: string) => Promise<void>;
   refresh: () => Promise<void>;
   setSelectedStatuses: (statuses: RunStatus[]) => Promise<void>;
-  setSearchRunId: (text: string) => void;
+  setSearchText: (text: string) => void;
   submitSearch: () => Promise<void>;
   clearSearch: () => Promise<void>;
   goToPreviousPage: () => Promise<void>;
@@ -230,6 +233,7 @@ const detailRequests = new Set<string>();
 
 export const useRunsStore = create<RunsState>((set, get) => {
   async function loadPage(project: string, offset: number, selected: RunStatus[]) {
+    const search = get().activeSearch;
     const request = ++latestListRequest;
     const { serverStatuses, isDraftOnly } = splitStatusFilter(selected);
 
@@ -251,6 +255,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         limit: runsPageSize,
         offset,
         statuses: serverStatuses,
+        search,
       });
 
       if (request === latestListRequest) {
@@ -274,36 +279,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
     }
   }
 
-  async function loadSearch(project: string, runId: string) {
-    const request = ++latestListRequest;
-
-    set({ isRefreshingRuns: true, runsError: null });
-
-    try {
-      const [run, summary] = await Promise.all([
-        getProjectRun(project, runId),
-        getRunSummary(project),
-      ]);
-
-      if (request === latestListRequest) {
-        set({
-          runs: run === null ? [] : [toRunListItem(run, get().owner)],
-          runsTotal: run === null ? 0 : 1,
-          runsOffset: 0,
-          runSummary: summary,
-        });
-      }
-    } catch (error) {
-      if (request === latestListRequest) {
-        set({ runsError: toMessage(error, "Failed to search run.") });
-      }
-    } finally {
-      if (request === latestListRequest) {
-        set({ isRefreshingRuns: false });
-      }
-    }
-  }
-
   return {
     projectId: null,
     owner: "",
@@ -314,8 +289,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
     isRefreshingRuns: false,
     runsError: null,
     selectedStatuses: [],
-    searchRunId: "",
-    activeSearchRunId: "",
+    searchText: "",
+    activeSearch: "",
     expandedRunId: null,
     expandedRuns: {},
     lookedUpRun: null,
@@ -351,8 +326,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
           owner,
           runsOffset: 0,
           selectedStatuses: [],
-          searchRunId: "",
-          activeSearchRunId: "",
+          searchText: "",
+          activeSearch: "",
           expandedRunId: null,
           expandedRuns: {},
           lookedUpRun: null,
@@ -372,18 +347,13 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
-      const { activeSearchRunId, runsOffset, selectedStatuses } = get();
-
-      if (activeSearchRunId.length > 0) {
-        await loadSearch(project, activeSearchRunId);
-        return;
-      }
+      const { runsOffset, selectedStatuses } = get();
 
       await loadPage(project, runsOffset, selectedStatuses);
     },
 
     setSelectedStatuses: async (statuses) => {
-      set({ selectedStatuses: statuses, searchRunId: "", activeSearchRunId: "", runsOffset: 0 });
+      set({ selectedStatuses: statuses, runsOffset: 0 });
 
       const project = get().projectId;
 
@@ -392,28 +362,21 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    setSearchRunId: (text) => set({ searchRunId: text }),
+    setSearchText: (text) => set({ searchText: text }),
 
     submitSearch: async () => {
-      const runId = get().searchRunId.trim();
       const project = get().projectId;
 
       if (project === null) {
         return;
       }
 
-      if (runId.length === 0) {
-        set({ activeSearchRunId: "", runsOffset: 0 });
-        await loadPage(project, 0, get().selectedStatuses);
-        return;
-      }
-
-      set({ selectedStatuses: [], activeSearchRunId: runId });
-      await loadSearch(project, runId);
+      set({ activeSearch: get().searchText.trim(), runsOffset: 0 });
+      await loadPage(project, 0, get().selectedStatuses);
     },
 
     clearSearch: async () => {
-      set({ searchRunId: "", activeSearchRunId: "", runsOffset: 0 });
+      set({ searchText: "", activeSearch: "", runsOffset: 0 });
 
       const project = get().projectId;
 
@@ -853,8 +816,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
         set((state) => ({
           drafts: state.drafts.filter((item) => item.id !== id),
-          searchRunId: "",
-          activeSearchRunId: "",
+          searchText: "",
+          activeSearch: "",
           runsOffset: 0,
         }));
         await loadPage(draft.projectId, 0, get().selectedStatuses);

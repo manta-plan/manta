@@ -167,9 +167,9 @@ describe("loading runs", () => {
 });
 
 describe("filtering", () => {
-  it("asks the backend for the selected states, back on the first page and without a search", async () => {
+  it("asks the backend for the selected states, back on the first page", async () => {
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a", "FAILED")]));
-    useRunsStore.setState({ runsOffset: 20, searchRunId: "x", activeSearchRunId: "x" });
+    useRunsStore.setState({ runsOffset: 20 });
 
     await useRunsStore.getState().setSelectedStatuses(["FAILED", "CRASHED"]);
 
@@ -177,9 +177,8 @@ describe("filtering", () => {
       limit: runsPageSize,
       offset: 0,
       statuses: ["FAILED", "CRASHED"],
+      search: "",
     });
-    expect(useRunsStore.getState().activeSearchRunId).toBe("");
-    expect(useRunsStore.getState().searchRunId).toBe("");
   });
 
   it("never sends Draft to the backend", async () => {
@@ -203,37 +202,85 @@ describe("filtering", () => {
 });
 
 describe("searching", () => {
-  it("looks a run up by its UUID and clears the status filter", async () => {
-    vi.mocked(runsApi.getProjectRun).mockResolvedValue(run("abc"));
-    useRunsStore.setState({ selectedStatuses: ["FAILED"], searchRunId: "  abc " });
+  it("asks the backend for the runs that contain the text, from the first page", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("abc")]));
+    useRunsStore.setState({ runsOffset: 20, searchText: "  capac " });
 
     await useRunsStore.getState().submitSearch();
 
     const state = useRunsStore.getState();
-    expect(runsApi.getProjectRun).toHaveBeenCalledWith(project, "abc");
-    expect(state.selectedStatuses).toEqual([]);
-    expect(state.activeSearchRunId).toBe("abc");
+    expect(runsApi.listRuns).toHaveBeenCalledWith(project, {
+      limit: runsPageSize,
+      offset: 0,
+      statuses: [],
+      search: "capac",
+    });
+    expect(runsApi.getProjectRun).not.toHaveBeenCalled();
+    expect(state.activeSearch).toBe("capac");
     expect(state.runs.map((item) => item.id)).toEqual(["abc"]);
   });
 
-  it("shows no run when the UUID is unknown", async () => {
-    vi.mocked(runsApi.getProjectRun).mockResolvedValue(null);
-    useRunsStore.setState({ searchRunId: "nope" });
+  it("keeps the status filter, and the search when the filter changes", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([]));
+    useRunsStore.setState({
+      selectedStatuses: ["FAILED"],
+      searchText: "capac",
+    });
 
     await useRunsStore.getState().submitSearch();
+    await useRunsStore.getState().setSelectedStatuses(["RUNNING"]);
 
-    expect(useRunsStore.getState().runs).toEqual([]);
-    expect(useRunsStore.getState().runsTotal).toBe(0);
+    expect(vi.mocked(runsApi.listRuns).mock.calls.map(([, params]) => params)).toEqual([
+      { limit: runsPageSize, offset: 0, statuses: ["FAILED"], search: "capac" },
+      {
+        limit: runsPageSize,
+        offset: 0,
+        statuses: ["RUNNING"],
+        search: "capac",
+      },
+    ]);
+  });
+
+  it("keeps the search from page to page", async () => {
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a")], { total: 25 }));
+    useRunsStore.setState({ searchText: "capac" });
+
+    await useRunsStore.getState().submitSearch();
+    await useRunsStore.getState().goToNextPage();
+
+    expect(runsApi.listRuns).toHaveBeenLastCalledWith(project, {
+      limit: runsPageSize,
+      offset: runsPageSize,
+      statuses: [],
+      search: "capac",
+    });
+  });
+
+  it("drops the error of a failed search once the search is cleared", async () => {
+    vi.mocked(runsApi.listRuns).mockRejectedValueOnce(new ApiError(422, "status 422"));
+    useRunsStore.setState({ searchText: "capac" });
+
+    await useRunsStore.getState().submitSearch();
+    expect(useRunsStore.getState().runsError).not.toBeNull();
+
+    vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a")]));
+    await useRunsStore.getState().clearSearch();
+
+    expect(useRunsStore.getState().runsError).toBeNull();
+    expect(runsApi.listRuns).toHaveBeenLastCalledWith(
+      project,
+      expect.objectContaining({ search: "" }),
+    );
   });
 
   it("returns to the list when the search is empty", async () => {
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("a")]));
-    useRunsStore.setState({ searchRunId: "  ", activeSearchRunId: "old" });
+    useRunsStore.setState({ searchText: "  ", activeSearch: "old" });
 
     await useRunsStore.getState().submitSearch();
 
-    expect(useRunsStore.getState().activeSearchRunId).toBe("");
-    expect(runsApi.listRuns).toHaveBeenCalled();
+    expect(useRunsStore.getState().activeSearch).toBe("");
+    expect(runsApi.listRuns).toHaveBeenCalledWith(project, expect.objectContaining({ search: "" }));
   });
 });
 
@@ -789,7 +836,9 @@ describe("run details", () => {
 
       const expanded = useRunsStore.getState().expandedRuns.a;
       expect(expanded.error, "the first read starts from an empty log").toBeNull();
-      expect(expanded.stepLogs).toEqual({ constructor: ["constructor line 1"] });
+      expect(expanded.stepLogs).toEqual({
+        constructor: ["constructor line 1"],
+      });
     });
 
     it("keeps the lines of a newer refresh when an older one answers last", async () => {
@@ -940,7 +989,10 @@ describe("playbooks", () => {
 
   it("can load again after an error", async () => {
     vi.mocked(playbooksApi.listPlaybooks).mockRejectedValueOnce(new Error("offline"));
-    vi.mocked(playbooksApi.listPlaybooks).mockResolvedValueOnce({ items: [], total: 0 });
+    vi.mocked(playbooksApi.listPlaybooks).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+    });
 
     await useRunsStore.getState().loadPlaybooks();
     expect(useRunsStore.getState().playbooksError).toBe("Offline");

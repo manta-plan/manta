@@ -595,6 +595,22 @@ def _normalize_status_filters(status_filters: list[str] | None) -> set[str] | No
     return normalized_status_filters or None
 
 
+def _matches_search(run_result: GetRunResult, search: str | None) -> bool:
+    """Whether `search` is in the run's UUID, its playbook, its scenario, the name of its
+    data record or a member the record is narrowed to, whatever the case. Every run matches
+    no search."""
+    needle = (search or "").strip().casefold()
+    data_record = run_result.data_record
+    searched = [
+        str(run_result.uuid),
+        run_result.playbook,
+        run_result.scenario or "",
+        data_record.store_url.rstrip("/").rsplit("/", 1)[-1],
+        *data_record.selection.values(),
+    ]
+    return any(needle in text.casefold() for text in searched)
+
+
 def _build_run_summary(run_results: list[GetRunResult]) -> GetRunSummaryResult:
     statuses: dict[str, int] = {}
 
@@ -809,11 +825,13 @@ class RunService:
         user: AuthenticatedUserResult,
         scenario: str | None = None,
         stores: DatarecordStoreService | None = None,
+        search: str | None = None,
     ) -> ListRunsResult:
-        """A page of the project's runs, newest first, or oldest first by `number` when
-        `scenario` names one. Without `stores` the runs carry the scenario they were created
-        with, but no number or result revision, and none of a run created without one. The
-        store service is passed in, not injected."""
+        """A page of the project's runs that have one of `status_filters` and match `search`
+        (see _matches_search), newest first, or oldest first by `number` when `scenario`
+        names one. The summary counts all the project's runs. Without `stores` the runs carry
+        the scenario they were created with, but no number or result revision, and none of a
+        run created without one. The store service is passed in, not injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         runs = self._list_project_runs(project.id)
@@ -830,6 +848,7 @@ class RunService:
                 or run_result.status.upper() in normalized_status_filters
             )
             and (scenario is None or run_result.scenario == scenario)
+            and _matches_search(run_result, search)
         ]
         if scenario is not None:
             filtered_run_results.sort(key=lambda run_result: run_result.number or 0)

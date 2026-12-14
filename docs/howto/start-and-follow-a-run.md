@@ -88,7 +88,8 @@ In the steps of a run, a step labelled **Reused** did not run its block: it took
 
 - To see the latest status of every run right away, select **Refresh**.
 - To list only runs with certain statuses, pick them from the **All statuses** list above the table.
-- To find one run, enter its run UUID, a long identifier shown in its details, in the search box.
+- To find runs, enter part of a playbook's name, a scenario's name, a data record's name or a run UUID in the search box, and press Enter.
+  The search and the status filter apply together.
 
 ## Stop a run
 

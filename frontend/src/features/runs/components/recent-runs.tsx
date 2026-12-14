@@ -13,7 +13,7 @@ import { StopRunError } from "./stop-run-button";
 const secondaryButtonClassName =
   "border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 inline-flex h-8 items-center gap-1.5 rounded border px-3 text-[12px] font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
 
-// The runs of the backend as a table: search by UUID, status filter (set in the sidebar),
+// The runs of the backend as a table: search, status filter (set in the sidebar),
 // expandable details and paging.
 export function RecentRuns() {
   const runs = useRunsStore((s) => s.runs);
@@ -22,11 +22,11 @@ export function RecentRuns() {
   const runSummary = useRunsStore((s) => s.runSummary);
   const isRefreshingRuns = useRunsStore((s) => s.isRefreshingRuns);
   const selectedStatuses = useRunsStore((s) => s.selectedStatuses);
-  const searchRunId = useRunsStore((s) => s.searchRunId);
-  const activeSearchRunId = useRunsStore((s) => s.activeSearchRunId);
+  const searchText = useRunsStore((s) => s.searchText);
+  const activeSearch = useRunsStore((s) => s.activeSearch);
   const expandedRunId = useRunsStore((s) => s.expandedRunId);
   const expandedRuns = useRunsStore((s) => s.expandedRuns);
-  const setSearchRunId = useRunsStore((s) => s.setSearchRunId);
+  const setSearchText = useRunsStore((s) => s.setSearchText);
   const submitSearch = useRunsStore((s) => s.submitSearch);
   const clearSearch = useRunsStore((s) => s.clearSearch);
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
@@ -36,7 +36,7 @@ export function RecentRuns() {
 
   const hasRuns = runs.length > 0;
   const hasProjectRuns = runSummary.total > 0;
-  const hasRunSearch = activeSearchRunId.length > 0;
+  const hasRunSearch = activeSearch.length > 0;
   const shouldShowTableArea = hasProjectRuns || selectedStatuses.length > 0 || hasRunSearch;
   const pageStart = runsTotal > 0 ? runsOffset + 1 : 0;
   const pageEnd = Math.min(runsOffset + runs.length, runsTotal);
@@ -55,17 +55,17 @@ export function RecentRuns() {
         >
           <FiSearch className="size-3.5" aria-hidden="true" />
           <label className="sr-only" htmlFor="run-search">
-            Search by run UUID
+            Search runs by playbook, scenario, data record or UUID
           </label>
           <input
             className="placeholder:text-surface-500 text-surface-50 min-w-0 flex-1 bg-transparent outline-none"
             id="run-search"
-            onChange={(event) => setSearchRunId(event.target.value)}
-            placeholder="Search by run UUID"
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder="Search runs"
             type="search"
-            value={searchRunId}
+            value={searchText}
           />
-          {searchRunId.length > 0 ? (
+          {searchText.length > 0 ? (
             <Button
               aria-label="Clear run search"
               className="hover:bg-surface-700 focus-visible:outline-accent-400 text-surface-400 inline-flex size-5 items-center justify-center rounded transition focus-visible:outline-2"
@@ -95,12 +95,10 @@ export function RecentRuns() {
               <div className="bg-surface-800 text-accent-400 mx-auto mb-3 flex size-10 items-center justify-center rounded-lg">
                 <FiSearch className="size-5" aria-hidden="true" />
               </div>
-              <h3 className="text-surface-50 text-[14px] font-semibold">
-                {hasRunSearch ? "No run found" : "No matching runs"}
-              </h3>
+              <h3 className="text-surface-50 text-[14px] font-semibold">No matching runs</h3>
               <p className="text-surface-400 mt-2 text-[12px] leading-5">
                 {hasRunSearch
-                  ? "Check the run UUID and try again."
+                  ? `No run has "${activeSearch}" in its playbook, scenario, data record or UUID.`
                   : "Adjust the run filters to bring more executions back into view."}
               </p>
             </div>
@@ -131,30 +129,27 @@ export function RecentRuns() {
       {shouldShowTableArea ? (
         <div className="border-surface-700 flex flex-col gap-3 border-t px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-surface-400 text-[12px]">
-            {hasRunSearch
-              ? `Search result for ${activeSearchRunId}`
-              : `Showing ${pageStart}-${pageEnd} of ${runsTotal}`}
+            {`Showing ${pageStart}-${pageEnd} of ${runsTotal}`}
+            {hasRunSearch ? ` for "${activeSearch}"` : ""}
           </p>
-          {hasRunSearch ? null : (
-            <div className="flex items-center gap-2">
-              <Button
-                className={secondaryButtonClassName}
-                disabled={runsOffset <= 0 || isRefreshingRuns}
-                onClick={() => void goToPreviousPage()}
-              >
-                <FiChevronLeft className="size-4" aria-hidden="true" />
-                Previous
-              </Button>
-              <Button
-                className={secondaryButtonClassName}
-                disabled={runsOffset + runsPageSize >= runsTotal || isRefreshingRuns}
-                onClick={() => void goToNextPage()}
-              >
-                Next
-                <FiChevronRight className="size-4" aria-hidden="true" />
-              </Button>
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <Button
+              className={secondaryButtonClassName}
+              disabled={runsOffset <= 0 || isRefreshingRuns}
+              onClick={() => void goToPreviousPage()}
+            >
+              <FiChevronLeft className="size-4" aria-hidden="true" />
+              Previous
+            </Button>
+            <Button
+              className={secondaryButtonClassName}
+              disabled={runsOffset + runsPageSize >= runsTotal || isRefreshingRuns}
+              onClick={() => void goToNextPage()}
+            >
+              Next
+              <FiChevronRight className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       ) : null}
     </section>
