@@ -29,8 +29,8 @@ export function BetaLimits() {
         </li>
       </ul>
       <p>
-        Version 1 is planned to add Kubernetes support and infrastructure code to enable Manta to
-        scale compute to match usage and demand.
+        Version 1 of Manta will add Kubernetes support and infrastructure code to enable scaling
+        compute to match usage and demand.
       </p>
       <p>
         Manta is open source. To run larger models or more runs at once, you can deploy it on your
