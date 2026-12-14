@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Router } from "wouter";
 import { AboutDialog } from "../../project/components/about-dialog";
 import { BETA_LIMITS_TITLE, BetaLimitsDialog, TEST_DEPLOYMENT_URL } from "../beta-limits";
 import { markBetaLimitsSeen } from "../beta-limits-seen";
@@ -69,7 +70,11 @@ describe("beta limits dialog", () => {
   });
 
   it("keeps the same limits on Help > About", () => {
-    const html = renderToString(<AboutDialog open onOpenChange={() => {}} />);
+    const html = renderToString(
+      <Router ssrPath="/">
+        <AboutDialog open onOpenChange={() => {}} />
+      </Router>,
+    );
 
     expect(html).toContain(LIMIT);
     expect(html).toContain(`href="${TEST_DEPLOYMENT_URL}"`);
