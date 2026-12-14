@@ -56,7 +56,7 @@ def _run(block_cls, config: dict, base: Revision, selection: Selection | None = 
 
 def _in(period: int) -> Selection:
     """The selection of a step that selects `period`."""
-    return {"period": str(period)}
+    return {"period": period}
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
