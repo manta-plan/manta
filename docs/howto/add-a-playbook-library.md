@@ -44,4 +44,4 @@ Once that work is done, the guide will have these sections:
 - Send the catalogue and the playbooks of the library to Manta.
 - Run a playbook of the library in Manta and check that each block runs in its own image.
 
-To learn how a block brings its own dependencies to Manta today, see [Environments and playbook libraries](../explanation/playbooks/environments.md).
+To learn how a block brings its own dependencies to Manta today, see [Environments and playbook libraries](../design/playbooks/environments.md).

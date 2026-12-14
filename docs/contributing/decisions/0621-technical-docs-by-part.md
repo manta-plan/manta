@@ -19,7 +19,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta is built modularly, so that a contributor can work on one part without learning the others.
 The technical docs do not have that property yet.
-The [Architecture and design](../../explanation/index.md) section was written for "a developer who wants to understand the system before changing it".
+The [Architecture and design](../../design/index.md) section was written for "a developer who wants to understand the system before changing it".
 We also need technical docs for other readers, such as security reviewers, people who deploy Manta, and funders and stakeholders who need to understand that Manta is made of semi-independent projects such as `datarecord`.
 
 The section is the folder `docs/explanation/`, which has four problems today:
@@ -51,12 +51,12 @@ Two constraints limit how much can change at once:
 ## Decision
 
 The pages of the explanation section are arranged by part of Manta, in groups that each have one main reader.
-The section is renamed from Architecture and design to How Manta works.
+The section is renamed from Architecture and design to Design, and its folder moves from `docs/explanation/` to `docs/design/`.
 Six rules follow from that.
 
 1. A group covers one part of Manta.
    Its pages need one shared page, The parts of Manta, and no other group.
-2. [The parts of Manta](../../explanation/parts.md) is the one page that every reader shares.
+2. [The parts of Manta](../../design/parts.md) is the one page that every reader shares.
    It needs no knowledge of code.
    A reader who does not change Manta can stop there.
    [Manta's purpose](../../user-guide/purpose.md) and [Users and scope](../../user-guide/scope.md) stay in the user guide.
@@ -76,7 +76,7 @@ Six rules follow from that.
    A high-level decision that other readers need to know about is also written on the page of the part it concerns.
    One page, Technology choices, summarises the decisions that were made before the team used ADRs.
 
-This ADR is about `docs/explanation/`.
+This ADR is about `docs/design/`.
 [Changes outside the explanation section](#changes-outside-the-explanation-section) lists everything it changes elsewhere.
 
 Other options were considered:
@@ -98,7 +98,7 @@ Other options were considered:
 - An overview for non-technical readers on the website, [manta-plan.org](https://manta-plan.org).
   The website's repository is private.
   Its text is not checked against the code.
-  [The parts of Manta](../../explanation/parts.md) is for these readers.
+  [The parts of Manta](../../design/parts.md) is for these readers.
   The website can link to it.
 - New pages for the missing subjects, with the section's arrangement left as it is.
   Every reader still starts with the backend.
@@ -127,11 +127,11 @@ This ADR adds Everyone, Data engineers, and Administrators.
 
 ### Groups and pages
 
-The nav section is renamed from Architecture and design to How Manta works.
+The nav section is renamed from Architecture and design to Design, and its folder moves from `docs/explanation/` to `docs/design/`.
 "Explanation" is the Diátaxis name, which a reader who has not met Diátaxis does not know.
 "Concepts" is the usual name on other docs sites, but the user guide already has a page with that name.
 
-The section has two pages at the root of `docs/explanation/` and four groups.
+The section has two pages at the root of `docs/design/` and four groups.
 Each group is a subfolder.
 The landing page of the section introduces each group.
 A group gets an `index.md` of its own when its list of pages outgrows that page.
@@ -152,13 +152,13 @@ Two pages, The web app and Sign-in and access, are not written.
 The [plan](0621-technical-docs-by-part/plan.md#the-state-of-each-page) has the state of each page.
 The list below describes six of the pages:
 
-- [The parts of Manta](../../explanation/parts.md) has one entry for each part.
+- [The parts of Manta](../../design/parts.md) has one entry for each part.
   An entry describes what the part does, where its code is, whether it works without the rest of Manta, and what is built.
-- [Technology choices](../../explanation/technology-choices.md) has one section for each early choice, with the alternative it replaced and what it costs.
+- [Technology choices](../../design/technology-choices.md) has one section for each early choice, with the alternative it replaced and what it costs.
   It covers a web app, a container for each block, Kubernetes as the planned production target, Prefect, `datarecord`, the object store, Keycloak, and one repository for all packages.
-- [Why blocks and playbooks](../../explanation/playbooks/why.md) explains why someone would use `playbook` without Manta and what Manta adds on top.
-  [Data records](../../explanation/data/data-records.md) does the same for `datarecord` and links to its docs for the rest.
-- [The data schema](../../explanation/data/schema.md) describes the schema of a data record today, which follows PyPSA's data structure.
+- [Why blocks and playbooks](../../design/playbooks/why.md) explains why someone would use `playbook` without Manta and what Manta adds on top.
+  [Data records](../../design/data/data-records.md) does the same for `datarecord` and links to its docs for the rest.
+- [The data schema](../../design/data/schema.md) describes the schema of a data record today, which follows PyPSA's data structure.
   Its planned section says only that Manta plans to move to a schema that is less tied to one framework.
 - [Open questions](../../roadmap/open-questions.md) is in the Roadmap section and keeps the questions that someone outside the team can weigh in on, such as how far Manta trusts a third-party block.
   A question about how the team builds something inside Manta becomes an issue.
@@ -201,7 +201,7 @@ The page has one path for each row of the readers table, but Manta developers ge
 A path starts with The parts of Manta and continues with one group.
 It ends with the how-to guides and the reference pages for that part.
 
-The landing page of the section, `docs/explanation/index.md`, lists the groups and has no paths.
+The landing page of the section, `docs/design/index.md`, lists the groups and has no paths.
 
 ### Diagrams
 
@@ -247,7 +247,7 @@ A draw.io plugin for MkDocs is not an option, because Zensical runs no third-par
 
 ### Rules for an explanation page
 
-Three rules apply to every page in `docs/explanation/`.
+Three rules apply to every page in `docs/design/`.
 They go into the docs-writing skill.
 
 - After its first sentence, a page names its reader and what the reader needs to know already.
@@ -258,7 +258,7 @@ They go into the docs-writing skill.
 
 ### Changes outside the explanation section
 
-The table below shows every change this ADR makes or asks for outside `docs/explanation/`.
+The table below shows every change this ADR makes or asks for outside `docs/design/`.
 A separate issue is work that the plan lists and the first pull request does not include.
 
 | Where                                                                                | Change                                                                                                                                                              | When                               |
@@ -322,7 +322,7 @@ The chat is not on `main` yet.
 Both Claude writing skills change.
 
 The website and the docs use different words for the same things, such as "plug-in" for a playbook library.
-[The parts of Manta](../../explanation/parts.md) uses the docs' words and names the website's word once.
+[The parts of Manta](../../design/parts.md) uses the docs' words and names the website's word once.
 The website itself is outside this decision.
 
 Revisit the arrangement when `playbook` or `playbook-library` moves to a repository of its own, because its pages then move with it.

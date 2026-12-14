@@ -13,7 +13,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This page describes the parts of Manta that are designed but not built.
 For each one, it also says what exists in its place today.
-It is for everyone who wants to know where Manta is going and assumes you have read [The parts of Manta](../explanation/parts.md).
+It is for everyone who wants to know where Manta is going and assumes you have read [The parts of Manta](../design/parts.md).
 Questions that are not decided yet are on [Open questions](open-questions.md).
 The plans for AI have a page of their own, [AI in Manta](ai.md).
 
@@ -69,7 +69,7 @@ In M5, we plan to investigate a marketplace of blocks and playbooks, with a stru
 ### Resource requirements
 
 Today no block states the CPU or the memory that it requires.
-An instance applies one memory limit and one CPU limit to every block container, which [Orchestration with Prefect](../explanation/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) describes.
+An instance applies one memory limit and one CPU limit to every block container, which [Orchestration with Prefect](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) describes.
 A block that requires more memory than that limit fails.
 
 Only the author of a block knows that a model requires 32 GiB, so we plan for a block to declare its requirements.
@@ -175,7 +175,7 @@ We plan three changes in M4, for organisations that handle confidential data:
 Today Manta runs as a Docker Compose stack, on a developer's laptop and on one virtual machine for each hosted instance.
 We plan to run Manta on Kubernetes, in the cloud and on an organisation's own servers.
 Each step of a run then runs in a pod of its own, with the resources that its block declares and with credentials for the data of its own run only.
-To learn more about that target and the changes it requires, see [Deployment](../explanation/deployment/deployment.md#kubernetes).
+To learn more about that target and the changes it requires, see [Deployment](../design/deployment/deployment.md#kubernetes).
 
 This work is in M4.
 [Issue #190](https://github.com/manta-plan/manta/issues/190) and [issue #77](https://github.com/manta-plan/manta/issues/77) track the execution of blocks on Kubernetes.

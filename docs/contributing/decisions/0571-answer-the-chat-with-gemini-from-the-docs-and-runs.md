@@ -77,7 +77,7 @@ A run that does not exist and a run of another user get the same answer, so a gu
 The backend redacts each tool's result before the model reads it.
 
 **The docs index.**
-`manta-ingest-docs` splits each page of `user-guide`, `installation`, and `explanation` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
+`manta-ingest-docs` splits each page of `user-guide`, `installation`, and `design` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
 It skips a page whose hash and embedding model are unchanged, so a change of `CHAT_EMBED_MODEL` embeds every page again.
 A search merges the nearest chunks with the best full-text matches by reciprocal-rank fusion.
 Only public docs go into the index, never user data.

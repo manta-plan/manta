@@ -69,7 +69,7 @@ The cause and the consequence are often clearer as two sentences.
 Where a page lists parts as "The first is …", name the parts in the opening sentence, so each paragraph can start with its part.
 Where a phrase is unclear, work out what it means from the page or the code, then write that meaning instead.
 
-The section "Before any run" in [the run lifecycle page](../../../docs/explanation/platform/run-lifecycle.md#before-any-run) was revised this way.
+The section "Before any run" in [the run lifecycle page](../../../docs/design/platform/run-lifecycle.md#before-any-run) was revised this way.
 It used to open like this:
 
 > Three things have to exist before a run can start, and none of them is on a user's request path.
@@ -99,7 +99,7 @@ This passage from the pandas getting-started tutorial (v1.3.0) leads into its co
 > Such a `Series` of boolean values can be used to filter the `DataFrame` by putting it in between the selection brackets `[]`.
 
 No sentence in it joins two clauses with "and".
-The explanation pages under `docs/explanation/` were revised to this standard, so they are the nearest examples of it in Manta's own words.
+The explanation pages under `docs/design/` were revised to this standard, so they are the nearest examples of it in Manta's own words.
 
 ## Voice
 

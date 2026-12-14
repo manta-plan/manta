@@ -59,7 +59,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    ```
 
    The steps are as their author wrote them, except for the settings that the installation sets.
-   Under a [CPU limit on the block containers](../explanation/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use), these are the solver threads.
+   Under a [CPU limit on the block containers](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use), these are the solver threads.
 
 5. Check the inputs and settings of a run before you start it.
    The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.

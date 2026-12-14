@@ -26,7 +26,7 @@ deployment (see `pinned_exec_images`).
 
 It also registers the two automations that clear up after a playbook run whose
 process is gone: one ends the run as `CRASHED` once its heartbeats stop, the
-other cancels the step it was waiting for. docs/explanation/platform/orchestration.md
+other cancels the step it was waiting for. docs/design/platform/orchestration.md
 describes both. A third ends a cancellation that no worker acted on (see
 `unfinished_cancellation_automation`).
 

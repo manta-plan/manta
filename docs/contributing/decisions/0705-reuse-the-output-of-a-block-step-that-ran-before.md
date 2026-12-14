@@ -79,7 +79,7 @@ Frontend: the Run tab labels the step "Reused" and links to the run that compute
 4. A failed step publishes no cache artifact, so the next run starts it again.
 5. Deleting a project deletes the artifacts of its runs, together with the data records that hold the outputs.
 
-[Run lifecycle](../../explanation/platform/run-lifecycle.md#reusing-an-earlier-output) describes the reuse as a user sees it.
+[Run lifecycle](../../design/platform/run-lifecycle.md#reusing-an-earlier-output) describes the reuse as a user sees it.
 
 ## Consequences
 

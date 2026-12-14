@@ -45,7 +45,7 @@ Who may publish a block is decided for the first milestones:
   The security checks of those blocks are then the responsibility of that organisation, or of a provider that deploys and secures Manta for it.
 - In milestone M5, we plan to investigate a marketplace of blocks and playbooks, with a structure for governance, security, and maintenance.
 
-Two rules are already planned for Kubernetes, as [Security of the execution tier](../explanation/deployment/trust-boundaries.md#security-of-the-execution-tier) describes:
+Two rules are already planned for Kubernetes, as [Security of the execution tier](../design/deployment/trust-boundaries.md#security-of-the-execution-tier) describes:
 
 - A network policy lets a step reach the Prefect API and the object store only, with no internet and no application database.
 - The credentials of a step cover the data of its own run only, which limits what a careless or hostile block can reach.
@@ -61,7 +61,7 @@ These questions are open:
 
 These questions matter little while Manta uses public data and blocks that the team reviews.
 But the answers shape the architecture, so a late answer costs more to build.
-[Trust boundaries](../explanation/deployment/trust-boundaries.md) describes whose code runs where today.
+[Trust boundaries](../design/deployment/trust-boundaries.md) describes whose code runs where today.
 
 ## Design questions
 
@@ -78,7 +78,7 @@ But a block that changes its settings then breaks saved playbooks, without their
 The question does not arise today.
 The playbooks and the blocks are in one repository.
 Its tests run them together, so a block cannot change without the playbooks that use it.
-[Technology choices](../explanation/technology-choices.md#one-repository-for-all-packages) gives this as one reason for the single repository.
+[Technology choices](../design/technology-choices.md#one-repository-for-all-packages) gives this as one reason for the single repository.
 The question arises when `playbook-library` moves to a repository of its own and when users write or upload playbooks in the web app.
 
 Reproducible analysis is a goal of milestone M4, which argues for pinning.

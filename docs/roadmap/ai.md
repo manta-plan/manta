@@ -131,7 +131,7 @@ A program can use the same API today, as [Run a playbook through the REST API](.
 
 A playbook is a text file in YAML.
 The settings of each block are described in JSON Schema.
-A [data record](../explanation/data/data-records.md) stores a model, its scenarios, and its results as layers of tables in Parquet, with a description of each layer in JSON.
+A [data record](../design/data/data-records.md) stores a model, its scenarios, and its results as layers of tables in Parquet, with a description of each layer in JSON.
 All of these are open formats that people, version control, and AI tools can read without Manta.
 
 ### A study that you can reproduce and audit

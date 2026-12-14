@@ -62,7 +62,7 @@ Rationale about the code itself goes in the PR, not on a page.
   `Data engineers` prepare and read the data records.
   `Manta developers` change Manta.
   `Administrators` deploy Manta and keep an instance running.
-- How Manta works (`docs/explanation/`) contains the explanation pages, arranged by part of Manta.
+- Design (`docs/design/`) contains the explanation pages, arranged by part of Manta.
   [Explanation pages](#explanation-pages) lists the groups and their readers.
 - Roadmap (`docs/roadmap/`) states what is built, what is planned, and what is still open, for every reader.
   Its landing page has the table of what the web app supports today.
@@ -89,8 +89,8 @@ These rules override the rule above that keeps teaching and explanation out of a
 
 ## Explanation pages
 
-[ADR 621](../../../docs/contributing/decisions/0621-technical-docs-by-part.md) arranges the pages of `docs/explanation/` by part of Manta, in groups that each have one main reader.
-The table below shows each group, its subfolder of `docs/explanation/`, and the tag of its reader.
+[ADR 621](../../../docs/contributing/decisions/0621-technical-docs-by-part.md) arranges the pages of `docs/design/` by part of Manta, in groups that each have one main reader.
+The table below shows each group, its subfolder of `docs/design/`, and the tag of its reader.
 
 | Group | Subfolder | Reader |
 | --- | --- | --- |
@@ -102,9 +102,9 @@ The table below shows each group, its subfolder of `docs/explanation/`, and the 
 
 A subfolder appears with the first page that goes into it.
 The [plan of the ADR](../../../docs/contributing/decisions/0621-technical-docs-by-part/plan.md) lists the pages that are still to write.
-A page of a group requires [The parts of Manta](../../../docs/explanation/parts.md) and no page of another group.
+A page of a group requires [The parts of Manta](../../../docs/design/parts.md) and no page of another group.
 
-Three rules apply to every page in `docs/explanation/`:
+Three rules apply to every page in `docs/design/`:
 
 - After its first sentence, a page names its reader and what the reader needs to know already.
   Its front matter has the reader's tag, from the six in `tags_allowed` in `mkdocs.yml`.

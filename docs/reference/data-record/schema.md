@@ -21,4 +21,4 @@ This page lists the dimensions, properties, and attributes of the schema that a 
 - It will list the properties of each dimension and each attribute with its dimensions, data type, unit, and default.
 - The lists will be generated from the schema that `datarecord`'s PyPSA tool declares, or checked against it, so they follow the pinned version of `datarecord`.
 - Until then, the `schema` key of a layer's `manifest.json` file contains the full schema, as [the `datarecord` record format](https://energy-models.github.io/datarecord/reference/format/) describes.
-  The page [The data schema](../../explanation/data/schema.md) explains where the schema comes from.
+  The page [The data schema](../../design/data/schema.md) explains where the schema comes from.

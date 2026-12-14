@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
 -->
 
-# How Manta works
+# Design
 
 These pages explain how Manta is built and why.
 They are grouped by reader.

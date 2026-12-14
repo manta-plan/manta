@@ -155,26 +155,26 @@ nav:
       - Blocks and playbooks: installation/blocks-and-playbooks.md
       - Backend: installation/backend.md
       - Frontend: installation/frontend.md
-  - How Manta works:
-      - explanation/index.md
-      - The parts of Manta: explanation/parts.md
-      - Technology choices: explanation/technology-choices.md
+  - Design:
+      - design/index.md
+      - The parts of Manta: design/parts.md
+      - Technology choices: design/technology-choices.md
       - Blocks and playbooks:
-          - Why blocks and playbooks: explanation/playbooks/why.md
-          - Blocks, playbooks, and the catalogue: explanation/playbooks/blocks-and-playbooks.md
-          - Environments and playbook libraries: explanation/playbooks/environments.md
+          - Why blocks and playbooks: design/playbooks/why.md
+          - Blocks, playbooks, and the catalogue: design/playbooks/blocks-and-playbooks.md
+          - Environments and playbook libraries: design/playbooks/environments.md
       - Data:
-          - Data records: explanation/data/data-records.md
-          - The data schema: explanation/data/schema.md
-          - How the web app reads a data record: explanation/data/reading.md
+          - Data records: design/data/data-records.md
+          - The data schema: design/data/schema.md
+          - How the web app reads a data record: design/data/reading.md
       - Platform:
-          - Architecture: explanation/platform/architecture.md
-          - The backend: explanation/platform/backend.md
-          - Orchestration with Prefect: explanation/platform/orchestration.md
-          - Run lifecycle: explanation/platform/run-lifecycle.md
+          - Architecture: design/platform/architecture.md
+          - The backend: design/platform/backend.md
+          - Orchestration with Prefect: design/platform/orchestration.md
+          - Run lifecycle: design/platform/run-lifecycle.md
       - Deployment and security:
-          - Deployment: explanation/deployment/deployment.md
-          - Trust boundaries: explanation/deployment/trust-boundaries.md
+          - Deployment: design/deployment/deployment.md
+          - Trust boundaries: design/deployment/trust-boundaries.md
   - Roadmap:
       - roadmap/index.md
       - What Manta will become: roadmap/what-manta-will-become.md

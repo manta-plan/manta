@@ -73,7 +73,7 @@ The backend starts it again when it is next used.
 **How the limits reach an instance.**
 The four settings are instance settings ([ADR 497](0497-inject-instance-settings-from-github.md)).
 The Deploy form has an input for each ([ADR 666](0666-let-a-deploy-run-override-the-settings-of-an-instance.md)).
-For what a block or a session does at each limit, see [How much memory and CPU a block may use](../../explanation/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use).
+For what a block or a session does at each limit, see [How much memory and CPU a block may use](../../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use).
 
 ## Consequences
 

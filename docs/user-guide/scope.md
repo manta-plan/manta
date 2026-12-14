@@ -7,7 +7,7 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta's architecture follows from who uses it and where it runs.
 This page names the users Manta is designed for, the places it is meant to run, and the constraints those place on the design.
-The pages of [How Manta works](../explanation/index.md) refer back to these constraints.
+The pages of [Design](../design/index.md) refer back to these constraints.
 
 !!! warning "Aims, not what Manta currently does"
 
@@ -47,7 +47,7 @@ The block author has the largest effect on the architecture.
 Their code comes with dependencies that Manta's own backend could never install side by side.
 Manta still has to run that code.
 The environment per block, the catalogue, and the container per step all follow from that one need.
-[Blocks, playbooks, and the catalogue](../explanation/playbooks/blocks-and-playbooks.md) and [Deployment](../explanation/deployment/deployment.md) explain those parts.
+[Blocks, playbooks, and the catalogue](../design/playbooks/blocks-and-playbooks.md) and [Deployment](../design/deployment/deployment.md) explain those parts.
 
 Manta's main users are grid operators and regulators.
 They need security fit for industry, deployment on their own servers, and playbooks they can change without code.
@@ -79,7 +79,7 @@ Nothing is to be pushed from a local machine straight to production.
 Manta lives in its own GitHub organisation, so that its governance can be shared later.
 Its parts have boundaries that an outside contributor can work within.
 `playbook` in particular is meant to be usable and testable without the rest of Manta.
-[Architecture](../explanation/platform/architecture.md#the-packages-and-their-dependencies) lists the tests that check this.
+[Architecture](../design/platform/architecture.md#the-packages-and-their-dependencies) lists the tests that check this.
 
 ## Audit
 
