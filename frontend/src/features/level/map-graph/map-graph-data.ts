@@ -417,24 +417,57 @@ export function useAreaName(): string | null {
 
 // ------------------------------------------------------------ Countries
 
+/** No location countries: before they are read, or for a record without them. */
+export const NO_COUNTRIES: ReadonlyMap<string, string> = new Map();
+
+/** Whether the read failed because `properties.bus` has no `country` column, not a timeout or the like. */
+function isMissingCountryColumn(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /column "?country"? (not found|does not exist)|column named "?country"?/i.test(message);
+}
+
+/**
+ * The country most of a location's buses are in, from rows of buses per
+ * location and country; on a tie, the code first in alphabetical order.
+ */
+export function mostCommonCountry(
+  rows: { location: string; country: string; buses: number }[],
+): Map<string, string> {
+  const best = new Map<string, { country: string; buses: number }>();
+  for (const row of rows) {
+    const current = best.get(row.location);
+    if (
+      !current ||
+      row.buses > current.buses ||
+      (row.buses === current.buses && row.country < current.country)
+    )
+      best.set(row.location, row);
+  }
+  return new Map([...best].map(([location, { country }]) => [location, country]));
+}
+
 /**
  * Each real location's country: the one most of its buses have in
- * `properties.bus.country`. Locations without one are left out; a record
- * without the column has none.
+ * `properties.bus.country`, the code first in alphabetical order on a tie.
+ * Locations without one are left out; a record without the column has
+ * none. Any other failure is thrown.
  */
 export async function loadLocationCountries(handle: RecordHandle): Promise<Map<string, string>> {
-  const rows = await handle
-    .serverQuery<{ location: string; country: string }>(
+  try {
+    const rows = await handle.serverQuery<{ location: string; country: string; buses: number }>(
       `
-    SELECT bl.location, mode(b.country) AS country
+    SELECT bl.location, b.country, count(*) AS buses
     FROM ${handle.name("manta.bus_location")} bl
     JOIN ${handle.name("properties.bus")} b ON b.bus = bl.bus
     WHERE b.country IS NOT NULL AND b.country <> '' AND NOT bl.virtual
-    GROUP BY bl.location
-    ORDER BY bl.location`,
-    )
-    .catch(() => []);
-  return new Map(rows.map((row) => [row.location, row.country]));
+    GROUP BY bl.location, b.country
+    ORDER BY bl.location, b.country`,
+    );
+    return mostCommonCountry(rows);
+  } catch (error) {
+    if (!isMissingCountryColumn(error)) throw error;
+    return new Map();
+  }
 }
 
 /** Location to country code, one read per record for the tree and the map. */
