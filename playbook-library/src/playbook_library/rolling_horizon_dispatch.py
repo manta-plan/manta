@@ -56,12 +56,13 @@ class FailedWindows(logging.Handler):
 
 
 class DispatchPreparation(Preparation):
-    load_shedding: LoadSheddingConfig | None = None
-    """Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.
+    add_load_shedding: bool = True
+    """Add the configured load-shedding generators. Turn off to keep their settings unused."""
 
-    A value adds a load-shedding generator at every bus, with this cost and size, before
-    the block dispatches. None adds no load shedding.
-    """
+    load_shedding: LoadSheddingConfig | None = Field(
+        None, json_schema_extra={"x-manta-enabled-by": "add_load_shedding"}
+    )
+    """Cost and size of the load-shedding generator at each bus. None adds no load shedding."""
 
 
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
@@ -253,8 +254,9 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         unscope_global_constraints(n_new)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
-        if self.config.preparation.load_shedding is not None:
-            n_new.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
+        preparation = self.config.preparation
+        if preparation.add_load_shedding and preparation.load_shedding is not None:
+            n_new.optimize.add_load_shedding(**preparation.load_shedding.model_dump())
             base = self.with_load_shedding(base)
 
         return solve_and_write(

@@ -178,8 +178,40 @@ export function seedDefaults(
   return seeded;
 }
 
+export type SettingCondition = {
+  path: string[];
+  label: string;
+  defaultOn: boolean;
+};
+
+export function settingCondition(
+  resolved: ResolvedSchema,
+  properties: Record<string, JsonSchemaProperty>,
+  defs: Defs,
+  fieldPath: string[],
+): SettingCondition | null {
+  const key = resolved.schema["x-manta-enabled-by"];
+  if (key === undefined) {
+    return null;
+  }
+
+  const sibling = Object.hasOwn(properties, key) ? resolveSchema(key, properties[key], defs) : null;
+  if (key === fieldPath.at(-1) || sibling?.kind !== "boolean" || sibling.nullable) {
+    throw new Error(
+      `x-manta-enabled-by on ${resolved.label} needs a boolean sibling named ${key}.`,
+    );
+  }
+
+  return {
+    path: [...fieldPath.slice(0, -1), key],
+    label: sibling.label,
+    defaultOn: (sibling.schema.const ?? sibling.defaultValue) === true,
+  };
+}
+
 export type SchemaGroup = {
   key: string;
+  condition: SettingCondition | null;
   /** Full path from the step's config root, e.g. ["optimize_config", "solver_options"]. */
   path: string[];
   resolved: ResolvedSchema;
@@ -210,6 +242,7 @@ export function collectGroups(
 
     groups.push({
       key,
+      condition: settingCondition(resolved, properties, defs, fieldPath),
       path: fieldPath,
       resolved,
       property,

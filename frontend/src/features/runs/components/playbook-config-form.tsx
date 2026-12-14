@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { InfoTooltip } from "../../../components/info-tooltip";
 import { plainText, withInlineCode } from "../../../components/inline-code";
 import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiveSettings";
@@ -10,6 +10,7 @@ import {
   applySettings,
   describeOverride,
   formatValue,
+  isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
@@ -20,6 +21,8 @@ import {
   isConstant,
   resolveSchema,
   seedDefaults,
+  settingCondition,
+  type SettingCondition,
 } from "../../../utils/jsonSchema";
 import type {
   ArrayFieldProps,
@@ -97,6 +100,39 @@ export function PlaybookConfigForm({
   );
 }
 
+function ConditionalSetting({
+  context,
+  condition,
+  children,
+}: {
+  context: FormContext;
+  condition: SettingCondition | null;
+  children: ReactNode;
+}) {
+  if (condition === null) {
+    return children;
+  }
+
+  const { path, label, defaultOn } = condition;
+  const value = getIn(context.settings, path);
+  const enabled = isSetByExpression(context.written, path)
+    ? getIn(context.resolved, path) === true
+    : value === undefined
+      ? defaultOn
+      : value === true;
+
+  return (
+    <div className="grid gap-1">
+      <fieldset className="min-w-0 disabled:opacity-50" disabled={!enabled}>
+        {children}
+      </fieldset>
+      {enabled ? null : (
+        <p className="text-surface-400 text-xs">Available when {withInlineCode(label)} is on.</p>
+      )}
+    </div>
+  );
+}
+
 function ObjectFields({
   context,
   path,
@@ -160,19 +196,25 @@ function ObjectFields({
           );
         }
 
+        const resolved = resolveSchema(key, property, context.defs);
         return (
-          <Field
+          <ConditionalSetting
+            condition={settingCondition(resolved, properties, context.defs, fieldPath)}
             context={context}
-            id={id}
-            isBlocked={blocked.has(key)}
-            isRequired={required.includes(key)}
             key={key}
-            name={key}
-            onChange={(next) => onChange(withKey(value, key, next))}
-            path={fieldPath}
-            resolved={resolveSchema(key, property, context.defs)}
-            value={value[key]}
-          />
+          >
+            <Field
+              context={context}
+              id={id}
+              isBlocked={blocked.has(key)}
+              isRequired={required.includes(key)}
+              name={key}
+              onChange={(next) => onChange(withKey(value, key, next))}
+              path={fieldPath}
+              resolved={resolved}
+              value={value[key]}
+            />
+          </ConditionalSetting>
         );
       })}
     </div>
@@ -480,7 +522,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
   const written = writtenAt(context.written, path);
   const setValue = (next: unknown) => onChange(setIn(root, path, next));
 
-  return (
+  const section = (
     <details
       className="border-surface-600 bg-surface-900 rounded-md border p-3"
       open={isEnabled && !nullable}
@@ -503,7 +545,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
           />
         ) : (
           <>
-            {nullable ? (
+            {nullable && (group.condition === null || written === undefined) ? (
               <label className="flex items-center gap-2 text-sm" htmlFor={`${id}.enabled`}>
                 <input
                   checked={isEnabled}
@@ -544,6 +586,12 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
         )}
       </div>
     </details>
+  );
+
+  return (
+    <ConditionalSetting condition={group.condition} context={context}>
+      {section}
+    </ConditionalSetting>
   );
 }
 
