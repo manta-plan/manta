@@ -12,8 +12,8 @@ COPY index.html vite.config.ts tsconfig.json tsconfig.app.json tsconfig.node.jso
 COPY public public
 COPY src src
 # The commit and date shown in the About dialog (see vite.config.ts). The build
-# context has no .git, so scripts/deploy/vm-deploy.sh passes them in; unset,
-# the dialog shows "unknown".
+# context has no .git, so .github/workflows/publish-images.yml passes them in;
+# unset, the dialog shows "unknown".
 ARG GIT_COMMIT
 ARG GIT_COMMIT_DATE
 RUN pnpm build

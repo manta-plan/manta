@@ -22,7 +22,8 @@ services:
     build:
       context: ../frontend
       args:
-        # Shown in the About dialog; set by scripts/deploy/vm-deploy.sh.
+        # Shown in the About dialog. Unset in a local build, which shows
+        # "unknown"; deployed images get them from publish-images.yml.
         GIT_COMMIT: ${GIT_COMMIT:-}
         GIT_COMMIT_DATE: ${GIT_COMMIT_DATE:-}
     environment:
