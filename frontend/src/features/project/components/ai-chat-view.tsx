@@ -83,15 +83,30 @@ function citationLabel(title: string, heading: string) {
   return `${title} · ${heading}`;
 }
 
-function CitationLink({ url, children }: { url: string; children: string }) {
+/**
+ * The address a source opens, or null when `url` is neither a page of Manta's docs, as a path
+ * such as `user-guide/concepts.md#scenario`, nor a full address on docs.pypsa.org.
+ */
+function citationHref(url: string) {
+  if (/^https:\/\/docs\.pypsa\.org\/[\w.\-/]*(#.*)?$/.test(url)) return url;
+
   const match = /^((?:[\w-]+\/)*)([\w-]+)\.md(#.*)?$/.exec(url);
-  if (!match) return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+  if (!match) return null;
 
   const [, directory, page, fragment = ""] = match;
   const path = page === "index" ? directory : `${directory}${page}/`;
+  return `${DOCUMENTATION_URL}${path}${fragment}`;
+}
+
+function CitationLink({ url, children }: { url: string; children: string }) {
+  const href = citationHref(url);
+  if (href === null) {
+    return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+  }
+
   return (
     <a
-      href={`${DOCUMENTATION_URL}${path}${fragment}`}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       className="text-accent-200 hover:text-surface-50 min-w-0 break-words underline underline-offset-2"

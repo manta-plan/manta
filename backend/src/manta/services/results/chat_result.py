@@ -39,7 +39,8 @@ class ChatCitationResult(BaseModel):
     title: str
     heading_path: str
     url: str
-    """Relative to the docs root, e.g. `user-guide/run.md#start-a-run`."""
+    """Relative to the docs root for Manta's docs, e.g. `user-guide/run.md#start-a-run`,
+    and a full address for the PyPSA documentation."""
 
 
 class ChatToolResult(BaseModel):

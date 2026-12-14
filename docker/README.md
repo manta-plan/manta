@@ -189,6 +189,23 @@ A page with the same hash and model is skipped, a new or changed page is embedde
 A change of `CHAT_EMBED_MODEL` therefore embeds every page again by itself, and replaces the rows of the earlier model.
 Only a change to the chunking code needs `--force`.
 
+The index holds two sources, which are ingested and searched apart: Manta's own docs, and the user guide of the PyPSA documentation.
+The chat searches the second one through its `search_pypsa_docs` tool, to explain PyPSA terms such as the attribute `p_nom_opt`.
+`ingest` and `status` download the PyPSA pages from `https://docs.pypsa.org/<version>/` on every run, and the hash of each page decides whether it is embedded, so a run with no new PyPSA version embeds none of them.
+If the download fails, the ingest of Manta's own docs still completes, the stored PyPSA chunks stay as they are, and the command exits with an error.
+
+| Variable                   | Default               | Meaning                                                                                              |
+| -------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `CHAT_PYPSA_DOCS_VERSION`  | `v1.4.0`              | The version of the PyPSA documentation, which follows the PyPSA version that `playbook-library/pixi.lock` locks. Set it to empty to index no PyPSA documentation and to take the tool away from the chat. |
+| `CHAT_PYPSA_DOCS_SECTIONS` | `user-guide`          | The paths below the version that are indexed. The API reference and the examples are left out, and so is any page that is a rendered Jupyter notebook. |
+| `CHAT_PYPSA_DOCS_EXCLUDED` | `user-guide/plotting` | Paths below those sections that are left out.                                                        |
+| `CHAT_PYPSA_DOCS_BASE_URL` | `https://docs.pypsa.org` | The site the pages are downloaded from.                                                           |
+
+After an upgrade of PyPSA in `playbook-library`, a unit test of the backend fails until the default of `CHAT_PYPSA_DOCS_VERSION` in `chat_config.py` names the new version.
+The next ingest then replaces every PyPSA page with the one of that version.
+The PyPSA documentation is licensed CC-BY-4.0, and each answer that uses it cites the page as a source.
+The search needs pgvector 0.8 or later, which `pgvector/pgvector:pg17` has.
+
 `manta-ingest-docs` asks the model for 1024 dimensions, the size of the `doc_chunks.embedding` column.
 If the model returns another size, the ingest stops with an error.
 
@@ -196,7 +213,7 @@ The `docs-ingest` service runs it on every `up`.
 To run it by hand, from `docker/`:
 
 ```bash
-# Sync after editing the docs.
+# Sync after editing the docs or changing the PyPSA version.
 op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest
 # List the new, changed and removed pages, embedding nothing.
 docker compose --env-file ../backend/.env -f compose-dev-backend.yaml -f compose-dev-chat.yaml run --rm docs-ingest uv run --no-sync manta-ingest-docs status
@@ -205,6 +222,7 @@ op run --env-file=../backend/chat.op.env -- docker compose --env-file ../backend
 ```
 
 The two commands that embed need the key from `op run`, and `status` runs without one.
+To see what a search returns, add `search "<question>"` for Manta's docs or `search --source pypsa "p_nom_opt"` for the PyPSA documentation, which needs the key too.
 `docs-ingest` mounts `docs/` read-only, so an edited page needs no image rebuild.
 On the host, with `vector-postgres` running:
 
