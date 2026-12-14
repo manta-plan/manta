@@ -6,6 +6,8 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { BlockConfigSchema } from "../../../utils/playbookTypes";
 import { PlaybookConfigForm } from "../components/playbook-config-form";
+import detail from "../../playbook-config/__fixtures__/playbook-detail.json";
+import { exactlyOneOf } from "../../playbook-config/exclusiveSettings";
 
 const schema: BlockConfigSchema = {
   type: "object",
@@ -63,6 +65,75 @@ describe("PlaybookConfigForm", () => {
   it("gives a setting without a description no icon", () => {
     expect(html).not.toContain('aria-label="About Horizon"');
   });
+
+  it("distinguishes an explicit None from the block default after reset", () => {
+    const render = (preparation: Record<string, unknown>) =>
+      renderToString(
+        <PlaybookConfigForm
+          idPrefix="expand"
+          onChange={() => {}}
+          schema={detail.blocks.overnight_capacity_expansion.config_schema as BlockConfigSchema}
+          value={{ preparation }}
+        />,
+      );
+
+    const selected = render({ clip_p_max_pu: null });
+    expect(selected).toContain("Choose None to leave these values unchanged.");
+    expect(selected).toContain(
+      "None sets the value to null. Reset restores the block default (None).",
+    );
+    expect(selected).toMatch(/<input[^>]*aria-label="None for Clip p_max_pu"[^>]*checked=""/);
+    expect(selected).toContain("Value set to None");
+    expect(selected).toContain('aria-label="Reset to default for Clip p_max_pu"');
+
+    const reset = render({});
+    expect(reset).toMatch(
+      /<input[^>]*id="expand\.preparation\.clip_p_max_pu"[^>]*placeholder="Default \(None\)"/,
+    );
+    expect(reset).not.toContain("Value set to None");
+    expect(reset).not.toContain("Reset to default for Clip p_max_pu");
+  });
+
+  it.each([
+    [{ segments: 730 }, "n_hours", "Reset Segments to use Hours per Block."],
+    [{ n_hours: 3 }, "segments", "Reset Hours per Block to use Segments."],
+  ] as const)(
+    "names the active setting for %o and disables both controls",
+    (value, key, message) => {
+      const form = renderToString(
+        <PlaybookConfigForm
+          exclusive={exactlyOneOf.time_partition}
+          idPrefix="cluster"
+          onChange={() => {}}
+          schema={detail.blocks.time_partition.config_schema as BlockConfigSchema}
+          value={value}
+        />,
+      );
+      expect(form).toContain(message);
+      expect(form).toMatch(new RegExp(`<input[^>]*disabled=""[^>]*id="cluster\\.${key}\\.null"`));
+      expect(form).toMatch(new RegExp(`<input[^>]*disabled=""[^>]*id="cluster\\.${key}"`));
+    },
+  );
+
+  it.each([undefined, null, 12])(
+    "uses the resolved blocker value %s without offering an impossible reset",
+    (segments) => {
+      const form = renderToString(
+        <PlaybookConfigForm
+          exclusive={exactlyOneOf.time_partition}
+          idPrefix="cluster"
+          onChange={() => {}}
+          resolved={segments === undefined ? undefined : { segments }}
+          schema={detail.blocks.time_partition.config_schema as BlockConfigSchema}
+          value={{}}
+          written={{ segments: "${{ inputs.count }}" }}
+        />,
+      );
+
+      expect(form.includes("Unavailable while Segments is set.")).toBe(segments === 12);
+      expect(form).not.toContain("Reset Segments");
+    },
+  );
 
   it("shows a group's description beside its title", () => {
     const summary = html.match(/<summary[^>]*>(.*?)<\/summary>/s)?.[1] ?? "";
