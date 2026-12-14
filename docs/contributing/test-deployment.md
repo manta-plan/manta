@@ -250,6 +250,8 @@ The release branch holds only commits that are on `main` already, so a fix goes 
 The fix reaches `app` with the next deployment of the release branch.
 
 For a PR that got the label after its merge, start the workflow by hand: **Actions > Backport > Run workflow**, with the number of the PR.
+Do the same for a merged PR with the label that got no second PR.
+That can happen when GitHub does not yet list the PR for its merge, and the run of the workflow then shows a warning.
 
 When the commit does not apply to the release branch, the workflow fails and comments on the merged PR.
 It also fails for a fix that changes a file under `.github/workflows`, because the app may not push a change to a workflow.
@@ -268,6 +270,8 @@ The workflow depends on two things in the repository's settings:
   The app needs read and write access to the contents and the pull requests of the repository.
   Its client ID is the repository variable `BACKPORT_APP_CLIENT_ID`, and its private key is the secret `BACKPORT_APP_PRIVATE_KEY`.
 - GitHub lets a PR merge by itself only into a branch that requires something of it, so the release branch needs a ruleset with a required check, such as `all-checks`.
+  The ruleset must not require an approval, because the app cannot approve its own PR.
+  With a required approval, every second PR waits until someone approves it by hand.
 
 ## Monitoring
 
@@ -390,7 +394,14 @@ The AI chat is off on an instance unless its [instance setting](#instance-settin
 On a VM, the backend calls Vertex AI as the service account of the VM, so the chat needs no API key.
 To turn the chat on for an instance:
 
-1. Grant the service account of the VM the role `roles/aiplatform.user` in the hosting project.
+1. Enable the Vertex AI API in the hosting project.
+   Someone who administers the project runs this once:
+
+    ```bash
+    gcloud services enable aiplatform.googleapis.com --project <project>
+    ```
+
+2. Grant the service account of the VM the role `roles/aiplatform.user` in the hosting project.
    Someone who administers IAM in the project runs this once:
 
     ```bash
@@ -399,10 +410,10 @@ To turn the chat on for an instance:
       --role roles/aiplatform.user
     ```
 
-2. Set the chat settings as variables on the VM's environment, because none of them is a secret.
+3. Set the chat settings as variables on the VM's environment, because none of them is a secret.
    Set `CHAT_ENABLED` to `true` and `CHAT_AUTH_MODE` to `gcp_service_account`.
    For the values of `CHAT_BASE_URL`, `CHAT_MODEL`, `CHAT_EMBED_BASE_URL`, `CHAT_EMBED_MODEL`, and `CHAT_EMBED_API` on a GCP VM, see [AI chat](https://github.com/manta-plan/manta/blob/main/docker/README.md#ai-chat) in `docker/README.md`.
-3. Deploy.
+4. Deploy.
    Every deployment of an instance that has the chat on also updates the docs index of the chat from the `docs/` folder of the deployed commit.
 
 The calls to Vertex AI also need the access scope `cloud-platform` on the VM, which every VM that the workflow creates has.

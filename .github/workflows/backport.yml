@@ -23,7 +23,9 @@ name: Backport
 # BACKPORT_APP_PRIVATE_KEY.
 #
 # GitHub only lets a PR merge by itself into a branch that requires something
-# of it, so the release branch needs a ruleset with a required check.
+# of it, so the release branch needs a ruleset with a required check. The
+# ruleset must not require an approval: the app cannot approve its own PR, so
+# the second PR would wait until someone approves it by hand.
 #
 # When the commit does not apply to the release branch, the workflow fails and
 # comments on the merged PR with the commands for a cherry-pick by hand.
@@ -82,9 +84,27 @@ jobs:
             fi
             number=$PULL_NUMBER
           else
-            number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
-              | jq -r --arg sha "$GITHUB_SHA" --arg label "$LABEL" \
-                '[.[] | select(.merge_commit_sha == $sha and any(.labels[]; .name == $label))][0].number // empty')
+            # GitHub can take a few seconds after a merge to list the PR of its
+            # commit. Every commit on main comes from a PR, so an empty list
+            # means it is not ready yet, and a PR without the label ends the
+            # wait at once.
+            for attempt in 1 2 3; do
+              pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
+              if [ "$(jq length <<<"$pulls")" -gt 0 ]; then
+                break
+              fi
+              echo "GitHub lists no PR for commit $GITHUB_SHA yet (attempt $attempt of 3)"
+              if [ "$attempt" -lt 3 ]; then
+                sleep 5
+              fi
+            done
+            if [ "$(jq length <<<"$pulls")" -eq 0 ]; then
+              echo "::warning::GitHub lists no PR for commit $GITHUB_SHA, so this run cannot tell if it has the label $LABEL. If its PR has the label, run this workflow by hand with the PR's number as pull_number."
+              echo "pull_number=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            number=$(jq -r --arg sha "$GITHUB_SHA" --arg label "$LABEL" \
+              '[.[] | select(.merge_commit_sha == $sha and any(.labels[]; .name == $label))][0].number // empty' <<<"$pulls")
           fi
           if [ -z "$number" ]; then
             echo "Commit $GITHUB_SHA is not the merge of a PR with the label $LABEL, so there is nothing to backport."
