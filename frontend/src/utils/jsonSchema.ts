@@ -197,9 +197,7 @@ export function settingCondition(
 
   const sibling = Object.hasOwn(properties, key) ? resolveSchema(key, properties[key], defs) : null;
   if (key === fieldPath.at(-1) || sibling?.kind !== "boolean" || sibling.nullable) {
-    throw new Error(
-      `x-enabled-by on ${resolved.label} needs a boolean sibling named ${key}.`,
-    );
+    throw new Error(`x-enabled-by on ${resolved.label} needs a boolean sibling named ${key}.`);
   }
 
   return {
