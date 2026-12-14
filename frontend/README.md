@@ -14,13 +14,13 @@ UI primitives come from [Base UI](https://base-ui.com/), and icons come from [Re
 ## Requirements
 
 - Node.js.
+  CI and the `Dockerfile` use Node.js 24.
 - pnpm.
-  This package is pinned to pnpm `11.10.0` in `package.json`.
+  `package.json` pins pnpm `11.10.0` in its `packageManager` field.
 
-If you use Corepack, prepare the pinned pnpm version from the repo root:
+If you use Corepack, enable its pnpm shim, which then runs the pinned version inside `frontend`:
 
 ```bash
-corepack pnpm@11.10.0 --version
 corepack enable pnpm
 ```
 
@@ -35,8 +35,9 @@ pnpm install
 
 ## Datarecord session
 
-The project's data comes from its datarecord session, which the backend starts (see [datarecord-session](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md)).
-The browser sends its SQL to `/quack`, where the Caddy of the compose stack's frontend asks the backend and forwards it to the session container.
+The app reads a project's data from the project's datarecord session, which the backend starts (see [datarecord-session](https://github.com/manta-plan/manta/blob/main/datarecord-session/README.md)).
+The browser sends its SQL to `/quack` on the app's own origin.
+The Caddy of the frontend container receives the request, checks it with the backend, and forwards it to the session container.
 The dev server proxies `/quack` to that Caddy on `localhost:80`, so start the full stack first (`docker/compose-dev-fullstack.yaml`).
 Set `QUACK_PROXY_URL` if the frontend container is published on another port.
 No `.env.local` or `VITE_*` variables are needed.
@@ -50,6 +51,7 @@ pnpm dev
 ```
 
 Vite prints the local URL, usually `http://localhost:5173`.
+The dev server proxies every request under `/v1` to the backend on `http://127.0.0.1:8000`.
 <!-- --8<-- [end:docs-setup] -->
 
 ## Project tabs
@@ -64,9 +66,10 @@ A project has four tabs, switched from the header or with the keys `1` to `4` (`
 | Analyse | `/project/:id/analyse[/:reportId]` | Dashboards of elements over the record and its run results                    |
 
 `/project/:id` opens Build.
-On Build and Inspect the sidebar holds the Scenarios panel over the Record tree, and the main area is a **level page** (`src/features/level/`): the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.
-Clicking a row of the Record tree, a tile or a table cell opens the page of that level; each of the table, the Map & graph and the chart drawer opens full screen.
-Every read of the record goes through `src/features/project/lib/record-server/` (`RecordHandle.name()` names the relations) and the SQL modules next to each block (`level-sql.ts`, `tiles/tile-sql.ts`, `table/table-queries.ts`, `chart/chart-sql.ts`, `map-graph/map/map-shading.ts`, `scenarios/change-sql.ts`).
+On Build and Inspect, the sidebar holds the Scenarios panel over the Record tree, and the main area is a **level page** (`src/features/level/`): the page head (breadcrumb, title, period switch, time window), stat tiles, a split of Table and Map & graph, and the chart drawer.
+Clicking a row of the Record tree, a tile, or a table cell opens the page of that level.
+The table, the Map & graph, and the chart drawer each open full screen.
+Every read of the record goes through `src/features/project/lib/record-server/` (`RecordHandle.name()` names the relations) and the SQL modules next to each part of the level page (`level-sql.ts`, `tiles/tile-sql.ts`, `table/table-queries.ts`, `chart/chart-sql.ts`, `map-graph/map/map-shading.ts`, `scenarios/change-sql.ts`).
 
 <!-- --8<-- [start:docs-dev] -->
 
@@ -95,6 +98,12 @@ Lint:
 pnpm lint
 ```
 
+Run the unit tests:
+
+```bash
+pnpm test
+```
+
 Type-check and build:
 
 ```bash
@@ -103,49 +112,34 @@ pnpm build
 
 ## Production Preview
 
-Build and serve the production output locally:
+Serve the output of `pnpm build` locally:
 
 ```bash
-pnpm build
 pnpm preview
 ```
 
 ## Before running a playbook
 
-The frontend needs more than `pnpm dev`.
-Set these up first, in order.
+To run a playbook from the dev server, you need the full stack and a copy of the data records in the project's S3 path.
 
-1. **Backend stack.** Start SeaweedFS, Postgres, Keycloak, Prefect and the backend (see [backend/README.md](../backend/README.md) and [docker/README.md](../docker/README.md)).
-   With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup downloads the example data records into `s3://manta/example-data/<store>`.
-   It also creates the `manta-admin` user and its "Example project" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), then copies every record into `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`.
-   See [Example data](../backend/README.md#example-data).
+1. Start the full stack, as [Running Manta locally](https://github.com/manta-plan/manta/blob/main/README.md#running-manta-locally) shows.
+   The frontend container must run even when you use the dev server, because its Caddy checks and forwards `/quack` to the datarecord session.
+   The backend starts the session containers itself, from the image that the `datarecord-session-image-builder` service builds.
 
-2. **Frontend container.** It serves the app and its Caddy checks and forwards `/quack` to the user's datarecord session.
-   From `docker/`:
-
-   ```bash
-   docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --build frontend
-   ```
-
-   The backend starts the session containers itself, from the image the `datarecord-session-image-builder` service builds.
-
-3. **Data records in every project's S3 path.** A run reads its data record from `s3://manta/<project_uuid>/<store>`.
-   - The "Example project" already has copies of every record (step 1).
-   - Every newly registered user also gets an "Example project" of their own, when `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default).
-   - For any other project, create the path `s3://manta/<project_uuid>/` and copy the records into it, following the same layout as the backend.
+2. Check that the project has data records.
+   A run reads its data record from `s3://manta/<project_uuid>/<store>`.
+   - With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), the backend creates the `manta-admin` user and its "Example project" at startup, with a copy of every example data record.
+     [Example data](https://github.com/manta-plan/manta/blob/main/backend/README.md#example-data) has the detail.
+   - With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user gets an "Example project" of their own.
+   - For any other project, copy the data records into `s3://manta/<project_uuid>/`, in the same layout.
      For example, `s3://manta/example-data/HRV-SVN-aggregated` goes to `s3://manta/<project_uuid>/HRV-SVN-aggregated`.
-     You can browse and upload in the SeaweedFS dashboard at <http://localhost:23646>.
+     You can browse and upload in the SeaweedFS admin UI at <http://localhost:23646> (`SEAWEEDFS_ADMIN_PORT`).
 
-4. **Check in the app.** With the records in the project's S3 path, the data catalogue lists the project's stores.
-   The project opens the store it names, else `HRV-SVN-full-res-incl-results`, else its first.
+3. Open the project in the app.
+   The **Data Catalogue** lists the project's data records.
+   The project opens the data record it names, else `HRV-SVN-full-res-incl-results`, else its first.
    Create a run, pick a playbook, and run it.
-   The run uses the data record the project opens.
-   If the app shows a data error, the datarecord session did not start, or `/quack` does not reach the frontend's Caddy.
-   See [Datarecord session](#datarecord-session).
-
-## Datarecord session
-
-The data of a project (the Data Catalogue, the data record of a run and the network views) comes from its datarecord session.
-The dev server proxies `/quack` to the Caddy of the compose stack's frontend, as the deployed frontend does itself, so the app reaches the session on its own origin.
-Set `QUACK_PROXY_URL` if that container is not on `localhost:80`.
+   The run uses the data record that the project opens.
+   If the app shows a data error, the datarecord session did not start or `/quack` does not reach the Caddy of the frontend container.
+   [Datarecord session](https://github.com/manta-plan/manta/blob/main/frontend/README.md#datarecord-session) describes that path.
 <!-- --8<-- [end:docs-dev] -->
