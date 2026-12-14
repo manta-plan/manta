@@ -90,7 +90,7 @@ describe("PlaybookConfigForm", () => {
           schema={{
             properties: {
               active: { type: "boolean", default: false },
-              cost: { type: "number", "x-manta-enabled-by": "active" },
+              cost: { type: "number", "x-enabled-by": "active" },
             },
           }}
           value={{ active: true, cost: 12 }}

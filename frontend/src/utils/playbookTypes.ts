@@ -36,7 +36,7 @@ export type JsonSchemaType =
   | "array";
 
 export type JsonSchemaProperty = {
-  "x-manta-enabled-by"?: string;
+  "x-enabled-by"?: string;
   type?: JsonSchemaType | JsonSchemaType[];
   /** e.g. `int | None` is [{ type: "integer" }, { type: "null" }]. */
   anyOf?: JsonSchemaProperty[];

@@ -190,7 +190,7 @@ export function settingCondition(
   defs: Defs,
   fieldPath: string[],
 ): SettingCondition | null {
-  const key = resolved.schema["x-manta-enabled-by"];
+  const key = resolved.schema["x-enabled-by"];
   if (key === undefined) {
     return null;
   }
@@ -198,7 +198,7 @@ export function settingCondition(
   const sibling = Object.hasOwn(properties, key) ? resolveSchema(key, properties[key], defs) : null;
   if (key === fieldPath.at(-1) || sibling?.kind !== "boolean" || sibling.nullable) {
     throw new Error(
-      `x-manta-enabled-by on ${resolved.label} needs a boolean sibling named ${key}.`,
+      `x-enabled-by on ${resolved.label} needs a boolean sibling named ${key}.`,
     );
   }
 

@@ -42,7 +42,7 @@ class DispatchPreparation(Preparation):
     """Add the configured load-shedding generators. Turn off to keep their settings unused."""
 
     load_shedding: LoadSheddingConfig | None = Field(
-        None, json_schema_extra={"x-manta-enabled-by": "add_load_shedding"}
+        None, json_schema_extra={"x-enabled-by": "add_load_shedding"}
     )
     """Cost and size of the load-shedding generator at each bus. None adds no load shedding."""
 

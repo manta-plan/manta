@@ -893,7 +893,7 @@
                 ],
                 "default": null,
                 "description": "Cost and size of the load-shedding generator at each bus. None adds no load shedding.",
-                "x-manta-enabled-by": "add_load_shedding"
+                "x-enabled-by": "add_load_shedding"
               }
             },
             "title": "Model Preparation",

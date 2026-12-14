@@ -44,7 +44,7 @@ def test_the_committed_catalogue_carries_enough_to_offer_a_blocks_settings():
 def test_load_shedding_depends_on_a_boolean_in_the_same_group():
     schema = library_catalogue().blocks["rolling_horizon_dispatch"].config_schema
     preparation = schema["$defs"]["DispatchPreparation"]["properties"]
-    switch = preparation["load_shedding"]["x-manta-enabled-by"]
+    switch = preparation["load_shedding"]["x-enabled-by"]
     assert switch == "add_load_shedding"
     assert preparation[switch]["type"] == "boolean"
     assert preparation[switch]["default"] is True

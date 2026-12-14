@@ -339,7 +339,7 @@ describe("collectGroups", () => {
       collectGroups(
         {
           count: { type: "integer" },
-          options: { type: "object", properties: {}, "x-manta-enabled-by": key },
+          options: { type: "object", properties: {}, "x-enabled-by": key },
         },
         {},
       ),
