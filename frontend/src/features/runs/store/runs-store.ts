@@ -132,7 +132,7 @@ export type RunsState = {
    * failed, and none of the steps when the check gave no plan.
    */
   resolvedSettings: Record<string, RunSettings>;
-  /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
+  /** Preselected in the New Run panel: a scenario's name and a playbook's id. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
   /** Moves on each time the panel opens, so its form starts again. */
@@ -161,7 +161,7 @@ export type RunsState = {
   lookUpRun: (runId: string) => Promise<void>;
 
   loadPlaybooks: () => Promise<void>;
-  loadPlaybookDetail: (name: string) => Promise<void>;
+  loadPlaybookDetail: (id: string) => Promise<void>;
 
   prepareNewRun: (selection?: { scenario?: string | null; playbook?: string | null }) => void;
   createDraft: (input: NewDraftInput) => RunDraft;
@@ -557,12 +557,12 @@ export const useRunsStore = create<RunsState>((set, get) => {
         const response = await listPlaybooks();
 
         // A saved draft of a playbook that is gone cannot be run: drop it.
-        const names = new Set(response.items.map((item) => item.name));
+        const ids = new Set(response.items.map((item) => item.id));
 
         set((state) => ({
           playbooks: response.items,
           playbooksStatus: "ready",
-          drafts: state.drafts.filter((draft) => names.has(draft.playbook)),
+          drafts: state.drafts.filter((draft) => ids.has(draft.playbook)),
         }));
       } catch (error) {
         set({
@@ -572,27 +572,27 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    loadPlaybookDetail: async (name) => {
-      if (get().playbookDetails[name] !== undefined || detailRequests.has(name)) {
+    loadPlaybookDetail: async (id) => {
+      if (get().playbookDetails[id] !== undefined || detailRequests.has(id)) {
         return;
       }
 
-      detailRequests.add(name);
+      detailRequests.add(id);
 
       set((state) => {
-        const { [name]: _cleared, ...errors } = state.playbookDetailErrors;
+        const { [id]: _cleared, ...errors } = state.playbookDetailErrors;
 
         return { playbookDetailErrors: errors };
       });
 
       try {
-        const detail = await getPlaybook(name);
+        const detail = await getPlaybook(id);
 
         set((state) => {
-          const { [name]: _found, ...missingPlaybooks } = state.missingPlaybooks;
+          const { [id]: _found, ...missingPlaybooks } = state.missingPlaybooks;
 
           return {
-            playbookDetails: { ...state.playbookDetails, [name]: detail },
+            playbookDetails: { ...state.playbookDetails, [id]: detail },
             missingPlaybooks,
           };
         });
@@ -602,14 +602,14 @@ export const useRunsStore = create<RunsState>((set, get) => {
         set((state) => ({
           playbookDetailErrors: {
             ...state.playbookDetailErrors,
-            [name]: toMessage(error, "Failed to load playbook."),
+            [id]: toMessage(error, "Failed to load playbook."),
           },
           missingPlaybooks: isMissing
-            ? { ...state.missingPlaybooks, [name]: true }
+            ? { ...state.missingPlaybooks, [id]: true }
             : state.missingPlaybooks,
         }));
       } finally {
-        detailRequests.delete(name);
+        detailRequests.delete(id);
       }
     },
 

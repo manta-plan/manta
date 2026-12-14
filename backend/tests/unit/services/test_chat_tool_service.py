@@ -512,6 +512,11 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     )
 
     # Then
+    assert (overview["playbook"], overview["name"]) == (
+        "capacity-expansion-plus-dispatch",
+        "Long term + short term planning",
+    )
+    assert overview["description"], "the model reads what the playbook does"
     assert overview["inputs"]["expansion_mode"]["default"] == "overnight"
     assert overview["default_settings"] == {}, "a library playbook ships no default settings"
     assert [(s["step"], s["block"]) for s in overview["steps"]] == [
@@ -579,7 +584,7 @@ def test_get_config_schema_names_the_playbooks_and_steps_that_exist() -> None:
 
     # Then
     assert no_playbook.ok is False
-    assert "capacity-expansion" in _payload(no_playbook)["error"]
+    assert "capacity-expansion (Long-term planning)" in _payload(no_playbook)["error"]
     assert no_step.ok is False
     assert "expansion_overnight" in _payload(no_step)["error"]
 

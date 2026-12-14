@@ -121,7 +121,9 @@ class _NoArguments(BaseModel):
 
 
 class _ConfigSchemaArguments(BaseModel):
-    playbook: str = Field(description="The playbook's name, e.g. the `playbook` of a run.")
+    playbook: str = Field(
+        description="The playbook's id, e.g. `capacity-expansion` or the `playbook` of a run."
+    )
     step: str | None = Field(
         default=None,
         description="A step of the playbook, to get the settings of that step.",
@@ -657,13 +659,19 @@ class ChatToolService:
         except HTTPException as error:
             if error.status_code != 404:
                 raise
-            names = ", ".join(item.name for item in self.playbook_service.list_playbooks().items)
-            raise _ToolFailedError(f"Playbook not found. The playbooks are: {names}.") from None
+            ids = ", ".join(
+                f"{item.id} ({item.name})" for item in self.playbook_service.list_playbooks().items
+            )
+            raise _ToolFailedError(
+                f"Playbook {arguments.playbook!r} not found. The playbook ids are: {ids}."
+            ) from None
 
         if arguments.step is None:
             return _ToolOutput(
                 {
-                    "playbook": playbook.name,
+                    "playbook": playbook.id,
+                    "name": playbook.name,
+                    "description": playbook.description,
                     "inputs": {
                         name: spec.model_dump(mode="json", exclude_none=True)
                         for name, spec in playbook.inputs.items()
@@ -686,7 +694,7 @@ class ChatToolService:
         block = playbook.blocks[step.block]
         return _ToolOutput(
             {
-                "playbook": playbook.name,
+                "playbook": playbook.id,
                 "step": step.id,
                 "block": step.block,
                 "summary": block.summary,

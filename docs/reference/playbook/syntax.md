@@ -11,12 +11,13 @@ This page lists every key of a playbook document and how `playbook` checks a pla
 The keys loosely follow the [workflow syntax of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
 For where the two differ, see [the playbook format](../../design/playbooks/blocks-and-playbooks.md#the-playbook-format).
 
-The smallest playbook has a `name`, the dimensions of its starting data in `initial_data`, and a list of `steps`:
+The smallest playbook has a `name`, the dimensions of its starting data in `initial_data`, and a list of `steps`.
+The playbook's id is the stem of its filename, here `cluster_and_expand`:
 
 === "YAML"
 
     ```yaml title="cluster_and_expand.yaml"
-    name: cluster_and_expand
+    name: Cluster and expand
 
     initial_data:
       dims: [snapshot]
@@ -43,7 +44,7 @@ The smallest playbook has a `name`, the dimensions of its starting data in `init
     from playbook_library import library_catalogue
 
     doc = PlaybookDoc(
-        name="cluster_and_expand",
+        name="Cluster and expand",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
             BlockStepDoc(
@@ -95,7 +96,7 @@ For a document with `stpes:` in place of `steps:`, `Playbook.from_yaml` raises:
 ```text
 invalid playbook /path/to/cluster_and_expand.yaml: 2 validation errors for PlaybookDoc
 steps
-  Field required [type=missing, input_value={'name': 'cluster_and_exp...t_capacity_expansion'}]}, input_type=dict]
+  Field required [type=missing, input_value={'name': 'Cluster and exp...t_capacity_expansion'}]}, input_type=dict]
     For further information visit https://errors.pydantic.dev/2.13/v/missing
 stpes
   Extra inputs are not permitted [type=extra_forbidden, input_value=[{'id': 'cluster', 'block...ht_capacity_expansion'}], input_type=list]
@@ -111,8 +112,17 @@ For every definition in that file, see the [playbook schema](schema.md).
 
 ## `name`
 
-`name` is the name of the playbook, as text, and is required.
-`library_playbooks` returns each shipped playbook under the `name` in its document, not under its file name.
+`name` is the name of the playbook that people read, such as `Long-term planning`, and is required.
+It is display text, not an id: the id of a playbook is the stem of its filename.
+`library_playbooks` returns each shipped playbook under that id, such as `capacity-expansion` for `capacity-expansion.yaml`.
+A run records the same id.
+A [nested playbook step](#playbook) also finds its playbook by file, not by `name`.
+
+## `description`
+
+`description` is one sentence on what the playbook does, such as `Optimise investment decisions in one or every energy model investment period.`
+It is optional, with an empty string as the default.
+The web app shows a `description` that is not empty beside the playbook's `name`.
 
 ## `initial_data`
 
@@ -131,7 +141,7 @@ This playbook runs a myopic capacity expansion, which needs both `snapshot` and 
 === "YAML"
 
     ```yaml title="expand_myopic.yaml"
-    name: expand_myopic
+    name: Myopic expansion
 
     initial_data:
       dims: [snapshot, period]
@@ -149,7 +159,7 @@ This playbook runs a myopic capacity expansion, which needs both `snapshot` and 
     from playbook_library import library_catalogue
 
     doc = PlaybookDoc(
-        name="expand_myopic",
+        name="Myopic expansion",
         initial_data=InitialDataDoc(dims=["snapshot", "period"]),
         steps=[BlockStepDoc(id="expansion", block="myopic_capacity_expansion")],
     )
@@ -237,7 +247,7 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
 === "YAML"
 
     ```yaml title="cluster_and_dispatch.yaml"
-    name: cluster_and_dispatch
+    name: Cluster and dispatch
 
     initial_data:
       dims: [snapshot]
@@ -274,7 +284,7 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
     from playbook_library import library_catalogue
 
     doc = PlaybookDoc(
-        name="cluster_and_dispatch",
+        name="Cluster and dispatch",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         inputs={
             "n_hours": NumberInput(
@@ -384,7 +394,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
 === "YAML"
 
     ```yaml title="expand_and_dispatch.yaml"
-    name: expand_and_dispatch
+    name: Expand and dispatch
 
     initial_data:
       dims: [snapshot, period]
@@ -402,7 +412,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     ```
 
     ```yaml title="expansion.yaml"
-    name: expansion
+    name: Capacity expansion
 
     initial_data:
       dims: [snapshot, period]
@@ -440,7 +450,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     from playbook_library import library_catalogue
 
     expansion = PlaybookDoc(
-        name="expansion",
+        name="Capacity expansion",
         initial_data=InitialDataDoc(dims=["period", "snapshot"]),
         inputs={
             "expansion_mode": ChoiceInput(
@@ -468,7 +478,7 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
         ],
     )
     doc = PlaybookDoc(
-        name="expand_and_dispatch",
+        name="Expand and dispatch",
         initial_data=InitialDataDoc(dims=["snapshot", "period"]),
         steps=[
             PlaybookStepDoc(id="plan", playbook=expansion, inputs="inherit"),
@@ -552,7 +562,7 @@ On a `playbook` step, the cut holds for every step of the nested playbook.
 This allows you to run a block on one investment period or one scenario of the data.
 
 ```yaml title="dispatch_one_period.yaml"
-name: dispatch_one_period
+name: Dispatch one period
 
 initial_data:
   dims: [snapshot, period]
@@ -767,7 +777,7 @@ This playbook sets `n_hour` on `time_partition`, which has a setting called `n_h
 === "YAML"
 
     ```yaml title="cluster_and_expand.yaml"
-    name: cluster_and_expand
+    name: Cluster and expand
 
     initial_data:
       dims: [snapshot]
@@ -790,7 +800,7 @@ This playbook sets `n_hour` on `time_partition`, which has a setting called `n_h
     from playbook_library import library_catalogue
 
     doc = PlaybookDoc(
-        name="cluster_and_expand",
+        name="Cluster and expand",
         initial_data=InitialDataDoc(dims=["snapshot"]),
         steps=[
             BlockStepDoc(id="cluster", block="time_partition", with_={"n_hour": 3}),
@@ -852,14 +862,14 @@ If `initial_data` lists a dimension that the starting data does not populate, th
 ## Shipped playbooks
 
 `playbook-library` ships two playbooks.
-`playbook_library.playbooks.library_playbooks()` returns them as `LibraryPlaybook` objects, keyed by the `name` in each document.
+`playbook_library.playbooks.library_playbooks()` returns them as `LibraryPlaybook` objects, keyed by the stem of each filename.
 A shipped playbook has no default settings of its own, so its `default_settings` are empty.
 Each setting that neither its `with` nor a run sets takes the default of its block.
 
-| Name | File | Inputs | What it runs |
+| Id | Name | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
-| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
+| [`capacity-expansion`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity-expansion.yaml) | Long-term planning | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
+| [`capacity-expansion-plus-dispatch`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity-expansion-plus-dispatch.yaml) | Long term + short term planning | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
 Both playbooks set their aggregation in `with`.
 Each capacity expansion block merges the buses by `country` and the assets by `technology_group`.

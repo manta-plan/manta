@@ -542,6 +542,16 @@ def _block_title(block: str) -> str:
     return block.replace("_", " ").capitalize()
 
 
+def _run_scenario(
+    recorded: str | None, kinds: dict[str, str | None], revision: UUID, file: StoreFile
+) -> str | None:
+    """The scenario a run is numbered and published under: the one it recorded while that is
+    still a scenario reference of `file`, else the one `_scenario_reference` finds."""
+    if recorded in file.references and kinds.get(recorded) != RESULT_KIND:
+        return recorded
+    return _scenario_reference(kinds, revision, file)
+
+
 def _scenario_reference(
     kinds: dict[str, str | None], revision: UUID, file: StoreFile
 ) -> str | None:
@@ -1121,10 +1131,10 @@ class RunService:
         stores: DatarecordStoreService,
     ) -> list[GetRunResult]:
         """`results` with the scenario, number and result revision of each run, read from
-        the stores the runs started from. A run keeps the scenario it was created with. For
-        a run that has none, the scenario is the one that points to its revision now, so a
-        run in a store the project does not have, or from a revision no scenario points to,
-        has none of them."""
+        the stores the runs started from. A run keeps the scenario it was created with while
+        the store still has that scenario. Otherwise, as for a run that recorded none, the
+        scenario is the one that points to its revision now, so a run in a store the project
+        does not have, or from a revision no scenario points to, has none of them."""
         scenarios: dict[UUID, tuple[str, str]] = {}
         result_revisions: dict[UUID, UUID] = {}
         for store_url in {result.data_record.store_url for result in results}:
@@ -1142,8 +1152,8 @@ class RunService:
             for result in results:
                 if result.data_record.store_url != store_url:
                     continue
-                scenario = result.scenario or _scenario_reference(
-                    kinds, result.data_record.revision_uuid, file
+                scenario = _run_scenario(
+                    result.scenario, kinds, result.data_record.revision_uuid, file
                 )
                 if scenario is not None:
                     scenarios[result.uuid] = (store_url, scenario)
@@ -1311,23 +1321,15 @@ class RunService:
             if reference.run == run_uuid
         }
         if not published:
-            kinds = {
-                reference.name: reference.kind
-                for reference in stores.list_revisions(project.uuid, store, user).references
-            }
-            base = (
-                run.scenario
-                if run.scenario in file.references and kinds.get(run.scenario) != RESULT_KIND
-                else _scenario_reference(kinds, record.revision_uuid, file)
-            )
-            if base is None:
+            placed = self.get_run(run_uuid, user, stores)
+            if placed.scenario is None or placed.number is None:
                 raise HTTPException(
                     status_code=409,
                     detail=f"Revision {record.revision_uuid} the run started from is not a "
                     f"scenario reference of store {store!r}",
                 )
             new = self._result_references(
-                run, flow_run, project, store, base, file.references[base].label
+                run, placed.number, flow_run, project, store, placed.scenario
             )
             added = store_files.add_references(project.uuid, store, new) if new else {}
             published = {
@@ -1339,7 +1341,7 @@ class RunService:
         )
 
     def _result_references(
-        self, run: Run, flow_run: FlowRun, project: Project, store: str, base: str, base_label: str
+        self, run: Run, number: int, flow_run: FlowRun, project: Project, store: str, base: str
     ) -> dict[str, StoreReference]:
         """The references for the completed result steps of the run, by name."""
         with get_client(sync_client=True) as client:
@@ -1347,8 +1349,9 @@ class RunService:
         block_runs_by_step_name = _latest_block_runs_by_step_name(block_runs)
         outputs = _read_block_run_outputs(list(block_runs_by_step_name.values()))
         short_id = run.uuid.hex[:RUN_ID_LENGTH]
+        playbook = _flow_run_playbook(flow_run)
         references = {}
-        for step in _flow_run_playbook(flow_run).steps:
+        for step in playbook.steps:
             if not isinstance(step, BlockStep) or step.block.name not in RESULT_BLOCKS:
                 continue
             block_run = block_runs_by_step_name.get(step.id)
@@ -1360,8 +1363,8 @@ class RunService:
             references[f"{base}/{step.id}-{short_id}"] = StoreReference(
                 revision=output.revision_uuid,
                 base=base,
-                label=f"{base_label}: {_block_title(step.block.name)} (run {short_id})",
-                description="",
+                label=f"Run #{number} (step: {_block_title(step.block.name)})",
+                description=f"{playbook.name}, run {short_id}",
                 kind=RESULT_KIND,
                 run=run.uuid,
                 step=step.id,

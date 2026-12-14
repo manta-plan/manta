@@ -1,5 +1,7 @@
 {
-  "name": "test-playbook",
+  "id": "test-playbook",
+  "name": "Test playbook",
+  "description": "Partitions the time series, then expands and dispatches.",
   "inputs": {
     "expansion_mode": {
       "description": "How to optimise capacities. Only overnight expansion is dispatched.",
@@ -42,7 +44,8 @@
     }
   },
   "doc": {
-    "name": "test-playbook",
+    "name": "Test playbook",
+    "description": "Partitions the time series, then expands and dispatches.",
     "initial_data": {
       "dims": ["snapshot"]
     },

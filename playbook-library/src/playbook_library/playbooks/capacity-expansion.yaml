@@ -4,7 +4,8 @@
 
 # yaml-language-server: $schema=../../../../playbook/src/playbook/playbooks/playbook.schema.json
 
-name: capacity-expansion
+name: Long-term planning
+description: Optimise investment decisions in one or every energy model investment period.
 
 initial_data:
   dims: [bus, carrier, connection, entity, period, port, snapshot, timestep]
