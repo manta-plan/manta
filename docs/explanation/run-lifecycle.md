@@ -136,17 +136,21 @@ So when you run a playbook again with one setting changed, only the step with th
 A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.
 The settings are compared after the block's defaults are filled in, as the block receives them.
 A step that leaves a setting out therefore matches a step that writes out its default value, also inside nested groups of settings.
-Defaults inside a list of settings groups, or inside a setting that takes one of several groups, are not filled in, so there a left-out default and a written-out one run separately.
+Defaults inside a list of settings groups, or inside a setting that takes anything besides one group or no value, are not filled in, so there a left-out default and a written-out one run separately.
 
 Manta currently treats every block as deterministic: the same block code, settings, and input record give the same output.
 A record never changes once it is written, and provisioning pins each image to a digest, so these four things identify an output exactly.
+The defaults that fill in the settings come from the catalogue the run was started with, so an output is reused only for a run whose catalogue describes the block's settings in the same way.
+This matters for a run that waits in the queue while provisioning installs a newer image: its catalogue may then give a default that the new image does not use.
+Such a run matches no earlier output, and its block refuses to start once it finds that its own settings differ from the catalogue's.
+Start the run again to run it in the new image.
 A block whose output varies from run to run would therefore be reused when it should run again.
 One example is a block that samples at random without a seed among its settings.
 
 A reused step appears among the run's steps as a completed `run-block` flow run with the state name `Cached`, and with the output artifact of the step that wrote the output.
 The REST API reports it as a `COMPLETED` step with `cached: true`, and the Run tab labels it **Reused**, with a link to the run that computed the output.
 The worker finds earlier outputs through table artifacts in Prefect.
-After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input record, and the image.
+After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input record, the image, and the catalogue's description of the block's settings.
 It publishes none for a step that fails.
 Deleting a project deletes these artifacts with its runs, as it deletes the data records the outputs are stored in.
 

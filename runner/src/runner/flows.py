@@ -117,6 +117,12 @@ class BlockRunFailedError(Exception):
     """Raised when a step's flow run did not complete."""
 
 
+class StaleCatalogueError(Exception):
+    """Raised when a block's settings in its image differ from those the catalogue a
+    step was resolved against describes, so the defaults filled into its cache key
+    may not be the ones it would run with."""
+
+
 class BlockTimedOutError(BlockRunFailedError, TimeoutError):
     """Raised when a step's flow run exceeded the block timeout.
 
@@ -173,6 +179,7 @@ def run_block(
     step_name: str,
     config: dict,
     revision: dict,
+    settings_schema: str,
 ) -> dict:
     """Run one block by name, in this container, and report where its result went.
 
@@ -180,7 +187,9 @@ def run_block(
     a parameter. `step_name` is the path of the step that uses this block within its
     playbook, as ids joined by `/`. It differs from the name of the block, because
     more than one step can use the same block. `step_name` names the flow run above
-    only, and plays no part in running the block.
+    only, and plays no part in running the block. `settings_schema` is the
+    `settings_schema_digest` of the block's settings as the catalogue the step was
+    resolved against describes them; the block refuses to run if its own differ.
 
     This is the only code in this runtime that runs inside a block's own
     environment, and it does not import a block until asked for one by name.
@@ -196,6 +205,12 @@ def run_block(
     load_block_sources()
     set_block_log_levels()
     block_cls = get_block(block)
+    if settings_schema_digest(block_cls.CONFIG.model_json_schema()) != settings_schema:
+        raise StaleCatalogueError(
+            f"step {step_name!r} was resolved against a catalogue whose settings of block "
+            f"{block!r} differ from this image's: start the run again, so that it is "
+            "resolved against the catalogue that matches this image"
+        )
     output = run_block_on(block_cls, config, RevisionRef.from_dict(revision)).to_dict()
     create_table_artifact(table=[output], key=OUTPUT_ARTIFACT_KEY)
     return output
@@ -225,14 +240,16 @@ class PrefectBlockRunner:
     ) -> RevisionRef:
         step_name = "/".join(step_path)
         image = exec_image(block.env)
+        settings_schema = settings_schema_digest(block.config_schema)
         parameters = {
             "block": block.name,
             "step_name": step_name,
             "config": config,
             "revision": revision.to_dict(),
+            "settings_schema": settings_schema,
         }
         settings = _settings_with_defaults(block.config_schema, config)
-        cache_key = block_cache_key(block.name, settings, revision, image)
+        cache_key = block_cache_key(block.name, settings, revision, image, settings_schema)
         cached = _cached_output(cache_key)
         if cached is not None:
             return _reuse_output(*cached, image=image, parameters=parameters)
@@ -276,8 +293,10 @@ def _settings_with_defaults(schema: dict, config: dict) -> dict:
     full, in part, or left out. A nested model left out has no `default` in the schema,
     because pydantic gives it a default factory instead; it is filled from an empty one,
     which describing a block in `playbook` checks is what the factory builds.
-    Of a union (`anyOf`), a given value is filled only from its one object branch, as in
-    the `Model | None` that pydantic writes for an optional nested model.
+    Of a union (`anyOf`), a given value is filled only if its one other branch is `null`,
+    as in the `Model | None` that pydantic writes for an optional nested model. Any other
+    union is left as given, because a dict filled from one branch could have been meant
+    for another, such as the `dict` of `Model | dict`.
     """
     definitions = schema.get("$defs", {})
 
@@ -285,10 +304,11 @@ def _settings_with_defaults(schema: dict, config: dict) -> dict:
         return definitions[node["$ref"].rpartition("/")[2]] if "$ref" in node else node
 
     def model(node: dict) -> dict | None:
-        """The object schema `node` describes, directly or as the one object branch of a union."""
-        branches = [resolved(node), *map(resolved, resolved(node).get("anyOf", []))]
-        models = [branch for branch in branches if "properties" in branch]
-        return models[0] if len(models) == 1 else None
+        """The object schema `node` describes, directly or as the only branch of a union
+        that is not `null`."""
+        branches = [resolved(branch) for branch in resolved(node).get("anyOf", [node])]
+        models = [branch for branch in branches if branch.get("type") != "null"]
+        return models[0] if len(models) == 1 and "properties" in models[0] else None
 
     def fill(node: dict, value: object) -> object:
         target = model(node)
@@ -307,22 +327,35 @@ def _settings_with_defaults(schema: dict, config: dict) -> dict:
     return fill(schema, config)
 
 
-def block_cache_key(block: str, config: dict, revision: RevisionRef, image: str) -> str:
+def settings_schema_digest(schema: dict) -> str:
+    """A digest of a block's settings `schema`, which names the version of the
+    catalogue entry that a step's settings were filled in from."""
+    return hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
+
+
+def block_cache_key(
+    block: str, config: dict, revision: RevisionRef, image: str, settings_schema: str
+) -> str:
     """The key of the artifact that caches the output of running `block` with `config`
-    on `revision` in `image`.
+    on `revision` in `image`, with its defaults filled in from the settings schema whose
+    digest is `settings_schema`.
 
     `config` is the block's settings with their defaults filled in (see
     `_settings_with_defaults`), so that two steps that spell out a default or leave it
-    out share a key. A hash of all four, so that a step reuses an earlier output only
+    out share a key. A hash of all five, so that a step reuses an earlier output only
     when nothing that could change it differs. That holds because the blocks are deterministic,
     and because `image` is pinned to a digest (see `deploy.pinned_exec_images`): it
     names the block code exactly, where a tag could move on to a new build.
+    `settings_schema` binds the filled-in defaults to that code: a run still queued
+    with an older catalogue gets a key of its own, and its block refuses to run in an
+    image whose settings differ (see `run_block`), so it never writes one.
     """
     payload = {
         "block": block,
         "config": config,
         "revision": revision.to_dict(),
         "image": image,
+        "settings_schema": settings_schema,
     }
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return f"{CACHE_ARTIFACT_PREFIX}{digest}"

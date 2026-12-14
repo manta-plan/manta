@@ -44,10 +44,12 @@ from runner.flows import (
     BlockRunFailedError,
     BlockTimedOutError,
     PrefectBlockRunner,
+    StaleCatalogueError,
     block_cache_key,
     catalogue_parameter,
     parse_catalogue_parameter,
     run_playbook,
+    settings_schema_digest,
 )
 
 STORE = "s3://bucket/store"
@@ -69,6 +71,13 @@ class _RuntimeFake(MantaBlock[_FakeConfig]):
 
     def run(self, base: Revision) -> Revision:
         return commit_step(base, f"{self.config.label}|")
+
+
+FAKE_SCHEMA = settings_schema_digest(_FakeConfig.model_json_schema())
+"""The digest of `_RuntimeFake`'s settings, as the catalogue it is resolved against
+describes them."""
+EMPTY_SCHEMA = settings_schema_digest({})
+"""The digest of the empty settings schema `_spec` describes a block with by default."""
 
 
 def _spec(
@@ -242,6 +251,7 @@ def test_the_block_flow_runs_the_named_block_with_its_config(
         step_name="cluster",
         config=config,
         revision={**root, "selection": selection},
+        settings_schema=FAKE_SCHEMA,
     )
 
     # Then: the revision, its selection and the settings all arrived, and the
@@ -260,6 +270,7 @@ def test_the_block_flow_publishes_its_output_revision_as_an_artifact(
         step_name="cluster",
         config={},
         revision=root,
+        settings_schema=FAKE_SCHEMA,
     )
 
     # Then
@@ -281,9 +292,27 @@ def test_the_block_flow_imports_the_job_containers_block_library_before_looking_
         step_name="cluster",
         config={},
         revision=root,
+        settings_schema=FAKE_SCHEMA,
     )
 
     load_sources.assert_called_once_with()
+
+
+def test_the_block_flow_refuses_a_block_whose_settings_differ_from_its_catalogue(
+    published: MagicMock, root: dict
+) -> None:
+    # When: the step was resolved against a catalogue older than this image
+    with pytest.raises(StaleCatalogueError, match="'runtime_fake' differ from this image's"):
+        flows.run_block.fn(
+            block="runtime_fake",
+            step_name="cluster",
+            config={},
+            revision=root,
+            settings_schema=EMPTY_SCHEMA,
+        )
+
+    # Then
+    published.assert_not_called()
 
 
 def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set(
@@ -294,7 +323,13 @@ def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set
     extra = f"{unset.name},{own.name}"
 
     with temporary_settings({PREFECT_LOGGING_LEVEL: "DEBUG", PREFECT_LOGGING_EXTRA_LOGGERS: extra}):
-        flows.run_block.fn(block="runtime_fake", step_name="cluster", config={}, revision=root)
+        flows.run_block.fn(
+            block="runtime_fake",
+            step_name="cluster",
+            config={},
+            revision=root,
+            settings_schema=FAKE_SCHEMA,
+        )
 
     assert (unset.level, own.level) == (logging.DEBUG, logging.ERROR)
 
@@ -323,6 +358,7 @@ def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(
         "step_name": "plan/cluster",
         "config": {"label": "tidy"},
         "revision": {"store": STORE, "id": REVISION_ID},
+        "settings_schema": EMPTY_SCHEMA,
     }
     assert result == RevisionRef(store=STORE, id=OUTPUT_ID)
 
@@ -665,6 +701,7 @@ def _step_cache_key() -> str:
         {"label": "tidy"},
         RevisionRef(store=STORE, id=REVISION_ID),
         "block-prefect-runtime:default",
+        EMPTY_SCHEMA,
     )
 
 
@@ -725,6 +762,7 @@ class _DefaultedConfig(BaseModel):
     label: str
     mode: str = "fast"
     optimize: _Optimize = Field(default_factory=_Optimize)
+    weights: _Losses | dict[str, int] | None = None
 
 
 @pytest.mark.parametrize(
@@ -739,6 +777,11 @@ class _DefaultedConfig(BaseModel):
             1,
         ),
         ({"label": "tidy", "optimize": {"threads": 2}}, {"label": "tidy"}, 2),
+        (
+            {"label": "tidy", "weights": {"wind": 1}},
+            {"label": "tidy", "weights": {"wind": 1, "segments": 3}},
+            2,
+        ),
     ],
     ids=[
         "top-level",
@@ -746,6 +789,7 @@ class _DefaultedConfig(BaseModel):
         "nested-model-given-in-part",
         "optional-model",
         "non-default-runs-again",
+        "union-with-another-object-runs-again",
     ],
 )
 def test_a_step_reuses_an_output_only_if_its_settings_match_once_defaults_are_filled_in(
@@ -796,6 +840,7 @@ def test_a_reused_step_is_recorded_as_a_cached_block_run_of_the_playbook_run(
             "step_name": "plan/cluster",
             "config": {"label": "tidy"},
             "revision": {"store": STORE, "id": REVISION_ID},
+            "settings_schema": EMPTY_SCHEMA,
         },
         "name": "plan/cluster[runtime_fake]",
         "parent_task_run_id": _PARENT_TASK_RUN_ID,
@@ -842,6 +887,7 @@ _KEY_ARGS = {
     "config": {"label": "tidy", "weights": {"a": 1, "b": 2}},
     "revision": RevisionRef(store=STORE, id=REVISION_ID),
     "image": "repo@sha256:aaaa",
+    "settings_schema": "aaaa",
 }
 
 
@@ -855,8 +901,18 @@ _KEY_ARGS = {
         ({"revision": RevisionRef(store="s3://bucket/other", id=REVISION_ID)}, False),
         ({"revision": RevisionRef(STORE, REVISION_ID, {"period": "2050"})}, False),
         ({"image": "repo@sha256:bbbb"}, False),
+        ({"settings_schema": "bbbb"}, False),
     ],
-    ids=["reordered-config", "block", "config", "revision-id", "store", "selection", "image"],
+    ids=[
+        "reordered-config",
+        "block",
+        "config",
+        "revision-id",
+        "store",
+        "selection",
+        "image",
+        "settings-schema",
+    ],
 )
 def test_the_cache_key_changes_with_anything_that_could_change_the_output(
     changed: dict, same: bool
