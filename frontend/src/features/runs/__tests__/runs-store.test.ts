@@ -11,6 +11,7 @@ import type {
   RunInputs,
   ValidatePlaybookConfigResponse,
 } from "../../../utils/playbookTypes";
+import type { StoreRevisions } from "../../project/lib/record-server/api";
 import type { GetRunResponse, ListRunsResponse } from "../types";
 
 vi.mock("../api", () => ({
@@ -24,6 +25,10 @@ vi.mock("../api", () => ({
   listRuns: vi.fn(),
   publishRunResults: vi.fn(),
 }));
+vi.mock("../../project/lib/record-server/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../project/lib/record-server/api")>()),
+  listRevisions: vi.fn(),
+}));
 vi.mock("../../playbooks/api", () => ({
   getPlaybook: vi.fn(),
   listPlaybooks: vi.fn(),
@@ -33,6 +38,7 @@ vi.mock("../../playbooks/api", () => ({
 import { ApiError } from "../../../api/manta";
 import * as runsApi from "../api";
 import * as playbooksApi from "../../playbooks/api";
+import * as recordApi from "../../project/lib/record-server/api";
 import { runsPageSize, useRunsStore } from "../store/runs-store";
 
 const playbook = fixture as unknown as PlaybookDetail;
@@ -86,6 +92,14 @@ function page(
 }
 
 const initialState = useRunsStore.getState();
+
+function storeRevisions(scenario: string, revision: string): StoreRevisions {
+  return {
+    store: dataRecord.name,
+    revisions: [],
+    references: [{ name: scenario, kind: "scenario", revision }],
+  } as unknown as StoreRevisions;
+}
 
 function newDraft(settings = defaultSettings, inputs: RunInputs = {}) {
   return useRunsStore.getState().createDraft({
@@ -408,6 +422,9 @@ describe("startDraft", () => {
       created_at: "2026-11-01T10:00:00Z",
     });
     vi.mocked(runsApi.listRuns).mockResolvedValue(page([run("run-1", "SCHEDULED")]));
+    vi.mocked(recordApi.listRevisions).mockResolvedValue(
+      storeRevisions("scenario-a", dataRecord.revision_uuid),
+    );
   }
 
   it("sends the inputs and settings it checked, removes the draft and refreshes the list", async () => {
@@ -432,6 +449,34 @@ describe("startDraft", () => {
     expect(useRunsStore.getState().drafts).toEqual([]);
     expect(useRunsStore.getState().runs.map((item) => item.id)).toEqual(["run-1"]);
     expect(useRunsStore.getState().startingDraftId).toBeNull();
+  });
+
+  it("starts a draft from the revision its scenario points to now", async () => {
+    ready();
+    vi.mocked(recordApi.listRevisions).mockResolvedValue(storeRevisions("scenario-a", "rev-2"));
+    const draft = newDraft();
+
+    await useRunsStore.getState().startDraft(draft.id);
+
+    expect(runsApi.createRun).toHaveBeenCalledWith(
+      project,
+      expect.objectContaining({
+        dataRecord: { name: dataRecord.name, revision_uuid: "rev-2" },
+        scenario: "scenario-a",
+      }),
+    );
+  });
+
+  it("keeps the draft when its scenario is no longer in the data record", async () => {
+    ready();
+    vi.mocked(recordApi.listRevisions).mockResolvedValue(storeRevisions("other", "rev-9"));
+    const draft = newDraft();
+
+    expect(await useRunsStore.getState().startDraft(draft.id)).toBeNull();
+
+    expect(runsApi.createRun).not.toHaveBeenCalled();
+    expect(useRunsStore.getState().drafts).toHaveLength(1);
+    expect(useRunsStore.getState().startError).toContain("no longer in the data record");
   });
 
   it("keeps the draft when the backend refuses the run", async () => {

@@ -25,6 +25,8 @@ import {
   listRuns,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
+import { listRevisions } from "../../project/lib/record-server/api";
+import { runRevision } from "../run-revision";
 import {
   appendLogLines,
   describeStepErrors,
@@ -835,10 +837,21 @@ export const useRunsStore = create<RunsState>((set, get) => {
         let created: Awaited<ReturnType<typeof createRun>>;
 
         try {
+          const dataRecord =
+            draft.scenarioId === null
+              ? draft.dataRecord
+              : {
+                  name: draft.dataRecord.name,
+                  revision_uuid: runRevision(
+                    await listRevisions(draft.projectId, draft.dataRecord.name),
+                    draft.scenarioId,
+                  ),
+                };
+
           created = await createRun(draft.projectId, {
             playbook: draft.playbook,
             ...request,
-            dataRecord: draft.dataRecord,
+            dataRecord,
             scenario: draft.scenarioId,
           });
         } catch (error) {
