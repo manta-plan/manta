@@ -2,7 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { Background, BackgroundVariant, ReactFlow, type Edge, type NodeTypes } from "@xyflow/react";
+import { useEffect } from "react";
+import {
+  useReactFlow,
+  useStore,
+  Background,
+  BackgroundVariant,
+  ReactFlow,
+  type Edge,
+  type NodeTypes,
+} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { PlaybookStep } from "../../playbook-config/steps";
 import { RunFlowNode, type RunFlowNodeStatus, type RunFlowNodeType } from "./run-flow-node";
@@ -11,6 +20,18 @@ import { RunFlowNode, type RunFlowNodeStatus, type RunFlowNodeType } from "./run
 const nodeSpacing = 300;
 // Defined here, not in the component: React Flow warns when `nodeTypes` changes between renders.
 const nodeTypes: NodeTypes = { "run-step": RunFlowNode };
+
+const fitOptions = { padding: 0.25, maxZoom: 1 };
+
+function FitOnResize() {
+  const { fitView } = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  useEffect(() => {
+    if (width && height) void fitView(fitOptions);
+  }, [width, height, fitView]);
+  return null;
+}
 
 type RunFlowSnapshotProps = {
   /** The steps shown, in step order. */
@@ -54,7 +75,7 @@ export function RunFlowSnapshot({
   }));
 
   return (
-    <div className="border-surface-600 flex h-64 w-full shrink-0 flex-col border-b">
+    <div className="border-surface-600 flex h-full w-full flex-col border-b">
       <div className="shrink-0 px-3 py-2">
         <h2 className="text-surface-400 text-[11px] font-semibold tracking-wide uppercase">
           {isPlanned ? "Planned Flow" : "Executed Flow"}
@@ -76,7 +97,7 @@ export function RunFlowSnapshot({
             key={steps.map((step) => step.id).join("|")}
             edges={edges}
             fitView
-            fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
+            fitViewOptions={fitOptions}
             nodes={nodes}
             nodesConnectable={false}
             nodesDraggable={false}
@@ -84,6 +105,7 @@ export function RunFlowSnapshot({
             onNodeClick={(_, node) => onSelectStep(node.id)}
             proOptions={{ hideAttribution: true }}
           >
+            <FitOnResize />
             <Background
               color="var(--color-surface-700)"
               gap={24}

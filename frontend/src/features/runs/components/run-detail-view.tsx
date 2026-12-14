@@ -3,9 +3,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { continueDraftTour } from "../../project/lib/workspace-tours";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
-import { LuArrowLeft, LuCircleDashed, LuCirclePlay, LuX } from "react-icons/lu";
+import {
+  LuArrowLeft,
+  LuChevronDown,
+  LuChevronUp,
+  LuCircleDashed,
+  LuCirclePlay,
+  LuX,
+} from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import type { PlaybookIssue } from "../../../utils/playbookTypes";
 import { splitInputIssues } from "../../playbook-config/inputs";
@@ -21,7 +28,7 @@ import {
 } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
 import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
-import { useRunsStore } from "../store/runs-store";
+import { getDraftStartError, useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
@@ -136,9 +143,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
-  const startPhase = useRunsStore((s) => s.startPhase);
-  const startError = useRunsStore((s) => s.startError);
-  const startIssues = useRunsStore((s) => s.startIssues);
+  const startPhase = useRunsStore((s) => (s.startingDraftId === runId ? s.startPhase : null));
+  const startError = useRunsStore((s) => getDraftStartError(s, runId));
+  const [detailsOpen, setDetailsOpen] = useState(true);
+  const [drawerPercent, setDrawerPercent] = useState(40);
   const expanded = useRunsStore((s) => s.expandedRuns[runId]);
   const closeRunNodeConfigDrawer = useProjectStore((s) => s.closeRunNodeConfigDrawer);
   const configuringRunNodeId = useProjectStore((s) => s.configuringRunNodeId);
@@ -170,14 +178,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   useEffect(() => {
     closeRunNodeConfigDrawer();
   }, [runId, closeRunNodeConfigDrawer]);
-
-  const flowRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (configuringRunNodeId !== null) {
-      flowRef.current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [configuringRunNodeId]);
 
   // Not on the loaded page: the backend is asked once.
   useEffect(() => {
@@ -296,8 +296,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       : playbook === undefined
         ? "The playbook is still loading."
         : describeStepErrors(stepErrors ?? new Map());
-  const settingsOpen = steps.some((step) => step.id === configuringRunNodeId);
+  const selectedStep = steps.find((step) => step.id === configuringRunNodeId);
+  const settingsOpen = selectedStep !== undefined && playbook !== undefined;
+  const startIssues = startError?.issues ?? [];
   const isStartDisabled = startingDraftId !== null || blockedReason !== null;
+
+  function resizeDrawer(percent: number) {
+    setDrawerPercent(Math.max(25, Math.min(50, Math.round(percent))));
+  }
 
   async function handleStart() {
     if (draft === null) {
@@ -321,7 +327,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const startMessages =
     draft === null ? null : startError !== null ? (
       <div className="grid gap-2 text-[12px] text-red-300" role="alert">
-        <p>{startError}</p>
+        <p>{startError.message}</p>
         {startIssues.length > 0 ? <IssueList issues={startIssues} /> : null}
       </div>
     ) : blockedReason !== null ? (
@@ -333,14 +339,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   return (
     <div
       data-tour={draft !== null ? "run-draft" : undefined}
-      className="bg-surface-900 relative flex h-full w-full flex-col overflow-hidden"
+      className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip"
     >
       <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
           /
         </span>
-        <h1 className="text-surface-50 min-w-0 truncate text-[13px] font-semibold">
+        <h1 className="text-surface-50 mr-auto min-w-0 truncate text-[13px] font-semibold">
           {draft?.playbook ?? (selected.kind === "run" ? selected.run.name : "")}
         </h1>
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
@@ -366,7 +372,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             status={runStatus}
           />
         ) : null}
-        {draft !== null && settingsOpen ? (
+        {draft !== null ? (
           <button
             data-tour="start-run"
             className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
@@ -383,97 +389,124 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             Start run
           </button>
         ) : null}
+        <button
+          type="button"
+          aria-expanded={detailsOpen}
+          aria-controls="run-details"
+          aria-label={detailsOpen ? "Collapse run details" : "Expand run details"}
+          title={detailsOpen ? "Collapse run details" : "Expand run details"}
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          className="text-surface-300 hover:text-surface-50 hover:bg-surface-700 focus-visible:outline-accent-400 shrink-0 rounded p-1 focus-visible:outline-2"
+        >
+          {detailsOpen ? <LuChevronUp size={16} /> : <LuChevronDown size={16} />}
+        </button>
       </div>
 
-      <div className={settingsOpen ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "contents"}>
+      <div
+        className={
+          draft === null && !settingsOpen
+            ? "flex max-h-[calc(100%-9rem)] shrink-0 flex-col overflow-y-auto"
+            : "flex min-h-0 flex-1 flex-col"
+        }
+      >
         <StopRunError className="border-surface-600 shrink-0 border-b px-3 py-2" runId={runId} />
 
-        <div className="border-surface-600 shrink-0 border-b p-3">
-          {draft !== null ? (
-            <div className="border-surface-600 bg-surface-800/50 text-surface-400 flex items-center gap-2 rounded-lg border border-dashed p-3 text-[12px]">
-              <LuCircleDashed className="text-surface-500 shrink-0" size={16} aria-hidden="true" />
-              Not started yet — review the Planned Flow, then Start.
-            </div>
-          ) : selected.kind === "run" ? (
-            <dl className="border-surface-700 bg-surface-800 grid grid-cols-2 gap-3 rounded-lg border p-3 lg:grid-cols-4">
-              <div>
-                <dt className={cardLabelClassName}>Status</dt>
-                <dd className="mt-1">
-                  {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
-                  {statusHint === null ? null : (
-                    <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{statusHint}</p>
-                  )}
-                </dd>
+        <div
+          id="run-details"
+          hidden={!detailsOpen}
+          className="max-h-[max(0px,calc(100%-11rem))] shrink-0 overflow-y-auto"
+        >
+          <div className="border-surface-600 shrink-0 border-b p-3">
+            {draft !== null ? (
+              <div className="border-surface-600 bg-surface-800/50 text-surface-400 flex items-center gap-2 rounded-lg border border-dashed p-3 text-[12px]">
+                <LuCircleDashed
+                  className="text-surface-500 shrink-0"
+                  size={16}
+                  aria-hidden="true"
+                />
+                Not started yet — review the Planned Flow, then Start.
               </div>
-              <div>
-                <dt className={cardLabelClassName}>Started</dt>
-                <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
-                  {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
-                </dd>
-              </div>
-              <div className="min-w-0">
-                <dt className={cardLabelClassName}>Run UUID</dt>
-                <dd
-                  className="text-surface-50 mt-1 truncate font-mono text-[12px]"
-                  title={selected.run.id}
-                >
-                  {selected.run.id}
-                </dd>
-              </div>
-              <div className="min-w-0">
-                <dt className={cardLabelClassName}>Playbook</dt>
-                <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
-                  {selected.run.playbook}
-                </dd>
-              </div>
-            </dl>
-          ) : null}
-        </div>
+            ) : selected.kind === "run" ? (
+              <dl className="border-surface-700 bg-surface-800 grid grid-cols-2 gap-3 rounded-lg border p-3 lg:grid-cols-4">
+                <div>
+                  <dt className={cardLabelClassName}>Status</dt>
+                  <dd className="mt-1">
+                    {runStatus === null ? null : <RunStatusBadge status={runStatus} />}
+                    {statusHint === null ? null : (
+                      <p className="text-surface-400 mt-1.5 text-[11px] leading-4">{statusHint}</p>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className={cardLabelClassName}>Started</dt>
+                  <dd className="text-surface-50 mt-1 text-[13px] font-semibold">
+                    {formatRunStartedAt(selected.detail?.created_at ?? selected.run.startedAt)}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className={cardLabelClassName}>Run UUID</dt>
+                  <dd
+                    className="text-surface-50 mt-1 truncate font-mono text-[12px]"
+                    title={selected.run.id}
+                  >
+                    {selected.run.id}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className={cardLabelClassName}>Playbook</dt>
+                  <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
+                    {selected.run.playbook}
+                  </dd>
+                </div>
+              </dl>
+            ) : null}
+          </div>
 
-        <div className="border-surface-600 shrink-0 border-b p-3">
-          <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
-            <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
-            <dl className="flex flex-col gap-1 text-[12px]">
-              {draft !== null ? (
+          <div className="border-surface-600 shrink-0 border-b p-3">
+            <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
+              <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
+              <dl className="flex flex-col gap-1 text-[12px]">
+                {draft !== null ? (
+                  <>
+                    <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
+                    <InputRow label="Playbook" value={draft.playbook} />
+                    <InputRow label="Data record" value={draft.dataRecord.name} />
+                  </>
+                ) : selected.kind === "run" ? (
+                  <>
+                    <InputRow
+                      label="Scenario"
+                      value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
+                    />
+                    <InputRow label="Playbook" value={selected.run.playbook} />
+                  </>
+                ) : null}
+              </dl>
+              {draft !== null && playbook !== undefined && inputIssues !== null ? (
                 <>
-                  <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                  <InputRow label="Playbook" value={draft.playbook} />
-                  <InputRow label="Data record" value={draft.dataRecord.name} />
-                </>
-              ) : selected.kind === "run" ? (
-                <>
-                  <InputRow
-                    label="Scenario"
-                    value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
-                  />
-                  <InputRow label="Playbook" value={selected.run.playbook} />
+                  {Object.keys(playbook.inputs).length === 0 ? null : (
+                    <div className="border-surface-700 mt-3 border-t pt-3">
+                      <PlaybookInputsForm
+                        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                        idPrefix="draft-input"
+                        issues={inputIssues.byInput}
+                        onChange={(next) => setDraftInputs(draft.id, next)}
+                        specs={playbook.inputs}
+                        value={draft.inputs}
+                      />
+                    </div>
+                  )}
+                  {inputIssues.other.length === 0 ? null : (
+                    <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
+                      <p>
+                        Manta cannot tell which steps run with these inputs, so the flow shows all:
+                      </p>
+                      <IssueList issues={inputIssues.other} />
+                    </div>
+                  )}
                 </>
               ) : null}
-            </dl>
-            {draft !== null && playbook !== undefined && inputIssues !== null ? (
-              <>
-                {Object.keys(playbook.inputs).length === 0 ? null : (
-                  <div className="border-surface-700 mt-3 border-t pt-3">
-                    <PlaybookInputsForm
-                      className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-                      idPrefix="draft-input"
-                      issues={inputIssues.byInput}
-                      onChange={(next) => setDraftInputs(draft.id, next)}
-                      specs={playbook.inputs}
-                      value={draft.inputs}
-                    />
-                  </div>
-                )}
-                {inputIssues.other.length === 0 ? null : (
-                  <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
-                    <p>
-                      Manta cannot tell which steps run with these inputs, so the flow shows all:
-                    </p>
-                    <IssueList issues={inputIssues.other} />
-                  </div>
-                )}
-              </>
-            ) : null}
+            </div>
           </div>
         </div>
 
@@ -507,7 +540,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
           </div>
         ) : (
-          <div className="shrink-0" ref={flowRef}>
+          <div className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}>
             <RunFlowSnapshot
               onSelectStep={openRunNodeConfigDrawer}
               selectedStepName={settingsOpen ? configuringRunNodeId : null}
@@ -522,8 +555,33 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
       {settingsOpen ? (
         <section
           aria-labelledby="run-block-settings"
-          className="border-surface-600 bg-surface-800 flex h-[55%] min-h-56 shrink-0 flex-col border-t shadow-[0_-8px_16px_-12px_rgb(0_0_0/0.35)]"
+          style={{ height: drawerPercent + "%" }}
+          className="border-surface-600 bg-surface-800 flex shrink-0 flex-col border-t shadow-2xl shadow-black/50"
         >
+          <div
+            role="separator"
+            aria-label="Resize block settings"
+            aria-orientation="horizontal"
+            aria-valuemin={25}
+            aria-valuemax={50}
+            aria-valuenow={drawerPercent}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+              event.preventDefault();
+              resizeDrawer(drawerPercent + (event.key === "ArrowUp" ? 5 : -5));
+            }}
+            onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+              const bounds =
+                event.currentTarget.parentElement?.parentElement?.getBoundingClientRect();
+              if (bounds) resizeDrawer(((bounds.bottom - event.clientY) / bounds.height) * 100);
+            }}
+            className="group focus-visible:outline-accent-400 flex h-3 shrink-0 cursor-row-resize touch-none items-center justify-center focus-visible:outline-2"
+          >
+            <div className="bg-surface-600 group-hover:bg-accent-500 h-1 w-10 rounded-full" />
+          </div>
           <header className="border-surface-600 flex h-9 shrink-0 items-center justify-between gap-3 border-b px-3">
             <h2 id="run-block-settings" className={cardLabelClassName}>
               Block settings
@@ -537,84 +595,70 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               <LuX size={16} />
             </button>
           </header>
-          <div className="flex min-h-0 flex-1 flex-col">
-            <RunNodeConfigForm key={configuringRunNodeId} />
-          </div>
-          {startMessages === null ? null : (
-            <div className="border-surface-600 bg-surface-900 max-h-32 shrink-0 overflow-y-auto border-t px-4 py-2">
-              {startMessages}
-            </div>
-          )}
+          <RunNodeConfigForm
+            key={selectedStep.id}
+            step={selectedStep}
+            draft={draft}
+            runSettings={selected.kind === "run" ? (selected.detail?.settings ?? null) : null}
+            defaults={playbook.default_settings[selectedStep.id]}
+            resolved={resolvedSettings?.[selectedStep.id]}
+            errors={stepErrors?.get(selectedStep.id) ?? []}
+            startIssues={startIssues}
+          />
         </section>
       ) : null}
-      <div
-        className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 pb-24 font-mono text-[11px]"
-        hidden={settingsOpen}
-      >
-        {draft !== null ? (
-          <div className="text-surface-500">No log yet — this run hasn&apos;t started.</div>
-        ) : expanded === undefined || (expanded.isLoading && expanded.logs === null) ? (
-          <div className="text-surface-400 flex items-center gap-2">
-            <FiRefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
-            Loading run details...
-          </div>
-        ) : expanded.error !== null && expanded.logs === null ? (
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px] text-red-300" role="alert">
-              {expanded.error}
-            </span>
-            <button
-              className="border-surface-600 text-surface-200 hover:bg-surface-700 rounded border px-2 py-1 text-[12px] font-medium outline-none"
-              onClick={() => void refreshRunDetails(runId)}
-              type="button"
-            >
-              Retry
-            </button>
-          </div>
-        ) : (
-          <>
-            {expanded.stepsError === null ? null : (
-              <div className="mb-2 font-sans">
-                <RunStepsWarning hasSteps={runSteps !== null} message={expanded.stepsError} />
-              </div>
-            )}
-            {runSteps === null ? null : (
-              <div className="mb-4 font-sans">
-                <RunStepsSection steps={runSteps} />
-              </div>
-            )}
-            <RunLogsSection
-              // Another run starts on the playbook's log again.
-              key={runId}
-              autoRefreshMs={runDetailsRefreshMs}
-              logClassName="bg-transparent p-0"
-              onRefresh={(step) => void refreshRunDetails(runId, step)}
-              state={expanded}
-              status={runStatus ?? undefined}
-            />
-          </>
-        )}
-        {settingsOpen || startMessages === null ? null : (
-          <div className="mt-3">{startMessages}</div>
-        )}
-      </div>
-
-      {draft !== null && !settingsOpen ? (
-        <button
-          data-tour="start-run"
-          aria-label="Start run"
-          className="bg-accent-600 shadow-accent-600/40 hover:bg-accent-500 focus-visible:ring-accent-300 absolute bottom-5 left-1/2 flex h-14 w-14 -translate-x-1/2 items-center justify-center rounded-full text-white shadow-xl transition-transform outline-none hover:scale-105 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50"
-          disabled={isStartDisabled}
-          onClick={() => void handleStart()}
-          title={startTitle}
-          type="button"
+      {startMessages === null ? null : (
+        <div className="border-surface-600 bg-surface-900 max-h-[15%] shrink-0 overflow-y-auto border-t px-4 py-2">
+          {startMessages}
+        </div>
+      )}
+      {draft === null ? (
+        <div
+          className="bg-surface-950 min-h-0 flex-1 overflow-y-auto p-3 font-mono text-[11px]"
+          hidden={settingsOpen}
         >
-          {startPhase === null ? (
-            <LuCirclePlay size={26} aria-hidden="true" />
+          {expanded === undefined || (expanded.isLoading && expanded.logs === null) ? (
+            <div className="text-surface-400 flex items-center gap-2">
+              <FiRefreshCw className="size-3.5 animate-spin" aria-hidden="true" />
+              Loading run details...
+            </div>
+          ) : expanded.error !== null && expanded.logs === null ? (
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[12px] text-red-300" role="alert">
+                {expanded.error}
+              </span>
+              <button
+                className="border-surface-600 text-surface-200 hover:bg-surface-700 rounded border px-2 py-1 text-[12px] font-medium outline-none"
+                onClick={() => void refreshRunDetails(runId)}
+                type="button"
+              >
+                Retry
+              </button>
+            </div>
           ) : (
-            <FiRefreshCw className="size-6 animate-spin" aria-hidden="true" />
+            <>
+              {expanded.stepsError === null ? null : (
+                <div className="mb-2 font-sans">
+                  <RunStepsWarning hasSteps={runSteps !== null} message={expanded.stepsError} />
+                </div>
+              )}
+              {runSteps === null ? null : (
+                <div className="mb-4 font-sans">
+                  <RunStepsSection steps={runSteps} />
+                </div>
+              )}
+              <RunLogsSection
+                // Another run starts on the playbook's log again.
+                key={runId}
+                autoRefreshMs={runDetailsRefreshMs}
+                logClassName="bg-transparent p-0"
+                onRefresh={(step) => void refreshRunDetails(runId, step)}
+                state={expanded}
+                status={runStatus ?? undefined}
+              />
+            </>
           )}
-        </button>
+        </div>
       ) : null}
     </div>
   );
