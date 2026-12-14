@@ -189,7 +189,7 @@ export function LoginPage() {
             rel="noreferrer"
             className="text-primary font-medium hover:underline"
           >
-            Sign up for beta.
+            Sign up for the beta.
           </a>
         </p>
 
