@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState, type ReactNode } from "react";
-import { LinesSkeleton, PageSkeleton, TableSkeleton } from "../../../components/widget-states";
+import { LinesSkeleton, PageSkeleton, TableSkeleton } from "../../../components/element-states";
 import { Link, useLocation, useParams } from "wouter";
 import {
   LuCheck,
@@ -16,11 +16,8 @@ import {
   LuTriangleAlert,
 } from "react-icons/lu";
 import { computedPageId, computedReading, computedUses, dataPageOf } from "../lib/data-pages";
-import {
-  resolveResultSelection,
-  useResultSelection,
-  writeResultSelectionToUrl,
-} from "../lib/inspect-result-selection";
+import { useResultSelection, writeResultSelectionToUrl } from "../lib/inspect-result-selection";
+import { useShownResult } from "../lib/use-shown-result";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { describeResultSql, loadAttributeTypes, runResultSql } from "../lib/record-result-source";
 import {
@@ -29,16 +26,15 @@ import {
   type BuiltInQuery,
   type OutputColumn,
 } from "../lib/result-queries";
-import type { InspectResult } from "../lib/result-source";
 import {
   ResultCatalogueContext,
   useLoadResultCatalogue,
-  useResultCatalogue,
   useResultRead,
 } from "../lib/use-result-data";
+import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
 
-// A Data panel page on Analyse: a computed table (what it computes, its SQL,
+// A table registry page on Analyse: a computed table (what it computes, its SQL,
 // its assumptions, its columns, a preview for the shown result and what
 // reads it) or a raw table of the result (its columns, row counts, a preview
 // and the computed tables built on it). Everything is read-only.
@@ -55,16 +51,34 @@ function Message({ title, detail, action }: { title: string; detail: string; act
   );
 }
 
-export function DataWorkspace({ pageId }: { pageId: string }) {
+/**
+ * A table registry page. `onOpenPage` is set when the page is inside the table registry dialog:
+ * it then leaves the address bar alone, and opens another table in the dialog instead of
+ * navigating to it.
+ */
+export function DataWorkspace({
+  pageId,
+  onOpenPage,
+}: {
+  pageId: string;
+  onOpenPage?: (pageId: string) => void;
+}) {
   const catalogueState = useLoadResultCatalogue();
   const page = dataPageOf(pageId);
   const [location] = useLocation();
   const selection = useResultSelection();
   useEffect(() => {
+    if (onOpenPage) return;
     writeResultSelectionToUrl();
     return () => writeResultSelectionToUrl(true);
-  }, [location, selection]);
-  if (!page) return <Message title="No such table" detail="Pick one in the Data panel." />;
+  }, [location, selection, onOpenPage]);
+  if (!page)
+    return (
+      <Message
+        title="No such table"
+        detail="Open one from the table registry in a custom element's SQL editor."
+      />
+    );
   if (catalogueState.status === "loading")
     return <PageSkeleton cards={1} label="Loading the table" />;
   if (catalogueState.status === "error") {
@@ -95,9 +109,9 @@ export function DataWorkspace({ pageId }: { pageId: string }) {
   return (
     <ResultCatalogueContext.Provider value={catalogueState.catalogue}>
       {page.kind === "computed" ? (
-        <ComputedPage key={pageId} query={page.query} />
+        <ComputedPage key={pageId} query={page.query} onOpenPage={onOpenPage} />
       ) : (
-        <RawPage key={pageId} attribute={page.attribute} />
+        <RawPage key={pageId} attribute={page.attribute} onOpenPage={onOpenPage} />
       )}
     </ResultCatalogueContext.Provider>
   );
@@ -164,22 +178,16 @@ function Header({
   );
 }
 
-function useShownResult(): InspectResult {
-  const catalogue = useResultCatalogue();
-  return resolveResultSelection(catalogue, useResultSelection()).selectedRun;
-}
-
 type Load<T> =
   | { status: "loading" }
   | { status: "error"; error: string }
   | { status: "done"; data: T; seconds: number };
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
-function useShownRead<T>(read: (result: InspectResult) => Promise<T>, key: string): Load<T> {
-  const result = useShownResult();
-  const { data, error } = useResultRead("data-page", [result.catalog, key], async () => {
+function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
+  const { data, error } = useResultRead("data-page", useShownResult(), [key], async (shown) => {
     const started = performance.now();
-    const value = await read(result);
+    const value = await read(shown);
     return { value, seconds: (performance.now() - started) / 1000 };
   });
   if (data) return { status: "done", data: data.value, seconds: data.seconds };
@@ -195,11 +203,11 @@ interface TableData {
 
 const readTable =
   (sql: string) =>
-  async (result: InspectResult): Promise<TableData> => {
+  async (handle: RecordHandle): Promise<TableData> => {
     const [output, rows] = await Promise.all([
-      describeResultSql(result, sql),
+      describeResultSql(handle, sql),
       runResultSql<Record<string, unknown>>(
-        result,
+        handle,
         `SELECT * FROM (\n${sql}\n) LIMIT ${PREVIEW_ROWS}`,
       ),
     ]);
@@ -320,35 +328,66 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function LinkList({ items }: { items: { href: string; label: string; detail?: string }[] }) {
+interface LinkItem {
+  key: string;
+  label: string;
+  detail?: string;
+  href?: string;
+  onSelect?: () => void;
+}
+
+const linkClassName =
+  "text-surface-200 flex w-full items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[12px] outline-none";
+const interactiveLinkClassName = `${linkClassName} hover:bg-surface-700 hover:text-surface-50`;
+
+// An item with an `href` navigates, one with `onSelect` acts in place, and one with neither is
+// plain text, for a page that cannot leave where it is shown.
+function LinkList({ items }: { items: LinkItem[] }) {
   return (
     <ul className="flex flex-col gap-1">
-      {items.map((item) => (
-        <li key={item.href}>
-          <Link
-            href={item.href}
-            className="text-surface-200 hover:bg-surface-700 hover:text-surface-50 flex items-center justify-between gap-2 rounded px-1.5 py-1 text-[12px] outline-none"
-          >
+      {items.map((item) => {
+        const content = (
+          <>
             <span className="truncate">{item.label}</span>
             {item.detail && (
               <span className="text-surface-400 shrink-0 text-[11px]">{item.detail}</span>
             )}
-          </Link>
-        </li>
-      ))}
+          </>
+        );
+        return (
+          <li key={item.key}>
+            {item.href ? (
+              <Link href={item.href} className={interactiveLinkClassName}>
+                {content}
+              </Link>
+            ) : item.onSelect ? (
+              <button type="button" onClick={item.onSelect} className={interactiveLinkClassName}>
+                {content}
+              </button>
+            ) : (
+              <div className={linkClassName}>{content}</div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
 // ------------------------------------------------------------ Computed
 
-function ComputedPage({ query }: { query: BuiltInQuery }) {
+function ComputedPage({
+  query,
+  onOpenPage,
+}: {
+  query: BuiltInQuery;
+  onOpenPage?: (pageId: string) => void;
+}) {
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
   const load = useShownRead(readTable(query.sql), `computed:${query.name}`);
-  const views = useProjectStore((s) => s.inspections);
-  const reports = useProjectStore((s) => s.reports);
-  const uses = computedUses(query.name, views, reports);
+  const dashboards = useProjectStore((s) => s.dashboards);
+  const uses = computedUses(query.name, dashboards);
   const kind = VALUE_KINDS.find((item) => item.id === query.kind);
   return (
     <div className="bg-surface-900 h-full overflow-y-auto">
@@ -364,7 +403,7 @@ function ComputedPage({ query }: { query: BuiltInQuery }) {
           <div className="flex min-w-0 flex-col gap-3">
             <Section
               title="SQL"
-              detail="Computed by Manta from the result's raw tables, each time a widget asks."
+              detail="Computed by Manta from the result's raw tables, each time an element asks."
               action={<CopyButton text={query.sql} />}
             >
               <pre className="border-surface-600 bg-surface-900 text-surface-200 max-h-[32rem] overflow-auto rounded border p-2 font-mono text-[12px] leading-5 whitespace-pre select-text">
@@ -431,20 +470,21 @@ function ComputedPage({ query }: { query: BuiltInQuery }) {
               title="Used by"
               detail={
                 uses.length === 0
-                  ? "No widget reads it yet"
-                  : `${uses.reduce((sum, use) => sum + use.widgets, 0)} widget(s)`
+                  ? "No element reads it yet"
+                  : `${uses.reduce((sum, use) => sum + use.elements, 0)} element(s)`
               }
             >
               {uses.length === 0 ? (
                 <div className="text-surface-400 text-[12px] leading-5">
-                  Add a custom widget to a view and pick this table.
+                  Add a custom element to a dashboard and pick this table.
                 </div>
               ) : (
                 <LinkList
                   items={uses.map((use) => ({
-                    href: projectAnalyseHref(projectId, use.id),
+                    key: use.id,
+                    ...(onOpenPage ? {} : { href: projectAnalyseHref(projectId, use.id) }),
                     label: use.name,
-                    detail: `${use.widgets} in ${use.kind}`,
+                    detail: `${use.elements} element(s)`,
                   }))}
                 />
               )}
@@ -463,7 +503,13 @@ interface RawCounts {
   series: number;
 }
 
-function RawPage({ attribute }: { attribute: string }) {
+function RawPage({
+  attribute,
+  onOpenPage,
+}: {
+  attribute: string;
+  onOpenPage?: (pageId: string) => void;
+}) {
   const { projectId } = useParams<{ projectId: string }>();
   const result = useShownResult();
   const info = useProjectStore((s) => s.record?.info ?? null);
@@ -481,10 +527,8 @@ function RawPage({ attribute }: { attribute: string }) {
     );
     return { rows: Number(row.rows), series: Number(row.series) } satisfies RawCounts;
   }, `raw-counts:${attribute}`);
-  // The same read as the Data panel's grouping, so it's usually cached already.
-  const typesRead = useResultRead("attribute-types", [result.catalog], () =>
-    loadAttributeTypes(result),
-  );
+  // The same read as the table registry's grouping, so it's usually cached already.
+  const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
   const ctypes = typesRead.data?.get(attribute) ?? [];
   const isResult =
     info?.revisions.find((item) => item.name === result.id)?.results.includes(attribute) ?? false;
@@ -497,7 +541,7 @@ function RawPage({ attribute }: { attribute: string }) {
           title={attribute}
           badge="Raw"
           name={`attributes.${attribute}`}
-          description={`${isResult ? "Produced by the solve" : "An input the result was solved from"}, as the record stores it${ctypes.length > 0 ? `, for ${ctypes.join(", ")}` : ""}. Browse-only: widgets read computed tables.`}
+          description={`${isResult ? "Produced by the solve" : "An input the result was solved from"}, as the record stores it${ctypes.length > 0 ? `, for ${ctypes.join(", ")}` : ""}. Browse-only: elements read computed tables.`}
         />
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="flex min-w-0 flex-col gap-3">
@@ -550,7 +594,10 @@ function RawPage({ attribute }: { attribute: string }) {
               ) : (
                 <LinkList
                   items={readers.map((query) => ({
-                    href: projectAnalyseHref(projectId, computedPageId(query.name)),
+                    key: query.name,
+                    ...(onOpenPage
+                      ? { onSelect: () => onOpenPage(computedPageId(query.name)) }
+                      : { href: projectAnalyseHref(projectId, computedPageId(query.name)) }),
                     label: query.label,
                     detail: query.name,
                   }))}

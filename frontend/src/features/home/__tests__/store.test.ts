@@ -2,8 +2,58 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { describe, expect, it } from "vitest";
-import { mergeBackendProjects, withoutLocalProjects, type Project } from "../store";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mergeBackendProjects, withoutLocalProjects, type Project, type Theme } from "../store";
+
+describe("theme preference", () => {
+  function setupBrowser(system: Theme | "no-preference" | undefined, saved?: Theme) {
+    const entries = new Map<string, string>();
+    if (saved) entries.set("manta-plan-theme", saved);
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => entries.get(key) ?? null,
+        setItem: (key: string, value: string) => entries.set(key, value),
+      },
+      matchMedia:
+        system && ((query: string) => ({ matches: query === `(prefers-color-scheme: ${system})` })),
+    });
+    return entries;
+  }
+
+  async function loadStore() {
+    vi.resetModules();
+    return (await import("../store")).useAppStore;
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["dark", "dark"],
+    ["light", "light"],
+    ["no-preference", "light"],
+    [undefined, "light"],
+  ] as const)("starts with system preference %s in %s mode", async (system, expected) => {
+    const entries = setupBrowser(system);
+    expect((await loadStore()).getState().theme).toBe(expected);
+    expect(entries.has("manta-plan-theme")).toBe(false);
+  });
+
+  it.each([
+    ["light", "dark"],
+    ["dark", "light"],
+  ] as const)("keeps the saved %s theme on a %s system", async (saved, system) => {
+    setupBrowser(system, saved);
+    expect((await loadStore()).getState().theme).toBe(saved);
+  });
+
+  it("restores the toggled theme on reload", async () => {
+    setupBrowser("light");
+    const store = await loadStore();
+    store.getState().toggleTheme();
+    expect(store.getState().theme).toBe("dark");
+    expect((await loadStore()).getState().theme).toBe("dark");
+  });
+});
 
 const project = (id: string, extra: Partial<Project> = {}): Project => ({
   id,
@@ -42,14 +92,13 @@ describe("mergeBackendProjects", () => {
     expect(result[0].name).toBe("Name uuid-a");
   });
 
-  it("keeps the browser-only record and welcome flag", () => {
+  it("keeps the browser-only record", () => {
     const [merged] = mergeBackendProjects(
-      [project("uuid-a", { recordId: "rec", showWelcome: true })],
+      [project("uuid-a", { recordId: "rec" })],
       [backend("uuid-a")],
     );
 
     expect(merged.recordId).toBe("rec");
-    expect(merged.showWelcome).toBe(true);
   });
 
   it("returns nothing for an empty backend list", () => {

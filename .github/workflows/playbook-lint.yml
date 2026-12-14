@@ -6,12 +6,17 @@ name: Playbook lint
 
 on:
   pull_request:
+    paths:
+      - "playbook/**"
+      - "playbook-library/**"
+      - ".github/workflows/playbook-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read
 
 jobs:
-  framework:
+  playbook-lint:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -23,7 +28,7 @@ jobs:
       - run: uv run ruff check src
       - run: uv run ruff format --check src
 
-  library:
+  playbook-library-lint:
     runs-on: ubuntu-latest
     defaults:
       run:

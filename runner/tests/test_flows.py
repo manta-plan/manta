@@ -10,6 +10,7 @@ flow through its undecorated function, the runner with `run_deployment` stubbed.
 """
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -25,6 +26,11 @@ from playbook.blocks.core import BlockDims, ConfigSchema, MantaBlock
 from playbook.blocks.registry import BlockDescription, BlockSpec, register
 from playbook.blocks.tests.fakes import commit_root, commit_step, steps
 from playbook.playbooks import BlockStepDoc, PlaybookDoc
+from prefect.settings import (
+    PREFECT_LOGGING_EXTRA_LOGGERS,
+    PREFECT_LOGGING_LEVEL,
+    temporary_settings,
+)
 
 from runner import flows
 from runner.config import UnknownEnvironmentError
@@ -162,20 +168,26 @@ def _completed(output: dict | None):
 
 
 @pytest.mark.parametrize(
-    ("config", "label"), [({"label": "tidy"}, "tidy|"), ({}, "|")], ids=["set", "default"]
+    ("config", "selection", "label"),
+    [
+        ({"label": "tidy"}, {}, "tidy|"),
+        ({}, {}, "|"),
+        ({}, {"period": "2050"}, "|[no period]"),
+    ],
+    ids=["set", "default", "selected"],
 )
 def test_the_block_flow_runs_the_named_block_with_its_config(
-    root: dict, config: dict, label: str
+    root: dict, config: dict, selection: dict, label: str
 ) -> None:
     # When: the flow's own body, as it runs inside the block's container
     result = flows.run_block.fn(
         block="runtime_fake",
         step_name="cluster",
         config=config,
-        revision=root,
+        revision={**root, "selection": selection},
     )
 
-    # Then: the revision and the settings both arrived, and the
+    # Then: the revision, its selection and the settings all arrived, and the
     # result comes back as plain data, a new revision in the input's own store.
     output = RevisionRef.from_dict(result)
     assert output.store == root["store"]
@@ -215,6 +227,19 @@ def test_the_block_flow_imports_the_job_containers_block_library_before_looking_
     )
 
     load_sources.assert_called_once_with()
+
+
+def test_the_block_flow_gives_block_loggers_the_level_prefect_logs_at_unless_set(
+    root: dict,
+) -> None:
+    unset, own = logging.getLogger(f"block-{uuid4()}"), logging.getLogger(f"block-{uuid4()}")
+    own.setLevel(logging.ERROR)
+    extra = f"{unset.name},{own.name}"
+
+    with temporary_settings({PREFECT_LOGGING_LEVEL: "DEBUG", PREFECT_LOGGING_EXTRA_LOGGERS: extra}):
+        flows.run_block.fn(block="runtime_fake", step_name="cluster", config={}, revision=root)
+
+    assert (unset.level, own.level) == (logging.DEBUG, logging.ERROR)
 
 
 def test_a_step_is_dispatched_at_the_block_deployment_fully_spelled_out(

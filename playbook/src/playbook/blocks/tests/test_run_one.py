@@ -10,6 +10,7 @@ parser/printer pair staying in step.
 """
 
 import json
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -27,16 +28,22 @@ def _result_from(capsys) -> RevisionRef:
     return results[0]
 
 
+@pytest.mark.parametrize(
+    ("selection", "label"), [({}, "ran"), ({"period": "2050"}, "ran[no period]")]
+)
 @pytest.mark.parametrize("source", [[], ["--source", "playbook.blocks.tests.fakes"]])
-def test_a_block_runs_and_reports_where_its_result_went(capsys, initial_revision, source):
+def test_a_block_runs_and_reports_where_its_result_went(
+    capsys, initial_revision, source, selection, label
+):
     # The library holding a block can be named on the command line (or in
     # MANTA_BLOCK_SOURCES); either way it is loaded before the block is looked up.
+    revision = replace(initial_revision, selection=selection)
     exit_code = main(
         [
             "fake_passthrough",
             *source,
             "--revision",
-            json.dumps(initial_revision.to_dict()),
+            json.dumps(revision.to_dict()),
             "--config",
             json.dumps({"label": "ran"}),
         ]
@@ -45,7 +52,16 @@ def test_a_block_runs_and_reports_where_its_result_went(capsys, initial_revision
     assert exit_code == 0
     result = _result_from(capsys)
     assert result.store == initial_revision.store
-    assert steps(result) == ["ran"]
+    assert steps(result) == [label]
+
+
+@pytest.mark.parametrize("selection", [{}, {"period": "2050", "scenario": "high"}])
+def test_a_revision_ref_survives_json_and_hashes_as_its_equal(initial_revision, selection):
+    ref = replace(initial_revision, selection=selection)
+    parsed = RevisionRef.from_dict(json.loads(json.dumps(ref.to_dict())))
+
+    assert parsed == ref
+    assert {parsed, ref} == {ref}
 
 
 def test_an_unknown_block_fails_rather_than_guessing():
@@ -79,8 +95,10 @@ def test_a_revision_pointing_at_nothing_raises_a_datarecord_error(
         main(["fake_passthrough", "--revision", json.dumps(ref.to_dict())])
 
 
-def test_the_result_line_round_trips_through_its_parser(initial_revision):
-    assert parse_result_line(result_line(initial_revision)) == initial_revision
+@pytest.mark.parametrize("selection", [{}, {"period": "2050"}])
+def test_the_result_line_round_trips_through_its_parser(initial_revision, selection):
+    ref = replace(initial_revision, selection=selection)
+    assert parse_result_line(result_line(ref)) == ref
 
 
 def test_ordinary_log_lines_are_not_mistaken_for_results():

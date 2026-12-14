@@ -6,6 +6,11 @@ name: Runner test
 
 on:
   pull_request:
+    paths:
+      - "runner/**"
+      - "playbook/**"
+      - ".github/workflows/runner-test.yml"
+      - "!**/README.md"
   push:
     branches: [main]
 
@@ -13,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  runner:
+  runner-test:
     runs-on: ubuntu-latest
     defaults:
       run:

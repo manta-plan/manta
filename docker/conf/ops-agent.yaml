@@ -1,0 +1,64 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+# The Google Cloud Ops Agent's configuration on a deployed instance, which
+# scripts/deploy/vm-deploy.sh installs as /etc/google-cloud-ops-agent/config.yaml.
+# The agent adds it to its built-in configuration, which already collects the
+# VM's own CPU, memory, disk and per-process metrics.
+#
+# Reference: https://cloud.google.com/monitoring/agent/ops-agent/configuration
+
+logging:
+  receivers:
+    # The VM's whole journal: the system, the Docker daemon, the kernel's
+    # out-of-memory kills, and every container's output, which Docker writes
+    # there (docker/conf/docker-daemon.json). A container's entries have its
+    # name in jsonPayload.CONTAINER_NAME, and its labels next to it.
+    #
+    # Docker files a container's stdout as "info" and its stderr as "error",
+    # which becomes the entry's severity. Python logs to stderr, so the
+    # severity of a container's entry says which stream it came from, not how
+    # serious it is. A modify_fields processor that drops the severity makes
+    # agent 2.74 generate a statement its collector cannot parse, so none is
+    # set here.
+    journald:
+      type: systemd_journald
+  service:
+    pipelines:
+      # Replaces the built-in pipeline, which reads /var/log/syslog and
+      # /var/log/messages. Debian writes neither.
+      default_pipeline:
+        receivers: [journald]
+
+metrics:
+  receivers:
+    # Memory and CPU per container, from the cadvisor service in
+    # docker/compose-deploy.yaml. The agent cannot tell containers apart
+    # itself.
+    cadvisor:
+      type: prometheus
+      config:
+        scrape_configs:
+          - job_name: cadvisor
+            # The shortest interval the agent accepts. A block's container
+            # can be gone within a minute.
+            scrape_interval: 10s
+            static_configs:
+              - targets: ["127.0.0.1:4194"]
+            metric_relabel_configs:
+              # Each sample is billed, so only what sizing and debugging need.
+              - source_labels: [__name__]
+                regex: container_(memory_working_set_bytes|memory_rss|memory_cache|memory_max_usage_bytes|spec_memory_limit_bytes|cpu_usage_seconds_total|oom_events_total|start_time_seconds|last_seen)
+                action: keep
+              # The VM as a whole has no name. The agent's own metrics cover it.
+              - source_labels: [name]
+                regex: .+
+                action: keep
+              # The cgroup path, which says nothing that `name` does not.
+              - regex: id
+                action: labeldrop
+  service:
+    pipelines:
+      cadvisor:
+        receivers: [cadvisor]

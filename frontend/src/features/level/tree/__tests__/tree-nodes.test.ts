@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
+import { RecordHandle } from "../../../project/lib/record-server/handle";
 import type { LoadedRecord } from "../../../project/store/types";
 
 vi.mock("../tree-queries", async (importOriginal) => ({
@@ -135,8 +136,11 @@ describe("regionsOf", () => {
 });
 
 describe("loadChildren", () => {
+  const handle = new RecordHandle("project", "store", "rec", new Map());
+
   it("lists a location's buses as levels", async () => {
     const nodes = await loadChildren(
+      handle,
       { kind: "buses", location: "BE0 0" },
       "location:BE0 0",
       record,
@@ -153,6 +157,7 @@ describe("loadChildren", () => {
   it("lists entities per parent with a 'more' row for the rest", async () => {
     const level = { kind: "carrier", ctype: "Generator", carrier: "solar" } as const;
     const nodes = await loadChildren(
+      handle,
       { kind: "leaves", filter: { kind: "type", ctype: "Generator", carrier: "solar" }, level },
       "carrier:Generator:solar",
       record,
@@ -169,6 +174,7 @@ describe("loadChildren", () => {
 
   it("shows the type under a bus", async () => {
     const nodes = await loadChildren(
+      handle,
       {
         kind: "leaves",
         filter: { kind: "bus", bus: "b" },

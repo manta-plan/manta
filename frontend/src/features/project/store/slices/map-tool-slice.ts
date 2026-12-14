@@ -2,28 +2,16 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { Theme } from "../../../home/store";
 import type { ProjectStoreSet, BasemapId, CursorPosition, ToolId, ViewState } from "../types";
 
-// The theme the home store keeps (features/home/store.ts); the vector basemap
-// starts on its variant. Following a later toggle is up to whoever toggles.
-const themeStorageKey = "manta-plan-theme";
-
-function initialBasemap(): BasemapId {
-  try {
-    return window.localStorage.getItem(themeStorageKey) === "light"
-      ? "vector-light"
-      : "vector-dark";
-  } catch {
-    return "vector-dark";
-  }
-}
-
-export function createMapToolSlice(set: ProjectStoreSet) {
+export function createMapToolSlice(set: ProjectStoreSet, theme: Theme) {
+  const basemap: BasemapId = theme === "light" ? "vector-light" : "vector-dark";
   return {
     activeTool: "select" as ToolId,
     setActiveTool: (tool: ToolId) => set({ activeTool: tool }),
 
-    basemap: initialBasemap(),
+    basemap,
     setBasemap: (basemap: BasemapId) => set({ basemap }),
 
     viewState: {

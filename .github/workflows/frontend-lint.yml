@@ -6,6 +6,10 @@ name: Frontend lint
 
 on:
   pull_request:
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-lint.yml"
+      - "!**/README.md"
 
 permissions:
   contents: read

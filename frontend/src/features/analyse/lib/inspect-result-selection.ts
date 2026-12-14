@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useSyncExternalStore } from "react";
-import type { InspectResult, ResultCatalogue } from "./result-source";
+import type { InspectResult } from "../../project/lib/record-results";
+import type { ResultCatalogue } from "./result-source";
 
 // The result the Inspect tab shows, and the one it compares with: one
 // choice for the whole tab, made in the toolbar, so every inspection is a
@@ -63,10 +64,6 @@ export function selectResult(resultId: string) {
     resultId,
     comparisonId: selection.comparisonId === resultId ? "" : selection.comparisonId,
   });
-}
-
-export function selectComparison(comparisonId: string) {
-  setSelection({ ...selection, comparisonId });
 }
 
 /** Puts the selection in the address bar, or takes it out (`clear`) when no inspection is open. */

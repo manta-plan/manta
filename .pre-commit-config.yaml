@@ -2,7 +2,26 @@
 #
 # SPDX-License-Identifier: CC0-1.0
 
+ci:
+  # The bot's fix commits are unsigned, and main requires signed commits.
+  autofix_prs: false
+  autoupdate_commit_msg: "chore: update pre-commit hooks"
+  # The lint workflows run Ruff at each package's locked version, reuse-lint.yml runs REUSE, and secret-scan.yml scans the PR's commits.
+  skip: [ruff-check, ruff-format, reuse-lint-file, betterleaks]
+
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+        args: [--unsafe]
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+        args: [--assume-in-merge]
+      - id: mixed-line-ending
+      - id: check-added-large-files
+        args: ["--maxkb=3000", "--enforce-all"]
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.0
     hooks:
@@ -15,3 +34,20 @@ repos:
     rev: v6.2.0
     hooks:
       - id: reuse-lint-file
+  - repo: https://github.com/betterleaks/betterleaks
+    rev: v1.10.1
+    hooks:
+      - id: betterleaks
+      - id: betterleaks
+        alias: betterleaks-history
+        stages: [manual]
+        always_run: true
+        entry: bash -c 'betterleaks git --redact --verbose --log-opts="${PRE_COMMIT_FROM_REF:+$PRE_COMMIT_FROM_REF..}${PRE_COMMIT_TO_REF:-HEAD}"'
+  - repo: local
+    hooks:
+      - id: check-package-readmes
+        name: check package readmes exist
+        language: python
+        entry: python scripts/check_package_readmes.py
+        always_run: true
+        pass_filenames: false

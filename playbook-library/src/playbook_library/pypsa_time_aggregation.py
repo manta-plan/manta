@@ -15,13 +15,15 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 import pypsa
-from datarecord import LazyRelations, RecordLike, Revision, Schema
+from datarecord import LazyRelations, RecordLike, Revision, Schema, select
 from datarecord.schema.schema import cast_declared
 from datarecord.tools.pypsa import PyPSA
 from duckdb import CaseExpression, DuckDBPyConnection, DuckDBPyRelation
 from duckdb import ColumnExpression as col
 from duckdb import FunctionExpression as fn
 from duckdb.sqltypes import DuckDBPyType
+from playbook.blocks.core import DataRecordError
+from playbook.blocks.run import NarrowedRevision
 
 from playbook_library.time_aggregation import (
     Overlay,
@@ -40,6 +42,36 @@ from playbook_library.time_aggregation import (
 
 PYPSA_TIME = TimeAxis("snapshot", "timestep", "period")
 """The time axis of a record with investment periods, whose snapshots are structs."""
+
+
+def unnarrowed(rev: Revision | NarrowedRevision) -> RecordLike:
+    """The record of `rev`, or of the revision a step narrowed to one period.
+
+    Raises:
+        DataRecordError: If a step narrowed `rev` along another dimension, whose whole
+            network PyPSA cannot build or write back.
+    """
+    if not isinstance(rev, NarrowedRevision):
+        return rev.record
+    others = sorted(rev.labels.keys() - {"period"})
+    if others:
+        raise DataRecordError(
+            f"The whole network of a revision narrowed at {others} cannot be built or written "
+            "back: only a selection of 'period' can be undone, so select no other dimension "
+            "on this step"
+        )
+    return rev.revision.record
+
+
+def _with_period(rev: Revision | NarrowedRevision) -> RecordLike:
+    """The record of `rev`, or of the revision a step narrowed, at its period with `period` kept.
+
+    Its snapshots are then labelled as the PyPSA tool writes the results of a network
+    built from `rev`.
+    """
+    if isinstance(rev, NarrowedRevision) and "period" in rev.labels:
+        return select(rev.revision.record, **{**rev.labels, "period": [rev.labels["period"]]})
+    return rev.record
 
 
 def has_periods(schema: Schema) -> bool:
@@ -148,12 +180,12 @@ PYPSA_LABELS = TimeLabels(pypsa_time, snapshot_frame, snapshot_axis)
 """How PyPSA labels the snapshots of a record, read as a frame and stored back."""
 
 
-def _network_snapshots(base: RecordLike, frame: pd.DataFrame) -> pd.Index:
-    """Return the snapshots in `frame` as PyPSA indexes them in a network built from `base`.
+def _network_snapshots(n: pypsa.Network, frame: pd.DataFrame) -> pd.Index:
+    """Return the snapshots in `frame` as PyPSA indexes them in `n`.
 
     With investment periods, the index has the levels `period` and `timestep`.
     """
-    if not has_periods(base.schema):
+    if not n.has_periods:
         return pd.Index(frame["timestep"], name="snapshot")
     return pd.MultiIndex.from_frame(frame[["period", "timestep"]])
 
@@ -161,10 +193,11 @@ def _network_snapshots(base: RecordLike, frame: pd.DataFrame) -> pd.Index:
 def _held_frame(n: pypsa.Network, base: RecordLike) -> pd.DataFrame:
     """Return the snapshots of `base` in the investment periods `n` has, as `snapshot_frame` does.
 
-    A network built from a `base` with investment periods may have only some of them.
+    A network built from a `base` with investment periods may have only some of them. A
+    network without them was built from a `base` of one period, and has every snapshot.
     """
     frame = snapshot_frame(base)
-    if not has_periods(base.schema):
+    if not n.has_periods:
         return frame
     return frame[frame["period"].isin(n.snapshots.unique(level="period"))]
 
@@ -172,15 +205,16 @@ def _held_frame(n: pypsa.Network, base: RecordLike) -> pd.DataFrame:
 def cluster_network(n: pypsa.Network, rev: Revision, name: str) -> pypsa.Network:
     """Cluster `n`, built from `rev`, by the time aggregation `snapshot.<name>` of `rev`.
 
-    `n` may have only some investment periods of `rev`. Each cluster becomes one
+    `n` may have only some investment periods of `rev`, or be the one period a step
+    narrowed `rev` to. Each cluster becomes one
     snapshot at its representative, weighted by the sum of its snapshots' weightings.
     Series are aggregated as PyPSA's `from_snapshot_map` aggregates them. Raises
     `ValueError` if `rev` has no valid `snapshot.<name>`.
     """
-    base = rev.record
+    base = _with_period(rev)
     frame = _held_frame(n, base)
     representatives = checked_clusters(frame, name, pypsa_time(base.schema))
-    snapshots = _network_snapshots(base, frame)
+    snapshots = _network_snapshots(n, frame)
     positions = pd.Index(frame["snapshot"]).get_indexer(representatives)
     snapshot_map = pd.Series(list(snapshots[positions]), index=snapshots)
     return n.cluster.temporal.from_snapshot_map(snapshot_map)
@@ -279,10 +313,12 @@ def write_expanded_results(
     rev: Revision,
     name: str,
     multi_investment_periods: bool,
+    left_out: Sequence[str] = (),
 ) -> Revision:
     """Store the results of `n_c` at every snapshot of `rev`, as one child revision of it.
 
-    `n_c` is the network of `rev`, or some investment periods of it, clustered by
+    `n_c` is the network of `rev`, or some investment periods of it, or the one period a
+    step narrowed `rev` to, clustered by
     `snapshot.<name>` and solved. It was solved over investment periods if
     `multi_investment_periods`. `unsolved` is that network before the solve, with the
     initial states it started from. Rows of the periods `n_c` lacks are those that a
@@ -298,6 +334,8 @@ def write_expanded_results(
       PyPSA starts it: wrapped, at the initial state or carried over. An inactive cluster
       keeps the state PyPSA reports there.
     - Any other series, flows and duals alike, is held over its cluster.
+    - An asset in `left_out`, which the solve left out, draws no demand and starts each
+      cluster empty, so it keeps the zero flows and states `n_c` gives it.
 
     Held flows and uncapped generation keep the weighted energy of each cluster. PyPSA
     averages `p_set` and `p_max_pu` unweighted. So only with uniform weightings within a
@@ -310,20 +348,21 @@ def write_expanded_results(
     if n_c.has_scenarios:
         raise NotImplementedError("Expanding the results of a stochastic network")
     con = rev.store.workspace.con
-    base = rev.record
+    base = _with_period(rev)
     frame = _held_frame(n_c, base)
     axis = pypsa_time(base.schema)
     checked_clusters(frame, name, axis)
     leads = frame[cluster_starts(frame, name)]
-    if not n_c.snapshots.equals(_network_snapshots(base, leads)):
+    if not n_c.snapshots.equals(_network_snapshots(n_c, leads)):
         raise ValueError(f"The network is not clustered by snapshot.{name}")
-    results = PyPSA.to_datarecord(n_c, con, results_only=True, base=base)
+    results = PyPSA.to_datarecord(n_c, con, results_only=True, base=rev.record)
     weightings = ("snapshot_weighting_generators", "snapshot_weighting_stores")
     snapshots = snapshot_frame(base)
     weight, progress = (_weighting(base, snapshots, attribute) for attribute in weightings)
     clusters = cluster_members(snapshots, name, weight, progress, axis)
     members = snapshot_rows(base.schema, con, clusters, ["snapshot", "rep"])
-    demand = _series_of(base, "p_set", "Load")
+    dropped = con.from_df(pd.DataFrame({"entity": list(left_out)}, dtype=str))
+    demand = _series_of(base, "p_set", "Load").join(dropped, "entity", how="anti")
     profile = _series_of(base, "p_max_pu", "Generator")
     capacities = n_c.generators["p_nom_opt"].rename("value").rename_axis("entity")
     capacity = con.from_df(capacities.reset_index())
@@ -340,6 +379,7 @@ def write_expanded_results(
     def spread(attribute: str, rel: DuckDBPyRelation) -> DuckDBPyRelation:
         if attribute in STATES:
             previous = _starts(n_c, unsolved, attribute, leads, multi_investment_periods)
+            previous.loc[previous["entity"].isin(left_out), "previous"] = 0.0
             starts = snapshot_rows(base.schema, con, previous, ["snapshot"])
             return interpolated(rel, members, starts, axis)
         if attribute == "p":

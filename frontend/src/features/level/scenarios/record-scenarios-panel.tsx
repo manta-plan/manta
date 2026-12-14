@@ -13,10 +13,11 @@ import {
   LuPencil,
   LuPencilLine,
   LuPlus,
+  LuSave,
   LuTrash2,
   LuX,
 } from "react-icons/lu";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import { formatRatio } from "../../project/lib/record-format";
 import type { Revision } from "../../project/lib/record-server/types";
 import { isRunResult, runResultsOf, shortLabel } from "../../project/lib/record-scenarios";
@@ -24,6 +25,7 @@ import { skeletonWidth } from "../../project/lib/skeleton";
 import { useProjectStore } from "../../project/store/project-store";
 import { SidebarEmptyState } from "../../project/components/sidebar-empty-state";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
+import { hasUnsavableChange, NEW_ENTITY_UNSAVABLE } from "../../project/lib/draft-save";
 import {
   describeNewEntity,
   describeOp,
@@ -33,6 +35,9 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { usePeriods } from "../periods";
+import { COMING_SOON_HINT } from "./dialog-parts";
+import { loadDraftBase } from "./save-sql";
 import { beforeAfter, useDraftFigures } from "./use-draft-figures";
 import { useRecordDrafts, useShownDraft } from "../../project/lib/use-shown-draft";
 import { useOpenRecordPage } from "../../project/lib/use-record-page";
@@ -143,11 +148,11 @@ export function RecordScenariosPanel({
           const key = `${activeTab}:${scenario.name}`;
           const isOpen = childCount > 0 && !collapsed.has(key);
           const parent = scenario.parent ? byName.get(scenario.parent) : undefined;
-          const isShown = scenario.name === record.scenario && !shownDraft;
+          const isBuild = activeTab === "changes";
+          const isShown = isBuild && scenario.name === record.scenario && !shownDraft;
           const ownDrafts = withDrafts
             ? drafts.filter((draft) => draft.parent === scenario.name)
             : [];
-          const canShow = Boolean(scenario.catalog);
           // One of its run results is shown, but not listed here: say which.
           const hiddenRunResult =
             isRunResult(shown) &&
@@ -168,24 +173,24 @@ export function RecordScenariosPanel({
           return (
             <div key={scenario.name}>
               <div
-                onClick={() =>
-                  canShow ? showScenario(scenario.name) : childCount > 0 && toggle(key)
-                }
+                onClick={isBuild ? () => showScenario(scenario.name) : undefined}
                 title={
                   [
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
-                    canShow && !isShown && "Click to show it",
+                    isBuild && !isShown && "Click to show it",
                   ]
                     .filter(Boolean)
                     .join("\n") || undefined
                 }
-                className={`group flex h-[26px] cursor-pointer items-center gap-1.5 px-2 text-[12px] ${
+                className={`group flex h-[26px] items-center gap-1.5 px-2 text-[12px] ${isBuild ? "cursor-pointer" : ""} ${
                   isShown
                     ? "bg-accent-600/25 text-surface-50"
                     : hiddenRunResult
                       ? "bg-accent-600/10 text-surface-100"
-                      : "text-surface-200 hover:bg-surface-700/60"
+                      : isBuild
+                        ? "text-surface-200 hover:bg-surface-700/60"
+                        : "text-surface-200"
                 }`}
               >
                 <button
@@ -196,7 +201,8 @@ export function RecordScenariosPanel({
                     event.stopPropagation();
                     toggle(key);
                   }}
-                  className="text-surface-400 hover:text-surface-100 flex w-3 shrink-0 justify-center outline-none"
+                  aria-expanded={childCount > 0 ? isOpen : undefined}
+                  className="text-surface-400 hover:text-surface-100 flex w-3 shrink-0 justify-center outline-none enabled:cursor-pointer"
                 >
                   {childCount > 0 &&
                     (isOpen ? <LuChevronDown size={12} /> : <LuChevronRight size={12} />)}
@@ -295,6 +301,34 @@ export function RecordScenariosPanel({
           );
         })}
       </div>
+      <SaveNote />
+    </div>
+  );
+}
+
+// What the last save left out: shown under the list until dismissed.
+function SaveNote() {
+  const note = useProjectStore((s) => s.draftSaveNote);
+  const dismiss = useProjectStore((s) => s.dismissDraftSaveNote);
+  if (!note || note.leftOut === 0) return null;
+  return (
+    <div
+      role="status"
+      className="border-surface-700 text-surface-300 flex shrink-0 items-start gap-2 border-t px-3 py-2 text-[11px] leading-4"
+    >
+      <span className="min-w-0 flex-1">
+        Saved “{note.label}”. {plural(note.leftOut, "entity had", "entities had")} no value to
+        change and {note.leftOut === 1 ? "was" : "were"} left out.
+      </span>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        title="Dismiss"
+        onClick={dismiss}
+        className="text-surface-500 hover:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+      >
+        <LuX size={11} />
+      </button>
     </div>
   );
 }
@@ -314,21 +348,32 @@ function DraftRows({
   const deleteDraft = useProjectStore((s) => s.deleteDraft);
   const openScenarioDialog = useProjectStore((s) => s.openScenarioDialog);
   const openChangeDialog = useProjectStore((s) => s.openChangeDialog);
-  const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
   const [isOpen, setIsOpen] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const figures = useDraftFigures(draft);
+  const saveDraftToProject = useProjectStore((s) => s.saveDraftToProject);
+  const dismissDraftSave = useProjectStore((s) => s.dismissDraftSave);
+  const save = useProjectStore((s) => s.draftSaves[draft.id]);
+  const { period } = usePeriods();
+  const saving = save?.saving === true;
+  const unsavable = hasUnsavableChange(draft);
   const count = draft.changes.length;
-  const action = (label: string, Icon: typeof LuPlus, onClick: () => void) => (
+  const action = (
+    label: string,
+    Icon: typeof LuPlus,
+    onClick?: () => void,
+    unavailable = COMING_SOON_HINT.toLowerCase(),
+  ) => (
     <button
       type="button"
-      aria-label={label}
-      title={label}
+      aria-label={onClick ? label : `${label} (${unavailable})`}
+      aria-disabled={!onClick || undefined}
+      title={onClick ? label : `${label} (${unavailable})`}
       onClick={(event) => {
         event.stopPropagation();
-        onClick();
+        onClick?.();
       }}
-      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 rounded p-0.5 outline-none"
+      className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 aria-disabled:hover:text-surface-400 rounded p-0.5 outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
     >
       <Icon size={12} />
     </button>
@@ -360,17 +405,68 @@ function DraftRows({
           Draft
         </span>
         <span className="text-surface-500 ml-auto shrink-0 text-[11px] group-focus-within:hidden group-hover:hidden">
-          {plural(count, "change", "changes")}
+          {saving ? "Saving…" : plural(count, "change", "changes")}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
           {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
-          {action("Add an entity", LuPackagePlus, () => openEntityDialog({ draftId: draft.id }))}
+          {action("Add an entity", LuPackagePlus)}
           {action("Rename or describe", LuPencil, () =>
             openScenarioDialog({ mode: "edit", draftId: draft.id }),
+          )}
+          {action(
+            saving ? "Saving to the project…" : "Save to the project",
+            LuSave,
+            unsavable || saving || period === null || count === 0
+              ? undefined
+              : () =>
+                  void saveDraftToProject(draft.id, (handle) =>
+                    loadDraftBase(handle, draft.changes, period),
+                  ),
+            saving
+              ? "in progress"
+              : unsavable
+                ? NEW_ENTITY_UNSAVABLE
+                : count === 0
+                  ? "the draft has no changes"
+                  : "reading the period",
           )}
           {action("Delete the draft", LuTrash2, () => setIsDeleting(true))}
         </span>
       </div>
+      {save?.confirm && (
+        <div role="alert" className="text-surface-300 py-1 pr-2 pl-11 text-[11px] leading-4">
+          {save.confirm}{" "}
+          <button
+            type="button"
+            className="text-accent-400 hover:text-accent-300 underline outline-none"
+            onClick={() =>
+              void saveDraftToProject(
+                draft.id,
+                (handle) => loadDraftBase(handle, draft.changes, period!),
+                true,
+              )
+            }
+          >
+            Save anyway
+          </button>
+          {" · "}
+          <button
+            type="button"
+            className="text-surface-400 hover:text-surface-200 underline outline-none"
+            onClick={() => dismissDraftSave(draft.id)}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {save?.error && (
+        <div
+          role="alert"
+          className="text-danger-400 py-1 pr-2 pl-11 text-[11px] leading-4 break-words"
+        >
+          Not saved: {save.error}
+        </div>
+      )}
       {isOpen &&
         draft.changes.map((change, index) => (
           <DraftChangeRow

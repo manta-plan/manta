@@ -4,17 +4,19 @@
 
 import { Segmented } from "../../../components/segmented";
 import { FullscreenButton } from "../fullscreen/fullscreen-button";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuChartLine, LuMousePointerClick } from "react-icons/lu";
 import { useShownData } from "../../project/lib/record-data";
 import { useLevelPage } from "../level-page-context";
 import { NO_PERIOD, scopeKey } from "../level-sql";
 import { useLevelStore, type ChartDrawerMode } from "../level-store";
 import { loadAxis } from "./chart-sql";
+import { ChartSpaceContext, bodySpace } from "./use-chart-height";
 
 // The chart drawer's frame: "Chart", the Statistics | Attributes switch, the
 // mode's selectors, the period and window it reads, its actions and the
-// full screen button, then the chart and a hint.
+// full screen button, then the chart and a hint. The bar and the hint stay;
+// the chart between them scrolls, and fits its space.
 
 const STATISTICS_OFF =
   "Statistics are available for groups of entities. Go up a level to see them.";
@@ -32,9 +34,20 @@ export function DrawerFrame({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const body = useRef<HTMLDivElement>(null);
+  const [space, setSpace] = useState<number | null>(null);
+  useEffect(() => {
+    const element = body.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() =>
+      setSpace(bodySpace(element.clientHeight, getComputedStyle(element).overflowY)),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="flex min-w-0 flex-col pb-2">
-      <div className="border-surface-700 bg-surface-800 flex min-h-11 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+    <div className="flex h-full min-h-0 min-w-0 flex-col pb-2">
+      <div className="border-surface-700 bg-surface-800 flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
         <span className="text-surface-100 flex items-center gap-1.5 text-[12px] font-medium">
           <LuChartLine size={13} className="text-surface-400" />
           Chart
@@ -46,8 +59,10 @@ export function DrawerFrame({
         {actions}
         <FullscreenButton block="chart" />
       </div>
-      {children}
-      <div className="text-surface-500 flex items-center gap-1.5 px-3 pt-1 text-[11px]">
+      <div ref={body} className="min-h-0 flex-1 overflow-y-auto max-[860px]:overflow-visible">
+        <ChartSpaceContext.Provider value={space}>{children}</ChartSpaceContext.Provider>
+      </div>
+      <div className="text-surface-500 flex shrink-0 items-center gap-1.5 px-3 pt-1 text-[11px]">
         <LuMousePointerClick size={12} className="shrink-0" />
         Or click time series cells in the table to pick individual series of one attribute.
       </div>
@@ -92,9 +107,17 @@ function PeriodNote() {
   const axis = useShownData(
     "level-chart-axis",
     scope
-      ? [scopeKey({ ...scope, level: { kind: "all-entities" }, locations: [], filter: null })]
+      ? [
+          scopeKey({
+            ...scope,
+            level: { kind: "all-entities" },
+            locations: [],
+            lines: [],
+            filter: null,
+          }),
+        ]
       : null,
-    () => loadAxis(scope!),
+    (handle) => loadAxis({ handle, scope: scope! }),
   );
   if (!scope) return null;
   const hourly = axis.status === "ready" && axis.data.weights.every((weight) => weight === 1);

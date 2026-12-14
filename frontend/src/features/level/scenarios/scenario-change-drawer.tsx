@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Drawer } from "@base-ui/react/drawer";
 import { LuGitCompareArrows, LuX } from "react-icons/lu";
-import { SidebarSkeletonBlock } from "../../../components/widget-states";
+import { SidebarSkeletonBlock } from "../../../components/element-states";
 import {
   entityLabel,
   formatNumber,
@@ -61,8 +61,8 @@ function TableSkeleton({ columns = 4 }: { columns?: number }) {
 // changed instead, with their median ratio.
 function ScenarioChangeTable({ scenario, attribute }: { scenario: string; attribute: string }) {
   const record = useProjectStore((s) => s.record);
-  const state = useShownData<ScenarioChange[]>("scenario-change", [scenario, attribute], () =>
-    getScenarioChange(scenario, attribute),
+  const state = useShownData<ScenarioChange[]>("scenario-change", [scenario, attribute], (handle) =>
+    getScenarioChange(handle, scenario, attribute),
   );
 
   if (state.status === "error") return <Message>{state.error}</Message>;

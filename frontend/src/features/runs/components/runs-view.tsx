@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { cancelDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect } from "react";
 import { useParams } from "wouter";
 import { useSessionUser } from "../../auth/session";
@@ -33,6 +34,7 @@ export function RunsView() {
   // The two left panels belong to this tab: leaving it should not carry them along.
   useEffect(
     () => () => {
+      cancelDraftTour();
       closeNewRunDrawer();
       closeRunFilterDrawer();
     },

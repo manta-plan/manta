@@ -5,6 +5,47 @@
  */
 
 @import "tailwindcss";
+@import "driver.js/dist/driver.css" layer(tour);
+
+@layer tour {
+  .driver-active > :not(.driver-overlay, .driver-popover, .driver-layer),
+  .driver-active > :not(.driver-overlay, .driver-popover, .driver-layer) * {
+    pointer-events: revert-layer;
+  }
+
+  .driver-overlay path {
+    pointer-events: none !important;
+  }
+
+  @supports (top: anchor(--tour-map top)) {
+    [data-tour="map"].driver-active-element {
+      anchor-name: --tour-map;
+    }
+
+    [data-map-layers-popup] {
+      anchor-name: --tour-layers;
+    }
+
+    body:has([data-tour="map"].driver-active-element):has([data-map-layers-popup]) {
+      .driver-overlay {
+        visibility: hidden;
+      }
+
+      &::after {
+        content: "";
+        position: fixed;
+        top: calc(min(anchor(--tour-map top), anchor(--tour-layers top)) - 6px);
+        right: calc(min(anchor(--tour-map right), anchor(--tour-layers right)) - 6px);
+        bottom: calc(min(anchor(--tour-map bottom), anchor(--tour-layers bottom)) - 6px);
+        left: calc(min(anchor(--tour-map left), anchor(--tour-layers left)) - 6px);
+        z-index: 10000;
+        pointer-events: none;
+        border-radius: 4px;
+        box-shadow: 0 0 0 100vmax rgb(5 7 11 / 25%);
+      }
+    }
+  }
+}
 
 /* Clickable things show the pointer (Tailwind v4 leaves buttons on the arrow).
  * In the base layer, so a component's own cursor-* class still wins. */
@@ -290,22 +331,61 @@ body {
 
 /* Project workspace */
 
+/* The tabs of a dashboard being printed: laid out off-screen at the paper's width until the print dialog shows them. */
 @media screen {
-  #report-print-root {
+  .dashboard-print-root {
     position: fixed;
     top: 0;
-    right: 100%;
+    left: -10000px;
+    width: 277mm;
     pointer-events: none;
   }
 }
 
+/* Printing a dashboard: only the dashboard and the elements around it, flowing over pages instead of scrolling. */
 @media print {
-  body:has(> #report-print-root) > :not(#report-print-root) {
+  html.printing-dashboard,
+  html.printing-dashboard body {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  html.printing-dashboard
+    body
+    *:not(:has([data-tour="dashboard-main"])):not([data-tour="dashboard-main"]):not(
+      [data-tour="dashboard-main"] *
+    ) {
     display: none !important;
   }
 
-  #report-print-root {
+  html.printing-dashboard body *:has([data-tour="dashboard-main"]) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+  }
+
+  html.printing-dashboard [data-tour="dashboard-main"] {
+    height: auto !important;
+    overflow: visible !important;
     print-color-adjust: exact;
+  }
+
+  html.printing-dashboard [data-tour="dashboard-main"] main,
+  html.printing-dashboard [data-print="hide"] {
+    display: none !important;
+  }
+
+  html.printing-dashboard .dashboard-print-tab + .dashboard-print-tab {
+    break-before: page;
+  }
+
+  html.printing-dashboard .dashboard-print-tab h2 {
+    break-after: avoid;
   }
 }
 

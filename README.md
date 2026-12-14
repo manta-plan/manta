@@ -6,7 +6,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # Manta
 
 <!-- --8<-- [start:docs-preamble] -->
-[![Backend tests](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml?query=branch%3Amain) [![Playbook tests](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml?query=branch%3Amain) [![Runner tests](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml?query=branch%3Amain) [![Documentation](https://readthedocs.org/projects/manta-plan/badge/?version=latest)](https://manta-plan.readthedocs.io/en/latest/) [![Licence](https://img.shields.io/github/license/manta-plan/manta)](https://github.com/manta-plan/manta/blob/main/LICENSE) [![REUSE status](https://api.reuse.software/badge/github.com/manta-plan/manta)](https://api.reuse.software/info/github.com/manta-plan/manta) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196)](https://www.conventionalcommits.org/en/v1.0.0/)
+[![Backend tests](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/backend-test.yml?query=branch%3Amain) [![Playbook tests](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/playbook-test.yml?query=branch%3Amain) [![Runner tests](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml/badge.svg?branch=main)](https://github.com/manta-plan/manta/actions/workflows/runner-test.yml?query=branch%3Amain) [![Documentation](https://readthedocs.org/projects/manta-plan/badge/?version=latest)](https://manta-plan.readthedocs.io/en/latest/) [![Licence](https://img.shields.io/github/license/manta-plan/manta)](https://github.com/manta-plan/manta/blob/main/LICENSE) [![REUSE status](https://api.reuse.software/badge/github.com/manta-plan/manta)](https://api.reuse.software/info/github.com/manta-plan/manta) [![pre-commit.ci status](https://results.pre-commit.ci/badge/github/manta-plan/manta/main.svg)](https://results.pre-commit.ci/latest/github/manta-plan/manta/main) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-fe5196)](https://www.conventionalcommits.org/en/v1.0.0/)
 
 Manta is an open-source energy modeling tool, designed to make cutting-edge energy models accessible to all.
 
@@ -63,7 +63,7 @@ The services also have their own UIs, which help when you want to see what is ha
 | Service       | URL             | Notes                          |
 | ------------- | --------------- | ------------------------------ |
 | Backend API   | localhost:8000  | the API the app calls under `/v1` |
-| Prefect       | localhost:4200  | playbook runs and their steps  |
+| Prefect       | localhost:4200  | playbook runs and their steps, login `prefect`/`prefect` |
 | SeaweedFS     | localhost:23646 | buckets and stored files       |
 | Keycloak      | localhost:8080  | admin console, `admin`/`admin` |
 
@@ -127,6 +127,8 @@ uv run uvicorn manta.main:app --reload --host 0.0.0.0 --port 8000
 
 On startup the backend applies database migrations, creates the storage bucket and checks that Prefect is reachable, then serves the API on `localhost:8000`.
 `--reload` restarts it whenever you save a file under `backend/`.
+This command runs one process, whatever `APP_WORKERS` sets.
+To serve the backend from several workers, as a deployed instance does, run `uv run manta` instead.
 
 #### 3. Start the frontend
 
@@ -164,11 +166,21 @@ The Build, Inspect and Analyse tabs send SQL to `/quack`, which reaches the user
 
 That has consequences for what you see:
 
-- A project shows its data store with results (`BEL-pre-aggregated-incl-patches-incl-results`) when it names no store, else its first, which the backend copied into the project when it was created.
-- A run executes on a copy of the data record you pick, in the backend's own storage.
-  Its result is not yet a reference of that store, so Inspect and Analyse do not show it until it is.
-- A run does not take a scenario yet: the scenario you pick is only a label.
-- Scenarios you draft on Build stay drafts, kept in your browser's local storage, because there is no backend endpoint for them yet.
+- A project shows `HRV-SVN-full-res-incl-results` when it names no store, else its first, which the backend copied into the project when it was created.
+  That store holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references Inspect and Analyse show.
+- The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
+  The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
+- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
+  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
+  The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
+- A run executes on a copy of the data record the project shows, in the backend's own storage.
+  You do not pick the data record when you create a run.
+  When the run completes, the frontend asks the backend to publish its results as references of that store, and Inspect and Analyse list them after the next refresh.
+- A run starts from the current revision of the scenario you pick, or from the record's root scenario, the base case, by default. The run list and the run page name the scenario and the number of the run among that scenario's runs, and the Analyse run pickers list the same runs.
+- A scenario you draft on Build is kept in your browser's local storage until you save it to the project.
+  A saved scenario is a scenario of the project's store, with the changes of the draft committed to it, and it is listed like any other.
+  A draft with a new entity cannot be saved yet, because the datarecord session has no operation that adds an entity.
+  Creating entities is switched off for the MVP: the toolbar's **Add an entity** button is disabled.
 - The feedback dialog posts to the backend, which forwards it to a Google Apps Script web app.
   Without `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` (in `backend/.env` locally, from GitHub on a deployed instance), the backend answers `503` and nothing is sent.
 
@@ -178,38 +190,56 @@ That has consequences for what you see:
 2. **Open the existing project**, "Example project", from the Projects page.
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
-4. **Draft a scenario.** In the Scenarios panel, create a scenario and add a change to it.
-   It appears as a draft and stays one.
+4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it. On an entity's page, the pencil beside an attribute in the Attributes table opens the same dialog for that entity and attribute, with its current value filled in. The same pencil shows in the cells of a component or carrier table, whose editable columns carry a small pencil in their header.
+   It appears as a draft, kept in your browser until you save it.
+   Hover the draft and click **Save to the project** to make it a scenario of the project.
+   The scenario then shows in the Scenarios panel, and the draft is removed.
+   An entity that has no value to change for a **multiply** or **add** is left out, and the panel says how many.
+   A multiply or add on many entities that hold a time series is large, so the panel first says how long the save takes, over 2 MB, and refuses one over 25 MB.
+   The toolbar's **Add an entity** button is disabled.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `cluster-expand-dispatch`
-   - Data record: `ac-dc-meshed` (the form starts on the BEL record, so change it)
+   - Playbook: `capacity-expansion-plus-dispatch`
    - Expansion mode: `overnight`
+   - Dispatch period: `2050`
 
+   The form has no data record field.
+   The run uses the data record the project shows, `HRV-SVN-full-res-incl-results` on the Example project.
    Then click **Create Run**.
-   This opens a draft run with its three steps (blocks).
+   This opens a draft run with its steps (blocks).
+   With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   Click the `cluster` step and set **Segments** to `10`.
-   Its default, 730, is more than the 10 time steps `ac-dc-meshed` has, so the run would fail at that step with `Cannot provide more clusters than samples`.
-   Leave **Name** as `seg_730`, because the other steps refer to it.
-   Leave the other steps at their defaults.
-   Click a step to change its configuration in the right sidebar.
+   With the default time segments, the `cluster` step splits each investment period into 730 segments, and every solve merges the buses by `country` and the assets by `technology_group`.
+   That gives two regions, Croatia and Slovenia.
+   The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
+   Leave the steps at their defaults.
+   Click a step to open its settings below the flow diagram.
+   Select another step to switch settings, or drag the top edge of the drawer to resize it.
+   Use the chevron at the top right to collapse the run details and give the diagram more space.
+   As a guest or a new account, the list already holds the finished example run, so you can compare its steps and their settings with those of your run.
+   Its dispatch solved windows of 168 hours that overlap by 24 hours, where a new run defaults to 336 hours that overlap by 168.
+   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
+   Logs appear once the run starts.
+   Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
-   The Prefect UI at `localhost:4200` shows each step's flow run and logs.
-7. **Open Inspect.** It shows the BEL record's results (see above), so use it to check the level pages and the run-result views work.
-8. **Open Analyse** and explore its reports and widgets.
+   The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
+7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".
+   Once your own run has completed, its results appear here too, after the frontend refreshes the list, under labels like "Base case: Overnight capacity expansion (run 1a2b3c4d)".
+8. **Open Analyse**, open a built-in dashboard from the Dashboards panel, and add charts to it from the Elements panel.
+   The charts show the same results.
 9. **Open the feedback dialog** and check it opens, takes a message and closes.
 
 ### What works today
 
 | What | Works | Not yet |
 | --- | --- | --- |
-| Playbooks | `cluster-expand-dispatch` in `overnight` mode, on `ac-dc-meshed` with the `cluster` step's Segments set to 10, from the app | With the default Segments (730) it fails at `cluster`. With fewer than 10 (5 was tried) `dispatch` fails as infeasible. `expand` and the `myopic` and `perfect` modes have not been checked in the app. `expand` on `BEL-pre-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/contributing/manual-run.md) |
-| Data records | `ac-dc-meshed` for a run | The other example records are listed (`model-energy`, the `BEL-*` ones) but not yet checked with a run from the app. `BEL-full-res` is large |
-| Data shown in Build, Inspect and Analyse | `BEL-pre-aggregated-incl-patches-incl-results` | Any other record, and the result of your own run |
-| Scenarios | Drafting and editing in the browser | Saving them, and running on them |
+| Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
+| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res` and `HRV-SVN-aggregated`) but not checked with a run from the app |
+| Data shown in Build, Inspect and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
+| Scenarios | Viewing the scenario, drafting, editing and removing scenarios and changes in the browser, saving a draft of value changes to the project, and running a playbook from a saved scenario | Creating entities and saving a draft with a new entity |
 | Login | Username and password, and guest | |
+| Privacy policy | A static page at `/privacy`, linked from the login card, the Help menu and the home sidebar. Its text is `frontend/src/features/legal/privacy-policy.md` | Editing the text from the app: change that file in a PR |
 
 If you check another playbook, record or mode, add what you found to this table in your PR.
 
@@ -224,7 +254,7 @@ docker compose -f docker/compose-dev-fullstack.yaml --env-file backend/.env \
 ```
 
 The same works for `frontend` (Caddy) and the workers; a datarecord session container is named `datarecord-session-<uuid>`.
-To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/contributing/manual-run.md).
+To drive a run without the web app, which separates a frontend fault from a backend one, use [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md).
 
 ## Repository Structure
 
@@ -240,7 +270,8 @@ manta/
 ├── docker/            # the local stack (Postgres, SeaweedFS, Prefect, Keycloak) — see docker/README.md
 ├── docs/              # the documentation site, built with MkDocs
 ├── scripts/deploy/    # scripts the Deploy workflow runs to set up a VM
-└── tools/docs/        # helpers that generate parts of the docs site
+├── tools/docs/        # helpers that generate parts of the docs site
+└── tools/user-sync/   # creates user accounts from a Google Sheet — see tools/user-sync/README.md
 ```
 
 `playbook/` and `playbook-library/` are standalone Python packages that know nothing about the Manta app: the first defines what a block and a playbook are, the second is the modelling content built on them.
@@ -271,13 +302,79 @@ It runs the same stack as [Running Manta locally](#running-manta-locally): `comp
 Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](.github/workflows/deploy.yml)).
 The inputs are:
 
-| Input         | Meaning                                                       |
-| ------------- | ------------------------------------------------------------- |
-| `vm_name`     | VM name, also the subdomain (`<vm_name>.manta-plan.org`)      |
-| `gcp_project` | GCP project that hosts the VM                                 |
-| `ref`         | branch, tag or SHA to deploy (default `main`)                 |
-| `reset_data`  | delete the instance's data (database, files, users) first     |
-| `dry_run`     | only check the configuration, authentication and permissions  |
+| Input          | Meaning                                                                             |
+| -------------- | ----------------------------------------------------------------------------------- |
+| `vm_name`      | VM name, also the subdomain (`<vm_name>.manta-plan.org`)                            |
+| `gcp_project`  | GCP project that hosts the VM                                                       |
+| `machine_type` | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`)  |
+| `disk_size_gb` | boot disk size of a new VM, in GB (default 100)                                     |
+| `ref`          | branch, tag or SHA to deploy (default `main`)                                       |
+| `reset_data`   | delete the instance's data (database, files, users) first                           |
+| `dry_run`      | only check the configuration, authentication and permissions                        |
+
+`machine_type` applies only when the workflow creates the VM.
+If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
+To resize an existing VM, stop it and edit its machine type in GCP.
+The workflow chooses the boot disk type from the machine series.
+The older series that accept Persistent Disk, such as E2 and N2, get `pd-balanced`.
+Every later series, such as C4 and N4, accepts only Hyperdisk and gets `hyperdisk-balanced`.
+So does a bare metal machine type of any series, such as `c3-standard-192-metal`.
+
+`disk_size_gb` also applies only when the workflow creates the VM.
+If the VM already exists, it keeps its boot disk, and the workflow warns when you enter a different size.
+To give an existing VM more disk, resize the disk in GCP.
+
+The workflow creates a VM in the zone of the repository variable `GCP_ZONE`.
+To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment.
+The workflow looks for a VM only in that zone, so if you change the zone of an existing VM, the next deployment creates a second VM there.
+The [user sync](tools/user-sync/README.md) takes the zone from the VM's entry in `USER_SYNC_INSTANCES`, so set `zone` there too.
+
+Below `dry_run`, the form has one optional input for each limit of the instance, and one for the number of backend workers.
+The table below shows them.
+
+| Input                                | Setting it overrides                                             |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| `manta_block_memory_limit_mb`        | memory limit of a block container, in MiB (`0` is no limit)      |
+| `manta_block_cpu_limit`              | CPU limit of a block container, such as `4` or `2.5` (`0` is no limit) |
+| `datarecord_session_memory_limit_mb` | memory limit of a datarecord session container, in MiB (`0` is no limit) |
+| `datarecord_session_cpu_limit`       | CPU limit of a datarecord session container (`0` is no limit)    |
+| `manta_max_concurrent_playbook_runs` | runs that go at once on the instance                             |
+| `manta_max_concurrent_runs_per_user` | active runs one user may have                                    |
+| `guest_logins_per_client_per_hour`   | guest sign-ins per hour from one address                         |
+| `guest_logins_per_hour`              | guest sign-ins per hour in total                                 |
+| `manta_block_timeout_seconds`        | longest time one block may run, in seconds                       |
+| `manta_playbook_timeout_seconds`     | longest time a playbook run may take, in seconds                 |
+| `datarecord_session_max_idle_minutes` | minutes an unused datarecord session is kept                    |
+| `app_workers`                        | processes that serve the backend                                 |
+
+Each input has the name of its setting in [`backend/.env`](backend/.env), in lower case.
+If you leave an input empty, the instance uses its [instance setting](#instance-settings) of that name, or the default in `backend/.env`.
+An input applies to that deployment only: the next deployment that leaves it empty goes back to the instance setting or the default.
+So use an input to try a value, and an instance setting to keep it.
+The workflow checks that each input is a number before it builds anything, and lists the inputs you filled in on the run's summary page.
+
+The defaults in `backend/.env` are for a `c4-highmem-4` VM, which has 4 virtual cores and 31 GB of memory.
+If you deploy to another machine type, consider other values for the settings that depend on the machine.
+The table below shows those settings, with the values for two larger machine types.
+It also has the memory limit of a session, which is the same on every machine.
+
+| Setting                              | `c4-highmem-4`, the default | `c4-highmem-48` | `c4-highmem-96` |
+| ------------------------------------ | --------------------------- | --------------- | --------------- |
+| Virtual cores and memory             | 4 and 31 GB                 | 48 and 372 GB   | 96 and 744 GB   |
+| `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` | 2                           | 24              | 48              |
+| `MANTA_MAX_CONCURRENT_RUNS_PER_USER` | 1                           | 2               | 2               |
+| `MANTA_BLOCK_MEMORY_LIMIT_MB`        | 10240                       | 12288           | 12288           |
+| `MANTA_BLOCK_CPU_LIMIT`              | 1                           | 1               | 1               |
+| `DATARECORD_SESSION_MEMORY_LIMIT_MB` | 1536                        | 1536            | 1536            |
+| `DATARECORD_SESSION_CPU_LIMIT`       | 1                           | 2               | 2               |
+| `GUEST_LOGINS_PER_HOUR`              | 60                          | 300             | 600             |
+| `APP_WORKERS`                        | 2                           | 4               | 4               |
+
+Only the values for the `c4-highmem-48` are measured: in the stress tests of [#328](https://github.com/manta-plan/manta/issues/328), that VM held 100 active users with them.
+The values for the other two machine types are scaled from those measurements, and are not measured on those machines.
+As a rule, allow one run at once for each physical core of the machine, which is half of its virtual cores.
+On the `c4-highmem-48`, eight backend workers were no faster than four, so the `c4-highmem-96` keeps four.
+The workflow adds a notice to a run that names another machine type and leaves one of these inputs empty.
 
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
@@ -304,7 +401,8 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET` and `GUEST_LOGIN_ENABLED` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `CARTO_API_KEY` and `ESRI_API_KEY` are listed already.
+   So are the settings that the [Deploy form](#deploying) has an input for.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
    The same setting on a VM's environment (**Settings > Environments**) overrides it for that VM.
@@ -315,8 +413,44 @@ A deployment injects them into the backend from GitHub:
 
 A setting that is set nowhere is left out, and the backend uses its default.
 Removing a setting in GitHub removes it from the VM at the next deployment.
+An input of the Deploy form that is filled in wins over the secret or variable of the same name, for that deployment.
 A value must not contain a single quote or a line break.
+The Prefect API requires the login in `PREFECT_API_AUTH_STRING`, as `user:password`: set it as a secret, because the default in `backend/.env` is public.
 A deployment that does not run the workflow, such as a manual one, does not write the file: create it on the VM with mode 600, one `NAME='value'` per line.
+
+### Basemap keys
+
+The map's basemaps come from CARTO (the vector basemaps) and Esri (World Imagery, the satellite basemap), and both ask for an API key in a public app.
+Set the keys as the repository secrets `CARTO_API_KEY` and `ESRI_API_KEY`, so every VM gets them.
+The backend hands them to the frontend at `GET /v1/basemaps/config`, so one frontend image serves instances with and without keys.
+
+The keys are public: the browser sends them with every basemap request.
+CARTO and Esri restrict them to `*.manta-plan.org` by referrer instead, so a key does not work from `localhost`.
+Without keys, as in local development, the map uses the anonymous basemaps.
+
+The Esri key expires a year after it is made: the current one, set on 2026-12-11, expires on 2027-12-11.
+Make a new one in the ArcGIS account before then, set the secret again, and update the date here.
+
+### Replacing the default admin login
+
+Every instance starts with the user `manta-admin`, password `manta-admin`.
+On an instance that others can reach, such as `pentest`, replace that login with a random one, set as secrets on the VM's environment:
+
+```bash
+username="admin-$(openssl rand -hex 4)"
+password="$(openssl rand -base64 24)"
+echo "$username $password"
+gh secret set MANTA_ADMIN_USERNAME --env pentest --body "$username"
+printf %s "$password" | gh secret set MANTA_ADMIN_PASSWORD --env pentest
+```
+
+The commands print the login once, so store it in a password manager: GitHub does not show a secret again.
+The environment must exist, which it does after the first deployment to the VM, or after you create it under **Settings > Environments**.
+
+Then deploy with `reset_data` ticked.
+Keycloak creates the user only when it starts on an empty database, so the new login needs a deployment that deletes the instance's data first.
+Without `reset_data` the deployment succeeds and `manta-admin` can still sign in.
+To rotate the login, set both secrets again and deploy with `reset_data` again.
 
 ### Deploying the `app` branch
 
@@ -335,6 +469,121 @@ A push runs the workflow file of the pushed branch, so create `app` from a `main
 Deployments to one VM queue rather than overlap.
 
 Pushing to `app` releases to the live instance, so restrict who can push to it in the branch settings.
+
+### Monitoring
+
+A new VM sends its logs and metrics to Google Cloud, where you read them in **Logs Explorer** and **Metrics Explorer** of the hosting project.
+The deployment sets this up on the VM, so a new instance needs no further step.
+The table below shows what a VM sends and where to find it.
+
+| What                                               | Collected by                                         | Where to find it                                           |
+| -------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------------- |
+| CPU, memory, disk, and processes of the VM         | the Ops Agent                                        | the VM's **Observability** tab, and Metrics Explorer       |
+| Memory and CPU of each container                   | cAdvisor, which the Ops Agent reads every 10 seconds | Metrics Explorer, as PromQL                                |
+| The output of each container, and the VM's journal | Docker's `journald` log driver, and the Ops Agent    | Logs Explorer, and `journalctl` or `docker logs` on the VM |
+
+Each service of the stack is a container, and so is each user's datarecord session and each block of a playbook run.
+A playbook run has no container of its own: the process that runs its steps one after the other is part of `playbook-worker`.
+
+#### Prepare a project
+
+A VM sends logs and metrics as a service account of its hosting project, `manta-vm-monitoring`, which may write logs and metrics and nothing else.
+Every project that hosts a VM needs that service account once, before the first deployment that creates a VM there.
+The Deploy workflow may not create service accounts or grant roles, so someone who administers IAM in the project runs these commands, with their own `gcloud` login:
+
+```bash
+project=<project>
+deployer=<deploy identity>
+account="manta-vm-monitoring@$project.iam.gserviceaccount.com"
+
+gcloud iam service-accounts create manta-vm-monitoring --project "$project" \
+  --display-name "Manta VM logs and metrics"
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/logging.logWriter
+gcloud projects add-iam-policy-binding "$project" --condition=None \
+  --member "serviceAccount:$account" --role roles/monitoring.metricWriter
+gcloud iam service-accounts add-iam-policy-binding "$account" --project "$project" \
+  --member "serviceAccount:$deployer" --role roles/iam.serviceAccountUser
+```
+
+`<project>` is the ID of the hosting project, the `gcp_project` of a deployment.
+`<deploy identity>` is the service account the workflow runs as, the value of the repository variable `GCP_SERVICE_ACCOUNT`.
+It can belong to another project than the one it deploys to.
+
+The first command creates the service account.
+The next two let it write logs and metrics in the project.
+The last one lets the deploy identity create VMs that run as it, and gives the deploy identity no other right.
+If a grant answers that the service account does not exist, Google Cloud has not finished creating it: run the grant again after a few seconds.
+The three grants are safe to repeat, and the first command only reports that the service account already exists.
+
+Until a project is prepared, the preflight of a deployment that creates a VM there fails with a message that points to this section.
+
+#### Open the logs and metrics
+
+The three pages below are in the Google Cloud console, at these addresses with `<project>`, `<zone>`, and `<vm_name>` replaced:
+
+- Logs Explorer contains the logs of every VM in the project: `https://console.cloud.google.com/logs/query?project=<project>`
+- Metrics Explorer contains the metrics of every VM and of every container: `https://console.cloud.google.com/monitoring/metrics-explorer?project=<project>`
+- The **Observability** tab of a VM has charts of its CPU, memory, and disk: `https://console.cloud.google.com/compute/instancesDetail/zones/<zone>/instances/<vm_name>?project=<project>&tab=monitoring`
+
+Your Google account needs the roles `roles/logging.viewer` and `roles/monitoring.viewer` in the project, or a role that includes them.
+
+On the VM itself, the journal has the same logs, also when Google Cloud is out of reach:
+
+```bash
+journalctl CONTAINER_NAME=manta-backend-1 --since "10 minutes ago"
+```
+
+#### Find a container
+
+A container is identified by its name and its labels, in metrics and in logs alike.
+The table below shows them for each kind of container.
+
+| Container            | Name                                | Labels of a metric                                                            | Fields of a log entry                                                     |
+| -------------------- | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| A service            | `manta-<service>-1`                 | `container_label_com_docker_compose_service`                                  | `jsonPayload.COM_DOCKER_COMPOSE_SERVICE`                                  |
+| A datarecord session | `datarecord-session-<uuid>`         | `container_label_manta_datarecord_session_user`, `…_project`, and `…_session` | `jsonPayload.MANTA_DATARECORD_SESSION_USER`, `…_PROJECT`, and `…_SESSION` |
+| A block              | the name of its flow run in Prefect | `container_label_io_prefect_flow_run_id` and `…_name`                         | `jsonPayload.IO_PREFECT_FLOW_RUN_ID` and `…_NAME`                         |
+
+In Metrics Explorer, switch to PromQL.
+This query gives the highest memory each datarecord session used in the last hour:
+
+```promql
+max by (name) (max_over_time(container_memory_working_set_bytes{name=~"datarecord-session-.+"}[1h]))
+```
+
+Replace the filter with `container_label_io_prefect_flow_run_id!=""` for the blocks, or with `container_label_com_docker_compose_service!=""` for the services.
+`container_memory_working_set_bytes` is a container's memory use minus the file cache it has not read recently, which the kernel frees first.
+It is the best estimate of the memory a container needs, and the number to compare with a memory limit.
+The other metrics are `container_memory_rss`, `container_memory_cache`, `container_memory_max_usage_bytes`, `container_spec_memory_limit_bytes`, `container_cpu_usage_seconds_total`, `container_oom_events_total`, `container_start_time_seconds`, and `container_last_seen`.
+The last two bracket how long a block's container lived; the duration of the playbook run itself is in Prefect.
+
+In Logs Explorer, a container's entries have its name in `jsonPayload.CONTAINER_NAME` and the line it printed in `jsonPayload.MESSAGE`:
+
+```text
+jsonPayload.CONTAINER_NAME="manta-backend-1"
+```
+
+The logs of a block outlive its container, which Docker removes when the block ends.
+Do not filter a container's entries by severity: Docker marks every line a container prints to stderr as an error, and the Python services print their whole log there.
+The kernel reports a container it killed for running out of memory in the same journal, under `jsonPayload._TRANSPORT="kernel"`.
+
+Anyone who may read logs in the project can read the output of every container, which includes the backend's and Keycloak's.
+
+#### Add monitoring to an existing VM
+
+A VM created before the monitoring setup has no service account, so a deployment sets up no monitoring on it, and the workflow shows a warning.
+To add it, stop the VM, give it the service account, start it, and deploy again:
+
+```bash
+gcloud compute instances stop <vm_name> --zone <zone> --project <project>
+gcloud compute instances set-service-account <vm_name> --zone <zone> --project <project> \
+  --service-account manta-vm-monitoring@<project>.iam.gserviceaccount.com \
+  --scopes logging-write,monitoring-write
+gcloud compute instances start <vm_name> --zone <zone> --project <project>
+```
+
+The instance is down while the VM is stopped, and its address and data stay as they are.
 
 ### Summary
 

@@ -52,5 +52,15 @@ def get_s3_client() -> S3Client:
 
 
 def project_read_credential(project_uuid: UUID) -> S3Credential:
+    return _global_credential()
+
+
+def layer_write_credential(project_uuid: UUID, store: str, layer: UUID) -> S3Credential:
+    """The key that writes the claimed layer `layer` of `store`; for now the global one,
+    until a short-lived token scoped to the layer replaces it."""
+    return _global_credential()
+
+
+def _global_credential() -> S3Credential:
     load_dotenv()
     return S3Credential(key_id=os.environ["S3_ACCESS_KEY"], secret=os.environ["S3_SECRET_KEY"])

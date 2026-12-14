@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo, useState, type ReactNode } from "react";
-import { LuSearch } from "react-icons/lu";
+import { LuPencil, LuSearch } from "react-icons/lu";
+import type { AttributeChangeRequest } from "../scenarios/use-attribute-change";
+import { isChangeable } from "../../project/lib/draft-scenarios";
 import { componentKind } from "../component-page";
 import { useShownData } from "../../project/lib/record-data";
 import { formatValue } from "../../project/lib/record-format";
@@ -27,6 +29,9 @@ interface AttributeRow {
   unit: string;
   source: "entity dim" | "input" | "default" | "result";
   change?: ScenarioChangeValue;
+  changeable: boolean;
+  stored: string | null;
+  series: boolean;
 }
 
 const SOURCE_CLASS: Record<AttributeRow["source"], string> = {
@@ -43,6 +48,7 @@ export function AttributesTable({
   hours,
   changes,
   parentLabel,
+  onChange,
 }: {
   entity: string;
   inspect: boolean;
@@ -50,13 +56,16 @@ export function AttributesTable({
   hours: number;
   changes: Map<string, ScenarioChangeValue> | null;
   parentLabel: string;
+  onChange: ((request: AttributeChangeRequest) => void) | null;
 }) {
   const manifest = useProjectStore((s) => s.record?.info.manifest);
   const [search, setSearch] = useState("");
-  const detail = useShownData("level-table-entity", manifest ? [entity] : null, () =>
-    getEntity(entity, manifest!),
+  const detail = useShownData("level-table-entity", manifest ? [entity] : null, (handle) =>
+    getEntity(handle, entity, manifest!),
   );
-  const dims = useShownData("level-table-entity-dims", [entity], () => loadEntityDims(entity));
+  const dims = useShownData("level-table-entity-dims", [entity], (handle) =>
+    loadEntityDims(handle, entity),
+  );
 
   const rows = useMemo<AttributeRow[] | null>(() => {
     if (detail.status !== "ready" || !detail.data) return null;
@@ -71,6 +80,9 @@ export function AttributesTable({
         value: <StatusCell status={own?.status ?? null} />,
         unit: "",
         source: "entity dim",
+        changeable: false,
+        stored: null,
+        series: false,
       },
       {
         key: "dim:technology_group",
@@ -79,6 +91,9 @@ export function AttributesTable({
         value: own?.technology_group ?? "—",
         unit: "",
         source: "entity dim",
+        changeable: false,
+        stored: null,
+        series: false,
       },
       {
         key: "dim:geometry",
@@ -93,6 +108,9 @@ export function AttributesTable({
         ),
         unit: "",
         source: "entity dim",
+        changeable: false,
+        stored: null,
+        series: false,
       },
     ];
     const resultRows: AttributeRow[] = [];
@@ -124,6 +142,9 @@ export function AttributesTable({
         bus: attribute.bus,
         value,
         unit,
+        changeable: !isResult && attribute.bus === null && isChangeable(attribute.spec),
+        stored: attribute.value,
+        series: attribute.seriesRows > 0,
         source: isResult ? "result" : attribute.isDefault ? "default" : "input",
         change:
           !isResult && changes
@@ -145,6 +166,11 @@ export function AttributesTable({
 
   const term = search.trim().toLowerCase();
   const shown = rows?.filter((row) => !term || row.attribute.toLowerCase().includes(term)) ?? [];
+  const rowCountLabel = rows
+    ? shown.length === rows.length
+      ? `${rows.length} attributes`
+      : `${shown.length} of ${rows.length} attributes`
+    : undefined;
   const status =
     detail.status === "error"
       ? `Couldn't load the attributes: ${detail.error}`
@@ -156,7 +182,7 @@ export function AttributesTable({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <TableBar title="Attributes">
+      <TableBar title="Attributes" rowCountLabel={rowCountLabel}>
         <div className="border-surface-600 bg-surface-950 focus-within:border-accent-500 flex h-7 w-48 items-center gap-1.5 rounded border px-2">
           <LuSearch size={12} className="text-surface-400 shrink-0" />
           <input
@@ -197,10 +223,31 @@ export function AttributesTable({
             </thead>
             <tbody>
               {shown.map((row) => (
-                <tr key={row.key} className="text-surface-200 hover:bg-surface-800 h-[27px]">
+                <tr key={row.key} className="group text-surface-200 hover:bg-surface-800 h-[27px]">
                   <td className="border-surface-800 text-surface-100 border-b px-3 py-0 font-mono text-[11.5px] whitespace-nowrap">
                     {row.attribute}
                     {row.bus && <span className="text-surface-500 ml-1.5">{row.bus}</span>}
+                    {onChange && row.changeable && (
+                      <button
+                        type="button"
+                        aria-label={`Change ${row.attribute} in a draft scenario`}
+                        title={
+                          row.series
+                            ? "Change this series in a draft scenario"
+                            : "Change this value in a draft scenario"
+                        }
+                        onClick={() =>
+                          onChange({
+                            attribute: row.attribute,
+                            value: row.series ? null : row.stored,
+                            series: row.series,
+                          })
+                        }
+                        className="text-surface-400 hover:text-accent-300 focus-visible:text-accent-300 ml-2 inline-flex align-middle opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                      >
+                        <LuPencil size={11} />
+                      </button>
+                    )}
                   </td>
                   <td
                     title={
@@ -232,13 +279,6 @@ export function AttributesTable({
             Nothing matches “{search.trim()}”.
           </div>
         )}
-      </div>
-      <div className="border-surface-700 text-surface-400 flex h-7 shrink-0 items-center border-t px-3 text-[11px] tabular-nums">
-        {rows
-          ? shown.length === rows.length
-            ? `${rows.length} attributes`
-            : `${shown.length} of ${rows.length} attributes`
-          : ""}
       </div>
     </div>
   );

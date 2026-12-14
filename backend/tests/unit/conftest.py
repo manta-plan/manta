@@ -20,6 +20,7 @@ class _FakeQuery:
         self.order_by_args: tuple = ()
         self.offset_value: int | None = None
         self.limit_value: int | None = None
+        self.locked = False
 
     def filter(self, *args, **_kwargs):
         self.filters.extend(args)
@@ -38,6 +39,10 @@ class _FakeQuery:
         return self
 
     def join(self, *_args, **_kwargs):
+        return self
+
+    def with_for_update(self, *_args, **_kwargs):
+        self.locked = True
         return self
 
     def one_or_none(self):
@@ -65,6 +70,7 @@ class _MockSession:
         self.add = MagicMock(side_effect=self._assign_generated_fields)
         self.commit = MagicMock()
         self.flush = MagicMock()
+        self.refresh = MagicMock()
         self.delete = MagicMock()
 
     def query(self, model: type) -> _FakeQuery:
@@ -77,6 +83,14 @@ class _MockSession:
         entity.uuid = self.uuid
         entity.created_at = self.created_at
         entity.updated_at = self.created_at
+
+
+@pytest.fixture(autouse=True)
+def no_block_cpu_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Runs every unit test without a CPU limit on the block containers, whatever
+    `backend/.env` sets. Under a limit the backend adds the solver threads to each
+    playbook, and a test of that sets the limit itself."""
+    monkeypatch.setenv("MANTA_BLOCK_CPU_LIMIT", "0")
 
 
 @pytest.fixture

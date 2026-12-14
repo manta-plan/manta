@@ -9,14 +9,16 @@ import { Link, useParams } from "wouter";
 import { projectRunHref } from "../../project/lib/project-route";
 import type { ExpandedRunState, RunListItem } from "../types";
 import { formatRunDuration, formatRunStartedAt } from "../utils";
+import { useRunScenarioText } from "../run-scenario";
 import { RunDetailsPanel } from "./run-details-panel";
 import { RunStatusBadge } from "./run-status-badge";
+import { StopRunButton } from "./stop-run-button";
 
 type RunsTableProps = {
   runs: RunListItem[];
   expandedRunId: string | null;
   expandedRuns: Record<string, ExpandedRunState>;
-  onRefreshRunDetails: (runId: string) => void;
+  onRefreshRunDetails: (runId: string, step: string | null) => void;
   onToggleRunDetails: (runId: string) => void;
 };
 
@@ -28,6 +30,7 @@ export function RunsTable({
   onToggleRunDetails,
 }: RunsTableProps) {
   const { projectId } = useParams<{ projectId: string }>();
+  const scenarioText = useRunScenarioText();
 
   return (
     <div className="overflow-x-auto">
@@ -62,6 +65,12 @@ export function RunsTable({
                       <span>{run.id}</span>
                       <span aria-hidden="true">/</span>
                       <span>{run.playbook}</span>
+                      {scenarioText(run) === null ? null : (
+                        <>
+                          <span aria-hidden="true">/</span>
+                          <span>{scenarioText(run)}</span>
+                        </>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-3">
@@ -75,11 +84,17 @@ export function RunsTable({
                   </td>
                   <td className="text-surface-300 px-4 py-3">{run.trigger}</td>
                   <td className="text-surface-300 px-4 py-3">{run.owner}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <StopRunButton
+                      className="mr-2 align-middle"
+                      runId={run.id}
+                      runName={run.name}
+                      status={run.status}
+                    />
                     <Button
                       aria-expanded={isExpanded}
                       aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${run.name}`}
-                      className="hover:bg-surface-700 focus-visible:outline-accent-400 text-surface-400 inline-flex size-8 items-center justify-center rounded transition focus-visible:outline-2 focus-visible:outline-offset-2"
+                      className="hover:bg-surface-700 focus-visible:outline-accent-400 text-surface-400 inline-flex size-8 items-center justify-center rounded align-middle transition focus-visible:outline-2 focus-visible:outline-offset-2"
                       onClick={() => onToggleRunDetails(run.id)}
                     >
                       <FiChevronDown
@@ -94,7 +109,7 @@ export function RunsTable({
                     <td className="px-4 py-4" colSpan={7}>
                       <RunDetailsPanel
                         state={expandedRun}
-                        onRefresh={() => onRefreshRunDetails(run.id)}
+                        onRefresh={(step) => onRefreshRunDetails(run.id, step)}
                       />
                     </td>
                   </tr>

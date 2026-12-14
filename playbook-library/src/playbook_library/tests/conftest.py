@@ -77,6 +77,7 @@ def new_single_period_network() -> Callable[[], "pypsa.Network"]:
             marginal_cost=10.0,
         )
         n.add("Load", "load", bus="bus", p_set=50.0)
+        n.generators["asset_status"] = "candidate"
         return n
 
     return build
@@ -117,6 +118,7 @@ def new_multi_period_network() -> Callable[[], "pypsa.Network"]:
                 marginal_cost=10.0,
             )
         n.add("Load", "load", bus="bus", p_set=pd.Series([50.0] * 8 + [100.0] * 4, index=snapshots))
+        n.generators["asset_status"] = "candidate"
         return n
 
     return build
@@ -169,15 +171,9 @@ def public_revision(
 
 
 @pytest.fixture
-def bel(public_revision) -> "Revision":
-    """Copy BEL as PyPSA-Eur segments it, with 730 segments in each of three investment periods."""
-    return public_revision("BEL-pre-aggregated")
-
-
-@pytest.fixture
-def bel_hourly(public_revision) -> "Revision":
-    """Copy BEL at hourly resolution, over three investment periods."""
-    return public_revision("BEL-pre-aggregated-hourly")
+def hrv_svn_aggregated(public_revision) -> "Revision":
+    """Copy Croatia and Slovenia in 730 segments a period, over three investment periods."""
+    return public_revision("HRV-SVN-aggregated")
 
 
 @pytest.fixture

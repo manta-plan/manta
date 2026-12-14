@@ -14,7 +14,6 @@ function revision(name: string, parent: string | null, kind: Revision["kind"] = 
     kind,
     label: name,
     description: "",
-    catalog: null,
     open: false,
     results: [],
   };

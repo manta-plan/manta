@@ -18,10 +18,10 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ConfigDict, Field
 
 from playbook.blocks import BlockSpec, RevisionRef
-from playbook.playbooks.syntax import InputSpec, Strict
+from playbook.playbooks.syntax import Expr, InputSpec, Strict
 
 if TYPE_CHECKING:
-    from playbook.blocks import Catalogue
+    from playbook.blocks import Catalogue, RecordContents
     from playbook.playbooks.execution import BlockRunner
     from playbook.playbooks.issues import PlaybookIssue
     from playbook.playbooks.syntax import PlaybookDoc
@@ -31,7 +31,9 @@ class _StepBase(Strict):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     id: str
-    if_: str | None = Field(None, alias="if")
+    if_: Expr | None = Field(None, alias="if")
+    select: dict[str, str | int] = Field(default_factory=dict)
+    """The member of each named dimension that the step, and every step inside it, runs on."""
 
 
 class BlockStep(_StepBase):
@@ -71,17 +73,21 @@ class Playbook(Strict):
 
         return load_playbook(path, catalogue=catalogue)
 
-    def find_issues(self, inputs: dict | None = None) -> "list[PlaybookIssue]":
+    def find_issues(
+        self, inputs: dict | None = None, record: "RecordContents | None" = None
+    ) -> "list[PlaybookIssue]":
         """Everything wrong with this playbook, as a list (see `validation`)."""
         from playbook.playbooks.validation import find_playbook_issues
 
-        return find_playbook_issues(self, inputs)
+        return find_playbook_issues(self, inputs, record)
 
-    def raise_for_issues(self, inputs: dict | None = None) -> None:
+    def raise_for_issues(
+        self, inputs: dict | None = None, record: "RecordContents | None" = None
+    ) -> None:
         """Raise `PlaybookHasIssuesError` if anything is wrong with this playbook."""
         from playbook.playbooks.validation import raise_for_playbook_issues
 
-        raise_for_playbook_issues(self, inputs)
+        raise_for_playbook_issues(self, inputs, record)
 
     def to_doc(self) -> "PlaybookDoc":
         """This playbook as a document, ready to save as YAML or send to a browser."""

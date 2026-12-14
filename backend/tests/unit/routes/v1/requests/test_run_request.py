@@ -7,9 +7,9 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 
-from manta.routes.v1.requests.run_request import CreateRunRequest
+from manta.routes.v1.requests.run_request import CreateRunRequest, GetRunLogsRequest
 
-_PLAYBOOK = {"name": "expand"}
+_PLAYBOOK = {"name": "capacity-expansion"}
 _DATA_RECORD = {
     "store_url": "s3://bucket/store",
     "revision_uuid": UUID("3de02051-8918-45ab-a61b-980b3da170c4"),
@@ -30,8 +30,14 @@ def test_create_run_request_rejects_an_invalid_project_uuid() -> None:
 
 @pytest.mark.parametrize(
     "playbook",
-    [None, {}, {"name": "expand", "config": "not-a-mapping"}],
-    ids=["no_playbook", "no_name", "invalid_config"],
+    [
+        None,
+        {},
+        {"name": "capacity-expansion", "inputs": "not-a-mapping"},
+        {"name": "capacity-expansion", "settings": {"cluster": "not-a-mapping"}},
+        {"name": "capacity-expansion", "config": {"inputs": {"expansion_mode": "overnight"}}},
+    ],
+    ids=["no_playbook", "no_name", "invalid_inputs", "invalid_settings", "old_config_key"],
 )
 def test_create_run_request_requires_a_valid_playbook(playbook: dict | None) -> None:
     # When/Then
@@ -66,27 +72,47 @@ def test_create_run_request_accepts_the_required_fields() -> None:
 
     # Then
     assert request.project_uuid == project_uuid
-    assert request.playbook.name == "expand"
+    assert request.playbook.name == "capacity-expansion"
     assert request.data_record.store_url == _DATA_RECORD["store_url"]
     assert request.data_record.revision_uuid == _DATA_RECORD["revision_uuid"]
 
 
-def test_create_run_request_defaults_config_to_none() -> None:
+def test_create_run_request_defaults_to_no_inputs_and_no_settings() -> None:
     # When
     request = CreateRunRequest(project_uuid=uuid4(), playbook=_PLAYBOOK, data_record=_DATA_RECORD)
 
-    # Then: None, not {} — RunService tells apart "nothing supplied" (use the
-    # library's own default_config) from "explicitly no overrides".
-    assert request.playbook.config is None
+    # Then
+    assert request.playbook.inputs == {}
+    assert request.playbook.settings == {}
 
 
-def test_create_run_request_accepts_an_explicit_config() -> None:
+def test_create_run_request_accepts_inputs_and_settings_by_step_path() -> None:
+    # Given
+    inputs = {"expansion_mode": "myopic"}
+    settings = {"plan/expansion_myopic": {"optimize_config": {"mip_rel_gap": 0.01}}}
+
     # When
     request = CreateRunRequest(
         project_uuid=uuid4(),
-        playbook={**_PLAYBOOK, "config": {"inputs": {"expansion_mode": "overnight"}}},
+        playbook={**_PLAYBOOK, "inputs": inputs, "settings": settings},
         data_record=_DATA_RECORD,
     )
 
     # Then
-    assert request.playbook.config == {"inputs": {"expansion_mode": "overnight"}}
+    assert request.playbook.inputs == inputs
+    assert request.playbook.settings == settings
+
+
+def test_get_run_logs_request_defaults_to_the_playbooks_own_log_from_its_start() -> None:
+    # When
+    request = GetRunLogsRequest()
+
+    # Then
+    assert request.step is None
+    assert request.offset == 0
+
+
+def test_get_run_logs_request_rejects_a_negative_offset() -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        GetRunLogsRequest(offset=-1)

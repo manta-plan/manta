@@ -36,6 +36,19 @@
 # "Continue as guest" and makes the backend refuse guest logins. The same
 # images serve instances with and without guest logins.
 #
+# On a VM that runs as a service account, which gcp-ensure-vm.sh gives every
+# new one, the script also sets up monitoring: it installs the Google Cloud Ops
+# Agent with docker/conf/ops-agent.yaml, and makes Docker write every
+# container's output to the journal (docker/conf/docker-daemon.json), where the
+# agent picks it up. The agent then sends the VM's logs and metrics, and the
+# metrics of each container, to Cloud Logging and Cloud Monitoring. A VM
+# without a service account has nothing to send them with, so the script skips
+# all of this there. This script is the only writer of /etc/docker/daemon.json.
+#
+# On an instance with CHAT_ENABLED=true in /etc/manta/instance.env, the script
+# also starts docs-ingest (the profile `chat` in docker/compose-deploy.yaml),
+# which brings the docs index of the AI chat in line with the commit's docs/.
+#
 # --reset-data also deletes the data volumes (database, stored files, Keycloak
 # users), so the instance starts from scratch. It keeps caddy-data: Let's
 # Encrypt issues at most 5 certificates for the same name a week.
@@ -56,15 +69,28 @@ BIND_IP=0.0.0.0
 PROJECT=manta
 CADDY_VOLUME=caddy-data
 INSTANCE_ENV=/etc/manta/instance.env
+OPS_AGENT_CONFIG=/etc/google-cloud-ops-agent/config.yaml
+DOCKER_DAEMON_CONFIG=/etc/docker/daemon.json
+JOURNALD_CONFIG=/etc/systemd/journald.conf.d/manta.conf
+
+# Whether the instance has the AI chat on, which is what starts docs-ingest
+# (the profile `chat` in docker/compose-deploy.yaml).
+chat_enabled() {
+  [ -f "$INSTANCE_ENV" ] && grep -qx "CHAT_ENABLED='true'" "$INSTANCE_ENV"
+}
 
 # Variables set here take precedence over backend/.env, whose SITE_ADDRESS
 # (empty, plain HTTP) is only right for a local run.
 compose() {
-  local env_files=(--env-file backend/.env)
+  local env_files=(--env-file backend/.env) profiles=""
   if [ -f "$INSTANCE_ENV" ]; then
     env_files+=(--env-file "$INSTANCE_ENV")
   fi
-  FRONTEND_PORT=$PORT \
+  if chat_enabled; then
+    profiles=chat
+  fi
+  COMPOSE_PROFILES=$profiles \
+    FRONTEND_PORT=$PORT \
     FRONTEND_HTTPS_PORT=$HTTPS_PORT \
     SITE_ADDRESS=$SITE_HOST \
     BIND_IP=$BIND_IP \
@@ -130,6 +156,94 @@ EOF
   systemctl enable --now docker
 }
 
+# Whether this VM runs as a service account, which is what lets it send logs
+# and metrics to Google Cloud.
+has_service_account() {
+  curl -fsS -o /dev/null --max-time 5 -H 'Metadata-Flavor: Google' \
+    http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email 2>/dev/null
+}
+
+# install_if_changed <file of the checkout> <target>
+# Succeeds when it changed the target, so the caller knows to restart whatever
+# reads it. A copy that fails ends the deployment, because the callers test the
+# result and would take the failure for an unchanged target.
+install_if_changed() {
+  if cmp -s "$1" "$2"; then
+    return 1
+  fi
+  install -D -m 0644 "$1" "$2" || exit 1
+}
+
+# Installs the Google Cloud Ops Agent with Google's own installer, see
+# https://cloud.google.com/monitoring/agent/ops-agent/installation, and gives
+# it the configuration of this commit. Stays on major version 2, the one that
+# configuration is written for. Also restarts an agent that is not running, so
+# that a deployment whose restart failed is not the last one to try.
+setup_ops_agent() {
+  if dpkg-query --show --showformat '${Status}' google-cloud-ops-agent 2>/dev/null | grep -q 'ok installed'; then
+    echo "==> The Ops Agent is already installed"
+  else
+    echo "==> Installing the Ops Agent"
+    local installer
+    installer=$(mktemp)
+    curl -fsSL https://dl.google.com/cloudagents/add-google-cloud-ops-agent-repo.sh -o "$installer"
+    bash "$installer" --also-install --version='2.*.*'
+    rm -f "$installer"
+  fi
+
+  if install_if_changed docker/conf/ops-agent.yaml "$OPS_AGENT_CONFIG" ||
+    ! systemctl is-active --quiet google-cloud-ops-agent; then
+    echo "==> Restarting the Ops Agent with the configuration of this commit"
+    if ! systemctl restart google-cloud-ops-agent; then
+      echo "The Ops Agent does not start with docker/conf/ops-agent.yaml. Its own message is in: journalctl --unit 'google-cloud-ops-agent*' --since '5 minutes ago'" >&2
+      exit 1
+    fi
+  fi
+}
+
+# Makes Docker write the output of every container to the journal, the ones the
+# backend and Prefect start included, and lifts the journal's rate limit for
+# it. Run while the stack is down: a changed setting restarts Docker, and only
+# a container created afterwards uses it.
+route_container_logs_to_journal() {
+  if install_if_changed docker/conf/journald.conf "$JOURNALD_CONFIG"; then
+    systemctl restart systemd-journald
+  fi
+  if install_if_changed docker/conf/docker-daemon.json "$DOCKER_DAEMON_CONFIG"; then
+    echo "==> Restarting Docker to write container logs to the journal"
+    systemctl restart docker
+  fi
+}
+
+# Warns when a part of the monitoring is not running. Does not fail the
+# deployment: the instance itself is up by then.
+check_monitoring() {
+  local unit
+  for unit in google-cloud-ops-agent-opentelemetry-collector google-cloud-ops-agent-fluent-bit; do
+    if ! systemctl is-active --quiet "$unit"; then
+      echo "::warning::$unit is not running on this VM, so some of its logs or metrics do not reach Google Cloud. The reason is in: journalctl --unit $unit --since '10 minutes ago'"
+    fi
+  done
+  if ! curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:4194/metrics 2>/dev/null; then
+    echo "::warning::cAdvisor does not answer on 127.0.0.1:4194 on this VM, so the metrics of its containers do not reach Google Cloud. The reason is in: docker logs ${PROJECT}-cadvisor-1"
+  fi
+}
+
+# Warns when the docs index of the chat could not be brought in line with
+# docs/. Does not fail the deployment: the instance itself is up by then, and
+# the chat answers from the index of the previous deployment.
+check_docs_ingest() {
+  local container="${PROJECT}-docs-ingest-1" code status=0
+  code=$(timeout 600 docker wait "$container" 2>/dev/null) || status=$?
+  if [ "$status" = 124 ]; then
+    echo "::warning::docs-ingest did not finish within 10 minutes on this VM, so the chat's docs index may be out of date. Its output is in: docker logs $container"
+  elif [ "$status" != 0 ]; then
+    echo "::warning::docs-ingest has no container to wait for on this VM, so the chat's docs index was not updated. Check that the docs-ingest service started: docker ps -a --filter name=$container"
+  elif [ "$code" != 0 ]; then
+    echo "::warning::docs-ingest failed on this VM (exit code $code), so the chat's docs index is out of date. When its output names a 403, the VM's service account lacks roles/aiplatform.user or the cloud-platform scope (see the README, under \"AI chat\"). The output is in: docker logs $container"
+  fi
+}
+
 # Everything lives in a function, called on the last line: the script arrives
 # on stdin, and a command that reads stdin would otherwise swallow the rest.
 main() {
@@ -170,6 +284,16 @@ main() {
     exit 1
   fi
 
+  local monitoring=false
+  if [ ! -f docker/conf/ops-agent.yaml ]; then
+    echo "==> This commit predates the monitoring setup, so the deployment leaves monitoring as it is"
+  elif ! has_service_account; then
+    echo "==> This VM has no service account, so the deployment sets up no monitoring (see the README, under \"Monitoring\")"
+  else
+    monitoring=true
+    setup_ops_agent
+  fi
+
   # Pull while the previous version keeps serving, so the downtime is the
   # restart alone and a missing image takes nothing down.
   echo "==> Pulling images"
@@ -185,6 +309,10 @@ main() {
   else
     echo "==> Stopping the stack"
     compose down --remove-orphans
+  fi
+
+  if [ "$monitoring" = true ]; then
+    route_container_logs_to_journal
   fi
 
   # Returns once the frontend has started, which waits for a healthy backend,
@@ -211,6 +339,12 @@ main() {
       --resolve "$SITE_HOST:$HTTPS_PORT:$probe_ip" "$url" 2>/dev/null; then
       # Each deployment leaves the previous commit's images behind.
       docker image prune --all --force >/dev/null
+      if [ "$monitoring" = true ]; then
+        check_monitoring
+      fi
+      if chat_enabled; then
+        check_docs_ingest
+      fi
       echo "==> Deployed $sha"
       return 0
     fi
