@@ -6,13 +6,20 @@
 
 Both directions walk the table in `mapping` and run as SQL on the record's connection. A
 network is read from its own frames, registered there, and a record from one wide table per
-home dim. What PyPSA holds and OGSchema has no field for is kept under `ext__pypsa__`, and a
-solve's results under `ext__pypsa_result__`, so a network comes back as it went in.
+home dim. What PyPSA holds and OGSchema has no field for is kept under `ext__pypsa__`, so a
+network comes back as it went in. A solve's results are no `ext` names: each is the
+attribute `result__<quantity>` of the component that owns it, and the run is described in
+`schema.meta["result"]`.
 
-One PyPSA component is not always one OGSchema component. A store, the bus it is on and the
-two links that charge and discharge it are one storage technology, and a load-shedding
-generator is the cost of interrupting the load on its bus. `classify` marks such parts, and
-`build` makes the PyPSA components from them again.
+A bus of an energy carrier other than electricity is a carrier bus. A store on it is a
+carrier store, a load a carrier demand, and a link with a port on it a conversion `Link`
+with an output port per further bus. These records are those of SiennaSchemas pull request
+104, and an extendable store or link is the investment type we propose for it.
+
+One PyPSA component is not always one OGSchema component. A store of a storage technology,
+the bus it is on and the two links that charge and discharge it are one storage technology,
+and a load-shedding generator is the cost of interrupting the load on its bus. `classify`
+marks such parts, and `build` makes the PyPSA components from them again.
 
 A network with scenarios keeps them. Its static values are those of every scenario, and a
 series that differs between scenarios has rows per scenario over the dim `scenario`, whose
@@ -71,9 +78,13 @@ from playbook_library.ogschema.mapping import (
     BUSES,
     CAPACITY_LIMIT,
     CARRIED,
+    CARRIER_BUS,
+    CARRIER_DEMAND,
     CO2_PER_MWH,
     COHORTS,
+    CONVERSION,
     DEVICE_FRAMES,
+    ELECTRIC,
     ENTRIES,
     EXT_DTYPES,
     EXTENDABLE,
@@ -81,16 +92,20 @@ from playbook_library.ogschema.mapping import (
     KEPT,
     LABEL_DTYPES,
     LIMITED,
+    NAMED,
     NO_COHORTS,
     NOMINAL,
     POINT,
+    PORT_COLUMNS,
     READ_REFUSALS,
     ROLES,
     SHAPES,
     SOURCES,
+    STORED,
     WRITE_REFUSALS,
     Entry,
     Technology,
+    quantity,
 )
 
 NAME = "OGSchema"
@@ -114,7 +129,8 @@ FIELDS = {
     "group": "og_technology_group",
 }
 EXT = "ext" + SEP + "pypsa" + SEP
-RESULT = "ext" + SEP + "pypsa_result" + SEP
+RESULT = "result" + SEP
+RUN = "result"
 SERIES = TIME_SERIES_PREFIX + EXT
 WEIGHTING = EXT + "weighting_"
 WEIGHTINGS = ("objective", "stores", "generators")
@@ -126,6 +142,7 @@ COMPONENTS = "components"
 IGNORED = frozenset({"Carrier", "LineType", "TransformerType", "SubNetwork"})
 LABELS = {"og_technology_group": GROUP}
 DERIVED = frozenset({"name", "_pos", "carrier", *OG_COLUMNS}) - LABELS.keys()
+PORT = r"^bus\d+$"
 EXTRA_PORT = r"^bus([2-9]|\d\d+)$"
 SHEDDING = "InterruptiblePowerLoad"
 EMPTY_SERIES = "SELECT NULL::VARCHAR AS name, NULL::DOUBLE AS value WHERE false"
@@ -189,8 +206,8 @@ FROM described d
 LEFT JOIN (
     SELECT m.requirement_association.requirement AS requirement,
         any_value(e._carrier) AS carrier, count(DISTINCT e._carrier) AS carriers,
-        any_value(COALESCE(e._region_bus, e.start_node)) AS bus,
-        count(DISTINCT COALESCE(e._region_bus, e.start_node)) AS buses
+        any_value(COALESCE(e._region_bus, e.start_node, e.bus)) AS bus,
+        count(DISTINCT COALESCE(e._region_bus, e.start_node, e.bus)) AS buses
     FROM {t}_requirement_association m
     JOIN described e ON e.entity = m.requirement_association.entity
     GROUP BY 1
@@ -390,19 +407,40 @@ def _cohorts(static: pd.DataFrame, port: str = "bus") -> pd.DataFrame:
     return grouped.rename_axis(["bus", "build_year"])
 
 
-def _chains(n: pypsa.Network) -> None:
-    """Mark each store with its bus and the two links that charge and discharge it.
+def _carriers(n: pypsa.Network) -> None:
+    """Type what is on a bus of another energy carrier than electricity.
 
-    A bus of a carrier with no OGSchema type must hold such chains alone: for each year its
-    stores are built in, one store, one link into it from an electric bus and one link back
-    to that bus. The bus is marked with the first of its stores by name.
+    A bus without a type is a carrier bus, unless it holds a store of a storage technology:
+    that bus is the inside of a storage chain. A load on a carrier bus is a carrier demand,
+    and a link with a port on one is a conversion.
+    """
+    buses = n.components["Bus"].static
+    stores = n.components["Store"].static
+    chained = stores.bus[stores.og_type == STORED]
+    untyped = buses.index[buses.og_type.isna()].difference(chained)
+    _marked(n, "Bus", pd.DataFrame({"og_type": CARRIER_BUS}, index=untyped))
+    carrier_buses = buses.index[buses.og_type == CARRIER_BUS]
+    loads = n.components["Load"].static
+    demands = loads.index[loads.bus.isin(carrier_buses)]
+    _marked(n, "Load", pd.DataFrame({"og_type": CARRIER_DEMAND}, index=demands))
+    links = n.components["Link"].static
+    converting = links.filter(regex=PORT).isin(carrier_buses).any(axis=1)
+    _marked(n, "Link", pd.DataFrame({"og_type": CONVERSION}, index=links.index[converting]))
+
+
+def _chains(n: pypsa.Network) -> None:
+    """Mark each store of a storage technology with its bus and the two links at that bus.
+
+    A bus without a type must hold such chains alone: for each year its stores are built
+    in, one store, one link into it from an electric bus and one link back to that bus. The
+    bus is marked with the first of its stores by name.
     """
     buses = n.components["Bus"].static
     links = n.components["Link"].static
     free = buses.index[buses.og_type.isna()]
     if free.empty:
         return
-    electric = buses.og_type.notna()
+    electric = buses.og_type.isin(ELECTRIC)
     into = links[links.bus1.isin(free) & links.bus0.map(electric).fillna(False).astype(bool)]
     out = links[links.bus0.isin(free) & links.bus1.map(electric).fillna(False).astype(bool)]
     stores = n.components["Store"].static
@@ -433,10 +471,10 @@ def _chains(n: pypsa.Network) -> None:
     chained = held["all"].eq(True).to_numpy() & (attached == 2 * held["size"].to_numpy())
     if not chained.all():
         raise ValueError(
-            f"Buses {list(free[~chained])} have a carrier without an OGSchema type and are no "
+            f"Buses {list(free[~chained])} hold a store of a storage technology and are no "
             "storage chain: for each year a store is built in, one store, one link from an "
-            "electric bus, one link back to it, and nothing else. Type the carrier in "
-            "`buses`, or change what is on the bus."
+            "electric bus, one link back to it, and nothing else. Type the store as a "
+            "`CarrierStore`, or change what is on the bus."
         )
     first = store["first"].groupby(level="bus").min().reindex(free)
     marks = {
@@ -464,12 +502,13 @@ def classify(
     """Mark every component of `n` with the OGSchema operations type it is written as.
 
     `carriers` types the generators, storage units and stores of each PyPSA carrier, and
-    `buses` the buses of each bus carrier, AC and DC unless given. Loads, lines and links
-    are typed by what they connect, an upper limit on CO2 or on the capacity of a carrier by
-    what it limits, and a shape as geographic information. A component that is written as a
-    part of another is marked with that component: a generator typed
-    `InterruptiblePowerLoad` with the load on its bus, and a store on a bus without a type
-    with that bus and the two links built in the same year as the store.
+    `buses` the buses of each bus carrier, AC and DC unless given. A bus of any other
+    carrier is a carrier bus. Loads, lines and links are typed by what they connect, an
+    upper limit on CO2 or on the capacity of a carrier by what it limits, and a shape as
+    geographic information. A component that is written as a part of another is marked
+    with that component: a generator typed `InterruptiblePowerLoad` with the load on its
+    bus, and a store typed `EnergyReservoirStorage` on a bus of another carrier with that
+    bus and the two links built in the same year as the store.
 
     The marks are the `og_` columns of each static frame, which `OGSchema.to_datarecord`
     reads. Raises `ValueError` for a component that gets no type, and for two carriers of
@@ -499,6 +538,7 @@ def classify(
     _marked(n, "GlobalConstraint", cap.to_frame("og_type"))
     shapes = n.components["Shape"].static
     _marked(n, "Shape", pd.DataFrame({"og_type": "GeographicInfo"}, index=shapes.index))
+    _carriers(n)
     _shedding(n)
     _chains(n)
     for cls in SOURCES:
@@ -588,6 +628,23 @@ def _of_a_year(label: str) -> str:
     return f"CASE WHEN _built IS NULL THEN {label} ELSE {label} || '-' || _built END"
 
 
+def _result(entry: Entry, output: str) -> str | None:
+    """Return the name of the result that the PyPSA output `output` of an entry's part is.
+
+    The name is that of the attribute over the entry's home dim, or None for no result.
+    """
+    named = quantity(output)
+    if named is None:
+        return None
+    return qualified(home(entry.component_type), RESULT + _prefix(entry) + named)
+
+
+def _run(n: pypsa.Network) -> dict[str, Any]:
+    """Return the record of the run that solved `n`: the model, and the objective it found."""
+    solved = {"objective": n.objective, "objective_constant": n.objective_constant}
+    return {RUN: {"run": {"model": f"PyPSA {pypsa.__version__}", **solved}}}
+
+
 def _attribute(entry: Entry, kept: str) -> str | None:
     """Return the PyPSA attribute that the name `kept` holds of the part of `entry`, if any."""
     role, _, attr = kept.partition(SEP)
@@ -600,7 +657,8 @@ class _Result(NamedTuple):
     """One result of a network: the attribute that holds it, and where its values are read."""
 
     name: str
-    spec: AttributeSpec
+    dims: frozenset[str]
+    unit: str | None
     dim: str
     source: str
     value: str
@@ -633,7 +691,7 @@ class _Layer:
         return self._read(f"SELECT {columns} FROM ({body}) {order}")
 
     @property
-    def dims(self) -> LazyRelations:
+    def dimensions(self) -> LazyRelations:
         return LazyRelations(tuple(self._axes), lambda dim: self._axis(dim, quoted(dim)))
 
     @property
@@ -675,14 +733,17 @@ class _Export:
             raise UnsupportedRecordError(NAME, Requirements(categories=frozenset(uncovered)))
         if not isinstance(_timesteps(n), pd.DatetimeIndex):
             raise refused(SNAPSHOT, "snapshots that are no timestamps")
-        ports = n.components["Link"].static.filter(regex=EXTRA_PORT)
-        multi_port = ports.index[ports.fillna("").ne("").any(axis=1)]
-        if len(multi_port) > 0:
-            raise refused("Link", "more than two ports", multi_port)
         for cls in SOURCES:
             static = n.components[cls].static
             if not static.empty and not set(OG_COLUMNS) <= set(static.columns):
                 raise refused(cls, "no `og_type`: `classify` the network first")
+        links = n.components["Link"].static
+        used = links.filter(regex=EXTRA_PORT).fillna("").ne("")
+        held = used.columns.intersection(list(PORT_COLUMNS))
+        converting = links.reindex(columns=["og_type"]).og_type == CONVERSION
+        unplaced = used.drop(columns=held).any(axis=1) | (used.any(axis=1) & ~converting)
+        if unplaced.any():
+            raise refused("Link", "more ports than its OGSchema type has", links.index[unplaced])
 
     def _typeless(self, cls: str) -> pd.Series:
         """Return which components of `cls` are kept whole, for want of an OGSchema type."""
@@ -694,9 +755,15 @@ class _Export:
     def _static(self, cls: str) -> pd.DataFrame:
         """Return the components of `cls` that the entries read.
 
-        Lines have the impedances of their standard types, and shapes are GeoJSON text.
+        Lines have the impedances of their standard types, links a column per output port
+        the table reads, and shapes are GeoJSON text.
         """
         static = _resolved(self.n) if cls == "Line" else self.n.components[cls].static
+        if cls == "Link":
+            unused = {
+                column: empty for column, empty in PORT_COLUMNS.items() if column not in static
+            }
+            static = static.assign(**unused)
         if cls == "Shape":
             outlines = shapely.to_geojson(static.geometry.to_numpy())
             static = pd.DataFrame(static).assign(geometry=outlines)
@@ -748,6 +815,8 @@ class _Export:
             }
         )
         parts = parts[parts.chain.notna()]
+        if parts.empty:
+            return
         labels = parts.groupby(["chain", "role"]).label.nunique().groupby("chain").max()
         whole = parts.label.notna().groupby(parts.chain).all() & (labels == 1)
         broken = parts.index[~parts.chain.map(whole).to_numpy()]
@@ -945,6 +1014,16 @@ class _Export:
         }
         if "generators" in typed:
             typed |= DEVICE_FRAMES
+        named = " UNION ".join(
+            f"SELECT carrier AS name FROM {SOURCES[cls]} WHERE og_type = '{og_type}'"
+            for cls, og_type in NAMED.items()
+            if cls in self.classes
+        )
+        if named:
+            typed["named_carriers"] = (
+                "SELECT name, row_number() OVER (ORDER BY name) AS _pos"
+                f" FROM ({named}) WHERE name != ''"
+            )
         arcs = [(i, e) for i, e in enumerate(ENTRIES) if "arc" in e.write and e.source in typed]
         pairs = " UNION ".join(f"SELECT bus0, bus1 FROM {e.source} WHERE _e{i}" for i, e in arcs)
         if arcs:
@@ -1203,18 +1282,35 @@ class _Export:
             c = self.n.components[cls]
             dim = home(entry.component_type)
             for attr in c.defaults.index[c.defaults.status == "Output"]:
-                name = qualified(dim, RESULT + _prefix(entry) + attr)
+                name = _result(entry, attr)
+                if name is None:
+                    continue
+                unit = c.defaults.unit.dropna().get(attr)
+                where = (f"_e{i}", entry.label)
                 if attr in self.series[cls]:
-                    spec = AttributeSpec(dtype="float", dims={dim, SNAPSHOT})
+                    dims = frozenset({dim, SNAPSHOT})
                     source = self._melted(cls, attr)
-                    results.append(_Result(name, spec, dim, source, "value", f"_e{i}", entry.label))
-                elif attr in c.static and kind(c.static[attr].dtype) != "str":
-                    spec = AttributeSpec(dtype="float", dims={dim})
+                    results.append(_Result(name, dims, unit, dim, source, "value", *where))
+                elif attr in c.static:
+                    dims = frozenset({dim})
                     column = quoted(attr)
-                    results.append(
-                        _Result(name, spec, dim, SOURCES[cls], column, f"_e{i}", entry.label)
-                    )
+                    results.append(_Result(name, dims, unit, dim, SOURCES[cls], column, *where))
         return results
+
+    @staticmethod
+    def _declared(results: Iterable[_Result]) -> dict[str, AttributeSpec]:
+        """Return the spec of each of `results`, with its unit if every owner has the same."""
+        units: dict[str, set[str | None]] = {}
+        dims: dict[str, frozenset[str]] = {}
+        for result in results:
+            units.setdefault(result.name, set()).add(result.unit)
+            dims[result.name] = dims.get(result.name, frozenset()) | result.dims
+        return {
+            name: AttributeSpec(
+                dtype="float", dims=dims[name], unit=held.pop() if len(held) == 1 else None
+            )
+            for name, held in units.items()
+        }
 
     def _rows(
         self,
@@ -1242,7 +1338,7 @@ class _Export:
         """Return SQL for the long rows of each of `results`, by the name of its attribute."""
         selects: dict[str, list[str]] = {}
         for result in results:
-            timed = SNAPSHOT in result.spec.dims
+            timed = SNAPSHOT in result.dims
             rows = self._rows(
                 schema,
                 result.name,
@@ -1259,15 +1355,13 @@ class _Export:
     def results(self, base: RecordLike) -> _Layer:
         """Return the results of the network alone, as a layer over `base`."""
         n = self.n
-        if not _indexed(base.schema, base.dims[SNAPSHOT]).equals(n.snapshots):
+        if not _indexed(base.schema, base.dimensions[SNAPSHOT]).equals(n.snapshots):
             raise ValueError(
                 "The snapshots of `n` differ from those of `base`. Write the results of a "
                 "network that has every snapshot of `base`."
             )
         results = self._results()
-        solved = {"objective": n.objective, "objective_constant": n.objective_constant}
-        meta = {META: {**base.schema.meta.get(META, {}), **solved}}
-        schema = extended(base.schema, {r.name: r.spec for r in results}, meta=meta)
+        schema = extended(base.schema, self._declared(results), meta=_run(n))
         return _Layer(schema, self.con, self.prelude, {}, self._result_rows(schema, results))
 
     def record(self, base: RecordLike | None) -> _Layer:
@@ -1283,13 +1377,12 @@ class _Export:
             schema = extended(schema, base.schema.attributes, described, held_meta)
         attributes, properties = self._ext_specs()
         results = self._results() if n.is_solved else []
-        attributes |= {result.name: result.spec for result in results}
+        attributes |= self._declared(results)
         meta: dict[str, Any] = {"name": n.name, "crs": n.crs.to_string(), "meta": n.meta}
         meta["snapshot_unit"] = _timesteps(n).unit
         meta[COMPONENTS] = {cls: rows for cls, rows in self.kept.items() if rows}
-        if n.is_solved:
-            meta |= {"objective": n.objective, "objective_constant": n.objective_constant}
-        schema = extended(schema, attributes, properties, {META: meta})
+        run = _run(n) if n.is_solved else {}
+        schema = extended(schema, attributes, properties, {META: meta, **run})
         values = self._values(schema) | self._result_rows(schema, results)
         axes = self._axes(schema)
         whole, _ = axes.get(ENTITY, ("SELECT NULL AS entity, 1 AS component_type", ""))
@@ -1577,7 +1670,7 @@ class _Import:
     def _snapshots(self) -> str:
         """Store the snapshots of the record with the place of each, and return the table."""
         table = f"{self.t}_snapshots"
-        labels = self._view("snapshot_labels", self.record.dims[SNAPSHOT])
+        labels = self._view("snapshot_labels", self.record.dimensions[SNAPSHOT])
         numbered = f"SELECT snapshot, row_number() OVER () - 1 AS _pos FROM {labels}"
         self.con.execute(f"CREATE TEMP TABLE {table} AS {numbered}")
         self.tables.append(table)
@@ -1661,8 +1754,8 @@ class _Import:
         """Build the wide table of each home dim, and return the columns of each."""
         t = self.t
         for multi in ASSOCIATIONS:
-            if multi in self.schema.dimensions and multi in self.record.dims:
-                self._view(multi, self.record.dims[multi])
+            if multi in self.schema.dimensions and multi in self.record.dimensions:
+                self._view(multi, self.record.dimensions[multi])
                 continue
             fields = ", ".join(f"{quoted(f)} VARCHAR" for f in reference().over(multi))
             empty = f"SELECT NULL::STRUCT({fields}) AS {quoted(multi)} WHERE false"
@@ -1703,11 +1796,11 @@ class _Import:
         """
         t = self.t
         built = NO_BUILD_YEARS
-        if COHORT in self.schema.dimensions and COHORT in self.record.dims:
-            tuples = self._view(COHORT, self.record.dims[COHORT])
+        if COHORT in self.schema.dimensions and COHORT in self.record.dimensions:
+            tuples = self._view(COHORT, self.record.dimensions[COHORT])
             built = f"SELECT cohort.entity AS entity, cohort.build_year AS _built FROM {tuples}"
         if PERIOD in self.schema.dimensions and META not in self.schema.meta:
-            periods = self._view(PERIOD, self.record.dims[PERIOD])
+            periods = self._view(PERIOD, self.record.dimensions[PERIOD])
             built = EVERY_PERIOD.format(built=built, t=t, periods=periods, invented=INVENTED)
         specs = {
             name: spec
@@ -1776,11 +1869,15 @@ class _Import:
         if apart:
             raise refused("Carrier", "one type and fuel with several CO2 rates", sum(apart, ()))
 
-    def _restored(self, entry: Entry) -> dict[str, str]:
-        """Return the columns that hold a PyPSA attribute of an entry's part, by attribute."""
+    def _restored(self, entry: Entry, defaults: pd.DataFrame) -> dict[str, str]:
+        """Return the columns that hold a PyPSA attribute of an entry's part, by attribute.
+
+        A column holds a value OGSchema has no field for, or a result of an output that
+        `defaults`, those of the entry's PyPSA class, has.
+        """
         dim = home(entry.component_type)
         held: dict[str, str] = {}
-        for prefix in dict.fromkeys([qualified(dim, EXT), qualified(dim, RESULT), EXT]):
+        for prefix in dict.fromkeys([qualified(dim, EXT), EXT]):
             for column in self.columns[dim]:
                 kept = column.removeprefix(prefix)
                 if not column.startswith(prefix) or kept in EXT_DTYPES:
@@ -1788,6 +1885,9 @@ class _Import:
                 attr = _attribute(entry, kept)
                 if attr is not None:
                     held[attr] = column
+        for output in defaults.index[defaults.status == "Output"]:
+            if _result(entry, output) in self.columns[dim]:
+                held[output] = _result(entry, output)
         return held
 
     def _component(self, i: int, defaults: pd.DataFrame, attrs: Iterable[str]) -> str:
@@ -1798,7 +1898,7 @@ class _Import:
         """
         entry = ENTRIES[i]
         dim = home(entry.component_type)
-        restored = self._restored(entry)
+        restored = self._restored(entry, defaults)
         by_year = self._by_year(entry)
         marks = TYPED | entry.marks
         if dim == ENTITY and marks["og_entity"] == ENTITY:
@@ -1833,7 +1933,7 @@ class _Import:
         held = [
             attr
             for _, entry in entries
-            for attr in [*entry.read, *self._restored(entry), *self._by_year(entry)]
+            for attr in [*entry.read, *self._restored(entry, defaults), *self._by_year(entry)]
         ]
         described = [attr for attr in ("carrier", "build_year") if attr in defaults.index]
         attrs = [
@@ -1875,8 +1975,8 @@ class _Import:
             value = built.format(value=stored.read, default=default)
             select = f"SELECT snapshot, {name} AS name, {value} AS value FROM ({rows})"
             parts.append(f"{select} WHERE {entry.stored}")
-        for prefix in (SERIES, RESULT):
-            view = self.series.get(qualified(dim, prefix + _prefix(entry) + attr))
+        for kept in (qualified(dim, SERIES + _prefix(entry) + attr), _result(entry, attr)):
+            view = self.series.get(kept)
             if view is None:
                 continue
             joined = f"{view} s JOIN {table} w ON w.{quoted(dim)} = s.{quoted(dim)}"
@@ -1981,9 +2081,10 @@ class _Import:
         if carriers:
             names = pd.Index(pd.concat(carriers).unique())
             n.add("Carrier", names, co2_emissions=co2["co2"].reindex(names).fillna(0).to_numpy())
-        if "objective" in meta:
-            n._objective = meta["objective"]
-            n._objective_constant = meta["objective_constant"]
+        if RUN in self.schema.meta:
+            run = self.schema.meta[RUN]["run"]
+            n._objective = run["objective"]
+            n._objective_constant = run["objective_constant"]
         self._release()
         return n
 
@@ -2029,9 +2130,9 @@ class _Scenario:
         return held.project("* EXCLUDE (scenario)")
 
     @property
-    def dims(self) -> LazyRelations:
-        named = tuple(dim for dim in self._record.dims if dim != SCENARIO)
-        return LazyRelations(named, lambda dim: self._record.dims[dim])
+    def dimensions(self) -> LazyRelations:
+        named = tuple(dim for dim in self._record.dimensions if dim != SCENARIO)
+        return LazyRelations(named, lambda dim: self._record.dimensions[dim])
 
     @property
     def properties(self) -> LazyRelations:
@@ -2054,7 +2155,7 @@ class _Scenario:
 
 def _stochastic(record: RecordLike) -> pypsa.Network:
     """Return the network of a record with scenarios: one network per scenario, as one."""
-    scenarios = [label for (label,) in record.dims[SCENARIO].fetchall()]
+    scenarios = [label for (label,) in record.dimensions[SCENARIO].fetchall()]
     networks = {scenario: _Import(_Scenario(record, scenario)).network() for scenario in scenarios}
     weights = pd.Series(1 / len(scenarios), index=scenarios)
     if SCENARIO_WEIGHT in record.attributes:

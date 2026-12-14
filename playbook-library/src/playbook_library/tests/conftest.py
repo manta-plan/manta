@@ -25,15 +25,19 @@ from playbook_library.public_data import download_public_store
 if TYPE_CHECKING:
     import pypsa
     from datarecord import Revision, Store, Workspace
+    from datarecord.tools.base import Tool
 
 
 @pytest.fixture(scope="session")
-def store_network() -> Callable[["pypsa.Network", "Store"], "Revision"]:
-    """Return a function that stores a network as the root revision of a store."""
+def store_network() -> Callable[..., "Revision"]:
+    """Return a function that stores a network as the root revision of a store.
+
+    The network is written by `tool`, PyPSA's own unless given.
+    """
     from datarecord.tools.pypsa import PyPSA
 
-    def store(n: "pypsa.Network", store: "Store") -> "Revision":
-        return store.commit(PyPSA.to_datarecord(n, store.workspace.con), parent=None)
+    def store(n: "pypsa.Network", store: "Store", tool: "Tool" = PyPSA) -> "Revision":
+        return store.commit(tool.to_datarecord(n, store.workspace.con), parent=None)
 
     return store
 
@@ -46,29 +50,18 @@ def workspace() -> Iterator["Workspace"]:
         yield ws
 
 
-@pytest.fixture(scope="session")
-def store_ogschema_network() -> Callable[["pypsa.Network", str], DataRecord]:
-    """Return a function that stores a network, typed for OGSchema, as the root of a new store."""
-    from datarecord import Workspace
-
-    from playbook_library.ogschema.pypsa import OGSchema
-
-    def store(n: "pypsa.Network", url: str) -> DataRecord:
-        ws = Workspace()
-        rev = ws.store(url).commit(OGSchema.to_datarecord(n, ws.con), parent=None)
-        return DataRecord(url=url, uuid=rev.id)
-
-    return store
-
-
 @pytest.fixture
 def store_revision(
     tmp_path: Path, workspace: "Workspace", store_network
-) -> Callable[["pypsa.Network", str], "Revision"]:
-    """Write a network as the root revision of a new store, named `name`, under tmp_path."""
+) -> Callable[..., "Revision"]:
+    """Write a network as the root revision of a new store, named `name`, under tmp_path.
 
-    def write(n: "pypsa.Network", name: str) -> "Revision":
-        return store_network(n, workspace.store(str(tmp_path / name)))
+    The network is written by `tool`, as `store_network` writes it.
+    """
+    from datarecord.tools.pypsa import PyPSA
+
+    def write(n: "pypsa.Network", name: str, tool: "Tool" = PyPSA) -> "Revision":
+        return store_network(n, workspace.store(str(tmp_path / name)), tool)
 
     return write
 

@@ -5,10 +5,13 @@
 """The OGSchema manifest: a datarecord `Schema` derived from one SiennaSchemas release.
 
 The pydantic models of `power_openapi_models` are the source, so the manifest follows the
-release that package was generated from. Each component type has a home dim. A scalar field
-becomes a property of that dim if it is text and an attribute over it if it is a number. A
-nested object becomes one name per leaf, its path joined with `__`, and a union contributes
-the leaves of every variant, told apart by its discriminator property.
+release that package was generated from. The types for energy carriers are not in that
+release: `pr104` has those of SiennaSchemas pull request 104, and `proposed` the investment
+types we ask for beside them. Each component type has a home dim. A scalar field becomes a
+property of that dim if it is text and an attribute over it if it is a number. A nested
+object becomes one name per leaf, its path joined with `__`, and a union contributes the
+leaves of every variant, told apart by its discriminator property. A list of objects
+becomes the leaves of each item, under its position in the list.
 """
 
 import enum
@@ -29,11 +32,15 @@ from power_openapi_models import core, infrastructure_core, investments, operati
 from pydantic import BaseModel, RootModel
 from pydantic.fields import FieldInfo
 
+from playbook_library.ogschema import pr104, proposed
+
 SEP = "__"
 FORMAT = "ogschema"
 VERSION = pom.__schema_version__.removeprefix("v")
 DOCUMENTS = ("SystemDocument", "PortfolioDocument")
-MODULES = (operations.models, investments.models, core.models, infrastructure_core.models)
+RELEASED = (operations.models, investments.models, core.models, infrastructure_core.models)
+UNRELEASED = (pr104, proposed)
+MODULES = (*RELEASED, *UNRELEASED)
 
 ENTITY = "entity"
 SUPPLEMENTAL = "supplemental_attribute"
@@ -46,6 +53,8 @@ COHORT = "cohort"
 TOPOLOGY_HOMES = {
     "ACBus": "bus",
     "DCBus": "bus",
+    "CarrierBus": "bus",
+    "Carrier": "carrier",
     "Arc": "arc",
     "Area": "area",
     "LoadZone": "load_zone",
@@ -68,7 +77,10 @@ REFERENCES = {
     "from_area": "area",
     "to_area": "area",
     "load_zone": "load_zone",
+    "carrier": "carrier",
+    "LinkPort.bus": "bus",
 }
+LISTED = {"output_ports": 4}
 LIST_REFERENCES = {
     "region": {ENTITY: ENTITY, "bus": "bus"},
     "downstream_turbines": {"reservoir": ENTITY, "turbine": ENTITY},
@@ -137,6 +149,8 @@ def all_types() -> tuple[str, ...]:
     names = set(supplemental_types())
     for document in DOCUMENTS:
         names.update(bundle(document)["properties"]["components"]["properties"])
+    for module in UNRELEASED:
+        names.update(module.TYPES)
     return tuple(sorted(name for name in names if model(name) is not None))
 
 
@@ -192,7 +206,7 @@ def _unit(info: FieldInfo) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def _scalar(component_type: str, field: str, name: str, annotation: Any) -> Leaf:
+def _scalar(owner: str, field: str, name: str, annotation: Any) -> Leaf:
     origin = typing.get_origin(annotation)
     if isinstance(annotation, type) and issubclass(annotation, enum.Enum):
         if all(isinstance(member.value, str) for member in annotation):
@@ -203,8 +217,9 @@ def _scalar(component_type: str, field: str, name: str, annotation: Any) -> Leaf
     if origin is dict or annotation is typing.Any:
         return Leaf(name, "property", "str")
     if annotation is int:
-        target = REFERENCES.get(f"{component_type}.{field}", REFERENCES.get(field))
-        if target is not None and SEP not in name:
+        shared = None if SEP in name else REFERENCES.get(field)
+        target = REFERENCES.get(f"{owner}.{field}", shared)
+        if target is not None:
             return Leaf(name, "reference", target=target)
         if TIME_SERIES_REFERENCE.search(field):
             return Leaf(name, "unmapped", reason="reference to a time series")
@@ -242,8 +257,15 @@ def leaves(
         tagged = discriminator is not None and all(_is_model(alt) for alt in alternatives)
         field_unit = _unit(info) or unit
         for alternative in alternatives:
+            if field in LISTED:
+                (item,) = typing.get_args(alternative)
+                for position in range(1, LISTED[field] + 1):
+                    held = f"{name}{SEP}{position}{SEP}"
+                    first = needed and position == 1
+                    yield from leaves(component_type, item, held, first, when, field_unit)
+                continue
             if not _is_model(alternative):
-                leaf = _scalar(component_type, field, name, alternative)
+                leaf = _scalar(cls.__name__, field, name, alternative)
                 lone = len(alternatives) == 1
                 yield Leaf(
                     **{**vars(leaf), "required": needed and lone, "when": when, "unit": field_unit}

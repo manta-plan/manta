@@ -2,7 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""The datarecord schema derived from the SiennaSchemas release that OGSchema follows."""
+"""The datarecord schema derived from the SiennaSchemas release that OGSchema follows.
+
+The carrier types come from SiennaSchemas pull request 104, which no release has yet.
+"""
 
 import pytest
 
@@ -26,6 +29,13 @@ from playbook_library.ogschema.manifest import all_types, extended, manifest
         ("ThermalStandard", "entity"),
         ("SupplyTechnology", "entity"),
         ("CarbonCaps", "entity"),
+        ("CarrierBus", "bus"),
+        ("Carrier", "carrier"),
+        ("CarrierStore", "entity"),
+        ("Link", "entity"),
+        ("ConversionTechnology", "entity"),
+        ("CarrierSupply", "entity"),
+        ("CarrierSupplyTechnology", "entity"),
     ],
 )
 def test_each_component_type_has_a_home_dim(component_type, home):
@@ -45,6 +55,11 @@ def test_each_component_type_has_a_home_dim(component_type, home):
         ("SupplyTechnology", "capacity_limits__max", "float", {"entity"}),
         ("PowerLoad", "ts__max_active_power", "float", {"entity", "snapshot"}),
         ("EmissionsData", "supplemental_attribute__gwp", "float", {"supplemental_attribute"}),
+        ("CarrierDemand", "max_active_power", "float", {"entity"}),
+        ("CarrierSupply", "active_power_limits__max", "float", {"entity"}),
+        ("CarrierSupplyTechnology", "min_load_fraction", "float", {"entity"}),
+        ("Link", "output_ports__1__efficiency", "float", {"entity"}),
+        ("ConversionTechnology", "output_ports__4__efficiency", "float", {"entity"}),
         (
             "ThermalStandard",
             "ts__operation_cost__variable_operation_cost__value_curve__function_data__proportional_term",
@@ -78,6 +93,11 @@ def test_a_number_is_an_attribute_over_its_home_dim(component_type, name, dtype,
         ("SupplyTechnology", "entity", "power_systems_type", None),
         ("ThermalStandard", "entity", "operation_cost__cost_type", None),
         ("GeographicInfo", "supplemental_attribute", "geo_json", None),
+        ("CarrierBus", "bus", "carrier", "carrier"),
+        ("CarrierStore", "entity", "bus", "bus"),
+        ("CarrierSupply", "entity", "bus", "bus"),
+        ("Link", "entity", "carrier", "carrier"),
+        ("Link", "entity", "output_ports__2__bus", "bus"),
     ],
 )
 def test_text_is_a_property_that_refers_to_a_dim_where_it_names_a_label(

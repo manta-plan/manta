@@ -6,8 +6,11 @@
 
 The tests read PyPSA's AC-DC meshed example, typed for OGSchema and stored as the root of a
 store. With every capacity extendable its assets are Investments technologies, and with
-every capacity fixed they are Operations devices. PyPSA's model-energy example adds storage
-and load shedding, and a small network has what the PyPSA-Earth model of Zambia has:
+every capacity fixed they are Operations devices. PyPSA's model-energy example adds storage,
+a bus of another carrier than electricity and load shedding. It is read three ways: as it
+is, with its hydrogen store typed as a storage chain, and with a demand, a pipeline and a
+link of three ports at its carrier buses. A small network has what the PyPSA-Earth model of
+Zambia has:
 reservoir hydro, a line of a standard type, an exchange with a neighbour, load shedding
 at every bus and a global constraint without an OGSchema type. Another has what the
 PyPSA-Eur model of Belgium has: investment periods, a cohort of each technology per period,
@@ -16,10 +19,10 @@ limits on CO2 and on capacity per period, costs that vary in time, and shapes.
 
 import json
 import os
-from collections.abc import Collection
+from collections.abc import Callable, Collection, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
-from uuid import UUID
 
 import pytest
 
@@ -28,11 +31,11 @@ pypsa = pytest.importorskip("pypsa", reason="the OGSchema tool needs PyPSA insta
 import numpy as np
 import pandas as pd
 import shapely
-from datarecord import WorkingRecord, Workspace
+from datarecord import Revision, WorkingRecord, Workspace
 from datarecord.tools.base import UnsupportedRecordError
-from playbook.blocks.core import DataRecord
+from playbook.blocks.run import open_revision
 
-from playbook_library.datarecord_helpers import revision
+from playbook_library.examples import inputs_ref
 from playbook_library.ogschema.examples import (
     AC_DC_MESHED_CARRIERS,
     BEL_CARRIERS,
@@ -182,8 +185,61 @@ def _zambia_like() -> pypsa.Network:
     return n
 
 
-def _belgium_like() -> pypsa.Network:
-    """Build a bus over two investment periods, with every kind of input the Belgian model has."""
+CHAIN = Technology("EnergyReservoirStorage", prime_mover_type="ES", storage_tech="HGS")
+"""The type of a store that is one storage technology with its bus and the two links at it."""
+
+CHAINED = MODEL_ENERGY_CARRIERS | {"hydrogen storage": CHAIN}
+
+
+def _chained() -> pypsa.Network:
+    """Return the model-energy example with its hydrogen store typed as a storage chain."""
+    n = pypsa.examples.model_energy()
+    classify(n, CHAINED, MODEL_ENERGY_BUSES)
+    return n
+
+
+def _carriers() -> pypsa.Network:
+    """Return the model-energy example with every kind of component a carrier bus may hold.
+
+    A second hydrogen bus has a demand and a store of fixed capacity, and a pipeline of
+    fixed capacity joins the two. A fuel cell has a third port at a heat bus. Hydrogen is
+    imported at a terminal of fixed capacity and at an extendable pier, whose availability
+    varies. A port that a link does not use has PyPSA's default efficiency, as it has when
+    PyPSA adds the links together.
+    """
+    n = pypsa.examples.model_energy()
+    n.add("Carrier", ["heat", "heat storage", "pipeline", "fuel cell", "import"])
+    n.add("Bus", "hydrogen south", carrier="hydrogen", x=1.0, y=2.0)
+    n.add("Bus", "heat", carrier="heat")
+    pipe = {"bus0": "hydrogen", "bus1": "hydrogen south", "p_nom": 50.0, "p_min_pu": -1.0}
+    n.add("Link", "pipeline", carrier="pipeline", efficiency=0.98, **pipe)
+    ports = {"bus0": "hydrogen south", "bus1": "electricity", "bus2": "heat"}
+    shares = {"efficiency": 0.5, "efficiency2": 0.3, "p_nom": 2.0, "p_max_pu": 0.9}
+    n.add("Link", "fuel cell", carrier="fuel cell", **ports, **shares)
+    n.links["efficiency2"] = n.links.efficiency2.fillna(1.0)
+    n.add("Load", "hydrogen demand", bus="hydrogen south", p_set=1.0)
+    tank = {"e_nom": 100.0, "standing_loss": 0.001, "marginal_cost": 0.1}
+    n.add("Store", "tank", bus="hydrogen south", carrier="hydrogen storage", **tank)
+    n.add("Store", "heat sink", bus="heat", carrier="heat storage", e_nom=1e9)
+    terminal = {"p_nom": 5.0, "p_min_pu": 0.1, "p_max_pu": 0.8, "marginal_cost": 90.0}
+    n.add("Generator", "terminal", bus="hydrogen south", carrier="import", **terminal)
+    pier = {"p_nom_extendable": True, "p_nom_max": 20.0, "capital_cost": 5e4, "lifetime": 25.0}
+    berthed = np.linspace(0.5, 1.0, len(n.snapshots))
+    n.add("Generator", "pier", bus="hydrogen", carrier="import", p_max_pu=berthed, **pier)
+    n.generators.loc["pier", "marginal_cost"] = 70.0
+    added = {
+        "heat storage": Technology("CarrierStore", group="heat"),
+        "import": Technology("CarrierSupply"),
+    }
+    classify(n, MODEL_ENERGY_CARRIERS | added, MODEL_ENERGY_BUSES)
+    return n
+
+
+def _belgium_like(carriers: dict[str, Technology] = BEL_CARRIERS) -> pypsa.Network:
+    """Build a bus over two investment periods, with every kind of input the Belgian model has.
+
+    `carriers` types its components.
+    """
     n = pypsa.Network()
     periods = [2030, 2040]
     hours = pd.date_range("2013-01-01", periods=6, freq="h")
@@ -244,7 +300,7 @@ def _belgium_like() -> pypsa.Network:
         ["Bus", "north", "onshore"],
         ["country", "BE", "onshore"],
     ]
-    classify(n, BEL_CARRIERS)
+    classify(n, carriers)
     return n
 
 
@@ -254,32 +310,38 @@ NETWORKS = {
     "mixed": lambda: _mixed(ac_dc_meshed()),
     "grouped": lambda: _grouped(OFFSHORE),
     "model-energy": model_energy,
+    "chained": _chained,
+    "carriers": _carriers,
     "zambia-like": _zambia_like,
     "belgium-like": _belgium_like,
+    "belgium-chained": lambda: _belgium_like(BEL_CARRIERS | {"H2": CHAIN}),
 }
-SOLVED = {"model-energy": 240}
+SOLVED = dict.fromkeys(["model-energy", "chained", "carriers"], 240)
 """The number of snapshots a network is solved over, if not all, to keep the tests short."""
-OPTIONS = {"belgium-like": {"multi_investment_periods": True}}
+OPTIONS = dict.fromkeys(["belgium-like", "belgium-chained"], {"multi_investment_periods": True})
 """What a network is solved with, beside its snapshots."""
 
 
 class _Records(dict):
     """The record of each of `NETWORKS`, stored when a test first reads it."""
 
-    def __init__(self, root: Path, store) -> None:
+    def __init__(self, root: Path, workspace: Workspace, store: Callable[..., Revision]) -> None:
         super().__init__()
         self.root = root
+        self.workspace = workspace
         self.store = store
 
-    def __missing__(self, name: str) -> DataRecord:
-        self[name] = self.store(NETWORKS[name](), str(self.root / name))
+    def __missing__(self, name: str) -> Revision:
+        store = self.workspace.store(str(self.root / name))
+        self[name] = self.store(NETWORKS[name](), store, OGSchema)
         return self[name]
 
 
 @pytest.fixture(scope="module")
-def records(tmp_path_factory, store_ogschema_network) -> dict[str, DataRecord]:
+def records(tmp_path_factory, store_network) -> Iterator[dict[str, Revision]]:
     """Return the records of `NETWORKS`, each stored once for the tests that only read it."""
-    return _Records(tmp_path_factory.mktemp("ogschema"), store_ogschema_network)
+    with closing(Workspace()) as ws:
+        yield _Records(tmp_path_factory.mktemp("ogschema"), ws, store_network)
 
 
 RENAMED = {
@@ -457,20 +519,20 @@ def _resolved(n: pypsa.Network) -> pypsa.Network:
     return n
 
 
-def _entities(record: DataRecord) -> pd.DataFrame:
+def _entities(record: Revision) -> pd.DataFrame:
     """Return the properties of each entity of `record`, by entity."""
-    return revision(record)[1].record.properties["entity"].df().set_index("entity")
+    return record.record.properties["entity"].df().set_index("entity")
 
 
-def _values(record: DataRecord, name: str) -> dict[str, float]:
+def _values(record: Revision, name: str) -> dict[str, float]:
     """Return the values of the attribute `name` of `record` over `entity` alone, by entity."""
-    rows = revision(record)[1].record.attributes[name].df()
+    rows = record.record.attributes[name].df()
     return rows.set_index("entity")["value"].to_dict()
 
 
-def _attribute_rows(record: DataRecord, prefix: str) -> dict[str, int]:
+def _attribute_rows(record: Revision, prefix: str) -> dict[str, int]:
     """Return the number of rows of each attribute of `record` whose name contains `prefix`."""
-    rec = revision(record)[1].record
+    rec = record.record
     names = sorted(name for name in rec.flags() if prefix in name)
     return {name: len(rec.attributes[name].fetchall()) for name in names}
 
@@ -518,11 +580,9 @@ def _stochastic(weights: dict[str, float]) -> pypsa.Network:
 
 
 @pytest.mark.parametrize("weights", SCENARIOS.values(), ids=list(SCENARIOS))
-def test_a_network_with_scenarios_comes_back_with_the_same_optimum(
-    weights, store_ogschema_network, tmp_path
-):
+def test_a_network_with_scenarios_comes_back_with_the_same_optimum(weights, store_revision):
     network = _stochastic(weights)
-    built = to_network(store_ogschema_network(network, str(tmp_path)))
+    built = to_network(store_revision(network, "ogschema", OGSchema))
 
     pd.testing.assert_frame_equal(built.scenario_weightings, network.scenario_weightings)
     for scenario in weights:
@@ -534,12 +594,10 @@ def test_a_network_with_scenarios_comes_back_with_the_same_optimum(
     assert built.objective == pytest.approx(network.objective, rel=1e-6)
 
 
-def test_a_series_is_stored_per_scenario_only_where_the_scenarios_differ(
-    store_ogschema_network, tmp_path
-):
-    record = store_ogschema_network(_stochastic(SCENARIOS["unequal"]), str(tmp_path))
+def test_a_series_is_stored_per_scenario_only_where_the_scenarios_differ(store_revision):
+    record = store_revision(_stochastic(SCENARIOS["unequal"]), "ogschema", OGSchema)
 
-    rec = revision(record)[1].record
+    rec = record.record
     keys = "entity, scenario"
     series = ("ts__max_active_power", "ts__inflow")
     held = {row for name in series for row in rec.attributes[name].aggregate(keys, keys).fetchall()}
@@ -577,12 +635,9 @@ def test_a_static_value_that_differs_between_scenarios_is_refused():
 def test_extendable_assets_are_technologies_and_fixed_ones_devices(name, types, carriers, records):
     built = to_network(records[name])
 
-    assert set(revision(records[name])[1].record.schema.meta["types"]) == types
+    assert set(records[name].record.schema.meta["types"]) == types
     assert set(built.generators.carrier) == carriers
     assert built.carriers.co2_emissions[built.carriers.index.str.contains("GT")].tolist() == [0.24]
-
-
-STORED = {"SupplyTechnology": 2, "StorageTechnology": 2}
 
 
 @pytest.mark.parametrize(
@@ -590,14 +645,15 @@ STORED = {"SupplyTechnology": 2, "StorageTechnology": 2}
     [
         ("extendable", UNFILLED),
         ("fixed", {}),
-        ("model-energy", STORED),
+        ("model-energy", {"SupplyTechnology": 2, "StorageTechnology": 1}),
+        ("chained", {"SupplyTechnology": 2, "StorageTechnology": 2}),
         ("zambia-like", {"SupplyTechnology": 2}),
     ],
 )
 def test_a_record_lacks_the_financial_data_that_ogschema_requires_of_a_technology(
     name, unfilled, records
 ):
-    lacking = violations(revision(records[name])[1].record).df()
+    lacking = violations(records[name].record).df()
 
     counts = lacking.groupby(["component_type", "name"]).size().to_dict()
     expected = {
@@ -622,11 +678,18 @@ def test_a_record_lacks_the_financial_data_that_ogschema_requires_of_a_technolog
                 "ext__pypsa__s_nom": 7,
             },
         ),
-        ("fixed", {"ext__pypsa__capital_cost": 17, "ext__pypsa__p_nom_min": 3}),
+        (
+            "fixed",
+            {
+                "ext__pypsa__capital_cost": 17,
+                "ext__pypsa__nameplate": 3,
+                "ext__pypsa__p_nom_min": 3,
+            },
+        ),
     ],
 )
 def test_values_without_an_ogschema_field_are_kept_as_extensions(name, kept, records):
-    buses = revision(records[name])[1].record.properties["bus"].df()
+    buses = records[name].record.properties["bus"].df()
 
     countries = buses.set_index("bus")["ext__pypsa__country"].to_dict()
     assert _attribute_rows(records[name], "ext__pypsa__") == kept
@@ -647,6 +710,17 @@ WEIGHTED = dict.fromkeys(
     [
         (
             "model-energy",
+            {
+                "ext__pypsa__capital_cost": 6,
+                "ext__pypsa__cyclic_state_of_charge": 1,
+                "ext__pypsa__e_cyclic": 1,
+                "ext__pypsa__shedding__p_nom": 1,
+                **WEIGHTED,
+            },
+            {"ext__pypsa__shedding__name": 1},
+        ),
+        (
+            "chained",
             {
                 "ext__pypsa__capital_cost": 4,
                 "ext__pypsa__charge__capital_cost": 1,
@@ -688,10 +762,61 @@ def test_parts_and_values_without_an_ogschema_field_are_kept_as_extensions(
     assert entities.filter(like="ext__").notna().sum().to_dict() == texts
 
 
-def test_a_store_with_its_bus_and_links_is_one_storage_technology(records):
-    record = records["model-energy"]
+CARRIED = {
+    "hydrogen storage": "CarrierStoreTechnology",
+    "tank": "CarrierStore",
+    "electrolysis": "ConversionTechnology",
+    "pipeline": "Link",
+    "fuel cell": "Link",
+    "hydrogen demand": "CarrierDemand",
+    "terminal": "CarrierSupply",
+    "pier": "CarrierSupplyTechnology",
+}
+
+
+def test_what_is_on_a_carrier_bus_is_a_record_of_its_own(records):
+    record = records["carriers"]
+    network = _carriers()
+    entities = _entities(record)
+    buses = record.record.properties["bus"].df().set_index("bus")
+    ports = ["bus", "output_ports__1__bus", "output_ports__2__bus"]
+    berthed = record.record.attributes["ts__max_active_power"].df()
+
+    built = to_network(record)
+
+    assert entities.component_type[list(CARRIED)].to_dict() == CARRIED
+    assert buses[["component_type", "carrier"]].dropna().to_dict("index") == {
+        "hydrogen": {"component_type": "CarrierBus", "carrier": "hydrogen"},
+        "hydrogen south": {"component_type": "CarrierBus", "carrier": "hydrogen"},
+        "heat": {"component_type": "CarrierBus", "carrier": "heat"},
+    }
+    assert set(network.links.carrier) | {"hydrogen", "heat"} == {
+        carrier for (carrier,) in record.record.dimensions["carrier"].fetchall()
+    }
+    assert entities.loc["fuel cell", ports].tolist() == ["hydrogen south", "electricity", "heat"]
+    assert _values(record, "output_ports__2__efficiency") == {"fuel cell": 0.3}
+    assert _values(record, "input_active_power_limits__min")["pipeline"] == -50.0
+    assert _values(record, "input_active_power_limits__max")["fuel cell"] == pytest.approx(1.8)
+    assert _values(record, "max_active_power")["hydrogen demand"] == 1.0
+    assert _values(record, "storage_capacity")["tank"] == 100.0
+    assert entities.bus[["terminal", "pier"]].tolist() == ["hydrogen south", "hydrogen"]
+    assert _values(record, "active_power_limits__min") == {"terminal": 0.5}
+    assert _values(record, "active_power_limits__max") == {"terminal": 4.0}
+    assert _values(record, "ext__pypsa__nameplate")["terminal"] == 5.0
+    assert _values(record, "capacity_limits__max")["pier"] == 20.0
+    assert berthed.value[berthed.entity == "pier"].agg(["min", "max"]).tolist() == [0.5, 1.0]
+    assert built.links.carrier.to_dict() == network.links.carrier.to_dict()
+    assert built.buses.carrier.drop("electricity").to_dict() == {
+        "hydrogen": "hydrogen",
+        "hydrogen south": "hydrogen",
+        "heat": "heat",
+    }
+
+
+def test_a_store_typed_as_a_chain_is_one_storage_technology_with_its_bus_and_links(records):
+    record = records["chained"]
     hydrogen = _entities(record).loc["hydrogen storage"].dropna()
-    turbine = model_energy().links.efficiency["turbine"]
+    turbine = _chained().links.efficiency["turbine"]
 
     built = to_network(record)
 
@@ -701,7 +826,7 @@ def test_a_store_with_its_bus_and_links_is_one_storage_technology(records):
         "ext__pypsa__charge__name": "electrolysis",
         "ext__pypsa__discharge__name": "turbine",
     }
-    assert revision(record)[1].record.dims["bus"].fetchall() == [("electricity",)]
+    assert record.record.dimensions["bus"].fetchall() == [("electricity",)]
     assert _values(record, "efficiency__out")["hydrogen storage"] == pytest.approx(turbine)
     assert "hydrogen storage" not in _values(record, "duration_limits__max")
     assert built.links[["bus0", "bus1", "carrier"]].to_dict("index") == {
@@ -719,13 +844,13 @@ def test_a_store_with_its_bus_and_links_is_one_storage_technology(records):
     assert built.buses.carrier["hydrogen"] == built.stores.carrier["hydrogen storage"]
 
 
-def test_a_discharging_link_is_sized_at_the_grid(store_ogschema_network, tmp_path):
-    n = model_energy()
+def test_a_discharging_link_is_sized_at_the_grid(store_revision):
+    n = _chained()
     n.set_snapshots(n.snapshots[:8])
     n.links.loc["turbine", ["p_nom_max", "overnight_cost", "discount_rate"]] = [500.0, 1e6, 0.07]
     efficiency = n.links.efficiency["turbine"]
 
-    record = store_ogschema_network(n, str(tmp_path / "sized"))
+    record = store_revision(n, "sized", OGSchema)
 
     limit = _values(record, "capacity_limits_discharge__max")["hydrogen storage"]
     cost = "capital_costs__discharge_capital_cost__function_data__proportional_term"
@@ -735,7 +860,7 @@ def test_a_discharging_link_is_sized_at_the_grid(store_ogschema_network, tmp_pat
 
 
 def test_a_storage_technology_without_pypsa_names_is_built_with_names_from_its_label(records):
-    _, rev = revision(records["model-energy"])
+    rev = records["chained"]
     edits = WorkingRecord(rev.record)
     for part in ("bus", "charge", "discharge"):
         edits.set(f"entity.ext__pypsa__{part}__name", None, entity="hydrogen storage")
@@ -772,13 +897,13 @@ def test_load_shedding_is_the_cost_of_interrupting_the_load_on_its_bus(
 
 def test_reservoir_hydro_is_a_turbine_and_the_reservoir_above_it(records):
     record = records["zambia-like"]
-    rec = revision(record)[1].record
+    rec = record.record
     entities = _entities(record)
 
     types = entities.component_type[["dam", "dam reservoir"]].tolist()
     inflow = rec.attributes["ts__inflow"].df()
     assert types == ["HydroTurbine", "HydroReservoir"]
-    assert rec.dims["downstream_turbines"].fetchall() == [
+    assert rec.dimensions["downstream_turbines"].fetchall() == [
         ({"reservoir": "dam reservoir", "turbine": "dam"},)
     ]
     assert _values(record, "storage_level_limits__max") == {"dam reservoir": pytest.approx(4030.0)}
@@ -801,7 +926,7 @@ def test_a_line_of_a_standard_type_is_written_with_its_impedances(records):
 
 def test_fixed_generators_are_the_existing_devices_of_a_technology(records):
     record = records["zambia-like"]
-    rec = revision(record)[1].record
+    rec = record.record
     described = rec.properties["supplemental_attribute"].df().set_index("supplemental_attribute")
     invented = "invented ThermalStandard - ST - COAL"
 
@@ -814,7 +939,7 @@ def test_fixed_generators_are_the_existing_devices_of_a_technology(records):
     ]
     attached = {
         tuple(row["entity_supplemental_attribute"].values())
-        for row in rec.dims["entity_supplemental_attribute"].df().to_dict("records")
+        for row in rec.dimensions["entity_supplemental_attribute"].df().to_dict("records")
     }
     assert devices == {
         f"{invented} ExistingDevices": "coal|coal 2",
@@ -841,11 +966,11 @@ def test_fixed_generators_are_the_existing_devices_of_a_technology(records):
     assert set(to_network(record).generators.index) == set(_zambia_like().generators.index)
 
 
-def test_the_lifetime_of_a_technology_is_stored_in_whole_years(store_ogschema_network, tmp_path):
+def test_the_lifetime_of_a_technology_is_stored_in_whole_years(store_revision):
     n = ac_dc_meshed()
     n.generators.loc["Manchester Gas", "lifetime"] = 25.4
 
-    record = store_ogschema_network(n, str(tmp_path / "rounded"))
+    record = store_revision(n, "rounded", OGSchema)
 
     assert _values(record, "lifetime") == {"Manchester Gas": 25}
     assert to_network(record).generators.lifetime["Manchester Gas"] == 25.0
@@ -853,7 +978,7 @@ def test_the_lifetime_of_a_technology_is_stored_in_whole_years(store_ogschema_ne
 
 def test_a_component_without_an_ogschema_type_is_kept_beside_the_record(records):
     record = records["zambia-like"]
-    kept = revision(record)[1].record.schema.meta["pypsa"]["components"]
+    kept = record.record.schema.meta["pypsa"]["components"]
 
     built = to_network(record).global_constraints
 
@@ -865,32 +990,32 @@ def test_a_component_without_an_ogschema_type_is_kept_beside_the_record(records)
     ]
 
 
-def _tuples(record: DataRecord, multi: str) -> set[tuple[str, ...]]:
+def _tuples(record: Revision, multi: str) -> set[tuple[str, ...]]:
     """Return the tuples of the multi-dim `multi` of `record`."""
-    rows = revision(record)[1].record.dims[multi].df()[multi]
+    rows = record.record.dimensions[multi].df()[multi]
     return {tuple(row.values()) for row in rows}
 
 
 def test_a_snapshot_of_a_network_with_investment_periods_is_a_timestep_in_a_period(records):
     record = records["belgium-like"]
-    rec = revision(record)[1].record
+    rec = record.record
 
     weightings = {
         column: rec.attributes[f"period__ext__pypsa__weighting_{column}"].df()
         for column in ("objective", "years")
     }
     assert rec.schema.over("snapshot") == {"period": "period", "timestep": "timestep"}
-    assert rec.dims["period"].fetchall() == [(2030,), (2040,)]
-    assert len(rec.dims["timestep"].fetchall()) == 6
-    assert len(rec.dims["snapshot"].fetchall()) == 12
+    assert rec.dimensions["period"].fetchall() == [(2030,), (2040,)]
+    assert len(rec.dimensions["timestep"].fetchall()) == 6
+    assert len(rec.dimensions["snapshot"].fetchall()) == 12
     assert weightings["objective"].set_index("period")["value"].to_dict() == {2030: 9.2, 2040: 7.5}
     assert weightings["years"]["value"].tolist() == [10.0, 10.0]
     assert to_network(record).investment_periods.tolist() == [2030, 2040]
 
 
-def _by_year(record: DataRecord, name: str) -> dict[tuple[str, int], float]:
+def _by_year(record: Revision, name: str) -> dict[tuple[str, int], float]:
     """Return the values of the attribute `name` of `record`, by entity and build year."""
-    rows = revision(record)[1].record.attributes[name].df()
+    rows = record.record.attributes[name].df()
     return {tuple(row["cohort"].values()): row["value"] for row in rows.to_dict("records")}
 
 
@@ -903,16 +1028,23 @@ def test_the_cohorts_of_a_technology_are_one_entity_with_values_by_build_year(re
 
     built = to_network(record).generators
 
-    assert entities.index[entities.component_type.str.endswith("Technology")].tolist() == [
-        "north CCGT",
-        "north solar",
-        "north H2",
-    ]
-    assert {("north CCGT", 2030), ("north CCGT", 2040)} <= _tuples(record, "cohort")
+    assert entities.component_type[
+        entities.component_type.str.endswith("Technology")
+    ].to_dict() == {
+        "north CCGT": "SupplyTechnology",
+        "north solar": "SupplyTechnology",
+        "north H2": "CarrierStoreTechnology",
+        "north H2 Electrolysis": "ConversionTechnology",
+        "north H2 Fuel Cell": "ConversionTechnology",
+    }
+    assert {("north CCGT", 2030), ("north H2 Fuel Cell", 2040)} <= _tuples(record, "cohort")
     assert _by_year(record, "cohort__ext__pypsa__efficiency") == {
         ("north CCGT", 2030): 0.58,
         ("north CCGT", 2040): 0.6,
+        ("north H2 Electrolysis", 2030): 0.62,
+        ("north H2 Electrolysis", 2040): 0.65,
     }
+    assert _values(record, "lifetime")["north H2 Fuel Cell"] == 10
     assert _by_year(record, "cohort__ext__pypsa__capital_cost")[("north solar", 2040)] == 3e4
     assert _values(record, slope)["north CCGT"] == pytest.approx(3.6 / 0.58)
     assert json.loads(entities.capacity_limits["north CCGT"]) == {
@@ -920,13 +1052,13 @@ def test_the_cohorts_of_a_technology_are_one_entity_with_values_by_build_year(re
         "2040.0": {"min": 0.0, "max": 300.0},
     }
     assert "north CCGT" not in _values(record, "capacity_limits__max")
-    assert "ext__pypsa__build_year" not in revision(record)[1].record.flags()
+    assert "ext__pypsa__build_year" not in record.record.flags()
     assert built.build_year[["north CCGT-2030", "north CCGT-2040"]].tolist() == [2030, 2040]
     assert built.p_nom_max[["north CCGT-2030", "north CCGT-2040"]].tolist() == [200.0, 300.0]
 
 
-def test_the_stores_built_in_each_period_are_one_storage_technology(records):
-    record = records["belgium-like"]
+def test_the_chains_built_in_each_period_are_one_storage_technology(records):
+    record = records["belgium-chained"]
     hydrogen = _entities(record).loc["north H2"].dropna()
 
     built = to_network(record)
@@ -951,28 +1083,26 @@ def test_the_stores_built_in_each_period_are_one_storage_technology(records):
     assert built.links.efficiency["north H2 Electrolysis-2040"] == 0.65
 
 
-def test_a_cohort_named_for_no_period_stays_a_technology_of_its_own(
-    store_ogschema_network, tmp_path
-):
+def test_a_cohort_named_for_no_period_stays_a_technology_of_its_own(store_revision):
     n = _belgium_like()
     n.generators.rename(index={"north CCGT-2040": "north CCGT late"}, inplace=True)
 
-    record = store_ogschema_network(n, str(tmp_path / "late"))
+    record = store_revision(n, "late", OGSchema)
 
     assert _values(record, "ext__pypsa__build_year") == {"north CCGT late": 2040}
     assert {year for label, year in _tuples(record, "cohort") if label == "north CCGT"} == {2030}
     _assert_same_inputs(to_network(record), n)
 
 
-def test_a_technology_of_a_record_not_made_from_pypsa_is_built_in_every_period(tmp_path):
+def test_a_technology_of_a_record_not_made_from_pypsa_is_built_in_every_period(tmp_path, workspace):
     n = _belgium_like()
     n.generators.rename(index={"north CCGT-2040": "north CCGT late"}, inplace=True)
-    ws = Workspace()
-    layer = OGSchema.to_datarecord(n, ws.con)
+    layer = OGSchema.to_datarecord(n, workspace.con)
     meta = {key: value for key, value in layer.schema.meta.items() if key != "pypsa"}
     layer.schema = layer.schema.model_copy(update={"meta": meta})
 
-    built = OGSchema.build(ws.store(str(tmp_path / "plain")).commit(layer, parent=None).record)
+    plain = workspace.store(str(tmp_path / "plain")).commit(layer, parent=None)
+    built = OGSchema.build(plain.record)
 
     late = built.generators.build_year.filter(like="north CCGT late")
     assert late.to_dict() == {"north CCGT late-2030": 2030, "north CCGT late-2040": 2040}
@@ -1006,7 +1136,7 @@ def test_a_limit_in_an_investment_period_is_a_requirement_of_that_year(records):
 
 def test_a_series_is_the_form_of_a_field_that_varies_or_an_extension(records):
     record = records["belgium-like"]
-    rec = revision(record)[1].record
+    rec = record.record
     slope = "operation_cost__variable_operation_cost__value_curve__function_data__proportional_term"
 
     heat_rates = rec.attributes[f"ts__{slope}"].df()
@@ -1021,7 +1151,7 @@ def test_a_series_is_the_form_of_a_field_that_varies_or_an_extension(records):
 
 def test_a_shape_is_the_geographic_information_of_what_it_outlines(records):
     record = records["belgium-like"]
-    rec = revision(record)[1].record
+    rec = record.record
     described = rec.properties["supplemental_attribute"].df().set_index("supplemental_attribute")
     shapes = described.loc[["Bus north onshore", "country BE onshore"]]
 
@@ -1034,11 +1164,12 @@ def test_a_shape_is_the_geographic_information_of_what_it_outlines(records):
     assert _tuples(record, "bus_supplemental_attribute") == {
         ("north", "north GeographicInfo"),
         ("north", "Bus north onshore"),
+        ("north H2", "north H2 GeographicInfo"),
     }
 
 
 def test_a_generator_of_fixed_capacity_is_a_device_of_the_technology_of_its_kind(records):
-    rec = revision(records["belgium-like"])[1].record
+    rec = records["belgium-like"].record
     described = rec.properties["supplemental_attribute"].df().set_index("supplemental_attribute")
 
     assert described.existing_devices.dropna().to_dict() == {
@@ -1047,7 +1178,7 @@ def test_a_generator_of_fixed_capacity_is_a_device_of_the_technology_of_its_kind
 
 
 def test_a_technology_group_keeps_two_carriers_of_one_prime_mover_apart(records):
-    entities = revision(records["grouped"])[1].record.properties["entity"].df()
+    entities = records["grouped"].record.properties["entity"].df()
 
     groups = entities.set_index("entity")["ext__technology_group"].dropna().to_dict()
     built = to_network(records["grouped"])
@@ -1059,27 +1190,30 @@ def test_a_technology_group_keeps_two_carriers_of_one_prime_mover_apart(records)
         "SupplyTechnology - WS",
         "SupplyTechnology - WS - float",
     ]
-    assert (
-        "ext__technology_group"
-        not in revision(records["extendable"])[1].record.schema.properties["entity"]
-    )
+    assert "ext__technology_group" not in records["extendable"].record.schema.properties["entity"]
 
 
-def test_overnight_expansion_writes_its_results_over_an_ogschema_record(records, ancestry):
+def test_overnight_expansion_writes_its_results_over_an_ogschema_record(records):
     n = ac_dc_meshed()
     record = records["extendable"]
-    block = OvernightCapacityExpansion
 
-    result = block(block.merge_config({}, {})).run(record)
+    result = OvernightCapacityExpansion({}).run(record)
 
     solved = to_network(result)
     _assert_same_inputs(solved, n)
     n.optimize(log_to_console=False)
-    files = revision(result)[1].manifest.files
-    assert ancestry(result) == [record.uuid, result.uuid]
-    assert files.dims == ()
+    files = result.manifest.files
+    assert result.ancestry() == [record.id, result.id]
+    assert files.dimensions == ()
     assert files.attributes
-    assert all("ext__pypsa_result__" in name for name in files.attributes)
+    assert not [name for name in files.attributes if "ext" in name]
+    assert {"result__optimal_capacity", "result__optimal_rating"} <= set(files.attributes)
+    assert result.record.schema.attributes["bus__result__marginal_price"].unit == "currency/MWh"
+    assert result.record.schema.meta["result"]["run"] == {
+        "model": f"PyPSA {pypsa.__version__}",
+        "objective": pytest.approx(n.objective, rel=1e-6),
+        "objective_constant": pytest.approx(n.objective_constant, rel=1e-6),
+    }
     assert solved.objective == pytest.approx(n.objective, rel=1e-6)
     assert solved.generators.p_nom_opt.to_dict() == pytest.approx(
         n.generators.p_nom_opt.to_dict(), rel=1e-4, abs=1e-2
@@ -1087,39 +1221,67 @@ def test_overnight_expansion_writes_its_results_over_an_ogschema_record(records,
     assert solved.generators_t.p.shape == n.generators_t.p.shape
 
 
-def test_a_block_writes_the_results_of_the_parts_of_a_component(records, ancestry):
+def test_a_block_writes_the_results_of_the_parts_of_a_component(records):
     n = _zambia_like()
     record = records["zambia-like"]
-    block = OvernightCapacityExpansion
 
-    result = block(block.merge_config({}, {})).run(record)
+    result = OvernightCapacityExpansion({}).run(record)
 
     solved = to_network(result)
     n.optimize(log_to_console=False)
-    files = revision(result)[1].manifest.files
+    files = result.manifest.files
     shed = solved.generators_t.p.filter(like="load shedding")
-    assert ancestry(result) == [record.uuid, result.uuid]
-    assert {"ext__pypsa_result__shedding__p", "ext__pypsa_result__state_of_charge"} <= set(
-        files.attributes
-    )
+    assert result.ancestry() == [record.id, result.id]
+    assert {"result__shedding__active_power", "result__storage_level"} <= set(files.attributes)
     assert solved.objective == pytest.approx(n.objective, rel=1e-6)
     assert shed.columns.tolist() == n.generators_t.p.filter(like="load shedding").columns.tolist()
 
 
 def test_a_dispatch_written_whole_keeps_the_time_aggregations_of_its_record(records):
-    partition = TimePartition(TimePartition.merge_config({"name": "agg_3h", "n_hours": 3}, {}))
-    dispatch = RollingHorizonDispatch(RollingHorizonDispatch.merge_config({}, {}))
+    partition = TimePartition({"name": "agg_3h", "n_hours": 3})
+    dispatch = RollingHorizonDispatch({})
 
     result = dispatch.run(partition.run(records["fixed"]))
 
-    snapshots = revision(result)[1].record.properties["snapshot"].df()
+    snapshots = result.record.properties["snapshot"].df()
     assert snapshots["agg_3h"].nunique() == 4
     assert to_network(result).generators_t.p.shape == (10, 6)
     _assert_same_inputs(to_network(result), NETWORKS["fixed"]())
 
 
+def test_a_device_states_its_capacity_in_mw_beside_its_rating_in_mva(records):
+    record = records["fixed"]
+    limits = _values(record, "active_power_limits__max")
+
+    assert limits["Norway Gas"] == _values(record, "rating")["Norway Gas"] == 20000.0
+    assert limits["Norwich Converter"] == pytest.approx(900.0)
+    assert _values(record, "ext__pypsa__nameplate")["Norwich Converter"] == 1000.0
+    assert _values(record, "power_factor")["Norway Wind"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("entity", "stored", "p_nom"),
+    [
+        ("Norway Wind", {"rating": 125.0, "power_factor": 0.8}, 100.0),
+        ("Norway Gas", {"rating": 25000.0}, 20000.0),
+        ("Norway Gas", {"active_power_limits__max": 18000.0}, 18000.0),
+    ],
+)
+def test_the_capacity_of_a_device_is_read_in_mw_and_not_from_its_rating_alone(
+    entity, stored, p_nom, records
+):
+    rev = records["fixed"]
+    edits = WorkingRecord(rev.record)
+    for name, value in stored.items():
+        edits.set(name, value, entity=entity)
+
+    built = OGSchema.build(rev.store.commit(edits).record)
+
+    assert built.generators.p_nom[entity] == pytest.approx(p_nom)
+
+
 def test_a_value_per_unit_of_the_device_base_is_scaled_by_it(records):
-    _, rev = revision(records["fixed"])
+    rev = records["fixed"]
     edits = WorkingRecord(rev.record)
     edits.set("entity.power_units", "COMPONENT_BASE", entity="London")
     edits.set("max_active_power", 1.0, entity="London")
@@ -1149,7 +1311,7 @@ def test_a_value_per_unit_of_the_device_base_is_scaled_by_it(records):
     ],
 )
 def test_a_record_the_mapping_cannot_read_is_refused(name, value, entity, match, records):
-    _, rev = revision(records["fixed"])
+    rev = records["fixed"]
     edits = WorkingRecord(rev.record)
     edits.set(f"entity.{name}", value, entity=entity)
 
@@ -1192,7 +1354,7 @@ def _with_two_rates_for_one_type(n: pypsa.Network) -> None:
     [
         (_with_storage, "StorageUnit"),
         (_with_a_hydrogen_bus, "Bus.*hydrogen"),
-        (_with_a_third_port, "more than two ports"),
+        (_with_a_third_port, "more ports than its OGSchema type has"),
         (_with_a_transformer, "Transformer"),
         (_with_one_name_twice, "Manchester Gas"),
         (_with_two_rates_for_one_type, "several CO2 rates"),
@@ -1210,8 +1372,25 @@ def _with_pumping(n: pypsa.Network) -> None:
     n.storage_units.loc["dam", "efficiency_store"] = 0.8
 
 
-def _with_something_else_on_the_bus_of_a_chain(n: pypsa.Network) -> None:
+def _with_a_power_load_on_the_hydrogen_bus(n: pypsa.Network) -> None:
     n.add("Load", "fuel cells", bus="hydrogen", p_set=1.0, og_type="PowerLoad")
+
+
+def _with_a_generator_on_the_hydrogen_bus(n: pypsa.Network) -> None:
+    n.add("Generator", "well", bus="hydrogen", p_nom=1.0, og_type="RenewableDispatch")
+
+
+def _with_a_supply_on_the_electricity_bus(n: pypsa.Network) -> None:
+    n.add("Generator", "well", bus="electricity", p_nom=1.0, og_type="CarrierSupply")
+
+
+def _with_the_battery_on_the_hydrogen_bus(n: pypsa.Network) -> None:
+    n.storage_units["bus"] = "hydrogen"
+
+
+def _with_a_fifth_output_port(n: pypsa.Network) -> None:
+    n.links["bus5"] = ""
+    n.links.loc["electrolysis", "bus5"] = "hydrogen"
 
 
 def _with_a_battery_of_fixed_capacity(n: pypsa.Network) -> None:
@@ -1244,7 +1423,12 @@ def _with_cohorts_that_differ_in_text(n: pypsa.Network) -> None:
     ("new", "change", "match"),
     [
         (_zambia_like, _with_pumping, "StorageUnit.*dam"),
-        (model_energy, _with_something_else_on_the_bus_of_a_chain, "bus of a storage chain"),
+        (_chained, _with_a_power_load_on_the_hydrogen_bus, "bus of a storage chain"),
+        (model_energy, _with_a_power_load_on_the_hydrogen_bus, "on a carrier bus.*fuel cells"),
+        (model_energy, _with_a_generator_on_the_hydrogen_bus, "on a carrier bus.*well"),
+        (model_energy, _with_a_supply_on_the_electricity_bus, "no OGSchema type takes.*well"),
+        (model_energy, _with_the_battery_on_the_hydrogen_bus, "row A7.*battery storage"),
+        (model_energy, _with_a_fifth_output_port, "more ports than its OGSchema type has"),
         (model_energy, _with_a_battery_of_fixed_capacity, "StorageUnit.*battery storage"),
         (_belgium_like, _with_a_limit_on_no_asset, "capacity limit on no extendable asset"),
         (_belgium_like, _with_a_limit_on_a_store, "capacity limit on a store or a part"),
@@ -1281,18 +1465,18 @@ def test_classifying_needs_every_part_of_a_component_made_of_several(change, mat
     change(n)
 
     with pytest.raises(ValueError, match=match):
-        classify(n, MODEL_ENERGY_CARRIERS, MODEL_ENERGY_BUSES)
+        classify(n, CHAINED, MODEL_ENERGY_BUSES)
 
 
-def test_classifying_needs_both_links_of_every_store_on_a_bus():
+def test_classifying_needs_both_links_of_every_store_of_a_chain():
     n = _belgium_like()
     n.remove("Link", "north H2 Fuel Cell-2040")
 
     with pytest.raises(ValueError, match="Buses \\['north H2'\\].*no storage chain"):
-        classify(n, BEL_CARRIERS)
+        classify(n, BEL_CARRIERS | {"H2": CHAIN})
 
 
-def _sample(name: str) -> pypsa.Network:
+def _sample(workspace: Workspace, name: str) -> pypsa.Network:
     """Build the base network of the sample store `name`, if the stores are on this machine.
 
     `MANTA_SAMPLE_DATARECORDS` names the folder that has the sample stores.
@@ -1300,17 +1484,15 @@ def _sample(name: str) -> pypsa.Network:
     samples = os.environ.get("MANTA_SAMPLE_DATARECORDS")
     if samples is None:
         pytest.skip("MANTA_SAMPLE_DATARECORDS names no folder of sample stores")
-    store = Path(samples) / name
-    base = json.loads((store / "store.json").read_text())["references"]["base"]["revision"]
-    return to_network(DataRecord(url=str(store), uuid=UUID(base)))
+    return to_network(open_revision(workspace, inputs_ref(Path(samples) / name)))
 
 
 @pytest.mark.slow
-def test_the_model_of_zambia_comes_back_from_an_ogschema_record(store_ogschema_network, tmp_path):
-    original = _sample("ZMB")
+def test_the_model_of_zambia_comes_back_from_an_ogschema_record(store_revision, workspace):
+    original = _sample(workspace, "ZMB")
     classify(original, ZMB_CARRIERS)
 
-    built = to_network(store_ogschema_network(original, str(tmp_path / "ZMB")))
+    built = to_network(store_revision(original, "ZMB", OGSchema))
 
     week = original.snapshots[:168]
     _assert_same_inputs(_resolved(built), _resolved(original))
@@ -1331,12 +1513,12 @@ does not hold yet.
 
 
 @pytest.mark.slow
-def test_the_model_of_belgium_comes_back_from_an_ogschema_record(store_ogschema_network, tmp_path):
+def test_the_model_of_belgium_comes_back_from_an_ogschema_record(store_revision, workspace):
     """Compare the PyPSA-Eur model of Belgium with what its OGSchema record builds, unsolved."""
-    original = _sample("BEL-full-res")
+    original = _sample(workspace, "BEL-full-res")
     classify(original, BEL_CARRIERS)
 
-    built = to_network(store_ogschema_network(original, str(tmp_path / "BEL")))
+    built = to_network(store_revision(original, "BEL", OGSchema))
 
     _assert_same_inputs(built, original, UNVALUED | STANDARD_LINES)
     _assert_same_inputs(_resolved(built), _resolved(original), UNVALUED)

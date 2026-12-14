@@ -10,11 +10,12 @@ PyPSA attribute, read from the record. The tool in `pypsa` only walks this table
 type is a new entry.
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from playbook_library.ogschema.manifest import COHORT
+from playbook_library.ogschema.manifest import COHORT, LISTED
 
 NATURAL = "'NATURAL_UNITS'"
 INF = "'inf'::DOUBLE"
@@ -41,7 +42,10 @@ CARRIED = ("Generator", "Load", "StorageUnit", "Store", "Line", "Link")
 KEPT = ("GlobalConstraint",)
 """The classes whose components without an OGSchema type are kept whole beside the record."""
 
-ON_BUS = (", b.og_part AS bus_part", "LEFT JOIN buses_frame b ON b.name = c.bus")
+ON_BUS = (
+    ", b.og_part AS bus_part, b.og_type AS bus_type",
+    "LEFT JOIN buses_frame b ON b.name = c.bus",
+)
 BRANCH_ENDS = (
     ", b0.og_type AS type0, b1.og_type AS type1, b0.v_nom AS v_nom0,"
     " b0.og_part AS part0, b1.og_part AS part1",
@@ -70,6 +74,27 @@ JOINS = {
 
 BUSES = {"AC": "ACBus", "DC": "DCBus"}
 """The OGSchema type of a bus by its PyPSA carrier, unless `classify` is given another."""
+
+ELECTRIC = frozenset(BUSES.values())
+CARRIER_BUS = "CarrierBus"
+CARRIER_DEMAND = "CarrierDemand"
+CARRIER_STORE = "CarrierStore"
+CARRIER_SUPPLY = "CarrierSupply"
+CONVERSION = "Link"
+STORED = "EnergyReservoirStorage"
+
+NAMED = {"Bus": CARRIER_BUS, "Link": CONVERSION}
+"""The classes whose components of the given type each name a `Carrier` by their carrier."""
+
+PORTS = range(1, LISTED["output_ports"] + 1)
+"""The output ports a `Link` holds: port 1 is PyPSA's `bus1`, and so on."""
+
+PORT_COLUMNS = {
+    f"{column}{port}": empty
+    for port in PORTS[1:]
+    for column, empty in (("bus", ""), ("efficiency", float("nan")))
+}
+"""The columns a PyPSA link has for an output port past the first, with what an unused one has."""
 
 BRANCHES = {
     "Line": {"ACBus-ACBus": "Line", "DCBus-DCBus": "TModelHVDCLine"},
@@ -150,6 +175,7 @@ EXT_DTYPES = {
     "shedding__name": "str",
     "shedding__p_nom": "float",
     "shedding__sign": "float",
+    "nameplate": "float",
 }
 """The `ext__pypsa__` names the entries write themselves, with their dtype."""
 
@@ -504,12 +530,19 @@ def chain_link(role: str, side: str, at_grid: bool) -> Fields:
     return {**written, **write}, {**restored, **carrier, **read}
 
 
-def device(nom: str) -> Fields:
-    """Return the fields of an Operations device rated at its fixed capacity `nom`."""
+def device(nom: str, stored: str = "rating") -> Fields:
+    """Return the fields of an Operations device of fixed capacity `nom`.
+
+    OGSchema rates a device by apparent power: `rating` is in MVA. PyPSA sizes a line in MVA
+    too, and every other component in MW with no power factor, which we take as 1. So
+    `rating` is the capacity over a power factor of 1. `stored` is SQL over the record for
+    the capacity PyPSA reads: `rating`, unless the type states an active power in MW or a
+    power factor.
+    """
     write = {"available": "active", "rating": nom, "base_power": nom, "power_units": NATURAL}
     read = {
         "active": "COALESCE(available, true)",
-        nom: "rating * _scale",
+        nom: f"{stored} * _scale",
         f"{nom}_extendable": "false",
     }
     return write, read
@@ -559,16 +592,37 @@ INJECTOR: Fields = (
         "lifetime": f"COALESCE(_retirement_year - COALESCE(_build_year, 0), {INF})",
     },
 )
-LIMITS: Fields = (
-    {
-        "active_power_limits__min": "p_nom * p_min_pu",
-        "active_power_limits__max": "p_nom * p_max_pu",
-    },
-    {
-        "p_min_pu": "COALESCE(active_power_limits__min / NULLIF(rating, 0), 0)",
-        "p_max_pu": "COALESCE(active_power_limits__max / NULLIF(rating, 0), 1)",
-    },
-)
+ACTIVE = "COALESCE(ext__pypsa__nameplate, active_power_limits__max, rating)"
+"""The capacity in MW of a type that has `active_power_limits`, which are in MW.
+
+It is the upper limit, unless PyPSA derates the capacity by a static `p_max_pu`: the limit
+is then the derated capacity, and the capacity itself is kept as `ext__pypsa__nameplate`.
+"""
+
+APPARENT = "rating * COALESCE(power_factor, 1)"
+"""The capacity in MW of a type that has a `rating` in MVA and a `power_factor` alone."""
+
+
+def limited(limits: str, capacity: str) -> Fields:
+    """Return the fields of the limits in MW on a device whose capacity is fixed.
+
+    PyPSA states each limit as a share of the capacity, which is SQL `capacity` over the
+    record. A capacity that PyPSA derates by a static `p_max_pu` is kept beside the upper
+    limit, which is the derated capacity.
+    """
+    write = {
+        f"{limits}__min": "p_nom * p_min_pu",
+        f"{limits}__max": "p_nom * p_max_pu",
+        "ext__pypsa__nameplate": "CASE WHEN p_max_pu != 1 THEN p_nom END",
+    }
+    read = {
+        "p_min_pu": f"COALESCE({limits}__min / NULLIF({capacity}, 0), 0)",
+        "p_max_pu": f"COALESCE({limits}__max / NULLIF({capacity}, 0), 1)",
+    }
+    return write, read
+
+
+LIMITS = limited("active_power_limits", ACTIVE)
 NODES: Fields = (
     {"start_node": "bus0", "end_node": "bus1"},
     {"bus0": "start_node", "bus1": "end_node"},
@@ -579,13 +633,17 @@ LOSSY: Fields = (
     linear("line_loss", "1 - efficiency"),
     {"efficiency": f"1 - COALESCE(line_loss{SLOPE}, 0)"},
 )
+LOCATED = {
+    "x": "COALESCE(CAST(json_extract(_geo_json, '$.coordinates[0]') AS DOUBLE), 0)",
+    "y": "COALESCE(CAST(json_extract(_geo_json, '$.coordinates[1]') AS DOUBLE), 0)",
+}
 BUS: Fields = (
     {"base_voltage": "v_nom", "number": "_pos", "available": "true"},
-    {
-        "v_nom": "COALESCE(bus__base_voltage, 1)",
-        "x": "COALESCE(CAST(json_extract(_geo_json, '$.coordinates[0]') AS DOUBLE), 0)",
-        "y": "COALESCE(CAST(json_extract(_geo_json, '$.coordinates[1]') AS DOUBLE), 0)",
-    },
+    {"v_nom": "COALESCE(bus__base_voltage, 1)", **LOCATED},
+)
+OF_A_CARRIER: Fields = (
+    {"available": "true", "carrier": "carrier"},
+    {"carrier": "carrier", **LOCATED},
 )
 LOAD: Fields = (
     {
@@ -605,6 +663,84 @@ LOAD: Fields = (
         "q_set": "COALESCE(reactive_power * _scale, 0)",
     },
 )
+DEMAND_OF_A_CARRIER: Fields = (
+    {"bus": "bus", "available": "active", "max_active_power": "peak"},
+    {
+        "bus": "bus",
+        "active": "COALESCE(available, true)",
+        "p_set": "CASE WHEN _has_ts THEN 0 ELSE max_active_power END",
+    },
+)
+ON_A_CARRIER: Fields = (
+    {"bus": "bus", "self_discharge": "standing_loss / 60"},
+    {"bus": "bus", "standing_loss": "COALESCE(self_discharge, 0) * 60"},
+)
+ENERGY = "storage_capacity * CASE energy_units WHEN 'MWMIN' THEN 1.0 / 60 ELSE 1 END"
+HELD: Fields = (
+    {
+        "available": "active",
+        "storage_capacity": "e_nom",
+        "energy_units": "'MWH'",
+        "storage_level_limits__min": "e_min_pu",
+        "storage_level_limits__max": "e_max_pu",
+        "initial_storage_capacity_level": "COALESCE(e_initial / NULLIF(e_nom, 0), 0)",
+    },
+    {
+        "active": "COALESCE(available, true)",
+        "e_nom": ENERGY,
+        "e_nom_extendable": "false",
+        "e_min_pu": "COALESCE(storage_level_limits__min, 0)",
+        "e_max_pu": "COALESCE(storage_level_limits__max, 1)",
+        "e_initial": f"COALESCE(initial_storage_capacity_level * {ENERGY}, 0)",
+    },
+)
+LASTING: Fields = (
+    {"lifetime": f"NULLIF(lifetime, {INF})"},
+    {"lifetime": f"COALESCE(lifetime, {INF})"},
+)
+CONVERTING: Fields = (
+    {"bus": "bus0", "carrier": "NULLIF(carrier, '')"},
+    {"bus0": "bus", "carrier": "COALESCE(carrier, _carrier)"},
+)
+SUPPLYING: Fields = ({"bus": "bus"}, {"bus": "bus"})
+
+
+def flowing(limits: str) -> Fields:
+    """Return the fields of a carrier record whose fixed capacity is the upper of `limits`.
+
+    The limits are in MW, and the record has no rating beside them.
+    """
+    capacity = f"COALESCE(ext__pypsa__nameplate, {limits}__max, 0)"
+    write, read = limited(limits, capacity)
+    sized = {"active": "COALESCE(available, true)", "p_nom": capacity, "p_nom_extendable": "false"}
+    return {"available": "active", **write}, {**sized, **read}
+
+
+LOADED: Fields = (
+    {"min_load_fraction": "p_min_pu"},
+    {"p_min_pu": "COALESCE(min_load_fraction, 0)"},
+)
+
+
+def output_ports() -> Fields:
+    """Return the output ports of a `Link`: each a bus, and the flow at it per unit of input.
+
+    PyPSA's port 1 always has an efficiency. A later one has none where the link has no bus
+    at it.
+    """
+    write: dict[str, str] = {}
+    read: dict[str, str] = {}
+    for port in PORTS:
+        first = port == PORTS[0]
+        bus, efficiency = f"bus{port}", "efficiency" if first else f"efficiency{port}"
+        stored = f"output_ports__{port}__"
+        write[stored + "bus"] = f"NULLIF({bus}, '')"
+        write[stored + "efficiency"] = f"CASE WHEN {bus} != '' THEN {efficiency} END"
+        read[bus] = stored + "bus"
+        read[efficiency] = f"COALESCE({stored}efficiency, 1)" if first else stored + "efficiency"
+    return write, read
+
+
 SHEDDING: Fields = (
     {
         "ext__pypsa__shedding__name": "name",
@@ -638,7 +774,7 @@ HYDRO: Fields = (
         "bus": "bus",
         "efficiency_dispatch": "COALESCE(efficiency, 1)",
         "efficiency_store": "0",
-        "max_hours": "COALESCE(_level_max / NULLIF(rating * _scale, 0), 1)",
+        "max_hours": f"COALESCE(_level_max / NULLIF({ACTIVE} * _scale, 0), 1)",
         "state_of_charge_initial": "COALESCE(_initial_level, 0)",
         "inflow": "COALESCE(_inflow, 0)",
         "standing_loss": "COALESCE(_evaporative_loss, 0)",
@@ -661,7 +797,7 @@ AC_DC = "type0 != type1"
 FREE = "duration_limits__min IS NULL"
 CANDIDATE = "ext__invented_candidate IS NOT TRUE"
 ATTACHED = "entity_supplemental_attribute"
-STORED = "EnergyReservoirStorage"
+ON_CARRIER_BUS = f"bus_type = '{CARRIER_BUS}'"
 CAPACITY_LIMIT = "MaximumCapacityRequirements"
 TARGET_YEAR = "CAST(investment_period AS BIGINT)"
 POINT = "json_extract_string({geo_json}, '$.type') = 'Point'"
@@ -684,6 +820,8 @@ def fixed(nom: str, og_type: str, ends: str = "true") -> str:
 ENTRIES: tuple[Entry, ...] = (
     component("Bus", "ACBus", "og_type = 'ACBus'", BUS, ({}, {"carrier": "'AC'"})),
     component("Bus", "DCBus", "og_type = 'DCBus'", BUS, ({}, {"carrier": "'DC'"})),
+    component("Bus", CARRIER_BUS, f"og_type = '{CARRIER_BUS}'", OF_A_CARRIER),
+    Entry(source="named_carriers", component_type="Carrier"),
     Entry(
         source="buses",
         component_type="GeographicInfo",
@@ -791,7 +929,7 @@ ENTRIES: tuple[Entry, ...] = (
         "Generator",
         "ThermalStandard",
         fixed("p_nom", "ThermalStandard"),
-        device("p_nom"),
+        device("p_nom", ACTIVE),
         INJECTOR,
         LIMITS,
         thermal_cost("operation_cost"),
@@ -805,7 +943,7 @@ ENTRIES: tuple[Entry, ...] = (
         "Generator",
         "RenewableDispatch",
         fixed("p_nom", "RenewableDispatch"),
-        device("p_nom"),
+        device("p_nom", APPARENT),
         INJECTOR,
         production_cost("operation_cost", "RENEWABLE"),
         ({"prime_mover_type": "og_prime_mover_type", "power_factor": "1"}, {}),
@@ -815,7 +953,7 @@ ENTRIES: tuple[Entry, ...] = (
         "Generator",
         "HydroDispatch",
         fixed("p_nom", "HydroDispatch"),
-        device("p_nom"),
+        device("p_nom", ACTIVE),
         INJECTOR,
         LIMITS,
         production_cost("operation_cost", "HYDRO_GEN"),
@@ -847,6 +985,27 @@ ENTRIES: tuple[Entry, ...] = (
     ),
     component(
         "Generator",
+        CARRIER_SUPPLY,
+        fixed("p_nom", CARRIER_SUPPLY, ON_CARRIER_BUS),
+        SUPPLYING,
+        flowing("active_power_limits"),
+        cost_curve("variable_cost", "marginal_cost"),
+        series=AVAILABILITY,
+    ),
+    component(
+        "Generator",
+        "CarrierSupplyTechnology",
+        extendable("p_nom", CARRIER_SUPPLY, ON_CARRIER_BUS),
+        technology("p_nom", keyed=True),
+        SUPPLYING,
+        LOADED,
+        LASTING,
+        cost_curve("variable_cost", "marginal_cost"),
+        og_type=CARRIER_SUPPLY,
+        series=AVAILABILITY,
+    ),
+    component(
+        "Generator",
         "InterruptiblePowerLoad",
         "og_part = 'shedding' AND NOT p_nom_extendable",
         SHEDDING,
@@ -860,6 +1019,13 @@ ENTRIES: tuple[Entry, ...] = (
     component("Load", "PowerLoad", "og_type = 'PowerLoad'", LOAD, series=DEMAND),
     component(
         "Load", "InterruptiblePowerLoad", "og_type = 'InterruptiblePowerLoad'", LOAD, series=DEMAND
+    ),
+    component(
+        "Load",
+        CARRIER_DEMAND,
+        f"og_type = '{CARRIER_DEMAND}' AND {ON_CARRIER_BUS}",
+        DEMAND_OF_A_CARRIER,
+        series=DEMAND,
     ),
     component(
         "StorageUnit",
@@ -883,7 +1049,7 @@ ENTRIES: tuple[Entry, ...] = (
         "StorageUnit",
         "HydroTurbine",
         RESERVOIR_HYDRO,
-        device("p_nom"),
+        device("p_nom", ACTIVE),
         LIMITS,
         HYDRO,
         production_cost("operation_cost", "HYDRO_GEN"),
@@ -932,6 +1098,24 @@ ENTRIES: tuple[Entry, ...] = (
         marks={"og_part": "'store'", "og_entity": "entity"},
     ),
     component(
+        "Store",
+        CARRIER_STORE,
+        fixed("e_nom", CARRIER_STORE, ON_CARRIER_BUS),
+        ON_A_CARRIER,
+        HELD,
+        storage_cost("operation_cost"),
+    ),
+    component(
+        "Store",
+        "CarrierStoreTechnology",
+        extendable("e_nom", CARRIER_STORE, ON_CARRIER_BUS),
+        technology("e_nom", keyed=True),
+        ON_A_CARRIER,
+        LASTING,
+        storage_cost("operation_costs"),
+        og_type=CARRIER_STORE,
+    ),
+    component(
         "Bus",
         "StorageTechnology",
         "og_part = 'bus'",
@@ -973,6 +1157,27 @@ ENTRIES: tuple[Entry, ...] = (
         fits=FREE,
         name="COALESCE(ext__pypsa__discharge__name, entity || ' discharger')",
         marks=part("discharge"),
+    ),
+    component(
+        "Link",
+        CONVERSION,
+        fixed("p_nom", CONVERSION),
+        CONVERTING,
+        flowing("input_active_power_limits"),
+        output_ports(),
+        cost_curve("variable_cost", "marginal_cost"),
+    ),
+    component(
+        "Link",
+        "ConversionTechnology",
+        extendable("p_nom", CONVERSION),
+        technology("p_nom", keyed=True),
+        CONVERTING,
+        LOADED,
+        LASTING,
+        output_ports(),
+        cost_curve("variable_cost", "marginal_cost"),
+        og_type=CONVERSION,
     ),
     component(
         "Line",
@@ -1067,7 +1272,7 @@ ENTRIES: tuple[Entry, ...] = (
         "Link",
         "InterconnectingConverter",
         fixed("p_nom", "InterconnectingConverter", AC_DC),
-        device("p_nom"),
+        device("p_nom", ACTIVE),
         LIMITS,
         (
             {
@@ -1196,16 +1401,26 @@ ROLES = frozenset(entry.role for entry in ENTRIES if entry.role)
 FRACTIONAL = "isfinite(lifetime) AND lifetime != floor(lifetime)"
 LIFETIME = "a lifetime that is no whole number of years"
 ON_PART = "a component other than its parts on the bus of a storage chain"
+ON_CARRIER = "a component on a carrier bus that the mapping has no type for"
+UNIT_ON_CARRIER = (
+    "a storage unit on a carrier bus, which `CarrierStore` of pull request 104 cannot hold for"
+    " lack of a power capacity and an efficiency (row A7 of our review asks SiennaSchemas for"
+    " the record that could); state it as a store with a link that charges it and a link that"
+    " discharges it"
+)
 UNKEYED = "limits of a capacity that differ by build year, where OGSchema has one limit"
 LIMITING = f"og_type = '{CAPACITY_LIMIT}'"
 UNFIT = "a capacity limit on {}, which is kept beside the record once its `og_type` is cleared"
 WRITE_REFUSALS = (
     ("devices", "contains(name, '|')", "a `|` in the name of a generator of fixed capacity"),
     ("storage_units", f"p_nom_extendable AND {FRACTIONAL}", LIFETIME),
-    ("stores", f"e_nom_extendable AND {FRACTIONAL}", LIFETIME),
+    ("stores", f"e_nom_extendable AND og_part IS NOT NULL AND {FRACTIONAL}", LIFETIME),
     ("generators", "bus_part IS NOT NULL", ON_PART),
     ("loads", "bus_part IS NOT NULL", ON_PART),
     ("storage_units", "bus_part IS NOT NULL", ON_PART),
+    ("generators", f"{ON_CARRIER_BUS} AND og_type IS DISTINCT FROM '{CARRIER_SUPPLY}'", ON_CARRIER),
+    ("loads", f"{ON_CARRIER_BUS} AND og_type != '{CARRIER_DEMAND}'", ON_CARRIER),
+    ("storage_units", ON_CARRIER_BUS, UNIT_ON_CARRIER),
     ("lines", "part0 IS NOT NULL OR part1 IS NOT NULL", ON_PART),
     ("links", "(part0 IS NOT NULL OR part1 IS NOT NULL) AND og_part IS NULL", ON_PART),
     ("global_constraints", f"{LIMITING} AND covered IS NULL", UNFIT.format("no extendable asset")),
@@ -1217,7 +1432,12 @@ WRITE_REFUSALS = (
     ("global_constraints", f"{LIMITING} AND kinds > 1", UNFIT.format("several OGSchema types")),
     ("shapes", POINT.format(geo_json="geometry"), "a shape that is a point"),
     ("lines", "limits_by_year IS NOT NULL", UNKEYED),
-    ("links", "limits_by_year IS NOT NULL AND og_part IS DISTINCT FROM 'charge'", UNKEYED),
+    (
+        "links",
+        "limits_by_year IS NOT NULL AND og_part IS DISTINCT FROM 'charge'"
+        f" AND og_type IS DISTINCT FROM '{CONVERSION}'",
+        UNKEYED,
+    ),
 )
 """The rows of a frame that fit an entry but hold a value OGSchema cannot: frame, rows, why."""
 
@@ -1286,3 +1506,47 @@ CO2_PER_MWH = (
     " WHEN 'SHORT_TON' THEN 0.90718474 ELSE 1 END"
 )
 """The CO2 an EmissionsData states, in tonnes per MWh of fuel as PyPSA's carriers have it."""
+
+QUANTITIES = {
+    "p_nom_opt": "optimal_capacity",
+    "s_nom_opt": "optimal_rating",
+    "e_nom_opt": "optimal_storage_capacity",
+    "p": "active_power",
+    "q": "reactive_power",
+    "p_dispatch": "discharge",
+    "p_store": "charge",
+    "spill": "spill",
+    "e": "storage_level",
+    "state_of_charge": "storage_level",
+    "status": "status",
+    "start_up": "start_up",
+    "shut_down": "shut_down",
+    "v_mag_pu": "voltage_magnitude",
+    "v_ang": "voltage_angle",
+    "marginal_price": "marginal_price",
+    "mu": "shadow_price",
+}
+"""The result quantity of row J1 that a PyPSA output is, by the name of the output.
+
+A class has at most one output per quantity, so a quantity and a class name one output.
+"""
+
+AT_A_PORT = re.compile(r"(?P<power>[pq])(?P<port>\d+)")
+SHADOW = "mu_"
+
+
+def quantity(output: str) -> str | None:
+    """Return the result quantity that the PyPSA output `output` is, or None if it is none.
+
+    The flow at port `n` of a branch is `active_power_port_<n>`, and the shadow price of a
+    limit is `shadow_price_` and PyPSA's name of the limit. An output that PyPSA derives
+    from inputs alone, such as an impedance per unit, is no result.
+    """
+    if output in QUANTITIES:
+        return QUANTITIES[output]
+    at_a_port = AT_A_PORT.fullmatch(output)
+    if at_a_port is not None:
+        return f"{QUANTITIES[at_a_port['power']]}_port_{at_a_port['port']}"
+    if output.startswith(SHADOW):
+        return "shadow_price_" + output.removeprefix(SHADOW)
+    return None

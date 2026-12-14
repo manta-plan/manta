@@ -24,12 +24,15 @@ MODEL_ENERGY_CARRIERS = {
     "battery storage": Technology(
         "EnergyReservoirStorage", prime_mover_type="BA", storage_tech="LIB"
     ),
-    "hydrogen storage": Technology(
-        "EnergyReservoirStorage", prime_mover_type="ES", storage_tech="HGS"
-    ),
+    "hydrogen storage": Technology("CarrierStore"),
     "load shedding": Technology("InterruptiblePowerLoad"),
 }
-"""How the components of PyPSA's model-energy example are typed, by their PyPSA carrier."""
+"""How the components of PyPSA's model-energy example are typed, by their PyPSA carrier.
+
+The hydrogen store is a carrier store, so its bus is a carrier bus and the two links at
+that bus are conversions. Typed as `EnergyReservoirStorage`, the four would be one storage
+technology, which is how a battery with a bus of its own is written.
+"""
 
 MODEL_ENERGY_BUSES = {"electricity": "ACBus"}
 """The bus carriers of the model-energy example that are electric, with their OGSchema type."""
@@ -65,7 +68,7 @@ BEL_CARRIERS = {
     "oil": Technology("ThermalStandard", prime_mover_type="GT", fuel="DISTILLATE_FUEL_OIL"),
     "biomass": Technology("ThermalStandard", prime_mover_type="ST", fuel="OTHER_BIOMASS_SOLIDS"),
     "battery": Technology("EnergyReservoirStorage", prime_mover_type="BA", storage_tech="LIB"),
-    "H2": Technology("EnergyReservoirStorage", prime_mover_type="ES", storage_tech="HGS"),
+    "H2": Technology("CarrierStore"),
 }
 """How the components of the PyPSA-Eur model of Belgium are typed, by their PyPSA carrier.
 
@@ -87,8 +90,8 @@ def ac_dc_meshed() -> pypsa.Network:
 def model_energy() -> pypsa.Network:
     """Return PyPSA's model-energy example, typed for `OGSchema.to_datarecord`.
 
-    Its hydrogen bus has no type. It is written with the hydrogen store and the two links
-    that charge and discharge it, as one storage technology.
+    Its hydrogen bus is a carrier bus, with a carrier store on it. The electrolyser and the
+    turbine are a conversion each, between that bus and the electric one.
     """
     n = pypsa.examples.model_energy()
     classify(n, MODEL_ENERGY_CARRIERS, MODEL_ENERGY_BUSES)
