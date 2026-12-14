@@ -422,3 +422,5 @@ The calls to Vertex AI also need the access scope `cloud-platform` on the VM, wh
 
 This is still a prototype: one VM, no backups and development credentials.
 A proper deployment with Terraform and the like is on the way.
+
+Temporary backport change. Will be removed soon.
