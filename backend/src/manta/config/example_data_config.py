@@ -13,7 +13,7 @@ EXAMPLE_DATA_PREFIX = "example-data"
 """Where the downloaded example datarecord stores are kept, each under
 `<prefix>/<store name>`, and copied into projects from."""
 
-EXAMPLE_PROJECT_NAME = "Example project"
+EXAMPLE_PROJECT_NAME = "Croatia & Slovenia future energy plan"
 
 ADMIN_EXAMPLE_PROJECT_UUID = UUID("33b9abe3-2f25-4824-89e2-5a3d93671b6c")
 

@@ -20,7 +20,7 @@ vi.mock("../../auth/session", () => ({
 
 const project: ProjectResponse = {
   uuid: "uuid-a",
-  name: "Example project",
+  name: "My project",
   description: null,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",
@@ -43,6 +43,15 @@ function render(section: ReactNode, cached: [readonly unknown[], unknown][] = []
 }
 
 describe("ProjectsSection", () => {
+  it.each(["Croatia & Slovenia future energy plan", "Example project"])(
+    "highlights %s in the home tour",
+    (name) => {
+      const html = render(<ProjectsSection />, [[projectsKey("user-a"), [{ ...project, name }]]]);
+
+      expect(html).toContain('data-tour="example-project"');
+    },
+  );
+
   it("shows the skeleton while nothing is cached", () => {
     const html = render(<ProjectsSection />);
 
@@ -66,7 +75,7 @@ describe("ProjectsSection", () => {
     expect(html, "the card shows the wait").toContain('role="progressbar"');
     expect(html, "the card is marked busy").toContain('aria-busy="true"');
     expect(html, "the progress is announced as unknown").not.toContain("aria-valuenow");
-    expect(html, "a stable region announces the state").toContain("Preparing Example project");
+    expect(html, "a stable region announces the state").toContain("Preparing My project");
     expect(html, "no way into a project that is not prepared").not.toContain(
       'href="/project/uuid-a"',
     );
@@ -102,14 +111,15 @@ describe("ProjectsSection", () => {
   it("shows the cached projects at once", () => {
     const html = render(<ProjectsSection />, [[projectsKey("user-a"), [project]]]);
 
-    expect(html).toContain("Example project");
+    expect(html).toContain("My project");
+    expect(html).not.toContain('data-tour="example-project"');
     expect(html, "no skeleton when the list is cached").not.toContain("Loading projects");
   });
 
   it("does not show another user's cached projects", () => {
     const html = render(<ProjectsSection />, [[projectsKey("user-b"), [project]]]);
 
-    expect(html, "the cache is per user").not.toContain("Example project");
+    expect(html, "the cache is per user").not.toContain("My project");
   });
 
   it("shows the empty state for a cached empty list", () => {
@@ -138,7 +148,7 @@ describe("DataCatalogSection", () => {
     ]);
 
     expect(html).toContain("Example store");
-    expect(html).toContain("Example project");
+    expect(html).toContain("My project");
     expect(html, "no skeleton when the stores are cached").not.toContain("Loading data stores");
   });
 });

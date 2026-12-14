@@ -293,7 +293,7 @@ The inputs and settings the run was created with are stored as the request gave 
 The table has no column for status, progress, result, or error.
 `GET /v1/runs/{uuid}` and the other run endpoints read those from Prefect on every request.
 
-The one exception is the example run in each new account's Example project, which never ran in the deployment's Prefect.
+The one exception is the example run in each new account's example project, which never ran in the deployment's Prefect.
 Its row has no flow run id.
 Instead, a `snapshot` column contains its state, steps, and logs.
 

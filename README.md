@@ -168,7 +168,7 @@ That has consequences for what you see:
 
 - A project shows `HRV-SVN-full-res-incl-results` when it names no store, else its first, which the backend copied into the project when it was created.
   That store holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references Inspect and Analyse show.
-- The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
+- The example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
 - The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
   Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
@@ -187,7 +187,8 @@ That has consequences for what you see:
 ### 3. Walk through the app
 
 1. **Log in** at `localhost` as `manta-admin` with password `manta-admin`, or choose **Continue as guest**.
-2. **Open the existing project**, "Example project", from the Projects page.
+2. Open **Croatia & Slovenia future energy plan** from the Projects page.
+   Older accounts may still see **Example project**.
 3. **Explore Build.** Click through the Record tree, a tile or a table cell to open level pages, and open the table, the map and the chart full screen.
    Everything here only reads.
 4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it. On an entity's page, the pencil beside an attribute in the Attributes table opens the same dialog for that entity and attribute, with its current value filled in. The same pencil shows in the cells of a component or carrier table, whose editable columns carry a small pencil in their header.
@@ -204,7 +205,7 @@ That has consequences for what you see:
    - Dispatch period: `2050`
 
    The form has no data record field.
-   The run uses the data record the project shows, `HRV-SVN-full-res-incl-results` on the Example project.
+   The run uses the data record the project shows, `HRV-SVN-full-res-incl-results` on the example project.
    Then click **Create Run**.
    This opens a draft run with its steps (blocks).
    With the overnight mode, the myopic and perfect foresight expansion steps do not run.

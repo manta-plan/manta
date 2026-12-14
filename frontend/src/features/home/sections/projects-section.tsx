@@ -29,6 +29,8 @@ import { SidebarSkeletonBlock } from "../../../components/element-states";
 // removing projects is off until a project can choose its data.
 const PROJECTS_LOCKED_REASON = "Disabled during the beta: every tester gets one project.";
 
+const exampleProjectNames = new Set(["croatia & slovenia future energy plan", "example project"]);
+
 const projectsGrid = "grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3";
 const cardBody = "flex min-h-[104px] min-w-0 flex-col gap-3 p-4";
 
@@ -86,7 +88,9 @@ function ProjectCard({
     <>
       <LuFolder size={22} className="text-accent-400" />
       <div className="min-w-0">
-        <div className="text-surface-50 truncate pr-7 text-[13px] font-medium">{project.name}</div>
+        <div className="text-surface-50 line-clamp-3 text-[13px] font-medium wrap-anywhere">
+          {project.name}
+        </div>
         <div
           className="text-surface-400 mt-0.5 truncate text-[11px]"
           title={new Date(project.updated_at).toLocaleString()}
@@ -105,7 +109,9 @@ function ProjectCard({
   }[readiness.status];
   return (
     <div
-      data-tour={project.name.toLowerCase() === "example project" ? "example-project" : undefined}
+      data-tour={
+        exampleProjectNames.has(project.name.toLowerCase()) ? "example-project" : undefined
+      }
       className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
     >
       <span role="status" className="sr-only">

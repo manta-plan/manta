@@ -19,7 +19,7 @@ You need a Manta account, the web address of your Manta app, and a project with 
     A run starts from a saved scenario of the data record, or from its base case, which is the default.
     A draft that you have not saved to the project is not in the list of scenarios.
     Manta refuses a run on a data record that the project has no copy of.
-    Manta can create an **Example project** for you when you first sign in, with a copy of each example data record.
+    When you first sign in, Manta can create **Croatia & Slovenia future energy plan** with a copy of each example data record.
     A project you create in the web app has no copies.
     The web app shows the status of the whole run, not of each block, and does not show the models a run produced.
 
@@ -115,4 +115,4 @@ If the run finished before Manta could stop it, Manta shows a message that says 
 
 Each log lists its messages in the order the run wrote them.
 Each message starts with the time the run wrote it, in UTC, such as `[2026-12-09 08:07:59 UTC]`.
-The run that comes with the **Example project** is the exception: its log has no times.
+The run that comes with the example project has no times in its log.

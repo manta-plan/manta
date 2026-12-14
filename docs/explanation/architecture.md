@@ -32,7 +32,7 @@ The backend process stays small, with no solver and no modelling framework insta
 A row of the `runs` table has a project and a Prefect flow run id, but no status, progress, or log column.
 The backend reads a run's state from Prefect on every request, because state kept in two places drifts apart.
 
-The one exception is the example run that the backend adds to a new account's Example project.
+The one exception is the example run that the backend adds to a new account's example project.
 Because that run never ran in the deployment's Prefect, its row holds a `snapshot` of its state, steps, and logs instead of a flow run id.
 
 
