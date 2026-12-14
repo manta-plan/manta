@@ -473,6 +473,10 @@ class ChatToolService:
                         "step": step.name,
                         "block": step.block,
                         "status": step.status,
+                        "cached": step.cached,
+                        "cached_from": (
+                            step.cached_from.model_dump() if step.cached_from is not None else None
+                        ),
                         "started_at": step.start_time,
                         "ended_at": step.end_time,
                         "seconds": (
