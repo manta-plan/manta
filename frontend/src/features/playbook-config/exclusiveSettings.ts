@@ -49,14 +49,14 @@ export function checkableGroups(
 }
 
 /** The settings that cannot be edited now because another of their group is set. */
-export function blockedSettings(groups: string[][], value: Record<string, unknown>): Set<string> {
-  const blocked = new Set<string>();
+export function blockedSettings(groups: string[][], value: StepSettings): Map<string, string> {
+  const blocked = new Map<string, string>();
 
   for (const group of groups) {
     const setKey = group.find((key) => isSet(value[key]));
 
     if (setKey !== undefined) {
-      group.filter((key) => key !== setKey).forEach((key) => blocked.add(key));
+      group.filter((key) => key !== setKey).forEach((key) => blocked.set(key, setKey));
     }
   }
 

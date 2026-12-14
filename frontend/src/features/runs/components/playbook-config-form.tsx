@@ -98,7 +98,7 @@ export function PlaybookConfigForm({
 }
 
 function ObjectFields({
-  context,
+  context: form,
   path,
   properties,
   required,
@@ -108,7 +108,7 @@ function ObjectFields({
 }: ObjectFieldsProps) {
   const entries = Object.entries(properties).filter(
     ([key, property]) =>
-      !flat || isConstant(property) || resolveSchema(key, property, context.defs).kind !== "object",
+      !flat || isConstant(property) || resolveSchema(key, property, form.defs).kind !== "object",
   );
 
   if (entries.length === 0) {
@@ -119,12 +119,13 @@ function ObjectFields({
 
   // Only the step's own top-level settings can exclude each other.
   const exclusive = checkableGroups(
-    path.length === 0 ? context.exclusive : [],
-    context.written,
-    context.settings,
-    context.resolved,
+    path.length === 0 ? form.exclusive : [],
+    form.written,
+    form.settings,
+    form.resolved,
   );
   const blocked = blockedSettings(exclusive.groups, exclusive.settings);
+  const context = { ...form, blocked, properties };
 
   return (
     <div className="grid items-start gap-x-5 gap-y-3 @2xl:grid-cols-2 [&>*]:min-w-0">
@@ -210,6 +211,18 @@ function FixedField({ id, label, written, resolved, description }: FixedFieldPro
   );
 }
 
+function blockedReason(context: FieldProps["context"], name: string, label: string) {
+  const blocker = context.blocked.get(name);
+  if (blocker === undefined) {
+    return null;
+  }
+
+  const other = context.properties[blocker]?.title ?? humanize(blocker);
+  return context.written[blocker] === undefined
+    ? `Reset ${other} to use ${label}.`
+    : `Unavailable while ${other} is set.`;
+}
+
 function Field({
   context,
   id,
@@ -222,47 +235,65 @@ function Field({
   onChange,
 }: FieldProps) {
   const { kind, schema, nullable, label, description } = resolved;
-  const placeholder =
-    resolved.hasDefault && resolved.defaultValue !== null ? String(resolved.defaultValue) : "";
+  const defaultText = !resolved.hasDefault
+    ? ""
+    : resolved.defaultValue === null
+      ? "None"
+      : formatValue(resolved.defaultValue);
+  const placeholder = resolved.defaultValue === null ? "Default (None)" : defaultText;
+  const reset = nullable && resolved.hasDefault ? "Reset to default" : "Reset";
+  const resetHelp = resolved.hasDefault
+    ? `Reset restores the block default (${defaultText}).`
+    : "Reset removes the setting.";
+  const help = nullable
+    ? [description, `None sets the value to null. ${resetHelp}`].filter(Boolean).join("\n\n")
+    : description;
+  const reason = blockedReason(context, name, label);
   // Clearing an input means "use the default", never null; null is the toggle's job.
   const cleared = undefined;
   const isNull = value === null;
   const error = context.errors.find((item) => item.path === path.join("/"))?.message ?? null;
 
   const heading = (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-1.5">
-        <label className="cursor-pointer text-sm font-semibold" htmlFor={id}>
+        <label
+          className="cursor-pointer text-sm font-semibold"
+          htmlFor={isNull ? `${id}.null` : id}
+        >
           {withInlineCode(label)}
           <span className="text-surface-400 ml-2 text-xs font-normal">
             {nullable ? " optional" : isRequired && !resolved.hasDefault ? "required" : ""}
           </span>
         </label>
-        {description === null ? null : <InfoTooltip name={label} text={description} />}
+        {help === null ? null : <InfoTooltip name={label} text={help} />}
       </div>
       <div className="flex items-center gap-3">
         {nullable ? (
           <label
-            className="text-surface-400 flex cursor-pointer items-center gap-1 text-xs"
+            className="text-surface-200 flex cursor-pointer items-center gap-1 text-xs"
             htmlFor={`${id}.null`}
           >
             <input
+              aria-label={`None for ${plainText(label)}`}
               checked={isNull}
               className="accent-primary size-3.5 cursor-pointer"
+              disabled={isBlocked}
               id={`${id}.null`}
               onChange={(event) => onChange(event.target.checked ? null : cleared)}
               type="checkbox"
             />
-            null
+            None
           </label>
         ) : null}
         {value !== undefined ? (
           <button
-            className="text-surface-400 hover:text-surface-50 text-xs underline"
+            aria-label={`${reset} for ${plainText(label)}`}
+            className="text-surface-200 hover:text-surface-50 text-xs underline"
             onClick={() => onChange(undefined)}
             type="button"
           >
-            Reset
+            {reset}
           </button>
         ) : null}
       </div>
@@ -270,10 +301,8 @@ function Field({
   );
   const footer = (
     <>
-      {isBlocked ? (
-        <p className="text-surface-400 text-xs">
-          Unavailable while the other option is set. Reset it first.
-        </p>
+      {reason !== null ? (
+        <p className="text-surface-200 text-xs">{withInlineCode(reason)}</p>
       ) : null}
       {error === null ? null : <p className="text-xs text-red-300">{error}</p>}
     </>
@@ -323,7 +352,7 @@ function Field({
                 : ""
             }
           >
-            <option value="">{placeholder === "" ? "—" : `Default (${placeholder})`}</option>
+            <option value="">{resolved.hasDefault ? `Default (${defaultText})` : "—"}</option>
             {(schema.enum ?? []).map((option) => (
               <option key={String(option)} value={String(option)}>
                 {String(option)}
