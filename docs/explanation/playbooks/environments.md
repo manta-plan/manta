@@ -30,25 +30,27 @@ That one name ties together the parts that make up an environment:
 | ------------------------ | --------------------------------------------------------------------------- |
 | The block                | Its `ENV` class attribute, `ENV = "pypsa"`                                   |
 | The pixi environment     | `[environments]` in `playbook-library/pixi.toml`                            |
-| The block image          | The `ENV_NAME` build argument of `docker/block-image.Dockerfile` and the image tag, `block-prefect-runtime:pypsa` |
-| The image mapping        | An entry of `MANTA_ENV_IMAGES`, `pypsa=block-prefect-runtime:pypsa`         |
+| The block image          | The `ENV_NAME` build argument of `docker/block-image.Dockerfile` and, in a local build, the image tag, `block-prefect-runtime:pypsa` |
+| The image mapping        | An entry of `MANTA_ENV_IMAGES`, `pypsa=block-prefect-runtime:pypsa` in a local build |
 
-`runner.config.exec_image` is the one place that turns an environment name into an image.
+Only `runner.config.exec_image` turns an environment name into an image, by looking the name up in `MANTA_ENV_IMAGES`.
 `PrefectBlockRunner` passes that image with each `run-block` flow run, so one docker work pool serves every environment.
 
 The number of environments changes rarely, because each one is a set of dependencies such as a modelling framework.
 Playbooks are user content and change all the time.
 So Manta scales its infrastructure with the number of environments, never with the number of playbooks or users.
-With one pool for all environments, a new environment needs a new image and an entry in the mapping.
-It needs no new pool and no new worker.
-The playbook worker reads the mapping when it dispatches a step, so it needs the new entry too.
+With one pool for all environments, a new environment needs a new image and an entry in the mapping, but no new pool or worker.
+
+The provisioning step reads the mapping, pins each image to its digest, and gives the pinned mapping to the `run-playbook` deployment.
+The playbook worker gets the mapping from that deployment with each run, so a new entry or a rebuilt image takes effect when the provisioning step runs again.
+[Before any run](../platform/run-lifecycle.md#before-any-run) describes the provisioning step.
 
 ## Two images
 
 A block image is built in two stages, in one Dockerfile.
-The `bare` stage holds `playbook-library` and the dependencies of one environment, with no Prefect.
+The `bare` stage contains `playbook`, `playbook-library`, and the dependencies of one environment, but no Prefect.
 It is the environment a block author tests against.
-The `block-prefect-runtime` stage adds Prefect and `runner` on top and is the image a step runs in.
+The `block-prefect-runtime` stage adds `runner`, which brings Prefect with it, and is the image a step runs in.
 
 A block image needs Prefect because a Prefect worker never marks a flow run as completed itself.
 The Prefect engine inside the container reports the final state and the result.
@@ -75,8 +77,8 @@ It contains `runner` and `playbook` but no playbook library.
 - `docker/block-image.Dockerfile` copies `playbook` and `playbook-library` into the block image and installs the pixi environment that its `ENV_NAME` build argument names.
 - On a laptop, the `block-image-builder-pypsa` service of `docker/compose-dev-services.yaml` builds the block image.
   `MANTA_ENV_IMAGES` in `backend/.env` maps `pypsa` to that image.
-- For the hosted instance, `.github/workflows/publish-images.yml` builds the same image and pushes it to GitHub Container Registry as `manta-block-pypsa`, tagged with the commit.
-  `docker/compose-deploy.yaml` then sets `MANTA_ENV_IMAGES` to that image, for the backend, the provisioning step, and the playbook worker.
+- For the hosted instance, `.github/workflows/publish-images.yml` builds the same image and pushes it to GitHub Container Registry as `manta-block-pypsa`, tagged with the commit SHA.
+  `docker/compose-deploy.yaml` then sets `MANTA_ENV_IMAGES` to that image, for the backend and the provisioning step.
 - For what adding a playbook library takes today, see [Add a playbook library to Manta](../../howto/add-a-playbook-library.md).
 
 ## Playbook libraries outside this repository

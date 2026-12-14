@@ -19,8 +19,7 @@ The plans for AI have a page of their own, [AI in Manta](ai.md).
 
 !!! warning "Planned"
 
-    Everything on this page describes how Manta is meant to work, not how it works today.
-    Each section states what exists today first.
+    Apart from the sentences that start with "Today", this page describes how Manta is meant to work, not how it works.
     For the features you can use now, see [what the web app supports today](index.md#what-the-web-app-supports-today).
 
 ## Milestones
@@ -35,7 +34,7 @@ The work on this page comes after the MVP, in two milestones:
 
 Each section below names the milestone of its work and the issue that tracks it.
 The milestones on GitHub have the dates.
-A milestone wins where it differs from this page.
+Where a milestone on GitHub differs from this page, the milestone is right.
 
 ## Blocks and playbooks
 
@@ -70,7 +69,8 @@ In M5, we plan to investigate a marketplace of blocks and playbooks, with a stru
 ### Resource requirements
 
 Today no block states the CPU or the memory that it requires.
-On one machine that is tolerable, but on a cluster a solver with no memory limit can take down the machine it runs on.
+An instance applies one memory limit and one CPU limit to every block container, which [Orchestration with Prefect](../explanation/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) describes.
+A block that requires more memory than that limit fails.
 
 Only the author of a block knows that a model requires 32 GiB, so we plan for a block to declare its requirements.
 Manta then passes them with each step to the infrastructure that starts the step and can override them.
@@ -107,7 +107,7 @@ Manta works with them and adopts the schema when it is ready.
 
 ### The layers of a run
 
-Today a run request names the data record that the run starts from.
+Today a run request names the data record and the layer that the run starts from.
 Each step saves a layer and reports it to Prefect, the tool that schedules a run.
 The backend reads the results of a run from Prefect.
 Manta's own database has no list of the layers that a run read or wrote.
@@ -135,7 +135,9 @@ That check compares identifiers, so each stored playbook is to keep one stable i
 
 ### A drawing of a playbook
 
-Today the backend returns the steps of one playbook and the schema of each block's configuration.
+Today the backend returns one playbook as its author wrote it, with the schema of the configuration of each block that the playbook uses.
+When the backend checks the inputs and settings of a run, it also returns the steps that those inputs switch off.
+The web app works out a flow of the steps from these, dims the steps that are switched off, and shows the state of each step during a run.
 The backend has no route that returns the whole catalogue and no route that returns a drawing of a playbook.
 
 We plan two routes:
@@ -144,7 +146,7 @@ We plan two routes:
 - One route returns a playbook as plain nodes and edges: the steps that run and the dimensions before each step.
 
 `playbook` is to work out the drawing without running any step, because drawing a playbook must never start a solver.
-The web app can then draw the playbook, grey out the steps that the inputs switch off, and colour each step with its state during a run.
+The web app can then draw a playbook from those nodes and edges.
 The drawing data is to have a version number, because an older web app would otherwise draw a changed shape wrongly, with no error.
 The backend is also to check the `catalogue_version` of the catalogue when it starts and refuse a catalogue whose shape it cannot read.
 
@@ -170,7 +172,7 @@ We plan three changes in M4, for organisations that handle confidential data:
 
 ### Kubernetes
 
-Today Manta runs as a Docker Compose stack, on a developer's laptop and on the one virtual machine of the hosted instance.
+Today Manta runs as a Docker Compose stack, on a developer's laptop and on one virtual machine for each hosted instance.
 We plan to run Manta on Kubernetes, in the cloud and on an organisation's own servers.
 Each step of a run then runs in a pod of its own, with the resources that its block declares and with credentials for the data of its own run only.
 To learn more about that target and the changes it requires, see [Deployment](../explanation/deployment/deployment.md#kubernetes).
@@ -198,6 +200,6 @@ Both are in M4.
 
 ## Reading this page
 
-Each section names what exists today, so you can judge whether a feature you need is built, planned for a milestone, or not planned yet.
+With these sections, you can judge whether a feature you need is built, planned for a milestone, or not planned yet.
 A developer can also judge whether a change builds on the design or on a stopgap.
 Code that relies on a stopgap, such as the backend's import of `playbook-library`, has to change again when the planned design is built.

@@ -10,15 +10,15 @@ SPDX-License-Identifier: CC-BY-4.0
 
 # Deployment
 
-Manta runs today as a Docker Compose stack in two places: a developer's laptop and the one virtual machine of the hosted instance.
-This page explains what each place needs, what stays the same between them, and how each change to a running system is rolled out.
+Manta runs today as a Docker Compose stack in two places: a developer's laptop and one virtual machine for each hosted instance.
+This page explains what each place needs, what stays the same between them, and how a change to a running system is rolled out.
 It is for operators who know containers.
 It assumes you have read [The parts of Manta](../parts.md).
+The [Installation](../../installation/index.md) pages show how to start the stack on a laptop.
 We plan to run Manta on Kubernetes as well.
 [Kubernetes](#kubernetes) describes that target.
-The [Installation](../../installation/index.md) pages show how to start the stack on a laptop.
 
-Two things differ between targets: how a block environment becomes something a worker can start and what creates the work pools, the workers, and the deployments (the **apply layer**).
+Two things differ between targets: how a block environment becomes an image that a worker can start and what creates the work pools, the workers, and the deployments (the **apply layer**).
 The flows, the backend, and the blocks stay the same on every target.
 For how a block environment becomes an image, see [Environments and playbook libraries](../playbooks/environments.md).
 
@@ -35,18 +35,21 @@ The local stack is Docker Compose, from `docker/compose-dev-services.yaml`.
 The stack is its own apply layer.
 The `playbooks-provision` service creates the pools and deployments.
 The two workers are Compose services as well.
-Compose restarts none of these three services, so a crashed service stays visible rather than restarting quietly.
+Compose starts the workers, not the backend, so the backend and the workers can each restart without the other noticing.
+The development Compose files set no restart policy, so a crashed service stays visible rather than restarting quietly.
+
 The backend runs either as a process on the host or as a Compose service, from `docker/compose-dev-backend.yaml`, which `docker/compose-dev-fullstack.yaml` includes.
-Only the backend in Compose reaches the datarecord session containers, because it calls them by container name on the stack's network.
+Only the backend in Compose reaches the datarecord session containers, because it calls them by container name on the stack's `sessions` network.
 
 The block worker starts each block container through the host's Docker socket.
 Those containers are siblings of the Compose services.
-They join the stack's network so that they can reach the object store.
+They join the stack's `default` network so that they can reach the object store.
 Access to the Docker socket gives control of the host's Docker, which is acceptable for a development stack only.
 
 The backend's integration tests start the same services from `docker/compose-test-services.yaml`.
-That file includes the development stack as it is, but under its own Compose project name and with random host ports.
-You can then run the tests while a development stack is already running.
+That file includes the development services as they are, but under its own Compose project name, `manta-test`.
+`docker/.env.test` gives every service a random host port.
+You can therefore run the tests while a development stack is running.
 
 Whatever manages the infrastructure starts the workers, not the backend.
 The backend and the workers can therefore each restart without the other noticing.
@@ -63,7 +66,7 @@ The backend and the workers can therefore each restart without the other noticin
     A diagram is planned here: Manta on one virtual machine.
     It answers what runs where on the hosted instance and what is open to the internet, for operators.
 
-- The hosted instance is one virtual machine on Google Cloud, at `<vm_name>.manta-plan.org`.
+- Each hosted instance is one virtual machine on Google Cloud, at `<vm_name>.manta-plan.org`.
   [Test deployment](../../contributing/test-deployment.md) shows how the core team deploys it.
 - The machine runs the Compose stack of a laptop, from `docker/compose-dev-fullstack.yaml`, with `docker/compose-deploy.yaml` layered on top by `scripts/deploy/vm-deploy.sh`.
   The backend and the frontend run as containers there too.
@@ -91,7 +94,7 @@ The backend and the workers can therefore each restart without the other noticin
     A diagram is planned here: From code to a running container.
     It answers how a change, or a playbook library, becomes an image that runs, for operators.
 
-- On a laptop, Compose builds every image from the checkout.
+- On a laptop, Compose builds Manta's own images from the checkout.
 - For a hosted instance, `.github/workflows/deploy.yml` runs by hand.
   `.github/workflows/deploy-staging.yml` also runs it on every push to the release branch `release/mvp-beta`, which deploys to `staging.manta-plan.org`.
   The release instance, `app.manta-plan.org`, takes only commits of that branch, and only from a run started by hand.
@@ -163,11 +166,11 @@ The steps, on the other hand, run as Kubernetes Jobs.
 Each step gets its own pod, so no compute sits idle between runs.
 One Prefect server serves pools of both types without any change to the flows.
 
-The table compares the two targets:
+The table compares the Compose stack with Kubernetes:
 
-| Aspect                              | Local stack                         | Kubernetes                                |
+| Aspect                              | Compose stack                       | Kubernetes                                |
 | ----------------------------------- | ----------------------------------- | ----------------------------------------- |
-| An environment is                   | An image built on the local machine | An image pulled from a registry           |
+| An environment is                   | An image built on a laptop, or pulled from a registry on the hosted instance | An image pulled from a registry |
 | The block pool type                 | `docker`                            | `kubernetes`                              |
 | The playbook pool type              | `process`                           | `process`                                 |
 | A step runs in                      | A fresh container                   | A fresh pod, as a Job                     |
@@ -203,16 +206,18 @@ A running system can change in four ways, each with a different cost:
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | A new or changed playbook                 | Only a new `playbook-library` in the backend.                                                                   |
 | A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image, a rerun of `playbooks-provision`, and a new `playbook-library` in the backend. |
-| A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, a rerun of `playbooks-provision`, and a restart of the playbook worker. |
+| A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, and a rerun of `playbooks-provision`. The hosted instance also needs an entry for the image in `.github/workflows/publish-images.yml` and in `docker/compose-deploy.yaml`. |
 | A new version of an environment's dependencies | A rebuilt block image under the same tag and a rerun of `playbooks-provision`.                          |
 
-`playbooks-provision` pins each `MANTA_ENV_IMAGES` tag to the digest of the image built under it, and gives the pinned images to the `run-playbook` deployment.
-A step then runs in the exact build that provisioning pinned, which lets Manta [reuse an earlier output](../platform/run-lifecycle.md#reusing-an-earlier-output) of the same block.
-So every change but a playbook needs `playbooks-provision` to rerun: until it does, steps keep running the images it pinned last.
-`docker compose up` and `vm-deploy.sh` both rerun it.
+`playbooks-provision` pins each `MANTA_ENV_IMAGES` tag to the digest of the image built under it and gives the pinned images to the `run-playbook` deployment.
+A step then runs in the build that provisioning pinned, which lets Manta [reuse an earlier output](../platform/run-lifecycle.md#reusing-an-earlier-output) of the same block.
+Every change but a playbook therefore needs `playbooks-provision` to rerun: until it does, steps keep running the images it pinned last.
+`docker compose up` and `scripts/deploy/vm-deploy.sh` both rerun it.
+The playbook worker needs no restart, because each run gets the pinned images from its deployment.
 No change needs a new pool or worker, because one docker pool serves every environment.
+
 The cost that remains comes from where the playbook library lives.
-Because it sits in this repository, a change to it also changes the backend and the images.
+Because `playbook-library` is in the Manta repository, a change to it also changes the backend image and the block image.
 [What Manta will become](../../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes how a playbook library is meant to reach a running system on its own.
 
 ## Scaling
@@ -229,12 +234,12 @@ Three values bound how many runs go at once, listed in the order you would reach
 
 Manta runs one worker of each kind.
 It sets the first of these limits on the playbooks pool, from the `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` variable.
-A run started beyond that limit waits in Prefect until a slot frees up.
+A run started beyond that limit [waits in Prefect](../platform/orchestration.md#how-many-playbooks-run-at-once) until a slot frees up.
 To keep one user from filling that queue, the backend refuses a run from a user who already has `MANTA_MAX_CONCURRENT_RUNS_PER_USER` active runs.
+
 The blocks pool has no limit of its own.
 One [memory limit and one CPU limit](../platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use) apply to every block container.
-A playbook runs one block at a time.
-So the blocks of all runs together use at most `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` times the memory limit.
+A playbook runs one block at a time, so the blocks of all runs together use at most `MANTA_MAX_CONCURRENT_PLAYBOOK_RUNS` times the memory limit.
 
 Because a long playbook holds a slot on the playbook worker for its whole length, the limits of the playbook pool follow the number of playbooks expected at once, not the number of steps.
 
@@ -243,13 +248,13 @@ That suits the expected load: many runs at once, such as twenty scenario variant
 
 Workers do not scale themselves, because a worker is a polling loop.
 One docker or Kubernetes worker starts many steps at once.
-The real bounds are the pool limit and the machine or cluster.
+The bounds are the pool limit and the machine or cluster.
 For a process pool, the worker replicas are the capacity.
 A tool such as KEDA could scale them on the length of Prefect's queue.
 Prefect Cloud offers serverless pools, which need no worker, but a self-hosted Prefect server has none.
 
-A `docker` pool, which the local stack uses, also suits a deployment on one virtual machine.
-It isolates each step in its own container, as Kubernetes does, without a cluster.
+The hosted instance uses the same `docker` pool as a laptop.
+That pool isolates each step in its own container, as Kubernetes does, without a cluster.
 
 ## Testing on each target
 
@@ -258,7 +263,7 @@ Each level of tests replaces one more part with a real one:
 - The `runner` unit tests replace `run_deployment` with a stub, so they need no Prefect server and no Docker daemon.
 - The `playbook` tests run playbooks in one process with `LocalBlockRunner`, on fake blocks.
 - The `playbook-library` tests run each block and a whole playbook on a tiny network.
-- The backend's integration tests start the Compose stack, with a real Prefect server, real Postgres, and a real object store.
+- The backend's integration tests start the services of the Compose stack, with a real Prefect server, real Postgres, and a real object store.
 
 The tests run on synthetic data that the test code generates, such as small PyPSA networks.
 Production grid data is never used outside production.

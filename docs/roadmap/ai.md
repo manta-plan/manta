@@ -16,7 +16,8 @@ An assistant then does work that would take an analyst hours.
 
 Manta is designed so that you can check everything the assistant does.
 It acts only through the actions that you can take yourself.
-A change waits for your approval.
+Currently it only reads.
+We plan for each change that it proposes to wait for your approval.
 Every number comes from a run that you can reproduce and audit.
 So an organisation in a security-critical sector, such as a grid operator, a utility, or a ministry, can use AI in a study that has to pass a review.
 
@@ -30,7 +31,7 @@ You can ask Rai two kinds of question:
 - A question about Manta, such as "What is a playbook?" or "How do I start a run?".
   Rai searches the documentation and lists the pages and sections that its answer draws on.
 - A question about your own runs, such as "Why did my last run fail?" or "What can I set in this playbook?".
-  Rai looks up the status, the steps, and the log of the run, or the settings of the playbook, and explains them in plain language.
+  Rai looks up your runs, the status, the steps, and the log of a run, or the settings of a playbook, and explains them in plain language.
 
 An answer that needed a lookup lists each lookup that Rai made.
 Currently Rai reads and explains, but you make every change yourself.
@@ -38,7 +39,7 @@ Currently Rai reads and explains, but you make every change yourself.
 
 Rai currently uses Gemini, a language model from Google.
 However, Rai is built with a flexible API that allows integrating Manta with other language models, including local ones.
-The operator deploying a Manta instance can switch the assistant on and pick its language model.
+The operator can pick the model, as [Any model provider](#any-model-provider) describes.
 
 ## What we plan
 
@@ -116,7 +117,7 @@ A run that an assistant proposed passes the same checks as a run that you set up
 
 Every tool runs as the signed-in user.
 Today that means Rai reads only your own runs.
-Manta also filters storage addresses and text that looks like a password or a key out of run data before the language model reads it.
+Manta also filters storage addresses and text that looks like a password or a key out of the result of each lookup of a run or a playbook before the language model reads it.
 We plan for each tool that changes something to show you the change and wait for your approval.
 The web app already shows each change of a scenario with its value before and after, so a change that an assistant proposes is reviewed in the same view as your own.
 
@@ -145,10 +146,14 @@ We plan to add a record of every action in Manta, with the user who took it and 
 
 Manta works with any language model that is served through the widely used OpenAI-compatible interface and supports tool calls.
 That includes a model that your organisation hosts on its own servers.
-Manta stores no conversation: your browser keeps it for the session.
-Each question goes to the model provider that the operator picked, with the earlier messages and the results of the lookups.
+The documentation search uses a second model, which turns text into vectors (an embedding model), and the operator picks its provider in the same way.
 
-An organisation that cannot send a study's data to an outside provider can therefore point Manta at a model inside its own network, or switch the assistant off.
+Manta stores no conversation and writes none to its logs.
+Your browser keeps the conversation in its tab for up to two hours after the last message and removes it when you sign out.
+Each question goes to the model provider that the operator picked, with the earlier messages and the results of the lookups.
+Each search of the documentation goes to the provider of the embedding model.
+
+An organisation that cannot send a study's data to an outside provider can therefore point Manta at models inside its own network, or switch the assistant off.
 
 ## What this means for you
 
@@ -163,4 +168,4 @@ The table below shows what each kind of reader gains, today and with the planned
 | Operators and security reviewers | You pick the model provider and can switch the assistant off. Manta limits each user's messages in a day. | You see every action of an assistant in the audit records, under the role of its user. |
 | Funders and decision makers | The studies you rely on stay reproducible, because no language model computes a result. | Analysts answer a follow-up question in minutes, with the run behind each answer on record. |
 
-This page describes which uses of AI are in Manta today, which arrive in M4, and why an answer from Manta's assistant can be checked.
+You can now tell the uses of AI that are in Manta today from the planned ones and judge how an answer from Manta's assistant can be checked.

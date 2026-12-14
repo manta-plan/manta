@@ -35,13 +35,13 @@ Because the block layer never imports the playbook layer, a block can depend on 
 ## The block class
 
 A block is a subclass of [`MantaBlock`](../../reference/playbook/api.md), with its work in a `run` method.
-Everything else a block states about itself is a class attribute: its environment, its settings with their types and defaults (its [configuration](../../user-guide/how-a-project-works.md)), and its dimensions.
+Everything else a block states about itself is a class attribute: its environment in `ENV`, its settings with their types and defaults (its [configuration](../../user-guide/how-a-project-works.md)) in `CONFIG`, and its dimensions in `DIMS`.
 Tools read these attributes without calling `run`.
 A process can also read them from the catalogue, without importing the class at all.
 
 `MantaBlock` checks a new subclass as soon as Python creates it.
-The subclass has to set its environment in `ENV` and its configuration in `CONFIG`.
-A block that leaves out either fails when Python imports it, not partway through a run.
+A subclass that implements `run` has to set `ENV` and `CONFIG`.
+A block class that leaves out either raises `BlockDefinitionError` when Python imports it, not partway through a run.
 
 Each step gets a fresh instance of its block, with no state left from an earlier run.
 
@@ -64,18 +64,19 @@ Each block declares the dimensions it requires, adds, removes, and excludes, suc
 To check a playbook, `playbook` starts from the dimensions the playbook lists in `initial_data`.
 It then applies the declarations of each step that runs with the given input values, in order, to work out which dimensions the data has before each step.
 If a step needs a dimension that the data does not have at that point, `playbook` reports the problem, with the step's path, before anything runs.
+A block excludes a dimension that it cannot run on, so a step that runs the block selects one member of that dimension with [`select`](../../reference/playbook/syntax.md#select).
 
 Because this check uses only the declarations, it works for blocks that the checking process cannot import.
 A playbook has to list its starting dimensions, because `playbook` works out the dimensions without reading the data record.
 The data record declares its dimensions in its schema, but a record is only a pointer to it.
-If the playbook lists a dimension that the record does not populate, the problem shows only when a block that needs the dimension runs.
+If the playbook lists a dimension that the data record does not populate, the problem shows only when a block that needs the dimension runs.
+We aim to drop `initial_data` once the backend can read the data record itself, as the [playbook syntax](../../reference/playbook/syntax.md) states under `initial_data`.
 
 ## Block names
 
-A playbook refers to its blocks by name, as strings such as `time_partition`.
-A name is all a playbook needs, because no single Python environment can import every block.
+A playbook refers to its blocks by name, as strings such as `time_partition`, because no single Python environment can import every block.
 
-A playbook library registers each block with `register_lazy`, as a name and the module that defines it.
+A playbook library registers each block with `register_lazy`, as a name and the location of its class, such as `playbook_library.time_partition:TimePartition`.
 A process learns which libraries to import from the `MANTA_BLOCK_SOURCES` environment variable.
 Importing a library then makes every name known without importing a single block module.
 `playbook_library` therefore imports in an environment with no PyPSA.
@@ -98,17 +99,18 @@ Manta currently reads a catalogue without checking the number.
     We plan to have the backend check `catalogue_version` when it starts and refuse a catalogue whose shape it cannot read, as [What Manta will become](../../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook) describes.
 
 A playbook step contains a `BlockSpec`: a block's description from the catalogue, plus the class itself where it can be imported.
-Building, checking, drawing, and dispatching a playbook need only the description.
+Building, checking, and dispatching a playbook need only the description.
 Only running a block needs the class.
 Asking for the class where it cannot be imported raises `BlockUnavailableError`, whose message states the environment the block needs.
 
 `playbook-library` generates its catalogue in its `pypsa` environment and commits it as `catalogue.json`.
-Its full test suite fails when the committed file no longer matches the blocks.
-The backend reads this committed file instead of importing PyPSA and passes it to `run-playbook` with every run.
+A test that runs in its `full` environment fails when the committed file no longer matches the blocks.
+The backend reads this committed file instead of importing PyPSA and passes it to `runner` with every run.
 
 ## How results move between steps
 
-Every step gets the record from the nearest step above it that ran.
+The first step gets the record that the run starts from.
+Every later step gets the record from the nearest step above it that ran.
 
 ```mermaid
 flowchart LR
@@ -151,8 +153,7 @@ A setting of the run replaces a value written in place.
 
 An input is a value that a user sets once for a whole run, with a type and an optional default.
 A step's `with` and `if` refer to an input through a `${{ inputs.<name> }}` expression.
-Through `if`, one input can switch steps on and off.
-Switching steps by input is the scenario analysis that Manta exists for.
+Through `if`, one input can switch steps on and off, so the same playbook can run a different kind of analysis.
 One input can also set the same value on several steps.
 In `capacity-expansion-plus-dispatch`, the input `solver_name` sets the solver of every optimisation step.
 
@@ -177,7 +178,7 @@ The cost is that a playbook cannot branch on the data, such as "run this step on
 `plan`, in `playbook.playbooks`, is the one function that works out which steps run and with which settings.
 Because checking, dispatching, and reporting a run's steps all use `plan`, they always agree on which steps run.
 A step that is switched off stays in the playbook.
-`GET /v1/runs/{uuid}/steps` reports it as `SKIPPED`.
+The backend's `GET /v1/runs/{run_uuid}/steps` route reports it as `SKIPPED`.
 
 ## Playbooks inside playbooks
 
@@ -194,7 +195,7 @@ It reports a problem inside one with the full path of step ids.
 `playbook` reads a locator through a `PlaybookLoader`, an interface rather than a file path.
 Manta currently has only a loader that reads files.
 No shipped playbook nests another.
-For a nested step, the steps endpoint reports the status `UNKNOWN`.
+For a step that is a nested playbook, `GET /v1/runs/{run_uuid}/steps` currently reports the status `UNKNOWN`.
 
 !!! note "Playbooks stored in Manta"
 
@@ -202,20 +203,12 @@ For a nested step, the steps endpoint reports the status `UNKNOWN`.
 
 ## Checking a playbook
 
-`find_playbook_issues` returns every problem with a playbook at once and raises nothing.
-Each issue has the path of its step and, where one is at fault, the path of the exact input or setting.
+`find_playbook_issues` returns the problems it finds with a playbook as one list and raises nothing.
+Each issue has the path of its step and, where one is at fault, the path of the input or setting.
 A user interface can then mark the right step and the right field.
 For each kind of check, see the [playbook syntax](../../reference/playbook/syntax.md#checking-a-playbook).
 
-When `find_playbook_issues` gets no input values, it runs only the checks that hold for any values.
-These checks find:
-
-- step ids that clash
-- inherited inputs whose names clash
-- expressions that refer to an input that does not exist
-- a nested playbook given an input it does not declare
-- a playbook inside itself
-
+When `find_playbook_issues` gets no input values, it runs only the checks that hold for any values, such as step ids that clash or an expression that refers to an input that does not exist.
 Every other check depends on which steps run, which in turn depend on the input values.
 
 Where a block can be imported, its own configuration checks its settings.

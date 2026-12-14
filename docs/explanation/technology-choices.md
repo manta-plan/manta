@@ -13,26 +13,27 @@ SPDX-License-Identifier: CC-BY-4.0
 This page explains the main technical choices behind Manta, which alternatives were considered, and what each choice costs.
 It is for everyone who is curious about Manta's design.
 It assumes you have read [The parts of Manta](parts.md).
-It covers the early decisions and the high-level choices that matter to readers outside the team, such as users and stakeholders.
+It covers the early decisions and the choices that matter to readers outside the team, such as users and stakeholders.
 The development team records its more technical decisions in [architecture decision records](../contributing/decisions/index.md).
 
 ## The technology of each part
 
 The table below shows the main technology of each part of Manta.
 
-| Part                 | Technology                                                                                       |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| Web app              | TypeScript and React                                                                             |
-| Backend              | Python 3.14, FastAPI, SQLAlchemy, and Alembic                                                    |
-| Modelling packages   | Python 3.12 or later, Pydantic, and pixi for the block environments                              |
-| Orchestration        | Prefect 3, with its own database on the shared Postgres server                                   |
-| Block execution      | A Prefect work pool of type `docker`, with one fresh container per step                          |
-| Application database | PostgreSQL                                                                                       |
-| Model data           | `datarecord` stores, which are Parquet files read through DuckDB, in an S3-compatible object store |
-| Object store         | SeaweedFS                                                                                        |
-| Identity provider    | Keycloak, over OpenID Connect                                                                    |
+| Part                               | Technology                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Web app                            | TypeScript and React                                                                               |
+| Backend                            | Python 3.14, FastAPI, SQLAlchemy, and Alembic                                                      |
+| Datarecord session                 | Python 3.14, FastAPI, and DuckDB                                                                   |
+| `playbook` and `playbook-library`  | Python 3.12 or later, Pydantic, and pixi for the block environments                                |
+| Runner                             | Python 3.12 or later and Prefect 3, which has its own database on the shared PostgreSQL server     |
+| Block execution                    | A Prefect work pool of type `docker`, with one fresh container per step                            |
+| Application database               | PostgreSQL                                                                                         |
+| Model data                         | `datarecord` stores, which are Parquet files read through DuckDB, in an S3-compatible object store |
+| Object store                       | SeaweedFS                                                                                          |
+| Identity provider                  | Keycloak, over OpenID Connect                                                                      |
 
-Every part except the web app is written in Python, the language that blocks are written in.
+Every part that the team writes, except the web app, is in Python, the language that blocks are written in.
 
 ## A web app
 
@@ -55,7 +56,7 @@ Open Energy Transition hosts the instance of the first public version.
 
 ## A container for each block
 
-Each block of a run runs in a container of its own.
+Each step of a run runs its block in a container of its own.
 A container is an isolated process, started from a packaged set of software (an image).
 
 We chose this for four reasons:
@@ -68,9 +69,11 @@ We chose this for four reasons:
 The alternative was to call the modelling framework from the backend, in one shared Python environment.
 That is simpler to build, but it ties Manta to one framework and to one set of dependencies.
 
-The costs are the time to start a container for each step and an image to build and publish for each environment.
+A container for each block has three costs.
+Each step takes time to start its container.
 A step whose output an earlier run already wrote starts no container, because Manta [reuses that output](platform/run-lifecycle.md#reusing-an-earlier-output).
-Data also moves between two steps through the object store, rather than in memory.
+Each environment requires an image that someone builds and publishes.
+Data moves between two steps through the object store, not in memory.
 [Environments and playbook libraries](playbooks/environments.md) explains how a block gets its image.
 
 ## Prefect
@@ -80,12 +83,11 @@ Data also moves between two steps through the object store, rather than in memor
 We chose Prefect for three reasons:
 
 - A workflow in Prefect is plain Python, the language of the blocks and the backend.
-- The same workflow runs in one process on a laptop, in Docker containers, or on Kubernetes.
-  Its code stays the same.
+- The same workflow runs in one process on a laptop, in Docker containers, or on Kubernetes, with no change to its code.
 - Prefect already stores and shows the state and the logs of every run, so Manta doesn't have to build that itself.
 
 We compared it with two other tools.
-Dagster is built around the datasets that a workflow produces, which fits a tool that runs any chain of blocks badly.
+Dagster is built around the datasets that a workflow produces, which does not fit a tool that runs any chain of blocks.
 Argo Workflows describes its workflows in YAML files and runs them only inside a Kubernetes cluster, so a developer could not run one on a laptop.
 
 Prefect has two costs.
@@ -100,7 +102,7 @@ Each block image contains Prefect.
     This section describes work that is not built yet.
     [What Manta will become](../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 
-Today Manta runs with Docker Compose, on a developer's laptop and on the single virtual machine that hosts the MVP for beta testing.
+Today Manta runs with Docker Compose, on a developer's laptop and on one virtual machine for each hosted instance.
 We plan to run it in production on Kubernetes, the open-source system that runs containers across a group of machines.
 
 We chose Kubernetes for two reasons:
@@ -124,7 +126,8 @@ We chose it for three reasons:
 - Each scenario and each block adds a layer and overwrites nothing, so every result can be traced to the model and the blocks that produced it.
 - A data record contains its own schema, so a record can be shared and read without Manta.
   The `playbook` package can also check, before a run starts, that the settings of each step name properties and coordinates that the record contains.
-- DuckDB queries the files where they are, on a server and in the browser, so the web app charts a result straight from the data record.
+- DuckDB reads the files where they are, in the object store, and also runs in the browser.
+  The web app sends each query from the browser to the user's [datarecord session](parts.md#datarecord-session), which reads the data record, so a chart comes straight from the data record.
 
 The alternative was to keep each model and each result as a file of the modelling framework, such as a PyPSA network file.
 That ties the platform to one framework.
@@ -140,15 +143,15 @@ The store has the interface of Amazon S3, which most storage services and tools 
 
 We chose an object store for two reasons:
 
-- Each step of a run starts in a new container with an empty disk and reads its input from the store, so no two machines share a disk.
+- Each step of a run starts in a new container with an empty disk and reads its input from the store, so no two machines have to share a disk.
 - Every cloud provider offers such a store, so a deployment can use the one it has.
-
-Today every instance runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as its object store, which has an Apache licence.
-We ruled out MinIO and Garage because of their AGPL licence, Ceph because it is heavy to run for a small instance, and RustFS because it was new.
 
 The alternative was a disk that every container shares.
 It is simpler on one machine, but it does not carry over to a cluster.
 An object store has a cost: every read and write of model data goes over the network, even when Manta runs on one machine.
+
+Today every instance runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as its object store, which has an Apache licence.
+We ruled out MinIO and Garage because of their AGPL licence, Ceph because it is heavy to run for a small instance, and RustFS because it was new.
 
 ## Keycloak
 
@@ -158,7 +161,7 @@ We chose it because sign-in is security-critical code that we did not want to wr
 Keycloak can also pass a sign-in to the identity provider that an organisation already runs, through configuration and with no change to Manta.
 The alternative was to build sign-in into the backend.
 
-Keycloak has a cost: it is a large service with a database of its own.
+Keycloak has a cost: it is a large service, with its own database on the shared PostgreSQL server.
 Even a small instance has to run and configure it.
 [What Manta will become](../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records) describes the planned sign-in through an organisation's own identity provider.
 
@@ -178,6 +181,6 @@ The alternative was a repository for each package, each with versions of its own
 
 One repository has two costs.
 A new block or a new modelling framework requires a change to Manta's repository.
-No package has a version of its own.
+No package is published with a version of its own.
 We plan to move `playbook-library` to a repository of its own, as [What Manta will become](../roadmap/what-manta-will-become.md#playbook-libraries-outside-this-repository) describes.
 A playbook then has to state which blocks it was written for, which is an [open question](../roadmap/open-questions.md#catalogue-versions-and-pinned-playbooks).

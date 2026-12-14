@@ -19,13 +19,12 @@ A question about how the team builds something inside Manta is an [issue on GitH
 
 ## Questions that hold up other work
 
-### Should a block declare fixed resources, or resources relative to its data? {#resource-requirements}
+### How should a block declare resources relative to its data? {#resource-requirements}
 
 A block is to declare the resources it needs, as [What Manta will become](what-manta-will-become.md#resource-requirements) states.
-The first form is decided.
-We plan for the author of a block to declare a fixed default, such as 8 CPUs and 32 GiB, and for a user to override it in the web app.
+The first form is decided: the author of a block declares a fixed default, such as 8 CPUs and 32 GiB, which a user can override in the web app.
 
-A declaration relative to the data, such as memory per snapshot and per bus, gives each run what it needs but costs considerably more work.
+A declaration relative to the data, such as memory per snapshot and per bus, gives each run what it needs but costs more work.
 Our goal beyond the fixed default is for a block author to declare resources that way.
 The form of such a declaration is open.
 
@@ -38,8 +37,7 @@ Later, that infrastructure also holds confidential client data.
 Who may publish a block is decided for the first milestones:
 
 - In the MVP, the Manta team writes every block.
-  Every block is in Manta's repository.
-  So each block passes the project's code review.
+  Every block is in Manta's repository, so each block passes the project's code review.
 - We expect the same in milestone M4.
   `playbook-library` is likely to move to a repository of its own, which the community owns as it owns Manta.
   A contributed block then passes peer review and security checks in that repository.
@@ -52,7 +50,7 @@ These questions are open:
 - What may a step reach?
   The planned network policy allows the Prefect API and the object store only, with no internet and no application database.
 - Which records may a step read?
-  Credentials scoped to one run would limit what a careless or hostile block can reach.
+  The planned credentials cover the data of one run only, which limits what a careless or hostile block can reach.
 - How does Manta know an image is safe?
   Signing, provenance, and scanning are candidates.
   Someone also has to answer for a vulnerable dependency.
@@ -61,7 +59,7 @@ These questions are open:
   Who maintains a block after its author leaves?
 
 These questions matter little while Manta uses public data and blocks that the team reviews.
-But because they shape the architecture more than any other security question, answering them late costs the most.
+But the answers shape the architecture, so a late answer costs more to build.
 [Trust boundaries](../explanation/deployment/trust-boundaries.md) describes whose code runs where today.
 
 ## Design questions
@@ -98,22 +96,24 @@ Or it could keep them apart from the ones users write and version them elsewhere
 Currently, `MANTA_ENV_IMAGES` maps each environment to an image that contains a whole playbook library.
 The local stack builds that image when it starts, but the hosted instance pulls it from a registry.
 A third party who adds a modelling framework therefore needs a change to Manta's repository and a rebuild of its images.
+We plan for each playbook library to build and publish an image of its own, as [What Manta will become](what-manta-will-become.md#playbook-libraries-outside-this-repository) states.
+How Manta then chooses the image for a step is open.
 
 One option is to resolve each step's environment when it runs.
-A step's container would fetch exactly the blocks its playbook names, from whichever library publishes them.
-`MantaBlock.MANIFEST`, `EnvironmentSpec.manifest`, and `EnvironmentSpec.image` exist for this, but nothing currently uses them.
+A step's container would fetch only the blocks its playbook names, from whichever library publishes them.
+`MantaBlock.MANIFEST`, `EnvironmentSpec.manifest`, and `EnvironmentSpec.image` exist for this, but no part of Manta currently chooses an image from them.
 This option needs a way to fetch a library and a cached environment underneath, because installing a solver stack takes minutes.
 
 Once every environment is an image, `MANIFEST` could be dropped, or read as where to build the image from.
-Either way, `runner.config.exec_image` is the one place where an environment name becomes an image, so the option changes only that function and adds a way to fetch a library.
+Either way, `runner.config.exec_image` is the one function that turns an environment name into an image, so the option changes only that function and adds a way to fetch a library.
 
 ### Can a condition ever read data? {#conditions-on-data}
 
-An `if` condition can refer only to inputs, never to the data.
-That restriction makes a playbook checkable before it runs.
+An `if` condition can refer only to the inputs of a playbook, never to the data.
+That restriction lets Manta check a playbook before it runs, because the input values alone set which steps run.
 It also rules out a step such as "run only if the network has more than 100 buses".
 If the restriction cannot stay for good, something has to replace it without losing the checks before a run.
-Nothing currently needs a condition on data.
+No playbook in `playbook-library` currently needs a condition on data.
 
 ## When a change answers a question
 

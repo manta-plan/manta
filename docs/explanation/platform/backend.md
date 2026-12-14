@@ -38,14 +38,16 @@ flowchart LR
     routes --> runs["RunService"]
     runs --> playbooks
     runs --> storage["S3FileStorageService"]
-    auth -- "log in,<br/>verify tokens" --> keycloak["Keycloak"]
+    auth -- "Log in,<br/>verify tokens" --> keycloak["Keycloak"]
     auth --> db[("Postgres")]
     projects --> db
+    projects --> runs
+    projects --> storage
     runs --> db
-    runs -- "start flow runs,<br/>read states and logs" --> prefect["Prefect server"]
-    runs -- "deployment name,<br/>catalogue encoding" --> runner["runner"]
-    playbooks -- "build and check<br/>a playbook" --> framework["playbook"]
-    playbooks -- "shipped playbooks<br/>and catalogue" --> library["playbook-library"]
+    runs -- "Start flow runs,<br/>read states and logs" --> prefect["Prefect server"]
+    runs -- "Deployment name,<br/>catalogue encoding" --> runner["runner"]
+    playbooks -- "Build and check<br/>a playbook" --> framework["playbook"]
+    playbooks -- "Shipped playbooks<br/>and catalogue" --> library["playbook-library"]
     storage -- "S3 API" --> s3[("Object store")]
     routes --> stores["DatarecordStoreService"]
     routes --> references["DatarecordReferenceService"]
@@ -69,33 +71,33 @@ flowchart LR
     feedback -- "Feedback" --> script["Feedback web app<br/>(Google Apps Script)"]
 ```
 
+`AuthService` logs a user in through Keycloak.
+The token of each later request is checked by `authenticated_user`, a function in the same file, `services/auth_service.py`.
+`ProjectService` creates, lists, updates, and deletes a user's projects.
+To delete a project, it also deletes the project's flow runs through `RunService` and its files through `S3FileStorageService`.
+
 `PlaybookService` serves the playbooks that `playbook-library` ships.
 It lists them, returns one with each step's block summary and settings schema from the catalogue, and checks a set of input values and settings against one.
 Before it starts a run, `RunService` checks the input values and settings through `PlaybookService` and checks that the starting revision exists in the project's storage.
-It then starts the `run-playbook` flow run and records it.
-Later, it reads the run's state, steps, log, and the output record of each step back.
-`AuthService` logs a user in through Keycloak and checks each request's token.
+It then starts the `run-playbook` flow run in Prefect and records it in the `runs` table.
+Later, it reads the run's state, its steps, its log, and the output data record of each step back from Prefect.
 
 `DatarecordStoreService` lists a project's data records (`datarecord` stores) and the revisions of one store, which it reads from the object store through `datarecord`.
 `DatarecordReferenceService` creates, edits, and deletes the named references of a store, such as the reference of a scenario.
 `DatarecordCommitService` saves a user's changes as a new revision: the backend claims the revision, the user's datarecord session writes it, and the backend moves the scenario's reference to it.
 
 `DatarecordSessionService` starts and stops the datarecord sessions, one container per user and project, and keeps each in the `datarecord_sessions` table.
-It sends the revisions that a user queries to the session's internal API.
-Every backend process runs its sweep once a minute, which stops the sessions that have not been used for longer than `DATARECORD_SESSION_MAX_IDLE_MINUTES`.
+It tells the session which revisions a user queries, through the session's internal API.
+Every worker process of the backend sweeps the sessions once a minute and stops each one that has not been used for longer than `DATARECORD_SESSION_MAX_IDLE_MINUTES`.
 `QuackAuthService` answers Caddy's check of each `/quack` request with the address of the user's session.
 
 `DashboardService` and `SavedElementService` keep a project's dashboards and saved elements in Postgres.
-`ChatService` sends the messages of the chat to a language model API and searches an index of the docs in a second Postgres server, `vector-postgres`.
+`ChatService` sends the messages of the chat to a language model API.
+When the language model asks for them, it reads the user's runs through `RunService` and searches an index of the docs in a second Postgres server, `vector-postgres`.
 `FeedbackService` forwards the feedback that a user sends to a Google Apps Script web app, which appends it to a Google Sheet.
 
-The backend reads the catalogue and the playbooks from `playbook-library` but never runs a block.
-It currently stores no playbook of its own and serves neither the catalogue nor a drawing of a playbook.
+The backend currently stores no playbook of its own and serves neither the catalogue nor a drawing of a playbook.
 We plan to [store playbooks in each project](../../roadmap/what-manta-will-become.md#playbooks-that-users-write) and to add [routes that return the catalogue and a drawing of a playbook](../../roadmap/what-manta-will-become.md#a-drawing-of-a-playbook).
-
-!!! info "See also"
-
-    [Contributing: Backend](../../contributing/backend.md#coding-standards) sets out the backend's layers: routes, services, entities, and the request and result models.
 
 ## The layers of the backend
 
@@ -108,7 +110,7 @@ The request models, in `routes/v1/requests/`, sit beside their routes, because a
 
 A service, in `services/`, is a class that holds the business logic for one kind of thing, such as runs or data record stores.
 FastAPI's dependency injection creates it for each request, together with the services and the database session it depends on.
-A service returns a result model from `services/results/`, but never an entity.
+A service returns a result model from `services/results/` to its route, but never an entity.
 The result models are shared by every version of the API.
 
 An entity, in `entities/`, is a business entity stored as a row in Postgres, such as a user, a project, or a run.
@@ -128,9 +130,8 @@ A service assumes that the request model has already checked the shape of the re
 
 ## What the backend never does
 
-The backend serves the REST API.
-Four things stay outside it: modelling code, solvers, run state, and calls from a run.
-Each follows from a [design principle on Architecture](architecture.md#design-principles).
+Four things stay outside the backend: modelling code, solvers, run state, and calls from a run.
+The first three follow from the [design principles on Architecture](architecture.md#design-principles).
 
 The backend never runs modelling code.
 It reads the catalogue and the playbooks from `playbook-library`, but a block runs only in its block container.
@@ -139,10 +140,10 @@ The cost is that the backend cannot answer a question that needs a block, such a
 [Where a playbook is checked](run-lifecycle.md#where-a-playbook-is-checked) shows what each place can catch.
 
 The backend installs no solver and no modelling framework.
-It depends on `playbook`, `playbook-library`, and `runner`.
+It depends on three of Manta's packages: `playbook`, `playbook-library`, and `runner`.
 None of them installs PyPSA or a solver, because a block's dependencies are in the image of its environment.
 The backend image stays small.
-An update to PyPSA or a solver needs no new backend.
+An update to PyPSA or a solver needs no new backend image.
 
 The backend keeps no run state of its own.
 A `runs` row links a run to its Prefect flow run.
@@ -150,7 +151,7 @@ The backend reads the run's state from Prefect on every request, so the two neve
 The cost is that every request about a run waits for Prefect and that the backend cannot list runs by state without asking Prefect.
 The one exception is the example run in a new account's Example project, whose row has a `snapshot` of its state, steps, and logs, because that run never ran in the deployment's Prefect.
 
-The workers and the block containers never call the backend.
+The Prefect workers and the block containers never call the backend.
 Because `runner` has no client for the backend's API, a run carries on while the backend restarts.
 For the same reason, a block container needs no credentials for that API.
 The backend learns how a run is going only by asking Prefect.
