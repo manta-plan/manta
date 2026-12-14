@@ -115,7 +115,6 @@
               "threads": {
                 "default": 0,
                 "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
-                "maximum": 8,
                 "minimum": 0,
                 "title": "Threads",
                 "type": "integer"
@@ -234,7 +233,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
@@ -378,7 +377,6 @@
               "threads": {
                 "default": 0,
                 "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
-                "maximum": 8,
                 "minimum": 0,
                 "title": "Threads",
                 "type": "integer"
@@ -497,7 +495,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
@@ -640,7 +638,6 @@
               "threads": {
                 "default": 0,
                 "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
-                "maximum": 8,
                 "minimum": 0,
                 "title": "Threads",
                 "type": "integer"
@@ -759,7 +756,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
@@ -935,7 +932,6 @@
               "threads": {
                 "default": 0,
                 "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
-                "maximum": 8,
                 "minimum": 0,
                 "title": "Threads",
                 "type": "integer"
@@ -1000,8 +996,8 @@
               "scale": {
                 "default": 0.001,
                 "description": "Scale of shed load against the model's power unit. The default 1e-3 measures shed load\nin kW where the model uses MW.",
-                "exclusiveMinimum": 0.0,
-                "maximum": 1.0,
+                "exclusiveMinimum": 1e-06,
+                "maximum": 1000000.0,
                 "title": "Scale",
                 "type": "number"
               }
@@ -1053,14 +1049,14 @@
                 "exclusiveMinimum": 0,
                 "maximum": 8784,
                 "title": "Horizon Hours",
-                "type": "number"
+                "type": "integer"
               },
               "overlap_hours": {
                 "default": 168,
                 "description": "Hours that each window shares with the next, so each window moves forward by\n`horizon_hours` less this.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, it counts clusters instead, as `horizon_hours` does. Results of the\noverlapping snapshots are superseded by those of the next window.",
                 "minimum": 0,
                 "title": "Overlap Hours",
-                "type": "number"
+                "type": "integer"
               }
             },
             "title": "Rolling Horizon Optimisation",
@@ -1078,7 +1074,7 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
                 "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
