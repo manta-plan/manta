@@ -17,6 +17,9 @@ import { MantaLogo } from "../features/auth/components/manta-logo";
 // background to the photo once it loads on a slow network.
 const authBackgroundColor = "#42645e";
 
+const betaSignUpUrl =
+  "https://docs.google.com/forms/d/1a3C9lAmR_fnGccWKxNfFPi3d55-S6RnhZavn2dKfPYA/viewform";
+
 export function LoginPage() {
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   // Which sign-in is in flight, so only its button shows a spinner while both
@@ -176,6 +179,18 @@ export function LoginPage() {
             </AuthButton>
           </div>
         ) : null}
+
+        <p className="mt-4 text-center text-[12px] text-slate-500">
+          No account yet?{" "}
+          <a
+            href={betaSignUpUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary font-medium hover:underline"
+          >
+            Sign up for beta.
+          </a>
+        </p>
       </section>
     </main>
   );
