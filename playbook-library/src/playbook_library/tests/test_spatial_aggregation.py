@@ -20,12 +20,18 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 import numpy as np
 import pandas as pd
 from datarecord import Revision, Workspace
+from playbook.blocks.run import run_block
 from pypsa.clustering.spatial import aggregateoneport
 from pypsa.geo import haversine_pts
 
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.pypsa_configs import Aggregation, PyPSAOptimizeSchema
-from playbook_library.pypsa_helpers import optimize_network, to_network, write_aggregated_results
+from playbook_library.pypsa_helpers import (
+    apply_decided_capacities,
+    optimize_network,
+    to_network,
+    write_aggregated_results,
+)
 from playbook_library.pypsa_spatial_aggregation import (
     HELD,
     SpatialMaps,
@@ -343,6 +349,25 @@ def test_merging_lines_above_their_s_nom_max_raises(aggregation, members, store_
 
     with pytest.raises(ValueError, match=rf"`s_nom_max` into \['{members[0]}'\]"):
         aggregate_network(to_network(rev), rev, aggregation)
+
+
+@pytest.mark.parametrize(
+    ("aggregation", "members"),
+    [
+        pytest.param(ZONES, ["ac", "db"], id="by-zone"),
+        pytest.param(CARRIERS, ["ab", "ab2"], id="by-carrier"),
+    ],
+)
+def test_lines_decided_a_hair_below_their_s_nom_min_merge(aggregation, members, store_revision):
+    """Lines a solve kept at their minimum, read back a rounding error below it, still merge."""
+    n = new_parallel_network()
+    n.lines.loc[members, ["s_nom_min", "s_nom_max"]] = [[100.0, 150.0], [300.0, 400.0]]
+    n.lines.loc[members, "s_nom_extendable"] = True
+    apply_decided_capacities(n, pd.Series([100.0 - 1e-12, 300.0 - 1e-12], index=members))
+    rev = store_revision(set_status(n), "decided")
+    merged = aggregate_network(to_network(rev), rev, aggregation)
+
+    assert merged.lines.loc[members[0], "s_nom_max"] == pytest.approx(400.0)
 
 
 @pytest.mark.parametrize(
@@ -1510,11 +1535,12 @@ def _imbalance(n: pypsa.Network, segments: np.ndarray) -> pd.Series:
 
 
 @pytest.mark.parametrize(
-    ("record_name", "spatial", "n_hours"),
+    ("record_name", "selection", "spatial", "n_hours"),
     [
-        pytest.param("zoned_record", {"bus": "zone", "entity": "carrier"}, 3, id="zoned"),
+        pytest.param("zoned_record", {}, {"bus": "zone", "entity": "carrier"}, 3, id="zoned"),
         pytest.param(
             "hrv_svn_aggregated",
+            {"period": "2050"},
             {"bus": "country", "entity": "technology_group"},
             72,
             marks=pytest.mark.slow,
@@ -1523,15 +1549,19 @@ def _imbalance(n: pypsa.Network, segments: np.ndarray) -> pd.Series:
     ],
 )
 def test_solving_by_every_aggregation_writes_results_as_solving_by_time_alone(
-    record_name, spatial, n_hours, request
+    record_name, selection, spatial, n_hours, request
 ):
     """The expanded results balance every bus over each stretch of time as the results of
     the time aggregation alone do."""
     rev = _run(
         TimePartition, {"name": "agg", "n_hours": n_hours}, request.getfixturevalue(record_name)
     )
-    by_time = _run(OvernightCapacityExpansion, {"aggregation": {"snapshot": "agg"}}, rev)
-    merged = _run(OvernightCapacityExpansion, {"aggregation": {"snapshot": "agg", **spatial}}, rev)
+    by_time = run_block(
+        OvernightCapacityExpansion({"aggregation": {"snapshot": "agg"}}), rev, selection
+    )
+    merged = run_block(
+        OvernightCapacityExpansion({"aggregation": {"snapshot": "agg", **spatial}}), rev, selection
+    )
 
     assert merged.ancestry() == [*rev.ancestry(), merged.id]
     assert len(snapshot_frame(merged.record)) == len(to_network(rev).snapshots)

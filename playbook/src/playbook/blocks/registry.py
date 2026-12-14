@@ -85,12 +85,14 @@ class BlockDescription(BaseModel):
     """The block's settings, as a JSON schema."""
 
     @field_serializer("dims")
-    def _serialise_dims(self, dims: BlockDims) -> dict[str, list[str]]:
+    def _serialise_dims(self, dims: BlockDims) -> dict[str, list[str] | bool]:
         # Sorted, so that two runs of the same environment produce the same file.
         return {
             "requires": sorted(dims.requires),
             "adds": sorted(dims.adds),
             "removes": sorted(dims.removes),
+            "excludes": sorted(dims.excludes),
+            "selectable": dims.selectable,
         }
 
     @classmethod

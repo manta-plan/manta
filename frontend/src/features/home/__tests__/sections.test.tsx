@@ -9,7 +9,7 @@ import type { State } from "swr";
 import { describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import type { ProjectResponse } from "../api";
-import { projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
+import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
 import { DataCatalogSection } from "../sections/data-catalog-section";
 import { ProjectsSection } from "../sections/projects-section";
@@ -58,6 +58,45 @@ describe("ProjectsSection", () => {
     const readyCards = [...ready.matchAll(cardBody)].map((match) => match[1]);
     expect(readyCards).toHaveLength(1);
     expect([...loading.matchAll(cardBody)].map((match) => match[1])).toEqual(readyCards);
+  });
+
+  it("keeps a project closed, with a progress bar, until it is prepared", () => {
+    const html = render(<ProjectsSection />, [[projectsKey("user-a"), [project]]]);
+
+    expect(html, "the card shows the wait").toContain('role="progressbar"');
+    expect(html, "the card is marked busy").toContain('aria-busy="true"');
+    expect(html, "the progress is announced as unknown").not.toContain("aria-valuenow");
+    expect(html, "a stable region announces the state").toContain("Preparing Example project");
+    expect(html, "no way into a project that is not prepared").not.toContain(
+      'href="/project/uuid-a"',
+    );
+  });
+
+  it("opens a prepared project", () => {
+    const html = render(<ProjectsSection />, [
+      [projectsKey("user-a"), [project]],
+      [projectReadyKey("user-a", "uuid-a"), true],
+    ]);
+
+    expect(html).toContain('href="/project/uuid-a"');
+    expect(html, "the bar goes once the project is prepared").not.toContain('role="progressbar"');
+  });
+
+  it("lets a project whose preparation failed be opened and retried", () => {
+    const cache = new Map<string, State>([
+      [unstable_serialize(projectsKey("user-a")), { data: [project] }],
+      [unstable_serialize(projectReadyKey("user-a", "uuid-a")), { error: new Error("down") }],
+    ]);
+    const html = renderToString(
+      <SWRConfig value={{ provider: () => cache }}>
+        <Router ssrPath="/">
+          <ProjectsSection />
+        </Router>
+      </SWRConfig>,
+    );
+
+    expect(html, "a failed warm-up does not lock the project").toContain('href="/project/uuid-a"');
+    expect(html).toContain("Retry");
   });
 
   it("shows the cached projects at once", () => {

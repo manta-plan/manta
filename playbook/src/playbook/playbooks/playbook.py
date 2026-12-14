@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ConfigDict, Field
 
 from playbook.blocks import BlockSpec, RevisionRef
-from playbook.playbooks.syntax import InputSpec, Strict
+from playbook.playbooks.syntax import Expr, InputSpec, Strict
 
 if TYPE_CHECKING:
     from playbook.blocks import Catalogue, RecordContents
@@ -31,7 +31,9 @@ class _StepBase(Strict):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     id: str
-    if_: str | None = Field(None, alias="if")
+    if_: Expr | None = Field(None, alias="if")
+    select: dict[str, str | int] = Field(default_factory=dict)
+    """The member of each named dimension that the step, and every step inside it, runs on."""
 
 
 class BlockStep(_StepBase):

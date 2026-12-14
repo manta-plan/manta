@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -15,13 +16,14 @@ from uuid import UUID
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from datarecord_session.changeset import RefusedError, refusal
 from datarecord_session.config import Settings
 from datarecord_session.packs import Pack
 from datarecord_session.session import (
+    Build,
     CommitRequest,
     NotFoundError,
     Registration,
@@ -62,6 +64,35 @@ class RegistrationDetail(Registered):
 
 class Committed(BaseModel):
     manifest: dict[str, Any]
+
+
+def _line(line: dict[str, Any]) -> bytes:
+    return json.dumps(line, separators=(",", ":")).encode() + b"\n"
+
+
+def _result(registration: Registration, name: str) -> dict[str, Any]:
+    detail = RegistrationDetail.of(name, registration)
+    return {"type": "result", "result": detail.model_dump(mode="json")}
+
+
+async def _stream(
+    lines: AsyncIterator[dict[str, Any] | Registration],
+    first: dict[str, Any] | Registration,
+    name: str,
+) -> AsyncIterator[bytes]:
+    pending: list[dict[str, Any] | Registration] = [first]
+    while True:
+        for line in pending:
+            yield _line(_result(line, name) if isinstance(line, Registration) else line)
+        pending = []
+        try:
+            pending.append(await anext(lines))
+        except StopAsyncIteration:
+            return
+
+
+async def _existing(registration: Registration) -> AsyncIterator[Registration]:
+    yield registration
 
 
 def not_found(request: Request, exc: Exception) -> JSONResponse:
@@ -129,9 +160,15 @@ def create_app(settings: Settings) -> FastAPI:
     async def names() -> list[str]:
         return await session.call(session.names)
 
-    @app.put("/registrations/{name}")
-    async def register(name: RegistrationName, request: RegistrationRequest) -> RegistrationDetail:
-        return RegistrationDetail.of(name, await session.call(session.register, name, request))
+    @app.put("/registrations/{name}", response_class=StreamingResponse)
+    async def register(name: RegistrationName, request: RegistrationRequest) -> StreamingResponse:
+        """Builds or joins the registration, and streams NDJSON: `step` lines, then one `result`
+        line with the registration's description, or one `error` line. A failure before the first
+        line answers its status code."""
+        outcome = await session.registration(name, request)
+        lines = outcome.lines() if isinstance(outcome, Build) else _existing(outcome)
+        first = await anext(lines)
+        return StreamingResponse(_stream(lines, first, name), media_type="application/x-ndjson")
 
     @app.get("/registrations/{name}")
     async def get(name: RegistrationName) -> RegistrationDetail:

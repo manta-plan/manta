@@ -2,9 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { listRevisions } from "./api";
+import { pickStore } from "../default-store";
+import { listRevisions, listStores } from "./api";
 import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
-import { registerDiff, registerView } from "./registrations";
+import type { DiffPair } from "./handle";
+import { registerView } from "./registrations";
 import type { Manifest, RecordInfo, Revision } from "./types";
 
 // A project's store as the app sees it: the store's references as scenarios
@@ -101,6 +103,26 @@ export async function loadRecordInfo(
 }
 
 /**
+ * A project's store as the app sees it, with its default scenario registered: the one `store`
+ * names, else the one pickStore chooses. The home page runs it to prepare a project before it is
+ * opened, and the registration is shared with the load that follows.
+ */
+export async function loadProjectRecordInfo(
+  project: string,
+  store: string | null,
+  signal: AbortSignal,
+): Promise<RecordInfo> {
+  const stores = await listStores(project);
+  signal.throwIfAborted();
+  // A store the project no longer has (a name from before stores were copied into projects) is
+  // replaced like an unnamed one: see pickStore.
+  const name = pickStore(stores, store);
+  const summary = stores.find((item) => item.name === name);
+  if (!summary) throw new Error("The project has no data store.");
+  return loadRecordInfo(project, summary, signal);
+}
+
+/**
  * The record with the scenarios and run results the store has gained since it was loaded, or
  * the same record when it has gained none. What is already open stays open.
  */
@@ -133,23 +155,17 @@ export function forkPoint(
   return null;
 }
 
-// What each scenario changed, by scenario name: the prefix of a diff
-// registration of the scenario against its fork point with the scenario it
-// was made from.
-export async function registerScenarioDiffs(
-  project: string,
-  info: RecordInfo,
-): Promise<ReadonlyMap<string, string>> {
+// What each scenario changed, by scenario name: the revisions of a diff of the
+// scenario against its fork point with the scenario it was made from. The diff
+// is registered when a read of it first needs it, by the RecordHandle.
+export function scenarioDiffs(info: RecordInfo): ReadonlyMap<string, DiffPair> {
   const byName = new Map(info.revisions.map((revision) => [revision.name, revision]));
-  const diffs = await Promise.all(
-    info.revisions.map(async (revision): Promise<[string, string][]> => {
-      const parent = revision.kind === "scenario" && revision.parent && byName.get(revision.parent);
-      if (!parent) return [];
-      const before = forkPoint(info.lineage, revision.id, parent.id);
-      if (!before) return [];
-      const registration = await registerDiff(project, info.id, revision.id, before);
-      return [[revision.name, registration.prefix]];
-    }),
-  );
-  return new Map(diffs.flat());
+  const diffs: [string, DiffPair][] = [];
+  for (const revision of info.revisions) {
+    const parent = revision.kind === "scenario" && revision.parent && byName.get(revision.parent);
+    if (!parent) continue;
+    const before = forkPoint(info.lineage, revision.id, parent.id);
+    if (before) diffs.push([revision.name, { after: revision.id, before }]);
+  }
+  return new Map(diffs);
 }

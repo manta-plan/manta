@@ -59,7 +59,9 @@ class GetPlaybookResult(BaseModel):
 
     doc: PlaybookDoc
     """The playbook as its author wrote it, with each nested playbook written out in
-    place. The `if` and `with` of each step are as written: no expression is evaluated."""
+    place. The `if` and `with` of each step are as written, and no expression is
+    evaluated. The one exception is a setting that this installation sets for every
+    run: under a CPU limit on the block containers, the solver threads of a step."""
 
     blocks: dict[str, PlaybookBlockResult]
     """Each block that a step of this playbook or of its nested playbooks runs, by
@@ -90,7 +92,7 @@ class PlaybookIssueResult(BaseModel):
 
     setting_path: list[str | int] | None
     """Where in the settings of the step at `step_path` the problem is, as keys (and
-    list indexes) from the top of those settings, e.g. `["optimize_config", "horizon"]`.
+    list indexes) from the top of those settings, e.g. `["optimize_config", "horizon_hours"]`.
     None for a problem that is not about one setting, such as a missing dimension."""
 
 

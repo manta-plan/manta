@@ -5,15 +5,18 @@
 import pandas as pd
 import pypsa
 from datarecord import Revision
-from playbook.blocks.core import BlockDims, MantaBlock
+from playbook.blocks.core import BlockDims
 from pydantic import ConfigDict
 
 from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
 from playbook_library.pypsa_helpers import (
     BUILT_COMPONENTS,
+    Capacities,
+    PyPSABlock,
     investment_periods,
     nominal_attr,
     optimize_network,
+    pin_capacity,
     prepare_network,
     remove_other_period_constraints,
     remove_unbuilt_cohorts,
@@ -34,14 +37,15 @@ class MyopicCapacityExpansionConfig(PyPSAOptimizeBlockConfig):
     model_config = ConfigDict(title="Myopic Foresight Capacity Expansion")
 
 
-class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
+class MyopicCapacityExpansion(PyPSABlock[MyopicCapacityExpansionConfig]):
     """Decide what to build one investment period at a time, in order.
 
     Each period sees only what came before it, so decisions are made without
     knowledge of later periods - closer to how investment actually happens. No period
     keeps a cohort of an earlier build year that an earlier period solved did not build,
-    so the first period starts from what exists alone. Storage starts each period afresh,
-    or cycles within it.
+    so the first period starts from what exists alone. Only what this block built in the
+    periods before counts as built: it ignores the optimal capacities of earlier
+    revisions (`Capacities.EXPAND`). Storage starts each period afresh, or cycles within it.
 
     The network is merged by the aggregation once, and every period is solved on the
     merged network. The results of all periods are then expanded to every bus, asset and
@@ -57,15 +61,15 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
     ENV = "pypsa"
     CONFIG = MyopicCapacityExpansionConfig
     DIMS = BlockDims(requires=frozenset({"snapshot", "period"}))
+    CAPACITIES = Capacities.EXPAND
 
     @staticmethod
     def add_brownfield(n: pypsa.Network, previous: pypsa.Network) -> None:
         """Carry what `previous` built into `n`, the network of the next investment period.
 
         Every extendable asset of an earlier build year that was active in the investment
-        period of `previous` keeps the capacity built there and can no longer be extended,
-        whatever its lifetime. Its minimum capacity becomes that capacity too, so it never
-        meets a minimum above what was built.
+        period of `previous` keeps the capacity built there, pinned as `pin_capacity` pins
+        it, whatever its lifetime.
         """
         (period,) = n.investment_periods
         for c in n.components[BUILT_COMPONENTS]:
@@ -75,10 +79,7 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
             before = previous.c[c.name].static[active]
             earlier = static.index[static[attr + "_extendable"] & (static.build_year < period)]
             fixed = earlier.intersection(before.index)
-            built = before.loc[fixed, attr + "_opt"]
-            static.loc[fixed, attr] = built
-            static.loc[fixed, attr + "_min"] = built
-            static.loc[fixed, attr + "_extendable"] = False
+            pin_capacity(static, attr, before.loc[fixed, attr + "_opt"])
 
     @staticmethod
     def storage_per_period(n: pypsa.Network) -> None:
@@ -160,7 +161,7 @@ class MyopicCapacityExpansion(MantaBlock[MyopicCapacityExpansionConfig]):
             n_period = self.period_network(n_agg, period)
             if previous is not None:
                 self.add_brownfield(n_period, previous)
-            remove_unbuilt_cohorts(n_period)
+            remove_unbuilt_cohorts(n_period, period)
             remove_unbound_limits(n_period)
             previous = self.optimize(n_period)
             periods.append(self.results(previous))

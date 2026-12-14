@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import NoReturn
 from unittest.mock import MagicMock
@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from botocore.exceptions import ClientError
 from fastapi import HTTPException
+from playbook.blocks import RevisionRef
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
 from prefect.states import (
@@ -86,6 +87,7 @@ def _library_playbook_service() -> PlaybookService:
 
 
 _MYOPIC_INPUTS = {"expansion_mode": "myopic"}
+_UNOFFERED_INPUTS = {"expansion_mode": "greenfield"}
 
 
 def _dispatched(inputs: dict | None = None) -> dict:
@@ -96,6 +98,17 @@ def _dispatched(inputs: dict | None = None) -> dict:
         "playbook": playbook.to_doc().model_dump(mode="json", by_alias=True, exclude_unset=True),
         "inputs": inputs or {},
     }
+
+
+def _fake_log(message: str, second: int = 0):
+    """A Prefect log record, logged `second` seconds after 09:07:59 in a zone an hour
+    ahead of UTC."""
+    logged = datetime(2026, 12, 9, 9, 7, 59, tzinfo=timezone(timedelta(hours=1)))
+    return SimpleNamespace(message=message, timestamp=logged + timedelta(seconds=second))
+
+
+_TWO_LOG_LINES = ["[2026-12-09 08:07:59 UTC] line 1", "[2026-12-09 08:08:00 UTC] line 2"]
+"""The lines of `_fake_log("line 1")` and `_fake_log("line 2", second=1)`."""
 
 
 def _fake_flow_run(state_type: str):
@@ -209,7 +222,7 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
     inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"period": 2050}}
+    settings = {"expansion_overnight": {"aggregation": {"ungrouped": "drop"}}}
 
     # When
     service.create_run(
@@ -227,65 +240,66 @@ def test_create_run_dispatches_and_persists_the_given_inputs_and_settings(
     parameters = dispatch.call_args.kwargs["parameters"]
     assert parameters["inputs"] == inputs
     written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
-    assert written["expansion_overnight"]["period"] == 2050
+    assert written["expansion_overnight"]["aggregation"]["ungrouped"] == "drop"
     # ...and the run keeps both as they were sent
     persisted_run = db.add.call_args.args[0]
     assert persisted_run.inputs == inputs
     assert persisted_run.settings == settings
 
 
-def test_create_run_merges_the_settings_over_the_default_settings_and_into_with(
+def test_create_run_merges_the_settings_into_with(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
 ) -> None:
-    # Given settings that replace part of the default settings of two steps
+    # Given settings that set the dispatch windows and replace the solver options of a
+    # step, next to an input that clusters by segments
     project = _existing_project()
     db = mock_db_class(query_results={Project: project})
     dispatch = MagicMock(return_value=SimpleNamespace(id=uuid4()))
     monkeypatch.setattr(run_service_module, "run_deployment", dispatch)
     service = _dispatching_service(db, mock_s3_client)
+    windows = {"horizon_hours": 48, "overlap_hours": 24}
     settings = {
-        "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {"aggregation": {"snapshot": "seg_10"}},
-        "dispatch": {"optimize_config": {"horizon": 48}},
+        "expansion_overnight": {"optimize_config": {"solver_options": {"solver": "simplex"}}},
+        "dispatch": {"optimize_config": windows},
     }
 
     # When
     service.create_run(
         project_uuid=project.uuid,
         playbook="capacity-expansion-plus-dispatch",
-        inputs={},
+        inputs={"time_segments": 10},
         settings=settings,
         store_url=_store_url(project),
         revision_uuid=_REVISION_UUID,
         user=_existing_user(),
     )
 
-    # Then each step gets its `with` as written, the default settings that the run
-    # leaves alone, and the settings of the run, which replace what `with` writes out
+    # Then each step gets its `with` as written, with the settings of the run merged in
     parameters = dispatch.call_args.kwargs["parameters"]
     written = {step["id"]: step["with"] for step in parameters["playbook"]["steps"]}
     countries_and_groups = {"bus": "country", "entity": "technology_group"}
-    seg_730 = {"snapshot": "seg_730", **countries_and_groups}
+    segments = {"snapshot": "seg_${{ inputs.time_segments }}", **countries_and_groups}
     solver = {"solver_name": "${{ inputs.solver_name }}"}
     hipo = {"solver_options": {"solver": "hipo"}}
     ipx = {"solver_options": {"solver": "ipx", "run_crossover": "on"}}
     assert written == {
-        "cluster": {"name": "seg_10", "segments": 10},
-        "expansion_overnight": {
-            "period": "${{ inputs.dispatch_period }}",
-            "optimize_config": {**solver, **hipo},
-            "aggregation": {"snapshot": "seg_10", **countries_and_groups},
+        "cluster": {
+            "name": "seg_${{ inputs.time_segments }}",
+            "segments": "${{ inputs.time_segments }}",
+            "n_hours": None,
         },
-        "expansion_myopic": {"optimize_config": {**solver, **ipx}, "aggregation": seg_730},
-        "expansion_perfect": {"optimize_config": {**solver, **hipo}, "aggregation": seg_730},
+        "expansion_overnight": {
+            "optimize_config": {**solver, "solver_options": {"solver": "simplex"}},
+            "aggregation": segments,
+        },
+        "expansion_myopic": {"optimize_config": {**solver, **ipx}, "aggregation": segments},
+        "expansion_perfect": {"optimize_config": {**solver, **hipo}, "aggregation": segments},
         "dispatch": {
-            "periods": ["${{ inputs.dispatch_period }}"],
-            "aggregation": countries_and_groups,
+            "aggregation": {**countries_and_groups, "snapshot": None},
             "optimize_config": {
                 **solver,
-                "horizon": 48,
-                "overlap": 24,
                 "solver_options": {"solver": "simplex"},
+                **windows,
             },
             "preparation": {"load_shedding": {}},
         },
@@ -395,7 +409,7 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
         service.create_run(
             project_uuid=project.uuid,
             playbook=_LIBRARY_PLAYBOOK,
-            inputs={"expansion_mode": "greenfield"},
+            inputs=_UNOFFERED_INPUTS,
             settings={},
             store_url=_STORE_URL,
             revision_uuid=_REVISION_UUID,
@@ -413,6 +427,7 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
     assert issue["step_path"] == []
     assert issue["input_path"] == ["expansion_mode"]
     assert issue["setting_path"] is None
+    assert "'greenfield'" in issue["message"]
     # ...and no run was minted, dispatched or persisted.
     mint_run_uuid.assert_not_called()
     dispatch.assert_not_called()
@@ -426,8 +441,28 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
         f"s3://{_BUCKET}/{uuid4()}/store",
         "s3://other-bucket/{project_uuid}/store",
         "file:///{project_uuid}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/../{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/../example-data/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/./../{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/%2e%2e/{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/store/../../{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/nested/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/store?versionId=1",
+        f"s3://{_BUCKET}/{{project_uuid}}/",
     ],
-    ids=["other_project", "other_bucket", "not_s3"],
+    ids=[
+        "other_project",
+        "other_bucket",
+        "not_s3",
+        "dot_dot_to_other_project",
+        "dot_dot_to_example_data",
+        "dot_then_dot_dot",
+        "encoded_dot_dot",
+        "dot_dot_after_the_store",
+        "nested_folder",
+        "query_string",
+        "no_store",
+    ],
 )
 def test_create_run_rejects_a_store_outside_the_projects_storage(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, store_url: str
@@ -491,9 +526,12 @@ def test_get_run_returns_dto_for_a_known_run(
     user = _existing_user()
     run = _existing_run(project)
     run.inputs = {"expansion_mode": "overnight"}
-    run.settings = {"expansion_overnight": {"period": 2050}}
+    run.settings = {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
     db = mock_db_class(query_results={Run: run, Project: project})
-    fake_client = MagicMock(read_flow_run=MagicMock(return_value=_fake_flow_run("COMPLETED")))
+    flow_run = _fake_flow_run("COMPLETED")
+    flow_run.start_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    flow_run.end_time = datetime(2026, 12, 9, 8, 21, 30, tzinfo=UTC)
+    fake_client = MagicMock(read_flow_run=MagicMock(return_value=flow_run))
     _patch_get_client(monkeypatch, fake_client)
     service = RunService(db=db, user_service=UserService(db))
 
@@ -501,17 +539,40 @@ def test_get_run_returns_dto_for_a_known_run(
     result = service.get_run(run_uuid=run.uuid, user=user)
 
     # Then
+    assert (result.start_time, result.end_time) == (flow_run.start_time, flow_run.end_time), (
+        "a run's times are those of its Prefect flow run"
+    )
     assert result.uuid == run.uuid
     assert result.project_uuid == project.uuid
     assert result.playbook == _LIBRARY_PLAYBOOK
     # The inputs and settings are what the run was created with, as they were sent.
     assert result.inputs == {"expansion_mode": "overnight"}
-    assert result.settings == {"expansion_overnight": {"period": 2050}}
+    assert result.settings == {"expansion_overnight": {"aggregation": {"snapshot": "seg"}}}
     assert result.data_record == DataRecordResult(
-        store_url=_STORE_URL, revision_uuid=_REVISION_UUID
+        store_url=_STORE_URL, revision_uuid=_REVISION_UUID, selection={}
     )
     assert result.status == "COMPLETED"
     assert result.created_at == run.created_at
+
+
+def test_get_run_gives_no_start_time_to_a_run_that_ended_without_running(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run stopped while queued, to which Prefect gives its end time as its start
+    project = _existing_project()
+    run = _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    flow_run = _fake_flow_run("CANCELLED")
+    flow_run.start_time = flow_run.end_time = datetime(2026, 12, 9, 8, 7, 40, tzinfo=UTC)
+    _patch_get_client(monkeypatch, MagicMock(read_flow_run=MagicMock(return_value=flow_run)))
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    assert result.start_time is None, "a run that never ran has no start time"
+    assert result.end_time == flow_run.end_time
 
 
 def test_get_run_returns_dto_with_non_completed_status(
@@ -729,7 +790,7 @@ def test_get_run_summary_returns_project_status_counts(
                 completed_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
                 failed_run.prefect_flow_run_id: _fake_flow_run("CRASHED"),
                 queued_run.prefect_flow_run_id: _fake_flow_run("SCHEDULED"),
-                unknown_run.prefect_flow_run_id: _fake_flow_run("LATE"),
+                unknown_run.prefect_flow_run_id: _fake_flow_run("PAUSED"),
             }
         ),
     )
@@ -745,7 +806,7 @@ def test_get_run_summary_returns_project_status_counts(
         "COMPLETED": 1,
         "CRASHED": 1,
         "SCHEDULED": 1,
-        "LATE": 1,
+        "PAUSED": 1,
     }
 
 
@@ -778,6 +839,8 @@ def _fake_playbook_flow_run(state_type: str, dispatched: dict):
     return SimpleNamespace(
         id=uuid4(),
         state=SimpleNamespace(type=SimpleNamespace(value=state_type)),
+        start_time=None,
+        end_time=None,
         parameters={
             **dispatched,
             "revision": {"store": _STORE_URL, "id": str(_REVISION_UUID)},
@@ -918,8 +981,9 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     assert step.start_time == second
 
 
+@pytest.mark.parametrize("selection", [{}, {"period": "2030"}], ids=["whole", "selected"])
 def test_get_run_steps_reports_the_output_record_each_block_run_published(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, selection: dict[str, str]
 ) -> None:
     # Given a run whose overnight expansion has completed, writing a new revision
     project = _existing_project()
@@ -936,7 +1000,14 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
         monkeypatch,
         _fake_playbook_flow_run("COMPLETED", _dispatched()),
         [block_run],
-        [_fake_output_artifact(block_run, {"store": _store_url(project), "id": str(output_uuid)})],
+        [
+            _fake_output_artifact(
+                block_run,
+                RevisionRef(
+                    store=_store_url(project), id=output_uuid, selection=selection
+                ).to_dict(),
+            )
+        ],
     )
     service = RunService(db=db, user_service=UserService(db))
 
@@ -946,7 +1017,7 @@ def test_get_run_steps_reports_the_output_record_each_block_run_published(
     # Then the completed step reports its record, and the steps that never ran none
     outputs = {step.name: step.output for step in result.steps}
     assert outputs.pop("expansion_overnight") == DataRecordResult(
-        store_url=_store_url(project), revision_uuid=output_uuid
+        store_url=_store_url(project), revision_uuid=output_uuid, selection=selection
     )
     assert set(outputs.values()) == {None}
     # ...read in one call, for the run's own block runs' output artifacts only
@@ -1109,9 +1180,7 @@ def test_get_run_logs_returns_logs_and_status_for_a_known_run(
     db = mock_db_class(query_results={Run: run, Project: project})
     fake_client = MagicMock(
         read_flow_run=MagicMock(return_value=_fake_flow_run("RUNNING")),
-        read_logs=MagicMock(
-            return_value=[SimpleNamespace(message="line 1"), SimpleNamespace(message="line 2")]
-        ),
+        read_logs=MagicMock(return_value=[_fake_log("line 1"), _fake_log("line 2", second=1)]),
     )
     _patch_get_client(monkeypatch, fake_client)
     service = RunService(db=db, user_service=UserService(db))
@@ -1121,7 +1190,7 @@ def test_get_run_logs_returns_logs_and_status_for_a_known_run(
 
     # Then
     assert result.uuid == run.uuid
-    assert result.logs == ["line 1", "line 2"]
+    assert result.logs == _TWO_LOG_LINES
     assert result.run_status == "RUNNING"
 
     # And they are the first page of the playbook's own flow run's log
@@ -1139,7 +1208,7 @@ def _patch_step_logs(monkeypatch: pytest.MonkeyPatch, block_runs: list) -> Magic
         monkeypatch, _fake_playbook_flow_run("RUNNING", _dispatched()), block_runs
     )
     fake_client.read_logs = MagicMock(
-        return_value=[SimpleNamespace(message="line 1"), SimpleNamespace(message="line 2")]
+        return_value=[_fake_log("line 1"), _fake_log("line 2", second=1)]
     )
     return fake_client
 
@@ -1167,7 +1236,7 @@ def test_get_run_logs_of_a_step_returns_the_log_of_its_block_run(
 
     # Then
     assert result.uuid == run.uuid
-    assert result.logs == ["line 1", "line 2"]
+    assert result.logs == _TWO_LOG_LINES
     assert result.run_status == "RUNNING", "the status is the run's, not the step's"
     log_filter = fake_client.read_logs.call_args.kwargs["log_filter"]
     assert log_filter.flow_run_id.any_ == [block_run.id]
@@ -1291,7 +1360,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     }
     flow_run = _fake_playbook_flow_run("COMPLETED", {"playbook": doc, "inputs": {}})
     fake_client = _patch_flow_runs(monkeypatch, flow_run, block_runs=[])
-    fake_client.read_logs = MagicMock(return_value=[SimpleNamespace(message="done")])
+    fake_client.read_logs = MagicMock(return_value=[_fake_log("done")])
     monkeypatch.setattr(
         run_service_module,
         "_read_flow_runs",
@@ -1313,7 +1382,7 @@ def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     assert got.playbook == run.playbook
     assert (got.inputs, got.settings) == ({}, run.settings)
     assert [step.name for step in steps.steps] == ["cluster", "expansion_overnight"]
-    assert logs.logs == ["done"]
+    assert logs.logs == ["[2026-12-09 08:07:59 UTC] done"]
 
 
 def test_get_run_logs_with_unknown_run_raises_404(mock_db_class) -> None:
@@ -1729,6 +1798,7 @@ def _snapshot_record(project: Project, revision: str) -> DataRecordResult:
     return DataRecordResult(
         store_url=f"s3://{_BUCKET}/{project.uuid}/{EXAMPLE_RUN['store']}",
         revision_uuid=UUID(revision),
+        selection={},
     )
 
 
@@ -1758,7 +1828,9 @@ def test_a_snapshot_run_reads_back_as_recorded_without_prefect(
         data_record=_snapshot_record(project, EXAMPLE_RUN["revision"]),
         status="COMPLETED",
         created_at=run.created_at,
-    )
+        start_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][0]["start_time"]),
+        end_time=datetime.fromisoformat(EXAMPLE_RUN["steps"][-1]["end_time"]),
+    ), "a snapshot run starts with its first step and ends with its last"
     assert steps.run_status == logs.run_status == "COMPLETED"
     assert [step.name for step in steps.steps] == [step["name"] for step in EXAMPLE_RUN["steps"]]
     assert [step.output for step in steps.steps] == [
@@ -1859,7 +1931,7 @@ def test_list_runs_mixes_snapshot_runs_with_runs_read_from_prefect(
     assert [run.status for run in result.items] == ["COMPLETED", "RUNNING"]
     assert [run.data_record for run in result.items] == [
         _snapshot_record(project, EXAMPLE_RUN["revision"]),
-        DataRecordResult(store_url=_STORE_URL, revision_uuid=_REVISION_UUID),
+        DataRecordResult(store_url=_STORE_URL, revision_uuid=_REVISION_UUID, selection={}),
     ]
     assert result.summary.statuses == {"COMPLETED": 1, "RUNNING": 1}
     client.read_flow_run.assert_called_once_with(prefect_run.prefect_flow_run_id)
@@ -2459,3 +2531,186 @@ def test_publish_results_of_a_run_prefect_no_longer_has_raises_404(
     with pytest.raises(HTTPException) as exc_info:
         service.publish_results(project.uuid, run.uuid, user=_existing_user())
     assert exc_info.value.status_code == 404
+
+
+_OTHER_REVISION = UUID("7a1d44c2-0c6b-4d0a-9f3e-2b8f6c1e5d10")
+_RESULT_REVISION = UUID("c0ffee00-0000-4000-8000-000000000001")
+_ORPHAN_REVISION = UUID("0badc0de-0000-4000-8000-000000000002")
+
+
+def _runs_of(project: Project, *revisions: UUID) -> tuple[list[Run], dict]:
+    """A run per revision, each created a minute after the one before, with the flow run
+    of the revision it started from; the runs and their flow runs by id."""
+    runs, flow_runs = [], {}
+    for index, revision in enumerate(revisions):
+        run = _existing_run(project)
+        run.id = index + 1
+        run.created_at = datetime(2026, 12, 1, 12, index, tzinfo=UTC)
+        flow_run = _fake_flow_run("COMPLETED")
+        flow_run.parameters["revision"] = {"store": _store_url(project), "id": str(revision)}
+        flow_runs[run.prefect_flow_run_id] = flow_run
+        runs.append(run)
+    return runs, flow_runs
+
+
+def _placing_service(monkeypatch, mock_db_class, project, runs, flow_runs, store_file):
+    db = mock_db_class(query_results={Project: project, Run: runs})
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", MagicMock(return_value=flow_runs))
+    return RunService(db=db, storage=_FakeStorage(), user_service=UserService(db)), (
+        _FakeStoreService(store_file, {})
+    )
+
+
+def _list(service, project, stores, **kwargs):
+    return service.list_runs(
+        project_uuid=project.uuid,
+        limit=10,
+        offset=0,
+        status_filters=None,
+        user=_existing_user(),
+        stores=stores,
+        **kwargs,
+    )
+
+
+def test_list_runs_gives_each_run_its_scenario_and_its_number_in_that_scenario(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given three runs, the first and the third from the root scenario
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _OTHER_REVISION, _REVISION_UUID)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [(run.scenario, run.number) for run in result.items] == [
+        ("base", 1),
+        ("base/other", 1),
+        ("base", 2),
+    ], "a run is numbered among the runs of its scenario, in the order they were created"
+
+
+def test_list_runs_numbers_runs_by_creation_not_by_the_order_listed(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given the newest run listed first, as the backend lists them
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs[::-1], flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [run.number for run in result.items] == [2, 1]
+
+
+def test_list_runs_filters_by_scenario_and_orders_by_number(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _OTHER_REVISION, _REVISION_UUID)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs[::-1], flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores, scenario="base")
+
+    # Then
+    assert [run.uuid for run in result.items] == [runs[0].uuid, runs[2].uuid]
+    assert [run.number for run in result.items] == [1, 2]
+    assert result.total == 2
+    assert result.summary.total == 3, "the summary counts every run of the project"
+
+
+def test_a_run_from_a_revision_no_scenario_points_to_has_no_scenario_or_number(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _ORPHAN_REVISION)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    (run,) = _list(service, project, stores).items
+
+    # Then
+    assert (run.scenario, run.number, run.result_revision_uuid) == (None, None, None)
+
+
+def test_a_run_carries_the_revision_of_its_last_published_result(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a published result of the first run only
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    store_file = _store_json(
+        _OTHER_REVISION,
+        **{
+            "base/run-1": {
+                "revision": str(_RESULT_REVISION),
+                "label": "Result",
+                "base": "base",
+                "kind": "result",
+                "run": str(runs[0].uuid),
+            }
+        },
+    )
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, store_file
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [run.result_revision_uuid for run in result.items] == [_RESULT_REVISION, None]
+    assert [run.scenario for run in result.items] == ["base", "base"], (
+        "a published result is not a scenario to start from"
+    )
+
+
+def test_list_runs_without_stores_leaves_the_placement_empty(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID)
+    service, _ = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    (run,) = _list(service, project, None).items
+
+    # Then
+    assert (run.scenario, run.number, run.result_revision_uuid) == (None, None, None)
+
+
+def test_get_run_numbers_the_run_among_all_the_runs_of_the_project(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    db = mock_db_class(query_results={Project: project, Run: runs[1]})
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", MagicMock(return_value=flow_runs))
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
+    monkeypatch.setattr(service, "_list_project_runs", lambda project_id: runs[::-1])
+    stores = _FakeStoreService(_store_json(_OTHER_REVISION), {})
+
+    # When
+    result = service.get_run(runs[1].uuid, user=_existing_user(), stores=stores)
+
+    # Then
+    assert (result.uuid, result.scenario, result.number) == (runs[1].uuid, "base", 2)

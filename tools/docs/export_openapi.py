@@ -4,8 +4,8 @@
 
 """Write the OpenAPI schema of Manta's REST API to `docs/reference/backend/openapi.json`.
 
-Builds a bare FastAPI app with the v1 router, because `manta.main` runs migrations at
-import. Run from the repository root with `uv run --project backend python tools/docs/export_openapi.py`.
+Builds a bare FastAPI app with the v1 router, which is all the schema needs of
+`manta.main`. Run from the repository root with `uv run --project backend python tools/docs/export_openapi.py`.
 """
 
 import json

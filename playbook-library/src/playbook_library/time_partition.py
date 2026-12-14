@@ -188,10 +188,21 @@ def _distinct_varying(matrix: np.ndarray, period: int) -> np.ndarray:
     return matrix[:, np.sort(first)]
 
 
+def _series_columns(timed: DuckDBPyRelation) -> DuckDBPyRelation:
+    """Return each distinct `series` of `timed` with its matrix column `col`, by label order.
+
+    The series are numbered once, not at each of their cells, so no query sorts every
+    cell of the record by its label.
+    """
+    order = fn("row_number").over(order_by=[col("series")]) - lit(1)
+    distinct = timed.select(col("series")).distinct()
+    return distinct.select(col("series"), order.alias("col")).materialize().set_alias("i")
+
+
 def _period_matrices(
     base: RecordLike, attributes: Sequence[str]
-) -> Iterator[tuple[np.ndarray, np.ndarray]]:
-    """Yield, per investment period, the positions of its snapshots and its series matrix.
+) -> Iterator[tuple[int, np.ndarray, np.ndarray]]:
+    """Yield each investment period, the positions of its snapshots, and its series matrix.
 
     Positions count the snapshots of `base` in axis order. The matrix has one column per
     series of `attributes` with rows at snapshots, ordered by series label, as
@@ -202,11 +213,12 @@ def _period_matrices(
     labelled = reduce(DuckDBPyRelation.union, rels)
     snapshots = _snapshot_positions(base)
     timed = labelled.filter(col("snapshot").isnotnull()).set_alias("a")
-    placed = timed.join(snapshots.set_alias("s"), col("a", "snapshot") == col("s", "snapshot"))
-    rank = fn("dense_rank").over(order_by=[col("series")]) - lit(1)
-    ranked = placed.select(col("series"), col("_position"), col("value"), rank.alias("col"))
-    cells = ranked.fetchnumpy()
-    ids = ranked.select(col("series"), col("col")).distinct().set_alias("i")
+    ids = _series_columns(timed)
+    cells = (
+        timed.join(snapshots.set_alias("s"), col("a", "snapshot") == col("s", "snapshot"))
+        .join(ids, col("a", "series") == col("i", "series"))
+        .select(col("_position"), col("value"), col("col"))
+    )
     fallback = (
         labelled.filter(col("snapshot").isnull())
         .set_alias("a")
@@ -214,12 +226,15 @@ def _period_matrices(
         .select(col("i", "col"), col("a", "value"))
         .fetchnumpy()
     )
-    wide = np.full((len(snapshots), len(np.unique(cells["col"]))), np.nan)
+    wide = np.full((len(snapshots), len(ids)), np.nan)
     wide[:, fallback["col"]] = fallback["value"]
-    wide[cells["_position"], cells["col"]] = cells["value"]
+    for batch in cells.to_arrow_reader():
+        rows, cols, values = (batch[c].to_numpy() for c in ("_position", "col", "value"))
+        wide[rows, cols] = values
     spans = snapshots.aggregate("_period, min(_position) AS start, count(*) AS n", "_period")
     for period, start, n in spans.order("start").fetchall():
-        yield np.arange(start, start + n), _distinct_varying(wide[start : start + n], period)
+        matrix = _distinct_varying(wide[start : start + n], period)
+        yield period, np.arange(start, start + n), matrix
 
 
 def _segment_starts(matrix: np.ndarray, n_segments: int) -> np.ndarray:
@@ -243,12 +258,19 @@ def segment_starts(rev: Revision, n_segments: int) -> DuckDBPyRelation:
     `rev` that vary over the period's snapshots. Within a period, a series that
     duplicates another is dropped first, so each profile counts once. The profiles of
     cohorts of one technology are such duplicates. Raises `ValueError` if a period has
-    no such series, or if a series has no value at a snapshot.
+    no such series, fewer snapshots than `n_segments`, or if a series has no value at a
+    snapshot.
     """
     base = rev.record
-    inputs = _period_matrices(base, input_series(base))
-    positions = np.concatenate([at[_segment_starts(m, n_segments)] for at, m in inputs])
-    return rev.store.workspace.con.from_df(pd.DataFrame({"_position": positions}))
+    starts: list[np.ndarray] = []
+    for period, at, matrix in _period_matrices(base, input_series(base)):
+        if len(at) < n_segments:
+            raise ValueError(
+                f"Period {period} has {len(at)} snapshots, so it cannot be split into "
+                f"{n_segments} segments. Set `segments` to at most {len(at)}."
+            )
+        starts.append(at[_segment_starts(matrix, n_segments)])
+    return rev.store.workspace.con.from_df(pd.DataFrame({"_position": np.concatenate(starts)}))
 
 
 # --8<-- [start:docs-block]
@@ -284,12 +306,13 @@ class TimePartition(MantaBlock[TimePartitionConfig]):
     A cluster is a contiguous stretch of snapshots within one investment period. The
     record keeps this time aggregation under its `name`, alongside the full time series.
     Only the blocks whose `aggregation.snapshot` names it solve by it, and their results
-    cover every snapshot.
+    cover every snapshot. The time aggregation is a property of `snapshot`, so no step
+    can run this block on a selection.
     """
 
     ENV = "pypsa"
     CONFIG = TimePartitionConfig
-    DIMS = BlockDims(requires=frozenset({"snapshot"}))
+    DIMS = BlockDims(requires=frozenset({"snapshot"}), selectable=False)
 
     def run(self, base: Revision) -> Revision:
         if self.config.segments is not None:

@@ -19,6 +19,7 @@ import {
   getStepErrors,
   toSentence,
 } from "../run-draft";
+import { useRunScenarioText } from "../run-scenario";
 import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from "../status";
 import { useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
@@ -121,14 +122,16 @@ function BackLink({ projectId }: { projectId: string }) {
 export function RunDetailView({ runId, projectId }: { runId: string; projectId: string }) {
   const [, navigate] = useLocation();
   const selected = useSelectedRun(runId);
+  const scenarioText = useRunScenarioText();
   const lookUpRun = useRunsStore((s) => s.lookUpRun);
   const refreshRunDetails = useRunsStore((s) => s.refreshRunDetails);
   const loadPlaybookDetail = useRunsStore((s) => s.loadPlaybookDetail);
   const planDraft = useRunsStore((s) => s.planDraft);
+  const resolveRunSettings = useRunsStore((s) => s.resolveRunSettings);
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
-  const draftResolvedSettings = useRunsStore((s) => s.draftResolvedSettings[runId]);
+  const resolvedSettings = useRunsStore((s) => s.resolvedSettings[runId]);
   const startDraft = useRunsStore((s) => s.startDraft);
   const clearStartError = useRunsStore((s) => s.clearStartError);
   const startingDraftId = useRunsStore((s) => s.startingDraftId);
@@ -206,6 +209,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     return () => clearTimeout(timer);
   }, [draftInputs, runId, planDraft]);
 
+  const hasRunDetail = selected?.kind === "run" && selected.detail !== null;
+
+  useEffect(() => {
+    if (hasRunDetail) {
+      void resolveRunSettings(runId);
+    }
+  }, [hasRunDetail, runId, resolveRunSettings]);
+
   const hasExpanded = expanded !== undefined;
 
   useEffect(() => {
@@ -264,7 +275,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const stepErrors =
     draft !== null && playbook !== undefined
-      ? getStepErrors(playbook, draft.settings, skippedStepIds, draftResolvedSettings)
+      ? getStepErrors(playbook, draft.settings, skippedStepIds, resolvedSettings)
       : null;
   const inputIssues =
     draft !== null && playbook !== undefined
@@ -384,8 +395,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
               </>
             ) : selected.kind === "run" ? (
               <>
-                {/* The backend does not keep the scenario of a run. */}
-                <InputRow label="Scenario" value="Not recorded for started runs" />
+                <InputRow
+                  label="Scenario"
+                  value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
+                />
                 <InputRow label="Playbook" value={selected.run.playbook} />
               </>
             ) : null}

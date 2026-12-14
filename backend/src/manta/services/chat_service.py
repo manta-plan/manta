@@ -20,7 +20,6 @@ import logging
 import math
 import threading
 import time
-from collections import deque
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -32,7 +31,9 @@ from fastapi import Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from manta.config.chat_config import (
+    ChatCredentialsError,
     chat_api_key,
+    chat_auth_headers,
     chat_base_url,
     chat_daily_message_limit,
     chat_enabled,
@@ -61,6 +62,7 @@ from manta.services.results.chat_result import (
     GetChatStatusResult,
 )
 from manta.services.run_service import RunService
+from manta.services.worker_state import SharedHits, Slots, worker_state_path
 
 logger = logging.getLogger(__name__)
 
@@ -104,22 +106,19 @@ with Manta."""
 
 
 class ChatUsageWindow:
-    """Counts the messages each user sent in the last 24 hours, in memory.
+    """Counts the messages each user sent in the last 24 hours.
 
-    Holds a timestamp per message and nothing else. It lives in this process only:
-    a restart empties it, and with several backend processes each one counts for
-    itself, so a user can send up to the limit on each. That is enough to keep one
-    user from running up cost on a single-process deployment, and no more than
-    that. Real rate limiting is #210.
+    It has a timestamp per message and nothing else, in `sent`, which every worker of
+    the backend shares. A restart of the backend empties it. That is enough to keep
+    one user from running up cost, and no more than that. Real rate limiting is #210.
     """
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._sent: dict[int, deque[float]] = {}
+    def __init__(self, sent: SharedHits) -> None:
+        self._sent = sent
 
     def used(self, user_id: int) -> int:
-        with self._lock:
-            return len(self._recent(user_id, time.time()))
+        with self._sent.open() as sent:
+            return len(_recent(sent, user_id, time.time()))
 
     def record(self, user_id: int, limit: int) -> int | None:
         """Counts one more message for the user, unless they are at `limit`. Then
@@ -127,29 +126,31 @@ class ChatUsageWindow:
         returned. Checking and counting are one step, so two messages sent at the
         same moment cannot both take the last place."""
         now = time.time()
-        with self._lock:
-            sent = self._recent(user_id, now)
-            if len(sent) >= limit:
+        with self._sent.open() as sent:
+            recent = _recent(sent, user_id, now)
+            if len(recent) >= limit:
                 # With a limit of 0 there is nothing to wait for.
-                oldest = sent[0] if sent else now
+                oldest = recent[0] if recent else now
                 return max(1, math.ceil(oldest + _DAILY_WINDOW_SECONDS - now))
-            sent.append(now)
-            self._sent[user_id] = sent
+            recent.append(now)
+            sent[str(user_id)] = recent
             return None
 
-    def _recent(self, user_id: int, now: float) -> deque[float]:
-        sent = self._sent.get(user_id) or deque()
-        while sent and sent[0] <= now - _DAILY_WINDOW_SECONDS:
-            sent.popleft()
-        if not sent:
-            # So a user who stopped chatting does not stay in memory.
-            self._sent.pop(user_id, None)
-        return sent
+
+def _recent(sent: dict[str, list[float]], user_id: int, now: float) -> list[float]:
+    """The times of the user's messages of the last 24 hours, oldest first. A user with
+    none is taken out of `sent`, so one who stopped chatting does not stay in it."""
+    recent = [at for at in sent.get(str(user_id), []) if at > now - _DAILY_WINDOW_SECONDS]
+    if recent:
+        sent[str(user_id)] = recent
+    else:
+        sent.pop(str(user_id), None)
+    return recent
 
 
 @lru_cache
 def get_chat_usage_window() -> ChatUsageWindow:
-    return ChatUsageWindow()
+    return ChatUsageWindow(SharedHits(worker_state_path("chat-messages")))
 
 
 class _ModelError(Exception):
@@ -167,6 +168,20 @@ class _ToolCallDraft:
     id: str | None = None
     name: str = ""
     arguments: str = ""
+    extra_content: dict | None = None
+    """What the provider attached to the call and wants back with it. Gemini puts
+    the call's thought signature there, and refuses a call that returns without it."""
+
+    def as_message(self, call_id: str) -> dict:
+        """The call as the assistant message of the next request carries it."""
+        message: dict = {
+            "id": call_id,
+            "type": "function",
+            "function": {"name": self.name, "arguments": self.arguments},
+        }
+        if self.extra_content:
+            message["extra_content"] = self.extra_content
+        return message
 
 
 @dataclass
@@ -192,6 +207,7 @@ class _ModelRound:
             position = self._positions[index] = len(self.tool_calls) - 1
         draft = self.tool_calls[position]
         draft.id = call_id or draft.id
+        draft.extra_content = delta.get("extra_content") or draft.extra_content
         draft.name += function.get("name") or ""
         arguments = function.get("arguments") or ""
         # The API gives arguments as a JSON string, but some servers send the object.
@@ -230,7 +246,7 @@ class ChatService:
         tool_service: ChatToolService = Depends(),
         run_service: RunService = Depends(),
         client: httpx2.Client = Depends(get_chat_http_client),
-        slots: threading.BoundedSemaphore = Depends(get_chat_slots),
+        slots: Slots = Depends(get_chat_slots),
         usage: ChatUsageWindow = Depends(get_chat_usage_window),
         enabled: bool = Depends(chat_enabled),
         base_url: str = Depends(chat_base_url),
@@ -426,14 +442,7 @@ class ChatService:
                 {
                     "role": "assistant",
                     "content": model_round.text,
-                    "tool_calls": [
-                        {
-                            "id": call_id,
-                            "type": "function",
-                            "function": {"name": draft.name, "arguments": draft.arguments},
-                        }
-                        for call_id, draft in calls
-                    ],
+                    "tool_calls": [draft.as_message(call_id) for call_id, draft in calls],
                 }
             )
             for call_id, draft in calls:
@@ -492,14 +501,17 @@ class ChatService:
                 "POST",
                 f"{self.base_url}/chat/completions",
                 json=payload,
-                headers={"Authorization": f"Bearer {self.api_key}"} if self.api_key else {},
+                headers=chat_auth_headers(self.api_key),
                 # The read timeout is per chunk, so the deadline is checked on
                 # every chunk as well.
                 timeout=httpx2.Timeout(seconds_left, connect=min(10, seconds_left)),
             ) as response:
                 if response.status_code >= 400:
                     logger.warning(
-                        "Chat model %s answered with status %d", self.model, response.status_code
+                        "Chat model %s answered with status %d (%s)",
+                        self.model,
+                        response.status_code,
+                        _provider_error_status(response),
                     )
                     raise _ModelError("model_unavailable")
                 for line in response.iter_lines():
@@ -513,6 +525,9 @@ class ChatService:
                     yield from self._read_chunk(turn, model_round, json.loads(data))
         except httpx2.TimeoutException as error:
             raise _ModelError("timeout") from error
+        except ChatCredentialsError as error:
+            logger.warning("Chat model %s could not be asked: %s", self.model, error)
+            raise _ModelError("model_unavailable") from error
         except (httpx2.HTTPError, ValueError, AttributeError, TypeError) as error:
             # An unreachable model, or an answer that is not the expected JSON.
             logger.warning("Chat model %s failed with %s", self.model, type(error).__name__)
@@ -554,6 +569,23 @@ class ChatService:
             turn.input_tokens,
             turn.output_tokens,
         )
+
+
+def _provider_error_status(response: httpx2.Response) -> str:
+    """The provider's own word for a refused request, such as `INVALID_ARGUMENT`,
+    or `unknown`. Its message stays out of the log: it can quote the prompt, and no
+    conversation may reach the logs."""
+    try:
+        body = json.loads(response.read())
+    except httpx2.HTTPError, ValueError:
+        return "unknown"
+    if isinstance(body, list) and body:
+        body = body[0]
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return "unknown"
+    status = error.get("status") or error.get("type") or error.get("code")
+    return str(status)[:40] if status else "unknown"
 
 
 def _system_message(run_uuid: UUID | None) -> str:

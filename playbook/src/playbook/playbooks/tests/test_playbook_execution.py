@@ -4,7 +4,8 @@
 
 import pytest
 
-from playbook.blocks.tests.fakes import steps
+from playbook.blocks.tests.fakes import steps, values
+from playbook.playbooks.issues import PlaybookHasIssuesError
 from playbook.playbooks.tests.specs import SPEC_REQUIRED_INPUTS
 
 
@@ -49,6 +50,67 @@ def test_an_input_reaches_a_blocks_setting(build_playbook, initial_revision):
 def test_a_step_that_does_not_run_passes_the_revision_straight_on(build_playbook, initial_revision):
     pb = build_playbook({"name": "p", "steps": labelled("never", **{"if": "${{ false }}"})})
     assert pb.run(initial_revision, {}) == initial_revision
+
+
+LOW = "[no scenario]"
+IN_PERIODS = {"initial_data": {"dims": ["period"]}}
+
+
+def selecting(step_id: str, member: object = None) -> dict:
+    select = {} if member is None else {"select": {"period": member}}
+    return {"id": step_id, "block": "fake_passthrough", "with": {"label": step_id}, **select}
+
+
+@pytest.mark.parametrize(
+    ("chain", "labels", "low"),
+    [
+        pytest.param(
+            [selecting("a", "${{ inputs.period }}"), selecting("b")],
+            [f"a[no period]{LOW}", f"b{LOW}"],
+            {2030: 1.0, 2050: 2.0},
+            id="then-none",
+        ),
+        pytest.param(
+            [selecting("a", "${{ inputs.period }}"), selecting("b", 2030)],
+            [f"a[no period]{LOW}", f"b[no period]{LOW}"],
+            {2030: 1.0, 2050: 1.0},
+            id="then-another-member",
+        ),
+        pytest.param(
+            [
+                {
+                    "id": "n",
+                    "select": {"period": "${{ inputs.period }}"},
+                    "playbook": {"name": "n", "steps": [selecting("c"), selecting("d")]},
+                },
+                selecting("b", 2030),
+            ],
+            [f"c[no period]{LOW}", f"d[no period]{LOW}", f"b[no period]{LOW}"],
+            {2030: 1.0, 2050: 2.0},
+            id="nested-then-another-member",
+        ),
+    ],
+)
+def test_a_select_narrows_the_revision_for_its_own_step_only(
+    build_playbook, initial_revision, chain, labels, low
+):
+    start = initial_revision.select("scenario", "low")
+    inputs = {"period": {"type": "number", "default": 2050}}
+    doc = {**IN_PERIODS, "name": "p", "inputs": inputs, "steps": chain}
+    result = build_playbook(doc).run(start, {})
+    assert steps(result) == labels
+    assert result.selection == {"scenario": "low"}
+    expected = {(period, "low", "a"): value for period, value in low.items()}
+    assert values(result) == {**expected, (2030, "high", "a"): 0.0, (2050, "high", "a"): 0.0}
+
+
+def test_a_step_selecting_another_member_than_the_revision_stops_the_run_before_any_step(
+    build_playbook, initial_revision
+):
+    chain = [selecting("a"), selecting("b", 2050)]
+    pb = build_playbook({**IN_PERIODS, "name": "p", "steps": chain})
+    with pytest.raises(PlaybookHasIssuesError, match="selects '2050' of 'period'"):
+        pb.run(initial_revision.select("period", "2030"), {})
 
 
 def test_the_same_playbook_can_be_run_more_than_once(build_playbook, initial_revision):
