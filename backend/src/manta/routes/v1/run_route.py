@@ -33,6 +33,7 @@ def create_run(
     request: CreateRunRequest,
     user: AuthenticatedUserResult = Security(authenticated_user),
     service: RunService = Depends(),
+    stores: DatarecordStoreService = Depends(),
 ) -> CreateRunResult:
     return service.create_run(
         project_uuid=request.project_uuid,
@@ -42,6 +43,8 @@ def create_run(
         store_url=request.data_record.store_url,
         revision_uuid=request.data_record.revision_uuid,
         user=user,
+        scenario=request.data_record.scenario,
+        stores=stores,
     )
 
 

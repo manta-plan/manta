@@ -22,6 +22,15 @@ export function busLabel(bus: string, location: string, carrier: string): string
   return bus.startsWith(`${location} `) ? bus.slice(location.length + 1) : bus;
 }
 
+/** A region code's English name ("HR" is "Croatia"); the code itself when Intl doesn't know it. */
+export function countryName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 const NUMBER = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 4 });
 
 const YEAR = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 4, useGrouping: false });
