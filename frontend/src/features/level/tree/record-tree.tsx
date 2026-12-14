@@ -4,7 +4,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Tree, type NodeRendererProps, type RowRendererProps, type TreeApi } from "react-arborist";
-import { LuBoxes, LuCircleDot, LuFolder, LuFolderOpen, LuMapPin, LuTag } from "react-icons/lu";
+import {
+  LuBoxes,
+  LuCircleDot,
+  LuFlag,
+  LuFolder,
+  LuFolderOpen,
+  LuMapPin,
+  LuTag,
+} from "react-icons/lu";
 import {
   buildTree,
   findTreeNode,
@@ -38,10 +46,11 @@ import {
   type RevealStep,
 } from "./tree-reveal";
 import { loadEntityPlace } from "../scenarios/change-sql";
+import { NO_COUNTRIES, useLocationCountries } from "../map-graph/map-graph-data";
 
 // The record's tree beside its pages (Build and Inspect): Entities › type ›
-// carrier › entity, and Locations › location › bus › entity, built by
-// recordTree.ts, with the "Showing" line and search. Every row is a level:
+// carrier › entity, and Locations › (country ›) location › bus › entity, built by
+// tree-nodes.ts, with the "Showing" line and search. Every row is a level:
 // a click (or Enter) opens it, clears the map's location selection and
 // unfolds the row; the chevron folds. The open level's row stays marked, and
 // so does each location selected on the map. Counts and lists are of the entities
@@ -50,6 +59,7 @@ import { loadEntityPlace } from "../scenarios/change-sql";
 const ICON: Record<Exclude<TreeNodeKind, "category" | "placeholder" | "more">, typeof LuBoxes> = {
   ctype: LuBoxes,
   carrier: LuTag,
+  country: LuFlag,
   location: LuMapPin,
   bus: LuCircleDot,
   entity: LuCircleDot,
@@ -247,6 +257,7 @@ export function RecordTree() {
       treeLocations(handle, period!),
     ),
   );
+  const countries = useLastReady(useLocationCountries()) ?? NO_COUNTRIES;
   const [containerRef, size] = useElementSize<HTMLDivElement>();
   const [loaded, setLoaded] = useState<Record<string, TreeNode[]>>({});
   const [search, setSearch] = useState("");
@@ -258,8 +269,11 @@ export function RecordTree() {
   const loading = useRef(new Set<string>());
 
   const treeData = useMemo(
-    () => (record && counts && locations ? buildTree(record, counts, locations, loaded) : null),
-    [counts, loaded, locations, record],
+    () =>
+      record && counts && locations
+        ? buildTree(record, counts, locations, loaded, countries)
+        : null,
+    [counts, countries, loaded, locations, record],
   );
   // A location's buses are found in the tree as built, loaded lists included.
   const treeDataRef = useRef(treeData);
