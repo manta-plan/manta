@@ -130,7 +130,7 @@ RecordHandle.serverQuery
   Today it forgets only the names in `skipped_registrations`.
 - `RecordHandle` registers its revision, and each diff its SQL names, before it runs a query.
   The cache in `registrations.ts` makes this one `PUT` per registration and page load.
-  A diff is registered when a read first names its prefix, so loading a project registers only the default scenario.
+  A diff is registered when a read first names its prefix, so loading a project registers only the revision it opens first: the default scenario, or the last result of the base scenario when the address names a dashboard.
   For a diff, the handle needs the two revisions of the diff, not only its prefix.
 - The retry of a query after a lost session registers again before it repeats the query.
   The retry in `client.ts` knows only the project and the SQL, so the handle gives `query` a step to run before each attempt.
