@@ -9,7 +9,8 @@ import type { RegionRow } from "../map-graph-data";
 
 export type CountryBorder = Feature<Polygon | MultiPolygon, { country: string }>;
 
-const NO_BORDERS: FeatureCollection<Polygon | MultiPolygon, { country: string }> = {
+/** No borders: the layer is off, or the record has fewer than two countries. */
+export const NO_BORDERS: FeatureCollection<Polygon | MultiPolygon, { country: string }> = {
   type: "FeatureCollection",
   features: [],
 };
@@ -38,27 +39,46 @@ export function countryBorders(
     features: [...byCountry].map(([country, shapes]) => ({
       type: "Feature",
       properties: { country },
-      geometry: dissolve(shapes),
+      geometry: dissolve(country, shapes),
     })),
   };
 }
 
-/** The shapes' union; their plain sum when the union fails on a malformed shape. */
-function dissolve(shapes: WktPolygonal[]): Polygon | MultiPolygon {
+/**
+ * The shapes' union. When it fails on a malformed shape, the failure is
+ * logged and the shapes are merged one at a time, so only a shape that
+ * cannot be merged keeps its own outline.
+ */
+function dissolve(country: string, shapes: WktPolygonal[]): Polygon | MultiPolygon {
+  if (shapes.length === 1) return shapes[0];
   try {
-    const merged = union({
-      type: "FeatureCollection",
-      features: shapes.map((geometry) => ({ type: "Feature", properties: {}, geometry })),
-    });
-    if (merged) return merged.geometry;
-  } catch {
-    // A self-intersecting region makes the union throw; the plain sum still
-    // draws the border, with the inner region edges left in.
+    return unionOf(shapes);
+  } catch (error) {
+    console.warn(`The ${country} border could not be dissolved: merging region by region`, error);
   }
-  return {
-    type: "MultiPolygon",
-    coordinates: shapes.flatMap((shape) =>
-      shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates,
-    ),
-  };
+  let merged: Polygon | MultiPolygon = shapes[0];
+  const apart: Polygon["coordinates"][] = [];
+  for (const shape of shapes.slice(1)) {
+    try {
+      merged = unionOf([merged, shape]);
+    } catch {
+      apart.push(...polygons(shape));
+    }
+  }
+  if (apart.length === 0) return merged;
+  return { type: "MultiPolygon", coordinates: [...polygons(merged), ...apart] };
+}
+
+/** Two shapes or more as one; throws on a shape the union cannot read. */
+function unionOf(shapes: (Polygon | MultiPolygon)[]): Polygon | MultiPolygon {
+  const merged = union({
+    type: "FeatureCollection",
+    features: shapes.map((geometry) => ({ type: "Feature", properties: {}, geometry })),
+  });
+  if (!merged) throw new Error("The union of the shapes is empty");
+  return merged.geometry;
+}
+
+function polygons(shape: Polygon | MultiPolygon): Polygon["coordinates"][] {
+  return shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
 }
