@@ -21,6 +21,7 @@ import { RenameProjectDrawer } from "./rename-project-drawer";
 import { HOME_ROUTES } from "../routes";
 import { useProjects } from "../lib/home-data";
 import { startHomeTour } from "../lib/tours";
+import { useBetaLimitsDue } from "../../beta/beta-limits-seen";
 import { firstUnseenTour, markTourSeen, useTourUserId } from "../../tours/first-use";
 import { enterTourPage, isTourRunning, leaveTourPage } from "../../tours/tour-runner";
 
@@ -48,6 +49,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
   const tourUserId = useTourUserId();
   const projects = useProjects();
   const homeReady = location === "/" && projects.status === "ready";
+  const isBetaLimitsDue = useBetaLimitsDue();
 
   useEffect(() => {
     enterTourPage("home");
@@ -58,12 +60,13 @@ export function HomeLayout({ children }: HomeLayoutProps) {
     if (
       !homeReady ||
       !tourUserId ||
+      isBetaLimitsDue ||
       isTourRunning() ||
       firstUnseenTour(tourUserId, ["home"]) === null
     )
       return;
     startHomeTour(() => markTourSeen(tourUserId, "home"));
-  }, [tourUserId, homeReady]);
+  }, [tourUserId, homeReady, isBetaLimitsDue]);
 
   return (
     <div className="bg-surface-900 flex h-svh w-full flex-col">
