@@ -279,7 +279,3 @@ uv run pytest
 
 The SQL guard is `src/datarecord_session/guard.py`.
 <!-- --8<-- [end:docs-datarecord-session] -->
-
-## Frontend
-
-TBD
