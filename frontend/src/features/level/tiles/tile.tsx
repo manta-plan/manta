@@ -6,17 +6,11 @@ import type { ReactNode } from "react";
 import { LuChevronRight } from "react-icons/lu";
 import { Card } from "../ui";
 
-// One stat tile. While loading it is the page's Card skeleton. A tile that
-// opens a level is a button: › after its label and a dotted underline under
-// its value. A run result's value is blue; a failed read shows "—" with the
-// error as its tooltip.
-
 export interface TileSpec {
   key: string;
   label: string;
   value: string;
   detail?: ReactNode;
-  /** The value is a run result's (shown in the accent colour). */
   result?: boolean;
   /** A carrier colour dot before the value. */
   dot?: string | null;
@@ -34,9 +28,9 @@ export interface TileSpec {
 
 export function Tile({ spec }: { spec: TileSpec }) {
   if (spec.loading) return <Card label={spec.label} value="" loading />;
-  const valueClass = `${spec.small ? "text-[15px]" : "text-[22px]"} truncate font-semibold tabular-nums ${spec.result ? "text-accent-300" : "text-surface-50"}`;
+  const valueClass = `${spec.small ? "text-[15px]" : "text-[22px]"} truncate text-surface-50 tabular-nums ${spec.result ? "font-bold" : "font-semibold"}`;
   const linkValue = spec.onOpen
-    ? "underline decoration-dotted decoration-surface-500 underline-offset-4 group-hover:text-accent-300 group-hover:decoration-accent-400"
+    ? "underline decoration-dotted decoration-surface-500 underline-offset-4 group-hover/tile:text-accent-300 group-hover/tile:decoration-accent-400"
     : "";
   const body = (
     <>
@@ -69,7 +63,7 @@ export function Tile({ spec }: { spec: TileSpec }) {
         onClick={spec.onOpen}
         title={spec.title ?? spec.openLabel}
         aria-label={`${spec.label}: ${spec.value}. ${spec.openLabel ?? ""}`}
-        className={`group ${frame} hover:bg-surface-800 focus-visible:outline-accent-400 focus-visible:outline`}
+        className={`group/tile ${frame} hover:bg-surface-800 focus-visible:outline-accent-400 focus-visible:outline`}
       >
         {body}
       </button>
