@@ -252,7 +252,8 @@ The fix reaches `app` with the next deployment of the release branch.
 For a PR that got the label after its merge, start the workflow by hand: **Actions > Backport > Run workflow**, with the number of the PR.
 
 When the commit does not apply to the release branch, the workflow fails and comments on the merged PR.
-Cherry-pick the commit by hand then, resolve the conflict, and open the PR into the release branch yourself:
+It also fails for a fix that changes a file under `.github/workflows`, because the app may not push a change to a workflow.
+In both cases, cherry-pick the commit by hand, resolve the conflict if there is one, and open the PR into the release branch yourself:
 
 ```bash
 git fetch origin
