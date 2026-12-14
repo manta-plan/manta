@@ -149,9 +149,9 @@ def planned_selects(playbook: Playbook, inputs: dict[str, object]) -> dict[str, 
     return {step.path[-1]: step.select for step in planned_blocks(playbook, inputs)}
 
 
-def overnight_select(mode: str, period: int) -> dict[str, str]:
+def overnight_select(mode: str, period: int | str) -> dict[str, int | str]:
     """The members that the step of expansion `mode` selects, given `period`."""
-    return {"period": str(period)} if mode == "overnight" else {}
+    return {"period": period} if mode == "overnight" else {}
 
 
 @pytest.mark.parametrize("mode", EXPANSION_MODES)
@@ -175,7 +175,7 @@ def test_capacity_expansion_plans_an_expansion_of_730_segments_countries_and_tec
 @pytest.mark.parametrize("mode", EXPANSION_MODES)
 @pytest.mark.parametrize(
     ("inputs", "period"),
-    [({}, 2050), ({"dispatch_period": 2040}, 2040), ({"dispatch_period": "2040"}, 2040)],
+    [({}, 2050), ({"dispatch_period": 2040}, 2040), ({"dispatch_period": "2040"}, "2040")],
 )
 def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expansion_mode(
     as_the_backend_sees_it, mode, inputs, period
@@ -193,8 +193,17 @@ def test_capacity_expansion_plus_dispatch_dispatches_one_period_after_every_expa
     assert planned_selects(playbook, inputs) == {
         "cluster": {},
         f"expansion_{mode}": overnight_select(mode, period),
-        "dispatch": {"period": str(period)},
+        "dispatch": {"period": period},
     }
+
+
+def test_capacity_expansion_selects_the_period_it_is_given_as_a_whole_number(
+    as_the_backend_sees_it,
+):
+    playbook = as_the_backend_sees_it("capacity-expansion")
+    inputs = {"expansion_mode": "overnight", "period": 2030}
+    assert playbook.find_issues(inputs) == []
+    assert planned_selects(playbook, inputs)["expansion_overnight"] == {"period": 2030}
 
 
 def test_a_run_cannot_change_what_a_playbook_sets_from_an_input(tuned_playbook):
@@ -217,9 +226,9 @@ def test_a_playbook_over_investment_periods_runs_any_expansion_mode(
 @pytest.mark.parametrize(
     ("member", "issues"),
     [
-        pytest.param("2050", [("dims", ("cluster",))], id="same-period"),
+        pytest.param(2050, [("dims", ("cluster",))], id="same-period"),
         pytest.param(
-            "2040",
+            2040,
             [
                 ("dims", ("cluster",)),
                 ("dims", ("expansion_overnight",)),

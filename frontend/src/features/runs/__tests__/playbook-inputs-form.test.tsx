@@ -16,13 +16,26 @@ const segments: InputSpec = {
   default: 730,
 };
 
-function render(value: RunInputs, issues: Record<string, string> = {}): string {
+const period: InputSpec = {
+  type: "coordinate",
+  dim: "period",
+  description: null,
+  required: true,
+  default: null,
+};
+
+function render(
+  value: RunInputs,
+  issues: Record<string, string> = {},
+  specs: Record<string, InputSpec> = { segments },
+): string {
   return renderToString(
     <PlaybookInputsForm
       idPrefix="run"
       issues={issues}
       onChange={() => {}}
-      specs={{ segments }}
+      record={null}
+      specs={specs}
       value={value}
     />,
   );
@@ -38,6 +51,13 @@ describe("PlaybookInputsForm", () => {
     expect(html).toContain('min="1"');
     expect(html).toContain('max="1000"');
     expect(html).toContain('step="1"');
+  });
+
+  it("gives a coordinate input a combobox that shows its value", () => {
+    const html = render({ period: 2030 }, {}, { period });
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('id="run.period"');
+    expect(html).toContain('value="2030"');
   });
 
   it.each([

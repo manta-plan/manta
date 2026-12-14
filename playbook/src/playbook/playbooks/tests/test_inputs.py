@@ -167,21 +167,21 @@ STRUCTURED = PlaybookDoc.model_validate(
     [
         ({}, {}),
         ({"period": "2040"}, {"period": "2040"}),
-        ({"period": 2040}, {"period": "2040"}),
+        ({"period": 2040}, {"period": 2040}),
         ({"years": []}, {"years": []}),
         ({"years": [2040, 2050.5]}, {"years": [2040, 2050.5]}),
-        ({"periods": [2040, "w1"]}, {"periods": ["2040", "w1"]}),
+        ({"periods": [2040, "w1"]}, {"periods": [2040, "w1"]}),
         (
             {"aggregate": {"entity": "carrier"}},
             {"aggregate": {"bus": "busmap", "entity": "carrier"}},
         ),
     ],
 )
-def test_a_coordinate_is_text_and_a_dict_keeps_the_defaults_of_the_entries_it_leaves_out(
+def test_a_coordinate_keeps_its_type_and_a_dict_keeps_the_defaults_of_the_entries_it_leaves_out(
     given, changed
 ):
     defaults = {
-        "period": "2050",
+        "period": 2050,
         "years": [2030],
         "periods": None,
         "aggregate": {"bus": "busmap", "entity": None},

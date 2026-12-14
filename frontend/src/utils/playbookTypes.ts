@@ -91,6 +91,12 @@ export type InputSpec =
       type: "choice";
       options: (string | number)[];
       default: string | number | null;
+    })
+  | (InputBase & {
+      /** A label of the dimension `dim` of the run's data record, such as 2050 of `period`. */
+      type: "coordinate";
+      dim: string;
+      default: string | number | null;
     });
 
 /** The settings of one step: setting name -> value, as its block's schema declares them. */

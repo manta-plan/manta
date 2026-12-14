@@ -508,7 +508,7 @@ def cohorts(store_revision) -> Revision:
     rev = store_revision(n, "cohorts")
     decided = WorkingRecord(rev.record)
     decided.set("p_nom_opt", 0.0, entity="zero")
-    return narrowed(rev.store.commit(decided), {"period": "2040"})
+    return narrowed(rev.store.commit(decided), {"period": 2040})
 
 
 @pytest.mark.parametrize(
