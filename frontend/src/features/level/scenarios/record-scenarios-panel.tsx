@@ -35,6 +35,7 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { inPeriod } from "../level-sql";
 import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
 import { loadDraftBase } from "./save-sql";
@@ -568,7 +569,7 @@ function DraftChangeRow({
   } else {
     const matched = figures?.matches[change.id];
     const group = `${filterWords(change.target, carrierLabel)} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
-    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")} in the period shown`}`;
+    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")} ${change.target.period === undefined ? "in the period shown" : `counted${inPeriod(change.target.period)}`}`}`;
     body = (
       <>
         <span className="text-warn-500 shrink-0 font-mono">~</span>
