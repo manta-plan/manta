@@ -63,3 +63,5 @@ This includes a decision made for the MVP and revisited after it.
 | [621](0621-technical-docs-by-part.md) | Arrange the technical docs by part of Manta | Proposed |
 | [637](0637-publish-the-results-of-a-finished-run-as-references.md) | Publish the results of a finished run as references | Accepted |
 | [666](0666-let-a-deploy-run-override-the-settings-of-an-instance.md) | Let a Deploy run override the settings of an instance | Implemented |
+| [705](0705-reuse-the-output-of-a-block-step-that-ran-before.md) | Reuse the output of a block step that ran before with the same input, settings, and image | Accepted |
+| [755](0755-keep-the-scenario-a-run-was-created-from-on-the-run.md) | Keep the scenario a run was created from on the run | Accepted |

@@ -47,7 +47,7 @@ No CORS settings are needed.
 
 A deployed instance doesn't build anything.
 `compose-deploy.yaml` is layered on `compose-dev-fullstack.yaml` by `scripts/deploy/vm-deploy.sh`: it runs the images that CI pushed to GHCR (`MANTA_IMAGE_PREFIX` and `IMAGE_TAG` pick which) and adds restart policies.
-See the root README's "Internal test deployment".
+See [Test deployment](../docs/contributing/test-deployment.md).
 
 On a deployed instance only the frontend's Caddy publishes ports, 80 and 443.
 `compose-deploy.yaml` drops the dev files' published ports for Postgres,
@@ -57,7 +57,7 @@ network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
 mappings.
 
 The Prefect API requires the login in `PREFECT_API_AUTH_STRING`.
-The default in `backend/.env` is public, so set a deployed instance's own as a GitHub secret of that name (see the root README's "Instance settings").
+The default in `backend/.env` is public, so set a deployed instance's own as a GitHub secret of that name (see [Instance settings](../docs/contributing/test-deployment.md#instance-settings)).
 
 `BIND_IP` sets the host address Caddy publishes on. It defaults to `0.0.0.0`
 (every interface), so local runs and deployments behave as before when it is
@@ -175,7 +175,7 @@ That call takes one text, so the ingest sends one request for each chunk:
 
 Vertex AI serves the model in the location `global` only.
 On a GCP VM the credentials are those of the VM's service account.
-The [README](../README.md#ai-chat) has the roles it needs and the settings of a deployed instance.
+[Test deployment](../docs/contributing/test-deployment.md#ai-chat) has the roles it needs and the settings of a deployed instance.
 On your own machine, `gcloud auth application-default login` gives a backend on the host your own credentials in the same mode, so `op run` is not needed.
 A backend in a container does not see them.
 

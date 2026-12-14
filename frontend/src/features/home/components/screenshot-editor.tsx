@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import clsx from "clsx";
 import {
   LuMaximize,
@@ -196,7 +195,7 @@ export function ScreenshotEditor({
   const iconButton =
     "bg-surface-700 text-surface-200 hover:bg-surface-600 flex h-8 w-8 items-center justify-center rounded outline-none disabled:opacity-40";
 
-  return createPortal(
+  return (
     <div
       data-capture-exclude
       className="fixed inset-0 z-[90] flex flex-col bg-black/85 p-4"
@@ -298,8 +297,7 @@ export function ScreenshotEditor({
         </div>
       </div>
       <div ref={hostRef} className="flex min-h-0 flex-1 overflow-auto" />
-    </div>,
-    document.body,
+    </div>
   );
 }
 

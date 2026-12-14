@@ -2,7 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { DraftChange, DraftChangeTarget } from "../../project/lib/draft-scenarios";
+import {
+  groupByPeriod,
+  type DraftChange,
+  type DraftChangeTarget,
+} from "../../project/lib/draft-scenarios";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { entitiesSql } from "../level-sql";
@@ -89,6 +93,28 @@ export interface DraftFigures {
 
 export const valueKey = (entity: string, attribute: string) => `${entity}\n${attribute}`;
 
+/** How many entities each filter change matches, each in its own period (`shown` for one without). */
+async function countFilters(
+  handle: RecordHandle,
+  filters: { id: string; target: FilterTarget }[],
+  shown: string,
+): Promise<{ id: string; n: number }[]> {
+  const counted = await Promise.all(
+    groupByPeriod(filters, shown).map(([period, group]) =>
+      handle.serverQuery<{ id: string; n: number }>(`
+        WITH entities AS (${entitiesSql(handle, period)}),
+        t(id, ctype, carrier, location) AS (VALUES ${group.map(({ id, target }) => `(${sqlString(id)}, ${sqlString(target.ctype)}, ${literal(target.carrier)}, ${literal(target.location)})`).join(", ")})
+        SELECT t.id, count(e.entity)::INTEGER AS n
+        FROM t LEFT JOIN entities e
+          ON e.in_period AND e.ctype = t.ctype
+         AND (t.carrier IS NULL OR e.carrier = t.carrier)
+         AND (t.location IS NULL OR list_contains(e.locations, t.location))
+        GROUP BY t.id`),
+    ),
+  );
+  return counted.flat();
+}
+
 /** 10.2 for a draft: each filter change's matched count, and each single-entity change's value before. */
 export async function loadDraftFigures(
   handle: RecordHandle,
@@ -106,17 +132,7 @@ export async function loadDraftFigures(
       : [],
   );
   const [counted, stored] = await Promise.all([
-    filters.length === 0
-      ? Promise.resolve([])
-      : handle.serverQuery<{ id: string; n: number }>(`
-          WITH entities AS (${entitiesSql(handle, period)}),
-          t(id, ctype, carrier, location) AS (VALUES ${filters.map(({ id, target }) => `(${sqlString(id)}, ${sqlString(target.ctype)}, ${literal(target.carrier)}, ${literal(target.location)})`).join(", ")})
-          SELECT t.id, count(e.entity)::INTEGER AS n
-          FROM t LEFT JOIN entities e
-            ON e.in_period AND e.ctype = t.ctype
-           AND (t.carrier IS NULL OR e.carrier = t.carrier)
-           AND (t.location IS NULL OR list_contains(e.locations, t.location))
-          GROUP BY t.id`),
+    countFilters(handle, filters, period),
     singles.length === 0
       ? Promise.resolve([])
       : handle.serverQuery<{

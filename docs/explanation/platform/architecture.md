@@ -195,7 +195,7 @@ flowchart LR
     prefect -- "Own database" --> postgres
     pworker["Playbook worker<br/>(process pool manta-playbooks)"] -- "Polls, starts run-block,<br/>reads each step's record" --> prefect
     bworker["Block worker<br/>(docker pool manta-blocks)"] -- "Polls" --> prefect
-    bworker -- "Docker socket:<br/>starts a container per step" --> blocks["Block containers"]
+    bworker -- "Docker socket:<br/>starts a container per step<br/>without a cached output" --> blocks["Block containers"]
     blocks -- "State, logs and<br/>the output record" --> prefect
     blocks -- "Read and write<br/>model revisions" --> seaweed
 ```
@@ -223,6 +223,7 @@ The playbook worker polls the process pool `manta-playbooks` and runs the `run-p
 The block worker polls the docker pool `manta-blocks` and starts a fresh container for each `run-block` flow run through the host's Docker socket.
 Each container runs from the image of the environment the block declares.
 That image contains `playbook-library`, the block's dependencies, Prefect, and `runner`.
+A step whose output an earlier run already wrote gets a `run-block` flow run that is completed from the start, so no container starts for it (see [Reusing an earlier output](run-lifecycle.md#reusing-an-earlier-output)).
 
 A playbook run holds a process for its whole length, because it waits on every step.
 Running it on a long-lived process worker, instead of in a container per run, means an evicted container cannot end the run.

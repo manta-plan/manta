@@ -92,8 +92,10 @@ The backend and the workers can therefore each restart without the other noticin
     It answers how a change, or a playbook library, becomes an image that runs, for operators.
 
 - On a laptop, Compose builds every image from the checkout.
-- For the hosted instance, `.github/workflows/deploy.yml` runs by hand, or from `.github/workflows/deploy-app.yml` on every push to the `app` branch, which deploys to `app.manta-plan.org`.
-  A push deploys only when the GitHub variable `AUTO_DEPLOY_GCP_PROJECT` is set.
+- For a hosted instance, `.github/workflows/deploy.yml` runs by hand.
+  `.github/workflows/deploy-staging.yml` also runs it on every push to the release branch `release/mvp-beta`, which deploys to `staging.manta-plan.org`.
+  The release instance, `app.manta-plan.org`, takes only commits of that branch, and only from a run started by hand.
+  [Test deployment](../../contributing/test-deployment.md#the-release-instance) describes both instances.
 - `.github/workflows/publish-images.yml` builds five images for the commit: the backend, the frontend, the runner, the block image of `pypsa`, and the datarecord session.
   It skips an image that exists already for the commit.
 - `playbook-library` is in the backend image and in the block image, so a change to a block or a playbook reaches the instance as new images of both.
@@ -200,11 +202,14 @@ A running system can change in four ways, each with a different cost:
 | Change                                    | What it currently needs                                                                                           |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | A new or changed playbook                 | Only a new `playbook-library` in the backend.                                                                   |
-| A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image, and a new `playbook-library` in the backend. |
-| A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, and a restart of the playbook worker. |
-| A new version of an environment's dependencies | A rebuilt block image under the same tag.                                                              |
+| A new or changed block in an environment that exists | A regenerated catalogue, a rebuilt block image, a rerun of `playbooks-provision`, and a new `playbook-library` in the backend. |
+| A new environment                         | A pixi environment in `playbook-library`, a Compose service that builds its block image, a new entry in `MANTA_ENV_IMAGES`, a rerun of `playbooks-provision`, and a restart of the playbook worker. |
+| A new version of an environment's dependencies | A rebuilt block image under the same tag and a rerun of `playbooks-provision`.                          |
 
-No change needs a new deployment, because both deployments take the block and the playbook as parameters.
+`playbooks-provision` pins each `MANTA_ENV_IMAGES` tag to the digest of the image built under it, and gives the pinned images to the `run-playbook` deployment.
+A step then runs in the exact build that provisioning pinned, which lets Manta [reuse an earlier output](../platform/run-lifecycle.md#reusing-an-earlier-output) of the same block.
+So every change but a playbook needs `playbooks-provision` to rerun: until it does, steps keep running the images it pinned last.
+`docker compose up` and `vm-deploy.sh` both rerun it.
 No change needs a new pool or worker, because one docker pool serves every environment.
 The cost that remains comes from where the playbook library lives.
 Because it sits in this repository, a change to it also changes the backend and the images.

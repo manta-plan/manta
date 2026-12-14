@@ -215,7 +215,10 @@ describe("columnSeries", () => {
 // ---- Columns per level
 
 const manifest = {
-  attributes: { p_nom: { unit: "MW", dtype: "float" }, p_max_pu: { unit: null, dtype: "float" } },
+  attributes: {
+    p_nom: { unit: "MW", dtype: "float", dims: ["entity"] },
+    p_max_pu: { unit: null, dtype: "float", dims: ["entity", "snapshot"] },
+  },
 } as unknown as Manifest;
 
 const context = (inspect: boolean): ColumnContext => ({
@@ -272,6 +275,7 @@ describe("columns per level", () => {
 
   it("reads a load's capacity as its peak, and a series profile as a chip value", () => {
     const [capacity, profile] = mixedColumns(context(false), [mixed]).slice(-2);
+    expect(capacity.headerHelp).toContain("peak demand");
     expect(capacity.value(mixed)).toBe(100);
     expect(capacity.value({ ...mixed, ctype: "Load", peak: 55 })).toBe(55);
     expect(profile.value(mixed)).toBe(SERIES_VALUE);
@@ -279,6 +283,31 @@ describe("columns per level", () => {
     const constant = { ...mixed, profile_rows: 0, profile_constant: "0.9" };
     expect(profile.series?.(constant)).toBeNull();
     expect(profile.value(constant)).toBe("0.9");
+  });
+
+  it("explains input status separately from optimised capacity across entity tables", () => {
+    const candidate = { ...mixed, status: "candidate", capacity: 0 };
+    const load = { ...mixed, ctype: "Load", status: null, capacity_opt: null };
+    const inspect = mixedColumns(context(true), [candidate, load]);
+    const status = inspect.find((column) => column.key === "status")!;
+    const result = inspect.find((column) => column.key === "optimised")!;
+    expect(status.value(candidate)).toBe("candidate");
+    expect(status.value(load)).toBeNull();
+    for (const term of ["existing", "estimate", "candidate", "Loads"]) {
+      expect(status.headerHelp).toContain(term);
+    }
+    expect(result.header).toBe("Optimised capacity");
+    expect(result.headerHelp).toContain("Total capacity");
+    expect(result.value(candidate)).toBe(120);
+    expect(result.value(load)).toBeNull();
+
+    const entries = [{ ...candidate, energy: null, values: new Map() }];
+    const build = memberColumns(context(false), entries, "Generator");
+    expect(build.find((column) => column.key === "status")?.headerHelp).toBe(status.headerHelp);
+    const members = memberColumns(context(true), entries, "Generator");
+    expect(members.find((column) => column.key === "optimised")?.headerHelp).toBe(
+      result.headerHelp,
+    );
   });
 
   it("shows no Status column unless some row has one, and Geolocated reads site or route", () => {

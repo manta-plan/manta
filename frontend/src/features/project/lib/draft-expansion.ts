@@ -34,7 +34,7 @@ export type StoredAttribute = { constant: number | null } | { series: SeriesBloc
 
 /** What the parent holds, for the changes of a draft. */
 export interface DraftBase {
-  /** Per filter change id: the entities it matches, in the period shown. */
+  /** Per filter change id: the entities it matches, in the period it holds. */
   matches: Record<string, string[]>;
   /** Per `storedKey`: the value the parent stores; an entity that stores none has no key. */
   stored: Record<string, StoredAttribute>;

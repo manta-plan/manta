@@ -69,6 +69,7 @@ The alternative was to call the modelling framework from the backend, in one sha
 That is simpler to build, but it ties Manta to one framework and to one set of dependencies.
 
 The costs are the time to start a container for each step and an image to build and publish for each environment.
+A step whose output an earlier run already wrote starts no container, because Manta [reuses that output](platform/run-lifecycle.md#reusing-an-earlier-output).
 Data also moves between two steps through the object store, rather than in memory.
 [Environments and playbook libraries](playbooks/environments.md) explains how a block gets its image.
 

@@ -211,3 +211,5 @@ nav:
           - "Plan for ADR 621": contributing/decisions/0621-technical-docs-by-part/plan.md
           - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
           - contributing/decisions/0666-let-a-deploy-run-override-the-settings-of-an-instance.md
+          - contributing/decisions/0705-reuse-the-output-of-a-block-step-that-ran-before.md
+          - contributing/decisions/0755-keep-the-scenario-a-run-was-created-from-on-the-run.md

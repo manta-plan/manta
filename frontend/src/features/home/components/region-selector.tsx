@@ -2,8 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
+import { useState, type PointerEvent } from "react";
 import { MIN_SELECTION, rectFromPoints, type Rect } from "../lib/capture-region";
 
 /** Full-viewport crosshair overlay: drag to pick a region, Esc to cancel. */
@@ -16,14 +15,6 @@ export function RegionSelector({
 }) {
   const [start, setStart] = useState<{ x: number; y: number } | null>(null);
   const [rect, setRect] = useState<Rect | null>(null);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
 
   const handleDown = (event: PointerEvent) => {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -43,7 +34,7 @@ export function RegionSelector({
     else onSelect(final);
   };
 
-  return createPortal(
+  return (
     <div
       data-capture-exclude
       onPointerDown={handleDown}
@@ -69,7 +60,6 @@ export function RegionSelector({
       <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded bg-black/70 px-3 py-1.5 text-[12px] text-white">
         Drag to select an area · Esc to cancel
       </div>
-    </div>,
-    document.body,
+    </div>
   );
 }
