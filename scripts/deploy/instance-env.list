@@ -19,8 +19,8 @@ FEEDBACK_SCRIPT_SECRET
 GUEST_LOGIN_ENABLED
 # The login of the admin user, in place of manta-admin with password
 # manta-admin. Set them as secrets. Keycloak reads them only when it creates
-# the realm, so deploy with reset_data after setting or changing them. Unset,
-# the default login works.
+# the realm, so deploy with reset_data and reset_accounts after setting or
+# changing them. Unset, the default login works.
 MANTA_ADMIN_USERNAME
 MANTA_ADMIN_PASSWORD
 # The login of the Prefect API, as user:password, with no single quote. Set it
@@ -50,7 +50,7 @@ DATARECORD_SESSION_MAX_IDLE_MINUTES
 # The AI chat, which is off unless CHAT_ENABLED is true. On a VM it calls
 # Vertex AI as the VM's service account (CHAT_AUTH_MODE=gcp_service_account),
 # so none of these is a secret: set them as variables. The base URLs name the
-# hosting project. See the README, under "AI chat".
+# hosting project. See docs/contributing/test-deployment.md, under "AI chat".
 CHAT_ENABLED
 CHAT_AUTH_MODE
 CHAT_BASE_URL

@@ -19,6 +19,9 @@ For the `pypsa` environment, the one-shot `block-image-builder-pypsa` service bu
 `MANTA_ENV_IMAGES` lists the image of each environment by name.
 
 The work pools and deployments come from a second one-shot service, `playbooks-provision`, which runs `python -m runner.deploy` to create or update all of them.
+It also pins each image in `MANTA_ENV_IMAGES` to its digest, and gives the pinned images to the `run-playbook` deployment.
+A tag such as `block-prefect-runtime:pypsa` moves to each new build, but a digest identifies one build.
+So the image of a step identifies the block code that ran in it.
 The two workers start once it has finished.
 
 Each block library builds its catalogue in its own environment, because only there can its blocks be imported.
@@ -123,6 +126,33 @@ It reads each returned record from the table artifact that the `run-block` flow 
 
 A nested playbook runs inside the same `run-playbook` flow run.
 Its blocks become child flow runs of the top-level run, each named after its path of step ids and its block.
+
+### Reusing an earlier output
+
+Manta does not run a step again when an earlier run already wrote its output.
+Before the worker starts a `run-block` flow run, it looks for an output of the same block, written with the same settings from the same input record, in the same image.
+If it finds one, it takes that output as the input record of the next step and starts no container.
+So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
+A step's path of ids plays no part in the match, so a different playbook that runs a block with the same settings on the same input reuses the output too.
+The settings are compared after the block's defaults are filled in, as the block receives them.
+A step that leaves a setting out therefore matches a step that writes out its default value, also inside nested groups of settings.
+Defaults inside a list of settings groups, or inside a setting that takes anything besides one group or no value, are not filled in, so there a left-out default and a written-out one run separately.
+
+Manta currently treats every block as deterministic: the same block code, settings, and input record give the same output.
+A record never changes once it is written, and provisioning pins each image to a digest, so these four things identify an output exactly.
+The defaults that fill in the settings come from the catalogue the run was started with, so an output is reused only for a run whose catalogue describes the block's settings in the same way.
+This matters for a run that waits in the queue while provisioning installs a newer image: its catalogue may then give a default that the new image does not use.
+Such a run matches no earlier output, and its block refuses to start once it finds that its own settings differ from the catalogue's.
+Start the run again to run it in the new image.
+A block whose output varies from run to run would therefore be reused when it should run again.
+One example is a block that samples at random without a seed among its settings.
+
+A reused step appears among the run's steps as a completed `run-block` flow run with the state name `Cached`, and with the output artifact of the step that wrote the output.
+The REST API reports it as a `COMPLETED` step with `cached: true`, and the Run tab labels it **Reused**, with a link to the run that computed the output.
+The worker finds earlier outputs through table artifacts in Prefect.
+After a step completes, the worker publishes one, keyed `block-cache-` followed by a hash of the block, the settings, the input record, the image, and the catalogue's description of the block's settings.
+It publishes none for a step that fails.
+Deleting a project deletes these artifacts with its runs, as it deletes the data records the outputs are stored in.
 
 ## Inside a block container
 
