@@ -5,24 +5,28 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { LuDatabase, LuRotateCw, LuX } from "react-icons/lu";
 import type { ProjectResponse } from "../api";
+import { pickStore } from "../../project/lib/default-store";
 import type { StoreSummary } from "../../project/lib/record-server/api";
 import { useProjects, useProjectStores } from "../lib/home-data";
 import type { HomeData } from "../lib/home-data";
 import { StoreDescription } from "./store-description";
 
-/** The data stores of `project`, from the same read as the Data Catalogue's. */
+/**
+ * The data store `project` opens, as pickStore chooses it, from the same read as the Data
+ * Catalogue's. The other stores copied into the project are left out: the project works on
+ * this one, so only its attribution applies.
+ */
 function useStoresOf(project: string): HomeData<StoreSummary[]> {
   const projects = useProjects();
   const stores = useProjectStores(projects.status === "ready" ? projects.data : undefined);
   if (projects.status !== "ready") return projects;
   if (stores.status !== "ready") return stores;
-  return {
-    status: "ready",
-    data: stores.data.find((entry) => entry.project === project)?.stores ?? [],
-  };
+  const held = stores.data.find((entry) => entry.project === project)?.stores ?? [];
+  const opened = pickStore(held, null);
+  return { status: "ready", data: held.filter((store) => store.name === opened) };
 }
 
-/** The data stores of one project: each one's name and description. */
+/** The data store one project opens: its name and description. */
 export function ProjectStoresList({ project }: { project: string }) {
   const stores = useStoresOf(project);
 
@@ -69,7 +73,7 @@ export function ProjectStoresList({ project }: { project: string }) {
   );
 }
 
-/** A project's info: the data stores it holds, with their descriptions and attribution. */
+/** A project's info: the data store it opens, with its description and attribution. */
 export function ProjectInfoDialog({
   project,
   onClose,
@@ -88,7 +92,7 @@ export function ProjectInfoDialog({
                 {project?.name}
               </Dialog.Title>
               <Dialog.Description className="text-surface-400 mt-1 text-[12px]">
-                The data stores of this project.
+                The data store this project uses.
               </Dialog.Description>
             </div>
             <Dialog.Close

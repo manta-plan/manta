@@ -11,6 +11,7 @@ import { Router } from "wouter";
 import type { ProjectResponse } from "../api";
 import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
+import { DEFAULT_STORE } from "../../project/lib/default-store";
 import { ProjectStoresList } from "../components/project-info-dialog";
 import { DataCatalogSection } from "../sections/data-catalog-section";
 import { ProjectsSection } from "../sections/projects-section";
@@ -197,6 +198,38 @@ describe("ProjectStoresList", () => {
 
     expect(html, "another project's stores stay out").not.toContain("Attributed store");
     expect(html).toContain("This project has no data stores yet.");
+  });
+
+  it("shows only the store the project opens, out of the stores copied into it", () => {
+    const html = render(<ProjectStoresList project="uuid-a" />, [
+      [projectsKey("user-a"), [project]],
+      [
+        projectStoresKey("user-a", ["uuid-a"]),
+        [
+          {
+            project: "uuid-a",
+            stores: [
+              {
+                name: "HRV-SVN-aggregated",
+                label: "Croatia and Slovenia, aggregated",
+                description: null,
+              },
+              {
+                name: DEFAULT_STORE,
+                label: "Croatia and Slovenia, full resolution, with results",
+                description: "Processed by the Manta team.",
+              },
+              { name: "model-energy", label: "model.energy example", description: null },
+            ],
+          },
+        ],
+      ],
+    ]);
+
+    expect(html).toContain(DEFAULT_STORE);
+    expect(html).toContain("Processed by the Manta team.");
+    expect(html, "a store the project does not open stays out").not.toContain("HRV-SVN-aggregated");
+    expect(html, "a store the project does not open stays out").not.toContain("model-energy");
   });
 
   it("shows a loading note while the stores are not cached", () => {
