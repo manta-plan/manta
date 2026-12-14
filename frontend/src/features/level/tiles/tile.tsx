@@ -40,11 +40,11 @@ export function Tile({ spec }: { spec: TileSpec }) {
     : "";
   const body = (
     <>
-      <div className="text-surface-400 flex items-center gap-1 text-[10px] font-medium tracking-wide uppercase">
-        <span className="truncate">{spec.label}</span>
+      <div className="text-surface-400 flex h-6 items-center gap-1 text-[10px] leading-3 font-medium tracking-wide uppercase @max-[1100px]:tracking-normal @max-[1100px]:normal-case @max-[820px]:h-9">
+        <span className="line-clamp-2 text-balance @max-[820px]:line-clamp-3">{spec.label}</span>
         {spec.onOpen && <LuChevronRight aria-hidden className="text-accent-400 h-3 w-3 shrink-0" />}
       </div>
-      <div className="flex h-[33px] min-w-0 items-center gap-2">
+      <div className="flex h-[33px] min-w-0 items-center gap-2 @max-[1100px]:h-6">
         {spec.dot !== undefined && (
           <span
             aria-hidden
@@ -52,16 +52,21 @@ export function Tile({ spec }: { spec: TileSpec }) {
             style={{ background: spec.dot ?? "var(--color-surface-500)" }}
           />
         )}
-        <span className={`${valueClass} ${linkValue}`}>{spec.value}</span>
+        <span className={`${valueClass} ${linkValue} @max-[1100px]:text-[15px]`}>{spec.value}</span>
       </div>
       {spec.detail !== undefined && (
-        <div className="text-surface-400 truncate text-[11px]">{spec.detail}</div>
+        <div
+          className="text-surface-400 truncate text-[11px]"
+          title={typeof spec.detail === "string" ? spec.detail : undefined}
+        >
+          {spec.detail}
+        </div>
       )}
       {spec.bar && <CapacityBar {...spec.bar} />}
     </>
   );
   const frame =
-    "flex min-w-0 flex-col gap-1 border border-surface-700 bg-surface-900 px-4 py-3 text-left";
+    "flex min-w-0 flex-col gap-1 border border-surface-700 bg-surface-900 px-4 py-3 text-left focus-visible:-outline-offset-2 @max-[1100px]:gap-0 @max-[1100px]:px-1.5 @max-[1100px]:py-1";
   if (spec.onOpen) {
     return (
       <button
