@@ -10,7 +10,7 @@ is clustered to the representative snapshots and solved. Its results are then ex
 to every snapshot of the record by the rules in `time_aggregation`.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import pandas as pd
@@ -314,8 +314,10 @@ def write_expanded_results(
     name: str,
     multi_investment_periods: bool,
     left_out: Sequence[str] = (),
+    meta: Mapping[str, object] | None = None,
 ) -> Revision:
-    """Store the results of `n_c` at every snapshot of `rev`, as one child revision of it.
+    """Store the results of `n_c` at every snapshot of `rev`, as one child revision of it,
+    with `meta` as its revision's meta.
 
     `n_c` is the network of `rev`, or some investment periods of it, or the one period a
     step narrowed `rev` to, clustered by
@@ -387,4 +389,4 @@ def write_expanded_results(
         return held(rel, members, axis)
 
     attributes = LazyRelations(tuple(results.attributes), expanded)
-    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev)
+    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev, meta=meta)
