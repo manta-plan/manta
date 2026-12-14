@@ -14,6 +14,7 @@ import {
   newerRun,
   resolveRun,
   runName,
+  runShortName,
 } from "../lib/run-refs";
 import type { Run } from "../lib/run-source";
 import { ElementTooltipPopup } from "./element-icon-button";
@@ -68,7 +69,7 @@ function ScenarioRow({
         <Menu.Positioner className="z-50 outline-none" sideOffset={4}>
           <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 max-h-72 min-w-52 overflow-y-auto rounded-md border py-1 text-[12px] shadow-2xl shadow-black/50 outline-none">
             <Menu.Item onClick={() => onPick(latestRef(scenario.name))} className={itemClassName}>
-              <span className="min-w-0 flex-1">Latest (now #{latest.number})</span>
+              <span className="min-w-0 flex-1">Latest (now {runShortName(latest)})</span>
               {value === latestRef(scenario.name) && <LuCheck size={12} aria-hidden />}
             </Menu.Item>
             <Menu.Separator className="bg-surface-600 my-1 h-px" />
@@ -79,7 +80,7 @@ function ScenarioRow({
                 onClick={() => onPick(run.id)}
                 className={itemClassName}
               >
-                <span className="min-w-0 flex-1 truncate">#{run.number}</span>
+                <span className="min-w-0 flex-1 truncate">{runShortName(run)}</span>
                 <span className="text-[11px] opacity-70">
                   {run.running ? "running…" : (formatRunDate(run.finishedAt) ?? "")}
                 </span>

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import duckdb
 import pytest
-from conftest import PERIODS, STORE, Endpoints, Register, Revisions, attach, remote
+from conftest import PERIODS, STORE, Endpoints, Register, Revisions, attach, remote, result
 
 
 def test_reads_an_attribute_view(quack: duckdb.DuckDBPyConnection, registered: str) -> None:
@@ -22,7 +22,7 @@ def test_static_views_hold_the_constants(
     quack: duckdb.DuckDBPyConnection, register: Register, stores: dict[str, Revisions], store: str
 ) -> None:
     response = register("static", stores[store].base, store=store)
-    prefix = response.raise_for_status().json()["prefix"]
+    prefix = result(response)["prefix"]
     floats = remote(quack, f"FROM {prefix}.static_float ORDER BY ALL")
     bools = remote(quack, f"FROM {prefix}.static_bool ORDER BY ALL")
 

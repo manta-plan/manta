@@ -333,7 +333,7 @@ Each step has exactly one of these keys:
 | [`playbook`](#playbook) | Another playbook, as a group of its steps. |
 
 Steps run in list order.
-A revision is one version of the model data in a datarecord store.
+A revision is one version of the model data in a `datarecord` store.
 Each step receives the revision of the last step above it that ran.
 The first step receives the revision that the run starts from.
 Each block writes its result as a new revision in the same store.
@@ -532,7 +532,7 @@ When its value is false, `0`, `''` or `null`, the step does not run, and the nex
 The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
-For why, see [Conditions look only at inputs](../../explanation/blocks-and-playbooks.md#conditions-look-only-at-inputs).
+For why, see [Conditions](../../explanation/blocks-and-playbooks.md#conditions).
 
 ### `select`
 

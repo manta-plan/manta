@@ -16,6 +16,7 @@ process reaches it over the network.
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -282,6 +283,21 @@ def api(endpoints: Endpoints) -> Iterator[httpx.Client]:
 Register = Callable[..., httpx.Response]
 
 
+def lines(response: httpx.Response) -> list[dict[str, Any]]:
+    """The NDJSON lines of a registration's answer."""
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("application/x-ndjson"), response.headers
+    assert response.text.endswith("\n") and "\n\n" not in response.text, "one object per line"
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def result(response: httpx.Response) -> dict[str, Any]:
+    """The registration that a successful PUT answers, from its last line."""
+    *steps, last = lines(response)
+    assert last["type"] == "result" and all(s["type"] == "step" for s in steps), lines(response)
+    return last["result"]
+
+
 @pytest.fixture
 def register(api: httpx.Client) -> Iterator[Register]:
     def put(name: str, revision: str, /, **overrides: Any) -> httpx.Response:
@@ -295,9 +311,7 @@ def register(api: httpx.Client) -> Iterator[Register]:
 
 @pytest.fixture
 def registered(register: Register, revisions: Revisions) -> str:
-    response = register("base", revisions.base, packs=["pypsa-eur"])
-    response.raise_for_status()
-    return response.json()["prefix"]
+    return result(register("base", revisions.base, packs=["pypsa-eur"]))["prefix"]
 
 
 def attach(port: int, token: str) -> duckdb.DuckDBPyConnection:
