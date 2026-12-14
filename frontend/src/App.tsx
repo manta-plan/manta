@@ -9,6 +9,7 @@ import { SWRConfig } from "swr";
 import { AppToasts } from "./components/app-toasts";
 import { BetaLimitsDialog } from "./features/beta/beta-limits";
 import { useSessionUser } from "./features/auth/session";
+import { ChatProvider } from "./features/project/components/ai-chat-view";
 import { HOME_ROUTES } from "./features/home/routes";
 import { useAppStore } from "./features/home/store";
 import { HomePage } from "./pages/home";
@@ -18,14 +19,14 @@ import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
 function App() {
-  const isSignedIn = useSessionUser() !== null;
+  const user = useSessionUser();
   const theme = useAppStore((state) => state.theme);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
 
-  if (!isSignedIn) {
+  if (user === null) {
     return (
       <Switch>
         <Route path="/login">
@@ -41,6 +42,14 @@ function App() {
     );
   }
 
+  return (
+    <ChatProvider key={user.claims.sub} userId={user.claims.sub}>
+      <SignedInApp />
+    </ChatProvider>
+  );
+}
+
+function SignedInApp() {
   return (
     // One cache of record reads for every tab (record-data.ts).
     <SWRConfig value={recordSWRConfig}>

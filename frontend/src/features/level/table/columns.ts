@@ -19,6 +19,7 @@ export interface TableColumn<R> {
   header: string;
   /** The header's tooltip. */
   description?: string;
+  headerHelp?: string;
   /** 'number' filters by range; 'text' by values or a substring; 'series' by values (a series, a constant, or "—"). */
   kind: "number" | "text" | "series";
   /** The cell's value for sorting, filtering and statistics. */

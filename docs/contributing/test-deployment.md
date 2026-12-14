@@ -17,7 +17,7 @@ It runs the same stack as [Running Manta locally](https://github.com/manta-plan/
 
 ## Deploying
 
-Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml)).
+Deployments run from GitHub, by hand: **Actions > Deploy > Run workflow** ([`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml)).
 The inputs are:
 
 | Input            | Meaning                                                                            |
@@ -26,6 +26,7 @@ The inputs are:
 | `gcp_project`    | GCP project that hosts the VM                                                      |
 | `machine_type`   | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`) |
 | `disk_size_gb`   | boot disk size of a new VM, in GB (default 100)                                    |
+| `gcp_zone`       | GCP zone of the VM (default: the variable `GCP_ZONE`)                              |
 | `ref`            | branch, tag or SHA to deploy (default `main`)                                      |
 | `reset_data`     | delete the instance's data (database, files) first, and keep the user accounts     |
 | `reset_accounts` | with `reset_data`, also delete the user accounts and the admin login               |
@@ -66,7 +67,7 @@ If the VM already exists, it keeps its boot disk, and the workflow warns when yo
 To give an existing VM more disk, resize the disk in GCP.
 
 The workflow creates a VM in the zone of the repository variable `GCP_ZONE`.
-To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment.
+To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment, or enter `gcp_zone` on every deployment of it.
 The workflow looks for a VM only in that zone, so if you change the zone of an existing VM, the next deployment creates a second VM there.
 The [user sync](https://github.com/manta-plan/manta/blob/main/tools/user-sync/README.md) takes the zone from the VM's entry in `USER_SYNC_INSTANCES`, so set `zone` there too.
 
@@ -272,6 +273,24 @@ The workflow depends on two things in the repository's settings:
 - GitHub lets a PR merge by itself only into a branch that requires something of it, so the release branch needs a ruleset with a required check, such as `all-checks`.
   The ruleset must not require an approval, because the app cannot approve its own PR.
   With a required approval, every second PR waits until someone approves it by hand.
+
+## The staging instance
+
+The VM `staging` follows the release branch: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to `release/mvp-beta` and deploys the pushed commit to `staging.manta-plan.org`.
+A backport that merges into the release branch is such a push, so a fix reaches `staging` by itself, and reaches `app` only when someone deploys it there.
+
+The workflow file fixes three inputs, so `staging` does not follow the repository variables for them:
+
+| Input          | Value            |
+| -------------- | ---------------- |
+| `gcp_project`  | `manta-mvp-beta` |
+| `gcp_zone`     | `us-central1-b`  |
+| `machine_type` | `c4-highmem-4`   |
+
+Every other input keeps its default.
+To change one of the three, or the branch, edit the file.
+A push runs the workflow file of the pushed branch, so a change of the file takes effect once it is on the release branch.
+Deployments to the VM queue rather than overlap.
 
 ## Monitoring
 
