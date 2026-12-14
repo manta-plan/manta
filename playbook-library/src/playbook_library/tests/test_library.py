@@ -17,6 +17,7 @@ pypsa = pytest.importorskip("pypsa", reason="the PyPSA blocks need PyPSA install
 import numpy as np
 import pandas as pd
 from datarecord import Revision, WorkingRecord
+from linopy.persistent import ModelDiff
 from playbook.blocks import Selection
 from playbook.blocks.core import BlockDefinitionError, DataRecordError, SolveError
 from playbook.blocks.run import narrowed, run_block
@@ -25,7 +26,10 @@ from pydantic import ValidationError
 from playbook_library.myopic_capacity_expansion import MyopicCapacityExpansion
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
-from playbook_library.pypsa_configs import PyPSAOptimizeBlockConfig
+from playbook_library.pypsa_configs import (
+    PyPSAOptimizeBlockConfig,
+    PyPSAOptimizeRollingHorizonConfig,
+)
 from playbook_library.pypsa_helpers import (
     PyPSABlock,
     apply_decided_capacities,
@@ -36,6 +40,7 @@ from playbook_library.pypsa_helpers import (
     to_network,
     write_network,
 )
+from playbook_library.pypsa_rolling_horizon import CARRIED_OVER, follow, optimize_rolling_horizon
 from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
 from playbook_library.tests.networks import new_zoned_network
@@ -595,11 +600,12 @@ def test_dispatch_fixes_only_the_capacities_its_revision_decided(component):
     assert static[attr + "_extendable"].to_dict() == {"built": False, "new": True}
 
 
-def _fixed(base: Revision, store_revision) -> Revision:
+def _fixed(base: Revision, store_revision, committable: bool = False) -> Revision:
     """Store the network of `base` with every generator fixed at 100, so it dispatches alone."""
     n = to_network(base)
     n.generators["p_nom_extendable"] = False
     n.generators["p_nom"] = 100.0
+    n.generators["committable"] = committable
     return store_revision(n, "fixed")
 
 
@@ -613,7 +619,14 @@ def fixed_multi_period(multi_period, store_revision) -> Revision:
     return _fixed(multi_period, store_revision)
 
 
-@pytest.mark.parametrize("base_name", ["fixed_single_period", "fixed_multi_period"])
+@pytest.fixture
+def committable_single_period(single_period, store_revision) -> Revision:
+    return _fixed(single_period, store_revision, committable=True)
+
+
+@pytest.mark.parametrize(
+    "base_name", ["fixed_single_period", "fixed_multi_period", "committable_single_period"]
+)
 def test_dispatch_runs_on_its_own_on_fixed_capacities(base_name, request):
     result = _dispatch(request.getfixturevalue(base_name))
     assert to_network(result).generators.p_nom.eq(100.0).all()
@@ -869,6 +882,182 @@ def test_transmission_losses_take_power_from_the_lines_that_carry_it(
     losses = (lines.p0 + lines.p1).to_numpy()
     assert losses.min() > -1e-6
     assert (losses.sum() > 1e-3) == lossy, "only a solve with losses loses power on lines"
+
+
+def _rolling_network(periods: list[int] | None, **store) -> pypsa.Network:
+    """Build a bus with wind, gas dearer by the hour, a peaker, a battery and a hydrogen store.
+
+    Gas and the hydrogen links limit their ramps. Every way to move energy in time costs
+    differently, so each window has one optimum.
+    """
+    n = pypsa.Network()
+    hours = pd.date_range("2030-01-01", periods=30 if periods is None else 12, freq="h")
+    if periods is None:
+        n.set_snapshots(hours)
+    else:
+        n.set_snapshots(pd.MultiIndex.from_product([periods, hours], names=["period", "timestep"]))
+        n.investment_periods = periods
+    t = np.arange(len(n.snapshots))
+    for weighting in n.snapshot_weightings.columns:
+        n.snapshot_weightings[weighting] = np.where(t % 3 == 0, 2.0, 1.0)
+    n.add("Bus", ["bus", "h2"])
+    n.add("Load", "load", bus="bus", p_set=pd.Series(60 + 30 * np.cos(t / 3), n.snapshots))
+    wind = pd.Series((np.sin(t / 2) + 1) / 2, n.snapshots)
+    n.add("Generator", "wind", bus="bus", p_nom=60.0, p_max_pu=wind)
+    gas_cost = pd.Series(50 + 0.1 * t, n.snapshots)
+    n.add(
+        "Generator",
+        "gas",
+        bus="bus",
+        p_nom=70.0,
+        marginal_cost=gas_cost,
+        ramp_limit_up=0.3,
+        ramp_limit_down=0.3,
+    )
+    n.add("Generator", "peak", bus="bus", p_nom=200.0, marginal_cost=200.0)
+    n.add(
+        "StorageUnit",
+        "battery",
+        bus="bus",
+        p_nom=20.0,
+        max_hours=3,
+        efficiency_store=0.9,
+        efficiency_dispatch=0.9,
+        standing_loss=0.01,
+        state_of_charge_initial=10.0,
+        marginal_cost=0.1,
+    )
+    electrolysis = pd.Series(0.7 - 0.002 * t, n.snapshots)
+    n.add(
+        "Link",
+        "electrolysis",
+        bus0="bus",
+        bus1="h2",
+        p_nom=20.0,
+        efficiency=electrolysis,
+        ramp_limit_up=0.2,
+        ramp_limit_down=0.2,
+    )
+    n.add(
+        "Link",
+        "fuel cell",
+        bus0="h2",
+        bus1="bus",
+        p_nom=15.0,
+        efficiency=0.5,
+        marginal_cost=1.0,
+        ramp_limit_up=0.2,
+        ramp_limit_down=0.2,
+    )
+    n.add("Store", "h2 store", bus="h2", e_nom=100.0, standing_loss=0.005, **store)
+    return n
+
+
+WINDOW_8 = {"horizon": 8, "overlap": 2}
+
+
+def _by_pypsa(
+    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig, window: dict[str, int]
+) -> None:
+    """Solve `n` by PyPSA's own rolling horizon, over `window` in snapshots."""
+    options = config.model_dump(exclude={"horizon_hours", "overlap_hours"})
+    n.optimize.optimize_with_rolling_horizon(**options, **window)
+
+
+ROLLING_CASES = {
+    "one period": (None, {"e_initial": 20.0}),
+    "cyclic store": (None, {"e_cyclic": True}),
+    "investment periods": ([2030, 2040, 2050], {"e_initial": 20.0}),
+}
+
+
+@pytest.mark.parametrize(("horizon", "overlap"), [(8, 2), (6, 0), (12, 0)])
+@pytest.mark.parametrize("case", ROLLING_CASES)
+def test_rolling_horizon_matches_pypsa(case, horizon, overlap):
+    periods, store = ROLLING_CASES[case]
+    config = PyPSAOptimizeRollingHorizonConfig(solver_options={"solver": "simplex"})
+    window = {"horizon": horizon, "overlap": overlap}
+    expected = _rolling_network(periods, **store)
+    _by_pypsa(expected, config, window)
+
+    solved = optimize_rolling_horizon(_rolling_network(periods, **store), config, window)
+
+    assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
+    for c in ("Generator", "Link", "StorageUnit", "Store"):
+        attr = "p0" if c == "Link" else "p"
+        pd.testing.assert_frame_equal(
+            solved.components[c].dynamic[attr], expected.components[c].dynamic[attr], atol=1e-5
+        )
+
+
+@pytest.mark.parametrize(
+    ("component", "name", "attr", "value"),
+    [
+        ("Generator", "gas", "committable", True),
+        ("Link", "electrolysis", "delay", 1),
+        ("Generator", "peak", "marginal_cost_quadratic", 0.5),
+    ],
+)
+def test_rolling_horizon_solves_by_pypsa_what_a_reused_model_cannot(component, name, attr, value):
+    config = PyPSAOptimizeRollingHorizonConfig()
+    networks = [_rolling_network(None, e_initial=20.0) for _ in range(2)]
+    for n in networks:
+        n.components[component].static.loc[name, attr] = value
+    expected, n = networks
+    _by_pypsa(expected, config, WINDOW_8)
+
+    solved = optimize_rolling_horizon(n, config, WINDOW_8)
+
+    assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
+
+
+def test_rolling_horizon_builds_afresh_what_it_does_not_carry_over(monkeypatch):
+    monkeypatch.delitem(CARRIED_OVER, "Generator-p-ramp_limit_up")
+    config = PyPSAOptimizeRollingHorizonConfig()
+    expected = _rolling_network(None, e_initial=20.0)
+    _by_pypsa(expected, config, WINDOW_8)
+
+    solved = optimize_rolling_horizon(_rolling_network(None, e_initial=20.0), config, WINDOW_8)
+
+    assert solved.objective == pytest.approx(expected.objective, rel=1e-7)
+
+
+REUSED_WINDOWS = {
+    "storage the full model restarts": (
+        [2030, 2040],
+        {"e_initial": 20.0, "e_initial_per_period": True},
+        {"state_of_charge_initial_per_period": True},
+        12,
+    ),
+    "cyclic storage at other elapsed hours": (
+        None,
+        {"e_cyclic": True},
+        {"cyclic_state_of_charge": True},
+        7,
+    ),
+}
+
+
+@pytest.mark.parametrize("case", REUSED_WINDOWS)
+def test_a_reused_window_matches_a_fresh_build_of_it(case):
+    periods, store, battery, start = REUSED_WINDOWS[case]
+    n = _rolling_network(periods, **store)
+    for attr, value in {**battery, "inflow": 2.0}.items():
+        n.c.storage_units.static.loc["battery", attr] = value
+    n.c.generators.static.loc["gas", ["ramp_limit_up", "ramp_limit_down"]] = np.nan
+    n.c.links.static[["ramp_limit_up", "ramp_limit_down"]] = np.nan
+    multi = periods is not None
+    with pypsa.option_context("optimization.model_snapshot_index", "flat"):
+        full = n.optimize.create_model(multi_investment_periods=multi)
+        model = n.optimize.create_model(n.snapshots[:6], multi_investment_periods=multi)
+        n.c.stores.static.e_initial = 5.0
+        n.c.storage_units.static.state_of_charge_initial = 3.0
+        assert follow(n, model, full, start, 6)
+        window = n.snapshots[start : start + 6]
+        fresh = n.optimize.create_model(window, multi_investment_periods=multi)
+
+    diff = ModelDiff.from_models(fresh, model, ignore_dims=["snapshot"])
+    assert diff.is_empty, f"a reused window differs from a fresh build of it: {diff}"
 
 
 def test_a_rolling_horizon_must_move_forward():

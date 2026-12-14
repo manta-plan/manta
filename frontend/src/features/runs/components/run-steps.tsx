@@ -43,7 +43,11 @@ export function RunStepsSection({ steps }: { steps: RunStep[] }) {
                     {step.block ?? "Nested playbook"}
                   </span>
                 </div>
-                <RunStatusBadge status={step.status} />
+                <RunStatusBadge
+                  status={step.status}
+                  cached={step.cached}
+                  cachedFrom={step.cached_from}
+                />
               </div>
               {isRunFailed(step.status) && step.message !== null ? (
                 <pre

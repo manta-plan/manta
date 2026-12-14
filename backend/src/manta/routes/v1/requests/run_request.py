@@ -46,6 +46,12 @@ class DataRecordRequest(BaseModel):
     revision_uuid: UUID
     """The revision of that store the run starts from. Must exist."""
 
+    scenario: str | None = None
+    """The name of the scenario reference of that store the revision is the current one
+    of, which the run records as its scenario. Omitted for a run that starts from a
+    revision no scenario is picked for. Must be a scenario of the store that points to
+    `revision_uuid`."""
+
 
 class CreateRunRequest(BaseModel):
     project_uuid: UUID
