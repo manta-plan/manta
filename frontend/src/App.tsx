@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { SWRConfig } from "swr";
 import { AppToasts } from "./components/app-toasts";
+import { BetaLimitsDialog } from "./features/beta/beta-limits";
 import { useSessionUser } from "./features/auth/session";
 import { ChatProvider } from "./features/project/components/ai-chat-view";
 import { HOME_ROUTES } from "./features/home/routes";
@@ -73,6 +74,7 @@ function SignedInApp() {
               <Redirect to="/" replace />
             </Route>
           </Switch>
+          <BetaLimitsDialog />
         </AppToasts>
       </Tooltip.Provider>
     </SWRConfig>
