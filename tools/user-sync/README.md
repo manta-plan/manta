@@ -11,7 +11,7 @@ The user sync keeps the accounts of a deployed instance in step with a list of u
 It is a GitHub Actions workflow, [`user-sync.yml`](../../.github/workflows/user-sync.yml), and it adds no service, container, or port to the instance.
 
 > [!IMPORTANT]
-> This folder is for the Manta core team, like the [internal test deployment](../../README.md#internal-test-deployment) that it serves.
+> This folder is for the Manta core team, like the [internal test deployment](../../docs/contributing/test-deployment.md) that it serves.
 
 ## How a run works
 
@@ -154,8 +154,8 @@ Two runs for the same VM never overlap: the second waits for the first.
 A run that starts while the instance is being deployed fails, because the stack is down during a deployment.
 It changes nothing, and the next hourly run applies the sheet.
 
-A deployment with `reset_data` deletes the accounts.
-Run the sync by hand after it, and the run creates them again with the passwords in the sheet.
+A deployment with `reset_data` keeps the accounts.
+One with `reset_accounts` as well deletes them: run the sync by hand after it, and the run creates them again with the passwords in the sheet.
 
 ## Reading a run
 
@@ -170,7 +170,7 @@ INFO The sheet asks for 1 accounts to create, 0 to enable, 1 to disable, and 0 p
 A message about a faulty row gives the number of the row in the sheet, and quotes no cell.
 
 The lines that name a user are in the journal of the VM, which only people with access to the Google Cloud project can read.
-To read them, open Logs Explorer as [Monitoring](../../README.md#monitoring) describes, or run `journalctl` on the VM:
+To read them, open Logs Explorer as [Monitoring](../../docs/contributing/test-deployment.md#monitoring) describes, or run `journalctl` on the VM:
 
 ```bash
 sudo journalctl -t manta-user-sync --since "1 hour ago"

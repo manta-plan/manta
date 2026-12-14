@@ -2,17 +2,15 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { RaiButton } from "../../../components/dialog-support-actions";
 import { DocumentationLink } from "../../../components/documentation-link";
 import { useEffect, type ReactNode } from "react";
-import { Dialog } from "@base-ui/react/dialog";
 import { Link, useLocation } from "wouter";
-import { LuLogOut, LuMoon, LuSun, LuX } from "react-icons/lu";
+import { LuLogOut, LuMoon, LuSun } from "react-icons/lu";
 import { FaFly } from "react-icons/fa";
 import { useAppStore } from "../store";
 import { logout } from "../../auth/api";
 import { useSessionUser } from "../../auth/session";
-import { AiChatView } from "../../project/components/ai-chat-view";
-import { RaiAnimated, RaiIcon } from "../../project/components/rai-mascot";
 import { MantaLogo } from "./manta-logo";
 import { FeedbackButton } from "./feedback-dialog";
 import { GradientWashBackground } from "./gradient-wash-background";
@@ -88,34 +86,7 @@ export function HomeLayout({ children }: HomeLayoutProps) {
           </button>
           <FeedbackButton />
           <span aria-hidden="true" className="bg-surface-600 mx-1 h-5 w-px" />
-          <Dialog.Root modal={false}>
-            <Dialog.Trigger
-              aria-label="Ask Rai"
-              title="Ask Rai"
-              className="group text-surface-300 hover:bg-surface-700 hover:text-surface-50 aria-expanded:bg-accent-600 flex h-7 w-7 items-center justify-center rounded aria-expanded:text-white"
-            >
-              <RaiIcon />
-            </Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-11 right-0 bottom-0 z-30 flex w-96 max-w-full flex-col border-l shadow-xl">
-                <div className="border-surface-600 flex h-8 shrink-0 items-center justify-between border-b px-3">
-                  <Dialog.Title className="text-surface-200 flex items-center gap-1.5 text-[11px] font-semibold uppercase">
-                    <RaiAnimated motion="idle" size={18} />
-                    Rai
-                  </Dialog.Title>
-                  <Dialog.Close
-                    aria-label="Close Rai"
-                    className="text-surface-400 hover:text-surface-100 rounded p-1"
-                  >
-                    <LuX size={14} />
-                  </Dialog.Close>
-                </div>
-                <div className="min-h-0 flex-1">
-                  <AiChatView />
-                </div>
-              </Dialog.Popup>
-            </Dialog.Portal>
-          </Dialog.Root>
+          <RaiButton modal={false} />
           <button
             onClick={() => void logout()}
             className="text-surface-300 hover:bg-surface-700 hover:text-surface-50 flex h-7 items-center gap-1.5 rounded px-2 text-[12px] font-medium"
