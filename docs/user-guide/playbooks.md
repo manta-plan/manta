@@ -110,6 +110,13 @@ We maintain the following core blocks and playbooks in the Manta project:
 - `time_partition`: This block takes a PyPSA-schema data record and generates a time series property from it.
   The property maps the input time series (e.g. hourly) to a lower resolution that you configure (e.g. 3-hourly or chronological segmentation).
   Its output is a single property column attached to the `snapshot` dimension of the data record, with a name that you configure.
+- `water_value_calculation`: This block prices the energy held in long-duration stores, such as hydrogen stores, so that a later rolling horizon dispatch can see what that energy is worth beyond its own window.
+  It optimises each investment period in one go, with the capacities that an earlier capacity expansion decided, and reads the marginal price at the bus of each store.
+  That price is the value of energy kept in the store, known as its _water value_.
+  Because it solves a whole period at once, it holds every global constraint of the period, such as a limit on emissions, which a rolling horizon dispatch leaves out.
+  On a coarse time aggregation, such as one snapshot a month, it represents an operator who knows only a rough forecast of the year.
+  It converts a data record to a PyPSA model to undertake this optimisation.
+  Its output is a `marginal_cost` time series for each store it prices, which a rolling horizon dispatch step then reads.
 
 ### Playbooks
 
@@ -144,4 +151,19 @@ We maintain the following core blocks and playbooks in the Manta project:
 
     ```yaml
     --8<-- "playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml"
+    ```
+
+#### capacity-expansion-plus-dispatch-with-water-values
+
+=== "Description"
+
+    A playbook that runs the same steps as `capacity-expansion-plus-dispatch`, with a water value calculation before the dispatch.
+    A rolling horizon dispatch looks only two weeks ahead by default, so on its own it cannot tell whether hydrogen in a store is worth more in a later season.
+    The water value step solves the dispatch period at monthly resolution and prices the hydrogen in each store, and the dispatch then reads that price as the cost of using it.
+    It needs a model with hydrogen (`H2`) stores that are not cyclic, as well as the `country` and `technology_group` properties of the other two playbooks.
+
+=== "Implementation"
+
+    ```yaml
+    --8<-- "playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch_with_water_values.yaml"
     ```

@@ -82,7 +82,7 @@ Because `if` and `with` are Python keywords, their names in Python are `if_` and
 For a block it finds neither way, `playbook_from_doc` raises `PlaybookLoadError`:
 
 ```text
-step 'cluster': No block registered under 'time_partitionn'. Available blocks: ['myopic_capacity_expansion', 'overnight_capacity_expansion', 'perfect_capacity_expansion', 'rolling_horizon_dispatch', 'time_partition']
+step 'cluster': No block registered under 'time_partitionn'. Available blocks: ['myopic_capacity_expansion', 'overnight_capacity_expansion', 'perfect_capacity_expansion', 'rolling_horizon_dispatch', 'time_partition', 'water_value_calculation']
 ```
 
 The message lists every block name that is known in the running process.
@@ -834,7 +834,7 @@ If `initial_data` lists a dimension that the starting data does not populate, th
 
 ## Shipped playbooks
 
-`playbook-library` ships two playbooks.
+`playbook-library` ships three playbooks.
 `playbook_library.playbooks.library_playbooks()` returns them as `LibraryPlaybook` objects, keyed by the `name` in each document.
 A shipped playbook has no default settings of its own, so its `default_settings` are empty.
 Each setting that neither its `with` nor a run sets takes the default of its block.
@@ -843,8 +843,9 @@ Each setting that neither its `with` nor a run sets takes the default of its blo
 | --- | --- | --- | --- |
 | `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: a `number`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
 | `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: a `number`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
+| `capacity-expansion-plus-dispatch-with-water-values` | [`capacity_expansion_plus_dispatch_with_water_values.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch_with_water_values.yaml) | The same inputs as `capacity-expansion-plus-dispatch`. | Runs the steps of `capacity-expansion-plus-dispatch`, and before the dispatch prices the hydrogen in each store of the investment period `dispatch_period` by a monthly solve. |
 
-Both playbooks set their aggregation in `with`.
+All three playbooks set their aggregation in `with`.
 Each capacity expansion block merges the buses by `country` and the assets by `technology_group`.
 The `with` of each capacity expansion step also sets `optimize_config.solver_options`.
 A run can replace each of these values, as they are written out in place.
@@ -888,8 +889,37 @@ The expansion step before the dispatch writes an optimised value for each capaci
 `rolling_horizon_dispatch` fixes each capacity that has such a value in the revision it receives.
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
 
-The `initial_data` of both playbooks lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
-So both playbooks need a model with investment periods, a `country` bus property and a `technology_group` asset property, such as `HRV-SVN-full-res`.
+`capacity-expansion-plus-dispatch-with-water-values` runs the same steps as `capacity-expansion-plus-dispatch`, with two more before the dispatch.
+Its step `cluster_monthly` runs `time_partition` with `n_hours: 730`, and keeps the result as the time aggregation `month`, about one month to each snapshot.
+Its step `water_value` runs `water_value_calculation` on the investment period `dispatch_period`, by `month`, with the buses and assets merged as in the expansion, and with load shedding:
+
+```yaml
+- id: water_value
+  block: water_value_calculation
+  select:
+    period: ${{ inputs.dispatch_period }}
+  with:
+    carriers: [H2]
+    optimize_config:
+      solver_name: ${{ inputs.solver_name }}
+      solver_options:
+        solver: simplex
+    aggregation:
+      snapshot: month
+      bus: country
+      entity: technology_group
+    preparation:
+      load_shedding: {}
+```
+
+`water_value_calculation` solves the whole period in one go, so it holds every global constraint of the period, such as a limit on emissions.
+It writes the marginal price at the bus of each `H2` store as the store's `marginal_cost` at every snapshot, and the step `dispatch` reads that revision.
+Each window of the dispatch then sees what hydrogen in a store is worth beyond the window.
+The dispatch still leaves out a limit over time that spans several windows, as `rolling_horizon_dispatch` does in every playbook, so the cost of such a limit reaches the dispatch only through the water values.
+
+The `initial_data` of each playbook lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
+So each playbook needs a model with investment periods, a `country` bus property and a `technology_group` asset property, such as `HRV-SVN-full-res`.
+`capacity-expansion-plus-dispatch-with-water-values` also needs at least one store of the carrier `H2`, and `water_value_calculation` refuses a cyclic one.
 
 !!! info "See also"
 

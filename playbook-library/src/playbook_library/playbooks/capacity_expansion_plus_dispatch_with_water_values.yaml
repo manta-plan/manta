@@ -4,7 +4,7 @@
 
 # yaml-language-server: $schema=../../../../playbook/src/playbook/playbooks/playbook.schema.json
 
-name: expand-water-value-dispatch
+name: capacity-expansion-plus-dispatch-with-water-values
 
 initial_data:
   dims: [bus, carrier, connection, entity, period, port, snapshot, timestep]

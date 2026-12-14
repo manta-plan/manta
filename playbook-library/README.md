@@ -29,7 +29,7 @@ Each one declares its inputs with defaults, so a user can run it without setting
 | --- | --- |
 | `capacity-expansion` | Aggregate the time series into segments, 730 by default, then optimise capacities overnight, myopically or with perfect foresight |
 | `capacity-expansion-plus-dispatch` | Aggregate the time series, optimise capacities overnight, myopically or with perfect foresight, then run an hourly rolling horizon dispatch of one investment period |
-| `expand-water-value-dispatch` | As `capacity-expansion-plus-dispatch`, but price the hydrogen in its stores by a monthly solve of the period before the dispatch |
+| `capacity-expansion-plus-dispatch-with-water-values` | As `capacity-expansion-plus-dispatch`, but price the hydrogen in its stores by a monthly solve of the period before the dispatch |
 
 All three playbooks set their aggregation in the `with` of each step: buses merged by `country` and assets by `technology_group`.
 All three also aggregate each investment period into as many segments as their `time_segments` input gives, 730 by default.
@@ -72,7 +72,7 @@ So the script first copies the datarecord store into `<directory>/HRV-SVN-full-r
 The playbook splits each investment period into 730 segments, then solves an overnight capacity expansion of 2050 on those segments and a rolling horizon dispatch of 2050 at hourly resolution.
 Each solve merges the buses by `country` and the assets by `technology_group`, so it has two regions, Croatia and Slovenia, and spreads its results back over every bus and asset.
 The script prints the final revision.
-Pass `--playbook expand-water-value-dispatch` to dispatch 2050 with the hydrogen stores priced by a monthly solve instead.
+Pass `--playbook capacity-expansion-plus-dispatch-with-water-values` to dispatch 2050 with the hydrogen stores priced by a monthly solve instead.
 
 To run a single block instead, without a playbook around it:
 

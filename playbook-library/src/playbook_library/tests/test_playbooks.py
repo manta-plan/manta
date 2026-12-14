@@ -58,7 +58,7 @@ def test_the_library_ships_playbooks_that_start_by_clustering():
     assert steps == {
         "capacity-expansion": ["cluster", *EXPANSIONS],
         "capacity-expansion-plus-dispatch": ["cluster", *EXPANSIONS, "dispatch"],
-        "expand-water-value-dispatch": [
+        "capacity-expansion-plus-dispatch-with-water-values": [
             "cluster",
             "cluster_monthly",
             *EXPANSIONS,
