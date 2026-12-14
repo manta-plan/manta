@@ -63,7 +63,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
       tourStep(
         "summary",
         "Summary",
-        "Summary statistics for the selected level, for a quick check of key assumptions.",
+        "Summary statistics for your selection in the tree, for a quick check of key assumptions.",
       ),
       tourStep(
         "table",
@@ -77,7 +77,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
       tourStep(
         "charts",
         "Charts",
-        "Time series, load duration curves and summary charts for the selected level.",
+        "Time series, load duration curves and summary charts for your selection in the tree.",
       ),
     ],
     onStarted,
