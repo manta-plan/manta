@@ -82,7 +82,9 @@ function DraftCoverage({
     record?.handle.project === draft.projectId && record.handle.store === draft.dataRecord.name
       ? record.handle.withRevision(draft.dataRecord.revision_uuid)
       : null;
-  const { data, error } = useRecordData("draft-periods", handle, [], loadPeriods);
+  const { data, error } = useRecordData("draft-periods", handle, [], (model) =>
+    loadPeriods(model, "build"),
+  );
   const summary = error
     ? "Could not load the model’s investment periods"
     : data &&
