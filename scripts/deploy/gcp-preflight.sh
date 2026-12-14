@@ -99,7 +99,7 @@ check() {
 }
 
 # Granted by roles/iam.serviceAccountUser on the service account itself, one of
-# the grants of the one-time setup in the README, under "Monitoring".
+# the grants of the one-time setup in docs/contributing/test-deployment.md, under "Monitoring".
 check_vm_service_account() {
   local response status
 
@@ -130,13 +130,13 @@ check_vm_service_account() {
         echo "  ok       iam.serviceAccounts.actAs"
       else
         echo "  MISSING  iam.serviceAccounts.actAs"
-        echo "::error::$account may not create a VM that runs as $VM_SERVICE_ACCOUNT. Someone who administers IAM in $GCP_PROJECT has to prepare the project once, with the commands in the README, under \"Monitoring\" > \"Prepare a project\"."
+        echo "::error::$account may not create a VM that runs as $VM_SERVICE_ACCOUNT. Someone who administers IAM in $GCP_PROJECT has to prepare the project once, with the commands in docs/contributing/test-deployment.md, under \"Monitoring\" > \"Prepare a project\"."
         missing=1
       fi
       ;;
     404)
       echo "  MISSING  the service account itself"
-      echo "::error::$VM_SERVICE_ACCOUNT does not exist, so a new VM would have no identity to send logs and metrics with. Someone who administers IAM in $GCP_PROJECT has to prepare the project once, with the commands in the README, under \"Monitoring\" > \"Prepare a project\"."
+      echo "::error::$VM_SERVICE_ACCOUNT does not exist, so a new VM would have no identity to send logs and metrics with. Someone who administers IAM in $GCP_PROJECT has to prepare the project once, with the commands in docs/contributing/test-deployment.md, under \"Monitoring\" > \"Prepare a project\"."
       missing=1
       ;;
     *)

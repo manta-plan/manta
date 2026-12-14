@@ -120,7 +120,13 @@ export function HomeLayout({ children }: HomeLayoutProps) {
               );
             })}
           </nav>
-          <div className="border-surface-600 mt-auto flex items-center gap-2.5 border-t px-4 py-3">
+          <Link
+            href="/privacy"
+            className="text-surface-400 hover:text-surface-100 mt-auto self-start px-4 pb-2 text-[11px]"
+          >
+            Privacy policy
+          </Link>
+          <div className="border-surface-600 flex items-center gap-2.5 border-t px-4 py-3">
             <div className="bg-accent-600 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white">
               {initials(username)}
             </div>

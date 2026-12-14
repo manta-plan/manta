@@ -58,6 +58,7 @@ export function LevelPage({
   const setCrossFilter = useLevelStore((s) => s.setCrossFilter);
   const pageId = levelPageId(level);
   const [splitRef, splitSize] = useElementSize<HTMLDivElement>();
+  const isChartOpen = useLevelStore((s) => s.isChartOpen);
   // What belongs to the last level (filters, sort, focus, picks) goes.
   useEffect(() => resetForLevel(pageId), [pageId, resetForLevel]);
 
@@ -90,12 +91,12 @@ export function LevelPage({
           <PeriodsError />
           <LevelTiles />
           <Split ref={splitRef} />
-          <DrawerHandle splitRef={splitRef} measuredHeight={splitSize.height} />
+          {isChartOpen && <DrawerHandle splitRef={splitRef} measuredHeight={splitSize.height} />}
           <BlockFullscreenDialog />
           <section
             data-tour="charts"
             aria-label="Chart"
-            className="border-surface-700 bg-surface-900 flex min-h-[260px] flex-1 basis-0 flex-col border border-b-0 max-[860px]:flex-none"
+            className={`border-surface-700 bg-surface-900 flex flex-col border border-b-0 ${isChartOpen ? "min-h-[260px] flex-1 basis-0 max-[860px]:flex-none" : "shrink-0"}`}
           >
             <BlockSlot block="chart" />
           </section>
@@ -396,7 +397,7 @@ const KEY_STEP = 40;
 
 /** The table beside the map or graph: `splitHeight` tall, or while that's automatic the same flex share as the chart section. */
 function Split({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
-  const height = useLevelStore((s) => s.splitHeight);
+  const height = useLevelStore((s) => (s.isChartOpen ? s.splitHeight : null));
   const ratio = useLevelStore((s) => s.splitRatio);
   const setRatio = useLevelStore((s) => s.setSplitRatio);
   const isSideOpen = useLevelStore((s) => s.isMapGraphOpen);
@@ -420,7 +421,7 @@ function Split({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
   return (
     <div
       ref={ref}
-      className={`flex min-h-[200px] max-[860px]:flex-col max-[860px]:gap-3 ${height === null ? "flex-1 basis-0 max-[860px]:flex-none" : "shrink max-[860px]:shrink-0"}`}
+      className={`flex min-h-[200px] max-[860px]:block max-[860px]:h-auto! max-[860px]:flex-none max-[860px]:space-y-3 ${height === null ? "flex-1 basis-0" : "shrink"}`}
       style={height === null ? undefined : { height: `var(--split-height, ${height}px)` }}
     >
       <section

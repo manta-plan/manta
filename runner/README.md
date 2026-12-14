@@ -45,10 +45,19 @@ The playbook timeout covers every step, so `deploy.py` refuses one that is not t
 
 That is why `PrefectBlockRunner` dispatches a step without waiting (`timeout=0`) and does the waiting itself: a wait inside `run_deployment` would give it no flow run to cancel when the wait is cut short.
 
+One memory limit, `MANTA_BLOCK_MEMORY_LIMIT_MB` in MiB, and one CPU limit, `MANTA_BLOCK_CPU_LIMIT` in CPUs, apply to every block container.
+`deploy.py` sets both on the blocks pool on every deploy, and `0` is no limit.
+
+- A block that needs more memory than its limit is killed, and the worker ends its flow run as `CRASHED`.
+  The container gets no swap, so the limit is the same on a host with swap and on one without.
+- A block at its CPU limit runs slower and is never killed.
+  Under a CPU limit, `deploy.py` also sets `OMP_NUM_THREADS` in the container to the whole CPUs of the limit, because a container under a CPU limit still sees every core of the host.
+
 Before its first step, `run-playbook` calls `execute_playbook`, which checks the playbook against its inputs, using the catalogue `run-playbook` was handed.
 So a run that Manta's backend would refuse also fails in `run-playbook`, before any block container starts.
 
-Each step is dispatched at the `run-block` deployment on a **docker** work pool (`manta-blocks`), so the worker starts a fresh container for it.
+Each step whose output is not cached is dispatched at the `run-block` deployment on a **docker** work pool (`manta-blocks`), so the worker starts a fresh container for it.
+A step with a cached output (see `block_cache_key`) gets a `run-block` flow run that is completed from the start, and no container.
 Each step comes back as a child flow run of the playbook's flow run, so Prefect groups a run's steps under that run.
 A child flow run is named `<step path>[<block>]`, where the step path is the step's ids joined by `/`.
 So step `expansion_myopic`, nested in step `plan`, runs as `plan/expansion_myopic[myopic_capacity_expansion]`.

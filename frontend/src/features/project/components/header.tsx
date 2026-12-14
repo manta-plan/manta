@@ -49,7 +49,6 @@ export function Header() {
 
   const zoomBy = (delta: number) =>
     setViewState({ ...viewState, zoom: Math.max(0, viewState.zoom + delta) });
-  const resetBearing = () => setViewState({ ...viewState, bearing: 0, pitch: 0 });
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isShortcutsDialogOpen, setIsShortcutsDialogOpen] = useState(false);
@@ -68,16 +67,7 @@ export function Header() {
     else document.documentElement.requestFullscreen();
   };
 
-  // Map entries only while the map is shown (Build or Inspect, Map & graph open on its map).
-  const { isMapShown } = useWorkspaceView();
   const viewMenuItems: MenuAction[] = [
-    ...(isMapShown
-      ? [
-          { label: "Zoom In", onSelect: () => zoomBy(1) },
-          { label: "Zoom Out", onSelect: () => zoomBy(-1) },
-          { label: "Rotate North", onSelect: resetBearing, separatorAfter: true },
-        ]
-      : []),
     { label: theme === "dark" ? "Light Theme" : "Dark Theme", onSelect: toggleTheme },
     {
       label: isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen",
@@ -96,6 +86,7 @@ export function Header() {
 
   // Plain-key shortcuts, listed in KeyboardShortcutsDialog. They stay out of
   // the way of typing, browser chords and any open dialog.
+  const { isMapShown } = useWorkspaceView();
   const shortcutHandler = useRef<(event: KeyboardEvent) => void>(() => {});
   shortcutHandler.current = (event) => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -134,6 +125,10 @@ export function Header() {
         },
         { label: "Send Feedback…", onSelect: () => setIsFeedbackDialogOpen(true) },
         { label: "About", onSelect: () => setIsAboutDialogOpen(true) },
+        {
+          label: "Privacy Policy",
+          onSelect: () => window.open("/privacy", "_blank", "noopener,noreferrer"),
+        },
       ],
     },
   ];

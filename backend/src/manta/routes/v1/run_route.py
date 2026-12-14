@@ -33,6 +33,7 @@ def create_run(
     request: CreateRunRequest,
     user: AuthenticatedUserResult = Security(authenticated_user),
     service: RunService = Depends(),
+    stores: DatarecordStoreService = Depends(),
 ) -> CreateRunResult:
     return service.create_run(
         project_uuid=request.project_uuid,
@@ -42,6 +43,8 @@ def create_run(
         store_url=request.data_record.store_url,
         revision_uuid=request.data_record.revision_uuid,
         user=user,
+        scenario=request.data_record.scenario,
+        stores=stores,
     )
 
 
@@ -50,6 +53,7 @@ def list_runs(
     request: Annotated[ListRunsRequest, Query()],
     user: AuthenticatedUserResult = Security(authenticated_user),
     service: RunService = Depends(),
+    stores: DatarecordStoreService = Depends(),
 ) -> ListRunsResult:
     return service.list_runs(
         project_uuid=request.project_uuid,
@@ -57,6 +61,8 @@ def list_runs(
         offset=request.offset,
         status_filters=request.statuses,
         user=user,
+        scenario=request.scenario,
+        stores=stores,
     )
 
 
@@ -74,8 +80,9 @@ def get_run(
     run_uuid: UUID,
     user: AuthenticatedUserResult = Security(authenticated_user),
     service: RunService = Depends(),
+    stores: DatarecordStoreService = Depends(),
 ) -> GetRunResult:
-    return service.get_run(run_uuid, user=user)
+    return service.get_run(run_uuid, user=user, stores=stores)
 
 
 @router.post("/{run_uuid}/cancel", response_model=GetRunResult)

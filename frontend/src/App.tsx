@@ -13,6 +13,7 @@ import { HOME_ROUTES } from "./features/home/routes";
 import { useAppStore } from "./features/home/store";
 import { HomePage } from "./pages/home";
 import { LoginPage } from "./pages/login";
+import { PrivacyPage } from "./features/legal/privacy-page";
 import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
@@ -29,6 +30,9 @@ function App() {
       <Switch>
         <Route path="/login">
           <LoginPage />
+        </Route>
+        <Route path="/privacy">
+          <PrivacyPage />
         </Route>
         <Route>
           <Redirect to="/login" replace />
@@ -53,6 +57,9 @@ function SignedInApp() {
           <Switch>
             <Route path="/login">
               <Redirect to="/" replace />
+            </Route>
+            <Route path="/privacy">
+              <PrivacyPage />
             </Route>
             <Route path="/project/:projectId/:tab?/:detailId?">
               <ProjectPage />

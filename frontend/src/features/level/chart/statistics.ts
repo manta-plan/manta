@@ -561,8 +561,10 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
               `Summed state_of_charge${grouped ? ", stacked by carrier" : ""}, GWh`,
               (context) => stateOfCharge(context, "StorageUnit", null),
             ),
-            result("Charge and discharge", "Summed p, positive is discharge, GW", (context) =>
-              dispatch(context, ["StorageUnit"], grouped, false),
+            result(
+              "Charge and discharge",
+              "Net power, negative is charge and positive is discharge, GW",
+              (context) => dispatch(context, ["StorageUnit"], grouped, false),
             ),
           ];
         case "Link":

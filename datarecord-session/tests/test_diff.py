@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import duckdb
 import httpx
-from conftest import PERIODS, STORE, Register, Revisions, remote
+from conftest import PERIODS, STORE, Register, Revisions, remote, result
 
 
 def diff(register: Register, name: str, revisions: Revisions, store: str = STORE) -> httpx.Response:
@@ -29,7 +29,7 @@ def changes(quack: duckdb.DuckDBPyConnection, prefix: str) -> dict[tuple, tuple]
 def test_a_diff_lists_what_the_revision_changes(
     register: Register, revisions: Revisions, quack: duckdb.DuckDBPyConnection
 ) -> None:
-    prefix = diff(register, "change", revisions).raise_for_status().json()["prefix"]
+    prefix = result(diff(register, "change", revisions))["prefix"]
 
     assert changes(quack, prefix) == {
         ("constant", "global_constraint", "co2", None): ("1000000.0", "500000.0", 0),
@@ -43,7 +43,7 @@ def test_a_diff_lists_what_the_revision_changes(
 def test_a_restated_value_is_no_change(
     register: Register, revisions: Revisions, quack: duckdb.DuckDBPyConnection
 ) -> None:
-    prefix = diff(register, "change", revisions).raise_for_status().json()["prefix"]
+    prefix = result(diff(register, "change", revisions))["prefix"]
 
     assert ("p_nom", "entity", "line", None) not in changes(quack, prefix)
 
@@ -55,13 +55,13 @@ def test_a_diff_of_a_revision_with_itself_is_empty(
         "same", "", kind="diff", store=STORE, after=revisions.base, before=revisions.base
     )
 
-    assert changes(quack, same.raise_for_status().json()["prefix"]) == {}
+    assert changes(quack, result(same)["prefix"]) == {}
 
 
 def test_a_diff_leaves_no_registration_but_its_own(
     api: httpx.Client, register: Register, revisions: Revisions
 ) -> None:
-    diff(register, "change", revisions).raise_for_status()
+    result(diff(register, "change", revisions))
 
     detail = api.get("/registrations/change").json()
     assert api.get("/registrations").json() == ["change"]
@@ -76,18 +76,18 @@ def test_a_diff_leaves_no_registration_but_its_own(
 def test_a_diff_can_be_replaced_and_deleted(
     api: httpx.Client, register: Register, revisions: Revisions
 ) -> None:
-    diff(register, "change", revisions).raise_for_status()
+    result(diff(register, "change", revisions))
     register(
         "change", "", kind="diff", store=STORE, after=revisions.base, before=revisions.scenario
     ).raise_for_status()
     assert api.delete("/registrations/change").status_code == 204
-    diff(register, "change", revisions).raise_for_status()
+    result(diff(register, "change", revisions))
 
 
 def test_a_diff_works_over_a_multi_dimension_snapshot(
     register: Register, stores: dict[str, Revisions], quack: duckdb.DuckDBPyConnection
 ) -> None:
-    prefix = diff(register, "periods", stores[PERIODS], PERIODS).raise_for_status().json()["prefix"]
+    prefix = result(diff(register, "periods", stores[PERIODS], PERIODS))["prefix"]
 
     assert changes(quack, prefix)[("p_max_pu", "entity", "wind", None)] == (None, None, 1)
 
@@ -95,7 +95,7 @@ def test_a_diff_works_over_a_multi_dimension_snapshot(
 def test_a_view_registration_lists_which_attributes_each_ctype_has(
     register: Register, revisions: Revisions, quack: duckdb.DuckDBPyConnection
 ) -> None:
-    prefix = register("base", revisions.base).raise_for_status().json()["prefix"]
+    prefix = result(register("base", revisions.base))["prefix"]
 
     rows = remote(quack, f"FROM {prefix}.ctype_attributes ORDER BY ALL")
 
@@ -107,7 +107,7 @@ def test_a_view_registration_lists_which_attributes_each_ctype_has(
 def test_a_view_registration_summarises_each_attribute_by_subject(
     register: Register, revisions: Revisions, quack: duckdb.DuckDBPyConnection
 ) -> None:
-    prefix = register("base", revisions.base).raise_for_status().json()["prefix"]
+    prefix = result(register("base", revisions.base))["prefix"]
 
     rows = remote(
         quack,

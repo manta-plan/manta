@@ -102,7 +102,8 @@ To replace the run, on a deployment where it ran:
 A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
 So after replacing a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or start it with its data reset, before the next start downloads the store again.
 Accounts that already exist keep their own copies and get no example run, because the backend only copies stores and adds the run when an account is created.
-So to give every account the new stores and the example run, deploy with `--reset-data`, which deletes all users, projects and runs.
+So to give every account the new stores and the example run, deploy with `--reset-data`, which deletes all projects and runs.
+It keeps the accounts in Keycloak, and the backend sets each one up again at its next sign-in, with the new stores and the example run.
 The integration tests download only `HRV-SVN-aggregated`.
 
 Keycloak only imports the realm into a fresh database.
@@ -131,11 +132,11 @@ Three tests on the chat branch held fake secrets, and were removed for now:
 
 | Removed test | What it checked |
 | --- | --- |
-| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before Claude reads them. |
-| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to Claude. |
+| `test_get_run_logs_redacts_storage_paths_keys_and_secrets` in `tests/unit/services/test_chat_tool_service.py` | The `get_run_logs` chat tool redacts tokens, passwords and credential URIs in a run's log lines before the chat model reads them. |
+| `test_get_run_status_sums_up_the_run_from_its_steps` in the same file | The `get_run_status` chat tool leaves the run's config out of what it sends to the chat model. |
 | `test_the_vector_engine_gives_up_connecting_within_seconds` in `tests/unit/config/test_vector_database_config.py` | The vector database URL is built from the `VECTOR_POSTGRES_*` environment variables, with a connect timeout. |
 
-The chat sends what its tools return to Claude, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
+The chat sends what its tools return to the chat model, an outside API, so the first two guarded that a user's secrets never leave Manta that way.
 Until they come back, check that behaviour by hand when you change the redaction or a run tool.
 
 The fake values are still in the branch's history, in the commits that added these tests.
@@ -143,7 +144,7 @@ The fake values are still in the branch's history, in the commits that added the
 Each line is one finding's fingerprint, `<commit>:<path>:<rule>:<line>`: it skips that one place in that one commit, so a real secret anywhere else is still caught.
 Never add a line for a new finding; remove the secret instead.
 
-The only real secret the backend needs is the Claude API key for the chat.
+The only real secret the backend needs is the Gemini API key for the chat.
 It goes in your 1password secret manager, never in git.
 
 ## Testing
@@ -202,6 +203,7 @@ The backend proxies Keycloak's token calls.
   No `Authorization` header.
 - The session's refresh tokens stop working, and so do its access tokens: the backend asks Keycloak whether a token's session is still active.
   A token the backend accepted in the last 30 seconds can keep working for up to 30 seconds after logout.
+  A query to a datarecord session can keep working for 10 seconds more, because the backend reuses its answer to the Quack check for that long.
 - Logging out an already-ended session returns `204`.
   An invalid refresh token returns `401`.
 
@@ -226,7 +228,7 @@ Users who are already signed in keep their old session limits until they sign in
 The backend adds the username and gives an optional screenshot (a base64 PNG) a random UUID, which the script saves the file under and records in the row.
 
 The backend can only add feedback, never read or delete it, so it survives a compromised or wiped app.
-A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from GitHub, as described in the README under "Internal test deployment".
+A deployed instance gets `FEEDBACK_SCRIPT_URL` and `FEEDBACK_SCRIPT_SECRET` from GitHub, as described in `docs/contributing/test-deployment.md`, under "Instance settings".
 For local work, set them in `backend/.env` and do not commit them.
 Without a URL the endpoint returns `503`.
 

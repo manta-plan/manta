@@ -31,7 +31,7 @@ export function LevelTiles() {
     <section
       data-tour="summary"
       aria-label="Figures"
-      className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-2"
+      className="@container grid shrink-0 auto-cols-[minmax(108px,1fr)] grid-flow-col gap-1 overflow-x-auto min-[1200px]:gap-2"
     >
       {tiles.map((spec) => (
         <Tile key={spec.key} spec={spec} />

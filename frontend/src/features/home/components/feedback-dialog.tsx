@@ -233,7 +233,16 @@ export function FeedbackDialog({
                 />
                 <span className="text-surface-500 text-[11px]">
                   Please don't include personal data, such as names, email addresses or passwords,
-                  in your message or screenshot.
+                  in your message or screenshot. See our{" "}
+                  <a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:text-surface-300 underline"
+                  >
+                    privacy policy
+                  </a>
+                  .
                 </span>
               </label>
 
@@ -299,8 +308,13 @@ export function FeedbackDialog({
                   className="accent-accent-600"
                 />
                 <span className="min-w-0 truncate">
-                  Include current page{" "}
-                  <span className="text-surface-500 font-mono text-[11px]">{location}</span>
+                  Include current page
+                  {location !== "/" && (
+                    <>
+                      {" "}
+                      <span className="text-surface-500 font-mono text-[11px]">{location}</span>
+                    </>
+                  )}
                 </span>
               </label>
 
