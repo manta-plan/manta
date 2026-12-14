@@ -69,8 +69,9 @@ class GetRunResult(BaseModel):
 
     scenario: str | None = None
     """The name of the scenario reference the run started from, in the store of its
-    `data_record`. None when the store has no such scenario, and in the response of a
-    cancel, which does not look in the store."""
+    `data_record`: the one it was created with (see `DataRecordRequest.scenario`), or for
+    a run created without one, the scenario that points to its revision now. None when
+    there is no such scenario."""
 
     number: int | None = None
     """1 for the first run of the scenario in the project, then up in the order the runs
