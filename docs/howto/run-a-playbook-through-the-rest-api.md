@@ -97,7 +97,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Copy the returned `uuid` as `RUN_UUID`.
 
 7. Follow the run.
-   The first request returns the run's overall `status`, and the `inputs`, `settings`, and `data_record` it was started with.
+   The first request returns the run's overall `status`, and the `inputs`, `settings`, and `data_record` it was started with, and its `scenario` when the request gave one in `data_record`.
    The `inputs` and `settings` are as the request gave them, so you can post them again to start the same run.
    The second returns each step's `status`: `SKIPPED` when the run's inputs turn the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
    The third returns the playbook's own logs, and the fourth those of one step, such as its solver log:

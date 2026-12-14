@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 import { LuX } from "react-icons/lu";
 import { MantaLogo } from "../../home/components/manta-logo";
@@ -20,6 +21,7 @@ export function AboutDialog({
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
         <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 w-[360px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5 shadow-2xl shadow-black/50 outline-none">
           <div className="flex justify-end">
+            <DialogSupportActions />
             <Dialog.Close
               className="text-surface-400 hover:text-surface-100 outline-none"
               aria-label="Close"
