@@ -119,6 +119,7 @@ describe("project scoped requests", () => {
       inputs: { expansion_mode: "myopic" },
       settings: { cluster: { segments: 5 } },
       dataRecord: { name: "ac-dc-meshed", revision_uuid: revision } as never,
+      scenario: "base/other",
     });
 
     const [url, body] = mockedPostJson.mock.calls[0] as [string, Record<string, unknown>];
@@ -132,6 +133,7 @@ describe("project scoped requests", () => {
     expect(body.data_record).toEqual({
       store_url: "s3://manta/uuid-a/ac-dc-meshed",
       revision_uuid: revision,
+      scenario: "base/other",
     });
     expect(mockedPostJson).not.toHaveBeenCalledWith("/v1/projects", expect.anything());
   });
@@ -147,6 +149,7 @@ describe("project scoped requests", () => {
         inputs: {},
         settings: {},
         dataRecord: { name: "x", revision_uuid: revision } as never,
+        scenario: null,
       }),
     ).rejects.toThrow(/is not available in this project/);
   });
@@ -164,6 +167,7 @@ describe("project scoped requests", () => {
         inputs: {},
         settings: {},
         dataRecord: { name: "x", revision_uuid: revision } as never,
+        scenario: null,
       }),
     ).rejects.toBe(refusal);
   });

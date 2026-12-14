@@ -213,11 +213,15 @@ That has consequences for what you see:
    That gives two regions, Croatia and Slovenia.
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
    Leave the steps at their defaults.
-   Click a step to see its configuration in the right sidebar.
+   Click a step to open its settings below the flow diagram.
+   Select another step to switch settings, or drag the top edge of the drawer to resize it.
+   Use the chevron at the top right to collapse the run details and give the diagram more space.
    As a guest or a new account, the list already holds the finished example run, so you can compare its steps and their settings with those of your run.
    Its dispatch solved windows of 168 hours that overlap by 24 hours, where a new run defaults to 336 hours that overlap by 168.
    `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
+   Logs appear once the run starts.
+   Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.
    The page can lag behind the run, so use **Refresh** in the logs panel if it still shows a step as running.
    The Prefect UI at `localhost:4200` shows each step's flow run and logs, and asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
 7. **Open Inspect.** It shows the two results of the example run, "Base case: Overnight capacity expansion" and "Base case: Rolling horizon dispatch 2050".

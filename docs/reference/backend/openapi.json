@@ -3062,6 +3062,17 @@
             "type": "string",
             "format": "uuid",
             "title": "Revision Uuid"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
           }
         },
         "type": "object",
