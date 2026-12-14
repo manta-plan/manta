@@ -18,7 +18,6 @@ import json
 import sys
 from uuid import UUID
 
-from playbook.playbooks import plan
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import LogFilter, LogFilterFlowRunId
 from sqlalchemy.orm import Session
@@ -27,11 +26,13 @@ from manta.config.database_config import get_engine
 from manta.entities.run import Run
 from manta.services.run_service import (
     RUN_LOG_PAGE_SIZE,
+    _block_steps,
     _build_run_step_result,
     _flow_run_data_record,
     _flow_run_playbook,
     _flow_run_status,
-    _latest_block_runs_by_step_name,
+    _latest_block_runs_by_step_path,
+    _planned_step_paths,
     _read_block_run_outputs,
     _read_flow_run_with_block_runs,
 )
@@ -56,16 +57,16 @@ with Session(get_engine()) as db:
 
 flow_run, block_runs = _read_flow_run_with_block_runs(run.prefect_flow_run_id)
 playbook = _flow_run_playbook(flow_run)
-active = {step.path[-1] for step in plan(playbook, flow_run.parameters["inputs"]).steps}
-by_step = _latest_block_runs_by_step_name(block_runs)
+planned = _planned_step_paths(playbook, flow_run.parameters["inputs"])
+by_step = _latest_block_runs_by_step_path(block_runs)
 outputs = _read_block_run_outputs(list(by_step.values()))
 steps = [
-    _build_run_step_result(step, active, by_step, outputs).model_dump(mode="json")
-    for step in playbook.steps
+    _build_run_step_result(path, step, planned, by_step, outputs).model_dump(mode="json")
+    for path, step in _block_steps(playbook)
 ]
 for step in steps:
     step["output"] = step["output"] and step["output"]["revision_uuid"]
-    block_run = by_step.get(step["name"])
+    block_run = by_step.get(tuple(step["path"]))
     step["logs"] = read_log(block_run.id) if block_run is not None else []
 
 json.dump(

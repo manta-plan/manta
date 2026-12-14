@@ -93,7 +93,7 @@ def _payload(result: ChatToolResult):
 def _step(name: str, status: str, message: str | None = None, minutes: int = 2) -> RunStepResult:
     ran = status not in ("NOT_STARTED", "SKIPPED")
     return RunStepResult(
-        name=name,
+        path=name.split("/"),
         block=f"{name}_block",
         status=status,
         start_time=STARTED if ran else None,

@@ -140,7 +140,7 @@ def _wait_for_terminal_status(
 def _wait_for_completion(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
     status = _wait_for_terminal_status(app_server, run_uuid, headers)
     steps = [
-        (step["name"], step["status"], step["message"])
+        (step["path"], step["status"], step["message"])
         for step in _get_steps(app_server, run_uuid, headers)
     ]
     assert status == "COMPLETED", f"run {run_uuid} ended {status}; (step, status, message): {steps}"
@@ -216,7 +216,7 @@ def test_create_and_run_a_playbook(
     # step of the playbook in order, with the myopic and perfect branches skipped
     # with the default inputs (inputs.expansion_mode: overnight)
     early_steps = _get_steps(app_server, run_uuid, headers)
-    assert [step["name"] for step in early_steps] == _STEP_NAMES
+    assert [step["path"] for step in early_steps] == [[name] for name in _STEP_NAMES]
     assert [step["status"] for step in early_steps[2:]] == ["SKIPPED", "SKIPPED"]
 
     # And it eventually completes: dispatched through a real Prefect server,
@@ -262,11 +262,11 @@ def test_create_and_run_a_playbook(
 
     # And each step reports its own block run's outcome, not just the playbook's
     steps = _get_steps(app_server, run_uuid, headers)
-    assert [(step["name"], step["block"], step["status"]) for step in steps] == [
-        ("cluster", "time_partition", "COMPLETED"),
-        ("expansion_overnight", "overnight_capacity_expansion", "COMPLETED"),
-        ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
-        ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
+    assert [(step["path"], step["block"], step["status"]) for step in steps] == [
+        (["cluster"], "time_partition", "COMPLETED"),
+        (["expansion_overnight"], "overnight_capacity_expansion", "COMPLETED"),
+        (["expansion_myopic"], "myopic_capacity_expansion", "SKIPPED"),
+        (["expansion_perfect"], "perfect_capacity_expansion", "SKIPPED"),
     ]
     for step in steps:
         ran = step["status"] == "COMPLETED"

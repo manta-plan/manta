@@ -542,7 +542,7 @@ describe("run details", () => {
     run_status: "FAILED",
     steps: [
       {
-        name: "cluster",
+        path: ["cluster"],
         block: "cluster_network",
         status: "FAILED",
         start_time: "2026-11-01T10:00:00Z",
@@ -551,7 +551,7 @@ describe("run details", () => {
         output: null,
       },
       {
-        name: "expand",
+        path: ["expand"],
         block: "expand_capacity",
         status: "SKIPPED",
         start_time: null,

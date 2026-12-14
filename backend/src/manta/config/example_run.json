@@ -20,7 +20,9 @@
   "revision": "9e9ee96a-8af7-466f-9252-aae4646eb664",
   "steps": [
     {
-      "name": "cluster",
+      "path": [
+        "cluster"
+      ],
       "block": "time_partition",
       "status": "COMPLETED",
       "start_time": "2026-12-09T08:07:59.084894Z",
@@ -39,7 +41,9 @@
       ]
     },
     {
-      "name": "expansion_overnight",
+      "path": [
+        "expansion_overnight"
+      ],
       "block": "overnight_capacity_expansion",
       "status": "COMPLETED",
       "start_time": "2026-12-09T08:08:47.874900Z",
@@ -73,7 +77,9 @@
       ]
     },
     {
-      "name": "expansion_myopic",
+      "path": [
+        "expansion_myopic"
+      ],
       "block": "myopic_capacity_expansion",
       "status": "SKIPPED",
       "start_time": null,
@@ -83,7 +89,9 @@
       "logs": []
     },
     {
-      "name": "expansion_perfect",
+      "path": [
+        "expansion_perfect"
+      ],
       "block": "perfect_capacity_expansion",
       "status": "SKIPPED",
       "start_time": null,
@@ -93,7 +101,9 @@
       "logs": []
     },
     {
-      "name": "dispatch",
+      "path": [
+        "dispatch"
+      ],
       "block": "rolling_horizon_dispatch",
       "status": "COMPLETED",
       "start_time": "2026-12-09T08:11:30.504906Z",
