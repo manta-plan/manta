@@ -67,7 +67,7 @@ Rationale about the code itself goes in the PR, not on a page.
 - Roadmap (`docs/roadmap/`) states what is built, what is planned, and what is still open, for every reader.
   Its landing page has the table of what the web app supports today.
   The last column of that table describes the plan for each stage, with a link to each issue that tracks it.
-  Its other pages are What Manta will become and Open questions.
+  Its other pages are What Manta will become, AI in Manta, and Open questions.
 - Reference (`docs/reference/`) holds the Python API of `playbook` and `runner` and the REST API.
 - Contributing (`docs/contributing/`) is the section for someone who changes Manta, last in the nav.
   Its pages pull their content from `CONTRIBUTING.md` and the package READMEs.

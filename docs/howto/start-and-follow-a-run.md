@@ -21,7 +21,7 @@ You need a Manta account, the web address of your Manta app, and a project with 
     Manta refuses a run on a data record that the project has no copy of.
     Manta can create an **Example project** for you when you first sign in, with a copy of each example data record.
     A project you create in the web app has no copies.
-    The web app shows the status of the whole run, not of each block, and does not show the models a run produced.
+    The web app shows the status of the run and of each step, and does not show the models a run produced.
 
 ## Sign in
 

@@ -19,7 +19,7 @@ It assumes you have read [The parts of Manta](../parts.md).
 
 The backend is one FastAPI app, which the backend image serves with the `manta` command.
 `manta` starts as many worker processes as `APP_WORKERS` sets.
-In local development, `uvicorn --reload` serves the backend from one process instead.
+Local development uses the same command, `uv run manta`.
 The workers keep the counts of the guest sign-in limits and the chat limits in files that they share, so each limit holds across all the workers ([ADR 328](../../contributing/decisions/0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md)).
 Each route checks its request and hands it to one service.
 Each service holds the logic for one kind of thing.

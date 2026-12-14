@@ -265,7 +265,7 @@ The [datarecord-session README](https://github.com/manta-plan/manta/blob/main/da
 
 It is not a Model-Service-Controller app, so the backend's layout and naming rules do not apply: `main.py` defines the internal API on one `Session` object.
 It keeps the same Ruff rules as the backend and uses uv.
-Every source and test file has the SPDX MIT header that the playbook packages use.
+Every source and test file has the SPDX Apache-2.0 header that the playbook packages use.
 The tests live in `datarecord-session/tests/`, start the session in its own process, and query it with a native Quack client.
 Run these commands from the `datarecord-session` folder, and install the DuckDB extensions `quack` and `httpfs` once before the first test run:
 
