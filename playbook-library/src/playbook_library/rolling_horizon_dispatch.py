@@ -216,7 +216,9 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
         if self.config.preparation.load_shedding is not None:
-            n_new.optimize.add_load_shedding(**self.config.preparation.load_shedding.pypsa_options())
+            n_new.optimize.add_load_shedding(
+                **self.config.preparation.load_shedding.pypsa_options()
+            )
             base = self.with_load_shedding(base)
 
         return solve_and_write(
