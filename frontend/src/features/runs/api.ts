@@ -21,6 +21,8 @@ type CreateRunOptions = {
   inputs: RunInputs;
   settings: RunSettings;
   dataRecord: DataRecordChoice;
+  /** The scenario the run starts from, which the backend keeps as the run's own. */
+  scenario: string | null;
 };
 
 // The bucket the backend stores projects in (S3_BUCKET in its env). Set VITE_S3_BUCKET
@@ -59,6 +61,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
       data_record: {
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
         revision_uuid: options.dataRecord.revision_uuid,
+        scenario: options.scenario,
       },
     });
   } catch (error) {
@@ -82,6 +85,23 @@ export function listRuns(projectUuid: string, params: ListRunsParams) {
     searchParams.append("statuses", status);
   });
   return getJson<ListRunsResponse>(`/v1/runs?${searchParams.toString()}`);
+}
+
+const RUNS_PAGE_SIZE = 100;
+
+/** Every run of the project, oldest first by creation, read a page at a time. */
+export async function listAllRuns(projectUuid: string): Promise<GetRunResponse[]> {
+  const runs: GetRunResponse[] = [];
+  for (;;) {
+    const page = await listRuns(projectUuid, {
+      limit: RUNS_PAGE_SIZE,
+      offset: runs.length,
+      statuses: [],
+    });
+    runs.push(...page.items);
+    if (page.items.length === 0 || runs.length >= page.total) break;
+  }
+  return runs.toSorted((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 export function getRunSummary(projectUuid: string) {

@@ -8,7 +8,6 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 from uuid import UUID, uuid4
 
 from fastapi import Depends, HTTPException, status
@@ -55,6 +54,7 @@ from manta.services.datarecord_store_file_service import (
     StoreFile,
     StoreReference,
 )
+from manta.services.datarecord_store_service import STORE_NAME
 from manta.services.errors import AuthorizationError, StoreNotFoundError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
@@ -125,7 +125,7 @@ class PrefectUnavailableError(Exception):
 
 
 def ensure_prefect_ready() -> None:
-    """Called once at app startup (see main.create_app()) — confirms the
+    """Called once at app startup (see main.prepare()) — confirms the
     configured Prefect API (PREFECT_API_URL) is actually reachable, the same
     way S3FileStorageService.ensure_bucket_exists() confirms S3 is."""
     with get_client(sync_client=True) as client:
@@ -465,9 +465,9 @@ def _scenario_reference(
     """The name of the scenario reference of `file` that points to `revision`, or None.
 
     A reference is a scenario unless its effective kind is `result`: its own `kind`, else
-    the `manta.kind` of its revision, as `kinds` gives them by name. A run does not record
-    the scenario it started from, so when several scenarios share the revision the root
-    `base` is chosen, then the alphabetically first name."""
+    the `manta.kind` of its revision, as `kinds` gives them by name. It is for a run that did
+    not record the scenario it started from, so when several scenarios share the revision
+    the root `base` is chosen, then the alphabetically first name."""
     candidates = [
         name
         for name, reference in file.references.items()
@@ -544,7 +544,14 @@ class RunService:
         store_url: str,
         revision_uuid: UUID,
         user: AuthenticatedUserResult,
+        scenario: str | None = None,
+        stores: DatarecordStoreService | None = None,
     ) -> CreateRunResult:
+        """Starts a run of `playbook` from `revision_uuid` of the store at `store_url`.
+
+        `scenario` is the scenario of that store the revision is the current one of, which
+        the run keeps as its own. It is checked against the store, which is passed in, not
+        injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         # Before a run is minted or anything is dispatched, so inputs and settings that
@@ -552,6 +559,10 @@ class RunService:
         # later inside a block's container.
         self.playbook_service.raise_for_config_issues(playbook, inputs, settings)
         self._raise_for_record_issues(project, store_url, revision_uuid)
+        if scenario is not None:
+            self._raise_for_scenario_issues(
+                project, store_url, revision_uuid, scenario, user, stores
+            )
 
         self._raise_if_at_run_limit(user)
 
@@ -579,6 +590,7 @@ class RunService:
             playbook=playbook,
             inputs=inputs,
             settings=settings,
+            scenario=scenario,
         )
         self.db.add(run)
         try:
@@ -613,18 +625,45 @@ class RunService:
                 detail=f"Revision {revision_uuid} not found in {store_url!r}",
             )
 
+    def _raise_for_scenario_issues(
+        self,
+        project: Project,
+        store_url: str,
+        revision_uuid: UUID,
+        scenario: str,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService | None,
+    ) -> None:
+        """Raises a 422 unless `scenario` is a scenario reference of the store, other than
+        a result, that points to `revision_uuid`: the run would be named after a scenario
+        it did not start from."""
+        store = self._project_store_name(project, store_url)
+        references = {
+            reference.name: reference
+            for reference in stores.list_revisions(project.uuid, store, user).references
+        }
+        reference = references.get(scenario)
+        if reference is None or reference.kind == RESULT_KIND:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{scenario!r} is not a scenario of store {store!r}",
+            )
+        if reference.revision != revision_uuid:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Scenario {scenario!r} no longer points to revision {revision_uuid}",
+            )
+
     def _project_store_name(self, project: Project, store_url: str) -> str:
         """The name of the store at `store_url`. A run writes its revisions into it, so it
-        must be one of the project's own."""
-        url = urlparse(store_url)
-        project_prefix = f"/{project.uuid}/"
-        if (
-            url.scheme != "s3"
-            or url.netloc != self.storage.bucket
-            or not url.path.startswith(project_prefix)
-        ):
+        must be one of the project's own: a folder directly under the project's, with a
+        name a store may have. That refuses a URL that starts in the project's folder and
+        leaves it again with `..`, because the object store resolves such a path."""
+        project_root = f"s3://{self.storage.bucket}/{project.uuid}/"
+        store = store_url.removeprefix(project_root).rstrip("/")
+        if not store_url.startswith(project_root) or not STORE_NAME.fullmatch(store):
             raise AuthorizationError(detail="data record store is not in the project's storage")
-        return url.path.removeprefix(project_prefix).rstrip("/")
+        return store
 
     def _raise_if_at_run_limit(self, user: AuthenticatedUserResult) -> None:
         """Raises a 429 while the user has as many active runs as
@@ -685,19 +724,32 @@ class RunService:
         offset: int,
         status_filters: list[str] | None,
         user: AuthenticatedUserResult,
+        scenario: str | None = None,
+        stores: DatarecordStoreService | None = None,
     ) -> ListRunsResult:
+        """A page of the project's runs, newest first, or oldest first by `number` when
+        `scenario` names one. Without `stores` the runs carry the scenario they were created
+        with, but no number or result revision, and none of a run created without one. The
+        store service is passed in, not injected."""
         project = self.user_service.get_owned_project(project_uuid, user)
 
         runs = self._list_project_runs(project.id)
         flow_runs = self._read_project_flow_runs(runs)
         normalized_status_filters = _normalize_status_filters(status_filters)
         run_results = self._build_run_results(project.uuid, runs, flow_runs)
+        if stores is not None:
+            run_results = self._place_runs(project, run_results, user, stores)
         filtered_run_results = [
             run_result
             for run_result in run_results
-            if normalized_status_filters is None
-            or run_result.status.upper() in normalized_status_filters
+            if (
+                normalized_status_filters is None
+                or run_result.status.upper() in normalized_status_filters
+            )
+            and (scenario is None or run_result.scenario == scenario)
         ]
+        if scenario is not None:
+            filtered_run_results.sort(key=lambda run_result: run_result.number or 0)
         paginated_run_results = filtered_run_results[offset : offset + limit]
 
         return ListRunsResult(
@@ -842,11 +894,70 @@ class RunService:
             inputs=run.inputs,
             settings=run.settings,
             data_record=data_record,
+            scenario=run.scenario,
             status=status,
             created_at=run.created_at,
             start_time=start_time,
             end_time=end_time,
         )
+
+    def _place_runs(
+        self,
+        project: Project,
+        results: list[GetRunResult],
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> list[GetRunResult]:
+        """`results` with the scenario, number and result revision of each run, read from
+        the stores the runs started from. A run keeps the scenario it was created with. For
+        a run that has none, the scenario is the one that points to its revision now, so a
+        run in a store the project does not have, or from a revision no scenario points to,
+        has none of them."""
+        scenarios: dict[UUID, tuple[str, str]] = {}
+        result_revisions: dict[UUID, UUID] = {}
+        for store_url in {result.data_record.store_url for result in results}:
+            try:
+                store = self._project_store_name(project, store_url)
+            except AuthorizationError:
+                continue
+            file = stores.store_file(project.uuid, store)
+            if file is None:
+                continue
+            kinds = {
+                reference.name: reference.kind
+                for reference in stores.list_revisions(project.uuid, store, user).references
+            }
+            for result in results:
+                if result.data_record.store_url != store_url:
+                    continue
+                scenario = result.scenario or _scenario_reference(
+                    kinds, result.data_record.revision_uuid, file
+                )
+                if scenario is not None:
+                    scenarios[result.uuid] = (store_url, scenario)
+                published = [
+                    reference.revision
+                    for reference in file.references.values()
+                    if reference.run == result.uuid
+                ]
+                if published:
+                    result_revisions[result.uuid] = published[-1]
+        counts: dict[tuple[str, str], int] = {}
+        numbers: dict[UUID, int] = {}
+        for result in sorted(results, key=lambda result: result.created_at):
+            key = scenarios.get(result.uuid)
+            if key is not None:
+                counts[key] = numbers[result.uuid] = counts.get(key, 0) + 1
+        return [
+            result.model_copy(
+                update={
+                    "scenario": scenarios[result.uuid][1] if result.uuid in scenarios else None,
+                    "number": numbers.get(result.uuid),
+                    "result_revision_uuid": result_revisions.get(result.uuid),
+                }
+            )
+            for result in results
+        ]
 
     def _get_run_with_project(
         self, run_uuid: UUID, user: AuthenticatedUserResult
@@ -862,9 +973,27 @@ class RunService:
 
         return run, project
 
-    def get_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
+    def get_run(
+        self,
+        run_uuid: UUID,
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService | None = None,
+    ) -> GetRunResult:
+        """One run. Without `stores` it carries the scenario it was created with but no number
+        or result revision:
+        the number counts the project's other runs, so with `stores` they are all read.
+        The store service is passed in, not injected."""
         run, project = self._get_run_with_project(run_uuid, user)
-        return self._build_run_result(project.uuid, run, self._read_project_flow_runs([run]))
+        if stores is None:
+            return self._build_run_result(project.uuid, run, self._read_project_flow_runs([run]))
+        runs = self._list_project_runs(project.id)
+        placed = self._place_runs(
+            project,
+            self._build_run_results(project.uuid, runs, self._read_project_flow_runs(runs)),
+            user,
+            stores,
+        )
+        return next(result for result in placed if result.uuid == run_uuid)
 
     def cancel_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> GetRunResult:
         """Asks Prefect to cancel the run, and returns the run as it is then: `CANCELLED`
@@ -970,7 +1099,11 @@ class RunService:
                 reference.name: reference.kind
                 for reference in stores.list_revisions(project.uuid, store, user).references
             }
-            base = _scenario_reference(kinds, record.revision_uuid, file)
+            base = (
+                run.scenario
+                if run.scenario in file.references and kinds.get(run.scenario) != RESULT_KIND
+                else _scenario_reference(kinds, record.revision_uuid, file)
+            )
             if base is None:
                 raise HTTPException(
                     status_code=409,

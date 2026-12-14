@@ -12,7 +12,6 @@ import {
   type QueryContext,
   type LevelQueryScope,
 } from "../level-sql";
-import { OUTPUT } from "../table/table-queries";
 
 // The chart drawer's reads. Every time series comes back as one list per
 // key (a carrier, an entity, a quantile), aligned to the window's snapshots
@@ -361,12 +360,9 @@ export function loadAvailable(
 
 /** Rows of (entity, carrier, ctype, bus, snapshot, p) for the level's members of `ctypes` in the window (a run result's p). */
 function powerSql({ handle, scope }: QueryContext, ctypes: string[], extra = ""): string {
-  // The table's rule for what counts as output (a storage unit's discharge, a line's flow in absolute value...), so both agree.
-  const value = `CASE ${ctypes
-    .map((ctype) => `WHEN m.ctype = ${sqlString(ctype)} THEN ${OUTPUT[ctype] ?? "p.value"}`)
-    .join(" ")} END`;
   return `
-    SELECT m.entity, m.carrier, m.ctype, m.bus, p.snapshot, ${value} AS p
+    SELECT m.entity, m.carrier, m.ctype, m.bus, p.snapshot,
+           CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value) ELSE p.value END AS p
     FROM ${handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
     WHERE m.ctype IN (${ctypes.map(sqlString).join(", ")}) AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${extra}`;

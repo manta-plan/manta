@@ -441,8 +441,28 @@ def test_create_run_refuses_inputs_with_issues_before_minting_or_dispatching_a_r
         f"s3://{_BUCKET}/{uuid4()}/store",
         "s3://other-bucket/{project_uuid}/store",
         "file:///{project_uuid}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/../{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/../example-data/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/./../{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/%2e%2e/{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/store/../../{uuid4()}/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/nested/store",
+        f"s3://{_BUCKET}/{{project_uuid}}/store?versionId=1",
+        f"s3://{_BUCKET}/{{project_uuid}}/",
     ],
-    ids=["other_project", "other_bucket", "not_s3"],
+    ids=[
+        "other_project",
+        "other_bucket",
+        "not_s3",
+        "dot_dot_to_other_project",
+        "dot_dot_to_example_data",
+        "dot_then_dot_dot",
+        "encoded_dot_dot",
+        "dot_dot_after_the_store",
+        "nested_folder",
+        "query_string",
+        "no_store",
+    ],
 )
 def test_create_run_rejects_a_store_outside_the_projects_storage(
     monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, store_url: str
@@ -770,7 +790,7 @@ def test_get_run_summary_returns_project_status_counts(
                 completed_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
                 failed_run.prefect_flow_run_id: _fake_flow_run("CRASHED"),
                 queued_run.prefect_flow_run_id: _fake_flow_run("SCHEDULED"),
-                unknown_run.prefect_flow_run_id: _fake_flow_run("LATE"),
+                unknown_run.prefect_flow_run_id: _fake_flow_run("PAUSED"),
             }
         ),
     )
@@ -786,7 +806,7 @@ def test_get_run_summary_returns_project_status_counts(
         "COMPLETED": 1,
         "CRASHED": 1,
         "SCHEDULED": 1,
-        "LATE": 1,
+        "PAUSED": 1,
     }
 
 
@@ -2100,6 +2120,7 @@ class _FakeStoreService:
             references=[
                 SimpleNamespace(
                     name=name,
+                    revision=reference.revision,
                     kind=reference.kind or self.meta_kinds.get(str(reference.revision)),
                 )
                 for name, reference in self.file.references.items()
@@ -2323,6 +2344,42 @@ def test_publish_results_names_the_scenario_the_run_started_from(
     assert result.results[0].label.startswith("Other: ")
 
 
+def test_publish_results_names_the_stored_scenario_after_it_moved_on(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run created from `base/other`, which points to another revision now
+    project, run, db, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", _ALL_STEPS)
+    run.scenario = "base/other"
+    store = _store_json(_REVISION_UUID)
+    store["references"]["base/other"]["revision"] = str(uuid4())
+    service, references = _publishing_service(db, store)
+
+    # When
+    result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
+
+    # Then the results are still based on the scenario the run was created from
+    assert {r.base for r in result.results} == {"base/other"}
+
+
+def test_publish_results_does_not_take_a_result_for_the_stored_scenario(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run whose stored scenario name is a result reference now
+    project, run, db, *_ = _publish_setup(monkeypatch, mock_db_class, "COMPLETED", _ALL_STEPS)
+    run.scenario = "base/seeded"
+    store = _store_json(
+        _OTHER_REVISION,
+        **{"base/seeded": {"revision": str(uuid4()), "label": "Seeded", "kind": "result"}},
+    )
+    service, references = _publishing_service(db, store)
+
+    # When
+    result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
+
+    # Then the results are based on the scenario that points to the run's revision
+    assert {r.base for r in result.results} == {"base"}
+
+
 def test_publish_results_of_a_snapshot_run_is_empty_without_prefect(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -2511,3 +2568,294 @@ def test_publish_results_of_a_run_prefect_no_longer_has_raises_404(
     with pytest.raises(HTTPException) as exc_info:
         service.publish_results(project.uuid, run.uuid, user=_existing_user())
     assert exc_info.value.status_code == 404
+
+
+_OTHER_REVISION = UUID("7a1d44c2-0c6b-4d0a-9f3e-2b8f6c1e5d10")
+_RESULT_REVISION = UUID("c0ffee00-0000-4000-8000-000000000001")
+_ORPHAN_REVISION = UUID("0badc0de-0000-4000-8000-000000000002")
+
+
+def _runs_of(project: Project, *revisions: UUID) -> tuple[list[Run], dict]:
+    """A run per revision, each created a minute after the one before, with the flow run
+    of the revision it started from; the runs and their flow runs by id."""
+    runs, flow_runs = [], {}
+    for index, revision in enumerate(revisions):
+        run = _existing_run(project)
+        run.id = index + 1
+        run.created_at = datetime(2026, 12, 1, 12, index, tzinfo=UTC)
+        flow_run = _fake_flow_run("COMPLETED")
+        flow_run.parameters["revision"] = {"store": _store_url(project), "id": str(revision)}
+        flow_runs[run.prefect_flow_run_id] = flow_run
+        runs.append(run)
+    return runs, flow_runs
+
+
+def _placing_service(monkeypatch, mock_db_class, project, runs, flow_runs, store_file):
+    db = mock_db_class(query_results={Project: project, Run: runs})
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", MagicMock(return_value=flow_runs))
+    return RunService(db=db, storage=_FakeStorage(), user_service=UserService(db)), (
+        _FakeStoreService(store_file, {})
+    )
+
+
+def _list(service, project, stores, **kwargs):
+    return service.list_runs(
+        project_uuid=project.uuid,
+        limit=10,
+        offset=0,
+        status_filters=None,
+        user=_existing_user(),
+        stores=stores,
+        **kwargs,
+    )
+
+
+def _create_from_scenario(monkeypatch, mock_db_class, mock_s3_client, store, **kwargs):
+    project = _existing_project()
+    db = mock_db_class(query_results={Project: project})
+    monkeypatch.setattr(
+        run_service_module,
+        "run_deployment",
+        MagicMock(return_value=SimpleNamespace(id=uuid4())),
+    )
+    service = _dispatching_service(db, mock_s3_client)
+    service.create_run(
+        project_uuid=project.uuid,
+        playbook=_LIBRARY_PLAYBOOK,
+        inputs={},
+        settings={},
+        store_url=_store_url(project),
+        user=_existing_user(),
+        stores=_FakeStoreService(store, {}),
+        **kwargs,
+    )
+    return db
+
+
+def test_create_run_keeps_the_scenario_it_was_created_from(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client
+) -> None:
+    # Given a scenario that points to the revision the run starts from
+    # When
+    db = _create_from_scenario(
+        monkeypatch,
+        mock_db_class,
+        mock_s3_client,
+        _store_json(_OTHER_REVISION),
+        revision_uuid=_OTHER_REVISION,
+        scenario="base/other",
+    )
+
+    # Then
+    assert db.add.call_args.args[0].scenario == "base/other"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "revision"),
+    [
+        pytest.param("missing", _REVISION_UUID, id="not-a-reference"),
+        pytest.param("base", _OTHER_REVISION, id="points-to-another-revision"),
+        pytest.param("base/result", _REVISION_UUID, id="is-a-result"),
+    ],
+)
+def test_create_run_refuses_a_scenario_it_did_not_start_from(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, mock_s3_client, scenario, revision
+) -> None:
+    # Given a scenario the store has no such reference for, one that moved on, or a result
+    # When / Then
+    with pytest.raises(HTTPException) as exc_info:
+        _create_from_scenario(
+            monkeypatch,
+            mock_db_class,
+            mock_s3_client,
+            _store_json(
+                _OTHER_REVISION,
+                **{
+                    "base/result": {"revision": str(_REVISION_UUID), "label": "R", "kind": "result"}
+                },
+            ),
+            revision_uuid=revision,
+            scenario=scenario,
+        )
+    assert exc_info.value.status_code == 422
+
+
+def test_list_runs_gives_each_run_its_scenario_and_its_number_in_that_scenario(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given three runs, the first and the third from the root scenario
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _OTHER_REVISION, _REVISION_UUID)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [(run.scenario, run.number) for run in result.items] == [
+        ("base", 1),
+        ("base/other", 1),
+        ("base", 2),
+    ], "a run is numbered among the runs of its scenario, in the order they were created"
+
+
+def test_list_runs_numbers_runs_by_creation_not_by_the_order_listed(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given the newest run listed first, as the backend lists them
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs[::-1], flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [run.number for run in result.items] == [2, 1]
+
+
+def test_list_runs_filters_by_scenario_and_orders_by_number(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _OTHER_REVISION, _REVISION_UUID)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs[::-1], flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores, scenario="base")
+
+    # Then
+    assert [run.uuid for run in result.items] == [runs[0].uuid, runs[2].uuid]
+    assert [run.number for run in result.items] == [1, 2]
+    assert result.total == 2
+    assert result.summary.total == 3, "the summary counts every run of the project"
+
+
+def test_a_run_keeps_its_scenario_when_the_scenario_has_moved_on(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given two runs of the root scenario, the first from a revision it no longer points to
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _ORPHAN_REVISION, _REVISION_UUID)
+    runs[0].scenario = "base"
+    runs[1].scenario = "base"
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [(run.scenario, run.number) for run in result.items] == [("base", 1), ("base", 2)], (
+        "a run keeps the scenario it was created with, and is numbered among its runs"
+    )
+
+
+def test_a_stored_scenario_wins_over_the_one_that_points_to_the_revision(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run of a revision that two scenarios point to, created from the second
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID)
+    runs[0].scenario = "base/other"
+    store = _store_json(_REVISION_UUID)
+    service, stores = _placing_service(monkeypatch, mock_db_class, project, runs, flow_runs, store)
+
+    # When
+    (run,) = _list(service, project, stores).items
+
+    # Then
+    assert run.scenario == "base/other"
+
+
+def test_a_run_from_a_revision_no_scenario_points_to_has_no_scenario_or_number(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _ORPHAN_REVISION)
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    (run,) = _list(service, project, stores).items
+
+    # Then
+    assert (run.scenario, run.number, run.result_revision_uuid) == (None, None, None)
+
+
+def test_a_run_carries_the_revision_of_its_last_published_result(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a published result of the first run only
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    store_file = _store_json(
+        _OTHER_REVISION,
+        **{
+            "base/run-1": {
+                "revision": str(_RESULT_REVISION),
+                "label": "Result",
+                "base": "base",
+                "kind": "result",
+                "run": str(runs[0].uuid),
+            }
+        },
+    )
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, store_file
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [run.result_revision_uuid for run in result.items] == [_RESULT_REVISION, None]
+    assert [run.scenario for run in result.items] == ["base", "base"], (
+        "a published result is not a scenario to start from"
+    )
+
+
+def test_list_runs_without_stores_leaves_the_placement_empty(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID)
+    service, _ = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    (run,) = _list(service, project, None).items
+
+    # Then
+    assert (run.scenario, run.number, run.result_revision_uuid) == (None, None, None)
+
+
+def test_get_run_numbers_the_run_among_all_the_runs_of_the_project(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    db = mock_db_class(query_results={Project: project, Run: runs[1]})
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", MagicMock(return_value=flow_runs))
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
+    monkeypatch.setattr(service, "_list_project_runs", lambda project_id: runs[::-1])
+    stores = _FakeStoreService(_store_json(_OTHER_REVISION), {})
+
+    # When
+    result = service.get_run(runs[1].uuid, user=_existing_user(), stores=stores)
+
+    # Then
+    assert (result.uuid, result.scenario, result.number) == (runs[1].uuid, "base", 2)

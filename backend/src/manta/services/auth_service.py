@@ -161,6 +161,12 @@ def authenticated_user(
         raise
 
 
+def access_token_expiry(kc_client: KeycloakOpenID, token: str) -> float:
+    """When `token` expires, in seconds since the epoch. Only for a token that
+    `authenticated_user` accepted: its claims are read here without a second check."""
+    return float(kc_client.decode_token(token, validate=False)["exp"])
+
+
 class AuthService:
     def __init__(
         self,
