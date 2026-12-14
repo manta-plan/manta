@@ -89,7 +89,7 @@ These rules override the rule above that keeps teaching and explanation out of a
 
 ## Explanation pages
 
-[ADR 621](../../../docs/contributing/decisions/0621-technical-docs-by-part.md) arranges the pages of `docs/design/` by part of Manta, in groups that each have one main reader.
+The pages of `docs/design/` are arranged by part of Manta, in groups that each have one main reader.
 The table below shows each group, its subfolder of `docs/design/`, and the tag of its reader.
 
 | Group | Subfolder | Reader |
@@ -101,7 +101,6 @@ The table below shows each group, its subfolder of `docs/design/`, and the tag o
 | Deployment and security | `deployment/` | `Administrators` |
 
 A subfolder appears with the first page that goes into it.
-The [plan of the ADR](../../../docs/contributing/decisions/0621-technical-docs-by-part/plan.md) lists the pages that are still to write.
 A page of a group requires [The parts of Manta](../../../docs/design/parts.md) and no page of another group.
 
 Three rules apply to every page in `docs/design/`:
@@ -197,7 +196,6 @@ The headings are the page's table of contents.
   A sequence, a set of states, and the import rules stay in Mermaid on their page.
   A figure about the rows of a table is an SVG drawn by hand, as above.
   Each diagram answers one question for one reader.
-  The plan of ADR 621 lists the diagrams.
 
 ### Figure colours
 
