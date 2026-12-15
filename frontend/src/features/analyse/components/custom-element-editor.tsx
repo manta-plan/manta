@@ -80,6 +80,7 @@ const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
   bus_carriers: "Sector filter",
   time_range: "Time filter",
   week: "Week filter",
+  month: "Month filter",
   countries: "Country filter",
 };
 

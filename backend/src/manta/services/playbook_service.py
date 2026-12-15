@@ -76,11 +76,15 @@ def _blocks_of(playbook: Playbook) -> dict[str, PlaybookBlockResult]:
 def _lacks_default(spec: InputSpec) -> bool:
     """Whether a run from the web app has no value for `spec`.
 
-    The web app cannot enter a list, a dict or a coordinate, so a run takes the default.
+    The web app cannot enter a list or a dict, so a run takes the default. It picks a
+    member for a coordinate input, but not for a coordinate entry of a dict.
     """
     if isinstance(spec, DictInput):
-        return any(sub.required or _lacks_default(sub) for sub in spec.properties.values())
-    return isinstance(spec, CoordinateInput | ListInput) and spec.default is None
+        return any(
+            sub.required or (isinstance(sub, CoordinateInput | ListInput) and sub.default is None)
+            for sub in spec.properties.values()
+        )
+    return isinstance(spec, ListInput) and spec.default is None
 
 
 def _check_input(playbook_name: str, name: str, spec: InputSpec) -> None:

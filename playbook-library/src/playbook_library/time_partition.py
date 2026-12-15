@@ -31,11 +31,7 @@ from scipy.sparse import diags
 from sklearn.cluster import AgglomerativeClustering
 from sklearn.preprocessing import MinMaxScaler
 
-from playbook_library.pypsa_time_aggregation import (
-    PYPSA_TIME,
-    has_periods,
-    pypsa_time,
-)
+from playbook_library.pypsa_time_aggregation import PYPSA_TIME, has_periods
 from playbook_library.time_aggregation import time_relation, widened
 
 
@@ -71,16 +67,12 @@ def _snapshot_positions(base: RecordLike) -> DuckDBPyRelation:
     """
     rel = time_relation(base, PYPSA_TIME)
     snapshot = col("snapshot")
-    period, step = (
-        (snapshot["period"], snapshot["timestep"])
-        if has_periods(base.schema)
-        else (lit(0), snapshot)
-    )
+    period = snapshot["period"] if has_periods(base.schema) else lit(0)
     position = fn("row_number").over() - lit(1)
     return rel.select(
         *map(col, rel.columns),
         period.alias("_period"),
-        step.alias("_step"),
+        snapshot["timestep"].alias("_step"),
         position.alias("_position"),
     )
 
@@ -96,8 +88,7 @@ def add_time_aggregation(rev: Revision, name: str, starts: DuckDBPyRelation) -> 
     already set.
     """
     base = rev.record
-    axis = pypsa_time(base.schema)
-    own = time_relation(base, axis)
+    own = time_relation(base, PYPSA_TIME)
     if name in RESERVED or (
         name in own.columns and own.filter(col(name).isnotnull()).limit(1).fetchall()
     ):
@@ -117,7 +108,7 @@ def add_time_aggregation(rev: Revision, name: str, starts: DuckDBPyRelation) -> 
         .order("_position")
         .select(*kept, col(name))
     )
-    schema = widened(base.schema, axis, {name: PropertySpec(one_of=axis.step)})
+    schema = widened(base.schema, PYPSA_TIME, {name: PropertySpec(one_of=PYPSA_TIME.step)})
     return rev.store.commit(_SnapshotAxis(schema, stored), parent=rev)
 
 
@@ -280,10 +271,10 @@ class TimePartitionConfig(ConfigSchema):
     name: Annotated[str, CreatesProperty("snapshot")]
     """Name later steps use to solve by this time aggregation. Not `period` or `timestep`."""
 
-    n_hours: int | None = Field(default=None, gt=0, title="Hours per Block")
+    n_hours: int | None = Field(default=None, ge=1, le=8784, title="Hours per Block")
     """Group the time series into even blocks of this many hours."""
 
-    segments: int | None = Field(default=None, gt=0)
+    segments: int | None = Field(default=None, ge=1, le=8784)
     """Group the snapshots into this many stretches of similar conditions, of varying length."""
 
     @field_validator("name")

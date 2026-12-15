@@ -20,7 +20,7 @@ import { DOCUMENTATION_URL } from "../../../components/documentation-link";
 
 const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
 
-In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you.`;
+In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you. I can also integrate with your favorite AI provider, or run on a local model!`;
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
 const DISABLED_GREETING = "Chat isn't enabled in this deployment.";
@@ -282,6 +282,16 @@ export function AiChatPanel({
                   key={availability}
                   text={availability === "ready" ? GREETING : DISABLED_GREETING}
                 />
+              </p>
+              <p className="mt-1.5">
+                <a
+                  href={`${DOCUMENTATION_URL}roadmap/ai/`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
+                >
+                  Read what we plan for AI in Manta
+                </a>
               </p>
               {availability === "ready" && status !== undefined && status.model !== null && (
                 <p className="text-surface-300 mt-1.5 text-[11px]">Running on {status.model}.</p>

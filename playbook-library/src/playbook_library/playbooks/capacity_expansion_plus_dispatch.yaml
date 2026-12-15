@@ -28,8 +28,10 @@ inputs:
     default: highs
     description: The solver that every optimisation of this playbook uses.
   time_segments:
-    type: number
+    type: integer
     default: 730
+    minimum: 1
+    maximum: 1000
     description: Group each period into this many stretches of similar conditions, and solve capacity expansion by them. Each period needs at least this many snapshots.
 
 steps:
