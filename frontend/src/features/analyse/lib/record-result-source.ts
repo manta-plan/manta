@@ -217,6 +217,10 @@ export function conditions(request: QueryRequest): string[] {
       return filters.week !== null
         ? [`(${DAY_OF_YEAR} - 1) // 7 + 1 = ${Math.trunc(filters.week)}`]
         : [];
+    if (condition.placeholder === "month")
+      return filters.month !== null
+        ? [`month(@timestep(snapshot)) = ${Math.trunc(filters.month)}`]
+        : [];
     if (condition.placeholder === "countries")
       return filters.countries.length > 0
         ? [`${column(condition.column)} IN (${filters.countries.map(sqlString).join(", ")})`]

@@ -124,6 +124,14 @@ describe("the week and country conditions", () => {
     );
   });
 
+  it("keep the snapshots of the picked month, whatever the year", () => {
+    const sql = conditions({
+      query: { ...query, where: follow("month") },
+      filters: { ...EMPTY_FILTERS, month: 3 },
+    });
+    expect(sql).toEqual(["month(@timestep(snapshot)) = 3"]);
+  });
+
   it("count the days of a time range in the leap-year-2000 calendar of the labels", () => {
     const sql = conditions({
       query: { ...query, where: follow("time_range") },
