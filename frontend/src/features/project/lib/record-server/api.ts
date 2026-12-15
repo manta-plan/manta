@@ -29,6 +29,7 @@ export interface StoreRevision {
   parent: string | null;
   status: "claimed" | "committed";
   kind: string | null;
+  meta: Record<string, unknown>;
 }
 
 // A named pointer to one revision: a scenario, or a run result of its `base`.

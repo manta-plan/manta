@@ -52,6 +52,12 @@ With the overnight mode, the expansion optimises capacities for that same period
 The **Long-term planning** playbook stops after the capacity expansion, with no dispatch.
 It has the same expansion mode and time segments inputs and merges the same buses and assets.
 
+An optimisation can group buses, assets, or snapshots and solve the model at that coarser resolution.
+Manta uses heuristics to distribute the grouped results back to the original resolution, so some of the values you see are estimates.
+In Inspect and Analyse, hover over **Aggregated** or focus it with the keyboard to see how the run grouped the model.
+Where a tab or an element of a dashboard picks its own result, Analyse shows the label as an amber icon without the word **Aggregated**, and the icon works the same way.
+Older results may lack the grouping information needed to show this label.
+
 ## How Manta runs a playbook
 
 You start a run from a playbook, with its inputs and its settings at their defaults.

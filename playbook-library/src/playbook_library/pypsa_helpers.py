@@ -115,8 +115,13 @@ def investment_periods(rev: Revision) -> list[int]:
     return [labels["period"]] if "period" in labels else []
 
 
-def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False) -> Revision:
-    """Store `n` as a child revision of `parent`.
+def write_network(
+    n: pypsa.Network,
+    parent: Revision,
+    results_only: bool = False,
+    meta: Mapping[str, Any] | None = None,
+) -> Revision:
+    """Store `n` as a child revision of `parent`, with `meta` as its revision's meta.
 
     Over a network with investment periods, `n` may have one period of it, and its
     results are written to that period alone. The results of `n` built from a `parent`
@@ -128,7 +133,7 @@ def write_network(n: pypsa.Network, parent: Revision, results_only: bool = False
     base = parent.record if results_only else unnarrowed(parent)
     source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
-    return parent.store.commit(source, parent=parent)
+    return parent.store.commit(source, parent=parent, meta=meta)
 
 
 class Capacities(Enum):
@@ -332,11 +337,13 @@ def write_aggregated_results(
     with its buses and assets expanded, and the new revision.
     """
     expanded = expand_network(n_c, n, rev, aggregation)
+    merged = aggregation.model_dump(include={"snapshot", "bus", "entity"}, exclude_none=True)
+    meta = {"manta": {"aggregation": merged}} if merged else {}
     if aggregation.snapshot is None:
-        return expanded, write_network(expanded, rev, results_only=True)
+        return expanded, write_network(expanded, rev, results_only=True, meta=meta)
     left_out = dropped_assets(n, rev, aggregation)
     written = write_expanded_results(
-        expanded, n, rev, aggregation.snapshot, multi_investment_periods, left_out
+        expanded, n, rev, aggregation.snapshot, multi_investment_periods, left_out, meta
     )
     return expanded, written
 

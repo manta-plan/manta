@@ -15,6 +15,7 @@ const revision = (name: string, extra: Partial<Revision> = {}): Revision => ({
   description: "",
   open: false,
   results: [],
+  aggregation: null,
   ...extra,
 });
 
