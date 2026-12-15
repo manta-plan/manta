@@ -1927,6 +1927,9 @@ def test_list_user_runs_returns_the_users_runs_with_their_project_and_status(
         "playbook",
         "status",
         "created_at",
+        "scenario",
+        "scenario_label",
+        "number",
     }
 
 
@@ -1977,6 +1980,84 @@ def test_list_user_runs_gives_a_snapshot_run_its_recorded_status_without_prefect
     assert [(item.uuid, item.status) for item in result.items] == [
         (run.uuid, EXAMPLE_RUN_SNAPSHOT["status"])
     ], "a snapshot run has no flow run, so its status comes from the snapshot"
+
+
+def _newest_of_two_base_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class):
+    """A project with two runs from the root scenario, of which the user listing finds
+    only the newer; the service, its runs oldest first, and the flow run ids read from
+    Prefect, call by call."""
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    db = mock_db_class(query_results={Project: [project], Run: [runs[1]]})
+    reads: list[list[UUID]] = []
+
+    def _read_flow_runs(flow_run_ids: list[UUID]) -> dict:
+        reads.append(list(flow_run_ids))
+        return {flow_run_id: flow_runs[flow_run_id] for flow_run_id in flow_run_ids}
+
+    monkeypatch.setattr(run_service_module, "_read_flow_runs", _read_flow_runs)
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
+    monkeypatch.setattr(service, "_list_project_runs", lambda project_id: runs[::-1])
+    return service, runs, reads
+
+
+def test_list_user_runs_with_stores_numbers_a_run_among_all_the_runs_of_its_project(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, runs, reads = _newest_of_two_base_runs(monkeypatch, mock_db_class)
+    stores = _FakeStoreService(_store_json(_OTHER_REVISION), {})
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=1, stores=stores)
+
+    # Then
+    assert [(run.uuid, run.scenario, run.scenario_label, run.number) for run in result.items] == [
+        (runs[1].uuid, "base", "Base case", 2)
+    ], "the number counts the project's older run, though it is not listed"
+    assert reads == [[runs[1].prefect_flow_run_id], [runs[0].prefect_flow_run_id]], (
+        "a flow run already read for the listing is not read again for the numbering"
+    )
+
+
+def test_list_user_runs_without_stores_leaves_scenario_and_number_empty(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, runs, reads = _newest_of_two_base_runs(monkeypatch, mock_db_class)
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=1)
+
+    # Then
+    assert [(run.uuid, run.scenario, run.scenario_label, run.number) for run in result.items] == [
+        (runs[1].uuid, None, None, None)
+    ]
+    assert reads == [[runs[1].prefect_flow_run_id]], (
+        "without stores the project's other runs are not read"
+    )
+
+
+def test_list_user_runs_with_stores_places_a_snapshot_run_without_prefect(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _snapshot_run(project)
+    db = mock_db_class(query_results={Project: [project], Run: [run]})
+    _forbid_get_client(monkeypatch)
+    service = RunService(db=db, storage=_FakeStorage(), user_service=UserService(db))
+    stores = _FakeStoreService(None, {})
+
+    # When
+    result = service.list_user_runs(user=_existing_user(), limit=5, stores=stores)
+
+    # Then
+    assert [
+        (item.uuid, item.scenario, item.scenario_label, item.number) for item in result.items
+    ] == [(run.uuid, None, None, None)], (
+        "a snapshot run is placed from its snapshot, without asking Prefect"
+    )
 
 
 def test_owns_run_is_true_for_the_owners_run_without_asking_prefect(

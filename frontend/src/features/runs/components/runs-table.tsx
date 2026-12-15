@@ -43,7 +43,7 @@ export function RunsTable({
             <th className="px-4 py-2 font-semibold">Duration</th>
             <th className="px-4 py-2 font-semibold">Trigger</th>
             <th className="px-4 py-2 font-semibold">Owner</th>
-            <th className="px-4 py-2 text-right font-semibold">Actions</th>
+            <th className="px-4 py-2 text-right font-semibold">Details</th>
           </tr>
         </thead>
         <tbody className="divide-surface-700 divide-y">
