@@ -139,7 +139,7 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         """
         n = whole_network(base)
         before = n.c.generators.static.index
-        n.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
+        n.optimize.add_load_shedding(**self.config.preparation.load_shedding.pypsa_options())
         added = n.c.generators.static.index.difference(before)
         n.c.generators.static.loc[added, STATUS] = "existing"
         entity = self.config.aggregation.entity
@@ -171,18 +171,16 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         `ValueError` if the snapshots do not all last the same hours, or if
         `horizon_hours` or `overlap_hours` is not a whole number of snapshots.
         """
-        if self.config.aggregation.snapshot is None:
-            length = self.snapshot_hours(n)
-            unit = f"snapshots of {length:g} hours"
-        else:
-            length, unit = 1.0, "clusters"
         config = self.config.optimize_config
         hours = {"horizon": config.horizon_hours, "overlap": config.overlap_hours}
+        if self.config.aggregation.snapshot is not None:
+            return hours
+        length = self.snapshot_hours(n)
         for key, value in hours.items():
             if not math.isclose(value / length, round(value / length)):
                 raise ValueError(
-                    f"`{key}_hours` is {value:g}, which is not a whole number of {unit}. "
-                    f"Set it to a multiple of {length:g}."
+                    f"`{key}_hours` is {value}, which is not a whole number of snapshots of "
+                    f"{length:g} hours. Set it to a multiple of {length:g}."
                 )
         return {key: round(value / length) for key, value in hours.items()}
 
@@ -216,7 +214,9 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
         if self.config.preparation.load_shedding is not None:
-            n_new.optimize.add_load_shedding(**self.config.preparation.load_shedding.model_dump())
+            n_new.optimize.add_load_shedding(
+                **self.config.preparation.load_shedding.pypsa_options()
+            )
             base = self.with_load_shedding(base)
 
         return solve_and_write(

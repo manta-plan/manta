@@ -187,7 +187,7 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
   const tokens = (await response.json()) as RefreshResponse;
   // Keycloak issues a new refresh token on every refresh; the old one may stop
   // working once used, so the whole set is replaced. Writing to the storage
-  // the session already lives in keeps the "remember me" choice.
+  // the session already lives in keeps the "stay signed in" choice.
   writeStoredSession(stored.storage, tokens);
 
   return tokens.access_token;

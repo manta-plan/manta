@@ -2,29 +2,28 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useStore } from "zustand";
 import { LuCircleAlert, LuSend, LuSquare, LuWorkflow, LuX } from "react-icons/lu";
-import { useSessionUser } from "../../auth/session";
 import { useChatStatus } from "../../chat/api";
 import {
-  buildHistory,
   canRetry,
-  chatReducer,
+  createChatSession,
   questionsLeft,
-  runChatTurn,
   type ChatMessage,
   type ChatState,
 } from "../../chat/conversation";
-import { chatRetentionMs, loadStoredChat, saveStoredChat } from "../../chat/storage";
-import type { ChatHistoryMessage, ChatRun, ChatStatus } from "../../chat/types";
+import { chatRetentionMs } from "../../chat/storage";
+import type { ChatRun, ChatStatus } from "../../chat/types";
 import { RaiAnimated, RaiMascot } from "./rai-mascot";
+import { DOCUMENTATION_URL } from "../../../components/documentation-link";
 
-const GREETING =
-  "Hi! I'm Rai, the little brother of the famous Manta Ray. Smaller fins, bigger brain (the AI is in my name), and I swim through energy systems instead of oceans. Ask me about your project, scenarios, or results!";
+const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
+
+In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you.`;
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
-const DISABLED_GREETING =
-  "Chat isn't enabled in this deployment. Coming soon: answers from the Manta documentation, and questions about your results, answered with tables.";
+const DISABLED_GREETING = "Chat isn't enabled in this deployment.";
 
 // The share of the message limit from which the character count shows.
 const COUNTER_FROM = 0.8;
@@ -78,6 +77,30 @@ export type ChatAvailability = "loading" | "disabled" | "ready";
 
 const typingClassName = "text-surface-400 animate-pulse motion-reduce:animate-none";
 
+function citationLabel(title: string, heading: string) {
+  if (heading === "" || heading === title) return title;
+  if (heading.startsWith(`${title} > `) || heading.startsWith(`${title} › `)) return heading;
+  return `${title} · ${heading}`;
+}
+
+function CitationLink({ url, children }: { url: string; children: string }) {
+  const match = /^((?:[\w-]+\/)*)([\w-]+)\.md(#.*)?$/.exec(url);
+  if (!match) return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+
+  const [, directory, page, fragment = ""] = match;
+  const path = page === "index" ? directory : `${directory}${page}/`;
+  return (
+    <a
+      href={`${DOCUMENTATION_URL}${path}${fragment}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-accent-200 hover:text-surface-50 min-w-0 break-words underline underline-offset-2"
+    >
+      {children}
+    </a>
+  );
+}
+
 // One reply of Rai: the text as plain text, then what it looked up, its sources and how it ended.
 function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   const isStreaming = message.status === "streaming";
@@ -120,12 +143,9 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
               {message.citations.map((citation) => (
                 <li key={citation.index} className="flex gap-1.5">
                   <span className="text-surface-300 shrink-0">[{citation.index}]</span>
-                  <span className="break-words">
-                    {citation.title}
-                    {citation.heading_path !== "" && citation.heading_path !== citation.title && (
-                      <span className="text-surface-300"> · {citation.heading_path}</span>
-                    )}
-                  </span>
+                  <CitationLink url={citation.url}>
+                    {citationLabel(citation.title, citation.heading_path)}
+                  </CitationLink>
                 </li>
               ))}
             </ol>
@@ -242,10 +262,15 @@ export function AiChatPanel({
             {/* Rai waves hello on the greeting, then settles. */}
             <RaiAnimated motion="wave" size={24} className="text-accent-500 mt-1.5 shrink-0" />
             <div className="bg-surface-700/60 text-surface-100 max-w-[85%] rounded-lg px-3 py-1.5 text-[12px] leading-relaxed">
-              <TypewriterText
-                key={availability}
-                text={availability === "ready" ? GREETING : DISABLED_GREETING}
-              />
+              <p className="whitespace-pre-line">
+                <TypewriterText
+                  key={availability}
+                  text={availability === "ready" ? GREETING : DISABLED_GREETING}
+                />
+              </p>
+              {availability === "ready" && status !== undefined && status.model !== null && (
+                <p className="text-surface-300 mt-1.5 text-[11px]">Running on {status.model}.</p>
+              )}
             </div>
           </div>
         )}
@@ -378,81 +403,39 @@ export function AiChatPanel({
   );
 }
 
-/**
- * The Rai chat of the right drawer. The server keeps no conversation: each question goes out
- * with the history that fits, and the visible conversation is kept in this tab's sessionStorage
- * for two hours, so it is still there after a reload or when the drawer is opened again. `run`
- * and `question` are what a run's "Why did this fail?" opens it with: a new conversation, in
- * place of the one kept.
- */
+const ChatContext = createContext<ReturnType<typeof createChatSession> | null>(null);
+
+export function ChatProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  const [session] = useState(() => createChatSession(userId));
+  const savedAt = useStore(session.store, (state) => state.savedAt);
+
+  useEffect(() => session.cancel, [session]);
+  useEffect(() => {
+    if (savedAt === null) return;
+    const timer = setTimeout(
+      () => session.reset(),
+      Math.max(0, savedAt + chatRetentionMs - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [session, savedAt]);
+
+  return <ChatContext.Provider value={session}>{children}</ChatContext.Provider>;
+}
+
 export function AiChatView({ run, question }: { run?: ChatRun; question?: string }) {
   const { status, hasFailed, refresh } = useChatStatus();
-  // The conversation is kept per user, so that another user of this tab never reads it.
-  const userId = useSessionUser()?.claims.sub ?? null;
-  const [kept] = useState(() =>
-    run !== undefined || question !== undefined || userId === null ? null : loadStoredChat(userId),
-  );
-  const [chat, dispatch] = useReducer(chatReducer, {
-    messages: kept?.messages ?? [],
-    isStreaming: false,
-  });
+  const session = useContext(ChatContext);
+  if (!session) throw new Error("AiChatView requires a ChatProvider");
+  const { chat, run: runContext } = useStore(session.store);
   const [draft, setDraft] = useState(question ?? "");
-  const [runContext, setRunContext] = useState<ChatRun | null>(run ?? kept?.run ?? null);
-  // When the conversation was last stored; null while nothing is.
-  const [savedAt, setSavedAt] = useState<number | null>(kept?.savedAt ?? null);
-  // What the storage holds, to write only on a change. Null messages: not known to match.
-  const stored = useRef<{
-    messages: ChatMessage[] | null;
-    run: ChatRun | null;
-    openReplyId: string | null;
-  }>({ messages: kept?.messages ?? null, run: kept?.run ?? null, openReplyId: null });
-  const abortController = useRef<AbortController | null>(null);
-  const nextMessageNumber = useRef(0);
 
-  // Leaving the view stops the reply being written.
-  useEffect(() => () => abortController.current?.abort(), []);
-
-  // Keeps the conversation as it changes. A reply is stored once when it opens and once when it
-  // ends, not for every word in between.
   useEffect(() => {
-    if (userId === null) {
-      return;
-    }
-
-    const openReplyId = chat.isStreaming ? (chat.messages.at(-1)?.id ?? null) : null;
-    const last = stored.current;
-
-    if (
-      last.run === runContext &&
-      (last.messages === chat.messages ||
-        (openReplyId !== null && last.openReplyId === openReplyId))
-    ) {
-      return;
-    }
-
-    stored.current = { messages: chat.messages, run: runContext, openReplyId };
-    setSavedAt(saveStoredChat(userId, { messages: chat.messages, run: runContext }));
-  }, [chat, runContext, userId]);
-
-  const clearChat = () => {
-    abortController.current?.abort();
-    // Whatever the stopped reply still reports belongs to no conversation.
-    abortController.current = null;
-    dispatch({ type: "clear" });
-    setRunContext(null);
-  };
-
-  // An open view drops the conversation at the moment it expires; emptying it empties the storage.
-  const expire = useEffectEvent(clearChat);
-  useEffect(() => {
-    if (savedAt === null) {
-      return;
-    }
-
-    const timer = setTimeout(expire, Math.max(0, savedAt + chatRetentionMs - Date.now()));
-
-    return () => clearTimeout(timer);
-  }, [savedAt]);
+    if (run === undefined && question === undefined) return;
+    session.reset(run);
+    return () => {
+      if (session.store.getState().chat.messages.length === 0) session.reset();
+    };
+  }, [session, run, question]);
 
   const availability: ChatAvailability =
     status === undefined
@@ -463,44 +446,6 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
         ? "ready"
         : "disabled";
 
-  // The reducer has opened a reply before this is called; a turn ends before the next can start.
-  const ask = (messages: ChatHistoryMessage[]) => {
-    const controller = new AbortController();
-    abortController.current = controller;
-
-    void runChatTurn(
-      { messages, runUuid: runContext?.id ?? null, signal: controller.signal },
-      (action) => {
-        if (abortController.current === controller) dispatch(action);
-      },
-      refresh,
-    );
-  };
-
-  // Unique among the messages read back from storage too.
-  const nextId = (prefix: string) => `${prefix}-${Date.now()}-${nextMessageNumber.current++}`;
-
-  const handleSend = (text: string) => {
-    if (status === undefined) {
-      return;
-    }
-
-    dispatch({ type: "send", userId: nextId("u"), assistantId: nextId("a"), text });
-    setDraft("");
-    ask(buildHistory(chat.messages, text, status));
-  };
-
-  const handleRetry = () => {
-    const asked = chat.messages.findLastIndex((message) => message.role === "user");
-
-    if (asked === -1 || chat.isStreaming || status === undefined) {
-      return;
-    }
-
-    dispatch({ type: "retry", assistantId: nextId("a") });
-    ask(buildHistory(chat.messages.slice(0, asked), chat.messages[asked].text, status));
-  };
-
   return (
     <AiChatPanel
       availability={availability}
@@ -509,11 +454,15 @@ export function AiChatView({ run, question }: { run?: ChatRun; question?: string
       draft={draft}
       run={runContext}
       onDraftChange={setDraft}
-      onSend={handleSend}
-      onStop={() => abortController.current?.abort()}
-      onRetry={handleRetry}
-      onRemoveRun={() => setRunContext(null)}
-      onClear={clearChat}
+      onSend={(text) => {
+        if (status !== undefined && session.send(text, status, refresh)) setDraft("");
+      }}
+      onStop={session.stop}
+      onRetry={() => {
+        if (status !== undefined) void session.retry(status, refresh);
+      }}
+      onRemoveRun={() => session.reset()}
+      onClear={() => session.reset()}
     />
   );
 }

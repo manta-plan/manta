@@ -9,6 +9,10 @@ from pydantic import BaseModel
 
 class GetChatStatusResult(BaseModel):
     enabled: bool
+    model: str | None
+    """The chat model's id as `CHAT_MODEL` sets it, e.g. `gemini-3.5-flash-lite`.
+    `None` when chat is disabled."""
+
     max_messages: int
     """The most messages one request may carry, the new one included."""
 

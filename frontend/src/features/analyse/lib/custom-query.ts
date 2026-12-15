@@ -21,6 +21,7 @@ export type Placeholder =
   | "bus_carriers"
   | "time_range"
   | "week"
+  | "month"
   | "countries";
 
 export type QueryCondition =
@@ -77,6 +78,7 @@ export const PLACEHOLDER_COLUMNS: Record<Placeholder, string> = {
   bus_carriers: "bus_carrier",
   time_range: "snapshot",
   week: "snapshot",
+  month: "snapshot",
   countries: "country",
 };
 export const PLACEHOLDER_DIMENSIONS: Record<Placeholder, FilterDimension> = {
@@ -86,6 +88,7 @@ export const PLACEHOLDER_DIMENSIONS: Record<Placeholder, FilterDimension> = {
   bus_carriers: "bus_carrier",
   time_range: "time",
   week: "week",
+  month: "month",
   countries: "country",
 };
 export const PLACEHOLDERS = Object.keys(PLACEHOLDER_COLUMNS) as Placeholder[];

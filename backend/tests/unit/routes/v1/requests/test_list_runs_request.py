@@ -34,6 +34,7 @@ def test_list_runs_request_defaults_pagination_and_statuses() -> None:
     assert request.limit == 10
     assert request.offset == 0
     assert request.statuses is None
+    assert request.search is None
 
 
 @pytest.mark.parametrize("limit", [0, -1, 101], ids=["zero", "negative", "above_max"])
@@ -55,3 +56,17 @@ def test_list_runs_request_accepts_statuses() -> None:
 
     # Then
     assert request.statuses == ["RUNNING", "COMPLETED"]
+
+
+def test_list_runs_request_accepts_a_search_that_is_no_uuid() -> None:
+    # When
+    request = ListRunsRequest(project_uuid=uuid4(), search="capac")
+
+    # Then
+    assert request.search == "capac"
+
+
+def test_list_runs_request_rejects_a_search_above_the_max_length() -> None:
+    # When/Then
+    with pytest.raises(ValidationError):
+        ListRunsRequest(project_uuid=uuid4(), search="x" * 201)

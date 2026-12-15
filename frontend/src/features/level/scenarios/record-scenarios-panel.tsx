@@ -35,6 +35,7 @@ import {
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
 import { filterWords, opWords, plural } from "./change-wording";
+import { inPeriod } from "../level-sql";
 import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
 import { loadDraftBase } from "./save-sql";
@@ -176,6 +177,8 @@ export function RecordScenariosPanel({
                 onClick={isBuild ? () => showScenario(scenario.name) : undefined}
                 title={
                   [
+                    scenario.label,
+                    hiddenRunResult?.label,
                     scenario.description,
                     parent && `Starts from ${parent.label}`,
                     isBuild && !isShown && "Click to show it",
@@ -210,7 +213,7 @@ export function RecordScenariosPanel({
                 <LuGitCommitVertical size={13} className="text-accent-400 shrink-0" />
                 <span className="truncate">{scenario.label}</span>
                 <span
-                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300" : "text-surface-500"}`}
+                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"}`}
                 >
                   {meta}
                 </span>
@@ -566,7 +569,7 @@ function DraftChangeRow({
   } else {
     const matched = figures?.matches[change.id];
     const group = `${filterWords(change.target, carrierLabel)} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
-    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")} in the period shown`}`;
+    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")} ${change.target.period === undefined ? "in the period shown" : `counted${inPeriod(change.target.period)}`}`}`;
     body = (
       <>
         <span className="text-warn-500 shrink-0 font-mono">~</span>
