@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+name: Pre-commit
+
+# Runs the hooks that pre-commit.ci runs, as a check run. pre-commit.ci reports
+# a commit status, which gate.yml does not wait for, and it does not run on
+# merge queue groups.
+
+on:
+  merge_group:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+      - run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure
+        env:
+          # The same hooks as `ci.skip` in .pre-commit-config.yaml, which have workflows of their own.
+          SKIP: ruff-check,ruff-format,reuse-lint-file,betterleaks

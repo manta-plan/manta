@@ -5,6 +5,7 @@
 name: Playbook lint
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "playbook/**"
