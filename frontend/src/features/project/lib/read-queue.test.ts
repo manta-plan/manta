@@ -34,6 +34,33 @@ describe("queued", () => {
     expect(order).toEqual(["a starts", "a ends", "b starts"]);
   });
 
+  it("answers a second ask for a waiting read with the first, and reads once", async () => {
+    const hold = deferred();
+    const blocker = queued("blocker", () => hold.promise);
+    let reads = 0;
+    const read = async () => {
+      reads += 1;
+      return reads;
+    };
+    const first = queued("same", read);
+    const again = queued("same", read);
+    hold.resolve();
+    await blocker;
+    expect(await first).toBe(1);
+    expect(await again, "the second ask gets the first read's answer").toBe(1);
+    expect(reads, "the data is read once").toBe(1);
+  });
+
+  it("reads again when the same key is asked after its read has started", async () => {
+    const hold = deferred<number>();
+    const first = queued("later", () => hold.promise);
+    await turn();
+    const again = queued("later", async () => 2);
+    hold.resolve(1);
+    expect(await first).toBe(1);
+    expect(await again, "a read that already started is not waiting").toBe(2);
+  });
+
   it("drops a waiting read whose every reader let go, and runs the ones after it", async () => {
     const hold = deferred();
     const release = want("held");

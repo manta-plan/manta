@@ -16,6 +16,7 @@ export class Dropped extends Error {
 interface Job {
   key: string;
   run: () => Promise<unknown>;
+  promise: Promise<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
 }
@@ -71,10 +72,21 @@ function pump() {
   }
 }
 
-/** `run`, once its turn comes, or rejected with Dropped if no reader wants `key` by then. */
+/**
+ * `run`, once its turn comes, or rejected with Dropped if no reader wants `key` by then. A read
+ * of `key` that is already waiting answers this call too, so asking again (a reader that comes
+ * back after SWR forgot the first ask) does not read the same data twice.
+ */
 export function queued<T>(key: string, run: () => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    waiting.push({ key, run, resolve: resolve as (value: unknown) => void, reject });
-    pump();
+  const same = waiting.find((job) => job.key === key);
+  if (same) return same.promise as Promise<T>;
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done as (value: unknown) => void;
+    reject = fail;
   });
+  waiting.push({ key, run, promise, resolve, reject });
+  pump();
+  return promise;
 }
