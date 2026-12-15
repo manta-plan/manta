@@ -21,7 +21,7 @@ import {
   loadPicked,
   loadPower,
   levelBusesSql,
-  loadShed,
+  loadSupply,
 } from "../chart/chart-sql";
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
@@ -202,7 +202,7 @@ describe("chart SQL", () => {
   });
 
   it("sums one-port power times its sign while keeping line and transformer flow magnitudes", async () => {
-    await loadPower(query, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
+    await loadPower(query, "load", ["StorageUnit", "Line", "Generator"], { byCarrier: true });
     const sql = queries.at(-1)!;
     expect(sql, "lines and transformers count by magnitude").toContain(
       "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value)",
@@ -215,16 +215,13 @@ describe("chart SQL", () => {
 
   it("counts optimised output at a one-port's sign and a link's outputs at -p", async () => {
     await loadOptimisedMix(query, "load", "output", "ctype");
-    const output =
-      "greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)";
-    expect(
-      queries[0].split(output).length - 1,
-      "the summed output and its HAVING copy both apply the sign",
-    ).toBe(2);
+    expect(queries.at(-1), "the sign is applied before the sum and its threshold").toContain(
+      "greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) AS p",
+    );
   });
 
   it.each([
-    ["the shed load", () => loadShed(query)],
+    ["the supply", () => loadSupply(query, "load")],
     ["the dispatch by bus", () => loadOptimisedMix(query, "load", "output", "bus")],
   ])("reads p_shed into %s only where the result declares it", async (_name, load) => {
     const shedView = `${handle.prefix}.attributes."p_shed"`;
@@ -260,7 +257,18 @@ describe("chart SQL", () => {
     declares(["p_shed"]);
     await loadOptimisedMix(query, "load", "output", "bus-ctype");
     const sql = queries.at(-1)!;
-    expect(sql).toContain("s.bus || ' · ' || 'Load shedding' AS category");
-    expect(sql).toContain("sum(s.value * coalesce(w.value, 1))");
+    expect(sql).toContain("SELECT s.bus, 'Load shedding', 'Load shedding', s.snapshot, s.value");
+    expect(sql).toContain("sum(m.p * coalesce(w.value, 1))");
+  });
+
+  it.each([
+    ["the supply", () => loadSupply(query, "VOLL")],
+    ["the load shed alone", () => loadSupply(query, "VOLL", true)],
+    ["the dispatch by component", () => loadOptimisedMix(query, "VOLL", "output", "ctype")],
+  ])("counts the shedding generators as load shed in %s", async (_name, load) => {
+    await load();
+    expect(queries.at(-1)).toContain(
+      "CASE WHEN (m.ctype <> 'Generator' OR m.carrier IS DISTINCT FROM 'VOLL') THEN m.carrier ELSE 'Load shedding' END AS carrier",
+    );
   });
 });
