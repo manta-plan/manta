@@ -950,6 +950,7 @@ def test_commit_datarecord_revision_fails_on_a_session_fault(
     assert after.references == before.references
 
 
+@DATARECORD_SESSIONS
 def test_commit_datarecord_revision_without_a_session_is_refused_before_any_claim(
     datarecord_api: TestClient,
     app_server: str,

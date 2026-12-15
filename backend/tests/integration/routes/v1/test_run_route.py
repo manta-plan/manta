@@ -10,11 +10,18 @@ from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
+import pytest
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
+
+pytestmark = pytest.mark.xdist_group("playbook-runs")
+"""Every run starts a block container per step on the shared stack, and several tests hold
+runs active until they cancel them. Spread over several xdist workers, those runs and
+their cancellations compete for the CI runner's few cores and outlast
+_RUN_COMPLETION_TIMEOUT. So they run on one xdist worker, one after another."""
 
 _PLAYBOOK = "branching"
 """The test block library's playbook (see stack.TEST_BLOCK_LIBRARY). With its default
