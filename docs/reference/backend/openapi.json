@@ -3132,7 +3132,14 @@
           },
           "selection": {
             "additionalProperties": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
             },
             "type": "object",
             "title": "Selection"
@@ -3598,6 +3605,9 @@
                     "$ref": "#/components/schemas/NumberInput"
                   },
                   {
+                    "$ref": "#/components/schemas/IntegerInput"
+                  },
+                  {
                     "$ref": "#/components/schemas/BooleanInput"
                   },
                   {
@@ -3616,6 +3626,7 @@
                     "boolean": "#/components/schemas/BooleanInput",
                     "choice": "#/components/schemas/ChoiceInput",
                     "coordinate": "#/components/schemas/CoordinateInput",
+                    "integer": "#/components/schemas/IntegerInput",
                     "list": "#/components/schemas/ListInput",
                     "number": "#/components/schemas/NumberInput",
                     "string": "#/components/schemas/StringInput"
@@ -3788,6 +3799,9 @@
                   "$ref": "#/components/schemas/NumberInput"
                 },
                 {
+                  "$ref": "#/components/schemas/IntegerInput"
+                },
+                {
                   "$ref": "#/components/schemas/BooleanInput"
                 },
                 {
@@ -3810,6 +3824,7 @@
                   "choice": "#/components/schemas/ChoiceInput",
                   "coordinate": "#/components/schemas/CoordinateInput",
                   "dict": "#/components/schemas/DictInput",
+                  "integer": "#/components/schemas/IntegerInput",
                   "list": "#/components/schemas/ListInput",
                   "number": "#/components/schemas/NumberInput",
                   "string": "#/components/schemas/StringInput"
@@ -4060,6 +4075,108 @@
         "title": "InitialDataDoc",
         "description": "What the data already looks like before the playbook starts.\n\nThe author of the playbook states these dimensions. We aim to drop this key once\nthe backend can read the data record itself. The dimensions check needs to know\nwhether a dimension is populated, and the manifest of the record shows only that\nthe dimension is recorded."
       },
+      "IntegerInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "integer",
+            "title": "Type"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "IntegerInput"
+      },
+      "IntegerItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "integer",
+            "title": "Type"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "IntegerItem",
+        "description": "A whole number from `minimum` to `maximum`, both inclusive, when they are given."
+      },
       "JsonValue": {},
       "ListDashboardsResult": {
         "properties": {
@@ -4159,6 +4276,9 @@
                 "$ref": "#/components/schemas/NumberItem"
               },
               {
+                "$ref": "#/components/schemas/IntegerItem"
+              },
+              {
                 "$ref": "#/components/schemas/BooleanItem"
               },
               {
@@ -4175,6 +4295,7 @@
                 "boolean": "#/components/schemas/BooleanItem",
                 "choice": "#/components/schemas/ChoiceItem",
                 "coordinate": "#/components/schemas/CoordinateItem",
+                "integer": "#/components/schemas/IntegerItem",
                 "number": "#/components/schemas/NumberItem",
                 "string": "#/components/schemas/StringItem"
               }
@@ -4384,6 +4505,34 @@
             "const": "number",
             "title": "Type"
           },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
           "default": {
             "anyOf": [
               {
@@ -4412,6 +4561,34 @@
             "type": "string",
             "const": "number",
             "title": "Type"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
           }
         },
         "additionalProperties": false,
@@ -4419,7 +4596,8 @@
         "required": [
           "type"
         ],
-        "title": "NumberItem"
+        "title": "NumberItem",
+        "description": "A number from `minimum` to `maximum`, both inclusive, when they are given."
       },
       "OpenDatarecordSessionLine": {
         "oneOf": [
@@ -4522,6 +4700,9 @@
                     "$ref": "#/components/schemas/NumberInput"
                   },
                   {
+                    "$ref": "#/components/schemas/IntegerInput"
+                  },
+                  {
                     "$ref": "#/components/schemas/BooleanInput"
                   },
                   {
@@ -4544,6 +4725,7 @@
                     "choice": "#/components/schemas/ChoiceInput",
                     "coordinate": "#/components/schemas/CoordinateInput",
                     "dict": "#/components/schemas/DictInput",
+                    "integer": "#/components/schemas/IntegerInput",
                     "list": "#/components/schemas/ListInput",
                     "number": "#/components/schemas/NumberInput",
                     "string": "#/components/schemas/StringInput"

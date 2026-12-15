@@ -37,7 +37,7 @@ from playbook.playbooks.inputs import collect_inputs
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue, SettingPath
 from playbook.playbooks.planner import PlannedBlock, PlannedGroup, plan, walk_planned
 from playbook.playbooks.playbook import Playbook, PlaybookStep
-from playbook.playbooks.syntax import DictInput, InputSpec
+from playbook.playbooks.syntax import CoordinateItem, DictInput, InputSpec
 
 _BLOCKING = frozenset({"structure", "reference"})
 
@@ -143,6 +143,7 @@ def _static_issues(playbook: Playbook, prefix: tuple[str, ...]) -> list[Playbook
     ]
     issues.extend(_id_issues(playbook, prefix))
     issues.extend(_reference_issues(playbook, specs, prefix))
+    issues.extend(_coordinate_dim_issues(playbook, specs, prefix))
     for step in playbook.steps:
         if isinstance(step, PlaybookStep):
             issues.extend(_static_issues(step.playbook, (*prefix, step.id)))
@@ -193,14 +194,24 @@ def _expressions(value: object) -> list[Node]:
     return nodes
 
 
+def _spec_at(path: tuple[str, ...], specs: Mapping[str, InputSpec]) -> InputSpec | None:
+    """The input at `path`: a top-level input, or one entry of a `dict` input."""
+    name, *rest = path
+    spec = specs.get(name)
+    if not rest:
+        return spec
+    if isinstance(spec, DictInput) and len(rest) == 1:
+        return spec.properties.get(rest[0])
+    return None
+
+
 def _reference_problem(ref: Ref, specs: Mapping[str, InputSpec]) -> str | None:
     if not ref.path:
         return f"reads {ref} as a whole, rather than one input"
     name, *rest = ref.path
     if name not in specs:
         return f"reads {ref}, but there is no input {name!r} (inputs: {sorted(specs)})"
-    spec = specs[name]
-    if not rest or (isinstance(spec, DictInput) and len(rest) == 1 and rest[0] in spec.properties):
+    if _spec_at(ref.path, specs) is not None:
         return None
     return f"reads {ref}, which input {name!r} does not have"
 
@@ -231,6 +242,37 @@ def _reference_issues(
                 for name in step.with_
                 if name not in accepted
             )
+    return issues
+
+
+def _coordinate(path: tuple[str, ...], specs: Mapping[str, InputSpec]) -> CoordinateItem | None:
+    spec = _spec_at(path, specs)
+    return spec if isinstance(spec, CoordinateItem) else None
+
+
+def _coordinate_dim_issues(
+    playbook: Playbook, specs: Mapping[str, InputSpec], prefix: tuple[str, ...]
+) -> list[PlaybookIssue]:
+    """Return an issue for each select that reads a `coordinate` input of another dimension."""
+    issues = []
+    for step in playbook.steps:
+        for dim, member in step.select.items():
+            read = sorted(
+                {ref.path for node in _expressions(member) for ref in refs(node) if ref.path}
+            )
+            for path in read:
+                spec = _coordinate(path, specs)
+                if spec is None or spec.dim == dim:
+                    continue
+                message = (
+                    f"selects inputs.{'.'.join(path)} of {dim!r}, but input {path[-1]!r} is a "
+                    f"member of {spec.dim!r}: give it `dim: {dim}`"
+                )
+                issues.append(
+                    PlaybookIssue(
+                        kind="dims", message=message, step_path=(*prefix, step.id), input_path=path
+                    )
+                )
     return issues
 
 

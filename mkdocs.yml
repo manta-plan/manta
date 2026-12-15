@@ -142,6 +142,7 @@ nav:
       - Playbooks and blocks: user-guide/playbooks.md
   - How-to guides:
       - howto/index.md
+      - Run your first analysis: howto/run-your-first-analysis.md
       - Start and follow a run: howto/start-and-follow-a-run.md
       - Prepare a framework or workflow: howto/prepare-for-manta.md
       - Prepare a PyPSA model: howto/prepare-pypsa-model.md

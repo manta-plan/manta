@@ -14,6 +14,7 @@ from dataclasses import replace
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 
 from playbook.blocks.core import DataRecordError, RevisionRef
 from playbook.blocks.registry import BlockNotRegisteredError
@@ -29,7 +30,7 @@ def _result_from(capsys) -> RevisionRef:
 
 
 @pytest.mark.parametrize(
-    ("selection", "label"), [({}, "ran"), ({"period": "2050"}, "ran[no period]")]
+    ("selection", "label"), [({}, "ran"), ({"period": 2050}, "ran[no period]")]
 )
 @pytest.mark.parametrize("source", [[], ["--source", "playbook.blocks.tests.fakes"]])
 def test_a_block_runs_and_reports_where_its_result_went(
@@ -55,13 +56,21 @@ def test_a_block_runs_and_reports_where_its_result_went(
     assert steps(result) == [label]
 
 
-@pytest.mark.parametrize("selection", [{}, {"period": "2050", "scenario": "high"}])
+@pytest.mark.parametrize("selection", [{}, {"period": 2050, "scenario": "high"}])
 def test_a_revision_ref_survives_json_and_hashes_as_its_equal(initial_revision, selection):
     ref = replace(initial_revision, selection=selection)
     parsed = RevisionRef.from_dict(json.loads(json.dumps(ref.to_dict())))
 
     assert parsed == ref
     assert {parsed, ref} == {ref}
+
+
+@pytest.mark.parametrize("member", [True, 2050.0])
+def test_a_revision_ref_refuses_a_member_that_is_neither_text_nor_a_whole_number(
+    initial_revision, member
+):
+    with pytest.raises(ValidationError):
+        RevisionRef.from_dict({**initial_revision.to_dict(), "selection": {"period": member}})
 
 
 def test_an_unknown_block_fails_rather_than_guessing():
@@ -95,7 +104,7 @@ def test_a_revision_pointing_at_nothing_raises_a_datarecord_error(
         main(["fake_passthrough", "--revision", json.dumps(ref.to_dict())])
 
 
-@pytest.mark.parametrize("selection", [{}, {"period": "2050"}])
+@pytest.mark.parametrize("selection", [{}, {"period": 2050}])
 def test_the_result_line_round_trips_through_its_parser(initial_revision, selection):
     ref = replace(initial_revision, selection=selection)
     assert parse_result_line(result_line(ref)) == ref

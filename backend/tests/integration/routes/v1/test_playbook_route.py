@@ -78,7 +78,9 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
             ),
         },
         "time_segments": {
-            "type": "number",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
             "default": 730,
             "required": False,
             "description": (

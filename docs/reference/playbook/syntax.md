@@ -175,11 +175,12 @@ Each declaration has a `type` and optionally a `description`, `required`, and a 
 | `type` | Value | Other keys |
 | --- | --- | --- |
 | `string` | Text. | |
-| `number` | An integer or a float that is not NaN. `true` and `false` are not numbers. | |
+| `number` | A finite integer or float: not NaN or infinite. `true` and `false` are not numbers. | Optionally `minimum` and `maximum`, both inclusive. A value or `default` must lie within them. |
+| `integer` | A whole number, such as `730`. `730.0`, `730.5`, `true` and `false` are not integers. | Optionally `minimum` and `maximum`, both whole numbers and inclusive. A value or `default` must lie within them. |
 | `boolean` | `true` or `false`. | |
 | `choice` | One of `options`. | `options`, a list of one or more texts or numbers. A `default` other than `null` must be one of them. |
-| `coordinate` | One member of the dimension `dim`, such as `2050` of `period`. Text or a whole number, passed on as text. | `dim`, the name of the dimension. |
-| `list` | A list of values, each of the type `items` names. | `items`, the type of every entry: `{type: string}`, `{type: number}`, `{type: boolean}`, `{type: choice, options: [...]}`, or `{type: coordinate, dim: ...}`, with the same rules as an input of that type. A `default` must fit `items` entry by entry. |
+| `coordinate` | One member of the dimension `dim`, such as `2050` of `period`. Text or a whole number, passed on as given. Write a date as ISO 8601 text, such as `'2030-01-01T06:00:00'`. | `dim`, the name of the dimension. A `select` that reads the input must select this dimension. |
+| `list` | A list of values, each of the type `items` names. | `items`, the type of every entry: `{type: string}`, `{type: number}`, `{type: integer}`, `{type: boolean}`, `{type: choice, options: [...]}`, or `{type: coordinate, dim: ...}`, with the same rules as an input of that type. A `default` must fit `items` entry by entry. |
 | `dict` | One value for each entry under `properties`. | `properties`, a mapping from the name of each entry to its declaration, of any type but `dict`. A `dict` has no `required` or `default` of its own. |
 
 A `dict` input groups inputs that belong together.
@@ -209,7 +210,7 @@ inputs:
 ```
 
 With the inputs `{"years": [2030, "2040"]}`, `playbook` reports an `inputs` issue at `years` entry `1`, because `"2040"` is not a number.
-A list of `coordinate` items passes each entry on as text, as a `coordinate` input does.
+A list of `coordinate` items passes each entry on as given, as a `coordinate` input does.
 
 `required` is `true` or `false` and is `false` when the declaration leaves it out.
 Together with `default`, it sets the value of an input that a run leaves out or gives as `null`:
@@ -569,7 +570,9 @@ steps:
 A run with no inputs runs `dispatch` on the member `2050` of `period`.
 
 A member is text, a whole number, an [expression](#expressions), or [text with expressions in it](#text-with-expressions).
-`playbook` carries the member as text, so `2050` travels as `'2050'`, and reads it as a label of the dimension when the block runs.
+`playbook` carries the member as given, so `2050` stays a whole number and `'2050'` stays text.
+When the block runs, the member must have the type of the labels of the dimension: a whole number for whole-number labels, text for text labels, and ISO 8601 text for dates.
+A member of another type, such as `'2050'` for a `period` of whole numbers, stops the run.
 Write `select` as an indented mapping, as above, when a member is an expression.
 YAML cannot read `{period: ${{ inputs.period }}}` on one line, because the braces of the expression end the mapping.
 
@@ -594,12 +597,13 @@ A later step can also select another member.
 - A block that excludes a dimension the data of its step has is a `dims` issue, which asks you to select one member of that dimension on the step.
 - A block that cannot run under a `select`, on a step that selects or inside a step or revision that selects, is a `dims` issue.
 - A member whose expression has a value other than text or a whole number, such as `20.5`, is an `inputs` issue.
-- A step can select again the member that the `playbook` step around it selects, or that the starting revision is narrowed to. Selecting another member of that dimension is a `dims` issue.
+- A member that reads a `coordinate` input whose `dim` is another dimension is a `dims` issue at the input.
+- A step can select again the member that the `playbook` step around it selects, or that the starting revision is narrowed to. Selecting another member of that dimension is a `dims` issue, and so is the same label of another type, such as `'2050'` inside a selection of `2050`.
 
 With `period` at `2030` on a `playbook` step that nests `dispatch_one_period`, `find_playbook_issues` reports:
 
 ```text
-[dims] step 'n/dispatch': selects '2050' of 'period', but it runs inside a selection of '2030'
+[dims] step 'n/dispatch': selects 2050 of 'period', but it runs inside a selection of 2030
 ```
 
 The issue gives the nested step, its member, and the member that the step around it selects.
@@ -854,8 +858,8 @@ Each setting that neither its `with` nor a run sets takes the default of its blo
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: a `number`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
-| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: a `number`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
+| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
+| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
 Both playbooks set their aggregation in `with`.
 Each capacity expansion block merges the buses by `country` and the assets by `technology_group`.
