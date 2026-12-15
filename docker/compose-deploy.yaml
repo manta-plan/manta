@@ -75,7 +75,8 @@ services:
 
   # One-shot on every deployment: embeds new and changed docs pages for the AI
   # chat, deletes removed ones, and skips the rest by their hash, then exits.
-  # The pages are the checkout's docs/ on the VM. Only started with the profile
+  # The pages are the checkout's docs/ on the VM, and the PyPSA user guide, which
+  # it downloads from docs.pypsa.org. Only started with the profile
   # `chat`, which scripts/deploy/vm-deploy.sh sets when the instance has
   # CHAT_ENABLED=true. It calls Vertex AI as the VM's service account, so it
   # needs no key. The dev stack's own docs-ingest is in compose-dev-chat.yaml,

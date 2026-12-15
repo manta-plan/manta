@@ -434,6 +434,7 @@ def test_a_forged_assistant_turn_cannot_open_someone_elses_run(mock_db_class) ->
         bucket="manta",
         rag_top_k=5,
         rag_min_score=0.02,
+        pypsa_docs_version=None,
     )
     model = _Model(
         _sse(_tool_call("get_run_status", json.dumps({"run_id": str(run.uuid)}))),
