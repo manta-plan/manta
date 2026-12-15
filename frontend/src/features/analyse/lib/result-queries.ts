@@ -94,6 +94,7 @@ export interface BuiltInQuery extends ResultQuery {
 //   @shedding_carrier    the carrier of the load shedding generators
 // and the attributes only some results declare, which read no rows elsewhere:
 //   @p_shed              the load the dispatch shed (snapshot, bus, value)
+//   @marginal_cost_shed  its cost per MWh (period, bus, value); a NULL period is every period
 const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
 
 /** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
@@ -116,6 +117,8 @@ export function resolveSnapshotParts(sql: string, hasPeriods: boolean): string {
 const OPTIONAL_ATTRIBUTES = {
   p_shed:
     "(SELECT snapshot, NULL::VARCHAR AS bus, NULL::DOUBLE AS value FROM dimensions.snapshot WHERE false)",
+  marginal_cost_shed:
+    "(SELECT NULL::BIGINT AS period, NULL::VARCHAR AS bus, NULL::DOUBLE AS value WHERE false)",
 };
 
 /** `sql` with the markers of OPTIONAL_ATTRIBUTES written out for a result declaring `declared`. */
@@ -231,6 +234,15 @@ const COSTS = `WITH t AS (
   JOIN t ON t.snapshot = d.snapshot
   LEFT JOIN attributes.marginal_cost ms ON ms.entity = d.entity AND ms.snapshot = d.snapshot
   LEFT JOIN attributes.marginal_cost mk ON mk.entity = d.entity AND mk.snapshot.timestep IS NULL
+  GROUP BY ALL
+  UNION ALL
+  -- Opex of p_shed: the shedding cost of the bus in the period × the load shed × hours.
+  SELECT t.period, bl.location, 'Bus', '${LOAD_SHEDDING}', 'Opex', sum(c.value * s.value * t.w)
+  FROM @p_shed s
+  JOIN @marginal_cost_shed c ON c.bus = s.bus AND (c.period IS NULL OR c.period = @period_num(s.snapshot))
+  JOIN manta.bus_location bl ON bl.bus = s.bus
+  JOIN t ON t.snapshot = s.snapshot
+  WHERE NOT bl.virtual
   GROUP BY ALL`;
 
 /** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
@@ -270,6 +282,7 @@ const BUS_CARRIER =
 const SHED_RULE =
   "Load shed is p_shed, where the dispatch sheds load, plus the output of generators of the project's shedding carrier (`load` by default, the PyPSA-Eur convention).";
 const SHED_AS_SUPPLY = `All load shed counts as supply of the carrier '${LOAD_SHEDDING}'. ${SHED_RULE}`;
+const SHED_COST = `p_shed adds marginal_cost_shed × power × hours, as Opex of the component Bus and the carrier '${LOAD_SHEDDING}'.`;
 const NOT_SOLD = "Load shed is left out: it is not generated, so it sells nothing.";
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
@@ -1108,6 +1121,7 @@ JOIN (
     assumptions: [
       "Capex = capital_cost (annualised) × optimised capacity (p_nom_opt, s_nom_opt, e_nom_opt) of what is active in the period.",
       "Opex = marginal_cost × power × hours, for generators, stores and links (at their input), and for storage units over their discharge (p_dispatch) only.",
+      SHED_COST,
       ACTIVE_RULE,
     ],
     sql: `
@@ -1129,6 +1143,7 @@ GROUP BY ALL`,
     assumptions: [
       "Capex = capital_cost (annualised) × optimised capacity (p_nom_opt, s_nom_opt, e_nom_opt) of what is active in the period.",
       "Opex = marginal_cost × power × hours, for generators, stores and links (at their input), and for storage units over their discharge (p_dispatch) only.",
+      SHED_COST,
       ACTIVE_RULE,
     ],
     sql: `
@@ -1149,6 +1164,7 @@ GROUP BY ALL`,
     weighted: false,
     assumptions: [
       "The whole system: costs as in carrier_costs, over the energy of all loads, across sectors.",
+      SHED_COST,
       "No bus, carrier or sector column, so those filters do not narrow it.",
       ACTIVE_RULE,
     ],

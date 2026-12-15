@@ -243,4 +243,20 @@ describe("load shed", () => {
       /NOT \(g\.ctype = 'Generator' AND g\.carrier IS NOT DISTINCT FROM 'VOLL'\)/,
     );
   });
+
+  it.each(["component_costs", "carrier_costs", "cost_per_mwh"])(
+    "%s charges p_shed at the cost of its bus and period",
+    (name) => {
+      const period = (hasPeriods: boolean) =>
+        compile(name, ["p_shed", "marginal_cost_shed"], hasPeriods);
+      expect(period(true), "one cost per period, or one for all").toContain(
+        "rec.attributes.marginal_cost_shed c ON c.bus = s.bus AND (c.period IS NULL OR c.period = s.snapshot.period)",
+      );
+      expect(period(false)).toContain("(c.period IS NULL OR c.period = NULL::DOUBLE)");
+      expect(period(true)).toContain("sum(c.value * s.value * t.w)");
+      expect(compile(name, ["p_shed"]), "an undeclared cost is never read").not.toContain(
+        "attributes.marginal_cost_shed",
+      );
+    },
+  );
 });
