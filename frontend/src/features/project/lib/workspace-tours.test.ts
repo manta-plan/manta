@@ -10,93 +10,276 @@ const { startTour } = vi.hoisted(() => ({
     vi.fn<(page: string, steps: DriveStep[], onStarted?: () => void, firstStep?: number) => void>(),
 }));
 
+const projectStore = vi.hoisted(() => {
+  type Drafts = { changes: unknown[] }[];
+  type Revision = { name: string; kind: string };
+  type State = {
+    draftScenarios: Drafts;
+    switchingScenario: string | null;
+    record: { scenario: string; info: { revisions: Revision[] } } | null;
+  };
+  const initial: State = { draftScenarios: [], switchingScenario: null, record: null };
+  let state = initial;
+  const listeners = new Set<(next: State) => void>();
+  const setState = (partial: Partial<State>) => {
+    state = { ...state, ...partial };
+    listeners.forEach((listener) => listener(state));
+  };
+  return {
+    getState: () => state,
+    subscribe: (listener: (next: State) => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    setState,
+    setDrafts: (draftScenarios: Drafts) => setState({ draftScenarios }),
+    reset: () => {
+      state = initial;
+    },
+    listenerCount: () => listeners.size,
+  };
+});
+
 vi.mock("driver.js", () => ({ driver: vi.fn() }));
+vi.mock("../store/project-store", () => ({ useProjectStore: projectStore }));
 vi.mock("../../tours/tour-runner", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../tours/tour-runner")>()),
   startTour,
 }));
 
-import { cancelDraftTour, continueDraftTour, startRunWorkspaceTour } from "./workspace-tours";
-
-const RUN_TITLES = ["Run", "Create a Run", "Configure your analysis", "Run and logs"];
+import { ACTION_SETTLE_MS } from "../../tours/tour-runner";
+import {
+  startBuildWorkspaceTour,
+  startInspectWorkspaceTour,
+  startProjectTour,
+  startRunWorkspaceTour,
+} from "./workspace-tours";
 
 function titles(steps: DriveStep[]) {
   return steps.map((step) => step.popover?.title);
 }
 
-function stubOpenDraft(isOpen: boolean) {
-  vi.stubGlobal("document", { querySelector: () => (isOpen ? {} : null) });
+const BUILD_TITLES = [
+  "Your model",
+  "Select an entity",
+  "Graph view",
+  "Navigation tree",
+  "Charts",
+  "Scenarios",
+  "Name your scenario",
+  "Add a change",
+  "What the change applies to",
+  "Set the change",
+  "Change applied",
+  "Next: Run",
+];
+
+function waits(step: DriveStep) {
+  const buttons = step.popover?.showButtons;
+  return buttons !== undefined && !buttons.includes("next");
 }
 
-function chooseAPlaybook(create: DriveStep) {
-  const destroy = vi.fn();
-  create.popover?.onNextClick?.(undefined, create, { driver: { destroy } } as never);
-  return destroy;
+/** Opens `step` as driver.js does, on a tour that is still on it. */
+function open(step: DriveStep, index: number) {
+  const moveNext = vi.fn();
+  const tour = { isActive: () => true, getActiveIndex: () => index, moveNext };
+  step.onHighlightStarted?.(undefined, step, { driver: tour, index } as never);
+  return moveNext;
+}
+
+describe("Project tour", () => {
+  beforeEach(() => {
+    startTour.mockClear();
+    vi.stubGlobal("document", { querySelector: () => null });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the four stages, then continues with the Build tour", () => {
+    startProjectTour();
+
+    const [page, steps] = startTour.mock.calls[0];
+    expect(page).toBe("build");
+    expect(titles(steps)).toEqual(["Four stages", "Start with Build"]);
+
+    steps[1].popover?.onNextClick?.(undefined, steps[1], {} as never);
+    expect(titles(startTour.mock.calls[1][1]), "the Build tour starts").toEqual(BUILD_TITLES);
+  });
+});
+
+describe("Build tour", () => {
+  beforeEach(() => {
+    startTour.mockClear();
+    projectStore.setDrafts([]);
+    vi.stubGlobal("document", { querySelector: () => null });
+    vi.stubGlobal("window", { setTimeout: (callback: () => void) => callback() });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function buildSteps() {
+    startBuildWorkspaceTour();
+    const [page, steps] = startTour.mock.calls[0];
+    expect(page).toBe("build");
+    return steps;
+  }
+
+  it("explores the model, then makes a first change in a new scenario", () => {
+    expect(titles(buildSteps())).toEqual(BUILD_TITLES);
+  });
+
+  it("waits for the user wherever a step asks them to act", () => {
+    const waiting = buildSteps().flatMap((step, index) => (waits(step) ? [index + 1] : []));
+
+    expect(waiting, "the steps, counted from 1, whose Next is hidden").toEqual([
+      2, 3, 4, 5, 6, 7, 8, 10,
+    ]);
+  });
+
+  it("points at the table when no generator row is on screen", () => {
+    expect(buildSteps()[1].element).toBe('[data-tour="table"]');
+  });
+
+  it("moves on once the user has created the scenario", () => {
+    const steps = buildSteps();
+    const moveNext = open(steps[6], 6);
+
+    projectStore.setDrafts([{ changes: [] }]);
+
+    expect(moveNext).toHaveBeenCalledOnce();
+    expect(projectStore.listenerCount(), "stops listening").toBe(0);
+  });
+
+  it("moves on once the user has added the change, not when a scenario is created", () => {
+    projectStore.setDrafts([{ changes: [] }]);
+    const steps = buildSteps();
+    const moveNext = open(steps[9], 9);
+
+    projectStore.setDrafts([{ changes: [] }, { changes: [] }]);
+    expect(moveNext).not.toHaveBeenCalled();
+
+    projectStore.setDrafts([{ changes: [{}] }, { changes: [] }]);
+    expect(moveNext).toHaveBeenCalledOnce();
+  });
+});
+
+function waitingSteps(steps: DriveStep[]) {
+  return steps.flatMap((step, index) => (waits(step) ? [index + 1] : []));
 }
 
 describe("Run tour", () => {
   beforeEach(() => {
     startTour.mockClear();
-    cancelDraftTour();
+    vi.stubGlobal("document", { querySelector: () => null });
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("runs straight through its four steps when a draft is open", () => {
-    stubOpenDraft(true);
-
+  function runSteps() {
     startRunWorkspaceTour();
-
     const [page, steps] = startTour.mock.calls[0];
     expect(page).toBe("run");
-    expect(titles(steps), "the script's four steps, in order").toEqual(RUN_TITLES);
-    expect(steps[1].popover?.onNextClick, "nothing to wait for").toBeUndefined();
-  });
+    return steps;
+  }
 
-  it("counts all four steps with no draft open, and pauses for the user to choose a playbook", () => {
-    stubOpenDraft(false);
+  it("opens the example project's run and shows what it used and ran", () => {
+    const steps = runSteps();
 
-    startRunWorkspaceTour();
-
-    const [, steps] = startTour.mock.calls[0];
-    expect(titles(steps), "the count reads 1 of 4, not 1 of 2").toEqual(RUN_TITLES);
-    expect(steps[1].popover?.nextBtnText).toBe("Choose playbook");
-    expect(chooseAPlaybook(steps[1]), "the popover gets out of the user's way").toHaveBeenCalled();
-  });
-
-  it("resumes at the third step once the draft opens", () => {
-    stubOpenDraft(false);
-    startRunWorkspaceTour();
-    chooseAPlaybook(startTour.mock.calls[0][1][1]);
-
-    continueDraftTour();
-
-    const [page, steps, , firstStep] = startTour.mock.calls[1];
-    expect(page).toBe("run");
-    expect(titles(steps)).toEqual(RUN_TITLES);
-    expect(firstStep, "3 of 4, not a second tour from 1").toBe(2);
-    expect(steps[1].popover?.onNextClick, "Back to Create a Run does not pause again").toBe(
+    expect(titles(steps)).toEqual([
+      "Run",
+      "Runs",
+      "Scenario and playbook",
+      "Executed flow",
+      "Next steps",
+    ]);
+    expect(steps.map((step) => step.element)).toEqual([
+      '[data-tour="run-tab"]',
+      '[data-tour="runs-panel"]',
+      '[data-tour="run-input"]',
+      '[data-tour="run-flow"]',
       undefined,
-    );
+    ]);
   });
 
-  it("does not resume a tour the user closed", () => {
-    stubOpenDraft(false);
-    startRunWorkspaceTour();
-
-    continueDraftTour();
-
-    expect(startTour, "opening a draft later starts nothing").toHaveBeenCalledOnce();
+  it("waits for the user to open a run", () => {
+    expect(waitingSteps(runSteps()), "the steps, counted from 1, whose Next is hidden").toEqual([
+      2,
+    ]);
   });
 
-  it("resumes only once", () => {
-    stubOpenDraft(false);
-    startRunWorkspaceTour();
-    chooseAPlaybook(startTour.mock.calls[0][1][1]);
+  it("moves on at once when a run is open as the step opens", () => {
+    vi.stubGlobal("document", { querySelector: () => ({}) });
+    const steps = runSteps();
 
-    continueDraftTour();
-    continueDraftTour();
+    const moveNext = open(steps[1], 1);
 
-    expect(startTour).toHaveBeenCalledTimes(2);
+    expect(moveNext, "Next shows instead, so the user is not moved past it").not.toHaveBeenCalled();
+  });
+
+  it("gives the flow time to load, as it follows the playbook", () => {
+    expect(runSteps()[3].waitForElement).toBe(ACTION_SETTLE_MS);
+  });
+});
+
+const RESULT = { name: "base-run", kind: "result" };
+const SCENARIO = { name: "base", kind: "scenario" };
+
+function showRevision(name: string, switchingScenario: string | null = null) {
+  projectStore.setState({
+    switchingScenario,
+    record: { scenario: name, info: { revisions: [SCENARIO, RESULT] } },
+  });
+}
+
+describe("Inspect tour", () => {
+  beforeEach(() => {
+    startTour.mockClear();
+    projectStore.reset();
+    vi.stubGlobal("document", { querySelector: () => null });
+    vi.stubGlobal("window", { setTimeout: (callback: () => void) => callback() });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function inspectSteps() {
+    startInspectWorkspaceTour();
+    const [page, steps] = startTour.mock.calls[0];
+    expect(page).toBe("inspect");
+    return steps;
+  }
+
+  it("selects the prepared run, then shows its results and a result chart", () => {
+    expect(titles(inspectSteps())).toEqual([
+      "Inspect",
+      "Scenarios and runs",
+      "Model results",
+      "Charts",
+      "Next steps",
+    ]);
+  });
+
+  it("waits for the run to be selected and the chart to be picked", () => {
+    expect(waitingSteps(inspectSteps())).toEqual([2, 4]);
+  });
+
+  it("moves on once a run's results show, not a scenario's or one still switching", () => {
+    showRevision(SCENARIO.name);
+    const moveNext = open(inspectSteps()[1], 1);
+
+    showRevision(RESULT.name, RESULT.name);
+    expect(moveNext, "the switch to the run is still under way").not.toHaveBeenCalled();
+
+    showRevision(RESULT.name);
+    expect(moveNext).toHaveBeenCalledOnce();
+    expect(projectStore.listenerCount(), "stops listening").toBe(0);
+  });
+
+  it("does not use the word analyse, but for the Analyse tab's name", () => {
+    const text = inspectSteps()
+      .map((step) => `${step.popover?.title} ${step.popover?.description}`)
+      .join(" ")
+      .replaceAll("<strong>Analyse</strong> tab", "");
+
+    expect(text).not.toMatch(/analy/i);
   });
 });

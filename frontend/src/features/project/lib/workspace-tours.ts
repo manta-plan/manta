@@ -3,31 +3,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { DriveStep } from "driver.js";
-import { startTour, tourStep } from "../../tours/tour-runner";
-
-function mapTourStep(description: string): DriveStep {
-  return {
-    element: '[data-tour="map"]',
-    popover: { title: "Map", description, side: "top", align: "start" },
-  };
-}
+import {
+  ACTION_SETTLE_MS,
+  clickOn,
+  startTour,
+  tourStep,
+  waitsFor,
+  whenTrue,
+  type TourAction,
+} from "../../tours/tour-runner";
+import { useProjectStore, type ProjectState } from "../store/project-store";
+import type { DraftScenario } from "./draft-scenarios";
+import { isRunResult } from "./record-scenarios";
+import { storeHolds } from "./store-tour-actions";
 
 export function startProjectTour(onBuildStarted?: () => void) {
   startTour("build", [
     tourStep(
       "stage-tabs",
       "Four stages",
-      "Each project has four stages: Build your scenarios, Run analysis workflows, Inspect the results, and Analyse across scenarios. Each stage has its own tour.",
-    ),
-    tourStep(
-      "project-help",
-      "Help & Feedback",
-      "Use this toolbar to replay a tour, send feedback or open the Docs.",
-    ),
-    tourStep(
-      "project-help",
-      "Help & Feedback",
-      "Ask Rai, the AI assistant, about your project, scenarios and results.",
+      "Each project has four stages:<br>• <strong>Build</strong> is where you build your model, change it and create scenarios.<br>• <strong>Run</strong> is where you configure your analysis workflow and run it.<br>• <strong>Inspect</strong> is where you drill down into specific model results.<br>• <strong>Analyse</strong> is where you look at your complete model results and compare the results of several scenarios.<br><br>Each stage has its own tour.",
     ),
     {
       element: '[data-tour="build-tab"]',
@@ -41,161 +36,224 @@ export function startProjectTour(onBuildStarted?: () => void) {
   ]);
 }
 
+const STARTING_AVAILABLE_GENERATION = "Starting available generation";
+
+function isShowingStatistic(label: string): boolean {
+  const picker = document.querySelector('[data-tour="charts"] [aria-label="Choose a statistic"]');
+  return picker?.textContent?.trim() === label;
+}
+
+function isShown(anchor: string): boolean {
+  return document.querySelector(`[data-tour="${anchor}"]`) !== null;
+}
+
+/** The drafts' `count` grows past what it is as the step opens. */
+function draftsGrow(count: (drafts: DraftScenario[]) => number): TourAction {
+  return (done) => {
+    const before = count(useProjectStore.getState().draftScenarios);
+    return useProjectStore.subscribe((state) => {
+      if (count(state.draftScenarios) > before) done();
+    });
+  };
+}
+
+const changeCount = (drafts: DraftScenario[]) =>
+  drafts.reduce((sum, draft) => sum + draft.changes.length, 0);
+
+/**
+ * The Build tour: the user explores the model, then makes a first change in a new scenario.
+ * Steps that ask the user to act wait for it.
+ */
 export function startBuildWorkspaceTour(onStarted?: () => void) {
   startTour(
     "build",
     [
       tourStep(
-        "scenarios-panel",
-        "Scenarios",
-        "This panel lists your model's scenarios. Click one to see how it changes the model, or click + to create a new scenario based on an existing one.",
+        "inspect-main-section",
+        "Your model",
+        "This main screen shows your model as a whole, with all its entities and their properties. Navigate the model by clicking entities in the table, or explore it on the map.",
+      ),
+      waitsFor(
+        tourStep(
+          isShown("generator-row") ? "generator-row" : "table",
+          "Select an entity",
+          "Click the first generator in the table. This opens its attributes and moves the map to its location.",
+        ),
+        clickOn('[data-tour="table"] tbody tr[tabindex]'),
+      ),
+      waitsFor(
+        tourStep(
+          "graph-tab",
+          "Graph view",
+          "Click <strong>Graph</strong> to see the location node of this generator, the other entities placed on that node, and how they relate to each other.",
+        ),
+        clickOn('[data-tour="graph-tab"]:not([aria-disabled])'),
+      ),
+      waitsFor(
+        tourStep(
+          "record-tree-panel",
+          "Navigation tree",
+          "Use the tree to select groups of entities. Click <strong>Generator</strong> to get a filtered list of all generation assets in the model.<br>The breadcrumb at the top of the page always shows where you are. Click any part of it to go back up a level.",
+        ),
+        clickOn('[data-tour="tree-generator"]'),
+      ),
+      waitsFor(
+        tourStep(
+          "charts",
+          "Charts",
+          `The chart view shows statistics for your selection. Open Statistics and pick <strong>${STARTING_AVAILABLE_GENERATION}</strong> to see the available generation of all generators in the model.`,
+        ),
+        whenTrue(() => isShowingStatistic(STARTING_AVAILABLE_GENERATION)),
+      ),
+      waitsFor(
+        tourStep(
+          "scenarios-panel",
+          "Scenarios",
+          'This tab also lets you change the model. A scenario is a set of changes that you want to explore on top of your existing model. Your model as it is is the "Base case".<br>Click <strong>+</strong> to create a new scenario that changes the base case.',
+        ),
+        whenTrue(() => isShown("scenario-dialog")),
+      ),
+      waitsFor(
+        sideStep(
+          tourStep(
+            "scenario-dialog",
+            "Name your scenario",
+            "Give the scenario a name and click <strong>Create</strong>.",
+          ),
+        ),
+        draftsGrow((drafts) => drafts.length),
+      ),
+      waitsFor(
+        tourStep(
+          "shown-draft",
+          "Add a change",
+          "Point at your new scenario and click its <strong>+</strong>, Add a change.",
+        ),
+        whenTrue(() => isShown("change-applies-to")),
+      ),
+      sideStep(
+        tourStep(
+          "change-applies-to",
+          "What the change applies to",
+          "Select <strong>Generator</strong>, <strong>Any carrier</strong> and <strong>Anywhere</strong>. The change then applies to every entity that is a generator.",
+        ),
+      ),
+      waitsFor(
+        sideStep(
+          tourStep(
+            "change-setting",
+            "Set the change",
+            "Select the attribute <code>p_nom</code>, the operation <strong>Multiply</strong> and the value 1.3, then click <strong>Add change</strong>. This raises the starting capacity of all generators in the model by 30%.",
+          ),
+        ),
+        draftsGrow(changeCount),
       ),
       tourStep(
-        "record-tree-panel",
-        "Navigation Tree",
-        "Use the tree to navigate your model. The summary, table and map update to match. <em>Terms currently follow PyPSA conventions.</em>",
+        "new-draft-change",
+        "Change applied",
+        "Your change now shows under the scenario. You can also click single entities in the table and change their attributes there.",
       ),
       tourStep(
-        "breadcrumb",
-        "Breadcrumb",
-        "The breadcrumb shows where you are. Click any part of it to go back up a level.",
-      ),
-      tourStep(
-        "summary",
-        "Summary",
-        "Summary statistics for your selection in the tree, for a quick check of key assumptions.",
-      ),
-      tourStep(
-        "table",
-        "Table",
-        "Sort and filter columns, expand to full screen, or click a row to open it.",
-      ),
-      mapTourStep(
-        "Use the map toolbar to turn on layers such as grid highlighting and region shading.",
-      ),
-      mapTourStep("Switch to Graph view to see the model as an abstract network."),
-      tourStep(
-        "charts",
-        "Charts",
-        "Time series, load duration curves and summary charts for your selection in the tree.",
+        null,
+        "Next: Run",
+        "Keep changing the model as you like. The next step is to run the model: go to the <strong>Run</strong> tab.",
       ),
     ],
     onStarted,
   );
 }
 
-let awaitingRunDraft = false;
-
-export function cancelDraftTour() {
-  awaitingRunDraft = false;
+/** Puts the popover beside a dialog's fields, not over the fields that come next. */
+function sideStep(step: DriveStep): DriveStep {
+  return { ...step, popover: { ...step.popover, side: "right", align: "start" } };
 }
 
-const DRAFT_STEP = 2;
-
-/** Picks the Run tour up at the draft's steps, once the draft it paused for is open. */
-export function continueDraftTour() {
-  if (!awaitingRunDraft) return;
-  cancelDraftTour();
-  startTour("run", runSteps(true), undefined, DRAFT_STEP);
-}
-
-/**
- * The Run tour. Its last two steps point at an open draft, so with none open the tour pauses
- * after Create a Run for the user to choose a playbook.
- */
-function runSteps(isDraftOpen: boolean): DriveStep[] {
-  const create = tourStep(
-    "playbooks-panel",
-    "Create a Run",
-    "Choose a scenario, then an analysis playbook. A playbook is a preset analysis workflow that you can configure.",
-  );
-  if (!isDraftOpen) {
-    create.popover = {
-      ...create.popover,
-      nextBtnText: "Choose playbook",
-      onNextClick: (_element, _step, { driver }) => {
-        awaitingRunDraft = true;
-        driver.destroy();
-      },
-    };
-  }
-  return [
-    tourStep(null, "Run", "Use the Run page to set up and run analysis workflows on your model."),
-    create,
-    tourStep(
-      "run-draft",
-      "Configure your analysis",
-      "Click a block to see and change its settings.",
-    ),
-    tourStep(
-      "start-run",
-      "Run and logs",
-      "Click play to start the run, then follow its status and logs. When it finishes, view the results in Inspect. <em>Runs may be slow during the MVP.</em>",
-    ),
-  ];
-}
-
+/** The Run tour, on the run that the example project already holds. */
 export function startRunWorkspaceTour(onStarted?: () => void) {
-  cancelDraftTour();
-  const isDraftOpen = document.querySelector('[data-tour="run-draft"]') !== null;
-  startTour("run", runSteps(isDraftOpen), onStarted);
-}
-
-export function startFirstInspectTour(onStarted?: () => void) {
   startTour(
-    "inspect",
+    "run",
     [
       tourStep(
-        "scenarios-panel",
-        "Inspect run results",
-        "Inspect works like Build, for run results. Select a run in the left panel to view its results and inputs.",
+        "run-tab",
+        "Run",
+        "In the Run tab, you configure your analysis workflow and execute it.",
+      ),
+      waitsFor(
+        tourStep(
+          "runs-panel",
+          "Runs",
+          "We have already created a run for you to explore. Other runs will be shown here. You can create your own run by clicking <strong>+</strong>.<br>Click the run to open it.",
+        ),
+        whenTrue(() => isShown("run-input")),
       ),
       tourStep(
-        "scenarios-panel",
-        "Inspect run results",
-        "Results are read-only. To change something, edit in Build or Run and run again. All results collect here for comparison.",
+        "run-input",
+        "Scenario and playbook",
+        "This is the scenario and the playbook that this run used: in this case, capacity expansion and dispatch. A playbook is a preset analysis workflow that you can configure.",
+      ),
+      {
+        ...tourStep(
+          "run-flow",
+          "Executed flow",
+          "The flow shows the steps of the playbook. Click any block to get more information about it.",
+        ),
+        waitForElement: ACTION_SETTLE_MS,
+      },
+      tourStep(
+        null,
+        "Next steps",
+        "You can now create your own run, or go directly to <strong>Inspect</strong> with the existing run.",
       ),
     ],
     onStarted,
   );
 }
 
+const DISPATCH_BY_CARRIER = "Dispatch by carrier";
+
+function isShowingRunResult(state: ProjectState): boolean {
+  const record = state.record;
+  return (
+    state.switchingScenario === null &&
+    isRunResult(record?.info.revisions.find((revision) => revision.name === record?.scenario))
+  );
+}
+
+/** The Inspect tour, both on the first visit and from the tour button. */
 export function startInspectWorkspaceTour(onStarted?: () => void) {
   startTour(
     "inspect",
     [
       tourStep(
-        "scenarios-panel",
-        "Results",
-        "Each scenario lists its finished runs. Click one to show its results in the tree and every panel.",
+        "inspect-tab",
+        "Inspect",
+        "In the Inspect tab, you drill down into your model and the results that a run produced, and look at specific model behaviour in detail. It looks and behaves just like the Build tab, except that you cannot change the model here. Make changes in the Build tab.",
+      ),
+      waitsFor(
+        tourStep(
+          "scenarios-panel",
+          "Scenarios and runs",
+          "Each scenario lists its finished runs. Select the run that we prepared for you.",
+        ),
+        storeHolds(isShowingRunResult),
       ),
       tourStep(
-        "record-tree-panel",
-        "Navigation tree",
-        "Use the tree to navigate your model. The summary, table and map update to match.",
+        "inspect-main-section",
+        "Model results",
+        "The tables and map now include the results of the model, inputs and outputs next to each other.",
       ),
-      tourStep(
-        "breadcrumb",
-        "Breadcrumb",
-        "The breadcrumb shows where you are. Click any part of it to go back up a level.",
-      ),
-      tourStep("summary", "Summary", "Summary statistics for the run, such as installed capacity."),
-      tourStep(
-        "table",
-        "Table",
-        "The table includes results for each item. Sort and filter columns, or click on data to dive deeper.",
-      ),
-      mapTourStep("Map layers include grid highlighting and area shading for results."),
-      mapTourStep("Switch to Graph view to see results on the abstract network."),
-      tourStep(
-        "charts",
-        "Charts",
-        "Result charts, such as dispatch over time and load duration curves.",
+      waitsFor(
+        tourStep(
+          "charts",
+          "Charts",
+          `Result charts are now available for your model.<br>Open Statistics and pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
+        ),
+        whenTrue(() => isShowingStatistic(DISPATCH_BY_CARRIER)),
       ),
       tourStep(
         null,
-        "Changing inputs",
-        "Results are read-only. To change something, edit in Build or Run and run again. All results collect here for comparison.",
+        "Next steps",
+        "Explore the results in this tab as you like, or move on to the <strong>Analyse</strong> tab to get an overview of your model results.",
       ),
     ],
     onStarted,

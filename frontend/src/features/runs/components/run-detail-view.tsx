@@ -2,7 +2,6 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { continueDraftTour } from "../../project/lib/workspace-tours";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FiRefreshCw } from "react-icons/fi";
 import {
@@ -204,9 +203,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const isPlaybookMissing = useRunsStore((s) =>
     playbookName === null ? false : s.missingPlaybooks[playbookName] === true,
   );
-  useEffect(() => {
-    if (kind === "draft" && playbook) continueDraftTour();
-  }, [kind, playbook]);
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -377,10 +373,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     ) : null;
 
   return (
-    <div
-      data-tour={draft !== null ? "run-draft" : undefined}
-      className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip"
-    >
+    <div className="bg-surface-900 relative flex h-full w-full flex-col overflow-clip">
       <div className="border-surface-600 flex h-10 shrink-0 items-center gap-3 border-b px-3">
         <BackLink projectId={projectId} />
         <span className="text-surface-600" aria-hidden="true">
@@ -414,7 +407,6 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         ) : null}
         {draft !== null ? (
           <button
-            data-tour="start-run"
             className="bg-accent-600 hover:bg-accent-500 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded px-2.5 text-[12px] font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50"
             disabled={isStartDisabled}
             onClick={() => void handleStart()}
@@ -503,7 +495,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           </div>
 
           <div className="border-surface-600 shrink-0 border-b p-3">
-            <div className="border-surface-700 bg-surface-800 rounded-lg border p-3">
+            <div
+              data-tour={draft === null ? "run-input" : undefined}
+              className="border-surface-700 bg-surface-800 rounded-lg border p-3"
+            >
               <h2 className={`${cardLabelClassName} mb-2`}>Input</h2>
               <dl className="flex flex-col gap-1 text-[12px]">
                 {draft !== null ? (
@@ -584,7 +579,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
             {playbook === undefined ? "Loading playbook..." : "Loading steps..."}
           </div>
         ) : (
-          <div className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}>
+          <div
+            data-tour="run-flow"
+            className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}
+          >
             <RunFlowSnapshot
               onSelectStep={openRunNodeConfigDrawer}
               selections={selections}
