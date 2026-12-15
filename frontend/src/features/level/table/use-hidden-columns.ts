@@ -12,7 +12,9 @@ function readHidden(): string[] {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]") as unknown;
     return Array.isArray(stored)
-      ? stored.filter((item): item is string => typeof item === "string")
+      ? stored
+          .filter((item): item is string => typeof item === "string")
+          .map((header) => (header === "Optimised" ? "Optimised capacity" : header))
       : [];
   } catch {
     return [];

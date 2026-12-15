@@ -75,7 +75,10 @@ export type FixedFieldProps = {
 };
 
 export type FieldProps = {
-  context: FormContext;
+  context: FormContext & {
+    blocked: Map<string, string>;
+    properties: Record<string, JsonSchemaProperty>;
+  };
   id: string;
   name: string;
   path: string[];

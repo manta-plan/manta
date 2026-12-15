@@ -38,7 +38,7 @@ class DocChunk(VectorBase):
     heading_path: Mapped[str]
     # `doc_path` plus the heading's anchor, so a citation points at a section.
     url: Mapped[str]
-    # The docs section the page is in (`user-guide`, `explanation`, ...).
+    # The docs section the page is in (`user-guide`, `design`, ...).
     kind: Mapped[str]
     content: Mapped[str] = mapped_column(Text)
     # Hash of the whole page: an unchanged page is not embedded again.

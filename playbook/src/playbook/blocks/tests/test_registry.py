@@ -2,8 +2,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import pytest
+from collections.abc import Callable
 
+import pytest
+from pydantic import Field
+
+from playbook.blocks.core import BlockDefinitionError, ConfigSchema
 from playbook.blocks.registry import (
     BlockDescription,
     BlockNotRegisteredError,
@@ -108,6 +112,36 @@ def test_describe_block_reads_what_the_block_declares():
     assert spec.env == "default"
     assert spec.available
     assert spec.block_class() is FakePassthrough
+
+
+class _Solver(ConfigSchema):
+    threads: int = 1
+
+
+def _block_with_solver_factory(factory: Callable[[], _Solver]) -> type[FakeBlock]:
+    class _Group(ConfigSchema):
+        solver: _Solver = Field(default_factory=factory)
+
+    class _Config(ConfigSchema):
+        group: _Group | None = None
+
+    class _Block(FakeBlock):
+        CONFIG = _Config
+
+    return _Block
+
+
+@pytest.mark.parametrize("factory", [_Solver, lambda: _Solver(threads=1)], ids=["class", "same"])
+def test_describe_block_accepts_a_nested_model_defaulting_to_its_own_defaults(
+    factory: Callable[[], _Solver],
+):
+    assert describe_block(_block_with_solver_factory(factory), "factory").config_schema
+
+
+def test_describe_block_refuses_a_nested_model_defaulting_to_other_values():
+    block = _block_with_solver_factory(lambda: _Solver(threads=4))
+    with pytest.raises(BlockDefinitionError, match=r"_Group.solver defaults to something other"):
+        describe_block(block, "factory")
 
 
 def test_resolve_block_by_name_gives_a_usable_block():

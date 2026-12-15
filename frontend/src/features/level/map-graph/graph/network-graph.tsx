@@ -116,7 +116,7 @@ export function NetworkGraph() {
   ];
 
   return (
-    <div className="relative h-full w-full">
+    <div className="flex h-full flex-col">
       <ZoomPanSvg
         width={W}
         height={H}
@@ -187,14 +187,14 @@ export function NetworkGraph() {
           </Hit>
         ))}
       </ZoomPanSvg>
-      <div className="bg-surface-900/80 text-surface-300 pointer-events-none absolute bottom-2 left-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded px-1.5 py-1 text-[10px]">
+      <div className="bg-surface-900 text-surface-300 flex max-h-1/3 shrink-0 flex-wrap items-center gap-x-3 overflow-y-auto px-2 py-1 text-[10px] wrap-anywhere">
         {[
           ...firstCarriers,
           ...otherCarriers.filter((carrier) => !firstCarriers.includes(carrier)),
         ].map((carrier) => (
-          <span key={carrier ?? ""} className="flex items-center gap-1">
+          <span key={carrier ?? ""} className="flex min-w-0 items-center gap-1">
             <span
-              className="h-2 w-2 rounded-full"
+              className="h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: look.color(carrier) }}
             />
             {look.name(carrier)} bus

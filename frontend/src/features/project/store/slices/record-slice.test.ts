@@ -118,6 +118,20 @@ describe("the record slice", () => {
     ).toEqual([]);
   });
 
+  it("stops showing a draft when its parent scenario is asked for", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    get().shownDraftId = "draft-1";
+
+    get().showScenario("x");
+
+    expect(get().shownDraftId, "the draft of x is no longer shown").toBeNull();
+    expect(get().record!.scenario).toBe("x");
+  });
+
   it("keeps the revisions a refresh found while a scenario switch was under way", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
