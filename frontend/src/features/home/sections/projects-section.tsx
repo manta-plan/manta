@@ -7,6 +7,7 @@ import {
   LuEllipsis,
   LuFolder,
   LuFolderPlus,
+  LuInfo,
   LuPencil,
   LuRotateCw,
   LuTrash2,
@@ -20,6 +21,7 @@ import type { ProjectResponse } from "../api";
 import { useProjectReadiness, useProjects, useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
 import { PrepareProgress } from "../components/prepare-progress";
+import { ProjectInfoDialog } from "../components/project-info-dialog";
 import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
@@ -72,11 +74,13 @@ function ProjectsError({ error, onRetry }: { error: string; onRetry: () => void 
 function ProjectCard({
   project,
   removing,
+  onInfo,
   onRename,
   onRemove,
 }: {
   project: ProjectResponse;
   removing: boolean;
+  onInfo: () => void;
   onRename: () => void;
   onRemove: () => void;
 }) {
@@ -151,6 +155,13 @@ function ProjectCard({
           <Menu.Positioner className="outline-none" sideOffset={4} align="end">
             <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-[200px] rounded-md border py-1 text-[13px] shadow-2xl shadow-black/50 outline-none">
               <Menu.Item
+                onClick={onInfo}
+                className="data-[highlighted]:bg-accent-600 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
+              >
+                <LuInfo size={14} />
+                <span>Info</span>
+              </Menu.Item>
+              <Menu.Item
                 onClick={onRename}
                 className="data-[highlighted]:bg-accent-600 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
               >
@@ -181,6 +192,7 @@ export function ProjectsSection() {
   const openRenameProjectDrawer = useAppStore((s) => s.openRenameProjectDrawer);
   const removeProject = useAppStore((s) => s.removeProject);
   const setStatusMessage = useAppStore((s) => s.setStatusMessage);
+  const [projectInfo, setProjectInfo] = useState<ProjectResponse | null>(null);
   const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
   const [projectToRemove, setProjectToRemove] = useState<{
     id: string;
@@ -257,6 +269,7 @@ export function ProjectsSection() {
               key={project.uuid}
               project={project}
               removing={removingProjectId === project.uuid}
+              onInfo={() => setProjectInfo(project)}
               onRename={() =>
                 openRenameProjectDrawer({
                   id: project.uuid,
@@ -269,6 +282,7 @@ export function ProjectsSection() {
           ))}
         </div>
       )}
+      <ProjectInfoDialog project={projectInfo} onClose={() => setProjectInfo(null)} />
       <ConfirmDialog
         open={Boolean(projectToRemove)}
         onOpenChange={(open) => !open && !removingProjectId && setProjectToRemove(null)}
