@@ -9,6 +9,7 @@ import { applySettings, isSetByExpression } from "./overrides";
 import type { PlaybookStep } from "./steps";
 
 const ajv = new Ajv({ allErrors: true, strict: false });
+ajv.addKeyword({ keyword: "x-enabled-by", schemaType: "string", valid: true });
 
 const compiled = new WeakMap<BlockConfigSchema, ValidateFunction>();
 

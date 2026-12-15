@@ -900,6 +900,8 @@ Its `clip_p_max_pu` sets small time-varying availabilities to 0, as PyPSA-Eur do
 For the step `dispatch`, `preparation.load_shedding` adds a load-shedding generator at every bus, at the cost and size it sets.
 An empty mapping (`{}`) uses the default cost and size.
 A step without `preparation.load_shedding` adds no load shedding.
+Set `preparation.add_load_shedding` to `false` to switch off the configured generators without clearing their settings.
+It defaults to `true`, so existing playbooks that supply a mapping keep using it.
 With the default inputs, the dispatch reads the revision narrowed to the 2050 investment period.
 The overnight expansion step selects `${{ inputs.dispatch_period }}` as well, so it optimises capacities for the period that the dispatch runs.
 In `capacity-expansion`, the overnight expansion step selects its `period` input in the same way.
