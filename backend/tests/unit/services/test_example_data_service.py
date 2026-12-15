@@ -15,12 +15,13 @@ import pytest
 from botocore.exceptions import BotoCoreError
 
 from manta.config.example_data_config import (
+    ADMIN_EXAMPLE_PROJECT_UUID,
     ADMIN_IDP_SUBJECT,
     ADMIN_USERNAME,
     EXAMPLE_RUNS,
     example_run_snapshot,
 )
-from manta.entities import Project, Run
+from manta.entities import Project, Run, User
 from manta.services import example_data_service
 from manta.services.example_data_service import (
     PUBLIC_DATA_VERSION,
@@ -127,6 +128,7 @@ def test_ensure_admin_project_creates_the_admin_and_its_project_with_the_example
         ISSUER,
     )
     assert project.owner_id == user.id
+    assert project.name == "Croatia & Slovenia future energy plan"
     copies = [call.kwargs for call in s3_client.copy_object.call_args_list]
     assert sorted(copy["Key"] for copy in copies) == sorted(
         f"{project.uuid}/{name}" for name in FILES
@@ -135,6 +137,16 @@ def test_ensure_admin_project_creates_the_admin_and_its_project_with_the_example
         "Bucket": "manta",
         "Key": "example-data/small/store.json",
     }
+
+
+def test_ensure_admin_project_keeps_an_existing_name(mock_db_class, s3_client) -> None:
+    project = Project(uuid=ADMIN_EXAMPLE_PROJECT_UUID, name="My plan", owner_id=1)
+    db = mock_db_class({User: User(id=1), Project: project})
+
+    _service(db, s3_client).ensure_admin_project(idp_source=ISSUER)
+
+    assert project.name == "My plan"
+    db.add.assert_not_called()
 
 
 def test_copy_to_project_skips_stores_whose_download_was_cut_short(mock_db, s3_client) -> None:
@@ -234,6 +246,7 @@ def test_create_project_adds_the_example_run_only_with_its_store_and_revisions(
     # Then
     added = [call.args[0] for call in mock_db.add.call_args_list]
     assert isinstance(added[0], Project)
+    assert added[0].name == "Croatia & Slovenia future energy plan"
     runs = [entity for entity in added if isinstance(entity, Run)]
     assert [
         (run.project_id, run.playbook, run.inputs, run.settings, run.snapshot) for run in runs

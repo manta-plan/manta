@@ -5,6 +5,7 @@
 import subprocess
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from anyio import to_thread
@@ -23,6 +24,7 @@ def prepared(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
     """Has an entry for each time the app prepared the database, the bucket and Prefect."""
     calls: list[bool] = []
     monkeypatch.setattr(main, "prepare", lambda: calls.append(True))
+    monkeypatch.setattr(main, "_read_instance_id", lambda: uuid4())
     monkeypatch.setenv("DATARECORD_SESSION_SWEEP", "false")
     return calls
 

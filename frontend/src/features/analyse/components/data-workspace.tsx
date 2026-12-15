@@ -186,11 +186,19 @@ type Load<T> =
 
 /** `read` for the shown result, through the record cache (SWR): read once per result and `key`, with how long it took. */
 function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string): Load<T> {
-  const { data, error } = useResultRead("data-page", useShownResult(), [key], async (shown) => {
-    const started = performance.now();
-    const value = await read(shown);
-    return { value, seconds: (performance.now() - started) / 1000 };
-  });
+  const { data, error } = useResultRead(
+    "data-page",
+    useShownResult(),
+    [key],
+    async (shown) => {
+      const started = performance.now();
+      const value = await read(shown);
+      return { value, seconds: (performance.now() - started) / 1000 };
+    },
+    false,
+    false,
+    false,
+  );
   if (data) return { status: "done", data: data.value, seconds: data.seconds };
   if (error !== undefined)
     return { status: "error", error: error instanceof Error ? error.message : String(error) };

@@ -117,7 +117,7 @@ Set these up first, in order.
 
 1. **Backend stack.** Start SeaweedFS, Postgres, Keycloak, Prefect and the backend (see [backend/README.md](../backend/README.md) and [docker/README.md](../docker/README.md)).
    With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup downloads the example data records into `s3://manta/example-data/<store>`.
-   It also creates the `manta-admin` user and its "Example project" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), then copies every record into `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`.
+   It also creates the `manta-admin` user and its project "Croatia & Slovenia future energy plan" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), then copies every record into `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`.
    See [Example data](../backend/README.md#example-data).
 
 2. **Frontend container.** It serves the app and its Caddy checks and forwards `/quack` to the user's datarecord session.
@@ -130,8 +130,8 @@ Set these up first, in order.
    The backend starts the session containers itself, from the image the `datarecord-session-image-builder` service builds.
 
 3. **Data records in every project's S3 path.** A run reads its data record from `s3://manta/<project_uuid>/<store>`.
-   - The "Example project" already has copies of every record (step 1).
-   - Every newly registered user also gets an "Example project" of their own, when `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default).
+   - The example project already has copies of every record (step 1).
+   - Every newly registered user also gets their own copy of the example project when `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default).
    - For any other project, create the path `s3://manta/<project_uuid>/` and copy the records into it, following the same layout as the backend.
      For example, `s3://manta/example-data/HRV-SVN-aggregated` goes to `s3://manta/<project_uuid>/HRV-SVN-aggregated`.
      You can browse and upload in the SeaweedFS dashboard at <http://localhost:23646>.

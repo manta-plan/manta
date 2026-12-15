@@ -285,7 +285,7 @@ A step with no flow run yet has no lines.
 For a name that matches no top-level step of the playbook, the endpoint returns `404`.
 One request returns at most 200 lines, so a caller pages through a log with `?offset=<n>` until a request returns none.
 
-The example run in a new account's Example project has no flow run.
+The example run in a new account's example project has no flow run.
 The backend seeded it from a finished run and keeps a copy in its own database.
 It returns the run's state, steps, and logs from that copy, paged in the same way.
 

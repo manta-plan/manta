@@ -35,7 +35,9 @@ function errorMessage(error: unknown) {
 /**
  * Something read from one result's registration, cached for good under the
  * result's revision of the loaded record. `args` says which; null for either
- * skips. With `keepPrevious`, the last key's data stays while the next loads.
+ * skips. With `keepPrevious`, the last key's data stays while the next loads. The answer is also
+ * kept in the browser for the next visit (see persisted-results.ts) unless `isPersisted` is false:
+ * for what is not just the result's data, such as a read that reports how long it took.
  */
 export function useResultRead<T>(
   name: string,
@@ -44,6 +46,7 @@ export function useResultRead<T>(
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
   isQueued = false,
+  isPersisted = true,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
@@ -54,6 +57,7 @@ export function useResultRead<T>(
     read,
     { revalidateIfStale: false, keepPreviousData: keepPrevious },
     isQueued,
+    isPersisted,
   );
 }
 

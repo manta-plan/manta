@@ -52,7 +52,7 @@ All configuration comes from [`backend/.env`](https://github.com/manta-plan/mant
 
 The first run takes a while, because Docker builds the images and the backend downloads the example data on its first boot and puts it in SeaweedFS.
 Wait until the `frontend` container has started.
-Once the download has finished, each new account gets an Example project with a copy of the example data records.
+Once the download has finished, each new account gets a project named **Croatia & Slovenia future energy plan** with a copy of the example data records.
 
 ### 3. Open Manta
 
@@ -197,7 +197,8 @@ This explains what you see in the app:
 ### 3. Walk through the app
 
 1. **Log in** at `http://localhost` as `manta-admin` with password `manta-admin`, or choose **Continue as guest**.
-2. **Open the existing project**, "Example project", from the Projects page.
+2. Open **Croatia & Slovenia future energy plan** from the Projects page.
+   Older accounts may still see **Example project**.
 3. **Explore Build.** Click through the Record tree, a tile, or a table cell to open level pages, and open the table, the map, and the chart full screen.
    Everything here only reads.
 4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it.
@@ -218,7 +219,7 @@ This explains what you see in the app:
    This opens a draft run with its steps (blocks).
    With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   On the Example project, merging the buses by `country` gives two regions, Croatia and Slovenia.
+   On the example project, merging the buses by `country` gives two regions, Croatia and Slovenia.
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
    Leave the steps at their defaults.
    Click a step to open its settings below the flow diagram.
