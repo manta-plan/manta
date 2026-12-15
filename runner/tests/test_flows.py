@@ -238,7 +238,7 @@ def _completed(output: dict | None):
     [
         ({"label": "tidy"}, {}, "tidy|"),
         ({}, {}, "|"),
-        ({}, {"period": "2050"}, "|[no period]"),
+        ({}, {"period": 2050}, "|[no period]"),
     ],
     ids=["set", "default", "selected"],
 )

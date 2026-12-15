@@ -29,7 +29,7 @@ from uuid import UUID
 from datarecord import RecordLike, Revision, Schema, Selection, Store, WorkingRecord, Workspace
 from duckdb import DuckDBPyRelation
 
-from playbook.blocks.core import ConfigSchema, DataRecordError, MantaBlock, RevisionRef
+from playbook.blocks.core import ConfigSchema, DataRecordError, Label, MantaBlock, RevisionRef
 from playbook.blocks.core import Selection as Members
 
 
@@ -203,14 +203,25 @@ class NarrowedRevision:
         return self.revision.ancestry()
 
 
-_TYPED: dict[str, Callable[[str], Any]] = {
-    "bigint": int,
+def _exactly(kind: type) -> Callable[[Label], Label]:
+    """Read a member that is a label of type `kind` already, refusing any other."""
+
+    def read(member: Label) -> Label:
+        if type(member) is not kind:
+            raise ValueError(f"{member!r} is not of type {kind.__name__}")
+        return member
+
+    return read
+
+
+_TYPED: dict[str, Callable[[Label], Any]] = {
+    "bigint": _exactly(int),
     "double": float,
     "timestamp": datetime.fromisoformat,
-    "varchar": str,
-    "enum": str,
+    "varchar": _exactly(str),
+    "enum": _exactly(str),
 }
-"""How a member, given as text, is read as a label of an axis of each type."""
+"""How a member is read as a label of an axis of each type: a date from ISO 8601 text."""
 
 
 def _typed_labels(revision: Revision, selection: Members) -> dict[str, Any]:
@@ -218,7 +229,7 @@ def _typed_labels(revision: Revision, selection: Members) -> dict[str, Any]:
 
     Raises:
         DataRecordError: If `revision` lacks a selected dimension, its axis has labels
-            that no text names, such as structs, or a member is no label of that type.
+            that no member names, such as structs, or a member is no label of that type.
     """
     schema = revision.record.schema
     labels = {}
@@ -231,9 +242,11 @@ def _typed_labels(revision: Revision, selection: Members) -> dict[str, Any]:
                 f"Dimension {dim!r} has labels of type {dtype}, which a select cannot name"
             )
         try:
-            labels[dim] = _TYPED[dtype.id](str(member))
-        except ValueError as exc:
-            raise DataRecordError(f"{member!r} is no label of dimension {dim!r}") from exc
+            labels[dim] = _TYPED[dtype.id](member)
+        except (TypeError, ValueError) as exc:
+            raise DataRecordError(
+                f"{member!r} is no label of dimension {dim!r}, whose labels are of type {dtype}"
+            ) from exc
     return labels
 
 

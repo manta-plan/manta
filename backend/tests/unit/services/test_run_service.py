@@ -1071,9 +1071,13 @@ def test_get_run_steps_reports_the_latest_block_run_of_a_step_run_twice(
     assert step.start_time == second
 
 
-@pytest.mark.parametrize("selection", [{}, {"period": "2030"}], ids=["whole", "selected"])
+@pytest.mark.parametrize(
+    "selection",
+    [{}, {"period": 2030}, {"period": "2030"}],
+    ids=["whole", "selected", "selected-as-text-before-members-kept-their-type"],
+)
 def test_get_run_steps_reports_the_output_record_each_block_run_published(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class, selection: dict[str, str]
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, selection: dict[str, int | str]
 ) -> None:
     # Given a run whose overnight expansion has completed, writing a new revision
     project = _existing_project()
