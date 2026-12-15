@@ -86,8 +86,9 @@ The local stack builds its block image; a deployed instance pulls the image that
 Manta signs users in through an identity provider over OpenID Connect.
 The local stack runs Keycloak for this.
 The identity provider is currently the only external system that Manta needs.
-Two more are optional.
+Three more are optional.
 When `CHAT_ENABLED` is `true`, the backend sends the messages of the chat to a language model API, Gemini by default.
+With the chat on, the docs ingest also downloads the PyPSA user guide from docs.pypsa.org, so the VM needs outbound HTTPS to that site.
 When `FEEDBACK_SCRIPT_URL` is set, the backend forwards the feedback that users send from the web app to a Google Apps Script web app.
 We plan to connect Manta to [a licence server for commercial solvers](../../roadmap/what-manta-will-become.md#solver-licences) and to [the identity provider that an organisation already runs](../../roadmap/what-manta-will-become.md#sign-in-roles-and-audit-records).
 
