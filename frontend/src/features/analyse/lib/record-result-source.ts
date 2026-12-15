@@ -53,44 +53,21 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Running SQL
 
-/** `read`'s answer for a result, read once per result, however many ask at once. */
-function oncePerResult<T>(
-  cache: Map<string, Promise<T>>,
-  handle: RecordHandle,
-  read: () => Promise<T>,
-): Promise<T> {
-  const key = `${handle.project}\n${handle.revision}`;
-  const known = cache.get(key);
-  if (known !== undefined) return known;
-  const found = read();
-  cache.set(key, found);
-  found.catch(() => cache.delete(key));
-  return found;
-}
-
 const periodShapes = new Map<string, Promise<boolean>>();
 
 /** Whether the record's snapshot is over an investment period; read once per result, however many ask at once. */
 function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
-  return oncePerResult(periodShapes, handle, async () => {
-    const [row] = await handle.serverQuery<{ periods: boolean }>(
+  const key = `${handle.project}\n${handle.revision}`;
+  const known = periodShapes.get(key);
+  if (known !== undefined) return known;
+  const shape = handle
+    .serverQuery<{ periods: boolean }>(
       compileQuerySql(hasPeriodsSql("dimensions.snapshot"), handle.prefix),
-    );
-    return row === undefined || row.periods;
-  });
-}
-
-const storedSets = new Map<string, Promise<Set<string>>>();
-
-/** The attributes a result stores rows of: the raw tables it can be read from. */
-export async function loadStoredAttributes(handle: RecordHandle): Promise<Set<string>> {
-  await handle.register();
-  return oncePerResult(storedSets, handle, async () => {
-    const rows = await handle.serverQuery<{ attribute: string }>(
-      compileQuerySql("SELECT DISTINCT attribute FROM manta.attribute_summary", handle.prefix),
-    );
-    return new Set(rows.map((row) => row.attribute));
-  });
+    )
+    .then(([row]) => row === undefined || row.periods);
+  periodShapes.set(key, shape);
+  shape.catch(() => periodShapes.delete(key));
+  return shape;
 }
 
 /** `sql` ready to run on one result, with the built-in queries as that result can answer them. */
@@ -100,11 +77,11 @@ async function compileResultSql(
   roles: CarrierRoles,
 ): Promise<string> {
   await handle.register();
-  const [hasPeriods, stored] = await Promise.all([
+  const [hasPeriods, declared] = await Promise.all([
     snapshotHasPeriods(handle),
-    loadStoredAttributes(handle),
+    handle.declaredAttributes(),
   ]);
-  return compileQuerySql(sql, handle.prefix, queriesFor(stored), hasPeriods, roles);
+  return compileQuerySql(sql, handle.prefix, queriesFor(declared), hasPeriods, roles);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */

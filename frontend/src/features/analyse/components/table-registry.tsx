@@ -12,7 +12,7 @@ import { DataWorkspace } from "./data-workspace";
 import { useResultSelection } from "../lib/inspect-result-selection";
 import { resolveShownResult } from "../lib/shown-result";
 import { ResultContext } from "../lib/result-comparison";
-import { loadAttributeTypes, loadStoredAttributes } from "../lib/record-result-source";
+import { loadAttributeTypes } from "../lib/record-result-source";
 import { recordResults } from "../../project/lib/record-results";
 import { BUILT_IN_QUERIES, isAvailable } from "../lib/result-queries";
 import { useResultRead } from "../lib/use-result-data";
@@ -105,8 +105,10 @@ function useShownResult() {
 /** The computed tables the shown result can answer; one reading a raw table the result lacks is left out. */
 function useComputedQueries() {
   const { result } = useShownResult();
-  const stored = useResultRead("stored-attributes", result, [], loadStoredAttributes).data;
-  return BUILT_IN_QUERIES.filter((query) => isAvailable(query, stored ?? NO_ATTRIBUTES));
+  const declared = useResultRead("declared-attributes", result, [], (handle) =>
+    handle.declaredAttributes(),
+  ).data;
+  return BUILT_IN_QUERIES.filter((query) => isAvailable(query, declared ?? NO_ATTRIBUTES));
 }
 
 /** The shown result's attributes by component type: its own results, and with `withInputs` the inputs it was solved from. */

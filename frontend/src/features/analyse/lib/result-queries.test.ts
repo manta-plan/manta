@@ -119,9 +119,9 @@ describe("queries a result can answer", () => {
   it.each([
     [new Set(["p", "p_shed"]), true],
     [new Set(["p"]), false],
-  ])("lists load_shed only where p_shed is stored (%o)", (stored, available) => {
-    expect(isAvailable(loadShed, stored)).toBe(available);
-    expect(isAvailable(builtInQuery("dispatch")!, stored)).toBe(true);
+  ])("lists load_shed only where p_shed is declared (%o)", (declared, available) => {
+    expect(isAvailable(loadShed, declared)).toBe(available);
+    expect(isAvailable(builtInQuery("dispatch")!, declared)).toBe(true);
   });
 
   it("swaps only a query whose raw table is missing for one with no rows", () => {

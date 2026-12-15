@@ -409,23 +409,15 @@ export async function loadMeanPrice(context: QueryContext): Promise<(number | nu
   return lists.get("price") ?? null;
 }
 
-/** The bus series of load shed, which a result has only where its dispatch sheds load. */
+/** The bus series of load shed, which a result declares only where its dispatch sheds load. */
 const P_SHED = "p_shed";
 
 /** What load shed is called where it stands beside supply. */
 export const SHED = "Load shedding";
 
-/** Whether the shown catalog stores a series of the bus attribute, so its view can be read. */
-async function hasBusSeries(handle: RecordHandle, attribute: string): Promise<boolean> {
-  const rows = await handle.serverQuery<{ found: boolean }>(
-    `SELECT count(*) > 0 AS found FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'bus' AND attribute = ${sqlString(attribute)} AND series_rows > 0`,
-  );
-  return rows[0]?.found === true;
-}
-
-/** Load shed (MW per snapshot) summed over the level's buses; null where the result stores none. */
+/** Load shed (MW per snapshot) summed over the level's buses; null where the result declares none. */
 export async function loadShed(context: QueryContext): Promise<(number | null)[] | null> {
-  if (!(await hasBusSeries(context.handle, P_SHED))) return null;
+  if (!(await context.handle.declaredAttributes()).has(P_SHED)) return null;
   const lists = await loadLists(
     context,
     [
@@ -550,7 +542,7 @@ export async function loadOptimisedMix(
     "bus-ctype": `s.bus || ' · ' || ${sqlString(SHED)}`,
   }[by];
   const shed =
-    what === "output" && (await hasBusSeries(context.handle, P_SHED))
+    what === "output" && (await context.handle.declaredAttributes()).has(P_SHED)
       ? `
         UNION ALL
         SELECT ${shedCategory} AS category, ${sqlString(SHED)} AS carrier, sum(s.value * coalesce(w.value, 1))::DOUBLE AS value

@@ -25,14 +25,18 @@ vi.mock("../../project/lib/record-server/api", () => api);
 
 const record = new RecordHandle("project", "store", "base", new Map());
 
+const registration = (name: string, attributes: string[] = []) => ({
+  name,
+  prefix: name,
+  kind: "view",
+  views: {},
+  manifest: { schema: { attributes: Object.fromEntries(attributes.map((name) => [name, {}])) } },
+});
+
 beforeEach(() => {
-  api.putRegistration.mockImplementation(async (_project: string, name: string) => ({
-    name,
-    prefix: name,
-    kind: "view",
-    views: {},
-    manifest: { schema: {} },
-  }));
+  api.putRegistration.mockImplementation(async (_project: string, name: string) =>
+    registration(name),
+  );
 });
 
 describe("result reads", () => {
@@ -41,7 +45,7 @@ describe("result reads", () => {
     const order: string[] = [];
     api.putRegistration.mockImplementation(async (_project: string, name: string) => {
       order.push(`register ${name}`);
-      return { name, prefix: handle.prefix, kind: "view", views: {}, manifest: { schema: {} } };
+      return registration(name);
     });
     const sqls: string[] = [];
     vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
@@ -65,13 +69,6 @@ describe("result reads", () => {
 
   it("compile under the carrier roles they are given, not the ones saved since", async () => {
     const handle = new RecordHandle("project", "store", "base", new Map()).withRevision("solved");
-    api.putRegistration.mockResolvedValue({
-      name: "n",
-      prefix: handle.prefix,
-      kind: "view",
-      views: {},
-      manifest: { schema: {} },
-    });
     const sqls: string[] = [];
     vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) => {
       sqls.push(sql);
@@ -105,13 +102,6 @@ describe("element queries", () => {
 
   it("asked in one turn by readers with handles of the same revision share one request", async () => {
     const record = new RecordHandle("project", "store", "base", new Map());
-    api.putRegistration.mockResolvedValue({
-      name: "n",
-      prefix: record.withRevision("batched").prefix,
-      kind: "view",
-      views: {},
-      manifest: { schema: {} },
-    });
     const single = vi
       .spyOn(RecordHandle.prototype, "serverQuery")
       .mockImplementation(async () => []);
@@ -132,10 +122,7 @@ describe("element queries", () => {
 
     expect(shared, "the three element queries went in one request").toHaveBeenCalledTimes(1);
     expect(shared.mock.calls[0][0]).toHaveLength(3);
-    expect(
-      single,
-      "only the shape of the snapshot and the stored attributes were asked on their own",
-    ).toHaveBeenCalledTimes(2);
+    expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
   });
 });
 
@@ -234,17 +221,15 @@ describe("the latest period condition", () => {
 });
 
 describe("built-in queries per result", () => {
-  it("reads load_shed from a run that stores p_shed and no rows from one that doesn't", async () => {
-    const stored: Record<string, string[]> = { shed: ["p", "p_shed"], plain: ["p"] };
-    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async function (
-      this: RecordHandle,
-      sql: string,
-    ) {
-      if (sql.includes("struct_keys(snapshot)")) return [{ periods: true }];
-      return sql.includes("attribute_summary")
-        ? stored[this.revision].map((attribute) => ({ attribute }))
-        : [];
-    });
+  it("reads load_shed from a run that declares p_shed and no rows from one that doesn't", async () => {
+    const declared: Record<string, string[]> = { shed: ["p", "p_shed"], plain: ["p"] };
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: { revision: string }) =>
+        registration(name, declared[request.revision]),
+    );
+    vi.spyOn(RecordHandle.prototype, "serverQuery").mockImplementation(async (sql: string) =>
+      sql.includes("struct_keys(snapshot)") ? [{ periods: true }] : [],
+    );
     const sqlFor = (revision: string) =>
       reproducingSql(record.withRevision(revision), {
         query: {

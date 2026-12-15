@@ -71,7 +71,7 @@ export interface BuiltInQuery extends ResultQuery {
   builtIn: true;
   /** Choices baked into the definition that change its numbers. */
   assumptions: string[];
-  /** A raw table only some results store; where it's missing, `empty` (no rows, the same columns) stands in. */
+  /** A raw table only some results declare; where it's missing, `empty` (no rows, the same columns) stands in. */
   needs?: { attribute: string; empty: string };
 }
 
@@ -1455,15 +1455,15 @@ WHERE abs(value) > 1e-9`,
   }),
 ];
 
-/** Whether a result storing `stored` has every raw table the query reads. */
-export function isAvailable(query: BuiltInQuery, stored: ReadonlySet<string>): boolean {
-  return !query.needs || stored.has(query.needs.attribute);
+/** Whether a result declaring `declared` has every raw table the query reads. */
+export function isAvailable(query: BuiltInQuery, declared: ReadonlySet<string>): boolean {
+  return !query.needs || declared.has(query.needs.attribute);
 }
 
-/** The built-in queries for a result storing `stored`: one missing its raw table reads no rows. */
-export function queriesFor(stored: ReadonlySet<string>): BuiltInQuery[] {
+/** The built-in queries for a result declaring `declared`: one missing its raw table reads no rows. */
+export function queriesFor(declared: ReadonlySet<string>): BuiltInQuery[] {
   return BUILT_IN_QUERIES.map((query) =>
-    isAvailable(query, stored) ? query : { ...query, sql: query.needs!.empty.trim() },
+    isAvailable(query, declared) ? query : { ...query, sql: query.needs!.empty.trim() },
   );
 }
 
