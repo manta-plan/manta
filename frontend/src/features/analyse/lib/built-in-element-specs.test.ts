@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
+import { GRID_COLUMNS, isNumberItem, itemColumns } from "./dashboard-layout";
 import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
 
@@ -47,6 +48,22 @@ describe("the built-in elements", () => {
     );
 
     for (const id of listed) expect(BUILT_IN_ELEMENT_SPECS, `${id} has no spec`).toHaveProperty(id);
+  });
+
+  it("lines up the numbers of a built-in dashboard in rows that fill the grid", () => {
+    for (const dashboard of BUILT_IN_DASHBOARDS)
+      for (const tab of dashboard.tabs) {
+        let run: number[] = [];
+        const close = () => {
+          const total = run.reduce((sum, columns) => sum + columns, 0);
+          expect(total % GRID_COLUMNS, `${tab.label} leaves a row of numbers part empty`).toBe(0);
+          run = [];
+        };
+        for (const item of tab.items)
+          if (isNumberItem(item)) run.push(itemColumns(item));
+          else if (run.length > 0) close();
+        if (run.length > 0) close();
+      }
   });
 
   it("draws the merit order from the carriers and quantities of merit_order", () => {

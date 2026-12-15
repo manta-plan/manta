@@ -45,6 +45,16 @@ SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
+path = "docs/static/diagrams/*.drawio.svg"
+SPDX-FileCopyrightText = "Manta contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "docs/static/panzoom.min.js"
+SPDX-FileCopyrightText = "Timmy Willison and other contributors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
 path = "frontend/src/assets/lottie/*.json"
 SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC-BY-4.0"

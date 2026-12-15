@@ -12,7 +12,7 @@ This page explains the problem Manta answers, the kind of application it is, and
 !!! warning "Manta is still under development"
 
     This page describes what Manta is designed to become.
-    For more detail on the web app's current functionality, see the [user guide](index.md#what-the-web-app-supports-today).
+    For more detail on the web app's current functionality, see the [user guide](../roadmap/index.md#what-the-web-app-supports-today).
 
 ## The usability barrier
 
@@ -24,7 +24,7 @@ This barrier keeps many organisations on proprietary tools instead of open-sourc
 Proprietary tools are often closed: their users cannot see how a result was reached (black-box tools).
 A result that no one outside the vendor can inspect is hard to trust, however good it is.
 
-## The kind of application
+## A platform, not just an interface
 
 Manta is a complete application that sits on top of existing open-source modelling tools.
 It is more than a graphical user interface (GUI) for one modelling tool, that is, a set of screens that fills in that tool's input files.
@@ -91,7 +91,7 @@ Contributors can bring the tools they know and run them in their own blocks.
 Parts of the web app currently use PyPSA's terms and views.
 This is a shortcut to a working application, not part of Manta's design.
 
-The first blocks answer two planning questions: what to build and when (capacity expansion), and how the system runs hour by hour (dispatch).
+The first blocks answer two planning questions: what to build and when (capacity expansion) and how the system runs hour by hour (dispatch).
 Both are optimisation problems.
 Other kinds of analysis, such as how power moves through the grid (power flow), fit the same structure of blocks and playbooks.
 

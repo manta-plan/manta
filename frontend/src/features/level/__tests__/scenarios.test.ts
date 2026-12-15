@@ -11,6 +11,7 @@ import {
   saveProjectDrafts,
   targetMatches,
   toChangeSet,
+  type DraftChange,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
 import { RecordHandle } from "../../project/lib/record-server/handle";
@@ -226,6 +227,34 @@ describe("change SQL", () => {
     expect(counts).toContain("VALUES ('c1', 'Generator', 'solar', NULL::VARCHAR)");
     expect(stored).toContain("('g1', 'p_nom')");
     expect(stored).toContain("s.bus IS NULL");
+  });
+});
+
+describe("draft figures by period", () => {
+  it("counts each filter in the period it holds and the rest in the period shown", async () => {
+    const sqls: string[] = [];
+    const handle = new RecordHandle("project", "store", "base", new Map());
+    vi.spyOn(handle, "serverQuery").mockImplementation(async (sql: string) => {
+      sqls.push(sql);
+      return [];
+    });
+    const change = (id: string, period?: string): DraftChange => ({
+      id,
+      kind: "attribute",
+      attribute: "capital_cost",
+      target: { kind: "filter", ctype: "Generator", carrier: null, location: null, period },
+      op: "multiply",
+      value: 0.6,
+    });
+
+    await loadDraftFigures(handle, [change("a", "2050"), change("b")], "2030");
+
+    const forA = sqls.find((sql) => sql.includes("VALUES ('a'"))!;
+    const forB = sqls.find((sql) => sql.includes("VALUES ('b'"))!;
+    expect(forA).toContain("2050");
+    expect(forA).not.toContain("2030");
+    expect(forB).toContain("2030");
+    expect(forB).not.toContain("2050");
   });
 });
 

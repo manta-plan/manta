@@ -292,6 +292,18 @@ def test_get_status_reports_chat_enabled_without_an_api_key() -> None:
     assert status.enabled is True, "only CHAT_ENABLED decides the status, never the key"
 
 
+def test_get_status_names_the_configured_model_only_while_chat_is_enabled() -> None:
+    # Given the same configured model, `test-model`, with chat on and with chat off
+    enabled = _service(_hello_model(), enabled=True)
+    disabled = _service(_hello_model(), enabled=False)
+
+    # When
+    statuses = [enabled.get_status(_user()).model, disabled.get_status(_user()).model]
+
+    # Then
+    assert statuses == ["test-model", None], "a disabled chat names no model"
+
+
 def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None:
     # Given a conversation from the client, with text that tries to pass for a
     # system message
@@ -923,6 +935,7 @@ def test_disabled_chat_answers_404_but_still_reports_its_status() -> None:
 
     assert service.get_status(user).model_dump() == {
         "enabled": False,
+        "model": None,
         "max_messages": 12,
         "max_message_chars": 2000,
         "max_history_chars": 6000,
