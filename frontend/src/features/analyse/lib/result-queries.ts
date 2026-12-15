@@ -146,6 +146,14 @@ const flows = (
       AND p.connection.port = 0
       AND NOT bl.virtual`;
 
+/** Whether the entity `e` is a generator that stands for load shedding; other components may share its carrier. */
+const isShedding = (e: string) =>
+  `(${e}.ctype = 'Generator' AND ${e}.carrier IS NOT DISTINCT FROM @shedding_carrier)`;
+
+/** The carrier of the entity `e`, with a shedding generator's shown as LOAD_SHEDDING. */
+const shownCarrier = (e: string) =>
+  `CASE WHEN ${isShedding(e)} THEN '${LOAD_SHEDDING}' ELSE ${e}.carrier END`;
+
 /** Load shed (MW) per snapshot and location, as the carrier LOAD_SHEDDING: the solver's p_shed and the output of the shedding carrier's generators, which are separate terms of a bus's balance. */
 const SHED = `SELECT s.snapshot, bl.location AS bus, bl.carrier AS bus_carrier, '${LOAD_SHEDDING}' AS carrier, s.value AS p
     FROM @p_shed s
@@ -155,6 +163,15 @@ const SHED = `SELECT s.snapshot, bl.location AS bus, bl.carrier AS bus_carrier, 
     SELECT snapshot, bus, bus_carrier, '${LOAD_SHEDDING}', p FROM (
         ${flows(["Generator"])}
     ) WHERE carrier = @shedding_carrier`;
+
+/** Power (MW) that `ctypes` supply at their bus, with all load shed as one more carrier. */
+const supplied = (
+  ctypes: string[],
+) => `SELECT f.snapshot, f.bus, f.bus_carrier, f.carrier, f.p FROM (
+        ${flows(ctypes)}
+    ) f WHERE NOT ${isShedding("f")}
+    UNION ALL
+    ${SHED}`;
 
 /** An entity's location: where it's attached, or a link's input. */
 const LOCATIONS = `SELECT pc.connection.entity AS entity, any_value(bl.location) AS bus
@@ -222,7 +239,7 @@ WITH t AS (
     ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
-    e.ctype AS component, e.carrier,
+    e.ctype AS component, ${shownCarrier("e")} AS carrier,
     ${injection("e", "p.value")} * ${scale} AS value,
     t.w
 FROM attributes.p p
@@ -231,7 +248,13 @@ JOIN properties.entity e ON e.entity = p.connection.entity
 JOIN properties.bus b ON b.bus = pc.bus
 JOIN manta.bus_location bl ON bl.bus = pc.bus
 JOIN t ON t.snapshot = p.snapshot
-WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')`;
+WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')
+UNION ALL
+SELECT t.period, t.snapshot, bl.location, b.country, bl.carrier, 'Bus', '${LOAD_SHEDDING}', s.value * ${scale}, t.w
+FROM @p_shed s
+JOIN properties.bus b ON b.bus = s.bus
+JOIN manta.bus_location bl ON bl.bus = s.bus
+JOIN t ON t.snapshot = s.snapshot`;
 
 // ------------------------------------------------------------ Built-in queries
 
@@ -246,6 +269,7 @@ const BUS_CARRIER =
   "`bus_carrier` is the carrier of the bus the row is attached to (AC, H2, heat, …), as `carrier` is the entity's.";
 const SHED_RULE =
   "Load shed is p_shed, where the dispatch sheds load, plus the output of generators of the project's shedding carrier (`load` by default, the PyPSA-Eur convention).";
+const SHED_AS_SUPPLY = `All load shed counts as supply of the carrier '${LOAD_SHEDDING}'. ${SHED_RULE}`;
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
 const builtIn = (query: Omit<BuiltInQuery, "builtIn" | "sql"> & { sql: string }): BuiltInQuery => ({
@@ -368,12 +392,13 @@ export const BUILT_IN_QUERIES: BuiltInQuery[] = [
     weighted: true,
     assumptions: [
       "Generators only; storage discharge and link output are not supply here.",
+      SHED_AS_SUPPLY,
       PER_YEAR,
       LOCATION,
     ],
     sql: `
 WITH g AS (
-    ${flows(["Generator"])}
+    ${supplied(["Generator"])}
 ), t AS (
     ${SNAPSHOTS}
 )
@@ -414,12 +439,13 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     weighted: true,
     assumptions: [
       "Generators and storage units; storage charging is negative. Links and stores are left out.",
+      SHED_AS_SUPPLY,
       BUS_CARRIER,
       LOCATION,
     ],
     sql: `
 WITH g AS (
-    ${flows(["Generator", "StorageUnit"])}
+    ${supplied(["Generator", "StorageUnit"])}
 ), t AS (
     ${SNAPSHOTS}
 )
@@ -519,6 +545,8 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
       "One-port components (generators, storage units, stores, loads) enter the bus as sign × p, so generators are positive and loads negative.",
       "Every port of a link, line, transformer or process enters its bus as −p, as in PyPSA's energy_balance: a link's input is negative, its output positive.",
       "Virtual buses (such as a gas bus at EU) are kept, so their rows have no region on a map.",
+      SHED_AS_SUPPLY,
+      "p_shed has the component Bus.",
       PER_YEAR,
       LOCATION,
     ],
@@ -565,6 +593,7 @@ WHERE p.connection.port = 0 AND b.scope = 'between'`,
       "Renewable share: generators, hydro reservoirs and conversion links, of which the variable carriers (a project setting: wind, solar and run of river by default), hydro and biomass are renewable. DC links and storage are left out.",
       "Storage reliance: electricity delivered by storage units (hydro reservoirs excepted) and by links with a port on a storage bus carrier, as a share of generator output.",
       "A storage bus carrier is one where only Stores are attached, such as battery or H2 in an electricity-only model; the rule looks at every Store, before any carrier filter.",
+      `${SHED_AS_SUPPLY} It is generator output in both shares, and not renewable.`,
     ],
     sql: `
 WITH e AS (
@@ -580,14 +609,14 @@ SELECT period, 'Renewable share' AS measure,
         / nullif(sum(value), 0) AS value
 FROM e
 WHERE bus_carrier = 'AC' AND value > 0
-    AND (component = 'Generator'
+    AND (component IN ('Generator', 'Bus')
         OR (component = 'StorageUnit' AND carrier = 'hydro')
         OR (component = 'Link' AND carrier <> 'DC' AND carrier NOT IN (SELECT carrier FROM st)))
 GROUP BY period
 UNION ALL
 SELECT period, 'Storage reliance',
     100 * coalesce(sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st)), 0)
-        / nullif(sum(value) FILTER (WHERE component = 'Generator'), 0)
+        / nullif(sum(value) FILTER (WHERE component IN ('Generator', 'Bus')), 0)
 FROM e
 WHERE bus_carrier = 'AC' AND value > 0
 GROUP BY period`,
@@ -868,6 +897,8 @@ SELECT * FROM su`,
     assumptions: [
       "The rows of energy_balance as power, so its height does not depend on how many hours a snapshot stands for.",
       "Every port of a link, line, transformer or process enters its bus as −p, as in PyPSA: a link's input is negative, its output positive.",
+      SHED_AS_SUPPLY,
+      "p_shed has the component Bus.",
       LOCATION,
     ],
     sql: balance("1 / 1e3"),
@@ -1422,6 +1453,7 @@ FROM (
       "Lines, transformers and every link between locations are left out: they move energy between places, not between carriers.",
       "A bus carrier with only stores attached (a storage bus, such as a battery) is left out with every technology that has a port on it.",
       "A technology named like its bus carrier becomes `<carrier> supply` or `<carrier> demand`, so it does not point at itself.",
+      SHED_AS_SUPPLY,
       "One-ports (generators, storage units, stores, loads) count at sign × p, every port of other components at −p, as in PyPSA's energy balance.",
       PER_YEAR,
       LOCATION,
@@ -1430,7 +1462,7 @@ FROM (
 WITH t AS (
     ${SNAPSHOTS}
 ), ports AS (
-    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, e.carrier,
+    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, ${shownCarrier("e")} AS carrier,
         e.sign, bl.location, bl.carrier AS bus_carrier
     FROM properties.connection pc
     JOIN properties.entity e ON e.entity = pc.connection.entity
@@ -1455,6 +1487,12 @@ WITH t AS (
     JOIN ports x ON x.connection = p.connection
     JOIN t ON t.snapshot = p.snapshot
     WHERE x.entity NOT IN (SELECT entity FROM left_out)
+    GROUP BY ALL
+    UNION ALL
+    SELECT t.period, bl.location, bl.carrier, 'Bus', '${LOAD_SHEDDING}', sum(s.value * t.w) / 1e6
+    FROM @p_shed s
+    JOIN manta.bus_location bl ON bl.bus = s.bus
+    JOIN t ON t.snapshot = s.snapshot
     GROUP BY ALL
 )
 SELECT period, bus, carrier,

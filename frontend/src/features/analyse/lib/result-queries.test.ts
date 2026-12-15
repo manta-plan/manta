@@ -221,4 +221,20 @@ describe("load shed", () => {
         expect(sql, "the shedding generators count in either").toContain("carrier = 'VOLL'");
     },
   );
+
+  it.each([
+    "supply",
+    "dispatch",
+    "energy_balance",
+    "power_balance",
+    "electricity_shares",
+    "energy_flow",
+  ])("%s counts all shed load once, as the carrier Load shedding", (name) => {
+    const sql = compile(name, ["p_shed"]);
+    expect(sql.match(/rec\.attributes\.p_shed/g), "p_shed is read once").toHaveLength(1);
+    expect(sql, "p_shed takes the shared carrier name").toContain("'Load shedding'");
+    expect(sql, "only generators of the shedding carrier are shed load").toMatch(
+      /\.ctype = 'Generator' AND \w\.carrier IS NOT DISTINCT FROM 'VOLL'/,
+    );
+  });
 });
