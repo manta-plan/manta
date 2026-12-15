@@ -188,7 +188,7 @@ describe("the record slice", () => {
       found.revisions.push(
         step("p1-cluster", "p1-root", {}),
         step("p1-expansion", "p1-cluster", {
-          aggregation: { snapshot: "seg_730", bus: "country" },
+          manta: { aggregation: { snapshot: "seg_730", bus: "country" } },
         }),
       );
       found.references.push({

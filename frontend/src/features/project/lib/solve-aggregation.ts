@@ -14,7 +14,11 @@ export function metaAggregation(
   revision: string,
   meta: Record<string, unknown>,
 ): Partial<Record<MergedDim, string>> | null {
-  const value = meta.aggregation;
+  const { manta } = meta;
+  if (manta === undefined) return null;
+  if (!isObject(manta))
+    throw new Error(`Revision ${revision} records its Manta metadata as ${JSON.stringify(manta)}.`);
+  const value = manta.aggregation;
   if (value === undefined) return null;
   if (!isObject(value))
     throw new Error(`Revision ${revision} records its aggregation as ${JSON.stringify(value)}.`);

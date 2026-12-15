@@ -8,13 +8,15 @@ import { aggregationText, metaAggregation, solveAggregation } from "./solve-aggr
 describe("solveAggregation", () => {
   const lineage = { base: null, cluster: "base", expansion: "cluster", dispatch: "expansion" };
   const metaOf = new Map<string, Record<string, unknown>>([
-    ["base", { aggregation: { bus: "zone" } }],
+    ["base", { manta: { aggregation: { bus: "zone" } } }],
     ["cluster", {}],
     [
       "expansion",
-      { aggregation: { snapshot: "seg_730", bus: "country", entity: "technology_group" } },
+      {
+        manta: { aggregation: { snapshot: "seg_730", bus: "country", entity: "technology_group" } },
+      },
     ],
-    ["dispatch", { aggregation: { bus: "country", entity: "technology_group" } }],
+    ["dispatch", { manta: { aggregation: { bus: "country", entity: "technology_group" } } }],
   ]);
 
   it("gathers what every step back to the scenario merged, each setting once", () => {
@@ -43,7 +45,9 @@ describe("solveAggregation", () => {
   });
 
   it("keeps two settings of one dim, oldest first", () => {
-    const regrouped = new Map(metaOf).set("dispatch", { aggregation: { bus: "region" } });
+    const regrouped = new Map(metaOf).set("dispatch", {
+      manta: { aggregation: { bus: "region" } },
+    });
     expect(solveAggregation("dispatch", "base", lineage, regrouped)?.bus).toEqual([
       "country",
       "region",
@@ -52,14 +56,32 @@ describe("solveAggregation", () => {
 });
 
 describe("metaAggregation", () => {
+  it("ignores aggregation metadata outside Manta's namespace", () => {
+    const meta = { aggregation: { bus: "zone" } };
+    expect(metaAggregation("r1", meta)).toBeNull();
+    expect(metaAggregation("r1", { ...meta, manta: { aggregation: { bus: "country" } } })).toEqual({
+      bus: "country",
+    });
+  });
+
+  it("allows unrelated Manta metadata", () => {
+    expect(metaAggregation("r1", { manta: { other: true } })).toBeNull();
+  });
+
+  it("refuses malformed Manta metadata", () => {
+    expect(() => metaAggregation("r1", { manta: null })).toThrow(
+      "Revision r1 records its Manta metadata as null.",
+    );
+  });
+
   it("refuses an aggregation that is no object", () => {
-    expect(() => metaAggregation("r1", { aggregation: "country" })).toThrow(
+    expect(() => metaAggregation("r1", { manta: { aggregation: "country" } })).toThrow(
       'Revision r1 records its aggregation as "country".',
     );
   });
 
   it("refuses a setting that is no text", () => {
-    expect(() => metaAggregation("r1", { aggregation: { bus: 3 } })).toThrow(
+    expect(() => metaAggregation("r1", { manta: { aggregation: { bus: 3 } } })).toThrow(
       "Revision r1 records 3 as the aggregation of bus.",
     );
   });
