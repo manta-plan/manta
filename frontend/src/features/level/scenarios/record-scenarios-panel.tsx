@@ -384,6 +384,7 @@ function DraftRows({
   return (
     <>
       <div
+        data-tour={isShown ? "shown-draft" : undefined}
         onClick={() => showDraft(draft.id)}
         title={[draft.description, "A draft, kept in this browser", !isShown && "Click to show it"]
           .filter(Boolean)
@@ -479,6 +480,7 @@ function DraftRows({
             index={index}
             figures={figures}
             carrierLabel={carrierLabel}
+            tourId={isShown && index === count - 1 ? "new-draft-change" : undefined}
           />
         ))}
       <ConfirmDialog
@@ -507,12 +509,14 @@ function DraftChangeRow({
   index,
   figures,
   carrierLabel,
+  tourId,
 }: {
   draft: DraftScenario;
   change: DraftChange;
   index: number;
   figures: DraftFigures | null;
   carrierLabel: (carrier: string) => string;
+  tourId?: string;
 }) {
   const showDraft = useProjectStore((s) => s.showDraft);
   const record = useProjectStore((s) => s.record);
@@ -601,6 +605,7 @@ function DraftChangeRow({
     <div
       role="button"
       tabIndex={0}
+      data-tour={tourId}
       onClick={open}
       onKeyDown={(event) => {
         if (event.key === "Enter" && event.target === event.currentTarget) open();

@@ -143,6 +143,7 @@ function TabBar({
       <div
         role="tablist"
         aria-label="Dashboard tabs"
+        data-tour="dashboard-tabs"
         className="flex min-w-0 items-end gap-1 overflow-x-auto"
       >
         {dashboard.tabs.map((tab) => {
@@ -705,7 +706,12 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               </button>
             )}
             {!frozen && (
-              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+              <button
+                type="button"
+                data-tour="freeze"
+                onClick={() => setFreezeOpen(true)}
+                className={buttonClassName}
+              >
                 <LuSnowflake size={13} />
                 Freeze
               </button>

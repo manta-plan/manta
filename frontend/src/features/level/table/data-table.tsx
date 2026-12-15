@@ -43,6 +43,7 @@ export function DataTable<R>({
   rowKey,
   onOpenRow,
   openLabel,
+  rowTourId,
   onChange,
   isRefreshing = false,
   status,
@@ -54,6 +55,8 @@ export function DataTable<R>({
   rowKey: (row: R) => string;
   onOpenRow?: (row: R) => void;
   openLabel?: (row: R) => string;
+  /** A row's `data-tour` anchor, for a guided tour to point at. */
+  rowTourId?: (row: R) => string | undefined;
   /** Where a cell's pencil goes: set, the columns that have an `edit` show a pencil. */
   onChange?: OpenAttributeChange;
   isRefreshing?: boolean;
@@ -128,6 +131,7 @@ export function DataTable<R>({
                   onOpen={onOpenRow}
                   onChange={onChange}
                   label={openLabel?.(row)}
+                  tourId={rowTourId?.(row)}
                 />
               ))}
               {end < shownRows.length && (
@@ -158,12 +162,14 @@ function Row<R>({
   onOpen,
   onChange,
   label,
+  tourId,
 }: {
   row: R;
   columns: TableColumn<R>[];
   onOpen?: (row: R) => void;
   onChange?: OpenAttributeChange;
   label?: string;
+  tourId?: string;
 }) {
   const open = onOpen ? () => onOpen(row) : undefined;
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
@@ -176,6 +182,7 @@ function Row<R>({
     <tr
       tabIndex={open ? 0 : undefined}
       aria-label={label}
+      data-tour={tourId}
       onClick={open}
       onKeyDown={onKeyDown}
       style={{ height: ROW_HEIGHT }}

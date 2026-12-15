@@ -367,7 +367,7 @@ export function DraftChangeDialog() {
               {seedEntity.entity}
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-1.5">
+            <div data-tour="change-applies-to" className="grid grid-cols-3 gap-1.5">
               <FormSelect
                 value={ctype}
                 onValueChange={(next) => {
@@ -399,51 +399,53 @@ export function DraftChangeDialog() {
           )}
         </Field>
 
-        <Field
-          label="Attribute"
-          hint={
-            spec
-              ? `${spec.description}${unit ? ` (${unit})` : ""}`
-              : (isFilter ? matches.status === "loading" : ctypeStored.status === "loading")
-                ? "Loading the attributes…"
-                : isFilter && matchData && attributes.length === 0
-                  ? "The matching entities store no numeric attribute."
-                  : undefined
-          }
-        >
-          <FormSelect
-            value={attribute || null}
-            onValueChange={setAttribute}
-            placeholder="Choose an attribute"
-            ariaLabel="Attribute"
-            options={attributes.map((name) => ({ value: name, label: name }))}
-          />
-        </Field>
+        <div data-tour="change-setting" className="flex flex-col gap-3">
+          <Field
+            label="Attribute"
+            hint={
+              spec
+                ? `${spec.description}${unit ? ` (${unit})` : ""}`
+                : (isFilter ? matches.status === "loading" : ctypeStored.status === "loading")
+                  ? "Loading the attributes…"
+                  : isFilter && matchData && attributes.length === 0
+                    ? "The matching entities store no numeric attribute."
+                    : undefined
+            }
+          >
+            <FormSelect
+              value={attribute || null}
+              onValueChange={setAttribute}
+              placeholder="Choose an attribute"
+              ariaLabel="Attribute"
+              options={attributes.map((name) => ({ value: name, label: name }))}
+            />
+          </Field>
 
-        <Field label="Change" hint={OPS.find((item) => item.value === op)?.hint}>
-          <div className="flex gap-1.5">
-            <Segmented
-              ariaLabel="Operation"
-              value={op}
-              onChange={setOp}
-              options={OPS.map((item) => ({ value: item.value, label: item.label }))}
-              className="shrink-0"
-            />
-            <input
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              inputMode="decimal"
-              placeholder={op === "multiply" ? "1.3" : "0"}
-              aria-label="Value"
-              className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
-            />
-            {op !== "multiply" && unit && (
-              <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
-                {unit}
-              </span>
-            )}
-          </div>
-        </Field>
+          <Field label="Change" hint={OPS.find((item) => item.value === op)?.hint}>
+            <div className="flex gap-1.5">
+              <Segmented
+                ariaLabel="Operation"
+                value={op}
+                onChange={setOp}
+                options={OPS.map((item) => ({ value: item.value, label: item.label }))}
+                className="shrink-0"
+              />
+              <input
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                inputMode="decimal"
+                placeholder={op === "multiply" ? "1.3" : "0"}
+                aria-label="Value"
+                className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
+              />
+              {op !== "multiply" && unit && (
+                <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
+                  {unit}
+                </span>
+              )}
+            </div>
+          </Field>
+        </div>
 
         <div
           aria-live="polite"

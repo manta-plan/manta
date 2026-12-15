@@ -118,6 +118,7 @@ function TreeRow({ node, style }: NodeRendererProps<TreeNode>) {
     <div
       title={node.data.title}
       style={{ ...style, paddingLeft }}
+      data-tour={kind === "ctype" && node.data.name === "Generator" ? "tree-generator" : undefined}
       onClick={() => activateTreeRow(node, open)}
       className={`group flex h-full cursor-pointer items-center gap-1 pr-2 text-[12px] ${isMarked ? "bg-accent-600/25 text-surface-50" : node.isFocused ? "bg-surface-700/40 text-surface-100" : "text-surface-200 hover:bg-surface-700/60"}`}
     >
