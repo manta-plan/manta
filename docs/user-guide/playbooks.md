@@ -43,7 +43,7 @@ With the myopic mode, it optimises capacities one investment period at a time.
 The investment decisions from one period inform the starting conditions for the next.
 With the perfect foresight mode, it plans all investment periods together.
 Every optimisation merges the buses by country and the assets by technology group.
-By default, the playbook aggregates into 730 segments and uses the overnight mode.
+By default, the playbook aggregates into 730 segments and uses the overnight mode. A run can give from 1 to 1000 segments.
 
 Whichever expansion mode runs, a rolling horizon dispatch at hourly resolution follows it.
 The dispatch covers the one investment period that the dispatch period input names, 2050 by default.
