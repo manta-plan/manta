@@ -1,20 +1,9 @@
-# SPDX-FileCopyrightText: Manta contributors
-#
-# SPDX-License-Identifier: Apache-2.0
-
 import httpx2
+from integration.stack import TEST_BLOCK_LIBRARY, TEST_BLOCK_LIBRARY_PATH
 from keycloak.openid_connection import KeycloakOpenID
+from playbook.blocks import Catalogue
 
-from manta.config.block_library_config import block_catalogue, block_playbooks
-
-_LIBRARY_PLAYBOOK = "capacity-expansion"
-_CLUSTER = {"name": "seg_730", "segments": 730, "n_hours": None}
-_AGGREGATION = {"snapshot": "seg_730", "bus": "country", "entity": "technology_group"}
-_SEGMENTS = "${{ inputs.time_segments }}"
-_WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
-_WRITTEN_AGGREGATION = {**_AGGREGATION, "snapshot": f"seg_{_SEGMENTS}"}
-_LIBRARY_DOC = block_playbooks()[_LIBRARY_PLAYBOOK]
-_HIPO = {"solver_options": {"solver": "hipo"}}
+_PLAYBOOK = "branching"
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -34,20 +23,22 @@ def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None
     # When
     response = httpx2.get(f"{app_server}/v1/playbooks", headers=headers)
 
-    # Then every library playbook is listed, each with its steps and their blocks
+    # Then every playbook of the block library is listed, each with its steps and blocks
     assert response.status_code == 200
     body = response.json()
-    assert body["total"] == len(block_playbooks())
-    playbook = next(item for item in body["items"] if item["id"] == _LIBRARY_PLAYBOOK)
-    assert (playbook["name"], playbook["description"]) == (
-        _LIBRARY_DOC.name,
-        _LIBRARY_DOC.description,
-    )
-    assert playbook["steps"] == [
-        {"id": "cluster", "kind": "block", "block": "time_partition"},
-        {"id": "expansion_overnight", "kind": "block", "block": "overnight_capacity_expansion"},
-        {"id": "expansion_myopic", "kind": "block", "block": "myopic_capacity_expansion"},
-        {"id": "expansion_perfect", "kind": "block", "block": "perfect_capacity_expansion"},
+    assert body["total"] == 1
+    assert body["items"] == [
+        {
+            "id": _PLAYBOOK,
+            "name": _PLAYBOOK,
+            "description": "",
+            "steps": [
+                {"id": "prepare", "kind": "block", "block": "stamp"},
+                {"id": "main", "kind": "block", "block": "stamp"},
+                {"id": "alternative", "kind": "block", "block": "stamp"},
+                {"id": "failing", "kind": "block", "block": "fail_on_purpose"},
+            ],
+        }
     ]
 
 
@@ -56,67 +47,53 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
     headers = _auth_headers(app_server, kc_oidc_client)
 
     # When
-    response = httpx2.get(f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}", headers=headers)
+    response = httpx2.get(f"{app_server}/v1/playbooks/{_PLAYBOOK}", headers=headers)
 
-    # Then it carries everything needed to build a config: the inputs, the default
-    # settings, the document with the conditions deciding which steps run, and the
-    # settings schema of each block
+    # Then it carries everything needed to build a config: the inputs, the document
+    # with the conditions deciding which steps run, and the settings schema of each block
     assert response.status_code == 200
     body = response.json()
-    assert (body["id"], body["name"]) == (_LIBRARY_PLAYBOOK, "Long-term planning")
+    assert (body["id"], body["name"]) == (_PLAYBOOK, _PLAYBOOK)
     assert body["inputs"] == {
-        "expansion_mode": {
+        "mode": {
             "type": "choice",
-            "options": ["overnight", "myopic", "perfect"],
-            "default": "overnight",
+            "options": ["main", "alternative", "failing"],
+            "default": "main",
             "required": False,
-            "description": "How to optimise capacities over the investment periods.",
+            "description": "Which branch runs after the first step.",
         },
         "period": {
             "type": "coordinate",
             "dim": "period",
             "default": 2050,
             "required": False,
-            "description": (
-                "The investment period that overnight expansion decides what to build for."
-            ),
-        },
-        "time_segments": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000,
-            "default": 730,
-            "required": False,
-            "description": (
-                "Group each period into this many stretches of similar conditions, and solve "
-                "capacity expansion by them. Each period needs at least this many snapshots."
-            ),
+            "description": "The period the main branch selects.",
         },
     }
     assert body["doc"]["inputs"] == body["inputs"]
     assert body["doc"]["steps"][:2] == [
         {
-            "id": "cluster",
-            "block": "time_partition",
+            "id": "prepare",
+            "block": "stamp",
             "if": None,
             "select": {},
-            "with": _WRITTEN_CLUSTER,
+            "with": {"label": "prepared-${{ inputs.mode }}"},
         },
         {
-            "id": "expansion_overnight",
-            "block": "overnight_capacity_expansion",
-            "if": "${{ inputs.expansion_mode == 'overnight' }}",
+            "id": "main",
+            "block": "stamp",
+            "if": "${{ inputs.mode == 'main' }}",
             "select": {"period": "${{ inputs.period }}"},
-            "with": {"optimize_config": _HIPO, "aggregation": _WRITTEN_AGGREGATION},
+            "with": {"label": "main"},
         },
     ]
-    catalogue = block_catalogue()
-    assert list(body["blocks"]) == [step["block"] for step in body["doc"]["steps"]]
-    for name, block in body["blocks"].items():
-        assert block == {
-            "summary": catalogue.blocks[name].doc,
-            "config_schema": catalogue.blocks[name].config_schema,
-        }
+    catalogue = Catalogue.model_validate_json(
+        (TEST_BLOCK_LIBRARY_PATH / TEST_BLOCK_LIBRARY / "catalogue.json").read_text()
+    )
+    assert body["blocks"] == {
+        name: {"summary": block.doc, "config_schema": block.config_schema}
+        for name, block in catalogue.blocks.items()
+    }
 
 
 def test_get_playbook_with_unknown_name_returns_404(
@@ -140,7 +117,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
 
     # When
     response = httpx2.post(
-        f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}/validate", json={}, headers=headers
+        f"{app_server}/v1/playbooks/{_PLAYBOOK}/validate", json={}, headers=headers
     )
 
     # Then the playbook can run with its own defaults as they are, and the answer
@@ -149,32 +126,29 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
     assert response.json() == {
         "valid": True,
         "issues": [],
-        "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
-        "resolved_select": {"expansion_overnight": {"period": 2050}},
-        "resolved_settings": {
-            "cluster": _CLUSTER,
-            "expansion_overnight": {"aggregation": _AGGREGATION, "optimize_config": _HIPO},
-        },
+        "skipped_steps": [["alternative"], ["failing"]],
+        "resolved_select": {"main": {"period": 2050}},
+        "resolved_settings": {"prepare": {"label": "prepared-main"}, "main": {"label": "main"}},
     }
 
 
 def test_validate_playbook_config_lists_every_issue_with_a_200(
     app_server: str, kc_oidc_client: KeycloakOpenID
 ) -> None:
-    # Given the playbook switched to its myopic branch, with a setting of the wrong
-    # type and a misspelt one
+    # Given the playbook switched to its alternative branch, with a setting of the
+    # wrong type and a misspelt one
     headers = _auth_headers(app_server, kc_oidc_client)
     body = {
-        "inputs": {"expansion_mode": "myopic"},
+        "inputs": {"mode": "alternative"},
         "settings": {
-            "cluster": {"n_hours": "many"},
-            "expansion_myopic": {"optimize_confg": {}},
+            "prepare": {"wait_seconds": "long"},
+            "alternative": {"lable": "renamed"},
         },
     }
 
     # When
     response = httpx2.post(
-        f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}/validate",
+        f"{app_server}/v1/playbooks/{_PLAYBOOK}/validate",
         json=body,
         headers=headers,
     )
@@ -190,8 +164,8 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in body["issues"]
     ] == [
-        ("config", ["cluster"], None, ["n_hours"]),
-        ("config", ["expansion_myopic"], None, ["optimize_confg"]),
+        ("config", ["prepare"], None, ["wait_seconds"]),
+        ("config", ["alternative"], None, ["lable"]),
     ]
 
 
@@ -213,10 +187,8 @@ def test_validate_playbook_config_with_unknown_name_returns_404(
 def test_playbooks_require_authentication(app_server: str) -> None:
     # When
     list_response = httpx2.get(f"{app_server}/v1/playbooks")
-    get_response = httpx2.get(f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}")
-    validate_response = httpx2.post(
-        f"{app_server}/v1/playbooks/{_LIBRARY_PLAYBOOK}/validate", json={}
-    )
+    get_response = httpx2.get(f"{app_server}/v1/playbooks/{_PLAYBOOK}")
+    validate_response = httpx2.post(f"{app_server}/v1/playbooks/{_PLAYBOOK}/validate", json={})
 
     # Then
     assert list_response.status_code == 401

@@ -174,6 +174,11 @@ With [pytest-xdist](https://pytest-xdist.readthedocs.io), every worker tests aga
 Everything is torn down again once the test session ends.
 See [`tests/integration/stack.py`](https://github.com/manta-plan/manta/blob/main/backend/tests/integration/stack.py) for how, and [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#testing) for how the isolation works.
 
+The app under test offers the blocks and playbooks of a test block library, [`tests/integration/block_library/manta_test_blocks`](https://github.com/manta-plan/manta/blob/main/backend/tests/integration/block_library/manta_test_blocks), instead of `playbook_library`.
+Its blocks read and commit a revision but do no modelling, so a playbook run takes seconds and the stack never builds the PyPSA block image.
+What the real blocks and playbooks do is tested in `playbook-library` itself.
+Regenerate the test library's `catalogue.json` after changing one of its blocks, as its `__init__.py` shows.
+
 The logs of the app and the service containers are printed at the end of the session.
 The apps a test starts itself, such as the one with the chat enabled, write their logs to the test's own output, which pytest shows for any failing test.
 xdist workers don't forward live output, so to see those logs live, run without xdist:

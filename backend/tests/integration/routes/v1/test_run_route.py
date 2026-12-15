@@ -10,42 +10,41 @@ from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
-import pytest
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
 from runner.flows import PLAYBOOK_DEPLOYMENT
 
-pytestmark = pytest.mark.xdist_group("playbook-runs")
-"""Each run solves a PyPSA model in a block container of its own on the shared stack,
-so tests that start runs on several xdist workers at once compete for the CI runner's
-few cores, and a run that waits to finish can outlast _RUN_COMPLETION_TIMEOUT. So they
-run on one xdist worker, one after another."""
-
-_LIBRARY_PLAYBOOK = "capacity-expansion"
-"""Runs cluster and expansion_overnight with the library's own default inputs
-(inputs.expansion_mode: overnight) — two real blocks, a real PyPSA/HiGHS solve,
-dispatched through the actual docker work pool."""
-_STEP_NAMES = ["cluster", "expansion_overnight", "expansion_myopic", "expansion_perfect"]
-"""Every step of _LIBRARY_PLAYBOOK, in playbook order — including the myopic
-and perfect branches, which its default inputs skip."""
+_PLAYBOOK = "branching"
+"""The test block library's playbook (see stack.TEST_BLOCK_LIBRARY). With its default
+inputs (inputs.mode: main) it runs prepare and main, two blocks that commit a revision
+and do no modelling, dispatched through the actual docker work pool."""
+_STEP_NAMES = ["prepare", "main", "alternative", "failing"]
+"""Every step of _PLAYBOOK, in playbook order, including the alternative and failing
+branches, which its default inputs skip."""
 
 # The provisioner registers this deployment as part of bringing the stack up
 # (see pytest_sessionstart in stack.py, which waits on it via `--wait`), so this
 # is normally instant — a defensive check with a clear failure message rather
 # than a hard requirement.
 _DEPLOYMENT_REGISTRATION_TIMEOUT = 30.0
-# A real playbook run: two blocks, each in its own throwaway container (image
-# pull is a no-op — already built locally — but container start/stop and a real
-# PyPSA/HiGHS solve of the example store add up).
-_RUN_COMPLETION_TIMEOUT = 240.0
+# Two blocks that do no modelling, each in its own throwaway container: container
+# start and stop, and the workers looking for work every second, are most of it.
+_RUN_COMPLETION_TIMEOUT = 60.0
 # Prefect ships flow-run logs to the API asynchronously in batches
 # (`PREFECT_LOGGING_TO_API_BATCH_INTERVAL`, 2s by default on the playbook
 # worker), so the final log lines can still be in flight for a moment after
 # the flow's state already reports COMPLETED. Poll for logs to actually show
 # up rather than assuming they're there the instant the run finishes.
 _LOGS_AVAILABLE_TIMEOUT = 15.0
+_UNTIL_CHECKED = {"prepare": {"wait_seconds": 15}}
+"""Settings that keep a run active long enough for a test to look at it while it is,
+and let it finish by itself."""
+_UNTIL_CANCELLED = {"prepare": {"wait_seconds": 100}}
+"""Settings that keep a run active until a test cancels it, and below the test stack's
+block timeout (MANTA_BLOCK_TIMEOUT_SECONDS in docker/.env.test), so that a run a failed
+test leaves behind still ends."""
 
 
 def _create_project(app_server: str, headers: dict[str, str]) -> str:
@@ -96,7 +95,7 @@ def _run_payload(
     return {
         "project_uuid": project_uuid,
         "playbook": {
-            "id": _LIBRARY_PLAYBOOK,
+            "id": _PLAYBOOK,
             "inputs": inputs or {},
             "settings": settings or {},
         },
@@ -232,19 +231,18 @@ def test_create_and_run_a_playbook(
     run_uuid = body["uuid"]
     assert UUID(run_uuid)
     assert body["project_uuid"] == project_uuid
-    assert body["playbook"] == _LIBRARY_PLAYBOOK
+    assert body["playbook"] == _PLAYBOOK
 
     # And its steps are reported straight away, before any has finished: every
-    # step of the playbook in order, with the myopic and perfect branches skipped
-    # with the default inputs (inputs.expansion_mode: overnight)
+    # step of the playbook in order, with the alternative and failing branches
+    # skipped with the default inputs (inputs.mode: main)
     early_steps = _get_steps(app_server, run_uuid, headers)
     assert [step["name"] for step in early_steps] == _STEP_NAMES
     assert [step["status"] for step in early_steps[2:]] == ["SKIPPED", "SKIPPED"]
 
     # And it eventually completes: dispatched through a real Prefect server,
-    # the playbook worker walking the playbook, and a real
-    # time_partition block container clustering the example network and an
-    # overnight_capacity_expansion one solving it.
+    # the playbook worker walking the playbook, and a block container for each step
+    # that runs, reading the example store and committing to it.
     _wait_for_completion(app_server, run_uuid, headers)
 
     # And the playbook flow run's own logs are reachable
@@ -285,10 +283,10 @@ def test_create_and_run_a_playbook(
     # And each step reports its own block run's outcome, not just the playbook's
     steps = _get_steps(app_server, run_uuid, headers)
     assert [(step["name"], step["block"], step["status"]) for step in steps] == [
-        ("cluster", "time_partition", "COMPLETED"),
-        ("expansion_overnight", "overnight_capacity_expansion", "COMPLETED"),
-        ("expansion_myopic", "myopic_capacity_expansion", "SKIPPED"),
-        ("expansion_perfect", "perfect_capacity_expansion", "SKIPPED"),
+        ("prepare", "stamp", "COMPLETED"),
+        ("main", "stamp", "COMPLETED"),
+        ("alternative", "stamp", "SKIPPED"),
+        ("failing", "fail_on_purpose", "SKIPPED"),
     ]
     for step in steps:
         ran = step["status"] == "COMPLETED"
@@ -307,7 +305,7 @@ def test_create_and_run_a_playbook(
     # And the run reports which playbook it ran, the inputs and settings it was
     # started with, and its record
     run_body = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).json()
-    assert run_body["playbook"] == _LIBRARY_PLAYBOOK
+    assert run_body["playbook"] == _PLAYBOOK
     assert run_body["inputs"] == {}
     assert run_body["settings"] == {}
     assert run_body["data_record"] == data_record
@@ -327,7 +325,7 @@ def test_create_and_run_a_playbook(
     run_project_id, prefect_flow_run_id, run_playbook = run_row
     assert run_project_id == project_row[0]
     assert prefect_flow_run_id is not None
-    assert run_playbook == _LIBRARY_PLAYBOOK
+    assert run_playbook == _PLAYBOOK
 
     # And the flow run is persisted in Prefect's own Postgres database — proof
     # it's actually backed by Postgres rather than an ephemeral/SQLite store
@@ -336,6 +334,37 @@ def test_create_and_run_a_playbook(
         flow_run_row = cursor.fetchone()
 
     assert flow_run_row is not None
+
+
+def test_a_failing_step_fails_the_run_and_says_why(
+    app_server: str,
+    new_user_headers: dict[str, str],
+    prefect_service: dict[str, str],
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given a project, and a run switched to the playbook's failing branch
+    headers = new_user_headers
+    project_uuid = _create_project(app_server, headers)
+    _wait_for_deployment_registered(prefect_service)
+    run_uuid = _create_run(
+        app_server, project_uuid, example_store, headers, inputs={"mode": "failing"}
+    )["uuid"]
+
+    # When it has ended
+    status = _wait_for_terminal_status(app_server, run_uuid, headers)
+
+    # Then the run failed, at the step that failed, with the block's own error
+    assert status == "FAILED"
+    steps = _get_steps(app_server, run_uuid, headers)
+    assert [(step["name"], step["status"]) for step in steps] == [
+        ("prepare", "COMPLETED"),
+        ("main", "SKIPPED"),
+        ("alternative", "SKIPPED"),
+        ("failing", "FAILED"),
+    ]
+    failed = steps[-1]
+    assert failed["output"] is None
+    assert "the failing branch ran" in failed["message"], failed["message"]
 
 
 def test_create_run_with_unknown_playbook_returns_404(
@@ -377,7 +406,7 @@ def test_create_run_with_another_projects_store_returns_403(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": other_project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -402,7 +431,7 @@ def test_create_run_with_unknown_revision_returns_404(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {**data_record, "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -418,7 +447,7 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
     new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a project, and an expansion mode the library playbook does not offer
+    # Given a project, and a mode the playbook does not offer
     headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
@@ -428,7 +457,7 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "greenfield"}},
+            "playbook": {"id": _PLAYBOOK, "inputs": {"mode": "greenfield"}},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -438,12 +467,12 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
     assert response.status_code == 422, response.text
     detail = response.json()["detail"]
     assert detail["message"] == (
-        f"Playbook {_LIBRARY_PLAYBOOK!r} cannot run with these inputs and settings"
+        f"Playbook {_PLAYBOOK!r} cannot run with these inputs and settings"
     )
     assert [
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])
         for issue in detail["issues"]
-    ] == [("inputs", [], ["expansion_mode"], None)]
+    ] == [("inputs", [], ["mode"], None)]
     # ...and nothing was dispatched to Prefect, nor recorded as a run.
     store_url = example_store(project_uuid)["data_record"]["store_url"]
     assert _count_playbook_flow_runs(prefect_service, store_url) == 0
@@ -466,7 +495,10 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     limit = max_concurrent_runs_per_user
     projects = [_create_project(app_server, new_user_headers) for _ in range(2)]
     _wait_for_deployment_registered(prefect_service)
-    payloads = [_run_payload(project_uuid, example_store) for project_uuid in projects]
+    payloads = [
+        _run_payload(project_uuid, example_store, settings=_UNTIL_CHECKED)
+        for project_uuid in projects
+    ]
 
     def start_run(index: int) -> httpx2.Response:
         return httpx2.post(
@@ -537,7 +569,9 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     run_uuids = [
-        _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+        _create_run(app_server, project_uuid, example_store, headers, settings=_UNTIL_CANCELLED)[
+            "uuid"
+        ]
         for _ in range(max_concurrent_runs_per_user)
     ]
     refused = httpx2.post(
@@ -585,7 +619,10 @@ def test_users_starting_runs_at_the_same_time_each_get_their_own_limit(
     limit = max_concurrent_runs_per_user
     users = [create_user_headers() for _ in range(3)]
     projects = [_create_project(app_server, headers) for headers in users]
-    payloads = [_run_payload(project_uuid, example_store) for project_uuid in projects]
+    payloads = [
+        _run_payload(project_uuid, example_store, settings=_UNTIL_CANCELLED)
+        for project_uuid in projects
+    ]
     _wait_for_deployment_registered(prefect_service)
     attempts = [user for user in range(len(users)) for _ in range(limit + 1)]
     barrier = threading.Barrier(len(attempts))
@@ -626,7 +663,9 @@ def test_users_starting_runs_at_the_same_time_each_get_their_own_limit(
     for user, headers in enumerate(users):
         for _ in range(limit - len(accepted[user])):
             accepted[user].append(
-                _create_run(app_server, projects[user], example_store, headers)["uuid"]
+                _create_run(
+                    app_server, projects[user], example_store, headers, settings=_UNTIL_CANCELLED
+                )["uuid"]
             )
         over_the_limit = httpx2.post(f"{app_server}/v1/runs", json=payloads[user], headers=headers)
         assert over_the_limit.status_code == 429, over_the_limit.text
@@ -650,8 +689,8 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    inputs = {"expansion_mode": "overnight"}
-    settings = {"expansion_overnight": {"aggregation": {"ungrouped": "drop"}}}
+    inputs = {"mode": "alternative"}
+    settings = {"alternative": {"label": "renamed"}}
     run_uuid = _create_run(
         app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
     )["uuid"]
@@ -712,7 +751,9 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     headers = new_user_headers
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
+    run_uuid = _create_run(
+        app_server, project_uuid, example_store, headers, settings=_UNTIL_CHECKED
+    )["uuid"]
 
     # When the project is deleted
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
@@ -796,7 +837,7 @@ def test_list_runs_returns_project_runs_with_pagination_and_summary(
     assert len(first_page["items"]) == 2
     assert {item["uuid"] for item in first_page["items"]}.issubset(set(run_uuids))
     assert {item["project_uuid"] for item in first_page["items"]} == {project_uuid}
-    assert {item["playbook"] for item in first_page["items"]} == {_LIBRARY_PLAYBOOK}
+    assert {item["playbook"] for item in first_page["items"]} == {_PLAYBOOK}
     assert {item["status"] for item in first_page["items"]} == {"COMPLETED"}
     assert first_page["summary"] == {
         "total": 3,
@@ -892,7 +933,7 @@ def test_list_runs_searches_project_runs(
         return response.json()
 
     # When/Then part of the playbook's name finds every run of it
-    assert {item["uuid"] for item in search("CAPAC")["items"]} == set(run_uuids)
+    assert {item["uuid"] for item in search("BRANCH")["items"]} == set(run_uuids)
 
     # And part of a run's UUID finds that run
     assert [item["uuid"] for item in search(run_uuids[0][:13])["items"]] == [run_uuids[0]]
@@ -983,7 +1024,7 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
     )
@@ -1027,7 +1068,7 @@ def test_run_endpoints_reject_malformed_uuid(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": "not-a-uuid",
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -1104,7 +1145,7 @@ def test_run_endpoints_return_404_for_unknown_ids(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": unknown_uuid,
-            "playbook": {"id": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
         headers=headers,
