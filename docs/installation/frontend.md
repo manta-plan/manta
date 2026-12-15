@@ -7,7 +7,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 This page shows how to run the frontend's development server, which reloads the web app as you edit its source.
 The development server sends every request under `/v1` to a backend at `http://127.0.0.1:8000`.
-So before you start, run the backend as [Backend](backend.md) shows.
+It sends every request under `/quack` to the Caddy of the frontend container on port 80, which checks it with that backend.
+So before you start, run the whole stack as [Full stack](full-stack.md#2-start-manta) shows, which runs the backend on port 8000 too.
 
 --8<-- "frontend/README.md:docs-setup"
 

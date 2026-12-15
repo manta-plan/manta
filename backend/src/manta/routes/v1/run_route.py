@@ -60,6 +60,7 @@ def list_runs(
         limit=request.limit,
         offset=request.offset,
         status_filters=request.statuses,
+        search=request.search,
         user=user,
         scenario=request.scenario,
         stores=stores,

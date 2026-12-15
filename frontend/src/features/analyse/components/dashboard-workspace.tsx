@@ -756,6 +756,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <DashboardGrid
               items={items}
+              deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
               renderItem={renderItem}

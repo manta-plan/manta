@@ -11,13 +11,14 @@ import {
   expectedCoverage,
   getActiveSteps,
   getRunLogStepNames,
+  draftMatchesSearch,
   getRunsPanelEmptyMessage,
   getSkippedRunStepIds,
   getStepErrors,
   toMessage,
   toSkippedStepIds,
 } from "../run-draft";
-import type { RunStep } from "../types";
+import type { RunDraft, RunStep } from "../types";
 
 const playbook = fixture as unknown as PlaybookDetail;
 const settings = getInitialSettings(playbook);
@@ -207,6 +208,28 @@ describe("toMessage", () => {
     expect(toMessage(new Error(""), "fallback")).toBe("fallback");
     expect(toMessage("boom", "fallback")).toBe("fallback");
     expect(toMessage(null, "fallback")).toBe("fallback");
+  });
+});
+
+describe("draftMatchesSearch", () => {
+  const draft = {
+    playbook: "capacity-expansion",
+    dataRecord: { name: "ac-dc-meshed", revision_uuid: "rev-1" },
+    scenarioLabel: "High demand",
+  } as RunDraft;
+
+  it.each([
+    ["CAPAC", "its playbook"],
+    ["meshed", "its data record"],
+    [" high ", "its scenario"],
+    ["", "no search"],
+  ])("matches %j: %s", (search) => {
+    expect(draftMatchesSearch(draft, search)).toBe(true);
+  });
+
+  it("does not match text the draft does not have, with or without a scenario", () => {
+    expect(draftMatchesSearch(draft, "dispatch")).toBe(false);
+    expect(draftMatchesSearch({ ...draft, scenarioLabel: null }, "high")).toBe(false);
   });
 });
 

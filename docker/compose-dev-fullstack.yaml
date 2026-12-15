@@ -9,8 +9,8 @@
 # To run the frontend on the host instead (`pnpm dev`), stop its container
 # first: they share ports.
 #
-# Image name defaults to a local tag; deploys set MANTA_FRONTEND_IMAGE /
-# IMAGE_TAG to pull a prebuilt image from a registry instead.
+# Image name defaults to a local tag; compose-deploy.yaml replaces it with a
+# prebuilt image from a registry, named by MANTA_IMAGE_PREFIX and IMAGE_TAG.
 name: manta
 
 include:

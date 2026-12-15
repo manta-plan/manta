@@ -25,19 +25,22 @@ The value then stays there for every later deployment.
 
 ## Decision
 
-The Deploy form has one optional input for each limit of an instance, and one for its number of backend workers.
+The Deploy form has one optional input for each limit of an instance and one for its number of backend workers.
 An input that is filled in wins over the secret and the variable of the same name, for that deployment only.
 
 This supersedes one part of ADR 497: the order in which a value is looked up.
 An input comes first, then a secret, then a variable.
-The rest of ADR 497 holds, and secrets and variables stay the place where a value is kept.
+The rest of ADR 497 holds.
+Secrets and variables stay the place where a value is kept.
 
 Other options were considered:
 
 - **Change the variable in GitHub for each try.**
-  It takes a change outside the deployment, and a value that was only tried stays behind.
+  It takes a change outside the deployment.
+  A value that was only tried stays behind.
 - **Edit `/etc/manta/instance.env` on the VM.**
-  It needs SSH access to the VM, and the next deployment replaces the file.
+  It needs SSH access to the VM.
+  The next deployment replaces the file.
 
 ## Design
 
@@ -55,15 +58,16 @@ It lists the filled-in inputs on the summary page of the run.
 
 **The lookup.**
 `scripts/deploy/render-instance-env.sh` looks each name of `instance-env.list` up among the inputs, then the secrets, then the variables.
-The workflow replaces `/etc/manta/instance.env` on every deployment, so the next deployment that leaves an input empty returns to the secret, the variable or the default.
+The workflow replaces `/etc/manta/instance.env` on every deployment, so the next deployment that leaves an input empty returns to the secret, the variable, or the default.
 
 **The disk size.**
 The form also has `disk_size_gb`, the boot disk size of a new VM.
-It is not an instance setting, and it does not change the disk of a VM that exists.
+It is not an instance setting and does not change the disk of a VM that exists.
 
 ## Consequences
 
-Trying a value takes one deployment and no change in GitHub's settings, and the value is gone with the next deployment.
+Trying a value takes one deployment and no change in GitHub's settings.
+The value is gone with the next deployment.
 To keep a value, an administrator still sets a variable.
 
 The settings of a running instance can differ from what GitHub's settings show.
