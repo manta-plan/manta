@@ -42,6 +42,10 @@ In this guide, you will follow the four tabs of a project: **Build**, **Run**, *
 
 ![The Build tab with Offshore Wind (DC) open for 2050: six tiles, a table of 18 candidates, a map with the offshore regions along the Croatian coast, and a chart of hourly availability.](../static/first-analysis-build.webp)
 
+Rai, Manta's assistant, answers questions from the documentation and from your own runs.
+To open it, select **Ask Rai** in the top right corner.
+When a term on the page is new to you, ask Rai about it, for example "What is a candidate, and how does it differ from an existing asset?"
+
 ## Create a scenario
 
 A scenario is a variation on the base model.
@@ -76,6 +80,10 @@ A run executes a [playbook](../user-guide/playbooks.md) on one scenario.
 The playbook `capacity-expansion` decides which asset candidates to build at the lowest combined operating and investment cost.
 Here, we will start one run on the base case and one on the newly created scenario, with the same inputs, so the cost of offshore wind is the only difference between the two results.
 
+Rai can help you choose the playbook and its inputs.
+Ask "Which playbook should I use to decide what to build?", and Rai compares the playbooks that a run can execute.
+Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?" for the inputs of `capacity-expansion` and the settings of its blocks.
+
 1. Select the **Run** tab, then **New run** (in the top right of the page or the `+` button in the "Runs" section on the left).
 2. In **Scenario**, keep **Base case**.
 3. In **Playbook**, pick `capacity-expansion`.
@@ -100,8 +108,12 @@ If you'd like to already familiarise yourself with these pages while you wait, t
 
 !!! note "If Manta refuses the second run"
 
-    Manta limits the number of unfinished runs each user can have, as described in the [Start and follow a run how-to](start-and-follow-a-run.md#start-a-run).
+    Manta limits the number of unfinished runs each user can have, as described in the ["Start and follow a run" how-to](start-and-follow-a-run.md#start-a-run).
     If you are being limited then wait for the first run to be completed before starting the next one.
+
+When both runs have completed, Rai can check them by the names that the **Runs** panel shows.
+Ask "Did both runs use the same inputs?" to confirm that the scenario is the only difference between them.
+Ask "Did the solver find an optimum in Base case #2?", and Rai reads the end of the log of `expansion_overnight`, where the solver reports it.
 
 ## Inspect the results
 
@@ -134,6 +146,10 @@ As expected given such a large reduction in capital cost, the run builds several
 This is offset by about a third less solar capacity.
 You can see how this affects dispatch throughout the year by navigating to the chart below the table and selecting **Dispatch** from the dropdown in the **statistics** tab.
 With such cheap offshore wind, there is less overall curtailment and the market value of generated electricity falls by about 10%.
+
+To compare the total cost of the two systems, ask Rai "Which run had the lower objective?"
+Rai reads the objective, the total cost that the solver minimised, from the solver's log of each run.
+The scenario's objective is the lower one, because it could build the system of the base case and pay less for it.
 
 ## Compare the runs in a dashboard
 
