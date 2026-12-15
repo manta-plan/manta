@@ -64,6 +64,16 @@ _HEADING_ID = re.compile(r"\s*\{\s*#([\w-]+)[^}]*\}\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _LEADING_COMMENT = re.compile(r"\A\s*<!--.*?-->\s*", re.DOTALL)
 _FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+_PLANNED_STATUS = re.compile(r"^status:\s*planned\s*$", re.MULTILINE)
+_PLANNED_WARNING = re.compile(r'^!!! warning "Planned"\s*$')
+_WHOLE_PAGE = 0
+
+PLANNED_LABEL = (
+    "Planned: unless it says otherwise, this passage describes how Manta is meant to "
+    "work, not how it works today."
+)
+"""Starts the text of every chunk of planned text, after its heading path. The chat's
+system prompt names the word it starts with."""
 
 
 @dataclass(frozen=True)
@@ -151,22 +161,41 @@ def _pack(blocks: list[str], max_chars: int) -> list[str]:
     return texts
 
 
+def _split_front_matter(markdown: str) -> tuple[str, str]:
+    """The front matter of a page and the text below it, without the licence
+    comment, which comes before the front matter or after it."""
+    markdown = _LEADING_COMMENT.sub("", markdown, count=1)
+    front_matter = _FRONT_MATTER.match(markdown)
+    if front_matter is None:
+        return "", markdown
+    body = _LEADING_COMMENT.sub("", markdown[front_matter.end() :], count=1)
+    return front_matter.group(0), body
+
+
 def chunk_markdown(markdown: str, max_chars: int = MAX_CHUNK_CHARS) -> list[Chunk]:
     """Splits a page into chunks: one per heading section, and more when a section
-    is longer than `max_chars`. A section without text gives no chunk."""
-    markdown = markdown.replace("\r\n", "\n")
-    markdown = _FRONT_MATTER.sub("", _LEADING_COMMENT.sub("", markdown, count=1), count=1)
+    is longer than `max_chars`. A section without text gives no chunk.
+
+    Every chunk of planned text has `PLANNED_LABEL` after its heading path. A page
+    is planned as a whole when its front matter has `status: planned`. A section is
+    planned, with the sections below its heading, when it contains the warning
+    `!!! warning "Planned"`. The docs call both the labels of planned text."""
+    front_matter, markdown = _split_front_matter(markdown.replace("\r\n", "\n"))
 
     chunks: list[Chunk] = []
     # Level, title and anchor of each heading above the current section.
     headings: list[tuple[int, str, str]] = []
     section: list[str] = []
+    # Level of the heading whose section is planned, or None outside planned text.
+    planned_level = _WHOLE_PAGE if _PLANNED_STATUS.search(front_matter) else None
 
     def close_section() -> None:
         path = " > ".join(title for _, title, _ in headings)
         anchor = headings[-1][2] if headings else ""
+        label = PLANNED_LABEL if planned_level is not None else ""
         for body in _pack(_blocks(section), max_chars):
-            chunks.append(Chunk(path, anchor, f"{path}\n\n{body}" if path else body))
+            content = "\n\n".join(part for part in (path, label, body) if part)
+            chunks.append(Chunk(path, anchor, content))
         section.clear()
 
     in_fence = False
@@ -175,10 +204,14 @@ def chunk_markdown(markdown: str, max_chars: int = MAX_CHUNK_CHARS) -> list[Chun
             in_fence = not in_fence
         heading = None if in_fence else _HEADING.match(line)
         if heading is None:
+            if planned_level is None and not in_fence and _PLANNED_WARNING.match(line):
+                planned_level = headings[-1][0] if headings else _WHOLE_PAGE
             section.append(line)
             continue
         close_section()
         level = len(heading.group(1))
+        if planned_level is not None and level <= planned_level:
+            planned_level = None
         while headings and headings[-1][0] >= level:
             headings.pop()
         title = heading.group(2)

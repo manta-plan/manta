@@ -14,6 +14,7 @@ from manta.config.chat_config import ChatCredentialsError
 from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
 from manta.services import doc_ingest_service as doc_ingest_service_module
 from manta.services.doc_ingest_service import (
+    PLANNED_LABEL,
     DocIngestService,
     DocPage,
     EmbeddingError,
@@ -127,6 +128,98 @@ def test_chunk_markdown_strips_front_matter_and_handles_a_page_without_headings(
     assert len(chunks) == 1
     assert chunks[0].heading_path == ""
     assert chunks[0].content == "Just text.\nSecond line."
+
+
+LICENCE_BELOW_FRONT_MATTER_PAGE = """---
+tags:
+  - Everyone
+---
+
+<!--
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# T
+
+x
+"""
+
+
+def test_chunk_markdown_drops_the_licence_comment_below_front_matter() -> None:
+    chunks = chunk_markdown(LICENCE_BELOW_FRONT_MATTER_PAGE)
+
+    assert [chunk.content for chunk in chunks] == ["T\n\nx"], "the comment is no chunk"
+
+
+PLANNED_SECTION_PAGE = """# Deployment
+
+Manta runs on one virtual machine.
+
+## Kubernetes
+
+!!! warning "Planned"
+
+    This section describes work that is not built yet.
+
+Each run gets a pod.
+
+A second paragraph about pods.
+
+### What it requires
+
+A cluster.
+
+```markdown
+!!! warning "Planned"
+```
+
+## Scaling
+
+One machine today.
+"""
+
+
+def test_chunk_markdown_labels_every_chunk_of_a_planned_section_and_below_it() -> None:
+    chunks = chunk_markdown(PLANNED_SECTION_PAGE, max_chars=120)
+
+    planned = {
+        chunk.heading_path
+        for chunk in chunks
+        if chunk.content.startswith(f"{chunk.heading_path}\n\n{PLANNED_LABEL}\n\n")
+    }
+    kubernetes = [chunk for chunk in chunks if chunk.heading_path == "Deployment > Kubernetes"]
+    assert len(kubernetes) > 1, "the section is long enough to split"
+    assert planned == {
+        "Deployment > Kubernetes",
+        "Deployment > Kubernetes > What it requires",
+    }, "the label covers the section and its subheadings, and ends at the next section"
+    assert all(PLANNED_LABEL in chunk.content for chunk in kubernetes), "every piece has it"
+    assert all(
+        PLANNED_LABEL not in chunk.content
+        for chunk in chunks
+        if chunk.heading_path in ("Deployment", "Deployment > Scaling")
+    ), "text before and after the planned section has no label"
+
+
+def test_chunk_markdown_ignores_a_planned_warning_inside_a_code_block() -> None:
+    page = '# Docs\n\n```markdown\n!!! warning "Planned"\n```\n\n## Next\n\nBuilt.'
+
+    chunks = chunk_markdown(page)
+
+    assert all(PLANNED_LABEL not in chunk.content for chunk in chunks), "an example is no label"
+
+
+def test_chunk_markdown_labels_every_chunk_of_a_page_with_planned_status() -> None:
+    page = (
+        "---\nstatus: planned\ntags:\n  - Everyone\n---\n\n# Future\n\nIntro.\n\n## Part\n\nText."
+    )
+
+    chunks = chunk_markdown(page)
+
+    assert [chunk.content for chunk in chunks] == [
+        f"Future\n\n{PLANNED_LABEL}\n\nIntro.",
+        f"Future > Part\n\n{PLANNED_LABEL}\n\nText.",
+    ], "the front matter labels the whole page"
 
 
 def test_chunk_markdown_uses_a_headings_own_anchor() -> None:

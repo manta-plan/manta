@@ -157,16 +157,51 @@ describe("AiChatPanel", () => {
     expect(html).toContain('<p class="break-words whitespace-pre-wrap">The solver</p>');
   });
 
-  it("renders model text as text, never as markup", () => {
+  it("shows HTML in model text as text, never as markup", () => {
     const html = render({
       chat: chatAfter(
-        { type: "text_delta", text: '<img src=x onerror="alert(1)"> **bold**' },
+        { type: "text_delta", text: '<img src=x onerror="alert(1)"> done' },
         { type: "done", finish_reason: "stop" },
       ),
     });
 
     expect(html).not.toContain("<img");
-    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; **bold**");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; done");
+  });
+
+  it("formats the Markdown of a reply: bold, lists, and code", () => {
+    const html = render({
+      chat: chatAfter(
+        {
+          type: "text_delta",
+          text: "## Steps\n\n1. Open the **Run** tab\n2. Set `p_nom_opt`\n\n- one\n- two [1]",
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain('<p class="font-semibold">Steps</p>');
+    expect(html).toMatch(/<ol[^>]*>\s*<li>Open the <strong>Run<\/strong> tab<\/li>/);
+    expect(html).toMatch(/<code[^>]*>p_nom_opt<\/code>/);
+    expect(html).toMatch(/<ul[^>]*>\s*<li>one<\/li>\s*<li>two \[1\]<\/li>/);
+    expect(html).not.toContain("**");
+  });
+
+  it("shows a link in a reply as its text only, and leaves an image out", () => {
+    const html = render({
+      chat: chatAfter(
+        {
+          type: "text_delta",
+          text: "See [the log](https://evil.test/?q=secret) ![x](https://evil.test/pixel.png) and https://evil.test/bare",
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain("See the log");
+    expect(html).not.toMatch(/<a[^>]*evil\.test/);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("pixel.png");
   });
 
   it("marks a stopped reply and offers no retry", () => {
