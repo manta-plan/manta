@@ -9,15 +9,14 @@ The shed load is the linopy variable `Bus-p_shed`, which PyPSA writes to the bus
 `with_load_shed` declares `p_shed` on the record a network is written as.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 
 import pandas as pd
 import pypsa
 import xarray as xr
-from datarecord import Flags, LazyRelations, RecordLike, Revision
+from datarecord import Flags, LazyRelations, RecordLike
 from datarecord.schema.schema import AttributeSpec
 from duckdb import DuckDBPyRelation
-from playbook.blocks.run import NarrowedRevision
 
 from playbook_library.time_aggregation import Overlay
 
@@ -143,24 +142,3 @@ def with_load_shed(source: RecordLike, rows: DuckDBPyRelation) -> RecordLike:
         f"'{P_SHED}' AS attribute, NULL::DOUBLE AS breakpoint, value::DOUBLE AS value"
     )
     return _WithLoadShed(source, long)
-
-
-def commit_over(
-    parent: Revision | NarrowedRevision,
-    source: RecordLike,
-    meta: Mapping[str, object] | None,
-) -> Revision | NarrowedRevision:
-    """Commit `source` as a child revision of `parent`, materialised if it adds an attribute.
-
-    The child has `meta` as its revision's meta.
-
-    A revision whose layer adds an attribute that an ancestor layer's schema lacks, such as
-    `p_shed`, cannot be read once reopened in another workspace: datarecord folds every
-    layer with the attribute names of the last. Materialising the child right after its
-    commit writes its owner map, so a read stops there. Works around the datarecord fold
-    bug until datarecord filters attributes per layer in `_fold_onto`.
-    """
-    child = parent.store.commit(source, parent=parent, meta=meta)
-    if not source.schema.attributes.keys() <= parent.record.schema.attributes.keys():
-        (child.revision if isinstance(child, NarrowedRevision) else child).materialise()
-    return child

@@ -35,7 +35,7 @@ from playbook_library.pypsa_configs import (
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeSchema,
 )
-from playbook_library.pypsa_load_shedding import P_SHED, commit_over
+from playbook_library.pypsa_load_shedding import P_SHED
 from playbook_library.pypsa_spatial_aggregation import (
     aggregate_network,
     dropped_assets,
@@ -129,7 +129,7 @@ def write_network(
     base = parent.record if results_only else unnarrowed(parent)
     source = network_record(n, parent, base, results_only)
     source = carry_time_properties(source, base, con, PYPSA_LABELS)
-    return commit_over(parent, source, meta)
+    return parent.store.commit(source, parent=parent, meta=meta)
 
 
 class Capacities(Enum):

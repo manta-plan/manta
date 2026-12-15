@@ -28,7 +28,6 @@ from playbook.blocks.run import NarrowedRevision
 
 from playbook_library.pypsa_load_shedding import (
     P_SHED,
-    commit_over,
     load_buses,
     with_load_shed,
 )
@@ -442,4 +441,4 @@ def write_expanded_results(
         return held(rel, members, PYPSA_TIME)
 
     attributes = LazyRelations(tuple(results.attributes), expanded)
-    return commit_over(rev, Overlay(results, attributes=attributes), meta)
+    return rev.store.commit(Overlay(results, attributes=attributes), parent=rev, meta=meta)
