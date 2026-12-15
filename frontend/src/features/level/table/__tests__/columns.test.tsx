@@ -79,6 +79,19 @@ describe("filter", () => {
     expect(passes(filter, "solar")).toBe(false);
   });
 
+  it.each([
+    ["offwind*2050", "offwind-dc-2050", true],
+    ["OFFWIND*2050", "DE0 0 offwind-ac-2050 new", true],
+    ["offwind*2050", "offwind-dc-2040", false],
+    ["2050*offwind", "offwind-dc-2050", false],
+    ["wind*wind", "offwind", false],
+    ["*2050", "solar-2050", true],
+    ["*", "solar", true],
+    ["a.c", "abc", false],
+  ])("matches the parts of %s in order in %s: %s", (text, value, expected) => {
+    expect(passes({ kind: "contains", text }, value)).toBe(expected);
+  });
+
   it("matches a substring without regard to case", () => {
     expect(passes({ kind: "contains", text: "WIN" }, "wind")).toBe(true);
     expect(passes({ kind: "contains", text: "x" }, null)).toBe(false);

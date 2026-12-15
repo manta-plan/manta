@@ -14,30 +14,31 @@ import type { DraftAttributeChange, DraftChange } from "../../project/lib/draft-
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { NO_PERIOD } from "../level-sql";
-import { filterMatchesSql } from "./change-sql";
+import { matchesSql } from "./change-sql";
 
 // What a draft's changes read from its parent when it is saved: the entities
 // each filter change matches (the ones the change dialog counted, built in or
-// active in the periods it applies to) and the values to multiply or add to. Read in the
-// handle of the draft's parent.
+// active in the periods it applies to) or each list change names (those the
+// parent has), and the values to multiply or add to. Read in the handle of the
+// draft's parent.
 
 const attributeChanges = (changes: DraftChange[]): DraftAttributeChange[] =>
   changes.filter((change) => change.kind === "attribute");
 
-/** The entities each filter change matches, by change id, in the order of their names. */
+/** The entities each filter or list change matches, by change id, in the order of their names. */
 async function loadMatches(
   handle: RecordHandle,
   changes: DraftAttributeChange[],
   periods: readonly string[],
   shown: string,
 ): Promise<Record<string, string[]>> {
-  const filters = changes.flatMap((change) =>
-    change.target.kind === "filter" ? [{ id: change.id, target: change.target }] : [],
+  const groups = changes.flatMap((change) =>
+    change.target.kind === "entity" ? [] : [{ id: change.id, target: change.target }],
   );
-  const matches: Record<string, string[]> = Object.fromEntries(filters.map(({ id }) => [id, []]));
-  if (filters.length === 0) return matches;
+  const matches: Record<string, string[]> = Object.fromEntries(groups.map(({ id }) => [id, []]));
+  if (groups.length === 0) return matches;
   const rows = await handle.serverQuery<{ id: string; entity: string }>(
-    filterMatchesSql(handle, filters, periods, shown),
+    matchesSql(handle, groups, periods, shown),
   );
   for (const row of rows) matches[row.id].push(row.entity);
   return matches;
@@ -103,11 +104,10 @@ async function loadSeries(
 }
 
 /**
- * What the parent holds for the draft: the matched entities of each filter
- * change, and for each `multiply` or `add` the stored constant or series of
- * those entities. A `set` reads no value, unless it rewrites only some periods of a series
- * (see `seriesPeriods`). `periods` are the record's
- * investment periods, `shown` the one shown.
+ * What the parent holds for the draft: the matched entities of each filter or list change, and
+ * for each `multiply` or `add` the stored constant or series of those entities. A `set` reads no
+ * value, unless it rewrites only some periods of a series (see `seriesPeriods`). `periods` are
+ * the record's investment periods, `shown` the one shown.
  */
 export async function loadDraftBase(
   handle: RecordHandle,

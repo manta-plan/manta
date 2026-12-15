@@ -24,7 +24,7 @@ import {
   loadMatches,
   loadPeriodOptions,
 } from "../scenarios/change-sql";
-import { filterWords, opWords, periodWords, plural } from "../scenarios/change-wording";
+import { filterWords, listWords, opWords, periodWords, plural } from "../scenarios/change-wording";
 import { draftParent } from "../scenarios/draft-parent";
 import { levelFilterTarget } from "../scenarios/level-target";
 
@@ -71,6 +71,15 @@ const draft: DraftScenario = {
   ],
 };
 
+const listChange: DraftChange = {
+  id: "c5",
+  kind: "attribute",
+  attribute: "capital_cost",
+  target: { kind: "entities", entities: ["g1", "g2"], ctype: "Generator", period: "2040" },
+  op: "multiply",
+  value: 1.3,
+};
+
 describe("toChangeSet", () => {
   it("hands the backend the parent and each change in order", () => {
     const set = toChangeSet(draft);
@@ -90,6 +99,13 @@ describe("toChangeSet", () => {
         connections: [{ role: "attached", bus: "b1" }],
         values: { p_nom: 2 },
       },
+    ]);
+  });
+
+  it("hands the backend a list as the entities it names, without its period", () => {
+    const set = toChangeSet({ ...draft, changes: [listChange] });
+    expect(set.changes).toEqual([
+      { attribute: "capital_cost", where: { entities: ["g1", "g2"] }, op: "multiply", value: 1.3 },
     ]);
   });
 });
@@ -144,6 +160,20 @@ describe("draft storage", () => {
 
     expect(loadProjectDrafts("project")[0].changes).toEqual([filterChange({ periods: ["2050"] })]);
   });
+
+  it("reads a list stored with its period as it was stored", () => {
+    const items = new Map([
+      [
+        "manta-draft-scenarios-v1",
+        JSON.stringify({ project: [{ ...draft, changes: [listChange] }] }),
+      ],
+    ]);
+    vi.stubGlobal("localStorage", { getItem: (key: string) => items.get(key) ?? null });
+
+    expect(loadProjectDrafts("project")[0].changes, "a list keeps its period").toEqual([
+      listChange,
+    ]);
+  });
 });
 
 describe("draft logic", () => {
@@ -194,6 +224,16 @@ describe("draft logic", () => {
     ).toBe(true);
   });
 
+  it.each([
+    [["g0", "g1"], true],
+    [["g2"], false],
+  ])("matches a list naming %j to g1: %s", (entities, matches) => {
+    const subject = { entity: "g1", ctype: "Generator", carrier: "solar", locations: ["A"] };
+    expect(targetMatches({ kind: "entities", entities, ctype: "Generator" }, subject)).toBe(
+      matches,
+    );
+  });
+
   it("offers only changeable attributes", () => {
     expect(isChangeable({ dims: ["entity"], dtype: "float64" })).toBe(true);
     expect(isChangeable({ dims: ["entity", "connection"] })).toBe(false);
@@ -232,6 +272,14 @@ describe("change wording", () => {
     ).toBe("Generator SOLAR at BE0 1");
     expect(plural(1, "entity", "entities")).toBe("1 entity");
     expect(plural(1200, "entity", "entities")).toContain("entities");
+  });
+
+  it.each([
+    [["g1", "g2"], "Generator", "2040", "2 Generators chosen in the table for 2040"],
+    [["g1"], "Generator", "2040", "1 Generator chosen in the table for 2040"],
+    [["b1", "b2"], "Bus", undefined, "2 Buses chosen in the table"],
+  ])("words a list of %j %s in %s as %j", (entities, ctype, period, words) => {
+    expect(listWords({ kind: "entities", entities, ctype, period })).toBe(words);
   });
 
   it("defaults group levels without a type to Generator", () => {
