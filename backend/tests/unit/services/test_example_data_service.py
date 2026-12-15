@@ -32,7 +32,9 @@ ISSUER = "http://localhost:8080/realms/manta"
 BASE = "00000000-0000-0000-0000-000000000000"
 STORE = EXAMPLE_RUNS[0]["store"]
 START = EXAMPLE_RUNS[0]["revision"]
-STEP_OUTPUT = next(step["output"] for step in EXAMPLE_RUNS[0]["steps"] if step["output"] is not None)
+STEP_OUTPUT = next(
+    step["output"] for step in EXAMPLE_RUNS[0]["steps"] if step["output"] is not None
+)
 
 FILES = {
     "small/store.json": json.dumps({"references": {"base": {"revision": BASE}}}).encode(),
