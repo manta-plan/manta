@@ -523,7 +523,6 @@ def test_merging_by_bus_drops_transformers_within_a_merged_bus(
     with outcome:
         n_c, expanded = _solve_expanded(build(rev), rev, SPATIAL)
 
-        assert result.meta["playbook"]["aggregation"] == {"bus": "zone", "entity": "carrier"}
         assert n_c.transformers.empty
         assert expanded.transformers.loc["t", "s_nom_opt"] == 100.0
         assert (expanded.transformers_t.p0["t"] == 0).all()
@@ -1087,6 +1086,12 @@ def solved(solved_record, build) -> tuple[pypsa.Network, pypsa.Network]:
     results, read back from the revision they are written to."""
     n_c, result = solved_record
     return n_c, build(result)
+
+
+def test_results_written_from_a_merged_network_record_its_aggregation(solved_record):
+    _, result = solved_record
+
+    assert result.meta["playbook"]["aggregation"] == {"bus": "zone", "entity": "carrier"}
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: Apache-2.0
+
 import httpx2
 from integration.stack import TEST_BLOCK_LIBRARY, TEST_BLOCK_LIBRARY_PATH
 from keycloak.openid_connection import KeycloakOpenID
