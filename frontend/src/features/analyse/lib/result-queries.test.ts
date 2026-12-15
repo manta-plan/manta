@@ -144,13 +144,49 @@ describe("built-in queries", () => {
   );
 
   it.each(["component_costs", "carrier_costs", "lcoe"])(
-    "%s charges marginal cost on PyPSA's raw p",
+    "%s charges marginal cost on the unsigned dispatch, a storage unit's on p_dispatch",
     (name) => {
-      expect(sqlOf(name), `${name} Opex reads p_raw`).toContain(
-        "coalesce(ms.value, mk.value, 0) * x.p_raw * t.w",
+      const sql = sqlOf(name);
+      const [dispatch] = sql.match(/dispatch AS \([\s\S]*?FROM attributes\.p_dispatch pd/)!;
+      expect(dispatch, `${name} charges the rest on raw p`).toContain("p_raw AS p");
+      expect(dispatch, `${name} never charges a storage unit's net p`).toContain(
+        "WHERE e.ctype IN ('Generator', 'Store', 'Link')",
+      );
+      expect(sql, `${name} Opex reads the dispatch`).toContain(
+        "coalesce(ms.value, mk.value, 0) * d.p * t.w",
       );
     },
   );
+
+  it.each([
+    "curtailment",
+    "variable_curtailment",
+    "capacity_factor",
+    "merit_order",
+    "residual_load",
+  ])("%s compares power with the most the capacity can inject", (name) => {
+    expect(sqlOf(name), `${name} signs available power as it signs p`).toMatch(
+      /n\.max_injection_mw \* (coalesce\()?pu\.value/,
+    );
+    expect(sqlOf(name), `${name} reads no unsigned capacity`).not.toContain(
+      "JOIN attributes.p_nom_opt",
+    );
+  });
+
+  it.each(["capacity", "capacity_factor", "shedding_balance", "energy_capacity", "storage_level"])(
+    "%s sums capacity as a size in one unit",
+    (name) => {
+      expect(sqlOf(name), `${name} takes the magnitude of the sign`).toContain(
+        "abs(coalesce(e.sign",
+      );
+    },
+  );
+
+  it("keeps a storage unit's utilisation in the unit's own power and capacity", () => {
+    expect(sqlOf("utilisation"), "raw p over p_nom_opt").toContain(
+      "greatest(d.sign * g.p_raw, 0) / c.mw",
+    );
+  });
 
   it("takes the cost of a carrier's generators only into its LCOE", () => {
     const sql = BUILT_IN_QUERIES.find((query) => query.name === "lcoe")!.sql;

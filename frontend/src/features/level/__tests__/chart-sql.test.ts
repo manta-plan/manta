@@ -44,8 +44,11 @@ beforeEach(() => {
 
 describe("chart SQL", () => {
   it.each([
-    ["Starting available generation by carrier", "carrier, capacity AS cap"],
-    ["Actual available generation by carrier", "carrier, coalesce(capacity_opt, capacity) AS cap"],
+    ["Starting available generation by carrier", "carrier, sign * capacity AS cap"],
+    [
+      "Actual available generation by carrier",
+      "carrier, sign * coalesce(capacity_opt, capacity) AS cap",
+    ],
   ])("loads %s from its selected capacity in Inspect", async (label, capacity) => {
     const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
     await statistic.load({

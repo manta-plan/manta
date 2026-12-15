@@ -331,8 +331,8 @@ const vre = (handle: RecordHandle) =>
   `entity IN (SELECT label FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND series_rows > 0)`;
 
 /**
- * Available generation (MW per snapshot): capacity × p_max_pu (1 where none
- * is stored), per carrier or in all. Optimised capacity in Inspect.
+ * Available generation (MW per snapshot): sign × capacity × p_max_pu (1 where
+ * none is stored), per carrier or in all. Optimised capacity in Inspect.
  */
 export function loadAvailable(
   context: QueryContext,
@@ -342,7 +342,7 @@ export function loadAvailable(
   return loadLists(
     context,
     [
-      `g AS (SELECT entity, carrier, ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
+      `g AS (SELECT entity, carrier, sign * ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
       `pu AS (${attributeValuesSql(context, "p_max_pu", "entity", "SELECT entity AS key, entity AS subject FROM g")})`,
     ],
     `SELECT ${options.byCarrier ? "g.carrier" : "'all'"} AS key, t.snapshot, sum(g.cap * coalesce(pu.value, 1)) AS v

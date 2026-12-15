@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { injection } from "../../project/lib/record-server/power-sql";
+import { injection, oneportSign } from "../../project/lib/record-server/power-sql";
 import { viewName } from "../../project/lib/record-server/view-names";
 import { DEFAULT_CARRIER_ROLES, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
 
@@ -148,11 +148,24 @@ const NOMINAL = `SELECT entity, value FROM attributes.p_nom_opt
     UNION ALL SELECT entity, value FROM attributes.s_nom_opt
     UNION ALL SELECT entity, value FROM attributes.e_nom_opt`;
 
-/** Annualised costs (€/a) per period, entity type, carrier and location. */
+/** Optimised power capacity in MW, p_nom_opt being in the unit of PyPSA's p: `capacity_mw` is its size, `max_injection_mw` the most it can put into its bus (negative where PyPSA's `sign` is). */
+const POWER_CAPACITY = `SELECT n.entity, abs(${oneportSign("e")}) * n.value AS capacity_mw, ${oneportSign("e")} * n.value AS max_injection_mw
+    FROM attributes.p_nom_opt n
+    JOIN properties.entity e ON e.entity = n.entity`;
+
+/** Annualised costs (€/a) per period, entity type, carrier and location. `dispatch` is the power PyPSA charges marginal_cost on: a storage unit's p_dispatch, the raw p of the rest. */
 const COSTS = `WITH t AS (
     ${SNAPSHOTS}
-  ), x AS (
-    ${flows(["Generator", "StorageUnit", "Store", "Link"])}
+  ), dispatch AS (
+    SELECT entity, ctype, carrier, bus, snapshot, p_raw AS p
+    FROM (
+        ${flows(["Generator", "Store", "Link"])}
+    )
+    UNION ALL
+    SELECT pd.entity, e.ctype, e.carrier, l.bus, pd.snapshot, pd.value
+    FROM attributes.p_dispatch pd
+    JOIN properties.entity e ON e.entity = pd.entity
+    JOIN (${LOCATIONS}) l ON l.entity = pd.entity
   )
   -- Capex: capital_cost × optimised capacity, for what's active in the period; the shedding generators have no capacity to build (their p_nom can be infinite).
   SELECT a.period, l.bus, e.ctype AS component, e.carrier, 'Capex' AS cost_type, cc.value * n.value AS value
@@ -163,12 +176,12 @@ const COSTS = `WITH t AS (
   JOIN (${LOCATIONS}) l ON l.entity = cc.entity
   WHERE e.carrier IS DISTINCT FROM @shedding_carrier
   UNION ALL
-  -- Opex: marginal_cost × power × hours (a series, or a constant for every snapshot).
-  SELECT t.period, x.bus, x.ctype, x.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * x.p_raw * t.w)
-  FROM x
-  JOIN t ON t.snapshot = x.snapshot
-  LEFT JOIN attributes.marginal_cost ms ON ms.entity = x.entity AND ms.snapshot = x.snapshot
-  LEFT JOIN attributes.marginal_cost mk ON mk.entity = x.entity AND mk.snapshot.timestep IS NULL
+  -- Opex: marginal_cost × dispatch × hours (a series, or a constant for every snapshot).
+  SELECT t.period, d.bus, d.ctype, d.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * d.p * t.w)
+  FROM dispatch d
+  JOIN t ON t.snapshot = d.snapshot
+  LEFT JOIN attributes.marginal_cost ms ON ms.entity = d.entity AND ms.snapshot = d.snapshot
+  LEFT JOIN attributes.marginal_cost mk ON mk.entity = d.entity AND mk.snapshot.timestep IS NULL
   GROUP BY ALL`;
 
 /** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
@@ -223,8 +236,8 @@ LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapsh
 
 /** Optimised power capacity in GW per period, bus, component and carrier, without the shedding generators: what `capacity` and the tables built on it read. */
 const CAPACITY = `
-SELECT a.period, l.bus, e.ctype AS component, e.carrier, n.value / 1e3 AS value
-FROM attributes.p_nom_opt n
+SELECT a.period, l.bus, e.ctype AS component, e.carrier, n.capacity_mw / 1e3 AS value
+FROM (${POWER_CAPACITY}) n
 JOIN properties.entity e ON e.entity = n.entity
 JOIN (
     ${ACTIVE}
@@ -267,13 +280,13 @@ const LOAD_AND_AVAILABLE = `t AS (
     JOIN t ON t.snapshot = g.snapshot
     GROUP BY ALL
 ), v AS (
-    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(n.value * pu.value) / 1e3 AS gw, any_value(t.w) AS w
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(n.max_injection_mw * pu.value) / 1e3 AS gw, any_value(t.w) AS w
     FROM (
         ${flows(["Generator"])}
     ) g
     JOIN t ON t.snapshot = g.snapshot
     JOIN a ON a.entity = g.entity AND a.period = t.period
-    JOIN attributes.p_nom_opt n ON n.entity = g.entity
+    JOIN (${POWER_CAPACITY}) n ON n.entity = g.entity
     JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
     WHERE g.carrier IN @variable_carriers
     GROUP BY ALL
@@ -286,12 +299,12 @@ const LOAD_AND_AVAILABLE = `t AS (
 
 /** Per period, snapshot, bus and variable carrier, the power the generators could have produced (MW), what they curtailed, and the hours a snapshot stands for. */
 const VARIABLE_AVAILABILITY = `
-SELECT t.period, t.snapshot, g.bus, g.carrier, sum(n.value * pu.value) AS avail_mw, sum(greatest(n.value * pu.value - g.p, 0)) AS curtailed_mw, any_value(t.w) AS w
+SELECT t.period, t.snapshot, g.bus, g.carrier, sum(n.max_injection_mw * pu.value) AS avail_mw, sum(greatest(n.max_injection_mw * pu.value - g.p, 0)) AS curtailed_mw, any_value(t.w) AS w
 FROM (
     ${flows(["Generator"])}
 ) g
 JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
-JOIN attributes.p_nom_opt n ON n.entity = g.entity
+JOIN (${POWER_CAPACITY}) n ON n.entity = g.entity
 JOIN (
     ${SNAPSHOTS}
 ) t ON t.snapshot = g.snapshot
@@ -666,7 +679,7 @@ WITH t AS (
     ${ACTIVE}
 ), s AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, g.carrier,
-        n.value * coalesce(pu.value, pk.value, 1) / 1e3 AS available,
+        n.max_injection_mw * coalesce(pu.value, pk.value, 1) / 1e3 AS available,
         greatest(g.p, 0) / 1e3 AS generated,
         coalesce(ms.value, mk.value, 0) AS cost, t.w
     FROM (
@@ -674,7 +687,7 @@ WITH t AS (
     ) g
     JOIN t ON t.snapshot = g.snapshot
     JOIN a ON a.entity = g.entity AND a.period = t.period
-    JOIN attributes.p_nom_opt n ON n.entity = g.entity
+    JOIN (${POWER_CAPACITY}) n ON n.entity = g.entity
     LEFT JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
     LEFT JOIN attributes.p_max_pu pk ON pk.entity = g.entity AND pk.snapshot.timestep IS NULL
     LEFT JOIN attributes.marginal_cost ms ON ms.entity = g.entity AND ms.snapshot = g.snapshot
@@ -795,7 +808,7 @@ WITH t AS (
 ), su AS (
     SELECT t.period, t.snapshot, g.bus, g.bus AS bus1, g.bus_carrier, 'StorageUnit' AS component,
         g.carrier || ' ' || d.direction AS carrier, 'storage' AS scope, g.entity AS connection,
-        100 * greatest(d.sign * g.p, 0) / c.mw AS value, t.w
+        100 * greatest(d.sign * g.p_raw, 0) / c.mw AS value, t.w
     FROM (
         ${flows(["StorageUnit"])}
     ) g
@@ -850,8 +863,8 @@ WITH g AS (
 ), a AS (
     ${ACTIVE}
 ), cap AS (
-    SELECT a.period, e.carrier, sum(n.value) AS mw
-    FROM attributes.p_nom_opt n
+    SELECT a.period, e.carrier, sum(n.capacity_mw) AS mw
+    FROM (${POWER_CAPACITY}) n
     JOIN properties.entity e ON e.entity = n.entity
     JOIN a ON a.entity = n.entity
     JOIN (
@@ -861,11 +874,11 @@ WITH g AS (
     GROUP BY ALL
 ), gen AS (
     SELECT t.period, t.snapshot, g.carrier, sum(g.p) AS out_mw,
-        sum(coalesce(greatest(n.value * pu.value - g.p, 0), 0)) AS curtailed_mw, any_value(t.w) AS w
+        sum(coalesce(greatest(n.max_injection_mw * pu.value - g.p, 0), 0)) AS curtailed_mw, any_value(t.w) AS w
     FROM g
     JOIN t ON t.snapshot = g.snapshot
     JOIN a ON a.entity = g.entity AND a.period = t.period
-    JOIN attributes.p_nom_opt n ON n.entity = g.entity
+    JOIN (${POWER_CAPACITY}) n ON n.entity = g.entity
     LEFT JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
     GROUP BY ALL
 )
@@ -909,7 +922,7 @@ WITH t AS (
     SELECT entity, snapshot, value FROM attributes.e
 )
 SELECT t.period, t.snapshot, e.carrier, bl.carrier AS bus_carrier,
-    100 * sum(s.value) / nullif(sum(c.mwh), 0) AS value, any_value(t.w) AS w
+    100 * sum(abs(${oneportSign("e")}) * s.value) / nullif(sum(abs(${oneportSign("e")}) * c.mwh), 0) AS value, any_value(t.w) AS w
 FROM soc s
 JOIN cap c ON c.entity = s.entity
 JOIN t ON t.snapshot = s.snapshot
@@ -973,7 +986,7 @@ FROM b CROSS JOIN (VALUES ('Load'), ('Residual')) AS q(quantity)`,
       "Stores only (e_nom_opt). A storage unit's energy is its power × max_hours, and is not counted here.",
     ],
     sql: `
-SELECT a.period, l.bus, e.ctype AS component, e.carrier, n.value / 1e3 AS value
+SELECT a.period, l.bus, e.ctype AS component, e.carrier, abs(${oneportSign("e")}) * n.value / 1e3 AS value
 FROM attributes.e_nom_opt n
 JOIN properties.entity e ON e.entity = n.entity
 JOIN (
@@ -1004,10 +1017,10 @@ WITH g AS (
 ), t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, g.bus, g.carrier, greatest(n.value * pu.value - g.p, 0) * t.w / 1e6 AS value, t.w
+SELECT t.period, t.snapshot, g.bus, g.carrier, greatest(n.max_injection_mw * pu.value - g.p, 0) * t.w / 1e6 AS value, t.w
 FROM g
 JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
-JOIN attributes.p_nom_opt n ON n.entity = g.entity
+JOIN (${POWER_CAPACITY}) n ON n.entity = g.entity
 JOIN t ON t.snapshot = g.snapshot
 JOIN (
     ${ACTIVE}
@@ -1024,7 +1037,7 @@ JOIN (
     weighted: false,
     assumptions: [
       "Capex = capital_cost (annualised) × optimised capacity (p_nom_opt, s_nom_opt, e_nom_opt) of what is active in the period.",
-      "Opex = marginal_cost × power × hours, for generators, storage units, stores and links (at their input).",
+      "Opex = marginal_cost × power × hours, for generators, stores and links (at their input), and for storage units over their discharge (p_dispatch) only.",
       ACTIVE_RULE,
     ],
     sql: `
@@ -1045,7 +1058,7 @@ GROUP BY ALL`,
     weighted: false,
     assumptions: [
       "Capex = capital_cost (annualised) × optimised capacity (p_nom_opt, s_nom_opt, e_nom_opt) of what is active in the period.",
-      "Opex = marginal_cost × power × hours, for generators, storage units, stores and links (at their input).",
+      "Opex = marginal_cost × power × hours, for generators, stores and links (at their input), and for storage units over their discharge (p_dispatch) only.",
       ACTIVE_RULE,
     ],
     sql: `
@@ -1251,8 +1264,8 @@ WHERE l.value > 0`,
     ],
     sql: `
 WITH ${LOAD_AND_AVAILABLE}, f AS (
-    SELECT a.period, l.bus, l.bus_carrier, sum(n.value) / 1e3 AS gw
-    FROM attributes.p_nom_opt n
+    SELECT a.period, l.bus, l.bus_carrier, sum(n.capacity_mw) / 1e3 AS gw
+    FROM (${POWER_CAPACITY}) n
     JOIN properties.entity e ON e.entity = n.entity
     JOIN a ON a.entity = n.entity
     JOIN (
