@@ -4,7 +4,12 @@
 
 import { injection, oneportSign } from "../../project/lib/record-server/power-sql";
 import { viewName } from "../../project/lib/record-server/view-names";
-import { DEFAULT_CARRIER_ROLES, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
+import {
+  DEFAULT_CARRIER_ROLES,
+  LOAD_SHEDDING,
+  resolveCarrierRoles,
+  type CarrierRoles,
+} from "./carrier-roles";
 
 // The Analyse page's computed tables: our SQL that prepares a solved
 // result's raw tables (attributes.p, marginal_price, p_nom_opt, …) into tables
@@ -72,8 +77,6 @@ export interface BuiltInQuery extends ResultQuery {
   builtIn: true;
   /** Choices baked into the definition that change its numbers. */
   assumptions: string[];
-  /** A raw table only some results declare; where it's missing, `empty` (no rows, the same columns) stands in. */
-  needs?: { attribute: string; empty: string };
 }
 
 // ------------------------------------------------------------ Shared SQL
@@ -89,6 +92,8 @@ export interface BuiltInQuery extends ResultQuery {
 // and the carriers a project sets (carrier-roles.ts):
 //   @variable_carriers   the weather-driven carriers, as a list to follow IN
 //   @shedding_carrier    the carrier of the load shedding generators
+// and the attributes only some results declare, which read no rows elsewhere:
+//   @p_shed              the load the dispatch shed (snapshot, bus, value)
 const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
 
 /** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
@@ -105,6 +110,21 @@ export function resolveSnapshotParts(sql: string, hasPeriods: boolean): string {
         return `${snapshot}.timestep`;
     }
   });
+}
+
+/** Each attribute only some results declare, with the empty relation that stands in where it is missing. */
+const OPTIONAL_ATTRIBUTES = {
+  p_shed:
+    "(SELECT snapshot, NULL::VARCHAR AS bus, NULL::DOUBLE AS value FROM dimensions.snapshot WHERE false)",
+};
+
+/** `sql` with the markers of OPTIONAL_ATTRIBUTES written out for a result declaring `declared`. */
+function resolveOptionalAttributes(sql: string, declared: ReadonlySet<string>): string {
+  return Object.entries(OPTIONAL_ATTRIBUTES).reduce(
+    (text, [name, empty]) =>
+      text.replaceAll(`@${name}`, declared.has(name) ? `attributes.${name}` : empty),
+    sql,
+  );
 }
 
 /** Each snapshot, its period (as text) and the hours it stands for. */
@@ -125,6 +145,16 @@ const flows = (
     WHERE e.ctype IN (${ctypes.map((ctype) => `'${ctype}'`).join(", ")})
       AND p.connection.port = 0
       AND NOT bl.virtual`;
+
+/** Load shed (MW) per snapshot and location, as the carrier LOAD_SHEDDING: the solver's p_shed and the output of the shedding carrier's generators, which are separate terms of a bus's balance. */
+const SHED = `SELECT s.snapshot, bl.location AS bus, bl.carrier AS bus_carrier, '${LOAD_SHEDDING}' AS carrier, s.value AS p
+    FROM @p_shed s
+    JOIN manta.bus_location bl ON bl.bus = s.bus
+    WHERE NOT bl.virtual
+    UNION ALL
+    SELECT snapshot, bus, bus_carrier, '${LOAD_SHEDDING}', p FROM (
+        ${flows(["Generator"])}
+    ) WHERE carrier = @shedding_carrier`;
 
 /** An entity's location: where it's attached, or a link's input. */
 const LOCATIONS = `SELECT pc.connection.entity AS entity, any_value(bl.location) AS bus
@@ -214,6 +244,8 @@ const ACTIVE_RULE =
 const PER_YEAR = "Each period's snapshot weights add up to a year, so energies are a year's.";
 const BUS_CARRIER =
   "`bus_carrier` is the carrier of the bus the row is attached to (AC, H2, heat, …), as `carrier` is the entity's.";
+const SHED_RULE =
+  "Load shed is p_shed, where the dispatch sheds load, plus the output of generators of the project's shedding carrier (`load` by default, the PyPSA-Eur convention).";
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
 const builtIn = (query: Omit<BuiltInQuery, "builtIn" | "sql"> & { sql: string }): BuiltInQuery => ({
@@ -416,41 +448,6 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, -g.p / 1e3 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
-  }),
-  builtIn({
-    name: "load_shed",
-    label: "Load shedding",
-    description:
-      "Load the dispatch sheds at each bus and snapshot: the demand that dispatch and storage leave unmet.",
-    unit: "GW",
-    valueLabel: "Load shed",
-    kind: "power",
-    columns: TIMED,
-    weighted: true,
-    assumptions: [
-      "Only a result whose dispatch may shed load has p_shed; other results have no rows.",
-      "`carrier` is the bus carrier (AC, H2, …).",
-      LOCATION,
-    ],
-    needs: {
-      attribute: "p_shed",
-      empty: `
-WITH t AS (
-    ${SNAPSHOTS}
-)
-SELECT t.period, t.snapshot, NULL::VARCHAR AS bus, NULL::VARCHAR AS carrier, NULL::DOUBLE AS value, t.w
-FROM t
-WHERE false`,
-    },
-    sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-)
-SELECT t.period, t.snapshot, bl.location AS bus, bl.carrier, s.value / 1e3 AS value, t.w
-FROM attributes.p_shed s
-JOIN manta.bus_location bl ON bl.bus = s.bus
-JOIN t ON t.snapshot = s.snapshot
-WHERE NOT bl.virtual`,
   }),
   builtIn({
     name: "prices",
@@ -765,14 +762,14 @@ FROM d CROSS JOIN (VALUES ('Demand'), ('Demand × price')) AS q(quantity)`,
     name: "unserved_energy",
     label: "Unserved energy",
     description:
-      "The energy generators of the shedding carrier supplied at each load bus and snapshot: the shedding of PyPSA-Eur models. A row of 0 for every load bus when there is none.",
+      "The load shed at each load bus and snapshot, as energy. A row of 0 for every load bus when there is none.",
     unit: "GWh",
     valueLabel: "Unserved energy",
     kind: "energy",
     columns: ["period", "snapshot", "bus"],
     weighted: true,
     assumptions: [
-      "Load shedding is the output of generators whose carrier is the project's shedding carrier, `load` by default (the PyPSA-Eur convention).",
+      SHED_RULE,
       "Every bus with a load has a row, so a run that sheds nothing reads 0 and not 'no data'.",
       PER_YEAR,
       LOCATION,
@@ -786,8 +783,8 @@ WITH t AS (
     ) GROUP BY ALL
 ), s AS (
     SELECT snapshot, bus, sum(p) AS mw FROM (
-        ${flows(["Generator"])}
-    ) WHERE carrier = @shedding_carrier GROUP BY ALL
+        ${SHED}
+    ) GROUP BY ALL
 )
 SELECT t.period, t.snapshot, l.bus, coalesce(s.mw, 0) * t.w / 1e3 AS value, t.w
 FROM l
@@ -1295,6 +1292,7 @@ WHERE l.value > 0`,
     assumptions: [
       `\`quantity\` is ${SHEDDING_QUANTITIES.residual} (load minus what the variable carriers could have produced, as in residual_load), ${SHEDDING_QUANTITIES.firm} or ${SHEDDING_QUANTITIES.shed}.`,
       "Firm capacity is the optimised capacity (p_nom_opt) of generators and storage units that are neither variable nor the shedding carrier, at the same bus carrier, so it is the same at every snapshot.",
+      SHED_RULE,
       "Both carrier sets are project settings: the variable carriers and the shedding carrier.",
       ACTIVE_RULE,
       LOCATION,
@@ -1318,10 +1316,9 @@ WITH ${LOAD_AND_AVAILABLE}, f AS (
 ), s AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw
     FROM (
-        ${flows(["Generator"])}
+        ${SHED}
     ) g
     JOIN t ON t.snapshot = g.snapshot
-    WHERE g.carrier = @shedding_carrier
     GROUP BY ALL
 )
 SELECT b.period, b.snapshot, b.bus, b.bus_carrier, q.quantity,
@@ -1338,8 +1335,7 @@ LEFT JOIN s ON s.period = b.period AND s.snapshot = b.snapshot AND s.bus = b.bus
   builtIn({
     name: "unserved_share",
     label: "Unserved share of demand",
-    description:
-      "The share of each load bus's demand that the shedding generators supplied, at each snapshot.",
+    description: "The share of each load bus's demand that was shed, at each snapshot.",
     unit: "%",
     valueLabel: "Share of demand",
     kind: "static",
@@ -1360,8 +1356,8 @@ WITH t AS (
     ) GROUP BY ALL
 ), s AS (
     SELECT snapshot, bus, sum(p) AS mw FROM (
-        ${flows(["Generator"])}
-    ) WHERE carrier = @shedding_carrier GROUP BY ALL
+        ${SHED}
+    ) GROUP BY ALL
 )
 SELECT t.period, t.snapshot, l.bus, 100 * coalesce(s.mw, 0) / nullif(l.mw, 0) AS value, l.mw * t.w AS w
 FROM l
@@ -1470,18 +1466,6 @@ WHERE abs(value) > 1e-9`,
   }),
 ];
 
-/** Whether a result declaring `declared` has every raw table the query reads. */
-export function isAvailable(query: BuiltInQuery, declared: ReadonlySet<string>): boolean {
-  return !query.needs || declared.has(query.needs.attribute);
-}
-
-/** The built-in queries for a result declaring `declared`: one missing its raw table reads no rows. */
-export function queriesFor(declared: ReadonlySet<string>): BuiltInQuery[] {
-  return BUILT_IN_QUERIES.map((query) =>
-    isAvailable(query, declared) ? query : { ...query, sql: query.needs!.empty.trim() },
-  );
-}
-
 export function builtInQuery(name: string): BuiltInQuery | undefined {
   return BUILT_IN_QUERIES.find((query) => query.name === name);
 }
@@ -1573,17 +1557,21 @@ export function compileQuerySql(
   queries: ResultQuery[] = BUILT_IN_QUERIES,
   hasPeriods = true,
   roles: CarrierRoles = DEFAULT_CARRIER_ROLES,
+  declared: ReadonlySet<string> = new Set(),
 ): string {
   const resolve = (text: string) =>
-    resolveCarrierRoles(resolveSnapshotParts(text, hasPeriods), roles);
+    resolveCarrierRoles(
+      resolveSnapshotParts(qualify(resolveOptionalAttributes(text, declared), prefix), hasPeriods),
+      roles,
+    );
   const body = sql.trim().replace(/;\s*$/, "");
   const used = referencedQueries(body, queries);
-  if (used.length === 0) return resolve(qualify(body, prefix));
+  if (used.length === 0) return resolve(body);
   // Inlined, not materialised, so an element's filters reach into each table.
   const ctes = used.map(
     (query) => `${query.name} AS NOT MATERIALIZED (\n${query.sql.trim().replace(/;\s*$/, "")}\n)`,
   );
-  return resolve(qualify(`WITH ${ctes.join(",\n")}\n${body}`, prefix));
+  return resolve(`WITH ${ctes.join(",\n")}\n${body}`);
 }
 
 // ------------------------------------------------------------ The output contract

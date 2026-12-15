@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { LOAD_SHEDDING } from "../../analyse/lib/carrier-roles";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
 import type { Level } from "../level";
 import type { QueryContext } from "../level-sql";
@@ -18,7 +19,6 @@ import {
   loadShed,
   loadStateOfCharge,
   loadTotalLoad,
-  SHED,
   type Axis,
   type CategoryValue,
 } from "./chart-sql";
@@ -48,6 +48,7 @@ export interface Statistic {
 const GW = 1e-3;
 const WIND_SOLAR = "#f2c94c";
 const RED = "#e06c5b";
+const SHED_LOOK: CarrierLook = { name: LOAD_SHEDDING, color: RED };
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const scale = (values: (number | null)[], factor: number) =>
@@ -87,7 +88,7 @@ function timeSpec(
 
 /** The load shed as a series (GW) to stack on supply; none where nothing is shed. */
 const shedSeries = (shed: (number | null)[] | null): SpecSeries[] =>
-  shed && total(shed) > 0 ? [{ name: SHED, color: RED, values: scale(shed, GW) }] : [];
+  shed && total(shed) > 0 ? [{ ...SHED_LOOK, values: scale(shed, GW) }] : [];
 
 /** One line, or one series per carrier stacked (then `extra` on top): a carrier level shows its one carrier as a line. */
 function byCarrierSpec(
@@ -171,7 +172,7 @@ function stackedBars(
     stacked: true,
     categories: categories.map((category) => (label ? label(category) : category)),
     series: carriers.map((carrier) => {
-      const look = carrier === SHED ? { name: SHED, color: RED } : context.carrier(carrier || null);
+      const look = carrier === LOAD_SHEDDING ? SHED_LOOK : context.carrier(carrier || null);
       const values = categories.map((category) =>
         rows
           .filter(

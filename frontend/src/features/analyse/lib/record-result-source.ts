@@ -18,7 +18,6 @@ import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
-  queriesFor,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -70,7 +69,7 @@ function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   return shape;
 }
 
-/** `sql` ready to run on one result, with the built-in queries as that result can answer them. */
+/** `sql` ready to run on one result, its markers written out for what that result declares. */
 async function compileResultSql(
   handle: RecordHandle,
   sql: string,
@@ -81,7 +80,7 @@ async function compileResultSql(
     snapshotHasPeriods(handle),
     handle.declaredAttributes(),
   ]);
-  return compileQuerySql(sql, handle.prefix, queriesFor(declared), hasPeriods, roles);
+  return compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles, declared);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */

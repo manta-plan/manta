@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { LOAD_SHEDDING } from "../../analyse/lib/carrier-roles";
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
@@ -414,9 +415,6 @@ export async function loadMeanPrice(context: QueryContext): Promise<(number | nu
 /** The bus series of load shed, which a result declares only where its dispatch sheds load. */
 const P_SHED = "p_shed";
 
-/** What load shed is called where it stands beside supply. */
-export const SHED = "Load shedding";
-
 /** Load shed (MW per snapshot) summed over the level's buses; null where the result declares none. */
 export async function loadShed(context: QueryContext): Promise<(number | null)[] | null> {
   if (!(await context.handle.declaredAttributes()).has(P_SHED)) return null;
@@ -539,15 +537,15 @@ export async function loadOptimisedMix(
           AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}${busFilter}
         GROUP BY ALL HAVING sum(greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
   const shedCategory = {
-    ctype: sqlString(SHED),
+    ctype: sqlString(LOAD_SHEDDING),
     bus: "s.bus",
-    "bus-ctype": `s.bus || ' · ' || ${sqlString(SHED)}`,
+    "bus-ctype": `s.bus || ' · ' || ${sqlString(LOAD_SHEDDING)}`,
   }[by];
   const shed =
     what === "output" && (await context.handle.declaredAttributes()).has(P_SHED)
       ? `
         UNION ALL
-        SELECT ${shedCategory} AS category, ${sqlString(SHED)} AS carrier, sum(s.value * coalesce(w.value, 1))::DOUBLE AS value
+        SELECT ${shedCategory} AS category, ${sqlString(LOAD_SHEDDING)} AS carrier, sum(s.value * coalesce(w.value, 1))::DOUBLE AS value
         FROM ${context.handle.name(`attributes.${sqlName(P_SHED)}`)} s
         LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = s.snapshot
         WHERE s.bus IN (${levelBusesSql(context, false)}) AND ${spanCondition("s.snapshot", context.scope.period, context.scope.timeWindow)}
