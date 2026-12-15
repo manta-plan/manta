@@ -283,7 +283,8 @@ export function RecordScenariosPanel({
                           ? runResult.open
                             ? "Loading…"
                             : "Opening…"
-                          : plural(
+                          : runResult.open &&
+                            plural(
                               runResult.results.length,
                               "result attribute",
                               "result attributes",

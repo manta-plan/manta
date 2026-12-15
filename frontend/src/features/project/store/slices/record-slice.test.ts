@@ -177,6 +177,38 @@ describe("the record slice", () => {
     expect(revisions.find((revision) => revision.name === "x")?.open).toBe(true);
   });
 
+  it("counts attributes written by the opened result, even when its scenario has the same views", async () => {
+    const get = createStore();
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.references[0] = { ...found.references[0], name: "run", kind: "result" };
+      return found;
+    });
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => ({
+        ...registration(name, request),
+        views: { attributes: ["p", "p_nom_opt", "p_max_pu"] },
+        manifest: {
+          schema: {},
+          files: {
+            attributes:
+              name === viewRegistrationName("counts-x") ? ["p", "p_nom_opt"] : ["p_max_pu"],
+          },
+        },
+      }),
+    );
+    get().loadRecord("counts", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    const result = () => get().record!.info.revisions.find((item) => item.name === "run");
+    expect(result()?.open).toBe(false);
+    get().showScenario("run");
+    await until(() => get().record?.scenario === "run", "the result opened");
+    expect(result()).toMatchObject({ open: true, results: ["p", "p_nom_opt"] });
+    get().showScenario("root");
+    await until(() => get().record?.scenario === "root", "the scenario reopened");
+    expect(result()?.results).toEqual(["p", "p_nom_opt"]);
+  });
+
   it("gives a run result what every step of its run merged before it solved", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");
