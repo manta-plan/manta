@@ -30,8 +30,9 @@ const COUNTER_FROM = 0.8;
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Typing speed for the greeting, in characters per second.
-const TYPE_RATE = 80;
+// How long the greeting takes to type out, whatever its length: quick enough to
+// read as near-instant, slow enough that the typing still shows.
+const TYPE_DURATION_MS = 600;
 
 /**
  * Types `text` out once on mount, with a caret. The untyped rest is laid out
@@ -47,7 +48,10 @@ function TypewriterText({ text }: { text: string }) {
     if (!typing) return;
     const start = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
-      const next = Math.min(text.length, Math.floor(((now - start) / 1000) * TYPE_RATE));
+      const next = Math.min(
+        text.length,
+        Math.floor(((now - start) / TYPE_DURATION_MS) * text.length),
+      );
       setCount(next);
       if (next < text.length) frame = requestAnimationFrame(tick);
     });
