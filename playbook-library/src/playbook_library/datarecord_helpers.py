@@ -28,7 +28,7 @@ def record_contents(rev: Revision, coordinate_dims: Iterable[str]) -> RecordCont
 
     Raises:
         TypeError: If a dimension of `coordinate_dims` has multi-part coordinates
-            (e.g., `snapshot` with investment periods), since a setting cannot name them yet.
+            (e.g., `snapshot`), since a setting cannot name them yet.
     """
     base = rev.record
     return RecordContents(

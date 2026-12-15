@@ -16,12 +16,14 @@ export type FilterDimension =
   | "carrier"
   | "bus_carrier"
   | "time"
-  | "week";
+  | "week"
+  | "month";
 
 export const FILTER_DIMENSIONS: FilterDimension[] = [
   "period",
   "time",
   "week",
+  "month",
   "carrier",
   "bus_carrier",
   "country",
@@ -37,6 +39,7 @@ export const FILTER_DIMENSION_DESCRIPTIONS: Record<FilterDimension, string> = {
   bus_carrier: "sector",
   time: "time",
   week: "week",
+  month: "month",
 };
 
 export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
@@ -47,6 +50,7 @@ export const FILTER_DIMENSION_PLURALS: Record<FilterDimension, string> = {
   bus_carrier: "sectors",
   time: "time ranges",
   week: "weeks",
+  month: "months",
 };
 
 export interface InspectFilters {
@@ -61,6 +65,8 @@ export interface InspectFilters {
   timeRange: [number, number] | null;
   /** The week of the year to keep (1 to 53, counted from 1 January), or null for the whole year. */
   week: number | null;
+  /** The month of the year to keep (1 to 12), or null for the whole year. */
+  month: number | null;
 }
 
 export const EMPTY_FILTERS: InspectFilters = {
@@ -71,6 +77,7 @@ export const EMPTY_FILTERS: InspectFilters = {
   busCarriers: [],
   timeRange: null,
   week: null,
+  month: null,
 };
 
 /** A value that no row has: a filter that keeps nothing. */
@@ -89,7 +96,8 @@ export const FILTER_CONTROL_LABELS: Record<FilterControl, string> = {
 export function controlAvailable(dimension: FilterDimension, control: FilterControl): boolean {
   if (dimension === "time") return control === "range";
   if (control === "range") return false;
-  if (dimension === "period" || dimension === "week") return control !== "multi";
+  if (dimension === "period" || dimension === "week" || dimension === "month")
+    return control !== "multi";
   return control !== "slider";
 }
 
@@ -97,7 +105,9 @@ export function controlAvailable(dimension: FilterDimension, control: FilterCont
 export function fittingControl(dimension: FilterDimension, control: FilterControl): FilterControl {
   if (controlAvailable(dimension, control)) return control;
   if (dimension === "time") return "range";
-  return dimension === "period" || dimension === "week" ? "slider" : "multi";
+  return dimension === "period" || dimension === "week" || dimension === "month"
+    ? "slider"
+    : "multi";
 }
 
 /**
@@ -144,6 +154,22 @@ export const WEEKS_IN_YEAR = 53;
 export function parseWeek(selection: string[]): number {
   const week = Number(selection[0]);
   return Number.isInteger(week) && week >= 1 && week <= WEEKS_IN_YEAR ? week : 0;
+}
+
+export const MONTHS_IN_YEAR = 12;
+
+/** A month filter's selection (the month as text) as a number; 0, which no row has, when it is malformed. */
+export function parseMonth(selection: string[]): number {
+  const month = Number(selection[0]);
+  return Number.isInteger(month) && month >= 1 && month <= MONTHS_IN_YEAR ? month : 0;
+}
+
+/** A month as people read it: "January". */
+export function monthLabel(month: number): string {
+  return new Date(Date.UTC(2000, month - 1, 1)).toLocaleDateString("en", {
+    month: "long",
+    timeZone: "UTC",
+  });
 }
 
 /** The first and last day of the year a week covers; the last week is the year's remaining days. */
@@ -201,6 +227,13 @@ export function combineFilters(filters: DimensionFilter[]): InspectFilters {
         const week = parseWeek(selection);
         return { ...combined, week: combined.week === null || combined.week === week ? week : 0 };
       }
+      case "month": {
+        const month = parseMonth(selection);
+        return {
+          ...combined,
+          month: combined.month === null || combined.month === month ? month : 0,
+        };
+      }
       case "bus_carrier":
         return { ...combined, busCarriers: addList(combined.busCarriers, selection) };
     }
@@ -216,6 +249,7 @@ export function activeDimensions(filters: InspectFilters): FilterDimension[] {
     ...(filters.busCarriers.length > 0 ? ["bus_carrier" as const] : []),
     ...(filters.timeRange !== null ? ["time" as const] : []),
     ...(filters.week !== null ? ["week" as const] : []),
+    ...(filters.month !== null ? ["month" as const] : []),
   ];
 }
 

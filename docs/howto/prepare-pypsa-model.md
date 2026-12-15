@@ -50,7 +50,7 @@ PyPSA.to_datarecord(n, ws.con)
 ```
 
 ```text
-datarecord.tools.base.UnsupportedRecordError: record cannot build a pypsa model; missing: labels claimed by more than one category ['Manchester Wind'] (https://energy-models.github.io/datarecord/reference/format/#labels)
+datarecord.tools.base.UnsupportedRecordError: the pypsa tool cannot build from this record: labels claimed by more than one category ['Manchester Wind'] (https://energy-models.github.io/datarecord/reference/format/#labels)
 ```
 
 To fix a clash, rename the components of one type, both in the component table and in each of its time series:

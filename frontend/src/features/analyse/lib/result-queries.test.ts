@@ -3,7 +3,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { BUILT_IN_QUERIES, compileQuerySql, resolveSnapshotParts } from "./result-queries";
+import {
+  BUILT_IN_QUERIES,
+  checkOutput,
+  compileQuerySql,
+  resolveSnapshotParts,
+} from "./result-queries";
 
 describe("resolveSnapshotParts", () => {
   const sql =
@@ -15,17 +20,43 @@ describe("resolveSnapshotParts", () => {
     );
   });
 
-  it("reads a plain timestamp as the timestep, with the empty period, when it has none", () => {
-    expect(resolveSnapshotParts(sql, false)).toBe("'' NULL::DOUBLE '' snapshot");
+  it("reads the timestep field, with the empty period, when it has none", () => {
+    expect(resolveSnapshotParts(sql, false)).toBe("'' NULL::DOUBLE '' snapshot.timestep");
   });
+});
+
+describe("checkOutput", () => {
+  const snapshotProblem = (type: string) =>
+    checkOutput(
+      [
+        { name: "snapshot", type },
+        { name: "value", type: "DOUBLE" },
+      ],
+      "power",
+    ).problems.some((problem) => problem.startsWith("`snapshot`"));
+
+  it.each([
+    "STRUCT(timestep TIMESTAMP)",
+    "STRUCT(period BIGINT, timestep TIMESTAMP)",
+    'STRUCT("period" BIGINT, "timestep" TIMESTAMP)',
+  ])("accepts a snapshot of type %s", (type) => {
+    expect(snapshotProblem(type)).toBe(false);
+  });
+
+  it.each(["TIMESTAMP", "STRUCT(timestep TIMESTAMP, period BIGINT)"])(
+    "refuses a snapshot of type %s",
+    (type) => {
+      expect(snapshotProblem(type)).toBe(true);
+    },
+  );
 });
 
 describe("built-in queries", () => {
   it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
-    "%s reads no snapshot field for a record without investment periods",
+    "%s reads no snapshot period for a record without investment periods",
     (_name, query) => {
       const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, false);
-      expect(without).not.toMatch(/snapshot\.(period|timestep)/);
+      expect(without).not.toMatch(/snapshot\.period/);
       expect(without).not.toContain("@");
       const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, true);
       expect(withPeriods).not.toContain("@");

@@ -193,10 +193,10 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
       loads AS (SELECT entity FROM members WHERE ctype = 'Load'),
       load_points AS (
         SELECT a.entity, a.snapshot, a.value FROM ${pSet} a JOIN loads USING (entity)
-        WHERE a.snapshot IS NOT NULL AND ${span("a.snapshot")}
+        WHERE a.snapshot.timestep IS NOT NULL AND ${span("a.snapshot")}
         UNION ALL
         SELECT a.entity, s.snapshot, a.value FROM ${pSet} a JOIN loads USING (entity) CROSS JOIN span s
-        WHERE a.snapshot IS NULL
+        WHERE a.snapshot.timestep IS NULL
       ),
       load_weighted AS (SELECT p.entity, p.snapshot, p.value, w.w FROM load_points p JOIN weights w ON w.snapshot = p.snapshot),
       load_total AS (SELECT snapshot, any_value(w) AS w, sum(value) AS value FROM load_weighted GROUP BY snapshot),
@@ -221,11 +221,11 @@ export function inputsSql(context: QueryContext, parts: InputParts): string {
         SELECT entity, any_value(mean_pu) AS mean_pu FROM (
           SELECT a.entity, sum(a.value * w.w) / nullif(sum(w.w), 0) AS mean_pu
           FROM ${pMaxPu} a JOIN gens g USING (entity) JOIN weights w ON w.snapshot = a.snapshot
-          WHERE a.snapshot IS NOT NULL AND ${span("a.snapshot")}
+          WHERE a.snapshot.timestep IS NOT NULL AND ${span("a.snapshot")}
           GROUP BY a.entity
           UNION ALL
           SELECT a.entity, any_value(a.value) FROM ${pMaxPu} a JOIN gens g USING (entity)
-          WHERE a.snapshot IS NULL GROUP BY a.entity
+          WHERE a.snapshot.timestep IS NULL GROUP BY a.entity
         ) GROUP BY entity
       )`);
     columns.push(
@@ -333,9 +333,9 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
       ),
       pms AS (
         SELECT a.entity, a.snapshot, a.value FROM ${pMaxPu} a JOIN g USING (entity)
-        WHERE a.snapshot IS NOT NULL AND ${span("a.snapshot")}
+        WHERE a.snapshot.timestep IS NOT NULL AND ${span("a.snapshot")}
       ),
-      pmc AS (SELECT a.entity, any_value(a.value) AS value FROM ${pMaxPu} a JOIN g USING (entity) WHERE a.snapshot IS NULL GROUP BY a.entity),
+      pmc AS (SELECT a.entity, any_value(a.value) AS value FROM ${pMaxPu} a JOIN g USING (entity) WHERE a.snapshot.timestep IS NULL GROUP BY a.entity),
       gx AS (
         SELECT g.cap, coalesce(gp.value, 0) AS p, coalesce(pms.value, pmc.value, 1) AS pu,
                pms.value IS NOT NULL AS variable, pr.value AS price, w.w

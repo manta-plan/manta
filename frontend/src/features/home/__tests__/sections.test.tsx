@@ -11,6 +11,8 @@ import { Router } from "wouter";
 import type { ProjectResponse } from "../api";
 import { projectReadyKey, projectsKey, projectStoresKey, useProjectsCache } from "../lib/home-data";
 import type { ProjectStores } from "../lib/home-data";
+import { DEFAULT_STORE } from "../../project/lib/default-store";
+import { ProjectStoresList } from "../components/project-info-dialog";
 import { DataCatalogSection } from "../sections/data-catalog-section";
 import { ProjectsSection } from "../sections/projects-section";
 
@@ -28,6 +30,20 @@ const project: ProjectResponse = {
 
 const stores: ProjectStores[] = [
   { project: "uuid-a", stores: [{ name: "example", label: "Example store", description: null }] },
+];
+
+const attributed: ProjectStores[] = [
+  {
+    project: "uuid-a",
+    stores: [
+      {
+        name: "attributed",
+        label: "Attributed store",
+        description:
+          "Built with PyPSA-Eur with this [configuration](https://example.org/config.yaml).",
+      },
+    ],
+  },
 ];
 
 /** The markup of `section` on its first render, with `cached` as the SWR cache's entries. */
@@ -140,6 +156,88 @@ describe("DataCatalogSection", () => {
     expect(html).toContain("Example store");
     expect(html).toContain("Example project");
     expect(html, "no skeleton when the stores are cached").not.toContain("Loading data stores");
+  });
+
+  it("shows a description's links as links, and its plain text as the tooltip", () => {
+    const html = render(<DataCatalogSection />, [
+      [projectsKey("user-a"), [project]],
+      [projectStoresKey("user-a", ["uuid-a"]), attributed],
+    ]);
+
+    expect(html).toContain(
+      '<a href="https://example.org/config.yaml" target="_blank" rel="noopener noreferrer"',
+    );
+    expect(html, "the tooltip has no Markdown syntax").toContain(
+      'title="Built with PyPSA-Eur with this configuration."',
+    );
+    expect(html, "no Markdown syntax is shown").not.toContain("](");
+  });
+});
+
+describe("ProjectStoresList", () => {
+  it("lists the project's stores with their linked descriptions", () => {
+    const html = render(<ProjectStoresList project="uuid-a" />, [
+      [projectsKey("user-a"), [project]],
+      [projectStoresKey("user-a", ["uuid-a"]), attributed],
+    ]);
+
+    expect(html).toContain("Attributed store");
+    expect(html).toContain("attributed");
+    expect(html).toContain('href="https://example.org/config.yaml"');
+  });
+
+  it("shows only the asked project's stores", () => {
+    const other = { ...project, uuid: "uuid-b", name: "Other project" };
+    const html = render(<ProjectStoresList project="uuid-b" />, [
+      [projectsKey("user-a"), [project, other]],
+      [
+        projectStoresKey("user-a", ["uuid-a", "uuid-b"]),
+        [...attributed, { project: "uuid-b", stores: [] }],
+      ],
+    ]);
+
+    expect(html, "another project's stores stay out").not.toContain("Attributed store");
+    expect(html).toContain("This project has no data stores yet.");
+  });
+
+  it("shows only the store the project opens, out of the stores copied into it", () => {
+    const html = render(<ProjectStoresList project="uuid-a" />, [
+      [projectsKey("user-a"), [project]],
+      [
+        projectStoresKey("user-a", ["uuid-a"]),
+        [
+          {
+            project: "uuid-a",
+            stores: [
+              {
+                name: "HRV-SVN-aggregated",
+                label: "Croatia and Slovenia, aggregated",
+                description: null,
+              },
+              {
+                name: DEFAULT_STORE,
+                label: "Croatia and Slovenia, full resolution, with results",
+                description: "Processed by the Manta team.",
+              },
+              { name: "model-energy", label: "model.energy example", description: null },
+            ],
+          },
+        ],
+      ],
+    ]);
+
+    expect(html).toContain(DEFAULT_STORE);
+    expect(html).toContain("Processed by the Manta team.");
+    expect(html, "a store the project does not open stays out").not.toContain("HRV-SVN-aggregated");
+    expect(html, "a store the project does not open stays out").not.toContain("model-energy");
+  });
+
+  it("shows a loading note while the stores are not cached", () => {
+    const html = render(<ProjectStoresList project="uuid-a" />, [
+      [projectsKey("user-a"), [project]],
+    ]);
+
+    expect(html).toContain("Loading data stores");
   });
 });
 
