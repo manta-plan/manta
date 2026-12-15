@@ -95,8 +95,13 @@ class Overlay:
         self.properties = source.properties if properties is None else properties
         self.attributes = source.attributes if attributes is None else attributes
 
+    @property
+    def con(self) -> DuckDBPyConnection:
+        return self.source.con
+
     def flags(self, **categories: str | Sequence[str]) -> dict[str, Flags]:
-        return self.source.flags(**categories)
+        flags = self.source.flags(**categories)
+        return {name: flags[name] for name in flags if name in self.schema.attributes}
 
 
 def carry_time_properties(
