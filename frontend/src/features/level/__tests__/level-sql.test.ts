@@ -32,6 +32,12 @@ describe("level SQL", () => {
     expect(entitiesSql(handle, "2040")).toContain("coalesce(s.build_year, 0) <= 2040 AND 2040 <");
   });
 
+  it("gives one-ports PyPSA's sign and branches none", () => {
+    expect(entitiesSql(handle, "2030"), "sign is NULL for links, lines and transformers").toMatch(
+      /CASE WHEN e\.ctype IN \('Generator', 'StorageUnit', 'Store', 'Load'\)\s+THEN coalesce\(e\.sign, .*\) END AS sign/,
+    );
+  });
+
   it("makes every entity active when the period is not a number", () => {
     expect(entitiesSql(handle, "base")).toContain("coalesce(NULL::DOUBLE IS NULL");
   });

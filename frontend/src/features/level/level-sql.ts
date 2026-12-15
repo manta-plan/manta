@@ -4,6 +4,7 @@
 
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
+import { ONE_PORTS, oneportSign } from "../project/lib/record-server/power-sql";
 import { levelFilter, type Level, type LevelFilter } from "./level";
 import type { CrossFilter } from "./level-pick";
 import type { TimeWindow } from "./level-store";
@@ -74,6 +75,7 @@ export function entitiesSql(handle: RecordHandle, period: string): string {
   const y = periodNumber(period);
   return `
     SELECT e.entity, e.ctype, e.carrier,
+           CASE WHEN e.ctype IN (${ONE_PORTS}) THEN ${oneportSign("e")} END AS sign,
            coalesce(a.bus, b.bus0) AS bus,
            coalesce(a.location, b.location0) AS location,
            b.bus1, b.location1,

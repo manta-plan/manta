@@ -24,7 +24,7 @@ import {
 } from "../level-columns";
 import { ALL_ENTITIES } from "../../level";
 import type { Manifest } from "../../../project/lib/record-server/types";
-import type { LocationRow, MixedRow } from "../table-queries";
+import { OUTPUT, type LocationRow, type MixedRow } from "../table-queries";
 import type { ColumnFilter } from "../../level-store";
 
 interface Row {
@@ -255,6 +255,20 @@ const mixed: MixedRow = {
   peak: null,
   dispatch_rows: 8760,
 };
+
+describe("member output", () => {
+  it.each([
+    ["Generator", "m.sign * p.value"],
+    ["StorageUnit", "greatest(m.sign * p.value, 0)"],
+    ["Load", "-m.sign * p.value"],
+    ["Link", "p.value"],
+    ["Line", "abs(p.value)"],
+  ])("counts a %s's power at port 0 as %s", (ctype, output) => {
+    expect(OUTPUT[ctype], "one-ports apply their sign, a load's demand counts positive").toBe(
+      output,
+    );
+  });
+});
 
 describe("columns per level", () => {
   it("gives a mixed level its entity columns, capacity and profile; Inspect adds results", () => {

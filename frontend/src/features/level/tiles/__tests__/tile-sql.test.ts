@@ -125,6 +125,16 @@ describe("tile SQL", () => {
     ).toContain("attributes.e");
   });
 
+  it("reads one-port flow and generation times the member's sign", () => {
+    const sql = resultsSql(query(scope), resultParts(generators)!);
+    expect(sql, "flows count what enters the bus: one-ports sign × p, other ports −p").toContain(
+      "CASE WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN coalesce(m.sign, CASE WHEN m.ctype = 'Load' THEN -1 ELSE 1 END) * a.value ELSE -a.value END AS v",
+    );
+    expect(sql, "a shedding generator's kW is scaled before the tile sums it").toContain(
+      "g.sign * a.value AS value",
+    );
+  });
+
   it("qualifies every relation with the handle's prefix", () => {
     const parts = inputParts(ALL_LOCATIONS, false);
     const inputs = { ...scope, level: ALL_LOCATIONS };

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { injection } from "../../project/lib/record-server/power-sql";
 import type { Level } from "../level";
 import {
   levelConditions,
@@ -308,7 +309,7 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
     levelCtes(context),
     hoursCtes(context),
     `flows AS (
-      SELECT m.ctype, a.value AS v, w.w
+      SELECT m.ctype, ${injection("m", "a.value")} AS v, w.w
       FROM ${p} a
       JOIN ${context.handle.name("properties.connection")} c ON c.connection = a.connection
       JOIN members m ON m.entity = c.connection.entity AND m.bus = c.bus
@@ -326,9 +327,9 @@ export function resultsSql(context: QueryContext, parts: ResultParts): string {
   if (parts.generators) {
     const pMaxPu = context.handle.name("attributes.p_max_pu");
     ctes.push(`
-      g AS (SELECT entity, bus, coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator'),
+      g AS (SELECT entity, bus, sign, coalesce(capacity_opt, capacity) AS cap FROM members WHERE ctype = 'Generator'),
       gp AS (
-        SELECT a.connection.entity AS entity, a.snapshot, a.value FROM ${p} a JOIN g ON g.entity = a.connection.entity
+        SELECT a.connection.entity AS entity, a.snapshot, g.sign * a.value AS value FROM ${p} a JOIN g ON g.entity = a.connection.entity
         WHERE ${span("a.snapshot")}
       ),
       pms AS (

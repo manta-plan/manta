@@ -99,6 +99,57 @@ describe("built-in queries", () => {
     expect(compiled).toContain("IS DISTINCT FROM 'load'");
   });
 
+  const sqlOf = (name: string) => BUILT_IN_QUERIES.find((query) => query.name === name)!.sql;
+  const INJECTION =
+    "CASE WHEN e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN coalesce(e.sign, CASE WHEN e.ctype = 'Load' THEN -1 ELSE 1 END) * p.value ELSE -p.value END AS p";
+
+  it.each(["supply", "load", "dispatch", "capture_price", "unserved_energy", "unserved_share"])(
+    "%s reads flows as bus injection, with PyPSA's sign",
+    (name) => {
+      expect(sqlOf(name), `${name} scales a shedding generator's kW by its sign`).toContain(
+        INJECTION,
+      );
+      expect(sqlOf(name), `${name} keeps PyPSA's p as p_raw`).toContain("p.value AS p_raw");
+    },
+  );
+
+  it.each([
+    ["withdrawal", "-g.p * t.w / 1e6 AS value"],
+    ["load", "-g.p / 1e3 AS value"],
+    ["demand_weighted_price", "sum(-l.p * t.w) AS w"],
+    ["merit_order", "-g.p / 1e3 AS demand"],
+    ["residual_load", "sum(-g.p) / 1e3 AS gw"],
+    ["cost_per_mwh", "sum(-g.p * t.w) AS mwh"],
+    ["unserved_share", "sum(-p) AS mw"],
+  ])("%s counts a load's demand as its negative injection", (name, demand) => {
+    expect(sqlOf(name), `${name} negates the load's injection`).toContain(demand);
+  });
+
+  it("counts a link's merit-order demand at its input, where it draws power", () => {
+    expect(sqlOf("merit_order"), "a link draws where its injection is negative").toContain(
+      "WHERE g.p < 0 AND ob.carrier <> g.bus_carrier",
+    );
+  });
+
+  it.each(["energy_balance", "power_balance", "energy_flow"])(
+    "%s signs one-ports by type, so a link's port 0 stays at -p",
+    (name) => {
+      expect(sqlOf(name), `${name} takes -p for links`).toMatch(
+        /CASE WHEN \w+\.ctype IN \('Generator', 'StorageUnit', 'Store', 'Load'\)[\s\S]*?ELSE -p\.value END/,
+      );
+      expect(sqlOf(name), `${name} decides by type, not port`).not.toMatch(/ctype = 'Link' THEN -p/);
+    },
+  );
+
+  it.each(["component_costs", "carrier_costs", "lcoe"])(
+    "%s charges marginal cost on PyPSA's raw p",
+    (name) => {
+      expect(sqlOf(name), `${name} Opex reads p_raw`).toContain(
+        "coalesce(ms.value, mk.value, 0) * x.p_raw * t.w",
+      );
+    },
+  );
+
   it("takes the cost of a carrier's generators only into its LCOE", () => {
     const sql = BUILT_IN_QUERIES.find((query) => query.name === "lcoe")!.sql;
     expect(sql, "lcoe filters COSTS to generators").toContain("WHERE component = 'Generator'");

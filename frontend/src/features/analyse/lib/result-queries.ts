@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { injection } from "../../project/lib/record-server/power-sql";
 import { viewName } from "../../project/lib/record-server/view-names";
 import { DEFAULT_CARRIER_ROLES, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
 
@@ -109,10 +110,12 @@ const SNAPSHOTS = `SELECT s.snapshot, @period_text(s.snapshot) AS period, coales
     FROM dimensions.snapshot s
     LEFT JOIN attributes.snapshot_weighting_generators w ON w.snapshot = s.snapshot`;
 
-/** Power (MW) at an entity's own bus, or at a link's (or line's) input, with its type, carrier and location. */
+/** Power (MW) at an entity's own bus, or at a link's (or line's) input, with its type, carrier and location: `p` is what enters that bus (a load's demand is its negative), `p_raw` PyPSA's p. */
 const flows = (
   ctypes: string[],
-) => `SELECT p.connection, p.connection.entity AS entity, e.ctype, e.carrier, bl.location AS bus, bl.carrier AS bus_carrier, pc.bus AS bus_id, p.snapshot, p.value AS p
+) => `SELECT p.connection, p.connection.entity AS entity, e.ctype, e.carrier, bl.location AS bus, bl.carrier AS bus_carrier, pc.bus AS bus_id, p.snapshot,
+        ${injection("e", "p.value")} AS p,
+        p.value AS p_raw
     FROM attributes.p p
     JOIN properties.connection pc ON pc.connection = p.connection
     JOIN properties.entity e ON e.entity = p.connection.entity
@@ -161,7 +164,7 @@ const COSTS = `WITH t AS (
   WHERE e.carrier IS DISTINCT FROM @shedding_carrier
   UNION ALL
   -- Opex: marginal_cost × power × hours (a series, or a constant for every snapshot).
-  SELECT t.period, x.bus, x.ctype, x.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * x.p * t.w)
+  SELECT t.period, x.bus, x.ctype, x.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * x.p_raw * t.w)
   FROM x
   JOIN t ON t.snapshot = x.snapshot
   LEFT JOIN attributes.marginal_cost ms ON ms.entity = x.entity AND ms.snapshot = x.snapshot
@@ -175,9 +178,7 @@ WITH t AS (
 )
 SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
     e.ctype AS component, e.carrier,
-    CASE WHEN e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load')
-        THEN coalesce(e.sign, CASE WHEN e.ctype = 'Load' THEN -1 ELSE 1 END) * p.value
-        ELSE -p.value END * ${scale} AS value,
+    ${injection("e", "p.value")} * ${scale} AS value,
     t.w
 FROM attributes.p p
 JOIN properties.connection pc ON pc.connection = p.connection
@@ -259,7 +260,7 @@ const LOAD_AND_AVAILABLE = `t AS (
 ), a AS (
     ${ACTIVE}
 ), l AS (
-    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw, any_value(t.w) AS w
+    SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(-g.p) / 1e3 AS gw, any_value(t.w) AS w
     FROM (
         ${flows(["Load"])}
     ) g
@@ -352,7 +353,7 @@ WITH g AS (
 ), t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, g.bus, g.carrier, g.p * t.w / 1e6 AS value, t.w
+SELECT t.period, t.snapshot, g.bus, g.carrier, -g.p * t.w / 1e6 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
   }),
   builtIn({
@@ -398,7 +399,7 @@ WITH g AS (
 ), t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, g.p / 1e3 AS value, t.w
+SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, -g.p / 1e3 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
   }),
   builtIn({
@@ -450,8 +451,8 @@ WITH l AS (
     FROM attributes.marginal_price m
 )
 SELECT t.period, l.bus, l.bus_carrier,
-    sum(pr.value * l.p * t.w) / nullif(sum(l.p * t.w), 0) AS value,
-    sum(l.p * t.w) AS w
+    sum(pr.value * -l.p * t.w) / nullif(sum(-l.p * t.w), 0) AS value,
+    sum(-l.p * t.w) AS w
 FROM l
 JOIN t ON t.snapshot = l.snapshot
 JOIN pr ON pr.snapshot = l.snapshot AND pr.bus_id = l.bus_id
@@ -683,7 +684,7 @@ WITH t AS (
     SELECT period, snapshot, max(cost) AS price FROM s GROUP BY ALL
 ), d AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, coalesce(g.carrier, 'load') AS carrier,
-        g.p / 1e3 AS demand, cap.price AS price, t.w
+        -g.p / 1e3 AS demand, cap.price AS price, t.w
     FROM (
         ${flows(["Load"])}
     ) g
@@ -691,7 +692,7 @@ WITH t AS (
     JOIN cap ON cap.period = t.period AND cap.snapshot = g.snapshot
     UNION ALL
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, g.carrier,
-        g.p / 1e3, mp.value * coalesce(ef.value, 1), t.w
+        -g.p / 1e3, mp.value * coalesce(ef.value, 1), t.w
     FROM (
         ${flows(["Link"])}
     ) g
@@ -700,7 +701,7 @@ WITH t AS (
     JOIN manta.bus_location ob ON ob.bus = oc.bus
     JOIN attributes.marginal_price mp ON mp.bus = oc.bus AND mp.snapshot = g.snapshot
     LEFT JOIN attributes.efficiency ef ON ef.connection = oc.connection AND ef.snapshot.timestep IS NULL
-    WHERE g.p > 0 AND ob.carrier <> g.bus_carrier
+    WHERE g.p < 0 AND ob.carrier <> g.bus_carrier
 )
 SELECT period, snapshot, bus, bus_carrier, carrier, q.quantity,
     CASE q.quantity WHEN 'Available' THEN available WHEN 'Generated' THEN generated ELSE available * cost END AS value, w
@@ -1076,7 +1077,7 @@ WITH c AS (
     )
     GROUP BY period
 ), d AS (
-    SELECT t.period, sum(g.p * t.w) AS mwh
+    SELECT t.period, sum(-g.p * t.w) AS mwh
     FROM (
         ${flows(["Load"])}
     ) g
@@ -1262,7 +1263,7 @@ WITH ${LOAD_AND_AVAILABLE}, f AS (
         GROUP BY 1
     ) l ON l.entity = n.entity
     WHERE e.ctype IN ('Generator', 'StorageUnit')
-        AND e.carrier NOT IN @variable_carriers AND e.carrier <> @shedding_carrier
+        AND e.carrier NOT IN @variable_carriers AND e.carrier IS DISTINCT FROM @shedding_carrier
     GROUP BY ALL
 ), s AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw
@@ -1304,7 +1305,7 @@ LEFT JOIN s ON s.period = b.period AND s.snapshot = b.snapshot AND s.bus = b.bus
 WITH t AS (
     ${SNAPSHOTS}
 ), l AS (
-    SELECT snapshot, bus, sum(p) AS mw FROM (
+    SELECT snapshot, bus, sum(-p) AS mw FROM (
         ${flows(["Load"])}
     ) GROUP BY ALL
 ), s AS (
@@ -1375,7 +1376,7 @@ FROM (
       "Lines, transformers and every link between locations are left out: they move energy between places, not between carriers.",
       "A bus carrier with only stores attached (a storage bus, such as a battery) is left out with every technology that has a port on it.",
       "A technology named like its bus carrier becomes `<carrier> supply` or `<carrier> demand`, so it does not point at itself.",
-      "A link's ports count at −p, other components at sign × p, as in PyPSA's energy balance.",
+      "One-ports (generators, storage units, stores, loads) count at sign × p, every port of other components at −p, as in PyPSA's energy balance.",
       PER_YEAR,
       LOCATION,
     ],
@@ -1383,7 +1384,8 @@ FROM (
 WITH t AS (
     ${SNAPSHOTS}
 ), ports AS (
-    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, e.carrier, e.sign, bl.location, bl.carrier AS bus_carrier
+    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, e.carrier,
+        e.sign, bl.location, bl.carrier AS bus_carrier
     FROM properties.connection pc
     JOIN properties.entity e ON e.entity = pc.connection.entity
     JOIN manta.bus_location bl ON bl.bus = pc.bus
@@ -1402,7 +1404,7 @@ WITH t AS (
 ), net AS (
     SELECT t.period, x.location AS bus, x.bus_carrier, x.ctype,
         coalesce(x.carrier, CASE x.ctype WHEN 'Load' THEN 'demand' ELSE lower(x.ctype) END) AS carrier,
-        sum(CASE WHEN x.ctype = 'Link' THEN -p.value ELSE x.sign * p.value END * t.w) / 1e6 AS value
+        sum(${injection("x", "p.value")} * t.w) / 1e6 AS value
     FROM attributes.p p
     JOIN ports x ON x.connection = p.connection
     JOIN t ON t.snapshot = p.snapshot
