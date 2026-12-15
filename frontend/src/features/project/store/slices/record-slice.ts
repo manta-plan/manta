@@ -8,10 +8,7 @@ import {
   reconnectRecord,
 } from "../../lib/record-server/client";
 import {
-  getCarriers,
-  getEntityCounts,
-  getLocationZones,
-  getLocations,
+  getSetup,
   getScenarioChanges,
   getScenarioChangeValues,
 } from "../../lib/record-server/queries";
@@ -21,6 +18,7 @@ import {
   withNewRevisions,
 } from "../../lib/record-server/record-info";
 import { RecordHandle } from "../../lib/record-server/handle";
+import { likelyDashboardResult } from "../../../analyse/lib/initial-result";
 import { initialScenario, revisionId, writeScenarioToUrl } from "../../lib/record-scenarios";
 import type { RecordInfo } from "../../lib/record-server/types";
 import { type ProjectStoreGet, type ProjectStoreSet, type LoadedRecord } from "../types";
@@ -78,11 +76,8 @@ async function fetchScenario(
   scenario: string | null,
 ): Promise<ScenarioParts> {
   const handle = recordHandle.withRevision(revisionId(info, scenario));
-  const [carriers, entityCounts, locations, zones, changes] = await Promise.all([
-    getCarriers(handle),
-    getEntityCounts(handle),
-    getLocations(handle),
-    getLocationZones(handle),
+  const [{ carriers, entityCounts, locations, zones }, changes] = await Promise.all([
+    getSetup(handle),
     scenario ? getScenarioChangeValues(handle, scenario) : Promise.resolve(new Map()),
   ]);
   return {
@@ -114,7 +109,7 @@ async function fetchRecord(
     diffs,
     signal,
   );
-  const scenario = initialScenario(opened);
+  const scenario = initialScenario(opened, likelyDashboardResult(opened, window.location.pathname));
   const info = await withRevisionOpen(recordHandle, opened, scenario);
   const parts = await fetchScenario(recordHandle, info, scenario);
   const scenarioChanges = await getScenarioChanges(parts.handle, changedScenarios(info));

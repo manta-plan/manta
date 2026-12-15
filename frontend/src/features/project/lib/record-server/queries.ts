@@ -25,24 +25,33 @@ import type {
 // Typed reads of the record, in a revision's registration (its RecordHandle).
 // Every read runs in the session (serverQuery), so only the result travels.
 
-export function getCarriers(handle: RecordHandle): Promise<Carrier[]> {
-  return handle.serverQuery<Carrier>(
-    `SELECT carrier, color, nice_name AS "niceName" FROM ${handle.name("properties.carrier")}`,
-  );
-}
+const carriersSql = (handle: RecordHandle) =>
+  `SELECT carrier, color, nice_name AS "niceName" FROM ${handle.name("properties.carrier")}`;
+const entityCountsSql = (handle: RecordHandle) =>
+  `SELECT ctype, carrier, count(*) AS entities FROM ${handle.name("properties.entity")} GROUP BY ALL ORDER BY ALL`;
+const locationsSql = (handle: RecordHandle) =>
+  `FROM ${handle.name("manta.locations")} ORDER BY location`;
+const locationZonesSql = (handle: RecordHandle) => `FROM ${handle.name("manta.location_zones")}`;
 
-export function getEntityCounts(handle: RecordHandle): Promise<EntityCount[]> {
-  return handle.serverQuery<EntityCount>(
-    `SELECT ctype, carrier, count(*) AS entities FROM ${handle.name("properties.entity")} GROUP BY ALL ORDER BY ALL`,
-  );
-}
-
-export function getLocations(handle: RecordHandle): Promise<Location[]> {
-  return handle.serverQuery<Location>(`FROM ${handle.name("manta.locations")} ORDER BY location`);
-}
-
-export function getLocationZones(handle: RecordHandle): Promise<LocationZone[]> {
-  return handle.serverQuery<LocationZone>(`FROM ${handle.name("manta.location_zones")}`);
+/** What a scenario's page needs at once: its carriers, entity counts, locations and zones, in one request. */
+export async function getSetup(handle: RecordHandle): Promise<{
+  carriers: Carrier[];
+  entityCounts: EntityCount[];
+  locations: Location[];
+  zones: LocationZone[];
+}> {
+  const [carriers, entityCounts, locations, zones] = await handle.serverQueries([
+    carriersSql(handle),
+    entityCountsSql(handle),
+    locationsSql(handle),
+    locationZonesSql(handle),
+  ]);
+  return {
+    carriers: carriers as Carrier[],
+    entityCounts: entityCounts as EntityCount[],
+    locations: locations as Location[],
+    zones: zones as LocationZone[],
+  };
 }
 
 // Entities with where each is: its bus's location, a branch's input location
