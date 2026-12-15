@@ -12,93 +12,80 @@ SPDX-License-Identifier: CC-BY-4.0
 # Start and follow a run
 
 This guide shows how to start a run of a [playbook](../user-guide/playbooks.md) in the web app and follow its status and log.
-You need a Manta account, the web address of your Manta app, and a project with a copy of the data record you want to run on.
+It assumes you have a Manta account and have prepared the scenario you want to run in the **Build** tab of the app.
 
 !!! note "What the web app supports today"
 
-    A run starts from a saved scenario of the data record, or from its base case, which is the default.
-    A draft that you have not saved to the project is not in the list of scenarios.
-    Manta refuses a run on a data record that the project has no copy of.
-    When you first sign in, Manta can create **Croatia & Slovenia future energy plan** with a copy of each example data record.
-    A project you create in the web app has no copies.
-    The web app shows the status of the run and of each step, and does not show the models a run produced.
-
-## Sign in
-
-1. Open Manta in your browser.
-   The sign-in page opens.
-2. Enter your username and password, then select **Log In**.
-
-The **Projects** page opens.
-To sign out, select **Log out** in the top right corner of the **Projects** page.
-
-## Open the Run tab
-
-1. On the **Projects** page, select the project.
-   Its **Model** tab opens.
-2. Select the **Run** tab at the top of the page.
-
-The **Runs** page opens, with the runs of this project.
+    Currently, a run starts from a saved [scenario](../user-guide/concepts.md#scenario) (the model plus a set of changes), or from the base case if you pick none.
+    To run a draft scenario, save it to the project first.
+    We plan to let you open a run's results from the **Run** tab and to run a finished run again, as the [table of stages](../roadmap/index.md#what-the-web-app-supports-today) shows.
 
 ## Start a run
 
-1. Select **New run**.
+1. Open the **Run** tab of your project.
+   Select **New run** in the top-right corner or select the `+` button at the top of the **Runs** pane on the left.
    The **Create a new run** dialog opens.
-2. In **Data record**, pick the data record to run on.
-3. In **Scenario**, pick the saved scenario to start from.
-   It starts on the base case. The text under it says whether the run starts from the base case or from the saved scenario, with its changes.
-4. In **Playbook**, pick a playbook.
-   The canvas shows its steps from left to right, set to the playbook's default settings.
-5. If the playbook has inputs, such as **Expansion Mode**, set a value for each under **Playbook**.
-   Each input starts at the default that the playbook gives it.
-   The canvas shows only the steps that run with these values.
-6. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
-   A setting that the playbook sets for the step is greyed out, because a run cannot change it.
-   The solver's **Threads** setting is greyed out too when block containers have a CPU limit.
-   If a playbook input sets it, the note under the setting names that input, so you can change the input instead.
-7. Select **Create run**.
+1. In **Scenario**, pick the saved scenario to start from.
+   **Scenario** defaults to the base case.
+1. In **Playbook**, pick a [playbook](../user-guide/playbooks.md).
+   If the playbook has settings, such as **Expansion Mode**, these will appear in the dialog for you to set.
+   They will also be available to update after you press **Create Run**.
+1. Once you select **Create Run**, the run page appears, showing the steps of the playbook to be run as a flow diagram from left to right.
+   Each step runs one analysis block, which is a unit of work such as solving the model.
+1. To change the settings of a step, select the step on the canvas, then edit its settings below the canvas.
+   A setting that the playbook sets for the step in advance is greyed out, because a run cannot change it.
+   Our default playbooks have several pre-set settings to limit load on our servers.
+   When a playbook _input_ sets a greyed-out setting, the note under the setting names that input, so you can change the input instead.
+1. Select **start run** to queue a run.
+   Manta starts the run and adds it to the **Recent runs** table.
 
-Manta checks the inputs and settings before it starts the run.
-If it finds problems, the dialog lists every one of them, so you can fix them and select **Create run** again.
-To start again from the playbook's defaults, select **Use playbook defaults**.
-Once the inputs and settings pass the check, Manta starts the run and adds it to the **Recent runs** table.
+!!! note "Validating inputs"
+    Manta checks the inputs and settings while you are typing.
+    If it finds problems, they appear next to the problematic settings.
+    If you're unsure what the default value is for a setting, you can select **reset** at the setting level to return to it.
+    Manta may also find issues after you select **start run**, which will appear as messages in the dialog box at the bottom of the page.
 
-Manta limits how many unfinished runs you can have at once, counted over all of your projects, whether each is queued or running.
-At that limit, Manta does not start the run and shows a message that says so.
-Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **Create run** again.
+!!! note "Run limits"
+    Manta limits how many of your runs can be queued or running at once, counted over all of your projects.
+    At that limit, Manta does not start the run and shows a message that says so.
+    Wait for one of your runs to finish, or [stop one](#stop-a-run), then select **Create run** again.
 
 ## Follow a run
 
 The **Recent runs** table lists each run with its scenario and its number among that scenario's runs, such as **Base case #2**, its status, the time you created it, and its duration.
-The duration counts from when the run began to run, not from when you created it, so the time a run spent queued is not part of it.
+The duration counts from when the run started, not from when you created it or queued it.
 For a run that is still running, the duration is the time it has taken so far.
-The counters above the table show how many runs the project has and how many are running, completed, or scheduled.
+The counters above the table show the project's **Total Runs** and how many runs **Succeeded**, are **In Progress**, or **Failed**.
 
 Manta runs a limited number of playbooks at once.
 A run started beyond that number has the status **Queued** and starts once another run finishes.
+It then has the status **Pending** while Manta prepares to start it, then **Running**.
 While a run in the table is not finished, the statuses update on their own.
 
 Manta also limits how long a run may take.
-A run that takes longer is stopped and has the status **Timed Out**, which tells it from a run that **Failed** for another reason.
+Manta stops a run that takes longer and gives it the status **Timed Out**, so you can tell it apart from a run that **Failed** for another reason.
 
-A run whose service stopped before the run finished gets the status **Crashed** a few minutes later.
-A crashed run no longer counts toward your limit, so you can start it again.
+If the process that runs a playbook stops before the run finishes, the run gets the status **Crashed** a few minutes later.
+A crashed run no longer counts toward your limit, so you can start a new run in its place.
+The new run reuses the output of each step that finished before the crash.
 
-In the steps of a run, a step labelled **Reused** did not run its block: it took the output of an earlier run with the same block, settings, and input, and the label links to that run while it still exists.
+Manta reuses the output of a step when an earlier run already wrote it with the same block, settings, and input.
+So when you run a playbook again with one setting changed, only the step with that setting and the steps after it run again.
+In the steps of a run, a reused step is labelled **Reused**.
+The label links to the run that wrote the output, while that run still exists.
 
 - To see the latest status of every run right away, select **Refresh**.
-- To list only runs with certain statuses, pick them from the **All statuses** list above the table.
-- To find a specific run, enter part of its playbook name, a scenario name, a data record name or a run UUID in the search box, and press Enter.
-  The search and the status filter apply together.
+- To find a specific run, enter part of its playbook name, its scenario name, its data record name, or its run unique ID in the search box, and press Enter.
 
 ## Stop a run
 
-You can stop a run that is queued, pending, or running.
-A stopped run has no result and cannot be resumed, so start a new run if you need its result later.
+You can stop a run whose status is **Queued**, **Pending**, or **Running**.
+A stopped run has no result and cannot be resumed.
+To finish it later, start a new run with the same settings; it will reuse the output of each step that finished before you stopped it, if those are available.
+There are two ways to stop a run:
 
-1. In the **Recent runs** table, select **Stop** in the **Actions** column of the run.
-   On the page of a run, **Stop** is in the top right corner.
-2. In the **Stop Run** dialog, select **Stop run**.
+1. Select your run from the **Runs** section on the left and select **Stop** in the top-right corner.
+1. Find your run the **Recent runs** table in the overall **Run Workspace** and select **Stop** in the **Actions** column of the run.
 
 Manta stops a queued run at once.
 Its status changes to **Cancelled**.
@@ -110,14 +97,12 @@ The run keeps its result.
 
 ## Read the log of a run
 
-1. In the **Recent runs** table, select the arrow in the **Actions** column of the run.
-   Its details open below it.
-2. Read the run UUID, the project UUID, the status, and the log of the run.
-   The **Playbook** tab is open first and shows the messages of the playbook itself, without the messages of its blocks.
-3. To read the log of one block, such as a solver log or the traceback of a failed block, select the tab with the name of its step.
-   A skipped step and a step that runs a nested playbook have no tab.
+1. In the **Recent runs** table in the overall **Run Workspace**, select the arrow in the **Actions** column of the run.
+   The run's details open below it.
+2. Here you'll see the run and project unique IDs (UUIDs), the current status of the run, and the log of each step.
+   The **Playbook** log tab is open by default and shows the log messages of the playbook itself.
+3. To read the log of one step, such as a solver log or the traceback of a failed block, select the tab with the name of its step.
+   A skipped step and a step that runs a nested playbook have no log tab.
 4. To fetch the latest lines of the log you have open, select **Refresh** in the details.
 
-Each log lists its messages in the order the run wrote them.
-Each message starts with the time the run wrote it, in UTC, such as `[2026-12-09 08:07:59 UTC]`.
-The run that comes with the example project has no times in its log.
+Each log lists its messages in the order the run wrote them, starting with the time the message was logged (e.g., `[2026-12-09 08:07:59 UTC]`).

@@ -21,8 +21,10 @@ inputs:
     default: 2050
     description: The investment period that overnight expansion decides what to build for.
   time_segments:
-    type: number
+    type: integer
     default: 730
+    minimum: 1
+    maximum: 1000
     description: Group each period into this many stretches of similar conditions, and solve capacity expansion by them. Each period needs at least this many snapshots.
 
 steps:

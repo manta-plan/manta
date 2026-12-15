@@ -26,6 +26,32 @@ EXAMPLE_RUN_SNAPSHOT = {
 }
 """The part of EXAMPLE_RUN kept as its Run.snapshot. The rest has columns of its own."""
 
+_PYPSA_EUR = (
+    "Built with PyPSA-Eur (CC-BY-4.0, The PyPSA-Eur Authors) with this [configuration]"
+    "(https://github.com/open-energy-transition/pypsa-eur/blob/dev/pypsa-eur-datarecords/config/"
+    "test/config.keep-assets-perfect-hr-si.yaml). For the data sources used in PyPSA-Eur, refer "
+    "to the [data inventory]"
+    "(https://pypsa-eur.readthedocs.io/en/latest/data_sources/#data-inventory)."
+)
+_PROCESSED_BY_MANTA = "Processed by the Manta team (CC-BY-4.0, Manta contributors)."
+_PYPSA_DOCS = "From the [PyPSA documentation](https://docs.pypsa.org/latest/examples/{page}/) "
+_PYPSA_CONTRIBUTORS = "(CC-BY-4.0, PyPSA Contributors)."
+
+EXAMPLE_STORE_DESCRIPTIONS = {
+    "HRV-SVN-aggregated": "The model the perfect-foresight solve receives, and its results. "
+    f"{_PYPSA_EUR} {_PROCESSED_BY_MANTA}",
+    "HRV-SVN-full-res": f"Unsolved, for the weather year 2013 only. {_PYPSA_EUR}",
+    "HRV-SVN-full-res-incl-results": "Inputs for the weather year 2013, and the results of one "
+    f"capacity-expansion-plus-dispatch run. {_PYPSA_EUR} {_PROCESSED_BY_MANTA}",
+    "ac-dc-meshed": "A small example that solves in under a second. "
+    f"{_PYPSA_DOCS.format(page='ac-dc-lopf')}{_PYPSA_CONTRIBUTORS}",
+    "model-energy": "A single-node capacity expansion example. "
+    f"{_PYPSA_DOCS.format(page='capacity-expansion-planning-single-node')}{_PYPSA_CONTRIBUTORS}",
+}
+"""The description, with the attribution of its source data, of each example store that
+needs one, in Markdown. It replaces the description in the store's `store.json`, so the
+example projects copied before the attribution existed show it too."""
+
 ADMIN_USERNAME = "manta-admin"
 ADMIN_IDP_SUBJECT = "0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41"
 """manta-admin's Keycloak id, pinned in docker/conf/manta-realm.json so the user can be

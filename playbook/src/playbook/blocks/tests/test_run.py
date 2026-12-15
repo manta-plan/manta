@@ -38,8 +38,8 @@ EVERY_MEMBER = [(period, scenario) for period in (2030, 2050) for scenario in ("
     ("selection", "label", "bumped"),
     [
         ({}, "ran", {(2030, "low"), (2050, "low"), (2030, "high"), (2050, "high")}),
-        ({"period": "2050"}, "ran[no period]", {(2050, "low"), (2050, "high")}),
-        ({"period": "2030", "scenario": "high"}, "ran[no period][no scenario]", {(2030, "high")}),
+        ({"period": 2050}, "ran[no period]", {(2050, "low"), (2050, "high")}),
+        ({"period": 2030, "scenario": "high"}, "ran[no period][no scenario]", {(2030, "high")}),
     ],
 )
 def test_a_block_sees_no_selected_dimension_and_writes_at_the_selected_members(
@@ -53,7 +53,7 @@ def test_a_block_sees_no_selected_dimension_and_writes_at_the_selected_members(
     assert values(result) == {(*key, "a"): float(key in bumped) for key in EVERY_MEMBER}
 
 
-@pytest.mark.parametrize("selection", [{}, {"period": "2050"}, {"scenario": "high"}])
+@pytest.mark.parametrize("selection", [{}, {"period": 2050}, {"scenario": "high"}])
 def test_an_attribute_over_no_selected_dimension_is_written_for_every_member(
     initial_revision, selection
 ):
@@ -62,7 +62,7 @@ def test_an_attribute_over_no_selected_dimension_is_written_for_every_member(
 
 
 def test_a_block_writing_the_whole_revision_keeps_every_other_member(initial_revision):
-    revision = replace(initial_revision, selection={"period": "2050", "scenario": "high"})
+    revision = replace(initial_revision, selection={"period": 2050, "scenario": "high"})
     result = run_block_on(FakeWritesWhole, {}, revision)
 
     assert steps(result) == ["whole"]
@@ -95,7 +95,7 @@ class _BumpedWhere(_Bumped):
 def test_a_whole_record_is_written_at_the_selected_labels_or_at_every_label(
     initial_revision, where: str, outcome: AbstractContextManager
 ):
-    labels = {"period": "2050", "scenario": "high"}
+    labels = {"period": 2050, "scenario": "high"}
     with closing(Workspace()) as workspace:
         base = narrowed(open_revision(workspace, initial_revision), labels)
         source = _BumpedWhere(base.revision.record, base.labels, where)
@@ -106,8 +106,8 @@ def test_a_whole_record_is_written_at_the_selected_labels_or_at_every_label(
 @pytest.mark.parametrize(
     ("selection", "match"),
     [
-        ({"weather_year": "2010"}, "no dimension 'weather_year'"),
-        ({"period": "2045"}, "names a label the axis lacks"),
+        ({"weather_year": 2010}, "no dimension 'weather_year'"),
+        ({"period": 2045}, "names a label the axis lacks"),
         ({"period": "later"}, "'later' is no label of dimension 'period'"),
     ],
 )
@@ -122,13 +122,13 @@ def test_a_block_is_refused_the_dimensions_it_excludes(initial_revision):
 
 
 def test_a_block_runs_where_the_dimensions_it_excludes_are_selected(initial_revision):
-    revision = replace(initial_revision, selection={"period": "2030"})
+    revision = replace(initial_revision, selection={"period": 2030})
     result = run_block_on(FakeExcludesInvestmentPeriod, {}, revision)
     assert steps(result) == ["FakeExcludesInvestmentPeriod[no period]"]
 
 
 def test_a_block_that_is_not_selectable_is_refused_a_selection(initial_revision):
-    revision = replace(initial_revision, selection={"period": "2030"})
+    revision = replace(initial_revision, selection={"period": 2030})
     with pytest.raises(DataRecordError, match="run it on a step without a select"):
         run_block_on(FakeUnselectable, {}, revision)
 
@@ -172,14 +172,14 @@ def typed_revision(tmp_path: Path) -> Iterator[Revision]:
 @pytest.mark.parametrize(
     ("dim", "member", "label"),
     [
-        ("year", "2030", 2030),
+        ("year", 2030, 2030),
         ("weight", "0.5", 0.5),
         ("start", "2030-01-01T06:00:00", datetime(2030, 1, 1, 6)),
         ("node", "a", "a"),
         ("kind", "solar", "solar"),
     ],
 )
-def test_a_member_given_as_text_is_read_as_a_label_of_its_axis(typed_revision, dim, member, label):
+def test_a_member_is_read_as_a_label_of_its_axis(typed_revision, dim, member, label):
     assert narrowed(typed_revision, {dim: member}).labels == {dim: label}
 
 
@@ -187,6 +187,9 @@ def test_a_member_given_as_text_is_read_as_a_label_of_its_axis(typed_revision, d
     ("dim", "member", "match"),
     [
         ("year", "later", "'later' is no label of dimension 'year'"),
+        ("year", "2030", "'2030' is no label of dimension 'year', whose labels are of type BIGINT"),
+        ("node", 1, "1 is no label of dimension 'node', whose labels are of type VARCHAR"),
+        ("start", 2030, "2030 is no label of dimension 'start'"),
         ("start", "dawn", "'dawn' is no label of dimension 'start'"),
         ("pair", "2030-a", "Dimension 'pair' has labels of type STRUCT"),
     ],

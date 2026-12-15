@@ -321,6 +321,7 @@
                   "boolean": "#/$defs/BooleanInput",
                   "choice": "#/$defs/ChoiceInput",
                   "coordinate": "#/$defs/CoordinateInput",
+                  "integer": "#/$defs/IntegerInput",
                   "list": "#/$defs/ListInput",
                   "number": "#/$defs/NumberInput",
                   "string": "#/$defs/StringInput"
@@ -333,6 +334,9 @@
                 },
                 {
                   "$ref": "#/$defs/NumberInput"
+                },
+                {
+                  "$ref": "#/$defs/IntegerInput"
                 },
                 {
                   "$ref": "#/$defs/BooleanInput"
@@ -376,6 +380,114 @@
       "title": "InitialDataDoc",
       "type": "object"
     },
+    "IntegerInput": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "type": {
+          "const": "integer",
+          "title": "Type",
+          "type": "string"
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maximum"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "IntegerInput",
+      "type": "object"
+    },
+    "IntegerItem": {
+      "additionalProperties": false,
+      "description": "A whole number from `minimum` to `maximum`, both inclusive, when they are given.",
+      "properties": {
+        "type": {
+          "const": "integer",
+          "title": "Type",
+          "type": "string"
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maximum"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "IntegerItem",
+      "type": "object"
+    },
     "ListInput": {
       "additionalProperties": false,
       "description": "Entries that each fit `items`, such as `[2030, 2050]` for `items: {type: number}`.",
@@ -408,6 +520,7 @@
               "boolean": "#/$defs/BooleanItem",
               "choice": "#/$defs/ChoiceItem",
               "coordinate": "#/$defs/CoordinateItem",
+              "integer": "#/$defs/IntegerItem",
               "number": "#/$defs/NumberItem",
               "string": "#/$defs/StringItem"
             },
@@ -419,6 +532,9 @@
             },
             {
               "$ref": "#/$defs/NumberItem"
+            },
+            {
+              "$ref": "#/$defs/IntegerItem"
             },
             {
               "$ref": "#/$defs/BooleanItem"
@@ -478,6 +594,36 @@
           "title": "Type",
           "type": "string"
         },
+        "minimum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maximum"
+        },
         "default": {
           "anyOf": [
             {
@@ -502,11 +648,42 @@
     },
     "NumberItem": {
       "additionalProperties": false,
+      "description": "A number from `minimum` to `maximum`, both inclusive, when they are given.",
       "properties": {
         "type": {
           "const": "number",
           "title": "Type",
           "type": "string"
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Minimum"
+        },
+        "maximum": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maximum"
         }
       },
       "required": [
@@ -536,6 +713,7 @@
                   "choice": "#/$defs/ChoiceInput",
                   "coordinate": "#/$defs/CoordinateInput",
                   "dict": "#/$defs/DictInput",
+                  "integer": "#/$defs/IntegerInput",
                   "list": "#/$defs/ListInput",
                   "number": "#/$defs/NumberInput",
                   "string": "#/$defs/StringInput"
@@ -548,6 +726,9 @@
                 },
                 {
                   "$ref": "#/$defs/NumberInput"
+                },
+                {
+                  "$ref": "#/$defs/IntegerInput"
                 },
                 {
                   "$ref": "#/$defs/BooleanInput"

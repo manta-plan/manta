@@ -56,7 +56,7 @@ def _run(block_cls, config: dict, base: Revision, selection: Selection | None = 
 
 def _in(period: int) -> Selection:
     """The selection of a step that selects `period`."""
-    return {"period": str(period)}
+    return {"period": period}
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
@@ -131,6 +131,10 @@ def test_clustering_leaves_the_network_it_read_alone(single_period):
         ({"name": "agg", "n_hours": 3, "segments": 2}, "Exactly one"),
         ({"name": "agg"}, "Exactly one"),
         ({"n_hours": 3}, "name"),
+        ({"name": "agg", "n_hours": 0}, "n_hours"),
+        ({"name": "agg", "n_hours": 8785}, "n_hours"),
+        ({"name": "agg", "segments": 0}, "segments"),
+        ({"name": "agg", "segments": 8785}, "segments"),
     ],
 )
 def test_a_time_aggregation_is_named_and_made_one_way(config, match):
@@ -508,7 +512,7 @@ def cohorts(store_revision) -> Revision:
     rev = store_revision(n, "cohorts")
     decided = WorkingRecord(rev.record)
     decided.set("p_nom_opt", 0.0, entity="zero")
-    return narrowed(rev.store.commit(decided), {"period": "2040"})
+    return narrowed(rev.store.commit(decided), {"period": 2040})
 
 
 @pytest.mark.parametrize(
@@ -1065,9 +1069,7 @@ def test_a_rolling_horizon_must_move_forward():
         RollingHorizonDispatch({"optimize_config": {"horizon_hours": 4, "overlap_hours": 4}})
 
 
-def _dispatch_block(
-    hours: tuple[float, float], time_aggregation: str | None
-) -> RollingHorizonDispatch:
+def _dispatch_block(hours: tuple[int, int], time_aggregation: str | None) -> RollingHorizonDispatch:
     optimize_config = {"horizon_hours": hours[0], "overlap_hours": hours[1]}
     config = {"optimize_config": optimize_config, "aggregation": {"snapshot": time_aggregation}}
     return RollingHorizonDispatch(config)
@@ -1083,8 +1085,7 @@ def _window(hours, time_aggregation, weightings, network) -> dict[str, int]:
     [
         ((120, 96), None, [1.0] * 24, {"horizon": 120, "overlap": 96}),
         ((120, 96), None, [3.0] * 24, {"horizon": 40, "overlap": 32}),
-        ((1.5, 0.5), None, [0.5] * 24, {"horizon": 3, "overlap": 1}),
-        ((0.3, 0.1), None, [0.1] * 24, {"horizon": 3, "overlap": 1}),
+        ((2, 1), None, [0.5] * 24, {"horizon": 4, "overlap": 2}),
         ((4, 1), "agg", [3.0] * 24, {"horizon": 4, "overlap": 1}),
         ((4, 1), "agg", [1.0] * 23 + [2.0], {"horizon": 4, "overlap": 1}),
     ],
@@ -1115,7 +1116,6 @@ def test_a_rolling_horizon_keeps_a_limit_over_time_only_where_its_snapshots_fit_
         ((120, 96), None, [1.0] * 23 + [2.0], "The snapshots last \\[1.0, 2.0\\] hours"),
         ((10, 0), None, [3.0] * 24, "`horizon_hours` is 10, .* whole number of snapshots"),
         ((12, 4), None, [3.0] * 24, "`overlap_hours` is 4, .* whole number of snapshots"),
-        ((2.5, 0), "agg", [3.0] * 24, "`horizon_hours` is 2.5, .* whole number of clusters"),
     ],
 )
 def test_a_rolling_horizon_in_hours_refuses_snapshots_it_cannot_count(
@@ -1133,15 +1133,22 @@ def test_a_rolling_horizon_in_hours_refuses_snapshots_it_cannot_count(
         ("optimize_config.solver_options.dual_feasibility_tolerance", 1e-12),
         ("optimize_config.solver_options.random_seed", -1),
         ("optimize_config.solver_options.random_seed", 2**31),
+        ("optimize_config.solver_options.primal_feasibility_tolerance", 1e-2),
+        ("optimize_config.solver_options.dual_feasibility_tolerance", 1e-2),
         ("optimize_config.solver_options.threads", -1),
         ("optimize_config.transmission_losses.segments", 0),
+        ("optimize_config.transmission_losses.segments", 11),
         ("optimize_config.transmission_losses.mode", "secants"),
         ("optimize_config.horizon_hours", 0),
+        ("optimize_config.horizon_hours", 8785),
         ("optimize_config.overlap_hours", -1),
         ("preparation.load_shedding.marginal_cost", -1.0),
+        ("preparation.load_shedding.marginal_cost", 1.1e4),
         ("preparation.load_shedding.p_nom", -1.0),
-        ("preparation.load_shedding.sign", 0.0),
+        ("preparation.load_shedding.scale", 0.0),
+        ("preparation.load_shedding.scale", 1.1e6),
         ("preparation.clip_p_max_pu", -0.01),
+        ("preparation.clip_p_max_pu", 1.1),
     ],
 )
 def test_a_setting_the_solve_would_refuse_is_refused_as_config(setting, value):

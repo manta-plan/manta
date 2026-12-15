@@ -97,7 +97,7 @@ export function peaksCte(context: QueryContext, from: "members" | "entities", ha
     return `peaks AS (SELECT NULL::VARCHAR AS entity, NULL::DOUBLE AS peak WHERE false)`;
   return `peaks AS (
     SELECT a.entity, max(a.value) AS peak FROM ${context.handle.name("attributes.p_set")} a JOIN ${from} m ON m.entity = a.entity
-    WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot IS NULL OR (${spanCondition("a.snapshot", context.scope.period, context.scope.timeWindow)}))
+    WHERE m.ctype = 'Load'${from === "entities" ? " AND m.in_period" : ""} AND (a.snapshot.timestep IS NULL OR (${spanCondition("a.snapshot", context.scope.period, context.scope.timeWindow)}))
     GROUP BY 1)`;
 }
 

@@ -5,7 +5,7 @@
 from collections.abc import Mapping
 
 from fastapi import Depends, HTTPException
-from playbook.blocks import BlockSpec, Catalogue
+from playbook.blocks import BlockSpec, Catalogue, Selection
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
@@ -76,11 +76,15 @@ def _blocks_of(playbook: Playbook) -> dict[str, PlaybookBlockResult]:
 def _lacks_default(spec: InputSpec) -> bool:
     """Whether a run from the web app has no value for `spec`.
 
-    The web app cannot enter a list, a dict or a coordinate, so a run takes the default.
+    The web app cannot enter a list or a dict, so a run takes the default. It picks a
+    member for a coordinate input, but not for a coordinate entry of a dict.
     """
     if isinstance(spec, DictInput):
-        return any(sub.required or _lacks_default(sub) for sub in spec.properties.values())
-    return isinstance(spec, CoordinateInput | ListInput) and spec.default is None
+        return any(
+            sub.required or (isinstance(sub, CoordinateInput | ListInput) and sub.default is None)
+            for sub in spec.properties.values()
+        )
+    return isinstance(spec, ListInput) and spec.default is None
 
 
 def _check_input(playbook_name: str, name: str, spec: InputSpec) -> None:
@@ -219,6 +223,16 @@ def _skipped_step_paths(playbook: Playbook, planned: PlannedGroup) -> list[list[
     return skipped
 
 
+def _resolved_select(planned: PlannedGroup) -> dict[str, Selection]:
+    selections: dict[str, Selection] = {}
+    for step in walk_planned(planned):
+        parent = "/".join(step.path[:-1])
+        selection = {**selections.get(parent, {}), **step.select}
+        if selection:
+            selections["/".join(step.path)] = selection
+    return selections
+
+
 def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
     """Return the settings of each block step in `planned`, by the path of the step.
 
@@ -328,7 +342,11 @@ class PlaybookService:
         issues = self.find_config_issues(playbook_name, inputs, settings)
         if issues:
             return ValidatePlaybookConfigResult(
-                valid=False, issues=issues, skipped_steps=None, resolved_settings=None
+                valid=False,
+                issues=issues,
+                skipped_steps=None,
+                resolved_select=None,
+                resolved_settings=None,
             )
         playbook = self.run_playbook(playbook_name, settings)
         planned = plan(playbook, inputs)
@@ -336,6 +354,7 @@ class PlaybookService:
             valid=True,
             issues=[],
             skipped_steps=_skipped_step_paths(playbook, planned),
+            resolved_select=_resolved_select(planned),
             resolved_settings=_resolved_settings(planned),
         )
 

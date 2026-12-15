@@ -107,6 +107,17 @@ class UserRunResult(BaseModel):
     playbook: str
     status: str
     created_at: datetime
+    scenario: str | None = None
+    """As GetRunResult.scenario. None also when the runs were listed without the
+    store service."""
+
+    scenario_label: str | None = None
+    """The label of that scenario reference in the store, such as "Base case", as the
+    web app names the run. None when `scenario` is."""
+
+    number: int | None = None
+    """As GetRunResult.number, counting every run of the project, not only the listed
+    ones. None when `scenario` is."""
 
 
 class ListUserRunsResult(BaseModel):
