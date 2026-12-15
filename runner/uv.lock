@@ -546,12 +546,16 @@ wheels = [
 
 [[package]]
 name = "datarecord"
-version = "0.0.0"
-source = { git = "https://github.com/energy-models/datarecord?branch=chore%2Frelease-v0.1.0a4#8547ff285f81e660d750db4a86e3935c16939f84" }
+version = "0.1.0a4"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "duckdb" },
     { name = "mathspec" },
     { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/2a/e9/956dcfc96178f1f202413e8de7ebd461a23cf582e8f006a036056977ad9c/datarecord-0.1.0a4.tar.gz", hash = "sha256:713d4b1c10291eef73c07b019f4516d3b2f63d5a04bcdb643da6233155ba4e25", size = 200327, upload-time = "2026-12-14T17:01:08.067Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/91/59/49fd5e0f399ef21f450991ed625eec72845378df1608c4ddcef426b29401/datarecord-0.1.0a4-py3-none-any.whl", hash = "sha256:b179bba69d15feb876c983130449a0d6ba8565b9a7b996462f38930b5afb741f", size = 212130, upload-time = "2026-12-14T17:01:06.819Z" },
 ]
 
 [package.optional-dependencies]
@@ -1233,7 +1237,7 @@ run = [
 [package.metadata]
 requires-dist = [
     { name = "annotated-types", specifier = ">=0.6" },
-    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", git = "https://github.com/energy-models/datarecord?branch=chore%2Frelease-v0.1.0a4" },
+    { name = "datarecord", extras = ["remote"], marker = "extra == 'run'", specifier = "==0.1.0a4" },
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "lark", specifier = ">=1.2" },
     { name = "pydantic", specifier = ">=2" },

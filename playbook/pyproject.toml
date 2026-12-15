@@ -73,6 +73,3 @@ select = ["E", "F", "I", "UP", "B", "SIM", "S", "N"]
 "**/tests/**" = ["S101"]
 # F401: an `__init__.py` re-exports names without using them.
 "__init__.py" = ["F401"]
-
-[tool.uv.sources]
-datarecord = { git = "https://github.com/energy-models/datarecord", branch = "chore/release-v0.1.0a4" }
