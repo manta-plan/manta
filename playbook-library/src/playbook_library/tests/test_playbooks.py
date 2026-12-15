@@ -14,6 +14,7 @@ import pytest
 from playbook.blocks import BlockSpec
 from playbook.playbooks import Playbook, PlaybookHasIssuesError, find_playbook_issues, plan
 from playbook.playbooks.planner import PlannedBlock, walk_planned
+from playbook.playbooks.syntax import NumberItem
 
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
@@ -89,6 +90,36 @@ def test_a_shipped_playbook_has_no_issues_with_its_default_inputs(
     as_the_backend_sees_it, name, inputs
 ):
     assert as_the_backend_sees_it(name).find_issues(inputs) == []
+
+
+def _out_of_bounds() -> list[tuple[str, str, int | float, str]]:
+    """Each value one past a bound of a shipped playbook's input, with the message it gives."""
+    cases = []
+    for name, library_playbook in sorted(library_playbooks().items()):
+        for input_name, spec in library_playbook.doc.inputs.items():
+            if not isinstance(spec, NumberItem):
+                continue
+            if spec.minimum is not None:
+                below = spec.minimum - 1
+                cases.append(
+                    (name, input_name, below, f"{below} is less than the minimum {spec.minimum}")
+                )
+            if spec.maximum is not None:
+                above = spec.maximum + 1
+                cases.append(
+                    (name, input_name, above, f"{above} is greater than the maximum {spec.maximum}")
+                )
+    return cases
+
+
+@pytest.mark.parametrize(("name", "input_name", "value", "message"), _out_of_bounds())
+def test_a_shipped_playbook_refuses_an_input_out_of_its_bounds(
+    as_the_backend_sees_it, name, input_name, value, message
+):
+    issues = as_the_backend_sees_it(name).find_issues({input_name: value})
+    assert [(i.kind, i.input_path, i.message) for i in issues] == [
+        ("inputs", (input_name,), message)
+    ]
 
 
 @pytest.mark.pypsa

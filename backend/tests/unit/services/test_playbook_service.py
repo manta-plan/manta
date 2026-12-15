@@ -677,8 +677,10 @@ def test_find_config_issues_answers_settings_that_cannot_apply_with_issues(
         ({"hours": "many"}, ["hours"], "'many' is not a number"),
         ({}, ["hours"], "is required and has no value"),
         ({"hours": 3, "days": 1}, ["days"], "is not an input"),
+        ({"hours": 0}, ["hours"], "0 is less than the minimum 1"),
+        ({"hours": 24.5}, ["hours"], "24.5 is greater than the maximum 24"),
     ],
-    ids=["wrong-type", "missing-required", "unknown"],
+    ids=["wrong-type", "missing-required", "unknown", "below-minimum", "above-maximum"],
 )
 def test_find_config_issues_points_an_inputs_issue_at_its_input(
     inputs, input_path, message
@@ -687,7 +689,7 @@ def test_find_config_issues_points_an_inputs_issue_at_its_input(
     service = _service_of(
         {
             "name": "needs",
-            "inputs": {"hours": {"type": "number", "required": True}},
+            "inputs": {"hours": {"type": "number", "required": True, "minimum": 1, "maximum": 24}},
             "steps": [{"id": "cluster", "block": "time_partition"}],
         }
     )

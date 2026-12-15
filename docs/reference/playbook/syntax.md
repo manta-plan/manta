@@ -175,11 +175,12 @@ Each declaration has a `type` and optionally a `description`, `required`, and a 
 | `type` | Value | Other keys |
 | --- | --- | --- |
 | `string` | Text. | |
-| `number` | An integer or a float that is not NaN. `true` and `false` are not numbers. | |
+| `number` | A finite integer or float: not NaN or infinite. `true` and `false` are not numbers. | Optionally `minimum` and `maximum`, both inclusive. A value or `default` must lie within them. |
+| `integer` | A whole number, such as `730`. `730.0`, `730.5`, `true` and `false` are not integers. | Optionally `minimum` and `maximum`, both whole numbers and inclusive. A value or `default` must lie within them. |
 | `boolean` | `true` or `false`. | |
 | `choice` | One of `options`. | `options`, a list of one or more texts or numbers. A `default` other than `null` must be one of them. |
 | `coordinate` | One member of the dimension `dim`, such as `2050` of `period`. Text or a whole number, passed on as text. | `dim`, the name of the dimension. |
-| `list` | A list of values, each of the type `items` names. | `items`, the type of every entry: `{type: string}`, `{type: number}`, `{type: boolean}`, `{type: choice, options: [...]}`, or `{type: coordinate, dim: ...}`, with the same rules as an input of that type. A `default` must fit `items` entry by entry. |
+| `list` | A list of values, each of the type `items` names. | `items`, the type of every entry: `{type: string}`, `{type: number}`, `{type: integer}`, `{type: boolean}`, `{type: choice, options: [...]}`, or `{type: coordinate, dim: ...}`, with the same rules as an input of that type. A `default` must fit `items` entry by entry. |
 | `dict` | One value for each entry under `properties`. | `properties`, a mapping from the name of each entry to its declaration, of any type but `dict`. A `dict` has no `required` or `default` of its own. |
 
 A `dict` input groups inputs that belong together.
@@ -854,8 +855,8 @@ Each setting that neither its `with` nor a run sets takes the default of its blo
 
 | Name | File | Inputs | What it runs |
 | --- | --- | --- | --- |
-| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: a `number`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
-| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: a `number`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
+| `capacity-expansion` | [`capacity_expansion.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `period`: a `coordinate` of `period`, with `2050` as the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with one capacity expansion block, chosen by `expansion_mode`. Overnight expansion builds for the investment period `period`. |
+| `capacity-expansion-plus-dispatch` | [`capacity_expansion_plus_dispatch.yaml`](https://github.com/manta-plan/manta/blob/main/playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml) | `expansion_mode`: `overnight`, `myopic`, or `perfect`, with `overnight` as the default. `dispatch_period`: a `coordinate` of `period`, with `2050` as the default. `solver_name`: `highs`, the only option and the default. `time_segments`: an `integer` from `1` to `1000`, with `730` as the default. | Aggregates the time series, then optimises capacities with the block that `expansion_mode` picks, and runs a rolling horizon dispatch of the investment period `dispatch_period`. |
 
 Both playbooks set their aggregation in `with`.
 Each capacity expansion block merges the buses by `country` and the assets by `technology_group`.

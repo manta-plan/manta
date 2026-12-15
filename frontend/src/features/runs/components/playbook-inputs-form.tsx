@@ -7,6 +7,7 @@ import { FormSelect } from "../../../components/form-select";
 import { withKey } from "../../../utils/jsonObject";
 import { humanize } from "../../../utils/jsonSchema";
 import type { InputSpec, RunInputs } from "../../../utils/playbookTypes";
+import { boundProblem } from "../../playbook-config/inputs";
 import { toSentence } from "../run-draft";
 
 const labelClassName = "text-surface-400 text-[11px] font-medium";
@@ -48,7 +49,7 @@ export function PlaybookInputsForm({
       {Object.entries(specs).map(([name, spec]) => (
         <InputField
           id={`${idPrefix}.${name}`}
-          issue={issues[name] ?? null}
+          issue={issues[name] ?? boundProblem(spec, value[name])}
           key={name}
           name={name}
           onChange={(next) => onChange(withKey(value, name, next))}
@@ -122,16 +123,18 @@ function InputField({ id, name, spec, value, onChange, issue }: InputFieldProps)
         value={chosen === null || chosen === undefined ? null : String(chosen)}
       />
     );
-  } else if (spec.type === "number") {
+  } else if (spec.type === "number" || spec.type === "integer") {
     field = (
       <input
         className={inputClassName}
         id={id}
+        max={spec.maximum ?? undefined}
+        min={spec.minimum ?? undefined}
         onChange={(event) =>
           onChange(event.target.value === "" ? undefined : Number(event.target.value))
         }
         placeholder={placeholder}
-        step="any"
+        step={spec.type === "integer" ? 1 : "any"}
         type="number"
         value={typeof value === "number" ? value : ""}
       />
