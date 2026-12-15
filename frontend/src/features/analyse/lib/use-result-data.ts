@@ -43,13 +43,18 @@ export function useResultRead<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
+  isQueued = false,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
-  return useRecordData(`analyse-${name}`, handle, args, read, {
-    revalidateIfStale: false,
-    keepPreviousData: keepPrevious,
-  });
+  return useRecordData(
+    `analyse-${name}`,
+    handle,
+    args,
+    read,
+    { revalidateIfStale: false, keepPreviousData: keepPrevious },
+    isQueued,
+  );
 }
 
 // ------------------------------------------------------------ Catalogue
@@ -173,6 +178,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     result,
     args,
     (handle) => resultSource.runQuery(handle, request!),
+    true,
     true,
   );
   return useMemo((): QueryState => {
