@@ -96,7 +96,7 @@ describe("aggregationText", () => {
         entity: ["technology_group"],
       }),
     ).toBe(
-      "This run grouped buses by `country`, assets by `technology_group` and snapshots by `seg_730`.\n\n" +
+      "This run grouped buses by `country`, assets by `technology_group`, and snapshots by `seg_730`.\n\n" +
         "Manta distributes the grouped results back to the original resolution using pre-set rules. Some values shown at the original resolution are therefore estimates.",
     );
   });
@@ -104,6 +104,12 @@ describe("aggregationText", () => {
   it("only names the dimensions that were grouped", () => {
     expect(aggregationText({ snapshot: ["agg_3h"] })).toContain(
       "This run grouped snapshots by `agg_3h`.",
+    );
+  });
+
+  it("joins two groups without a comma", () => {
+    expect(aggregationText({ bus: ["country"], entity: ["technology_group"] })).toContain(
+      "This run grouped buses by `country` and assets by `technology_group`.",
     );
   });
 });

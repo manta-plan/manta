@@ -63,9 +63,8 @@ const MERGED_BY: Record<MergedDim, string> = {
 };
 
 function listed(items: string[]): string {
-  return items.length < 2
-    ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  if (items.length < 3) return items.join(" and ");
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
 export function aggregationText(aggregation: SolveAggregation): string {
