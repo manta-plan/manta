@@ -10,9 +10,9 @@ import type { RecordHandle } from "./record-server/handle";
 // until they are saved to the project (see draft-save). A draft starts
 // from one of the record's scenarios (its parent) and lists changes to its
 // inputs, applied in order: an attribute changed (`set` on an attribute, for
-// one entity or those matching some properties, in the vocabulary of
-// datarecord's editing API) or a new entity. See `toChangeSet` for what the
-// backend is handed.
+// one entity, a list of entities or those matching some properties, in the
+// vocabulary of datarecord's editing API) or a new entity. See `toChangeSet`
+// for what the backend is handed.
 
 export type DraftChangeOp = "set" | "multiply" | "add";
 
@@ -24,11 +24,14 @@ export type DraftChangeOp = "set" | "multiply" | "add";
 export type PeriodScope = "built" | "active";
 
 /**
- * One entity, or every entity of a ctype matching a carrier and a location (either optional).
- * A filter holds the investment periods it applies to, as text (`[""]` when the record has none,
- * `BEFORE_PERIODS` for what was built before the first), and matches the entities its `scope`
- * puts in one of them. A filter without periods (made before they were kept) takes the period
- * shown; without a scope (made before it was kept), "active", as it matched then.
+ * One entity, a fixed list of entities, or every entity of a ctype matching a carrier and a
+ * location (either optional). A list holds the names of the rows a table showed, in their order,
+ * and the investment period the table showed them in (none when the record has no periods); it
+ * applies to each entity whole, in every period. A filter holds the investment periods it applies
+ * to, as text (`[""]` when the record has none, `BEFORE_PERIODS` for what was built before the
+ * first), and matches the entities its `scope` puts in one of them. A filter without periods
+ * (made before they were kept) takes the period shown; without a scope (made before it was
+ * kept), "active", as it matched then.
  */
 export type DraftChangeTarget =
   | {
@@ -39,6 +42,12 @@ export type DraftChangeTarget =
       location: string | null;
     }
   | {
+      kind: "entities";
+      entities: string[];
+      ctype: string;
+      period?: string;
+    }
+  | {
       kind: "filter";
       ctype: string;
       carrier: string | null;
@@ -47,7 +56,11 @@ export type DraftChangeTarget =
       scope?: PeriodScope;
     };
 
+export type DraftEntityTarget = Extract<DraftChangeTarget, { kind: "entity" }>;
+export type DraftListTarget = Extract<DraftChangeTarget, { kind: "entities" }>;
 export type DraftFilterTarget = Extract<DraftChangeTarget, { kind: "filter" }>;
+/** A target whose entities are read from the record: a list or a filter. */
+export type DraftGroupTarget = DraftListTarget | DraftFilterTarget;
 
 /** The periods a filter applies to: the ones it holds, else `shown`. */
 export function filterPeriods(target: DraftFilterTarget, shown: string): string[] {
@@ -112,16 +125,18 @@ export interface DraftScenario {
 /**
  * What the backend is handed to make a draft a scenario: a new layer whose
  * parent is `parent`, applying `changes` in order. `where` holds the entity,
- * or the properties an entity must match (all of them, with the investment
- * periods it is built in or active in, as `scope` says); `op` is applied to
- * the parent's value (a time series value by value, only in the snapshots of
- * `periods` when `scope` is "active").
+ * the entities (each changed whole, in every period), or the properties an
+ * entity must match (all of them, with the investment periods it is built in
+ * or active in, as `scope` says); `op` is applied to the parent's value (a
+ * time series value by value, only in the snapshots of `periods` when `scope`
+ * is "active").
  */
 export type ScenarioChangeSetItem =
   | {
       attribute: string;
       where:
         | { entity: string }
+        | { entities: string[] }
         | {
             ctype: string;
             carrier?: string;
@@ -175,13 +190,15 @@ export function toChangeSet(draft: DraftScenario): ScenarioChangeSet {
         where:
           target.kind === "entity"
             ? { entity: target.entity }
-            : {
-                ctype: target.ctype,
-                ...(target.carrier ? { carrier: target.carrier } : {}),
-                ...(target.location ? { location: target.location } : {}),
-                ...(target.periods ? { periods: target.periods } : {}),
-                scope: filterScope(target),
-              },
+            : target.kind === "entities"
+              ? { entities: target.entities }
+              : {
+                  ctype: target.ctype,
+                  ...(target.carrier ? { carrier: target.carrier } : {}),
+                  ...(target.location ? { location: target.location } : {}),
+                  ...(target.periods ? { periods: target.periods } : {}),
+                  scope: filterScope(target),
+                },
         op,
         value,
       };
@@ -201,6 +218,7 @@ export interface DraftSubject {
 
 export function targetMatches(target: DraftChangeTarget, subject: DraftSubject): boolean {
   if (target.kind === "entity") return target.entity === subject.entity;
+  if (target.kind === "entities") return target.entities.includes(subject.entity);
   return (
     target.ctype === subject.ctype &&
     (target.carrier === null || target.carrier === subject.carrier) &&

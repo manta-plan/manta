@@ -143,6 +143,7 @@ nav:
   - How-to guides:
       - howto/index.md
       - Run your first analysis: howto/run-your-first-analysis.md
+      - Create a scenario with changes: howto/create-a-scenario-with-changes.md
       - Start and follow a run: howto/start-and-follow-a-run.md
       - Prepare a framework or workflow: howto/prepare-for-manta.md
       - Prepare a PyPSA model: howto/prepare-pypsa-model.md

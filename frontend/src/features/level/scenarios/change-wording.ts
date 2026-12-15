@@ -5,12 +5,14 @@
 import {
   type DraftChangeOp,
   type DraftChangeTarget,
+  type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
 import { BEFORE_PERIODS, periodsAreYears } from "../level-sql";
 
 // How a draft change reads in the Scenarios panel and the change dialog's
-// preview: "multiply by 1.3", "Generator Solar at BE0 1AC".
+// preview: "multiply by 1.3", "Generator Solar at BE0 1AC", "12 Generators
+// chosen in the table for 2040".
 
 export const formatValue = (value: number) =>
   value.toLocaleString(undefined, { maximumFractionDigits: 4 });
@@ -61,3 +63,17 @@ export function periodWords(
 
 export const plural = (count: number, one: string, many: string) =>
   `${count.toLocaleString()} ${count === 1 ? one : many}`;
+
+/** "Generator" for a list of one, else "Generators" or "Buses": the ctype of a list. */
+export const listNoun = ({ entities, ctype }: DraftListTarget) =>
+  entities.length === 1 ? ctype : `${ctype}${ctype.endsWith("s") ? "es" : "s"}`;
+
+/** "12 Generators": the size of a list. */
+export const listCount = (target: DraftListTarget) =>
+  `${target.entities.length.toLocaleString()} ${listNoun(target)}`;
+
+/** "12 Generators chosen in the table for 2040", without "for …" when the list holds no period. */
+export function listWords(target: DraftListTarget): string {
+  const chosen = `${listCount(target)} chosen in the table`;
+  return target.period ? `${chosen} for ${target.period}` : chosen;
+}
