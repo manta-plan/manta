@@ -13,6 +13,7 @@ import {
   fittingControl,
   parseWeek,
   toggleSelection,
+  monthLabel,
   weekDays,
   weekLabel,
 } from "./inspect-filters";
@@ -59,6 +60,7 @@ describe("combineFilters", () => {
       busCarriers: ["AC"],
       timeRange: null,
       week: null,
+      month: null,
     });
     expect(activeDimensions(combined)).toEqual([
       "period",
@@ -223,6 +225,35 @@ describe("toggleSelection", () => {
 
   it("can switch the last value off", () => {
     expect(toggleSelection(values, ["AC"], "AC")).toEqual([]);
+  });
+});
+
+describe("the month filter", () => {
+  it("is one month, and a second month that differs keeps nothing", () => {
+    expect(combineFilters([{ dimension: "month", selection: ["3"] }]).month).toBe(3);
+    expect(
+      combineFilters([
+        { dimension: "month", selection: ["3"] },
+        { dimension: "month", selection: ["4"] },
+      ]).month,
+    ).toBe(0);
+  });
+
+  it("keeps nothing for a month that is not one", () => {
+    expect(combineFilters([{ dimension: "month", selection: ["13"] }]).month).toBe(0);
+    expect(combineFilters([{ dimension: "month", selection: ["x"] }]).month).toBe(0);
+  });
+
+  it("is off when not asked for, and active when it is", () => {
+    expect(combineFilters([{ dimension: "month", selection: null }]).month).toBeNull();
+    expect(activeDimensions(combineFilters([{ dimension: "month", selection: ["3"] }]))).toEqual([
+      "month",
+    ]);
+  });
+
+  it("names a month in English", () => {
+    expect(monthLabel(1)).toBe("January");
+    expect(monthLabel(12)).toBe("December");
   });
 });
 
