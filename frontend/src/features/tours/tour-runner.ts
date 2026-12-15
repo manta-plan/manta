@@ -8,9 +8,21 @@ export const TOUR_PAGES = ["home", "project", "build", "run", "inspect", "analys
 
 export type TourPage = (typeof TOUR_PAGES)[number];
 
+/**
+ * Something the user does that a tour step waits for. Called when the step opens, it calls
+ * `done` once the user has done it, and returns what stops listening. Calling `done` before
+ * returning says the action is done already.
+ */
+export type TourAction = (done: () => void) => () => void;
+
+/** How long the step after a waiting one waits for its target, which the action often renders. */
+export const ACTION_SETTLE_MS = 2000;
+
 let currentPage: TourPage | null = null;
 let scheduled: { page: TourPage; frame: number } | null = null;
 let running: { page: TourPage; tour: Driver } | null = null;
+let stopWaiting: (() => void) | null = null;
+const waitingSteps = new WeakSet<DriveStep>();
 
 /** Marks `page` as the one on screen, so tours scheduled for another page do not start. */
 export function enterTourPage(page: TourPage) {
@@ -31,9 +43,38 @@ export function isTourRunning(): boolean {
 export function endTour() {
   if (scheduled) window.cancelAnimationFrame(scheduled.frame);
   scheduled = null;
+  stopWaitingForAction();
   const tour = running?.tour;
   running = null;
   tour?.destroy();
+}
+
+function stopWaitingForAction() {
+  const stop = stopWaiting;
+  stopWaiting = null;
+  stop?.();
+}
+
+function isTextField(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.matches("input, textarea, select"))
+  );
+}
+
+/** Keeps the arrow keys moving the caret in a field the tour asked the user to fill in, rather than the tour. */
+function keepArrowKeysInFields(event: KeyboardEvent) {
+  if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && isTextField(event.target))
+    event.stopPropagation();
+}
+
+/** Gives a step that follows a waiting one time for its target to render. */
+function settleAfterWaits(steps: DriveStep[]): DriveStep[] {
+  return steps.map((step, index) =>
+    index > 0 && waitingSteps.has(steps[index - 1]) && step.waitForElement === undefined
+      ? { ...step, waitForElement: ACTION_SETTLE_MS }
+      : step,
+  );
 }
 
 /**
@@ -63,12 +104,16 @@ export function startTour(
       prevBtnText: "Back",
       doneBtnText: "Done",
       popoverClass: "manta-driver-popover",
-      steps,
+      steps: settleAfterWaits(steps),
+      onHighlightStarted: stopWaitingForAction,
       onDestroyed: () => {
+        stopWaitingForAction();
+        window.removeEventListener("keyup", keepArrowKeysInFields, true);
         if (running?.tour === tour) running = null;
       },
     });
     running = { page, tour };
+    window.addEventListener("keyup", keepArrowKeysInFields, true);
     tour.drive(firstStep);
     onStarted?.();
   });
@@ -79,5 +124,89 @@ export function tourStep(anchor: string | null, title: string, description: stri
   return {
     element: anchor ? `[data-tour="${anchor}"]` : undefined,
     popover: { title, description },
+  };
+}
+
+/**
+ * `step`, continuing only once the user has done `action`: its Next button is hidden, and the
+ * tour moves on by itself when the action happens. When the action is done already as the step
+ * opens (the user came Back to it, say), Next shows instead. The step after it waits up to
+ * `ACTION_SETTLE_MS` for its target. Leaving the step, ending the tour or leaving the page stops
+ * listening.
+ *
+ * ```ts
+ * waitsFor(tourStep("table", "Select an entity", "Click a row."), clickOn('[data-tour="table"] tr'))
+ * ```
+ */
+export function waitsFor(step: DriveStep, action: TourAction): DriveStep {
+  let isDoneOnOpen = false;
+  const waiting: DriveStep = {
+    ...step,
+    popover: {
+      ...step.popover,
+      showButtons: ["previous", "close"],
+      onPopoverRender: (popover, opts) => {
+        if (isDoneOnOpen) popover.nextButton.style.display = "block";
+        step.popover?.onPopoverRender?.(popover, opts);
+      },
+    },
+    onHighlightStarted: (element, active, opts) => {
+      stopWaitingForAction();
+      step.onHighlightStarted?.(element, active, opts);
+      const { driver: tour, index } = opts;
+      let isOpening = true;
+      let isDone = false;
+      isDoneOnOpen = false;
+      const stop = action(() => {
+        if (isDone) return;
+        isDone = true;
+        if (isOpening) {
+          isDoneOnOpen = true;
+          return;
+        }
+        stopWaitingForAction();
+        // After the click or change that did it has rendered, so the next target is there.
+        window.setTimeout(() => {
+          if (tour.isActive() && tour.getActiveIndex() === index) tour.moveNext();
+        }, 0);
+      });
+      isOpening = false;
+      if (isDone) stop();
+      else stopWaiting = stop;
+    },
+  };
+  waitingSteps.add(waiting);
+  return waiting;
+}
+
+/** The user clicks an element matching `selector`, or something inside one. */
+export function clickOn(selector: string): TourAction {
+  return (done) => {
+    const onClick = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest(selector)) done();
+    };
+    // Capture, as some targets stop the click from bubbling.
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  };
+}
+
+/** `check` holds: tested as the step opens and on every change to the page. */
+export function whenTrue(check: () => boolean): TourAction {
+  return (done) => {
+    if (check()) {
+      done();
+      return () => {};
+    }
+    const observer = new MutationObserver(() => {
+      if (check()) done();
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    return () => observer.disconnect();
   };
 }
