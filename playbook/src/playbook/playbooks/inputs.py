@@ -8,13 +8,7 @@ from collections.abc import Mapping
 
 from playbook.playbooks.issues import PlaybookHasIssuesError, PlaybookIssue
 from playbook.playbooks.playbook import Playbook, PlaybookStep
-from playbook.playbooks.syntax import (
-    CoordinateItem,
-    DictInput,
-    InputSpec,
-    ListInput,
-    value_problems,
-)
+from playbook.playbooks.syntax import DictInput, InputSpec, value_problems
 
 
 def _issue(path: tuple[str, ...], message: str) -> PlaybookIssue:
@@ -34,7 +28,7 @@ def _null_problem(spec: InputSpec) -> str | None:
 def _resolve(
     spec: InputSpec, path: tuple[str, ...], value: object, issues: list[PlaybookIssue]
 ) -> object:
-    """Return `value` as `spec` passes it on: a coordinate as text, a dict per entry."""
+    """Return `value` as `spec` passes it on: as given, a dict per entry."""
     if value is None:
         problem = _null_problem(spec)
         if problem is not None:
@@ -47,15 +41,6 @@ def _resolve(
         return value
     problems = value_problems(spec, value)
     issues.extend(_issue((*path, *entry), problem) for entry, problem in problems)
-    return value if problems else _as_text_if_coordinate(spec, value)
-
-
-def _as_text_if_coordinate(spec: InputSpec, value: object) -> object:
-    """Return a coordinate as text, also each coordinate of a list."""
-    if isinstance(spec, CoordinateItem):
-        return str(value)
-    if isinstance(spec, ListInput) and isinstance(spec.items, CoordinateItem):
-        return [str(entry) for entry in value]
     return value
 
 

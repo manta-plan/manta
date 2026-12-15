@@ -109,8 +109,8 @@ def test_a_step_selecting_another_member_than_the_revision_stops_the_run_before_
 ):
     chain = [selecting("a"), selecting("b", 2050)]
     pb = build_playbook({**IN_PERIODS, "name": "p", "steps": chain})
-    with pytest.raises(PlaybookHasIssuesError, match="selects '2050' of 'period'"):
-        pb.run(initial_revision.select("period", "2030"), {})
+    with pytest.raises(PlaybookHasIssuesError, match="selects 2050 of 'period'"):
+        pb.run(initial_revision.select("period", 2030), {})
 
 
 def test_the_same_playbook_can_be_run_more_than_once(build_playbook, initial_revision):

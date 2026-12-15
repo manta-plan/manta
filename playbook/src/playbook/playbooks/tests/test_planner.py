@@ -99,7 +99,7 @@ def test_a_nested_playbook_becomes_a_group_of_its_steps_with_inherited_inputs(
     settings = {path: step.settings for path, step in blocks(planned).items()}
     assert settings["plan/partition"]["resolution"] == "1h"
     assert settings["partition_weekly"]["resolution"] == "1d"
-    assert blocks(planned)["dispatch"].select == {"period": "2050"}
+    assert blocks(planned)["dispatch"].select == {"period": 2050}
 
 
 def test_with_sets_a_nested_playbooks_inputs(build_playbook, spec_catalogue):
@@ -168,6 +168,6 @@ def test_a_coordinate_selects_its_member_and_a_dict_entry_feeds_a_setting(
     assert pb.find_issues({"period": period}) == []
     expand = blocks(plan(pb, {"period": period}))["expand"]
     assert (expand.select, expand.settings) == (
-        {"period": "2040"},
+        {"period": period},
         {"aggregation": {"bus": "busmap_country"}},
     )

@@ -21,13 +21,16 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar, cast
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
 from pydantic.dataclasses import dataclass
 
 if TYPE_CHECKING:
     from datarecord import Revision
 
-Selection = dict[str, str]
+Label = StrictStr | StrictInt
+"""A label of a dimension, as a selection names it: text or a whole number."""
+
+Selection = dict[str, Label]
 """The member of each named dimension that a revision is narrowed to."""
 
 
@@ -74,7 +77,7 @@ class RevisionRef:
     def __hash__(self) -> int:
         return hash((self.store, self.id, frozenset(self.selection.items())))
 
-    def select(self, dim: str, member: str) -> "RevisionRef":
+    def select(self, dim: str, member: Label) -> "RevisionRef":
         """This pointer narrowed to `member` of `dim`.
 
         Raises:

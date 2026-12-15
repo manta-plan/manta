@@ -56,7 +56,7 @@ def _run(block_cls, config: dict, base: Revision, selection: Selection | None = 
 
 def _in(period: int) -> Selection:
     """The selection of a step that selects `period`."""
-    return {"period": str(period)}
+    return {"period": period}
 
 
 CLUSTER = {"name": "agg_3h", "n_hours": 3}
@@ -508,7 +508,7 @@ def cohorts(store_revision) -> Revision:
     rev = store_revision(n, "cohorts")
     decided = WorkingRecord(rev.record)
     decided.set("p_nom_opt", 0.0, entity="zero")
-    return narrowed(rev.store.commit(decided), {"period": "2040"})
+    return narrowed(rev.store.commit(decided), {"period": 2040})
 
 
 @pytest.mark.parametrize(
