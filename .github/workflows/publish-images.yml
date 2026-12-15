@@ -49,6 +49,11 @@ jobs:
           - name: frontend
             context: frontend
             file: frontend/Dockerfile
+            # Shown in the About dialog. Named without a value, so the build
+            # reads them from the environment, where "Read the commit" puts them.
+            build-args: |
+              GIT_COMMIT
+              GIT_COMMIT_DATE
           - name: runner
             context: .
             file: docker/runner-image.Dockerfile
@@ -83,6 +88,12 @@ jobs:
             echo "$IMAGE:$SHA already exists"
             echo "exists=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Read the commit
+        if: ${{ steps.exists.outputs.exists != 'true' }}
+        run: |
+          echo "GIT_COMMIT=$SHA" >> "$GITHUB_ENV"
+          echo "GIT_COMMIT_DATE=$(git log -1 --format=%cI)" >> "$GITHUB_ENV"
 
       - uses: docker/setup-buildx-action@v3
         if: ${{ steps.exists.outputs.exists != 'true' }}
