@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../level";
@@ -11,6 +12,7 @@ import { loadInputs } from "../tiles/tile-queries";
 import { inputParts } from "../tiles/tile-sql";
 
 const scope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
+const roles = DEFAULT_CARRIER_ROLES;
 
 /** A revision whose schema declares `properties` of the entity dim, and the SQL read from it. */
 function revisionDeclaring(properties: string[]) {
@@ -24,20 +26,19 @@ function revisionDeclaring(properties: string[]) {
 }
 
 const statusReads: [string, (handle: RecordHandle) => Promise<unknown>][] = [
-  ["loadInputs", (handle) => loadInputs({ handle, scope }, inputParts(ALL_ENTITIES, false))],
-  ["loadMixedRows", (handle) => loadMixedRows({ handle, scope }, () => true)],
-  ["loadMemberRows", (handle) => loadMemberRows({ handle, scope })],
+  ["loadInputs", (handle) => loadInputs({ handle, scope, roles }, inputParts(ALL_ENTITIES, false))],
+  ["loadMixedRows", (handle) => loadMixedRows({ handle, scope, roles }, () => true)],
+  ["loadMemberRows", (handle) => loadMemberRows({ handle, scope, roles })],
   ["loadEntityDims", (handle) => loadEntityDims(handle, "g1")],
 ];
 
 describe("optional entity properties", () => {
   it.each([
-    { subject: "entity", property: "asset_status", declared: true },
-    { subject: "entity", property: "geometry", declared: false },
-    { subject: "bus", property: "asset_status", declared: false },
-  ])("hasProperty($subject, $property) is $declared", async ({ subject, property, declared }) => {
+    { subject: "entity", declared: ["asset_status"] },
+    { subject: "bus", declared: [] },
+  ])("declaredProperties($subject) is $declared", async ({ subject, declared }) => {
     const { handle } = revisionDeclaring(["asset_status"]);
-    expect(await handle.hasProperty(subject, property)).toBe(declared);
+    expect([...(await handle.declaredProperties(subject))]).toEqual(declared);
   });
 
   describe.each(statusReads)("%s", (_name, read) => {
