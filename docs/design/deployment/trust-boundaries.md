@@ -61,6 +61,8 @@ It assumes you have read [The parts of Manta](../parts.md).
       It is off unless `CHAT_ENABLED` is on.
     - The feedback dialog posts to the script at `FEEDBACK_SCRIPT_URL`.
       The backend answers `503` when it is not set.
+- With the chat on, the docs ingest downloads the PyPSA user guide from docs.pypsa.org on every deployment and stores it in the docs index.
+  The download holds only public pages, and the chat cites each page it uses.
 - The hosted instance pulls its images from GitHub Container Registry and the third-party images from their own registries.
 
 ## The data Manta handles
