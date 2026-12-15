@@ -15,7 +15,7 @@ name: Publish images
 # deployment of the same commit, or a second VM, cost almost nothing.
 #
 # The packages must be public for the VM to pull them without logging in; see
-# the README, under "Internal test deployment".
+# docs/contributing/test-deployment.md, under "How a deployment works".
 
 on:
   workflow_call:

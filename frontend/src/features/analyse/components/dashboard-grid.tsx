@@ -33,6 +33,7 @@ import {
   type LibraryRef,
 } from "../lib/library-drag";
 import { itemLabel } from "../lib/element-library";
+import { ElementNearContext, useHasBeenNear } from "../lib/element-visibility";
 import type { ElementSetItem } from "../lib/element-sets";
 import { InsertMenu } from "./insert-menu";
 
@@ -198,6 +199,7 @@ function GridCell({
   onChooseFromLibrary,
   isInsertTarget,
   drag,
+  isDeferred,
 }: {
   item: ElementSetItem;
   isEditing: boolean;
@@ -214,8 +216,11 @@ function GridCell({
   onChooseFromLibrary: () => void;
   isInsertTarget: boolean;
   drag: ElementDrag;
+  /** Whether the cell's element waits to ask for its data until the cell is near the screen. */
+  isDeferred: boolean;
 }) {
   const cellRef = useRef<HTMLDivElement>(null);
+  const isNear = useHasBeenNear(cellRef, isDeferred);
   const [isOver, setOver] = useState(false);
   const accepts = (data: DataTransfer) =>
     isLibraryDrag(data) || (drag.draggingId !== null && drag.draggingId !== item.id);
@@ -255,7 +260,7 @@ function GridCell({
           : ""
       } ${drag.draggingId === item.id ? "opacity-40" : ""} ${isPinned && !isEditing ? "sticky top-0 z-20" : ""}`}
     >
-      {children}
+      <ElementNearContext.Provider value={isNear}>{children}</ElementNearContext.Provider>
       {isEditing && (
         <>
           <button
@@ -378,6 +383,7 @@ export function DashboardGrid({
   onInsert,
   onChooseFromLibrary,
   drag = NO_DRAG,
+  deferOffscreen = false,
   children,
 }: {
   items: ElementSetItem[];
@@ -390,6 +396,8 @@ export function DashboardGrid({
   onInsert: (beforeId: string, item: ElementSetItem) => void;
   onChooseFromLibrary: (beforeId: string) => void;
   drag?: ElementDrag;
+  /** Whether an element asks for its data only once its cell is near the screen: for a grid on the page, not one that is printed. */
+  deferOffscreen?: boolean;
   children?: ReactNode;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
@@ -416,6 +424,7 @@ export function DashboardGrid({
           gridRef={gridRef}
           isInsertTarget={insertBeforeId === item.id}
           drag={drag}
+          isDeferred={deferOffscreen}
           onResize={(patch) => onResize(item.id, patch)}
           onRemove={() => onRemove(item.id)}
           onInsert={(added) => onInsert(item.id, added)}

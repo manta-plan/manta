@@ -6,7 +6,48 @@ import { afterEach, describe, expect, it } from "vitest";
 import { SPLIT_HEIGHT_MAX, SPLIT_HEIGHT_MIN, useLevelStore } from "../level-store";
 
 afterEach(() => {
-  useLevelStore.getState().setSplitHeight(null);
+  useLevelStore.setState(useLevelStore.getInitialState());
+});
+
+describe("chart visibility", () => {
+  it("keeps the chart settings and manual split across collapse and reopen", () => {
+    const { isChartOpen, setChartOpen, setChartStatistic, setSplitHeight } =
+      useLevelStore.getState();
+    expect(isChartOpen).toBe(true);
+    setSplitHeight(315);
+    setChartStatistic("Starting residual load");
+    setChartOpen(false);
+    expect(useLevelStore.getState().isChartOpen).toBe(false);
+    setChartOpen(true);
+    expect(useLevelStore.getState()).toMatchObject({
+      isChartOpen: true,
+      splitHeight: 315,
+      chartStatistic: "Starting residual load",
+    });
+  });
+
+  it("stays collapsed across levels until a series is added from the table", () => {
+    const { setChartOpen, resetForLevel, togglePickedSeries } = useLevelStore.getState();
+    setChartOpen(false);
+    resetForLevel("component:Generator");
+    expect(useLevelStore.getState().isChartOpen).toBe(false);
+    const series = {
+      entity: "g1",
+      ctype: "Generator",
+      attribute: "p_max_pu",
+      bus: null,
+      unit: null,
+    };
+    togglePickedSeries(series);
+    expect(useLevelStore.getState()).toMatchObject({
+      isChartOpen: true,
+      chartMode: "attributes",
+      pickedSeries: [series],
+    });
+    setChartOpen(false);
+    togglePickedSeries(series);
+    expect(useLevelStore.getState()).toMatchObject({ isChartOpen: false, pickedSeries: [] });
+  });
 });
 
 describe("splitHeight", () => {

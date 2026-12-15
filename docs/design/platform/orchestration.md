@@ -1,3 +1,8 @@
+---
+tags:
+  - Manta developers
+---
+
 <!--
 SPDX-FileCopyrightText: Manta contributors
 SPDX-License-Identifier: CC-BY-4.0
@@ -7,6 +12,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Manta runs every playbook through an open-source tool for tracked, remote Python jobs ([Prefect](https://docs.prefect.io)).
 This page explains the parts of Prefect that Manta relies on, then Manta's use of them.
+It is for Manta developers who know what a block and a playbook are.
+It requires no knowledge of Prefect.
 After it, you can judge where a change to how runs execute belongs: in Manta's code, or in Prefect's configuration.
 
 Prefect already queues work, tracks its state, retries it, and keeps its logs and its history.
@@ -19,12 +26,11 @@ Prefect's own [concepts pages](https://docs.prefect.io/v3/concepts) define them 
 
 ### Flows and flow runs
 
-A flow is a Python function decorated with `@flow`.
+A [flow](https://docs.prefect.io/v3/concepts/flows) is a Python function decorated with `@flow`.
 Calling it creates a flow run: a tracked execution with an id, a state, timestamps, and its captured log.
-A flow run is a row in Prefect's database, not only a function call.
-Any process can ask about it later, even after the process that started it has restarted.
+Prefect stores each flow run in its database, so any process can ask about it later, even after the process that started it has restarted.
 
-A flow run's state is one of `SCHEDULED`, `PENDING`, `RUNNING`, `COMPLETED`, `FAILED`, `CRASHED`, or `CANCELLED`, among a few others.
+A flow run's [state](https://docs.prefect.io/v3/concepts/states) is one of `SCHEDULED`, `PENDING`, `RUNNING`, `COMPLETED`, `FAILED`, `CRASHED`, or `CANCELLED`, among a few others.
 Manta's run status is this state, read straight from Prefect.
 The one exception is `TIMED_OUT`, which Manta reports for a flow run that is `FAILED` because it exceeded its timeout.
 
@@ -33,80 +39,72 @@ Prefect also has smaller tracked units inside a flow (tasks), which Manta's flow
 ### The Prefect server
 
 The Prefect server is a REST API, a scheduler, and a web UI, with a database of its own.
-It stores flow runs, their states, their logs, and where their results are.
-It runs no flow code itself.
-
-Every process that submits or runs work talks only to this API.
-Manta's backend and the processes that run blocks reach each other only through it.
+It stores flow runs, their states, their logs, and where their results are, but it runs no flow code itself.
+Manta's backend and the processes that run blocks reach each other only through this API.
 
 ### Deployments
 
-To run a flow by calling it, a process has to import the flow and all of the flow's dependencies.
-Manta cannot assume that, because the backend cannot import a block.
-
-A Prefect deployment lets a process start a flow without importing it.
-A deployment is a registered, named description of a flow, with where to run it and the infrastructure to run it on.
+A [deployment](https://docs.prefect.io/v3/concepts/deployments) is a registered, named description of a flow, with the work pool that runs it.
 Its full name is `<flow name>/<deployment name>`.
 Any process that reaches the Prefect API can start a run of a deployment from that name alone, with `run_deployment`.
-The caller never imports, or even installs, the code that runs.
+The caller does not need the environment that the flow runs in.
+Manta depends on this, because the backend cannot import a block.
 
 Called with `timeout=0`, `run_deployment` returns as soon as Prefect has created the flow run.
 Called without it, `run_deployment` waits until the flow run ends.
 
 ### Work pools and workers
 
-Each deployment belongs to a named queue of flow runs (a work pool).
-A worker is a long-running process that polls one work pool and starts each flow run queued to it.
+Each deployment belongs to a named queue of flow runs (a [work pool](https://docs.prefect.io/v3/concepts/work-pools)).
+A [worker](https://docs.prefect.io/v3/concepts/workers) is a long-running process that polls one work pool and starts each flow run queued to it.
 The pool's type sets how the worker starts a flow run:
 
-| Pool type    | How the worker starts a flow run                                    |
-| ------------ | ------------------------------------------------------------------- |
-| `process`    | As a subprocess, in the worker's own Python environment             |
-| `docker`     | In a new container, from the image the flow run asks for            |
-| `kubernetes` | As a Kubernetes Job, in a new pod that Kubernetes removes afterwards |
+| Pool type    | How the worker starts a flow run                         |
+| ------------ | -------------------------------------------------------- |
+| `process`    | As a subprocess, in the worker's own Python environment  |
+| `docker`     | In a new container, from the image the flow run asks for |
+| `kubernetes` | As a Kubernetes Job, in a new pod                        |
 
-A pool, its worker, and a deployment are three separate things.
-The pool states the kind of infrastructure and its defaults.
-The worker creates that infrastructure for each flow run and removes it afterwards.
-The deployment states which flow to run and with what.
+The pool states the kind of infrastructure and its defaults, such as the environment variables of every container.
+A flow run can replace a default with a value of its own (a job variable).
 
 Prefect creates no pool and starts no worker on its own.
-A flow run queued to a pool that no worker polls stays `PENDING` until a worker appears.
+A flow run queued to a pool that no worker polls stays `SCHEDULED` until a worker appears.
 
 ### Child flow runs
 
 A flow that calls `run_deployment` becomes the parent of the flow run it starts.
 Prefect's UI shows the child flow run under its parent.
 
-Manta uses child flow runs to run a playbook whose steps need different environments.
+Manta runs each step of a playbook as a child flow run, so that the steps of one playbook can run in different environments.
 The parent flow does no modelling work itself.
-It starts each step as a child flow run with `timeout=0`, then waits for that step to end before it starts the next.
+It starts each step with `timeout=0`, then waits for that step to end before it starts the next.
 Because the parent does the waiting itself, it can cancel a step when its playbook run stops.
-The parent fails as soon as a step fails.
+[Dispatching the steps](run-lifecycle.md#dispatching-the-steps) describes this loop.
 
 ### Results and logs
 
-A flow can publish a table artifact: a small table that Prefect stores and serves through its API.
-Because a parent and its child run in different processes, `run-block` publishes its output record as a table artifact, and the parent reads that artifact through the API.
+A flow can publish a small table that Prefect stores and serves through its API (a [table artifact](https://docs.prefect.io/v3/concepts/artifacts)).
+Because a parent and its child run in different processes, `run-block` publishes its output record as a table artifact, which the parent reads through the API.
 
 Prefect captures the log of each flow run and serves it through its API.
 Manta reads logs from there and captures none itself.
 
 ### What else Prefect provides
 
-Prefect also provides retry policies, timeouts, concurrency limits per work pool, cancellation, a scheduler for repeated runs, and a UI to inspect all of it.
+Prefect also provides retry policies, timeouts, concurrency limits per work pool, cancellation, a scheduler for repeated runs, rules that act on a flow run's events ([automations](https://docs.prefect.io/v3/concepts/automations)), and a UI to inspect all of it.
 Manta's code contains none of these and should not reimplement them.
-Manta configures two of them: a concurrency limit on the playbooks pool and a timeout on each flow.
+Manta configures three of them: a concurrency limit on the playbooks pool, a timeout on each flow, and three automations.
 It currently configures no retries.
 
 ## How Manta uses Prefect
 
-The [`runner`](../reference/runner/api.md) package contains everything Manta runs on Prefect.
-[Architecture](architecture.md#a-run-from-click-to-result) follows one run through these parts.
+The [`runner`](../../reference/runner/api.md) package contains everything Manta runs on Prefect.
+[Run lifecycle](run-lifecycle.md#a-run-from-click-to-result) follows one run through these parts.
 
 ### Two flows and two deployments
 
-Manta is built from two flows, each with one deployment of the same name:
+Manta has two flows, each with one deployment of the same name:
 
 | Flow           | Deployment                  | Work pool                       | What one flow run does                                                       |
 | -------------- | --------------------------- | ------------------------------- | ---------------------------------------------------------------------------- |
@@ -122,9 +120,10 @@ It would show each block as its own deployment in Prefect's UI.
 Manta passes the block as a parameter instead, so that a new block needs no new deployment.
 The UI still shows the block, because each `run-block` flow run is named `<step>[<block>]`.
 
-`python -m runner.deploy` creates both deployments once, when the stack starts.
+The one-shot `playbooks-provision` service runs `python -m runner.deploy` when the stack starts, which creates both pools and both deployments.
 Running it again updates the pools and deployments rather than duplicating them.
-[Deployment topology](deployment.md) describes where the workers run.
+The two workers start once it has finished.
+[Deployment](../deployment/deployment.md) describes where the workers run.
 
 ### Why the playbook flow runs on a process pool
 
@@ -143,7 +142,8 @@ The playbooks pool has a concurrency limit, read from the `MANTA_MAX_CONCURRENT_
 Prefect counts the pool's `PENDING` and `RUNNING` flow runs against the limit.
 
 A run started beyond the limit is still accepted.
-It stays `SCHEDULED` until another run reaches a final state, and the web app shows it as **Queued** meanwhile.
+It stays `SCHEDULED` until another run reaches a final state.
+The web app shows it as **Queued** meanwhile.
 The blocks pool has no limit of its own, because a block runs only as a step of a playbook run.
 Instead, Manta can set [a memory limit and a CPU limit](#how-much-memory-and-cpu-a-block-may-use) on each block container.
 
@@ -219,8 +219,7 @@ Without a memory limit, a block that needs more memory than the machine has left
 That process can be another user's block or the database.
 With a limit, Linux kills only the block that went over it.
 
-A block that reaches its memory limit is killed, never slowed down.
-The container gets no swap, and a solver cannot work with less memory than its model needs.
+A block that reaches its memory limit is killed, never slowed down, because the container gets no swap.
 The block worker then sets the `run-block` flow run to `CRASHED`, with a message that states the likely cause.
 The playbook run then fails without starting its later steps.
 The run page shows the step as crashed, with that message.
@@ -233,7 +232,7 @@ A library that starts one thread per core then starts more threads than can run 
 To prevent this, Manta tells the block its limit in three ways:
 
 - `python -m runner.deploy` sets `OMP_NUM_THREADS` in the block's container to the number of whole CPUs in the limit, which the numerical libraries read.
-- The backend writes the number of whole CPUs into the `with` of each step that has the solver option `threads`, and HiGHS starts that many threads.
+- The backend writes the number of whole CPUs into the `with` of each step that has the solver option `threads`, so HiGHS starts that many threads.
   The run form shows this value greyed out.
   If a run sends another value, the backend replaces it with the value from the limit.
 - DuckDB, which reads and writes the data record, reads the limit from the container itself.
@@ -242,7 +241,8 @@ To prevent this, Manta tells the block its limit in three ways:
 
 Because the process that executes a flow enforces its timeout, a timeout cannot end a playbook run whose process is gone, such as a run left behind by a playbook worker that was killed.
 Prefect keeps such a run in the state it was in.
-The run still counts against its user's limit, and the container of its step runs on.
+The run still counts against its user's limit.
+The container of its step runs on.
 
 To end such runs, a playbook run sends two reports at an interval.
 For each report, `python -m runner.deploy` registers one Prefect automation, which acts once the report has been missing for the heartbeat timeout:
@@ -252,7 +252,8 @@ For each report, `python -m runner.deploy` registers one Prefect automation, whi
 | The process is alive          | Prefect's own heartbeat event                       | `crash-silent-playbook-runs`      | Prefect sets the playbook run to `CRASHED`, which frees its slot. |
 | The run is waiting for a step | A `manta.playbook-step.awaited` event for that step | `cancel-unawaited-playbook-steps` | Prefect sets the step to `CANCELLING`, which stops its container. |
 
-`MANTA_PLAYBOOK_HEARTBEAT_SECONDS` sets the interval, and `MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` the timeout.
+`MANTA_PLAYBOOK_HEARTBEAT_SECONDS` sets the interval.
+`MANTA_PLAYBOOK_HEARTBEAT_TIMEOUT_SECONDS` sets the timeout.
 `python -m runner.deploy` refuses an interval below 30 seconds, the shortest Prefect accepts, and a timeout below three intervals.
 With a timeout of at least three intervals, one late report ends nothing.
 
@@ -260,36 +261,37 @@ Prefect starts watching a playbook run when a worker claims it.
 A run that is still queued is never ended.
 Prefect starts watching a step when the step is dispatched, so a step still queued when the reports stop never starts.
 
-Each deploy replaces these two automations and `finish-playbook-run-cancellations`, which [Run lifecycle](run-lifecycle.md) describes.
+Each deploy replaces these two automations and `finish-playbook-run-cancellations`, which [Stopping a run](run-lifecycle.md#stopping-a-run) describes.
 Prefect then no longer knows which flow runs they were watching.
 To restore that, `python -m runner.deploy` also sends a `manta.flow-run.watched` event for every claimed playbook run and every unfinished step.
 With these events, the automations still end a run whose process was gone before the deploy.
 
 ### What the backend does
 
-The backend does three small things with Prefect:
+The backend does four things with Prefect:
 
 - It submits a run.
-  `run_deployment` starts `run-playbook` with `timeout=0` and returns the flow run's id.
-  The flow run gets the playbook document, the input values, the starting record, and the catalogue.
+  `run_deployment` starts `run-playbook` with `timeout=0` and returns the flow run's id, as [When a run starts](run-lifecycle.md#when-a-run-starts) describes.
+- It records which Prefect flow run belongs to which Manta run, in one row of [the `runs` table](#the-runs-table).
 - It observes a run.
-  It reads the flow run's state, the states of its child flow runs for the status of each step, and the flow run's log.
-- It records which Prefect flow run belongs to which Manta run.
-  It inserts one row that ties the Manta run to the Prefect flow run id.
+  It reads the flow run's state, the states of its child flow runs for the status of each step, and the flow run's log, as [Following a run](run-lifecycle.md#following-a-run) describes.
+- It stops and deletes flow runs.
+  It asks Prefect to cancel the flow run of a run that a user stops.
+  It deletes the flow runs of a project that a user deletes.
 
 Because the backend never runs flow code and never starts a worker, a playbook run continues while the backend restarts.
 On the next request, the backend reads the right state.
 
-The catalogue reaches `run-playbook` as a JSON string rather than a dictionary.
+The catalogue is one of the parameters of `run-playbook`, and the backend passes it as a JSON string rather than a dictionary.
 Prefect reads a `$ref` key inside a dictionary parameter as a reference to one of its own objects.
 The catalogue's JSON schemas contain many such keys.
 The [`runner` README](https://github.com/manta-plan/manta/blob/main/runner/README.md#the-catalogue-crosses-as-a-json-string-never-a-dict) describes the failure this avoids.
 
 ### The runs table
 
-A row of the `runs` table has an `id`, a `uuid`, and a `created_at` time.
+A row of the `runs` table has an `id`, a `uuid`, a `created_at` time, and an `updated_at` time.
 It also has the project, the name of the playbook, and the Prefect flow run id.
-The inputs and settings the run was created with are stored as the request gave them.
+The inputs, the settings, and the scenario the run was created with are stored as the request gave them.
 The table has no column for status, progress, result, or error.
 `GET /v1/runs/{uuid}` and the other run endpoints read those from Prefect on every request.
 
@@ -302,15 +304,15 @@ Prefect already stores it, in one transaction with the work itself.
 A copy in Manta would need polling or events to stay current and would be wrong in between.
 A run that fails while the backend restarts still has the right state, in Prefect.
 
-Deleting a project deletes its runs, through a cascade on the foreign key.
-The Prefect flow runs they pointed at stay until Prefect's own retention removes them.
+The backend refuses with HTTP 409 to delete a project while any of its runs is still active, because such a run would write to the object store after the project is gone.
+Otherwise, it deletes the Prefect flow run of each of the project's runs, together with the `run-block` flow runs of its steps and the artifacts they published, then the project's files in the object store.
+Deleting the project's row then deletes its runs, through a cascade on the foreign key.
 
 ### Prefect's own database
 
 Prefect uses SQLite by default, which suits one machine and one process.
 Manta gives it a database of its own on the shared Postgres server instead, with a role of its own.
 
-Prefect cannot keep its tables in a separate schema of a shared database, as [Prefect issue 18015](https://github.com/PrefectHQ/prefect/issues/18015) records.
 With a separate database and role, Postgres's own permissions enforce the boundary: Prefect's role cannot read Manta's tables.
 An integration test, `test_prefect_database_isolation.py`, checks this.
 
@@ -328,10 +330,11 @@ The local stack publishes the Prefect UI on `localhost:4200`, for development on
 
 ## What this means for a change
 
-To change what a run does, you edit `playbook` or a block library.
+To change what a run does, you edit `playbook` or a playbook library.
 To change where or how a step runs, you edit a work pool, a worker, or an image.
 `runner` and the stack set those up.
 
-Retries, timeouts, the limit on concurrent playbook runs, and what ends a run whose process is gone are Prefect settings.
-You change them in Prefect's configuration, not in the backend.
+Retries, timeouts, the limit on concurrent playbook runs, and what ends a run whose process is gone are Prefect features.
+`runner` configures them, on its flows and through `python -m runner.deploy`, from the variables of the stack.
+You change them there, not in the backend.
 The limit on one user's active runs is the exception: it depends on who owns a run, which only the backend knows.

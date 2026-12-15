@@ -18,6 +18,9 @@ import { getGuestSignInErrorMessage, getSignInErrorMessage } from "../features/a
 // background to the photo once it loads on a slow network.
 const authBackgroundColor = "#42645e";
 
+const betaSignUpUrl =
+  "https://docs.google.com/forms/d/1a3C9lAmR_fnGccWKxNfFPi3d55-S6RnhZavn2dKfPYA/viewform";
+
 export function LoginPage() {
   const [isBackgroundLoaded, setIsBackgroundLoaded] = useState(false);
   // Which sign-in is in flight, so only its button shows a spinner while both
@@ -125,7 +128,7 @@ export function LoginPage() {
                 <FiCheck className="size-3" strokeWidth={3} aria-hidden="true" />
               </Checkbox.Indicator>
             </Checkbox.Root>
-            Remember me
+            Stay signed in
           </label>
 
           {signInError !== null ? (
@@ -178,9 +181,21 @@ export function LoginPage() {
           </div>
         ) : null}
 
+        <p className="mt-4 text-center text-[12px] text-slate-500">
+          No account yet?{" "}
+          <a
+            href={betaSignUpUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary font-medium hover:underline"
+          >
+            Sign up for the beta.
+          </a>
+        </p>
+
         <Link
           href="/privacy"
-          className="mt-4 block text-center text-[11px] text-slate-500 hover:text-slate-700 hover:underline"
+          className="mt-2 block text-center text-[11px] text-slate-500 hover:text-slate-700 hover:underline"
         >
           Privacy policy
         </Link>

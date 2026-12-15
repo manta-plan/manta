@@ -25,6 +25,8 @@ import {
   listRuns,
 } from "../api";
 import { loadDrafts, saveDrafts } from "../draft-storage";
+import { listRevisions } from "../../project/lib/record-server/api";
+import { runRevision } from "../run-revision";
 import {
   appendLogLines,
   describeStepErrors,
@@ -50,6 +52,8 @@ import type {
 } from "../types";
 
 export const runsPageSize = 10;
+/** The longest search the backend accepts (ListRunsRequest.search); a longer one is a 422. */
+export const runSearchMaxLength = 200;
 // A draft's id starts with this, which tells it from a run's UUID in the URL.
 export const draftIdPrefix = "draft-";
 export const emptyRunSummary: GetRunSummaryResponse = { total: 0, statuses: {} };
@@ -66,6 +70,10 @@ export type NewDraftInput = {
 
 type LoadStatus = "idle" | "loading" | "ready" | "error";
 
+export function getDraftStartError(state: RunsState, draftId: string) {
+  return state.startError?.draftId === draftId ? state.startError : null;
+}
+
 export type RunsState = {
   /** The project the Run tab is open in; null until init. */
   projectId: string | null;
@@ -81,9 +89,12 @@ export type RunsState = {
   runsError: string | null;
   selectedStatuses: RunStatus[];
   /** What the search box holds. */
-  searchRunId: string;
-  /** The search that is applied; "" for none. */
-  activeSearchRunId: string;
+  searchText: string;
+  /**
+   * The search that is applied; "" for none. The backend looks for it in a run's UUID, playbook,
+   * data record and scenario, and the sidebar in a draft's (see draftMatchesSearch).
+   */
+  activeSearch: string;
   expandedRunId: string | null;
   expandedRuns: Record<string, ExpandedRunState>;
   /** A run opened by its URL that is not on the page loaded; null if the backend has none. */
@@ -126,13 +137,12 @@ export type RunsState = {
 
   startingDraftId: string | null;
   startPhase: "validating" | "submitting" | null;
-  startError: string | null;
-  startIssues: PlaybookIssue[];
+  startError: { draftId: string; message: string; issues: PlaybookIssue[] } | null;
 
   init: (projectId: string, owner: string) => Promise<void>;
   refresh: () => Promise<void>;
   setSelectedStatuses: (statuses: RunStatus[]) => Promise<void>;
-  setSearchRunId: (text: string) => void;
+  setSearchText: (text: string) => void;
   submitSearch: () => Promise<void>;
   clearSearch: () => Promise<void>;
   goToPreviousPage: () => Promise<void>;
@@ -225,6 +235,7 @@ const detailRequests = new Set<string>();
 
 export const useRunsStore = create<RunsState>((set, get) => {
   async function loadPage(project: string, offset: number, selected: RunStatus[]) {
+    const search = get().activeSearch;
     const request = ++latestListRequest;
     const { serverStatuses, isDraftOnly } = splitStatusFilter(selected);
 
@@ -246,6 +257,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         limit: runsPageSize,
         offset,
         statuses: serverStatuses,
+        search,
       });
 
       if (request === latestListRequest) {
@@ -269,36 +281,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
     }
   }
 
-  async function loadSearch(project: string, runId: string) {
-    const request = ++latestListRequest;
-
-    set({ isRefreshingRuns: true, runsError: null });
-
-    try {
-      const [run, summary] = await Promise.all([
-        getProjectRun(project, runId),
-        getRunSummary(project),
-      ]);
-
-      if (request === latestListRequest) {
-        set({
-          runs: run === null ? [] : [toRunListItem(run, get().owner)],
-          runsTotal: run === null ? 0 : 1,
-          runsOffset: 0,
-          runSummary: summary,
-        });
-      }
-    } catch (error) {
-      if (request === latestListRequest) {
-        set({ runsError: toMessage(error, "Failed to search run.") });
-      }
-    } finally {
-      if (request === latestListRequest) {
-        set({ isRefreshingRuns: false });
-      }
-    }
-  }
-
   return {
     projectId: null,
     owner: "",
@@ -309,8 +291,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
     isRefreshingRuns: false,
     runsError: null,
     selectedStatuses: [],
-    searchRunId: "",
-    activeSearchRunId: "",
+    searchText: "",
+    activeSearch: "",
     expandedRunId: null,
     expandedRuns: {},
     lookedUpRun: null,
@@ -336,7 +318,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
     startingDraftId: null,
     startPhase: null,
     startError: null,
-    startIssues: [],
 
     init: async (projectId, owner) => {
       if (get().projectId !== projectId) {
@@ -347,8 +328,8 @@ export const useRunsStore = create<RunsState>((set, get) => {
           owner,
           runsOffset: 0,
           selectedStatuses: [],
-          searchRunId: "",
-          activeSearchRunId: "",
+          searchText: "",
+          activeSearch: "",
           expandedRunId: null,
           expandedRuns: {},
           lookedUpRun: null,
@@ -368,18 +349,13 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return;
       }
 
-      const { activeSearchRunId, runsOffset, selectedStatuses } = get();
-
-      if (activeSearchRunId.length > 0) {
-        await loadSearch(project, activeSearchRunId);
-        return;
-      }
+      const { runsOffset, selectedStatuses } = get();
 
       await loadPage(project, runsOffset, selectedStatuses);
     },
 
     setSelectedStatuses: async (statuses) => {
-      set({ selectedStatuses: statuses, searchRunId: "", activeSearchRunId: "", runsOffset: 0 });
+      set({ selectedStatuses: statuses, runsOffset: 0 });
 
       const project = get().projectId;
 
@@ -388,28 +364,23 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    setSearchRunId: (text) => set({ searchRunId: text }),
+    setSearchText: (text) => set({ searchText: text }),
 
     submitSearch: async () => {
-      const runId = get().searchRunId.trim();
       const project = get().projectId;
 
       if (project === null) {
         return;
       }
 
-      if (runId.length === 0) {
-        set({ activeSearchRunId: "", runsOffset: 0 });
-        await loadPage(project, 0, get().selectedStatuses);
-        return;
-      }
+      const activeSearch = get().searchText.trim().slice(0, runSearchMaxLength);
 
-      set({ selectedStatuses: [], activeSearchRunId: runId });
-      await loadSearch(project, runId);
+      set({ activeSearch, runsOffset: 0 });
+      await loadPage(project, 0, get().selectedStatuses);
     },
 
     clearSearch: async () => {
-      set({ searchRunId: "", activeSearchRunId: "", runsOffset: 0 });
+      set({ searchText: "", activeSearch: "", runsOffset: 0 });
 
       const project = get().projectId;
 
@@ -664,7 +635,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
           drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
           resolvedSettings,
           startError: null,
-          startIssues: [],
         };
       }),
 
@@ -675,7 +645,6 @@ export const useRunsStore = create<RunsState>((set, get) => {
           draft.id === id ? { ...draft, settings: { ...draft.settings, [stepId]: value } } : draft,
         ),
         startError: null,
-        startIssues: [],
       })),
 
     planDraft: async (id) => {
@@ -761,14 +730,14 @@ export const useRunsStore = create<RunsState>((set, get) => {
         return null;
       }
 
+      const fail = (message: string, issues: PlaybookIssue[] = []) => {
+        set({ startError: { draftId: id, message, issues } });
+        return null;
+      };
       const detail = get().playbookDetails[draft.playbook];
 
       if (detail === undefined) {
-        set({
-          startError: "The playbook is still loading. Try again in a moment.",
-          startIssues: [],
-        });
-        return null;
+        return fail("The playbook is still loading. Try again in a moment.");
       }
 
       const stepErrorFor = (skippedStepIds: string[], resolved?: RunSettings) =>
@@ -776,11 +745,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
       const stepError = stepErrorFor(get().draftSkippedSteps[id] ?? [], get().resolvedSettings[id]);
 
       if (stepError !== null) {
-        set({ startError: stepError, startIssues: [] });
-        return null;
+        return fail(stepError);
       }
 
-      set({ startingDraftId: id, startPhase: "validating", startError: null, startIssues: [] });
+      set({ startingDraftId: id, startPhase: "validating", startError: null });
 
       // Values are taken before the first await and used after it.
       const request = {
@@ -805,12 +773,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
           }
 
           if (!result.valid) {
-            set({
-              startError:
-                "This configuration cannot be run yet. Please resolve the following issues:",
-              startIssues: result.issues,
-            });
-            return null;
+            return fail(
+              "This configuration cannot be run yet. Please resolve the following issues:",
+              result.issues,
+            );
           }
 
           // The local check leaves out what an expression sets until it is resolved: it is now.
@@ -820,14 +786,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
           );
 
           if (resolvedError !== null) {
-            set({ startError: resolvedError, startIssues: [] });
-            return null;
+            return fail(resolvedError);
           }
         } catch (error) {
-          set({
-            startError: toMessage(error, "Unable to validate the configuration. Please try again."),
-          });
-          return null;
+          return fail(toMessage(error, "Unable to validate the configuration. Please try again."));
         }
 
         set({ startPhase: "submitting" });
@@ -835,20 +797,31 @@ export const useRunsStore = create<RunsState>((set, get) => {
         let created: Awaited<ReturnType<typeof createRun>>;
 
         try {
+          const dataRecord =
+            draft.scenarioId === null
+              ? draft.dataRecord
+              : {
+                  name: draft.dataRecord.name,
+                  revision_uuid: runRevision(
+                    await listRevisions(draft.projectId, draft.dataRecord.name),
+                    draft.scenarioId,
+                  ),
+                };
+
           created = await createRun(draft.projectId, {
             playbook: draft.playbook,
             ...request,
-            dataRecord: draft.dataRecord,
+            dataRecord,
+            scenario: draft.scenarioId,
           });
         } catch (error) {
-          set({ startError: toMessage(error, "Failed to create run.") });
-          return null;
+          return fail(toMessage(error, "Failed to create run."));
         }
 
         set((state) => ({
           drafts: state.drafts.filter((item) => item.id !== id),
-          searchRunId: "",
-          activeSearchRunId: "",
+          searchText: "",
+          activeSearch: "",
           runsOffset: 0,
         }));
         await loadPage(draft.projectId, 0, get().selectedStatuses);
@@ -859,7 +832,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    clearStartError: () => set({ startError: null, startIssues: [] }),
+    clearStartError: () => set({ startError: null }),
 
     stopRun: async (runId) => {
       if (get().stoppingRunIds[runId] === true) {

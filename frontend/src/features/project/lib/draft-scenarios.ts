@@ -16,7 +16,12 @@ import type { RecordHandle } from "./record-server/handle";
 
 export type DraftChangeOp = "set" | "multiply" | "add";
 
-/** One entity, or every entity of a ctype matching a carrier and a location (either optional). */
+/**
+ * One entity, or every entity of a ctype matching a carrier and a location (either optional).
+ * A filter holds the investment period it was counted in, as text ("" when the record has none),
+ * and matches the entities active in it; a filter without one (made before it was kept) takes the
+ * period shown.
+ */
 export type DraftChangeTarget =
   | {
       kind: "entity";
@@ -25,7 +30,33 @@ export type DraftChangeTarget =
       carrier: string | null;
       location: string | null;
     }
-  | { kind: "filter"; ctype: string; carrier: string | null; location: string | null };
+  | {
+      kind: "filter";
+      ctype: string;
+      carrier: string | null;
+      location: string | null;
+      period?: string;
+    };
+
+export type DraftFilterTarget = Extract<DraftChangeTarget, { kind: "filter" }>;
+
+/** The period a filter matches in: the one it holds, else `shown`. */
+export function filterPeriod(target: DraftFilterTarget, shown: string): string {
+  return target.period ?? shown;
+}
+
+/** Items by the period their filter matches in, each period once, in order of first use. */
+export function groupByPeriod<T extends { target: DraftFilterTarget }>(
+  items: T[],
+  shown: string,
+): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const period = filterPeriod(item.target, shown);
+    groups.set(period, [...(groups.get(period) ?? []), item]);
+  }
+  return [...groups];
+}
 
 export interface DraftAttributeChange {
   id: string;
