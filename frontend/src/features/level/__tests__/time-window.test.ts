@@ -78,14 +78,25 @@ describe("investment period selection", () => {
     expect(handle.register).not.toHaveBeenCalled();
   });
 
-  it("keeps the single time window without investment periods", async () => {
+  it("does not open the input time window in Inspect before a run is selected", async () => {
     const handle = new RecordHandle("project", "store", "revision", new Map());
-    vi.spyOn(handle, "serverQuery")
-      .mockResolvedValueOnce([{ periods: false }])
-      .mockResolvedValueOnce([{ period: NO_PERIOD }]);
-    const periods = await loadPeriods(handle, "result");
-    expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
+    vi.spyOn(handle, "serverQuery").mockResolvedValueOnce([{ periods: false }]);
+    const periods = await loadPeriods(handle, "unselected");
+    expect(selectedSpan(periods, NO_PERIOD)).toBeNull();
+    expect(handle.serverQuery).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["result", "build"] as const)(
+    "keeps the single time window without investment periods in %s",
+    async (mode) => {
+      const handle = new RecordHandle("project", "store", "revision", new Map());
+      vi.spyOn(handle, "serverQuery")
+        .mockResolvedValueOnce([{ periods: false }])
+        .mockResolvedValueOnce([{ period: NO_PERIOD }]);
+      const periods = await loadPeriods(handle, mode);
+      expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
+    },
+  );
 
   it("surfaces a failed result query", async () => {
     const handle = recordWithPeriods();

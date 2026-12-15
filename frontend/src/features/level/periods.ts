@@ -33,6 +33,7 @@ export async function loadPeriods(
 ): Promise<PeriodOption[]> {
   const snapshots = handle.name("dimensions.snapshot");
   const [shape] = await handle.serverQuery<{ periods: boolean }>(hasPeriodsSql(snapshots));
+  if (shape && !shape.periods && mode === "unselected") return [];
   if (shape && !shape.periods)
     return handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,

@@ -16,6 +16,7 @@ import { AggregationMark } from "../analyse/components/aggregation-mark";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
+import { isRunResult } from "../project/lib/record-scenarios";
 import { Segmented } from "../../components/segmented";
 import { useElementSize } from "../project/lib/use-element-size";
 import { useOpenRecordPage } from "../project/lib/use-record-page";
@@ -142,14 +143,18 @@ function LevelBlocks() {
 
 function PeriodContent() {
   const { error, periods, period } = usePeriods();
-  const { result } = useLevelPage();
+  const { stage, result } = useLevelPage();
+  const hasResults = useProjectStore((s) => s.record?.info.revisions.some(isRunResult));
   if (!error) {
-    if (periods.length === 0 || period !== null) return <LevelBlocks />;
+    const awaitingRun = stage === "inspect" && !result;
+    if (!awaitingRun && (periods.length === 0 || period !== null)) return <LevelBlocks />;
     return (
       <div role="status" className="text-surface-300 m-auto text-center text-[13px]">
         {result
           ? "This run has no results for any investment period."
-          : "Select a run result in the left panel to inspect its investment periods."}
+          : hasResults
+            ? "Select a run in the left panel to inspect its results."
+            : "No results yet. Start a run in the Run tab."}
       </div>
     );
   }
@@ -399,7 +404,7 @@ function CountPill() {
 function SourceNote() {
   const { stage, result } = useLevelPage();
   const record = useProjectStore((s) => s.record);
-  if (!record) return null;
+  if (!record || (stage === "inspect" && !result)) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (
