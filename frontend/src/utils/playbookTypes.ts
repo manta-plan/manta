@@ -78,11 +78,25 @@ type InputBase = {
 export type InputSpec =
   | (InputBase & { type: "coordinate"; dim: string; default: string | number | null })
   | (InputBase & { type: "string"; default: string | null })
-  | (InputBase & { type: "number"; default: number | null })
+  | (InputBase & {
+      /** An integer input takes only whole numbers, its bounds included. */
+      type: "number" | "integer";
+      /** The least value a run may give, inclusive; null for no bound. */
+      minimum: number | null;
+      /** The greatest value a run may give, inclusive; null for no bound. */
+      maximum: number | null;
+      default: number | null;
+    })
   | (InputBase & { type: "boolean"; default: boolean | null })
   | (InputBase & {
       type: "choice";
       options: (string | number)[];
+      default: string | number | null;
+    })
+  | (InputBase & {
+      /** A label of the dimension `dim` of the run's data record, such as 2050 of `period`. */
+      type: "coordinate";
+      dim: string;
       default: string | number | null;
     });
 

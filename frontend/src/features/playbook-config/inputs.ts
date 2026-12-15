@@ -27,6 +27,26 @@ export function getInitialInputs(detail: PlaybookDetail): RunInputs {
   return inputs;
 }
 
+/**
+ * Why `value` does not fit a number or integer input, in the backend's words; else null: it lies
+ * outside the bounds, or is not whole where the input takes an integer.
+ */
+export function boundProblem(spec: InputSpec, value: unknown): string | null {
+  if ((spec.type !== "number" && spec.type !== "integer") || typeof value !== "number") {
+    return null;
+  }
+  if (spec.type === "integer" && !Number.isInteger(value)) {
+    return `${value} is not an integer`;
+  }
+  if (spec.minimum !== null && value < spec.minimum) {
+    return `${value} is less than the minimum ${spec.minimum}`;
+  }
+  if (spec.maximum !== null && value > spec.maximum) {
+    return `${value} is greater than the maximum ${spec.maximum}`;
+  }
+  return null;
+}
+
 export type InputIssues = {
   /** The message of each issue about one input the playbook declares, by the input's name. */
   byInput: Record<string, string>;

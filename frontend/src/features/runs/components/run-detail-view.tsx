@@ -35,6 +35,7 @@ import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
@@ -100,6 +101,16 @@ function IssueList({ issues }: { issues: PlaybookIssue[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The revision of the data record a draft runs on. */
+function draftRecord(draft: RunDraft): RecordHandle {
+  return new RecordHandle(
+    draft.projectId,
+    draft.dataRecord.name,
+    draft.dataRecord.revision_uuid,
+    new Map(),
   );
 }
 
@@ -518,6 +529,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                         idPrefix="draft-input"
                         issues={inputIssues.byInput}
                         onChange={(next) => setDraftInputs(draft.id, next)}
+                        record={draftRecord(draft)}
                         specs={playbook.inputs}
                         value={draft.inputs}
                       />

@@ -246,7 +246,6 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
 @pytest.mark.parametrize(
     ("spec", "fix"),
     [
-        ({"type": "coordinate", "dim": "period"}, "Give the input a `default`"),
         ({"type": "list", "items": {"type": "number"}}, "Give the input a `default`"),
         (
             {"type": "dict", "properties": {"bus": {"type": "string", "required": True}}},
@@ -271,7 +270,7 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
 def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_501(
     spec, fix, request_playbook, inherited
 ) -> None:
-    # Given a playbook with a list, dict or coordinate input that has no default
+    # Given a playbook with a list or dict input that has no default
     declaring = {
         "name": "declaring",
         "inputs": {"value": spec},
@@ -289,6 +288,28 @@ def test_an_input_the_web_app_cannot_enter_without_a_default_is_refused_with_a_5
         f"Playbook 'structured', input 'value': the web app cannot enter a value for a "
         f"{spec['type']} input. {fix}."
     )
+
+
+def test_a_coordinate_input_without_a_default_is_left_to_the_web_apps_picker() -> None:
+    # Given a playbook with a coordinate input that has no default
+    service = _service_of(
+        {
+            "name": "picked",
+            "initial_data": {"dims": ["snapshot"]},
+            "inputs": {"period": {"type": "coordinate", "dim": "period"}},
+            "steps": [{"id": "cluster", "block": "time_partition"}],
+        }
+    )
+    settings = {"cluster": {"name": "seg_10", "segments": 10}}
+
+    # When the web app shows it, and checks the member picked for it
+    detail = service.get_playbook("picked")
+    validation = service.validate_playbook_config("picked", {"period": 2030}, settings)
+    issues = service.find_config_issues("picked", {"period": 2030}, settings)
+
+    # Then
+    assert detail.inputs["period"].default is None
+    assert (validation.valid, validation.issues, issues) == (True, [], [])
 
 
 def test_get_playbook_gives_the_defaults_of_list_dict_and_coordinate_inputs() -> None:
@@ -312,8 +333,8 @@ def test_get_playbook_gives_the_defaults_of_list_dict_and_coordinate_inputs() ->
     resolved = resolve_inputs(service.get_playbook("structured").inputs, {})
 
     # Then
-    expected = {"period": "2050", "years": [2030, 2050], "aggregate": {"bus": "busmap"}}
-    assert resolved == expected, "a run reads a member as text"
+    expected = {"period": 2050, "years": [2030, 2050], "aggregate": {"bus": "busmap"}}
+    assert resolved == expected, "a run reads a member with the type it was given"
 
 
 def test_get_playbook_lists_a_block_used_by_two_steps_once() -> None:
@@ -678,8 +699,10 @@ def test_find_config_issues_answers_settings_that_cannot_apply_with_issues(
         ({"hours": "many"}, ["hours"], "'many' is not a number"),
         ({}, ["hours"], "is required and has no value"),
         ({"hours": 3, "days": 1}, ["days"], "is not an input"),
+        ({"hours": 0}, ["hours"], "0 is less than the minimum 1"),
+        ({"hours": 24.5}, ["hours"], "24.5 is greater than the maximum 24"),
     ],
-    ids=["wrong-type", "missing-required", "unknown"],
+    ids=["wrong-type", "missing-required", "unknown", "below-minimum", "above-maximum"],
 )
 def test_find_config_issues_points_an_inputs_issue_at_its_input(
     inputs, input_path, message
@@ -688,7 +711,7 @@ def test_find_config_issues_points_an_inputs_issue_at_its_input(
     service = _service_of(
         {
             "name": "needs",
-            "inputs": {"hours": {"type": "number", "required": True}},
+            "inputs": {"hours": {"type": "number", "required": True, "minimum": 1, "maximum": 24}},
             "steps": [{"id": "cluster", "block": "time_partition"}],
         }
     )

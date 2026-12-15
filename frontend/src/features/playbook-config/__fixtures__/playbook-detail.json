@@ -766,23 +766,23 @@
             "properties": {
               "marginal_cost": {
                 "default": 100.0,
-                "description": "Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:\nwith the default `sign`, per kWh.",
+                "description": "Cost of shedding one unit of load, in the model's currency per unit that `scale` sets:\nwith the default `scale`, per kWh.",
                 "minimum": 0.0,
                 "title": "Marginal Cost",
                 "type": "number"
               },
               "p_nom": {
                 "default": 1000000000.0,
-                "description": "Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW.",
+                "description": "Most load each bus can shed, in the unit that `scale` sets: with the default `scale`, kW.",
                 "minimum": 0.0,
                 "title": "Capacity (`p_nom`)",
                 "type": "number"
               },
-              "sign": {
+              "scale": {
                 "default": 0.001,
                 "description": "Scale of shed load against the model's power unit. The default 1e-3 measures shed load\nin kW where the model uses MW.",
                 "exclusiveMinimum": 0.0,
-                "title": "Sign",
+                "title": "Scale",
                 "type": "number"
               }
             },
