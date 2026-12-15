@@ -722,6 +722,89 @@ def test_list_runs_filters_project_runs_by_status(
     assert [run.status for run in result.items] == ["RUNNING"]
 
 
+def _searched_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class) -> tuple[RunService, Run, Run]:
+    """A service over a project with a completed capacity-expansion run and a running
+    dispatch run, and the two runs."""
+    project = _existing_project()
+    expansion_run = _existing_run(project)
+    dispatch_run = _existing_run(project)
+    dispatch_run.id = 2
+    dispatch_run.uuid = uuid4()
+    dispatch_run.prefect_flow_run_id = uuid4()
+    dispatch_run.playbook = "dispatch"
+    db = mock_db_class(query_results={Project: project, Run: [expansion_run, dispatch_run]})
+    monkeypatch.setattr(
+        run_service_module,
+        "_read_flow_runs",
+        MagicMock(
+            return_value={
+                expansion_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
+                dispatch_run.prefect_flow_run_id: _fake_flow_run("RUNNING"),
+            }
+        ),
+    )
+    return RunService(db=db, user_service=UserService(db)), expansion_run, dispatch_run
+
+
+@pytest.mark.parametrize(
+    ("search", "statuses", "expected"),
+    [
+        ("capac", None, ["expansion"]),
+        ("  CAPAC ", None, ["expansion"]),
+        ("store", None, ["expansion", "dispatch"]),
+        ("store", ["RUNNING"], ["dispatch"]),
+        ("no such run", None, []),
+        ("", None, ["expansion", "dispatch"]),
+    ],
+    ids=["playbook", "any_case", "data_record", "with_status", "no_match", "empty"],
+)
+def test_list_runs_searches_project_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    search: str,
+    statuses: list[str] | None,
+    expected: list[str],
+) -> None:
+    # Given
+    service, expansion_run, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+    uuids = {"expansion": expansion_run.uuid, "dispatch": dispatch_run.uuid}
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=statuses,
+        search=search,
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [run.uuid for run in result.items] == [uuids[name] for name in expected]
+    assert result.total == len(expected)
+    assert result.summary.total == 2, "the summary counts the runs the search leaves out too"
+
+
+def test_list_runs_searches_by_part_of_a_run_uuid(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, expansion_run, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=None,
+        search=str(dispatch_run.uuid)[:13].upper(),
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [run.uuid for run in result.items] == [dispatch_run.uuid]
+
+
 def test_list_runs_counts_and_filters_timed_out_runs_apart_from_failed_ones(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:

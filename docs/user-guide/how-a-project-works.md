@@ -12,7 +12,7 @@ To learn more about the reasons behind Manta's design, see [Manta's purpose](pur
 !!! warning "Manta is still under development"
 
     Currently, the web app supports some of the stages on this page only in part.
-    For more detail on the current functionality of each stage, see the [table of stages](index.md#what-the-web-app-supports-today).
+    For more detail on the current functionality of each stage, see the [table of stages](../roadmap/index.md#what-the-web-app-supports-today).
     Our goal is an application that supports all seven stages as this page describes them.
 
 ## The stages of a project
@@ -61,7 +61,7 @@ In the Model stage, you view the model's network on a map and browse its compone
     Currently, when you create a project, you pick a ready-made model that an administrator has added to Manta.
     We plan to let you bring in a model of your own.
     We also plan to add a way to build a model in the web app from ready-to-use datasets in 2027.
-    To follow progress on this work, see the [table of stages](index.md#what-the-web-app-supports-today).
+    To follow progress on this work, see the [table of stages](../roadmap/index.md#what-the-web-app-supports-today).
 
 !!! note "Supported modelling frameworks"
 
@@ -82,7 +82,7 @@ A change sets a value, multiplies it, or adds to it.
 A scenario that you define starts as a draft, which Manta keeps in your browser until you save it to the project.
 When you save a draft, Manta turns it into a scenario of the project and removes the draft.
 A change that multiplies or adds to the time series of many components makes a large save.
-Manta asks you to confirm a save that takes minutes, and refuses a save that is too large.
+Manta asks you to confirm a save that takes minutes and refuses a save that is too large.
 Currently, you cannot save a draft that adds a component.
 Once you have saved a scenario, you can start a run from it.
 
@@ -117,9 +117,9 @@ The table below shows analyses from each group that Manta supports or that we ar
 | Capacity planning  | Network development plan     | Which reinforcements does the transmission network need over the coming decades?                                               |
 | Security of supply | Resource adequacy            | Do the planned generation and transmission capacities meet demand in thousands of conditions, such as a cold, windless winter? |
 | Security of supply | Capacity requirement setting | How much firm capacity must a system operator procure to keep loss of load within the national reliability standard?           |
-| Policy and markets | Policy target setting        | Which carbon budget meets a 2040 emissions target, and what does that target cost?                                             |
+| Policy and markets | Policy target setting        | Which carbon budget meets a 2040 emissions target? What does that target cost?                                                 |
 | Policy and markets | Bidding zone review          | Would splitting or merging bidding zones lower system costs and grid congestion?                                               |
-| Operations         | Day-ahead operations         | Which power plants should a utility run tomorrow, and when?                                                                    |
+| Operations         | Day-ahead operations         | Which power plants should a utility run tomorrow and when?                                                                     |
 | Robustness         | Sensitivity analysis         | How do the results of any other analysis change under a change such as doubled gas prices?                                     |
 
 ### Blocks
@@ -190,7 +190,7 @@ Once it is frozen, you can print every tab or save them as a PDF from the print 
 
     Currently, a run starts from the saved scenario that you pick, or from the base case if you pick none.
     To run a draft, save it to the project first.
-    For the milestones of this work, see the [table of stages](index.md#what-the-web-app-supports-today).
+    For the issues that track this work, see the [table of stages](../roadmap/index.md#what-the-web-app-supports-today).
 
 !!! info "See also"
 

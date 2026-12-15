@@ -22,6 +22,7 @@ beforeEach(() => {
 
 const status: ChatStatus = {
   enabled: true,
+  model: "google/gemini-3.5-flash-lite",
   max_messages: 12,
   max_message_chars: 2000,
   max_history_chars: 6000,
@@ -71,7 +72,8 @@ describe("AiChatPanel", () => {
   it("greets, and shows the disclaimer once and the questions left", () => {
     const html = render({ draft: "Hello" });
 
-    expect(html).toContain("I&#x27;m Rai, the little brother of the famous Manta Ray");
+    expect(html).toContain("Hi, I&#x27;m Rai, Manta&#x27;s AI assistant.");
+    expect(html).toContain("In this beta I can only read and explain.");
     expect(html).toContain('role="log"');
     expect(html).toContain('aria-live="polite"');
     expect(html.match(/Rai is AI and can make mistakes./g)).toHaveLength(1);
@@ -284,14 +286,25 @@ describe("AiChatPanel", () => {
     expect(render({ chat })).not.toContain("Retry");
   });
 
+  it("names the model in the greeting only when the status has one", () => {
+    expect(render(), "the model shows when set").toContain(
+      "Running on google/gemini-3.5-flash-lite.",
+    );
+    expect(render({ status: { ...status, model: null } }), "no model line when null").not.toContain(
+      "Running on",
+    );
+  });
+
   it.each([
     ["chat is turned off", { ...status, enabled: false }],
     ["the status cannot be read", null],
   ])("is disabled and says so when %s", (_case, disabledStatus) => {
     const html = render({ availability: "disabled", status: disabledStatus, draft: "Hello" });
 
-    expect(html).toContain("Chat isn&#x27;t enabled in this deployment. Coming soon");
-    expect(html).not.toContain("the little brother");
+    expect(html).toContain("Chat isn&#x27;t enabled in this deployment.");
+    expect(html).not.toContain("Coming soon");
+    expect(html).not.toContain("Manta&#x27;s AI assistant");
+    expect(html).not.toContain("Running on");
     expect(html.match(textarea)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain(
@@ -304,7 +317,7 @@ describe("AiChatPanel", () => {
     const html = render({ availability: "loading", status: null, draft: "Hello" });
 
     expect(html).toContain("Rai is typing…");
-    expect(html).not.toContain("the little brother");
+    expect(html).not.toContain("Manta&#x27;s AI assistant");
     expect(html).not.toContain("Chat isn&#x27;t enabled");
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
   });

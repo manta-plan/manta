@@ -22,7 +22,8 @@ Running 'capacity-expansion-plus-dispatch' on revision 9e9ee96a-8af7-466f-9252-a
 Done. Final result: revision 9f9cb669-10cc-4e1d-b0fe-0acf6711624a of /var/folders/.../playbook-example-9pybfz6e/HRV-SVN-full-res
 ```
 
-The `capacity-expansion-plus-dispatch` playbook read the `base` revision of the store, and each block that ran wrote its result as a new revision in the same store.
+The `capacity-expansion-plus-dispatch` playbook read the `base` revision of the store.
+Each block that ran wrote its result as a new revision in the same store.
 With the default `overnight` expansion mode, the myopic and perfect foresight expansion steps do not run, so they write no revision.
 
 ## Environments
@@ -31,7 +32,7 @@ With the default `overnight` expansion mode, the myopic and perfect foresight ex
 
 ## Work on the framework alone
 
-The `playbook` framework defines what a block and a playbook are, and uses [uv](https://docs.astral.sh/uv/getting-started/installation/) instead of pixi.
+The `playbook` framework defines what a block and a playbook are and uses [uv](https://docs.astral.sh/uv/getting-started/installation/) instead of pixi.
 Run these commands from the `playbook` folder.
 
 --8<-- "playbook/README.md:docs-setup"

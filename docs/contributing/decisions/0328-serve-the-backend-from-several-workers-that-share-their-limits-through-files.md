@@ -18,7 +18,8 @@ SPDX-License-Identifier: CC-BY-4.0
 One Python process served every request of the backend.
 Python runs one thread of a process at a time, so that process used one CPU core at most, however many cores the machine had.
 In the stress test of [#328](https://github.com/manta-plan/manta/issues/328), 100 guests arrived within one minute on a VM with 48 virtual cores.
-They waited a median of 110 seconds for their project list, and 7 of them never got it.
+They waited a median of 110 seconds for their project list.
+Seven of them never got it.
 
 More processes add capacity, but the backend kept four counts in the memory of its one process:
 
@@ -27,31 +28,37 @@ More processes add capacity, but the backend kept four counts in the memory of i
 - the chat messages of each user in the last 24 hours,
 - the chat answers that are being written at the moment.
 
-With several processes, each one counts for itself, and a limit of 20 allows 20 per process.
+With several processes, each one counts for itself, so a limit of 20 allows 20 per process.
 
 ## Decision
 
-The backend runs as several worker processes on one machine, and the workers keep these counts in files that they lock.
+The backend runs as several worker processes on one machine.
+The workers keep these counts in files that they lock.
 `APP_WORKERS` sets the number of workers.
-`backend/.env` sets it to 2, for a VM with 4 virtual cores, and the stress tests ran with 4.
+`backend/.env` sets it to 2, for a VM with 4 virtual cores.
+The stress tests ran with 4.
 
 Other options were considered:
 
 - **Keep the counts in Postgres.**
-  Every guest sign-in and every chat message then costs a write to the database, and the counts need tables and a migration.
+  Every guest sign-in and every chat message then costs a write to the database.
+  The counts need tables and a migration.
   The counts may be lost at a restart, so they do not need a database.
 - **Add Redis or another store.**
   It is one more service to deploy and watch, for four counts.
 - **Use a package such as `diskcache`.**
-  It keeps its data in SQLite, which is a database again, and the code it replaces is about 150 lines.
+  It keeps its data in SQLite, which is a database again.
+  The code it replaces is about 150 lines.
 - **Run several backend containers behind Caddy.**
-  The counts have to be shared in the same way, and Caddy has to balance the requests.
+  The counts have to be shared in the same way.
+  Caddy has to balance the requests.
 
 ## Design
 
 **Start-up.**
-`manta` prepares the database, the bucket and Prefect once, creates a temporary directory, and starts uvicorn with `APP_WORKERS` workers.
-The workers find the directory through the `MANTA_WORKER_STATE_DIRECTORY` environment variable, and `manta` removes it when it exits.
+`manta` prepares the database, the bucket, and Prefect once, creates a temporary directory, and starts uvicorn with `APP_WORKERS` workers.
+The workers find the directory through the `MANTA_WORKER_STATE_DIRECTORY` environment variable.
+`manta` removes it when it exits.
 An app that something else serves, such as `uvicorn manta.main:app --reload` or a test, prepares itself and uses a directory of its own.
 
 **Counts over time.**
@@ -60,7 +67,8 @@ A worker takes the file's lock (`flock`), reads the hits, and replaces the file 
 The rate limiter of the guest sign-ins and the count of chat messages use it.
 
 **Places.**
-`SharedSlots` is one file per place, and the worker that holds the lock of a file holds the place.
+`SharedSlots` is one file per place.
+The worker that holds the lock of a file holds the place.
 Linux frees the lock of a worker that dies, so no place is lost.
 The limit on chat answers at once uses it.
 
@@ -74,12 +82,14 @@ Each worker has a connection pool for its own threads, so four workers open 44 c
 ## Consequences
 
 The backend uses as many cores as it has workers.
-With four workers on the same VM, the 100 guests waited a median of 15 seconds, and none failed.
+With four workers on the same VM, the 100 guests waited a median of 15 seconds.
+None failed.
 Eight workers gave no further gain there.
 A limit holds over all workers: of 60 sign-ins sent at once against a limit of 20, the backend accepted 20.
 
 Every worker has to run on one machine, because the files are local.
-Backend replicas on several machines, such as on Kubernetes ([#190](https://github.com/manta-plan/manta/issues/190)), need a shared store instead, and this decision is to be revisited then.
+Backend replicas on several machines, such as on Kubernetes ([#190](https://github.com/manta-plan/manta/issues/190)), need a shared store instead.
+This decision is to be revisited then.
 The locks use `fcntl`, so the backend runs on Linux and macOS and not on Windows.
 
 The counts are empty after a restart of the backend, as they were with one process.

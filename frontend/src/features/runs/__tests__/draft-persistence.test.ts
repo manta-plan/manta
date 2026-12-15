@@ -148,8 +148,8 @@ describe("init for another project", () => {
       projectId: "project-a",
       runsOffset: 20,
       selectedStatuses: ["FAILED"],
-      searchRunId: "x",
-      activeSearchRunId: "x",
+      searchText: "x",
+      activeSearch: "x",
       expandedRunId: "r1",
       expandedRuns: {
         r1: {
@@ -170,7 +170,7 @@ describe("init for another project", () => {
     expect(state.projectId).toBe("project-b");
     expect(state.runsOffset).toBe(0);
     expect(state.selectedStatuses).toEqual([]);
-    expect(state.activeSearchRunId).toBe("");
+    expect(state.activeSearch).toBe("");
     expect(state.expandedRuns).toEqual({});
     expect(vi.mocked(runsApi.listRuns).mock.calls[0][1]).toMatchObject({ offset: 0 });
   });
