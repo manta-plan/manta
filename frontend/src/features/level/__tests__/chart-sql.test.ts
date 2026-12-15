@@ -67,6 +67,7 @@ describe("chart SQL", () => {
     const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
     await statistic.load({
       ...query,
+      shedding: "load",
       carrier: () => ({ name: "solar", color: "blue" }),
       priceUnit: "EUR/MWh",
     });
@@ -88,7 +89,7 @@ describe("chart SQL", () => {
   });
 
   it("qualifies every relation with the prefix of its handle", async () => {
-    await loadAvailable(query, { optimised: false, vreOnly: true, byCarrier: true });
+    await loadAvailable(query, "load", { optimised: false, vreOnly: true, byCarrier: true });
     expect(queries[0]).toContain(`${handle.prefix}.attribute_summary`);
     expect(queries[0]).toContain(`${handle.prefix}.attributes."p_max_pu"`);
   });
@@ -177,6 +178,7 @@ describe("chart SQL", () => {
   it("quotes names into the optimised mix query", async () => {
     await loadOptimisedMix(
       { handle, scope: { ...scope, level: { kind: "bus", bus: "it's", location: null } } },
+      "load",
       "capacity",
       "bus",
     );
@@ -185,9 +187,9 @@ describe("chart SQL", () => {
 
   it("drops groups whose summed capacity or output is solver noise, not only zero", async () => {
     declares(["p_shed"]);
-    await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
-    await loadOptimisedMix(query, "capacity", "ctype");
-    await loadOptimisedMix(query, "output", "bus");
+    await loadCapacity(query, "load", { ctypes: ["Generator"], by: "carrier", optimised: true });
+    await loadOptimisedMix(query, "load", "capacity", "ctype");
+    await loadOptimisedMix(query, "load", "output", "bus");
     expect(queries.at(-1), "the output mix stacks the shed load").toContain("p_shed");
     for (const sql of queries) {
       expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
@@ -212,7 +214,7 @@ describe("chart SQL", () => {
   });
 
   it("counts optimised output at a one-port's sign and a link's outputs at -p", async () => {
-    await loadOptimisedMix(query, "output", "ctype");
+    await loadOptimisedMix(query, "load", "output", "ctype");
     const output =
       "greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)";
     expect(
@@ -223,7 +225,7 @@ describe("chart SQL", () => {
 
   it.each([
     ["the shed load", () => loadShed(query)],
-    ["the dispatch by bus", () => loadOptimisedMix(query, "output", "bus")],
+    ["the dispatch by bus", () => loadOptimisedMix(query, "load", "output", "bus")],
   ])("reads p_shed into %s only where the result declares it", async (_name, load) => {
     const shedView = `${handle.prefix}.attributes."p_shed"`;
     await load();
@@ -234,9 +236,29 @@ describe("chart SQL", () => {
     expect(queries.at(-1)).toContain("bus_location");
   });
 
+  it.each([
+    [
+      "available generation",
+      () => loadAvailable(query, "VOLL", { optimised: true, vreOnly: false, byCarrier: true }),
+    ],
+    [
+      "capacity",
+      () => loadCapacity(query, "VOLL", { ctypes: null, by: "carrier", optimised: true }),
+    ],
+    ["the capacity mix", () => loadOptimisedMix(query, "VOLL", "capacity", "ctype")],
+  ])(
+    "leaves the shedding generators, and no load of their carrier, out of %s",
+    async (_name, load) => {
+      await load();
+      expect(queries.at(-1), "only a generator of the carrier is shed load").toMatch(
+        /\((\w+)\.ctype <> 'Generator' OR \1\.carrier IS DISTINCT FROM 'VOLL'\)/,
+      );
+    },
+  );
+
   it("stacks the shed load per bus, weighted by snapshot hours", async () => {
     declares(["p_shed"]);
-    await loadOptimisedMix(query, "output", "bus-ctype");
+    await loadOptimisedMix(query, "load", "output", "bus-ctype");
     const sql = queries.at(-1)!;
     expect(sql).toContain("s.bus || ' · ' || 'Load shedding' AS category");
     expect(sql).toContain("sum(s.value * coalesce(w.value, 1))");

@@ -6,7 +6,13 @@ import { LOAD_SHEDDING } from "../../analyse/lib/carrier-roles";
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
-import { levelCtes, spanCondition, type QueryContext, type LevelQueryScope } from "../level-sql";
+import {
+  isPlant,
+  levelCtes,
+  spanCondition,
+  type QueryContext,
+  type LevelQueryScope,
+} from "../level-sql";
 
 // The chart drawer's reads. Every time series comes back as one list per
 // key (a carrier, an entity, a quantile), aligned to the window's snapshots
@@ -333,17 +339,19 @@ const vre = (handle: RecordHandle) =>
 
 /**
  * Available generation (MW per snapshot): sign × capacity × p_max_pu (1 where
- * none is stored), per carrier or in all. Optimised capacity in Inspect.
+ * none is stored), per carrier or in all, without the generators of the carrier
+ * `shedding`. Optimised capacity in Inspect.
  */
 export function loadAvailable(
   context: QueryContext,
+  shedding: string,
   options: { optimised: boolean; vreOnly: boolean; byCarrier: boolean },
 ): Promise<Map<string, (number | null)[]>> {
   const cap = options.optimised ? "coalesce(capacity_opt, capacity)" : "capacity";
   return loadLists(
     context,
     [
-      `g AS (SELECT entity, carrier, sign * ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
+      `g AS (SELECT entity, carrier, sign * ${cap} AS cap FROM members WHERE ctype = 'Generator' AND ${isPlant(shedding, "members")}${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
       `pu AS (${attributeValuesSql(context, "p_max_pu", "entity", "SELECT entity AS key, entity AS subject FROM g")})`,
     ],
     `SELECT ${options.byCarrier ? "g.carrier" : "'all'"} AS key, t.snapshot, sum(g.cap * coalesce(pu.value, 1)) AS v
@@ -437,9 +445,10 @@ export interface CategoryValue {
   value: number;
 }
 
-/** Capacity (MW, MWh for stores) per carrier or per location (largest 12) of the level's members of `ctypes` (all when null). */
+/** Capacity (MW, MWh for stores) per carrier or per location (largest 12) of the level's members of `ctypes` (all when null), without the generators of the carrier `shedding`. */
 export async function loadCapacity(
   context: QueryContext,
+  shedding: string,
   options: { ctypes: string[] | null; by: "carrier" | "location"; optimised: boolean },
 ): Promise<CategoryValue[]> {
   const cap = options.optimised ? "coalesce(capacity_opt, capacity)" : "capacity";
@@ -448,7 +457,7 @@ export async function loadCapacity(
     context,
     `
     SELECT ${options.by} AS category, ${options.by === "carrier" ? "carrier" : "NULL::VARCHAR"} AS carrier, sum(${cap})::DOUBLE AS value
-    FROM members WHERE capacity IS NOT NULL ${ctypes}
+    FROM members WHERE capacity IS NOT NULL AND ${isPlant(shedding, "members")} ${ctypes}
     GROUP BY ALL HAVING sum(${cap}) > ${NEGLIGIBLE}
     ORDER BY value DESC
     ${options.by === "location" ? "LIMIT 12" : ""}`,
@@ -512,9 +521,11 @@ export async function loadLines(
  * left out per bus; loads always; stores and lines from output. A link
  * counts at bus0, with what it delivers at its output. Output adds the load
  * shed at the level's buses, where the result stores it, as its own carrier.
+ * Capacity leaves out the generators of the carrier `shedding`.
  */
 export async function loadOptimisedMix(
   context: QueryContext,
+  shedding: string,
   what: "capacity" | "output",
   by: "ctype" | "bus" | "bus-ctype",
 ): Promise<CategoryValue[]> {
@@ -526,7 +537,7 @@ export async function loadOptimisedMix(
       ? `
         SELECT ${category} AS category, m.carrier, sum(coalesce(m.capacity_opt, m.capacity))::DOUBLE AS value
         FROM members m
-        WHERE m.ctype <> 'Load' AND m.capacity IS NOT NULL ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
+        WHERE m.ctype <> 'Load' AND m.capacity IS NOT NULL AND ${isPlant(shedding, "m")} ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
         GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > ${NEGLIGIBLE}`
       : `
         SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value

@@ -299,6 +299,10 @@ export function spanSql(
   return `SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", period, timeWindow)}`;
 }
 
+/** True for every entity of `relation` but the generators of the carrier `shedding`, which stand for shed load and not for a plant. */
+export const isPlant = (shedding: string, relation: string) =>
+  `(${relation}.ctype <> 'Generator' OR ${relation}.carrier IS DISTINCT FROM ${sqlString(shedding)})`;
+
 /** `entities AS (…), members AS (…), span AS (…)`: put after WITH, then the query. */
 export function levelCtes({ handle, scope }: QueryContext): string {
   return [

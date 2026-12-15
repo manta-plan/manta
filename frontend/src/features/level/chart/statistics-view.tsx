@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useCallback, useMemo } from "react";
+import { useCarrierRoles } from "../../analyse/lib/carrier-roles";
 import { useShownData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { useLevelPage } from "../level-page-context";
@@ -21,6 +22,7 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const chosen = useLevelStore((s) => s.chartStatistic);
   const setChosen = useLevelStore((s) => s.setChartStatistic);
   const record = useProjectStore((s) => s.record);
+  const { shedding } = useCarrierRoles(record?.handle.project ?? null);
   const statistics = useMemo(() => statisticsFor(level, inspect), [level, inspect]);
   const statistic = statistics.find((item) => item.label === chosen) ?? statistics[0];
 
@@ -35,8 +37,8 @@ export function StatisticsView({ inspect }: { inspect: boolean }) {
   const priceUnit = record?.info.manifest.attributes.marginal_price?.unit ?? "€/MWh";
   const data = useShownData(
     "level-chart-statistic",
-    scope && statistic ? [scopeKey(scope), statistic.label, inspect] : null,
-    (handle) => statistic!.load({ handle, scope: scope!, carrier, priceUnit }),
+    scope && statistic ? [scopeKey(scope), statistic.label, inspect, shedding] : null,
+    (handle) => statistic!.load({ handle, scope: scope!, shedding, carrier, priceUnit }),
   );
 
   const items = statistics.map((item) => ({

@@ -30,6 +30,8 @@ export interface CarrierLook {
 }
 
 export interface StatisticContext extends QueryContext {
+  /** The project's shedding carrier. */
+  shedding: string;
   carrier: (carrier: string | null) => CarrierLook;
   /** marginal_price's unit, as the record states it. */
   priceUnit: string;
@@ -225,7 +227,11 @@ async function loadVsRenewables(
     loadTotalLoad(context),
     actual
       ? loadPower(context, ["Generator"], { byCarrier: false, vreOnly: true })
-      : loadAvailable(context, { optimised: false, vreOnly: true, byCarrier: false }),
+      : loadAvailable(context, context.shedding, {
+          optimised: false,
+          vreOnly: true,
+          byCarrier: false,
+        }),
   ]);
   const loadValues = load ?? axis.times.map(() => 0);
   const vreValues = vre.get("all") ?? axis.times.map(() => 0);
@@ -255,7 +261,7 @@ async function availableGeneration(
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
     loadAxis(context),
-    loadAvailable(context, { optimised: actual, vreOnly: false, byCarrier }),
+    loadAvailable(context, context.shedding, { optimised: actual, vreOnly: false, byCarrier }),
   ]);
   return byCarrierSpec(axis, "GW", lists, context, GW, byCarrier);
 }
@@ -318,7 +324,7 @@ async function stateOfCharge(
 async function curtailment(context: StatisticContext): Promise<ChartSpec | null> {
   const [axis, available, dispatched] = await Promise.all([
     loadAxis(context),
-    loadAvailable(context, { optimised: true, vreOnly: true, byCarrier: false }),
+    loadAvailable(context, context.shedding, { optimised: true, vreOnly: true, byCarrier: false }),
     loadPower(context, ["Generator"], { byCarrier: false, vreOnly: true }),
   ]);
   const a = available.get("all");
@@ -357,7 +363,7 @@ async function capacityBars(
   unit: string,
   actual: boolean,
 ): Promise<ChartSpec | null> {
-  const rows = await loadCapacity(context, { ctypes, by, optimised: actual });
+  const rows = await loadCapacity(context, context.shedding, { ctypes, by, optimised: actual });
   return categoryBars(rows, unit, context, by === "carrier" ? "carrier" : "none");
 }
 
@@ -366,7 +372,7 @@ async function optimisedMix(
   what: "capacity" | "output",
   by: "ctype" | "bus" | "bus-ctype",
 ): Promise<ChartSpec | null> {
-  const rows = await loadOptimisedMix(context, what, by);
+  const rows = await loadOptimisedMix(context, context.shedding, what, by);
   const unitLabel = (ctype: string) =>
     what === "capacity" && ctype === "Store"
       ? "Store (GWh)"
@@ -629,7 +635,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
             const [axis, load, available] = await Promise.all([
               loadAxis(context),
               loadTotalLoad(context),
-              loadAvailable(context, {
+              loadAvailable(context, context.shedding, {
                 optimised: actual,
                 vreOnly: false,
                 byCarrier: false,

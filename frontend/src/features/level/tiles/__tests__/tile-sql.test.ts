@@ -64,7 +64,7 @@ describe("tile SQL", () => {
   const scope = { level: generators, period: "2030", timeWindow: window };
 
   it("is one query that starts from the level's CTEs", () => {
-    const sql = inputsSql(query(scope), inputParts(generators, false));
+    const sql = inputsSql(query(scope), "load", inputParts(generators, false));
     expect(sql.startsWith("WITH entities AS")).toBe(true);
     expect(sql).toContain("members AS");
     expect(sql).toContain("span AS");
@@ -72,7 +72,7 @@ describe("tile SQL", () => {
   });
 
   it("weights the window and the period's hours by the snapshot weighting", () => {
-    const sql = inputsSql(query(scope), inputParts(generators, false));
+    const sql = inputsSql(query(scope), "load", inputParts(generators, false));
     expect(sql).toContain("snapshot_weighting_generators");
     expect(sql).toContain("span_hours");
     expect(sql).toContain("period_hours");
@@ -80,7 +80,7 @@ describe("tile SQL", () => {
   });
 
   it("limits the capacity factor profile to the time window", () => {
-    const sql = inputsSql(query(scope), inputParts(generators, false));
+    const sql = inputsSql(query(scope), "load", inputParts(generators, false));
     expect(sql).toContain("snapshot.timestep >= '2030-01-01T00:00:00Z'::TIMESTAMP");
     expect(sql).toContain("pu_mean");
   });
@@ -88,13 +88,18 @@ describe("tile SQL", () => {
   it("leaves out parts a level does not show", () => {
     const sql = inputsSql(
       query({ ...scope, level: ALL_ENTITIES }),
+      "load",
       inputParts(ALL_ENTITIES, false),
     );
     expect(sql).toContain("load_points");
     expect(sql).not.toContain("pu_mean");
     expect(sql).not.toContain("location_zones");
     expect(
-      inputsSql(query({ ...scope, level: ALL_LOCATIONS }), inputParts(ALL_LOCATIONS, false)),
+      inputsSql(
+        query({ ...scope, level: ALL_LOCATIONS }),
+        "load",
+        inputParts(ALL_LOCATIONS, false),
+      ),
     ).toContain("location_zones");
   });
 
@@ -106,6 +111,7 @@ describe("tile SQL", () => {
         timeWindow: null,
         locations: ["BE0 1"],
       }),
+      "load",
       inputParts(generators, false),
     );
     expect(sql).toContain("carrier IS NOT DISTINCT FROM 'it''s'");
@@ -113,20 +119,21 @@ describe("tile SQL", () => {
   });
 
   it("builds the result query from the flow at each member's bus", () => {
-    const sql = resultsSql(query(scope), resultParts(generators)!);
+    const sql = resultsSql(query(scope), "load", resultParts(generators)!);
     expect(sql).toContain("a.connection.entity");
     expect(sql).toContain("marginal_price");
     expect(sql).not.toContain("attributes.e a");
     expect(
       resultsSql(
         query({ ...scope, level: { kind: "component", ctype: "Store" } }),
+        "load",
         resultParts({ kind: "component", ctype: "Store" })!,
       ),
     ).toContain("attributes.e");
   });
 
   it("reads one-port flow and generation times the member's sign", () => {
-    const sql = resultsSql(query(scope), resultParts(generators)!);
+    const sql = resultsSql(query(scope), "load", resultParts(generators)!);
     expect(sql, "flows count what enters the bus: one-ports sign × p, other ports −p").toContain(
       "CASE WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN coalesce(m.sign, CASE WHEN m.ctype = 'Load' THEN -1 ELSE 1 END) * a.value ELSE -a.value END AS v",
     );
@@ -139,21 +146,31 @@ describe("tile SQL", () => {
   });
 
   it("sums capacities in MW, whatever unit a member is rated in", () => {
-    const sql = inputsSql(query(scope), inputParts(generators, false));
+    const sql = inputsSql(query(scope), "load", inputParts(generators, false));
     expect(sql, "a sign of 1e-3 turns kW into MW and a negative one keeps the size").toContain(
       "abs(coalesce(sign, 1)) * capacity AS capacity",
     );
     expect(sql, "the totals read the converted members").toMatch(/AS actual,[\s\S]*?FROM rated m/);
   });
 
+  it("leaves the shedding generators out of both sides of the capacity factor", () => {
+    const plant = /ctype <> 'Generator' OR \w+\.carrier IS DISTINCT FROM 'VOLL'/g;
+    const estimated = inputsSql(query(scope), "VOLL", inputParts(generators, false));
+    expect(estimated.match(plant), "capacity by carrier, and the p_max_pu estimate").toHaveLength(
+      2,
+    );
+    const solved = resultsSql(query(scope), "VOLL", resultParts(generators)!);
+    expect(solved.match(plant), "flows, and generation").toHaveLength(2);
+  });
+
   it("qualifies every relation with the handle's prefix", () => {
     const parts = inputParts(ALL_LOCATIONS, false);
     const inputs = { ...scope, level: ALL_LOCATIONS };
-    const sql = inputsSql(query(inputs), parts);
+    const sql = inputsSql(query(inputs), "load", parts);
     expect(sql).toContain(`${handle.prefix}.attribute_summary`);
     expect(sql).toContain(`${handle.prefix}."pypsa-eur".location_zones`);
     expect(sql).toContain(`${handle.prefix}.attributes.snapshot_weighting_generators`);
-    expect(resultsSql(query(scope), resultParts(generators)!)).toContain(
+    expect(resultsSql(query(scope), "load", resultParts(generators)!)).toContain(
       `${handle.prefix}.attributes.p`,
     );
   });

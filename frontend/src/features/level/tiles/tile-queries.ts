@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { useCarrierRoles } from "../../analyse/lib/carrier-roles";
 import { useShownData, type ShownData } from "../../project/lib/record-data";
+import { useProjectStore } from "../../project/store/project-store";
 import { scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
 import {
   inputParts,
@@ -168,8 +170,12 @@ type InputsRow = Record<
   location_count?: number | null;
 };
 
-async function loadInputs(context: QueryContext, parts: InputParts): Promise<TileInputs> {
-  const [row] = await context.handle.serverQuery<InputsRow>(inputsSql(context, parts));
+async function loadInputs(
+  context: QueryContext,
+  shedding: string,
+  parts: InputParts,
+): Promise<TileInputs> {
+  const [row] = await context.handle.serverQuery<InputsRow>(inputsSql(context, shedding, parts));
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     counts: parse<Counts>(row.counts) ?? {
@@ -197,10 +203,14 @@ async function loadInputs(context: QueryContext, parts: InputParts): Promise<Til
   };
 }
 
-async function loadResults(context: QueryContext, parts: ResultParts): Promise<TileResults> {
+async function loadResults(
+  context: QueryContext,
+  shedding: string,
+  parts: ResultParts,
+): Promise<TileResults> {
   const [row] = await context.handle.serverQuery<
     Record<"hours" | "flows" | "generators" | "stores", string | null>
-  >(resultsSql(context, parts));
+  >(resultsSql(context, shedding, parts));
   return {
     hours: parse<Hours>(row.hours) ?? { span_hours: 0, period_hours: 0 },
     flows: parse<Flow[]>(row.flows) ?? [],
@@ -214,10 +224,11 @@ export function useTileInputs(
   results: boolean,
 ): ShownData<TileInputs> {
   const parts = scope ? inputParts(scope.level, results) : null;
+  const { shedding } = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   return useShownData(
     "level-tiles-inputs",
-    scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    (handle) => loadInputs({ handle, scope: scope! }, parts!),
+    scope && parts ? [scopeKey(scope), JSON.stringify(parts), shedding] : null,
+    (handle) => loadInputs({ handle, scope: scope! }, shedding, parts!),
   );
 }
 
@@ -227,10 +238,11 @@ export function useTileResults(
   results: boolean,
 ): ShownData<TileResults> | null {
   const parts = scope && results ? resultParts(scope.level) : null;
+  const { shedding } = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   const data = useShownData(
     "level-tiles-results",
-    scope && parts ? [scopeKey(scope), JSON.stringify(parts)] : null,
-    (handle) => loadResults({ handle, scope: scope! }, parts!),
+    scope && parts ? [scopeKey(scope), JSON.stringify(parts), shedding] : null,
+    (handle) => loadResults({ handle, scope: scope! }, shedding, parts!),
   );
   return parts ? data : null;
 }

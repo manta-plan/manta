@@ -2,9 +2,17 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { useCarrierRoles } from "../../../analyse/lib/carrier-roles";
 import { useShownData } from "../../../project/lib/record-data";
 import type { RecordHandle } from "../../../project/lib/record-server/handle";
-import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../../level-sql";
+import { useProjectStore } from "../../../project/store/project-store";
+import {
+  isPlant,
+  levelCtes,
+  scopeKey,
+  type QueryContext,
+  type LevelQueryScope,
+} from "../../level-sql";
 import { baseScope } from "../map-graph-data";
 import type { LineColouring, RegionShading } from "./map-layer-store";
 
@@ -37,13 +45,14 @@ export function regionSql(
   handle: RecordHandle,
   shading: RegionShading,
   withResults: boolean,
+  shedding: string,
 ): { sql: string; unit: string; percent: boolean } {
   const c = cap(withResults);
   const opt = withResults ? ", optimised" : "";
   switch (shading) {
     case "generator-capacity":
       return {
-        sql: `SELECT e.location, sum(${c}) AS value FROM entities e WHERE e.in_period AND e.ctype = 'Generator' AND e.location IS NOT NULL GROUP BY 1`,
+        sql: `SELECT e.location, sum(${c}) AS value FROM entities e WHERE e.in_period AND e.ctype = 'Generator' AND ${isPlant(shedding, "e")} AND e.location IS NOT NULL GROUP BY 1`,
         unit: `MW${opt}`,
         percent: false,
       };
@@ -85,7 +94,7 @@ export function regionSql(
         sql: `
           SELECT e.location, sum(a.value * coalesce(wt.value, 1)) / nullif(sum(coalesce(e.capacity_opt, e.capacity) * coalesce(wt.value, 1)), 0) AS value
           FROM ${handle.name("attributes.p")} a
-          JOIN entities e ON e.entity = a.connection.entity AND e.in_period AND e.ctype = 'Generator'
+          JOIN entities e ON e.entity = a.connection.entity AND e.in_period AND e.ctype = 'Generator' AND ${isPlant(shedding, "e")}
           LEFT JOIN ${w(handle)} wt ON wt.snapshot = a.snapshot
           WHERE ${inSpan("a.snapshot")} AND e.location IS NOT NULL
           GROUP BY 1`,
@@ -185,11 +194,16 @@ export function useRegionShading(
   withResults: boolean,
 ) {
   const base = scope && baseScope(scope);
+  const { shedding } = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
   return useShownData(
     "side-shading",
-    base && shading ? [scopeKey(base), shading, withResults] : null,
+    base && shading ? [scopeKey(base), shading, withResults, shedding] : null,
     (handle) =>
-      loadValues({ handle, scope: base! }, regionSql(handle, shading!, withResults), "location"),
+      loadValues(
+        { handle, scope: base! },
+        regionSql(handle, shading!, withResults, shedding),
+        "location",
+      ),
   );
 }
 

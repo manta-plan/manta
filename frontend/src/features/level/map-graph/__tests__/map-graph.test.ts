@@ -444,7 +444,7 @@ describe("layer shading", () => {
     for (const { options } of REGION_SHADING_ROWS) {
       for (const option of options) {
         for (const withResults of [false, true]) {
-          const { sql } = regionSql(handle, option.id, withResults);
+          const { sql } = regionSql(handle, option.id, withResults, "load");
           expect(sql.length).toBeGreaterThan(0);
           // Every relation is qualified; none is bare.
           expect(sql.replaceAll(handle.prefix, "rec")).not.toMatch(
@@ -458,16 +458,27 @@ describe("layer shading", () => {
   });
 
   it("reads the optimised capacity only with results", () => {
-    expect(regionSql(handle, "generator-capacity", false).sql).not.toContain("capacity_opt");
-    expect(regionSql(handle, "generator-capacity", true).sql).toContain(
+    expect(regionSql(handle, "generator-capacity", false, "load").sql).not.toContain(
+      "capacity_opt",
+    );
+    expect(regionSql(handle, "generator-capacity", true, "load").sql).toContain(
       "coalesce(e.capacity_opt, e.capacity)",
     );
-    expect(regionSql(handle, "generator-capacity", true).unit).toBe("MW, optimised");
+    expect(regionSql(handle, "generator-capacity", true, "load").unit).toBe("MW, optimised");
     expect(lineSql(handle, "capacity", false).unit).toBe("MVA");
   });
 
+  it.each(["generator-capacity", "generator-utilisation"] as const)(
+    "leaves the shedding generators out of %s",
+    (shading) => {
+      expect(regionSql(handle, shading, true, "VOLL").sql).toContain(
+        "e.carrier IS DISTINCT FROM 'VOLL'",
+      );
+    },
+  );
+
   it("reads storage volume from max_hours through the attribute summary", () => {
-    expect(regionSql(handle, "storage-volume", false).sql).toContain(
+    expect(regionSql(handle, "storage-volume", false, "load").sql).toContain(
       `${handle.prefix}.attribute_summary`,
     );
   });
