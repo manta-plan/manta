@@ -33,6 +33,7 @@ import {
 } from "../lib/use-result-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { useProjectStore } from "../../project/store/project-store";
+import { resultLabel } from "../../project/lib/record-scenarios";
 
 // A table registry page on Analyse: a computed table (what it computes, its SQL,
 // its assumptions, its columns, a preview for the shown result and what
@@ -429,8 +430,8 @@ function ComputedPage({
               title="Preview"
               detail={
                 load.status === "done"
-                  ? `First ${load.data.rows.length} rows for ${result.label} · ${load.seconds.toFixed(1)} s`
-                  : `For ${result.label}`
+                  ? `First ${load.data.rows.length} rows for ${resultLabel(result)} · ${load.seconds.toFixed(1)} s`
+                  : `For ${resultLabel(result)}`
               }
             >
               <Preview load={load} />
@@ -559,8 +560,8 @@ function RawPage({
               title="Preview"
               detail={
                 load.status === "done"
-                  ? `First ${load.data.rows.length} rows for ${result.label} · ${load.seconds.toFixed(1)} s`
-                  : `For ${result.label}`
+                  ? `First ${load.data.rows.length} rows for ${resultLabel(result)} · ${load.seconds.toFixed(1)} s`
+                  : `For ${resultLabel(result)}`
               }
               action={<CopyButton text={`SELECT * FROM attributes.${attribute}`} />}
             >

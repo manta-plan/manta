@@ -126,7 +126,9 @@ class _NoArguments(BaseModel):
 
 
 class _ConfigSchemaArguments(BaseModel):
-    playbook: str = Field(description="The playbook's name, e.g. the `playbook` of a run.")
+    playbook: str = Field(
+        description="The playbook's id, e.g. `capacity-expansion` or the `playbook` of a run."
+    )
     step: str | None = Field(
         default=None,
         description="A step of the playbook, to get the settings of that step.",
@@ -232,7 +234,9 @@ def _playbook_overview(playbook: GetPlaybookResult) -> dict:
     """What tells one playbook from another: what each input means and what each
     top-level step runs."""
     return {
-        "playbook": playbook.name,
+        "playbook": playbook.id,
+        "name": playbook.name,
+        "description": playbook.description,
         "inputs": {name: spec.description for name, spec in playbook.inputs.items()},
         "steps": [_step_overview(step, playbook) for step in playbook.doc.steps],
     }
@@ -647,11 +651,11 @@ class ChatToolService:
         return reference.label if reference is not None else run.scenario
 
     def _list_playbooks(self, call: _ToolCall) -> _ToolOutput:
-        names = [item.name for item in self.playbook_service.list_playbooks().items]
+        ids = [item.id for item in self.playbook_service.list_playbooks().items]
         return _ToolOutput(
             {
                 "playbooks": [
-                    _playbook_overview(self.playbook_service.get_playbook(name)) for name in names
+                    _playbook_overview(self.playbook_service.get_playbook(id_)) for id_ in ids
                 ],
                 "note": "Call get_config_schema for an input's options or a step's settings.",
             }
@@ -664,13 +668,19 @@ class ChatToolService:
         except HTTPException as error:
             if error.status_code != 404:
                 raise
-            names = ", ".join(item.name for item in self.playbook_service.list_playbooks().items)
-            raise _ToolFailedError(f"Playbook not found. The playbooks are: {names}.") from None
+            ids = ", ".join(
+                f"{item.id} ({item.name})" for item in self.playbook_service.list_playbooks().items
+            )
+            raise _ToolFailedError(
+                f"Playbook {arguments.playbook!r} not found. The playbook ids are: {ids}."
+            ) from None
 
         if arguments.step is None:
             return _ToolOutput(
                 {
-                    "playbook": playbook.name,
+                    "playbook": playbook.id,
+                    "name": playbook.name,
+                    "description": playbook.description,
                     "inputs": {
                         name: spec.model_dump(mode="json", exclude_none=True)
                         for name, spec in playbook.inputs.items()
@@ -693,7 +703,7 @@ class ChatToolService:
         block = playbook.blocks[step.block]
         return _ToolOutput(
             {
-                "playbook": playbook.name,
+                "playbook": playbook.id,
                 "step": step.id,
                 "block": step.block,
                 "summary": block.summary,

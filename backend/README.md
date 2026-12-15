@@ -62,7 +62,7 @@ Like migrations, the target bucket is provisioned automatically on startup (see 
 
 With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
 
-1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-14` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
+1. Downloads the example datarecord stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-15` folder of the public `manta-public-test-data` bucket, into `s3://manta/example-data/<store>`.
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
@@ -77,8 +77,8 @@ The stores, sizes and `base` revisions:
 
 | Store | Size | `base` revision |
 | --- | --- | --- |
-| `ac-dc-meshed` | 0.1 MB | `91f2cd57-d6c8-48fd-b408-ca72d610c285` |
-| `model-energy` | 0.3 MB | `0ac16379-b53c-4e09-bef9-c804a36d5d0f` |
+| `ac-dc-meshed` | 0.1 MB | `747e1fe5-2f22-487b-a2df-7ea04436b701` |
+| `model-energy` | 0.3 MB | `de7784bd-9423-4754-acf4-7abfcd7cf091` |
 | `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |

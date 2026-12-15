@@ -179,8 +179,8 @@ This explains what you see in the app:
 - The example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
-- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
-  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country`, and assets by `technology_group`.
+- The Run tab offers the two library playbooks, **Long-term planning** (`capacity-expansion`) and **Long term + short term planning** (`capacity-expansion-plus-dispatch`).
+  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
   The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
@@ -211,7 +211,7 @@ This explains what you see in the app:
    A multiply or add on many entities that hold a time series is large, so the panel first says how long the save takes, over 2 MB, and refuses one over 25 MB.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `capacity-expansion-plus-dispatch`
+   - Playbook: **Long term + short term planning**
    - Expansion mode: `overnight`
    - Dispatch period: `2050`
 

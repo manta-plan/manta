@@ -87,7 +87,7 @@ def _lacks_default(spec: InputSpec) -> bool:
     return isinstance(spec, ListInput) and spec.default is None
 
 
-def _check_input(playbook_name: str, name: str, spec: InputSpec) -> None:
+def _check_input(playbook_id: str, name: str, spec: InputSpec) -> None:
     if not _lacks_default(spec):
         return
     fix = (
@@ -98,7 +98,7 @@ def _check_input(playbook_name: str, name: str, spec: InputSpec) -> None:
     raise HTTPException(
         status_code=501,
         detail=(
-            f"Playbook {playbook_name!r}, input {name!r}: the web app cannot enter a value "
+            f"Playbook {playbook_id!r}, input {name!r}: the web app cannot enter a value "
             f"for a {spec.type} input. {fix}."
         ),
     )
@@ -257,26 +257,30 @@ class PlaybookService:
     def list_playbooks(self) -> ListPlaybooksResult:
         items = [
             PlaybookSummaryResult(
-                name=name,
+                id=playbook_id,
+                name=playbook.doc.name,
+                description=playbook.doc.description,
                 steps=list(map(_build_step_summary_result, playbook.doc.steps)),
             )
-            for name, playbook in self.playbooks.items()
+            for playbook_id, playbook in self.playbooks.items()
         ]
         return ListPlaybooksResult(items=items, total=len(items))
 
-    def get_playbook(self, playbook_name: str) -> GetPlaybookResult:
-        library_playbook, written = self._get_library_playbook(playbook_name)
+    def get_playbook(self, playbook_id: str) -> GetPlaybookResult:
+        library_playbook, written = self._get_library_playbook(playbook_id)
         playbook = _with_installation_settings(written)
         return GetPlaybookResult(
-            name=playbook_name,
+            id=playbook_id,
+            name=playbook.name,
+            description=playbook.description,
             inputs=effective_inputs(playbook),
             default_settings=library_playbook.default_settings,
             doc=playbook.to_doc(),
             blocks=_blocks_of(playbook),
         )
 
-    def run_playbook(self, playbook_name: str, settings: Mapping[str, object]) -> Playbook:
-        """Return the playbook a run of `playbook_name` with `settings` uses.
+    def run_playbook(self, playbook_id: str, settings: Mapping[str, object]) -> Playbook:
+        """Return the playbook a run of `playbook_id` with `settings` uses.
 
         `settings` has the settings of a step under its path (see `_block_step_paths`).
         The default settings of the library playbook are merged into the `with` of each
@@ -287,15 +291,15 @@ class PlaybookService:
         Raises:
             PlaybookHasIssuesError: If a setting cannot be applied.
         """
-        library_playbook, playbook = self._get_library_playbook(playbook_name)
+        library_playbook, playbook = self._get_library_playbook(playbook_id)
         with_defaults = apply_settings(playbook, library_playbook.default_settings)
         of_the_run = apply_settings(with_defaults, _settings_by_step_id(playbook, settings))
         return _with_installation_settings(of_the_run)
 
     def find_config_issues(
-        self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
+        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
     ) -> list[PlaybookIssueResult]:
-        """Every reason `playbook_name` cannot run with exactly `inputs` and `settings`.
+        """Every reason `playbook_id` cannot run with exactly `inputs` and `settings`.
 
         The blocks are known here only from the catalogue, so their settings are
         checked against its JSON schemas: wrong types, missing and unknown settings are
@@ -303,32 +307,32 @@ class PlaybookService:
         that block runs.
         """
         try:
-            playbook = self.run_playbook(playbook_name, settings)
+            playbook = self.run_playbook(playbook_id, settings)
         except PlaybookHasIssuesError as exc:
             return list(map(_build_issue_result, exc.issues))
         return list(map(_build_issue_result, find_playbook_issues(playbook, inputs)))
 
     def raise_for_config_issues(
-        self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
+        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
     ) -> None:
-        """Refuse with a 422, listing every issue, if `playbook_name` cannot run with
+        """Refuse with a 422, listing every issue, if `playbook_id` cannot run with
         `inputs` and `settings`."""
-        issues = self.find_config_issues(playbook_name, inputs, settings)
+        issues = self.find_config_issues(playbook_id, inputs, settings)
         if issues:
             raise HTTPException(
                 status_code=422,
                 detail={
                     "message": (
-                        f"Playbook {playbook_name!r} cannot run with these inputs and settings"
+                        f"Playbook {playbook_id!r} cannot run with these inputs and settings"
                     ),
                     "issues": [issue.model_dump(mode="json") for issue in issues],
                 },
             )
 
     def validate_playbook_config(
-        self, playbook_name: str, inputs: dict, settings: Mapping[str, object]
+        self, playbook_id: str, inputs: dict, settings: Mapping[str, object]
     ) -> ValidatePlaybookConfigResult:
-        """Whether `playbook_name` can run with `inputs` and `settings`, and every reason
+        """Whether `playbook_id` can run with `inputs` and `settings`, and every reason
         it cannot.
 
         The same check a run is refused by (see RunService.create_run), answered as
@@ -339,7 +343,7 @@ class PlaybookService:
         inputs leave out, and the settings that each remaining block step receives. An
         editor reads these instead of evaluating the `if` and `with` of a step itself.
         """
-        issues = self.find_config_issues(playbook_name, inputs, settings)
+        issues = self.find_config_issues(playbook_id, inputs, settings)
         if issues:
             return ValidatePlaybookConfigResult(
                 valid=False,
@@ -348,7 +352,7 @@ class PlaybookService:
                 resolved_select=None,
                 resolved_settings=None,
             )
-        playbook = self.run_playbook(playbook_name, settings)
+        playbook = self.run_playbook(playbook_id, settings)
         planned = plan(playbook, inputs)
         return ValidatePlaybookConfigResult(
             valid=True,
@@ -358,11 +362,11 @@ class PlaybookService:
             resolved_settings=_resolved_settings(planned),
         )
 
-    def _get_library_playbook(self, playbook_name: str) -> tuple[LibraryPlaybook, Playbook]:
-        library_playbook = self.playbooks.get(playbook_name)
+    def _get_library_playbook(self, playbook_id: str) -> tuple[LibraryPlaybook, Playbook]:
+        library_playbook = self.playbooks.get(playbook_id)
         if library_playbook is None:
-            raise HTTPException(status_code=404, detail=f"Playbook {playbook_name!r} not found")
+            raise HTTPException(status_code=404, detail=f"Playbook {playbook_id!r} not found")
         playbook = playbook_from_doc(library_playbook.doc, catalogue=self.catalogue)
         for name, spec in effective_inputs(playbook).items():
-            _check_input(playbook_name, name, spec)
+            _check_input(playbook_id, name, spec)
         return library_playbook, playbook

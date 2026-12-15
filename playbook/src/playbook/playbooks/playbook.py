@@ -61,6 +61,7 @@ class Playbook(Strict):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     name: str
+    description: str = ""
     initial_dims: frozenset[str] = frozenset()
     """The dimensions the data already has before the first step runs."""
     inputs: dict[str, InputSpec] = Field(default_factory=dict)

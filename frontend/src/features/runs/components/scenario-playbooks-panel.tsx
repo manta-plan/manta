@@ -2,7 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { Tooltip } from "@base-ui/react/tooltip";
 import {
   LuChevronDown,
   LuChevronRight,
@@ -15,6 +16,56 @@ import { useProjectStore } from "../../project/store/project-store";
 import { useRunsStore } from "../store/runs-store";
 import { listRecordScenarios } from "../list-record-scenarios";
 import { useOpenNewRun } from "../use-open-new-run";
+import type { PlaybookSummary } from "../../../utils/playbookTypes";
+
+/** One playbook of a scenario, by its name, with its description, if any, on hover and focus. */
+export function PlaybookButton({
+  playbook,
+  isSelected,
+  onClick,
+}: {
+  playbook: PlaybookSummary;
+  isSelected: boolean;
+  onClick: () => void;
+}) {
+  const descriptionId = useId();
+  const buttonProps = {
+    "aria-pressed": isSelected,
+    className: `focus-visible:bg-surface-700/60 flex h-[24px] w-full items-center gap-1.5 pr-2 pl-9 text-left text-[11px] outline-none ${
+      isSelected ? "bg-accent-600/25 text-surface-100" : "text-surface-400 hover:bg-surface-700/40"
+    }`,
+    onClick,
+    type: "button" as const,
+  };
+  const label = (
+    <>
+      <LuWorkflow className="text-accent-400 shrink-0" size={11} aria-hidden="true" />
+      <span className="text-surface-200 truncate">{playbook.name}</span>
+    </>
+  );
+
+  if (playbook.description === "") {
+    return <button {...buttonProps}>{label}</button>;
+  }
+
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger render={<button aria-describedby={descriptionId} {...buttonProps} />}>
+        {label}
+        <span className="sr-only" id={descriptionId}>
+          {playbook.description}
+        </span>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="right" sideOffset={8}>
+          <Tooltip.Popup className="border-surface-600 bg-surface-950 text-surface-100 max-w-72 rounded border px-2 py-1.5 text-[11px] leading-snug shadow-lg">
+            {playbook.description}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
 
 // The bottom panel of the Run tab: each scenario of the record, with the playbooks it can run.
 // Picking one opens the New Run panel with both chosen.
@@ -113,29 +164,15 @@ export function ScenarioPlaybooksPanel() {
                   const isSelected =
                     isNewRunDrawerOpen &&
                     selectedScenario === scenario.name &&
-                    selectedPlaybook === playbook.name;
+                    selectedPlaybook === playbook.id;
 
                   return (
-                    <button
-                      aria-pressed={isSelected}
-                      className={`focus-visible:bg-surface-700/60 flex h-[24px] w-full items-center gap-1.5 pr-2 pl-9 text-left text-[11px] outline-none ${
-                        isSelected
-                          ? "bg-accent-600/25 text-surface-100"
-                          : "text-surface-400 hover:bg-surface-700/40"
-                      }`}
-                      key={playbook.name}
-                      onClick={() =>
-                        openNewRun({ scenario: scenario.name, playbook: playbook.name })
-                      }
-                      type="button"
-                    >
-                      <LuWorkflow
-                        className="text-accent-400 shrink-0"
-                        size={11}
-                        aria-hidden="true"
-                      />
-                      <span className="text-surface-200 truncate">{playbook.name}</span>
-                    </button>
+                    <PlaybookButton
+                      isSelected={isSelected}
+                      key={playbook.id}
+                      onClick={() => openNewRun({ scenario: scenario.name, playbook: playbook.id })}
+                      playbook={playbook}
+                    />
                   );
                 })
               )
