@@ -5,6 +5,7 @@
 import { useSyncExternalStore } from "react";
 
 import { clearStoredChats } from "../chat/storage";
+import { checkInstance } from "../deployment/instance";
 import type { RefreshResponse, TokenResponse } from "./types";
 
 // Access token, refresh token and their expiries live under one key so another
@@ -169,6 +170,8 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh_token: stored.session.refreshToken }),
   });
+
+  checkInstance(response);
 
   if (response.status === 401) {
     // The refresh token is invalid, expired or revoked. Only end the session

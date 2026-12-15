@@ -15,8 +15,10 @@ from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
 from manta.services import doc_ingest_service as doc_ingest_service_module
 from manta.services.doc_ingest_service import (
     DocIngestService,
+    DocPage,
     EmbeddingError,
     chunk_markdown,
+    manta_doc_pages,
 )
 
 BASE_URL = "http://models.test/v1"
@@ -321,7 +323,7 @@ def test_status_sorts_pages_by_how_they_compare_with_the_stored_chunks(tmp_path:
     for name in ("new.md", "edited.md", "same.md", "other-model.md"):
         (guide / name).write_text(f"# {name}\n\nText.\n", encoding="utf-8")
     db = MagicMock()
-    db.query.return_value.distinct.return_value = [
+    db.query.return_value.filter.return_value.distinct.return_value = [
         ("user-guide/edited.md", _sha256("# edited.md\n\nOld text.\n"), "bge-m3"),
         ("user-guide/same.md", _sha256("# same.md\n\nText.\n"), "bge-m3"),
         ("user-guide/other-model.md", _sha256("# other-model.md\n\nText.\n"), "old-model"),
@@ -347,7 +349,7 @@ def test_status_lists_a_page_of_overlapping_sections_once(tmp_path: Path) -> Non
     (tmp_path / "user-guide").mkdir()
     (tmp_path / "user-guide" / "runs.md").write_text("# Runs\n", encoding="utf-8")
     db = MagicMock()
-    db.query.return_value.distinct.return_value = []
+    db.query.return_value.filter.return_value.distinct.return_value = []
 
     # When
     status = DocIngestService(db, MagicMock(), BASE_URL, "bge-m3").status(
@@ -356,3 +358,45 @@ def test_status_lists_a_page_of_overlapping_sections_once(tmp_path: Path) -> Non
 
     # Then
     assert status.new == ["user-guide/runs.md"]
+
+
+def test_manta_doc_pages_address_each_page_by_its_path_and_hash_its_text(tmp_path: Path) -> None:
+    # Given
+    (tmp_path / "user-guide").mkdir()
+    (tmp_path / "user-guide" / "runs.md").write_text("# Runs\n", encoding="utf-8")
+
+    # When
+    pages = manta_doc_pages(tmp_path, ["user-guide"])
+
+    # Then
+    assert pages == [
+        DocPage(
+            doc_path="user-guide/runs.md",
+            markdown="# Runs\n",
+            url="user-guide/runs.md",
+            kind="user-guide",
+            content_hash=_sha256("# Runs\n"),
+        )
+    ], "the hash is of the text alone, so chunks stored before sources existed stay valid"
+
+
+def test_status_of_pages_compares_with_the_chunks_of_that_source_only() -> None:
+    # Given
+    db = MagicMock()
+    db.query.return_value.filter.return_value.distinct.return_value = [
+        ("user-guide/faq/", "old-hash", "bge-m3"),
+        ("user-guide/gone/", "hash", "bge-m3"),
+    ]
+    service = DocIngestService(db, MagicMock(), BASE_URL, "bge-m3")
+    page = DocPage(
+        "user-guide/faq/", "# FAQ\n", "https://docs.test/v1/faq/", "user-guide", "new-hash"
+    )
+
+    # When
+    status = service.status_of_pages("pypsa", [page])
+
+    # Then
+    assert status.changed == ["user-guide/faq/"]
+    assert status.removed == ["user-guide/gone/"]
+    criterion = db.query.return_value.filter.call_args.args[0]
+    assert criterion.right.value == "pypsa", "only the stored chunks of the source are read"

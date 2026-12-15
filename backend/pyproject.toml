@@ -11,6 +11,7 @@ license = "Apache-2.0"
 requires-python = "==3.14.*"
 dependencies = [
     "alembic>=1.18.5",
+    "beautifulsoup4>=4.15.0",
     "boto3>=1.43.73",
     # Runtime, not dev: S3Client is used in FastAPI Depends() annotations,
     # which FastAPI evaluates at import time.
@@ -23,6 +24,8 @@ dependencies = [
     # The `requests` extra is the transport a token is refreshed with.
     "google-auth[requests]>=2.40.0",
     "httpx2>=2.9.1",
+    # The PyPSA documentation, parsed and turned into Markdown for the chat's docs search.
+    "markdownify>=1.2.4",
     # TODO(post-MVP): this is the same corner-cut flagged in runner/README.md
     # and docker/block-image.Dockerfile — depending on one concrete block
     # library here is an MVP shortcut, not the intended shape. Long term,

@@ -7,7 +7,7 @@ import { RecordHandle } from "../../project/lib/record-server/handle";
 import { viewRegistrationName } from "../../project/lib/record-server/registrations";
 import { BUILT_IN_ELEMENT_SPECS, follow } from "./built-in-element-specs";
 import { BUILT_IN_QUERIES } from "./result-queries";
-import { conditions, elementSql, runResultSql } from "./record-result-source";
+import { conditions, elementSql, recordResultSource, runResultSql } from "./record-result-source";
 import { EMPTY_FILTERS } from "./inspect-filters";
 
 const api = vi.hoisted(() => ({
@@ -63,6 +63,43 @@ describe("result reads", () => {
     await runResultSql(handle, "SELECT @shedding_carrier", { variable: [], shedding: "VOLL" });
 
     expect(sqls.at(-1), "the captured roles reach the SQL").toContain("'VOLL'");
+  });
+});
+
+describe("element queries", () => {
+  const query = BUILT_IN_ELEMENT_SPECS["weekly-power-balance"].query;
+  const roles = { variable: [], shedding: "VOLL" };
+
+  it("asked in one turn by readers with handles of the same revision share one request", async () => {
+    const record = new RecordHandle("project", "store", "base", new Map());
+    api.putRegistration.mockResolvedValue({
+      name: "n",
+      prefix: record.withRevision("batched").prefix,
+      kind: "view",
+      views: {},
+      manifest: { schema: {} },
+    });
+    const single = vi
+      .spyOn(RecordHandle.prototype, "serverQuery")
+      .mockImplementation(async () => []);
+    const shared = vi
+      .spyOn(RecordHandle.prototype, "serverQueries")
+      .mockImplementation(async (sqls: string[]) => sqls.map(() => []));
+    single.mockClear();
+
+    await Promise.all(
+      [1, 2, 3].map(() =>
+        recordResultSource.runQuery(record.withRevision("batched"), {
+          query,
+          filters: EMPTY_FILTERS,
+          roles,
+        }),
+      ),
+    );
+
+    expect(shared, "the three element queries went in one request").toHaveBeenCalledTimes(1);
+    expect(shared.mock.calls[0][0]).toHaveLength(3);
+    expect(single, "only the shape of the snapshot was asked on its own").toHaveBeenCalledTimes(1);
   });
 });
 

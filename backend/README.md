@@ -66,10 +66,10 @@ With `EXAMPLE_DATA_SEED=true` (the default in `backend/.env`), startup also:
    That belongs to no project, so no run ever writes to it.
    Stores already there are skipped, so only a clean SeaweedFS volume pays for the download.
    Without internet access, the app logs a warning and starts without them.
-2. Creates the `manta-admin` user, with its Keycloak id pinned in [manta-realm.json](https://github.com/manta-plan/manta/blob/main/docker/conf/manta-realm.json) (`0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41`), and its "Example project" `33b9abe3-2f25-4824-89e2-5a3d93671b6c`, unless they exist.
+2. Creates the `manta-admin` user, with its Keycloak id pinned in [manta-realm.json](https://github.com/manta-plan/manta/blob/main/docker/conf/manta-realm.json) (`0b7b2a6e-4c55-4b1e-9d0e-6f3c2a8e5d41`), and its project "Croatia & Slovenia future energy plan" (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`), unless they exist.
 3. Copies every downloaded store into that project, under `s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/<store>`, within S3 itself.
 
-With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user also gets an "Example project" of their own, with the same copies.
+With `EXAMPLE_PROJECT_FOR_NEW_USERS=true` (the default), every newly registered user also gets their own example project with the same name and stores.
 A failed copy only logs a warning: the project is still created, just without the data.
 
 Projects get copies so their runs can write new revisions into them without touching anyone else's.
@@ -88,7 +88,7 @@ Each store's `store.json` names its revisions under `references`, `base` being t
 A download or copy is complete once a store has its `store.json`, which is written last.
 `backend/.env` leaves `HRV-SVN-full-res-weather-years` out of `EXAMPLE_DATA_STORES`, for its size, because each store is copied into every new account's project.
 `HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
-The backend adds the run to the Example project of each new account, so the Run tab lists it without Prefect.
+The backend adds the run to the example project of each new account, so the Run tab lists it without Prefect.
 To replace the run, on a deployment where it ran:
 
 1. Export its store with `scripts/example-data/export_store.py`, passing the revisions of the steps you want to show.

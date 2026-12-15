@@ -33,7 +33,7 @@ export function startHomeTour(onStarted?: () => void) {
         ? tourStep(
             "example-project",
             "Projects",
-            "As this is the beta, we have already created a project for you, with a model of Croatia and Slovenia. Click the example project to get started.",
+            "As this is the beta, we have already created a project for you, with a model of Croatia and Slovenia. Open this project to get started.",
           )
         : tourStep("home-nav-projects", "Projects", "Open Projects to see your projects."),
     ],
