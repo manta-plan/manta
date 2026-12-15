@@ -97,7 +97,7 @@ We maintain the following core blocks and playbooks in the Manta project:
   Its output is single-period capacity investment and time series dispatch decision result attributes.
 - `perfect_capacity_expansion`: This block optimises the investment capacities (and associated dispatch) of a model over multiple investment periods using _perfect foresight_ capacity expansion.
   That is, it optimises all investment periods together, with perfect knowledge of the system state and constraints between periods.
-  For example, a decision in 2050 can influence one in 2030, and vice versa.
+  For example, a decision in 2050 can influence one in 2030 and vice versa.
   It converts a data record to a PyPSA model to undertake this optimisation.
   Its output is per-period capacity investment and time series dispatch decision result attributes.
 - `rolling_horizon_dispatch`: This block optimises the dispatch (and, optionally, unit commitment) decisions of assets with pre-defined capacities.

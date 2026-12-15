@@ -27,12 +27,13 @@ You do not need to install Manta.
 !!! warning "Adding your data record to Manta"
 
     You currently cannot upload a model in the web app, so an administrator has to add your data record or you have to deploy Manta yourself.
-    See the [table of stages](../user-guide/index.md#what-the-web-app-supports-today) to see when we plan to support adding your own data record in our web app.
+    See the [table of stages](../roadmap/index.md#what-the-web-app-supports-today) to see how we plan to support adding your own data record in our web app.
 
 ## Make every component name unique
 
 In a data record, two components of different types cannot have the same name.
-For example, a load and a generator cannot both be called `Manchester Wind`, and a load and a line cannot both be called `10`.
+For example, a load and a generator cannot both be called `Manchester Wind`.
+A load and a line cannot both be called `10`.
 Buses and carriers are the exception, so a bus can have the same name as a load.
 
 To find clashing names, try to convert the network:
@@ -94,7 +95,7 @@ Manta only opens a data record whose first revision is a `scenario`.
 
 ## Name the base revision
 
-Manta starts every run from the revision called `base`.
+Manta starts a run from the revision called `base`, the root scenario of the data record, unless the user picks another scenario.
 It finds that name in `store.json`, in the folder of the data record.
 To name the revision, write that file:
 
@@ -122,7 +123,8 @@ print(sorted(path.name for path in Path("ac-dc-meshed").iterdir()))
 ```
 
 The folder `ac-dc-meshed` now contains the revision under `layers/` and its name in `store.json`.
-The first `label` and `description` describe the data record, and the ones under `base` describe the base scenario.
+The first `label` and `description` describe the data record.
+The ones under `base` describe the base scenario.
 You can leave out either `description`, but Manta needs all the other keys.
 
 !!! note

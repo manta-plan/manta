@@ -128,7 +128,7 @@ uvx --from 'reuse[charset-normalizer]' reuse annotate --copyright "Manta contrib
 [`CONTRIBUTORS.md`](https://github.com/manta-plan/manta/blob/main/CONTRIBUTORS.md) lists the people that "Manta contributors" refers to.
 Add your name to it in your first pull request.
 
-A file that cannot take a comment, such as JSON, an image or a lock file, needs an entry in `REUSE.toml` instead.
+A file that cannot take a comment, such as JSON, an image, or a lock file, needs an entry in `REUSE.toml` instead.
 Check the whole repository with `uvx --from 'reuse[charset-normalizer]' reuse lint`.
 
 ### Markdown files
@@ -250,9 +250,9 @@ Two boundaries matter more than anything else here, and both are enforced by tes
 - **Neither package may import an orchestration tool** (Prefect, Docker, a scheduler) or anything from `manta`.
   Running a block is a plain method call; what schedules that call plugs in from outside through the `BlockRunner` protocol.
   This is what lets a modeller write and test a block without any of Manta's infrastructure.
-- **`playbook.blocks` may not import `playbook.playbooks`.** A block library depends on the block layer alone.
+- **`playbook.blocks` may not import `playbook.playbooks`.** A playbook library depends on the half it needs.
 
-They keep the same Ruff rules as the backend, but are managed by their own tools: `playbook/` uses uv, and `playbook-library/` uses pixi, because the solver stack installs far more reliably from conda-forge and a block library needs several environments side by side.
+They keep the same Ruff rules as the backend, but are managed by their own tools: `playbook/` uses uv, and `playbook-library/` uses pixi, because the solver stack installs far more reliably from conda-forge and a playbook library needs several environments side by side.
 Each package's README explains how to run its tests, and a change to either is expected to keep both suites green.
 <!-- --8<-- [end:docs-playbooks] -->
 
@@ -265,7 +265,7 @@ The [datarecord-session README](https://github.com/manta-plan/manta/blob/main/da
 
 It is not a Model-Service-Controller app, so the backend's layout and naming rules do not apply: `main.py` defines the internal API on one `Session` object.
 It keeps the same Ruff rules as the backend and uses uv.
-Every source and test file has the SPDX MIT header that the playbook packages use.
+Every source and test file has the SPDX Apache-2.0 header that the playbook packages use.
 The tests live in `datarecord-session/tests/`, start the session in its own process, and query it with a native Quack client.
 Run these commands from the `datarecord-session` folder, and install the DuckDB extensions `quack` and `httpfs` once before the first test run:
 
@@ -279,7 +279,3 @@ uv run pytest
 
 The SQL guard is `src/datarecord_session/guard.py`.
 <!-- --8<-- [end:docs-datarecord-session] -->
-
-## Frontend
-
-TBD

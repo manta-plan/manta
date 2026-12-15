@@ -81,6 +81,7 @@ def test_disabled_chat_answers_404_but_still_reports_its_status(
     # Then
     assert status.status_code == 200
     assert status.json()["enabled"] is False
+    assert status.json()["model"] is None
     assert sent.status_code == 404
 
 
@@ -97,6 +98,7 @@ def test_chat_status_reports_the_limits_and_the_messages_used(
     # Then
     assert before == {
         "enabled": True,
+        "model": "fake-model",
         "max_messages": 12,
         "max_message_chars": 2000,
         "max_history_chars": 6000,

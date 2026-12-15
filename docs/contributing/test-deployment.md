@@ -17,7 +17,7 @@ It runs the same stack as [Running Manta locally](https://github.com/manta-plan/
 
 ## Deploying
 
-Deployments are manual and run from GitHub: **Actions > Deploy > Run workflow** ([`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml)).
+Deployments run from GitHub, by hand: **Actions > Deploy > Run workflow** ([`deploy.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy.yml)).
 The inputs are:
 
 | Input            | Meaning                                                                            |
@@ -26,10 +26,11 @@ The inputs are:
 | `gcp_project`    | GCP project that hosts the VM                                                      |
 | `machine_type`   | GCP machine type of a new VM (default: the repository variable `GCP_MACHINE_TYPE`) |
 | `disk_size_gb`   | boot disk size of a new VM, in GB (default 100)                                    |
-| `ref`            | branch, tag or SHA to deploy (default `main`)                                      |
+| `gcp_zone`       | GCP zone of the VM (default: the variable `GCP_ZONE`)                              |
+| `ref`            | branch, tag, or SHA to deploy (default `main`)                                     |
 | `reset_data`     | delete the instance's data (database, files) first, and keep the user accounts     |
 | `reset_accounts` | with `reset_data`, also delete the user accounts and the admin login               |
-| `dry_run`        | only check the configuration, authentication and permissions                       |
+| `dry_run`        | only check the configuration, authentication, and permissions                      |
 
 ## Deploying a new instance
 
@@ -39,7 +40,7 @@ Some settings apply only then, so set them before that first deployment:
 1. If the hosting project is new, prepare it once, as [Prepare a project](#prepare-a-project) describes.
 2. Create the environment of the VM under **Settings > Environments**, with the `vm_name` as its name.
 3. On that environment, set what the instance needs from the start.
-   Set the variable `GCP_ZONE` if the VM goes in another zone than the repository's (see [Machine type, disk and zone](#machine-type-disk-and-zone)).
+   Set the variable `GCP_ZONE` if the VM goes in another zone than the repository's (see [Machine type, disk, and zone](#machine-type-disk-and-zone)).
    Set the secrets `MANTA_ADMIN_USERNAME` and `MANTA_ADMIN_PASSWORD` if others can reach the instance (see [Replacing the default admin login](#replacing-the-default-admin-login)).
    Set every other [instance setting](#instance-settings) that the instance needs.
 4. Run the workflow with `dry_run` ticked.
@@ -51,7 +52,7 @@ Some settings apply only then, so set them before that first deployment:
 Keycloak creates the admin login when it starts on an empty database, which is the case on a new VM.
 So an admin login that is set before the first deployment needs no reset.
 
-## Machine type, disk and zone
+## Machine type, disk, and zone
 
 `machine_type` applies only when the workflow creates the VM.
 If the VM already exists, it keeps its machine type, and the workflow warns when you enter a different one.
@@ -66,7 +67,7 @@ If the VM already exists, it keeps its boot disk, and the workflow warns when yo
 To give an existing VM more disk, resize the disk in GCP.
 
 The workflow creates a VM in the zone of the repository variable `GCP_ZONE`.
-To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment.
+To put one VM in another zone, set `GCP_ZONE` on that VM's environment (**Settings > Environments**) before its first deployment, or enter `gcp_zone` on every deployment of it.
 The workflow looks for a VM only in that zone, so if you change the zone of an existing VM, the next deployment creates a second VM there.
 The [user sync](https://github.com/manta-plan/manta/blob/main/tools/user-sync/README.md) takes the zone from the VM's entry in `USER_SYNC_INSTANCES`, so set `zone` there too.
 
@@ -138,12 +139,12 @@ After a reset with `reset_accounts`, run the [user sync](https://github.com/mant
 The workflow builds the images in CI and pushes them to GitHub Container Registry as `ghcr.io/manta-plan/manta-<name>`, tagged with the commit SHA.
 It skips any image that already exists for the commit.
 It then creates the VM and its firewall rules if they don't exist, points a Cloud DNS record at it, and runs [`scripts/deploy/vm-deploy.sh`](https://github.com/manta-plan/manta/blob/main/scripts/deploy/vm-deploy.sh) on the VM.
-The VM builds nothing: it checks out `ref` for the compose files, pulls the images and starts the stack ([`docker/compose-deploy.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-deploy.yaml) points the services at them and adds restart policies).
+The VM builds nothing: it checks out `ref` for the compose files, pulls the images, and starts the stack ([`docker/compose-deploy.yaml`](https://github.com/manta-plan/manta/blob/main/docker/compose-deploy.yaml) points the services at them and adds restart policies).
 The frontend's Caddy gets and renews a Let's Encrypt certificate for the hostname by itself, so nothing else needs to be installed or configured by hand.
 The certificate lives in the `caddy-data` volume and survives redeployments, including a [reset](#resetting-an-instance).
 For how HTTPS is configured, see [docker/README.md](https://github.com/manta-plan/manta/blob/main/docker/README.md#https-on-a-domain).
 
-The VM pulls the images without logging in, so the six packages must be public.
+The VM pulls the images without logging in, so the five packages must be public.
 GitHub creates them private on the first publish: in the organisation's **Packages**, open each `manta-*` package, then **Package settings > Change visibility > Public**.
 This is needed once.
 
@@ -159,7 +160,7 @@ Some settings differ per instance and must stay out of the repository, such as t
 A deployment injects them into the backend from GitHub:
 
 1. Add the name of the setting to [`scripts/deploy/instance-env.list`](https://github.com/manta-plan/manta/blob/main/scripts/deploy/instance-env.list).
-   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `CARTO_API_KEY` and `ESRI_API_KEY` are listed already.
+   `FEEDBACK_SCRIPT_URL`, `FEEDBACK_SCRIPT_SECRET`, `GUEST_LOGIN_ENABLED`, `MANTA_ADMIN_USERNAME`, `MANTA_ADMIN_PASSWORD`, `CARTO_API_KEY`, and `ESRI_API_KEY` are listed already.
    So are the settings that the [Deploy form](#limits-and-workers) has an input for.
 2. Set it under **Settings > Secrets and variables > Actions**, as a secret if its value is sensitive and as a variable if not.
    A setting on the repository applies to every VM.
@@ -272,6 +273,24 @@ The workflow depends on two things in the repository's settings:
 - GitHub lets a PR merge by itself only into a branch that requires something of it, so the release branch needs a ruleset with a required check, such as `all-checks`.
   The ruleset must not require an approval, because the app cannot approve its own PR.
   With a required approval, every second PR waits until someone approves it by hand.
+
+## The staging instance
+
+The VM `staging` follows the release branch: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to `release/mvp-beta` and deploys the pushed commit to `staging.manta-plan.org`.
+A backport that merges into the release branch is such a push, so a fix reaches `staging` by itself, and reaches `app` only when someone deploys it there.
+
+The workflow file fixes three inputs, so `staging` does not follow the repository variables for them:
+
+| Input          | Value            |
+| -------------- | ---------------- |
+| `gcp_project`  | `manta-mvp-beta` |
+| `gcp_zone`     | `us-central1-b`  |
+| `machine_type` | `c4-highmem-4`   |
+
+Every other input keeps its default.
+To change one of the three, or the branch, edit the file.
+A push runs the workflow file of the pushed branch, so a change of the file takes effect once it is on the release branch.
+Deployments to the VM queue rather than overlap.
 
 ## Monitoring
 
@@ -420,5 +439,5 @@ The calls to Vertex AI also need the access scope `cloud-platform` on the VM, wh
 
 ## Summary
 
-This is still a prototype: one VM, no backups and development credentials.
+This is still a prototype: one VM, no backups, and development credentials.
 A proper deployment with Terraform and the like is on the way.

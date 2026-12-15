@@ -12,7 +12,7 @@ It states what was decided, why, and the design that came out of it.
 
 Write an ADR for a decision that is costly to reverse or that reaches across services.
 Examples are a service boundary, where data lives, and a tool the services depend on.
-So are the protocol between the frontend, backend, and runner, and how Manta is deployed.
+So are how Manta is deployed and the protocol between the frontend, backend, and runner.
 Decisions about how the team works, such as sprint length, need no ADR.
 Neither does a choice inside one module that the code and its review explain.
 
@@ -20,7 +20,7 @@ Neither does a choice inside one module that the code and its review explain.
 
 An ADR may be accompanied by a plan of how the decision should be implemented.
 If the plan is _short_, include it in the `design` section of your ADR.
-If the plan is _long_, put it in a folder `NNNN-title/` in the same directory as the ADR, and summarise it in the `design` section of the ADR.
+If the plan is _long_, put it in a folder `NNNN-title/` in the same directory as the ADR and summarise it in the `design` section of the ADR.
 An implementation PR can then link to this plan to support review; the plan should be updated if the implementation deviates from it.
 Once implementation is merged, the plan folder should be **removed**, leaving the ADR with the final design summary.
 
@@ -34,14 +34,20 @@ This includes a decision made for the MVP and revisited after it.
 
 ## How to write one
 
-1. Copy the [template](_template.md) to `NNNN-title.md`, with the decision as the title.
+1. Copy the [template](_template.md) to `NNNN-title.md`.
    `NNNN` is the number of the PR that adds the ADR, or of the issue where the decision was made, padded to four digits.
-   For PR #303, that is `0303-one-session-container-per-user-and-project.md`.
-   Issues and PRs share one sequence of numbers on GitHub, so two ADRs never get the same number, and none is renumbered when another is rejected.
+   Keep the title and the file name short, because both appear in the nav, in links, and in every review.
+   The title is the decision in roughly ten words or fewer.
+   The file name is the number and at most five words that name the subject.
+   It does not repeat the title.
+   For PR #303, that is `0303-datarecord-session-containers.md`.
+   Issues and PRs share one sequence of numbers on GitHub, so two ADRs never get the same number.
+   None is renumbered when another is rejected.
    Open the PR as a draft to learn its number before naming the files.
 2. Fill it in.
    Link to discussions and comparisons rather than copying them in.
-3. Add a row to the table below, and the page under "Architecture decisions" in the nav in `mkdocs.yml`.
+3. Add a row to the table below.
+   Add the page under "Architecture decisions" in the nav in `mkdocs.yml`.
 
 ## Decisions
 
@@ -49,7 +55,7 @@ This includes a decision made for the MVP and revisited after it.
 | --- | ----- | ------ |
 | [303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md) | Read and edit datarecord stores through one session container per user and project | Proposed |
 | [328](0328-serve-the-backend-from-several-workers-that-share-their-limits-through-files.md) | Serve the backend from several workers that share their limits through files | Implemented |
-| [373](0373-keep-registrations-only-in-the-running-session.md) | Keep registrations only in the running session, and register them again after a restart | Implemented |
+| [373](0373-keep-registrations-only-in-the-running-session.md) | Keep registrations only in the running session and register them again after a restart | Implemented |
 | [457](0457-limit-the-memory-and-cpu-of-each-container-and-not-the-number-of-sessions.md) | Limit the memory and CPU of each container, and not the number of sessions | Implemented |
 | [497](0497-inject-instance-settings-from-github.md) | Inject per-instance settings into a deployment from GitHub | Implemented, superseded in part by ADR 666 |
 | [571](0571-answer-the-chat-with-gemini-from-the-docs-and-runs.md) | Answer the in-app chat with Claude, from the docs and the user's runs | Proposed |
