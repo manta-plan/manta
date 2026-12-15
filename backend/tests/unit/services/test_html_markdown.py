@@ -34,6 +34,7 @@ def _attribute_row(name: str, description: str) -> str:
 
 
 def test_takes_only_the_article() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<a href="https://example.test/edit" title="Edit this page" '
@@ -44,20 +45,31 @@ def test_takes_only_the_article() -> None:
         )
     )
 
+    # Then
     assert markdown == "Article text.", "only the article's own text is kept"
 
 
 def test_takes_the_body_when_there_is_no_article() -> None:
+    # Given
     html = "<html><head><title>Title</title></head><body><p>Body text.</p></body></html>"
 
-    assert article_markdown(html) == "Body text.", "the body stands in for a missing article"
+    # When
+    markdown = article_markdown(html)
+
+    # Then
+    assert markdown == "Body text.", "the body stands in for a missing article"
 
 
 def test_takes_the_whole_input_when_there_is_no_article_or_body() -> None:
-    assert article_markdown("<p>One.</p><p>Two.</p>") == "One.\n\nTwo."
+    # When
+    markdown = article_markdown("<p>One.</p><p>Two.</p>")
+
+    # Then
+    assert markdown == "One.\n\nTwo."
 
 
 def test_headings_keep_their_anchors_without_permalinks() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<h1 id="generator">Generator<a class="headerlink" href="#generator" '
@@ -68,6 +80,7 @@ def test_headings_keep_their_anchors_without_permalinks() -> None:
         )
     )
 
+    # Then
     assert markdown.split("\n\n") == [
         "# Generator {#generator}",
         "### The `p_nom` attribute {#the-p-nom-attribute}",
@@ -77,6 +90,7 @@ def test_headings_keep_their_anchors_without_permalinks() -> None:
 
 
 def test_skips_scripts_styles_icons_forms_and_navigation() -> None:
+    # When
     markdown = article_markdown(
         _page(
             "<script>alert('x')</script><style>p { color: red; }</style>"
@@ -88,10 +102,12 @@ def test_skips_scripts_styles_icons_forms_and_navigation() -> None:
         )
     )
 
+    # Then
     assert markdown == "Kept.", "scripts, styles, icons, forms, images and navigation are skipped"
 
 
 def test_paragraphs_are_collapsed_unescaped_and_one_blank_line_apart() -> None:
+    # When
     markdown = article_markdown(
         _page(
             "<p>Costs   are\n   given in\t&euro;/MWh &amp; more.</p>\n\n\n"
@@ -99,10 +115,12 @@ def test_paragraphs_are_collapsed_unescaped_and_one_blank_line_apart() -> None:
         )
     )
 
+    # Then
     assert markdown == "Costs are given in €/MWh & more.\n\nSecond <paragraph>."
 
 
 def test_inline_markup_keeps_its_text_and_code_gets_backticks() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<p>Set <a href="../x/"><code>p_nom_extendable</code></a> to <em>True</em>, '
@@ -111,12 +129,14 @@ def test_inline_markup_keeps_its_text_and_code_gets_backticks() -> None:
         )
     )
 
+    # Then
     assert markdown == (
         "Set `p_nom_extendable` to True, see Capacity in CO2 terms, a footnote1."
     ), "links, emphasis, sub and sup keep only their text"
 
 
 def test_highlighted_code_becomes_a_verbatim_fenced_block() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<div class="language-python highlight"><pre><span></span><code>'
@@ -131,10 +151,12 @@ def test_highlighted_code_becomes_a_verbatim_fenced_block() -> None:
         )
     )
 
+    # Then
     assert markdown == '```\nn.optimize(solver_name="highs")\n\nif x:\n    print(x)\n```'
 
 
 def test_highlight_table_gives_the_code_without_line_numbers() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<div class="highlight"><table class="highlighttable"><tr>'
@@ -149,12 +171,14 @@ def test_highlight_table_gives_the_code_without_line_numbers() -> None:
         )
     )
 
+    # Then
     assert markdown == "```\nimport pypsa\nn = pypsa.Network()\n```", (
         "a highlight table is code, not a data table, and loses its line numbers"
     )
 
 
 def test_lists_are_one_block_with_nested_items_indented() -> None:
+    # When
     markdown = article_markdown(
         _page(
             "<p>Steps:</p>"
@@ -165,6 +189,7 @@ def test_lists_are_one_block_with_nested_items_indented() -> None:
         )
     )
 
+    # Then
     assert markdown.split("\n\n") == [
         "Steps:",
         "- Add buses\n  - AC\n  - DC\n- Add generators\n  3. Wind\n  4. Solar",
@@ -173,6 +198,7 @@ def test_lists_are_one_block_with_nested_items_indented() -> None:
 
 
 def test_admonition_and_details_titles_become_bold_lines() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<div class="admonition note"><p class="admonition-title">When to use '
@@ -181,6 +207,7 @@ def test_admonition_and_details_titles_become_bold_lines() -> None:
         )
     )
 
+    # Then
     assert markdown.split("\n\n") == [
         "**When to use `Link` instead?**",
         "Use a link for conversion.",
@@ -190,6 +217,7 @@ def test_admonition_and_details_titles_become_bold_lines() -> None:
 
 
 def test_tab_labels_become_bold_lines_before_their_bodies() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<div class="tabbed-set tabbed-alternate" data-tabs="1:2">'
@@ -204,10 +232,12 @@ def test_tab_labels_become_bold_lines_before_their_bodies() -> None:
         )
     )
 
+    # Then
     assert markdown.split("\n\n") == ["**HiGHS**", "Open source.", "**Gurobi**", "Commercial."]
 
 
 def test_math_keeps_its_tex() -> None:
+    # When
     markdown = article_markdown(
         _page(
             '<p>The status <span class="arithmatex">\\(u_{n,t} \\in \\{0,1\\}\\)</span> '
@@ -216,6 +246,7 @@ def test_math_keeps_its_tex() -> None:
         )
     )
 
+    # Then
     assert markdown.split("\n\n") == [
         "The status \\(u_{n,t} \\in \\{0,1\\}\\) is binary.",
         "\\[\\sum_{t} g_{n,t} \\leq \\hat{g}_{n}\\]",
@@ -223,6 +254,7 @@ def test_math_keeps_its_tex() -> None:
 
 
 def test_table_rows_become_paragraphs_of_header_cell_pairs() -> None:
+    # When
     markdown = article_markdown(
         _page(
             f"<table>{ATTRIBUTE_HEADER}<tbody>"
@@ -233,6 +265,7 @@ def test_table_rows_become_paragraphs_of_header_cell_pairs() -> None:
         )
     )
 
+    # Then
     assert markdown.split("\n\n") == [
         "attribute: p_nom_opt; type: float; unit: MW; default: 0.; "
         "description: Optimised nominal capacity.; status: Output",
@@ -243,22 +276,27 @@ def test_table_rows_become_paragraphs_of_header_cell_pairs() -> None:
 
 
 def test_table_without_header_joins_its_cells() -> None:
+    # When
     markdown = article_markdown(
         _page("<table><tr><td>bus</td><td>string</td></tr><tr><td>p</td><td></td></tr></table>")
     )
 
+    # Then
     assert markdown == "bus; string\n\np"
 
 
 def test_text_that_would_read_as_a_heading_or_fence_is_escaped() -> None:
+    # When
     markdown = article_markdown(_page("<p># not a heading</p><p>```not a fence</p>"))
 
+    # Then
     assert markdown == "\\# not a heading\n\n\\```not a fence", (
         "a paragraph never starts a heading or a code fence for chunk_markdown"
     )
 
 
 def test_output_has_no_repeated_blank_lines_or_trailing_whitespace() -> None:
+    # When
     markdown = article_markdown(
         _page(
             "<p>One.   </p>\n\n\n<div>   </div><p></p>\n"
@@ -266,12 +304,14 @@ def test_output_has_no_repeated_blank_lines_or_trailing_whitespace() -> None:
         )
     )
 
+    # Then
     assert "\n\n\n" not in markdown, "no run of more than one blank line"
     assert all(line == line.rstrip() for line in markdown.split("\n")), "no trailing whitespace"
     assert markdown == markdown.strip(), "no leading or trailing blank lines"
 
 
 def test_a_long_attribute_table_chunks_between_whole_rows() -> None:
+    # Given
     names = [f"attribute_{index:02d}" for index in range(40)]
     rows = "".join(
         _attribute_row(name, f"A description of {name} that takes a few words.") for name in names
@@ -281,8 +321,10 @@ def test_a_long_attribute_table_chunks_between_whole_rows() -> None:
         f"<table>{ATTRIBUTE_HEADER}<tbody>{rows}</tbody></table>"
     )
 
+    # When
     chunks = chunk_markdown(article_markdown(html))
 
+    # Then
     assert len(chunks) > 1, "a 40-row table spans several chunks"
     assert all(chunk.anchor == "attributes" for chunk in chunks), "every chunk keeps the anchor"
     assert all(len(chunk.content) <= MAX_CHUNK_CHARS + len("Attributes\n\n") for chunk in chunks)

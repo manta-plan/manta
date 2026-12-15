@@ -82,7 +82,7 @@ The backend redacts each tool's result before the model reads it.
 It skips a page whose hash and embedding model are unchanged, so a change of `CHAT_EMBED_MODEL` embeds every page again.
 A search merges the nearest chunks with the best full-text matches by reciprocal-rank fusion.
 It also downloads the sections of one version of docs.pypsa.org that `CHAT_PYPSA_DOCS_VERSION` and `CHAT_PYPSA_DOCS_SECTIONS` name, converts each page to Markdown, and stores its chunks in the same table, told apart by their `source`.
-`search_docs` reads only Manta's chunks and `search_pypsa_docs` only PyPSA's; without `CHAT_PYPSA_DOCS_VERSION` the model is not offered `search_pypsa_docs`.
+`search_docs` reads only Manta's chunks and `search_pypsa_docs` only PyPSA's; `CHAT_PYPSA_DOCS_VERSION` defaults to `v1.4.0`, and set to empty it indexes no PyPSA pages and the model is not offered `search_pypsa_docs`.
 Only public docs go into the index, never user data.
 
 **The key.**

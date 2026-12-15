@@ -103,7 +103,8 @@ Set `QUACK_PROXY_URL` if the frontend is published on another port.
   Each session container can have a memory limit, `${DATARECORD_SESSION_MEMORY_LIMIT_MB}` in MiB, and a CPU limit, `${DATARECORD_SESSION_CPU_LIMIT}` in CPUs (`0` is no limit).
   `backend/.env` sets 1536 MiB and 1 CPU.
   The backend reads them when it starts, so a changed limit applies to the sessions started after a restart of the backend.
-- **docs-ingest** (in `compose-dev-chat.yaml`) — brings the docs index in line with `docs/` on every `up`, then exits.
+- **docs-ingest** (in `compose-dev-chat.yaml`) — brings the docs index in line with `docs/` and with the PyPSA user guide on docs.pypsa.org on every `up`, then exits.
+  If the PyPSA download fails, it exits with an error once Manta's own docs are in, as [Chat docs index](#chat-docs-index) describes.
   It is the only service that file adds: Gemini answers the chat and embeds the docs, so the stack runs no model server.
 
 ### Upgrading from the single pgvector Postgres
@@ -199,7 +200,7 @@ If the download fails, the ingest of Manta's own docs still completes, the store
 | `CHAT_PYPSA_DOCS_VERSION`  | `v1.4.0`              | The version of the PyPSA documentation, which follows the PyPSA version that `playbook-library/pixi.lock` locks. Set it to empty to index no PyPSA documentation and to take the tool away from the chat. |
 | `CHAT_PYPSA_DOCS_SECTIONS` | `user-guide`          | The paths below the version that are indexed. The API reference and the examples are left out, and so is any page that is a rendered Jupyter notebook. |
 | `CHAT_PYPSA_DOCS_EXCLUDED` | `user-guide/plotting` | Paths below those sections that are left out.                                                        |
-| `CHAT_PYPSA_DOCS_BASE_URL` | `https://docs.pypsa.org` | The site the pages are downloaded from.                                                           |
+| `CHAT_PYPSA_DOCS_BASE_URL` | `https://docs.pypsa.org` | The site the pages are downloaded from. A citation links to docs.pypsa.org even when this names a mirror. |
 
 After an upgrade of PyPSA in `playbook-library`, a unit test of the backend fails until the default of `CHAT_PYPSA_DOCS_VERSION` in `chat_config.py` names the new version.
 The next ingest then replaces every PyPSA page with the one of that version.

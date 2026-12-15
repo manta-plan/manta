@@ -433,7 +433,8 @@ To turn the chat on for an instance:
    Set `CHAT_ENABLED` to `true` and `CHAT_AUTH_MODE` to `gcp_service_account`.
    For the values of `CHAT_BASE_URL`, `CHAT_MODEL`, `CHAT_EMBED_BASE_URL`, `CHAT_EMBED_MODEL`, and `CHAT_EMBED_API` on a GCP VM, see [AI chat](https://github.com/manta-plan/manta/blob/main/docker/README.md#ai-chat) in `docker/README.md`.
 4. Deploy.
-   Every deployment of an instance that has the chat on also updates the docs index of the chat from the `docs/` folder of the deployed commit, and from the PyPSA documentation, which the VM downloads from `https://docs.pypsa.org`.
+   Every deployment of an instance that has the chat on also updates the docs index of the chat from the `docs/` folder of the deployed commit, and tries to update it from the PyPSA documentation, which the VM downloads from `https://docs.pypsa.org`.
+   If that download fails, the deployment warns and the index keeps the PyPSA pages it had, as [Chat docs index](https://github.com/manta-plan/manta/blob/main/docker/README.md#chat-docs-index) in `docker/README.md` describes.
 
 The calls to Vertex AI also need the access scope `cloud-platform` on the VM, which every VM that the workflow creates has.
 

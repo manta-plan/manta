@@ -22,6 +22,7 @@ from manta.services.doc_ingest_service import DocPage
 from manta.services.html_markdown import article_markdown
 
 _USER_AGENT = "manta-ingest-docs"
+_CANONICAL_BASE_URL = "https://docs.pypsa.org"
 _SITEMAP_LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
 _NOTEBOOK_MARK = "jp-Notebook"
 
@@ -52,6 +53,8 @@ def _is_notebook(html: str) -> bool:
 class PypsaDocsService:
     client: httpx2.Client
     base_url: str
+    """The site the pages are downloaded from: docs.pypsa.org or a mirror of it."""
+
     version: str
     """A version the site has built, such as `v1.4.0`."""
 
@@ -79,7 +82,7 @@ class PypsaDocsService:
             )
         downloads = ((address, self._get(address)) for address in sorted(set(addresses)))
         return [
-            self._page(address, address[len(root) :], html)
+            self._page(address[len(root) :], html)
             for address, html in downloads
             if not _is_notebook(html)
         ]
@@ -90,7 +93,10 @@ class PypsaDocsService:
     def _sitemap(self, root: str) -> list[str]:
         return _SITEMAP_LOC.findall(self._get(f"{root}sitemap.xml"))
 
-    def _page(self, address: str, doc_path: str, html: str) -> DocPage:
+    def _page(self, doc_path: str, html: str) -> DocPage:
+        """A page whose citation links to docs.pypsa.org, whichever site served it,
+        since the chat shows only links to that site."""
+        address = f"{_CANONICAL_BASE_URL}/{self.version}/{doc_path}"
         markdown = article_markdown(html)
         return DocPage(
             doc_path=doc_path,

@@ -80,7 +80,9 @@ def test_pages_are_the_chosen_sections_of_the_version_as_markdown() -> None:
         "notebooks are left out"
     )
     generators = pages[0]
-    assert generators.url == f"{ROOT}user-guide/components/generators/"
+    assert generators.url == "https://docs.pypsa.org/v1.4.0/user-guide/components/generators/", (
+        "the citation links to docs.pypsa.org, not to the mirror that served the page"
+    )
     assert generators.kind == "user-guide"
     assert generators.markdown.startswith("# Generators {#generators}")
     assert "Menu" not in generators.markdown, "only the article is kept"

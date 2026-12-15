@@ -66,6 +66,11 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _manta_pages() -> list[DocPage]:
+    """The pages of Manta's own docs, read now from the docs folder."""
+    return manta_doc_pages(chat_docs_dir(), chat_docs_sections())
+
+
 def _pypsa_pages(client: httpx2.Client) -> list[DocPage]:
     """The pages of the configured version of the PyPSA documentation, downloaded
     now, and none when no version is configured: the stored ones are then removed."""
@@ -117,17 +122,16 @@ def main() -> None:
             chat_embed_api(),
         )
         started = time.perf_counter()
-        manta_pages = manta_doc_pages(chat_docs_dir(), chat_docs_sections())
         try:
             if args.command == "status":
-                _print_status(MANTA_SOURCE, service.status_of_pages(MANTA_SOURCE, manta_pages))
+                _print_status(MANTA_SOURCE, service.status_of_pages(MANTA_SOURCE, _manta_pages()))
                 _print_status(
                     PYPSA_SOURCE, service.status_of_pages(PYPSA_SOURCE, _pypsa_pages(client))
                 )
                 return
             if args.command == "ingest":
                 # Manta's own docs first, so a failing PyPSA site never holds them back.
-                result = service.ingest_pages(MANTA_SOURCE, manta_pages, force=args.force)
+                result = service.ingest_pages(MANTA_SOURCE, _manta_pages(), force=args.force)
                 _print_result(MANTA_SOURCE, result, time.perf_counter() - started)
                 started = time.perf_counter()
                 result = service.ingest_pages(PYPSA_SOURCE, _pypsa_pages(client), force=args.force)

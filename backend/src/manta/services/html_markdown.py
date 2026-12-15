@@ -4,144 +4,44 @@
 
 """Turns a rendered MkDocs Material page into Markdown that `chunk_markdown` can split.
 
-Only the article is kept, without navigation, buttons, or footer. Headings keep
-their anchors as `{#id}`, code blocks become fenced blocks, and each row of a data
-table becomes its own paragraph of `header: cell` pairs, so that a chunk can end
-between any two rows.
+markdownify does the conversion. This module adds what is particular to Material
+pages and to the chunker: only the article is kept, without navigation, buttons, or
+footer. Headings keep their anchors as `{#id}`, code blocks become fenced blocks
+without line numbers, and each row of a data table becomes its own paragraph of
+`header: cell` pairs, so that a chunk can end between any two rows.
 """
 
 import re
-from collections.abc import Iterator
-from dataclasses import dataclass, field
-from html.parser import HTMLParser
+from typing import override
 
-_VOID_TAGS = frozenset(
-    {
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "param",
-        "source",
-        "track",
-        "wbr",
-    }
-)
-_SKIPPED_TAGS = frozenset(
-    {"button", "form", "img", "input", "nav", "noscript", "script", "style", "svg", "template"}
-)
-_SKIPPED_CLASSES = frozenset(
-    {
-        "footnote-backref",
-        "headerlink",
-        "linenodiv",
-        "linenos",
-        "md-content__button",
-        "md-source-file",
-    }
-)
-_HEADING_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
-_BLOCK_TAGS = _HEADING_TAGS | frozenset(
-    {
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "body",
-        "caption",
-        "dd",
-        "details",
-        "div",
-        "dl",
-        "dt",
-        "figcaption",
-        "figure",
-        "footer",
-        "header",
-        "hr",
-        "li",
-        "main",
-        "ol",
-        "p",
-        "pre",
-        "section",
-        "summary",
-        "table",
-        "tbody",
-        "td",
-        "tfoot",
-        "th",
-        "thead",
-        "tr",
-        "ul",
-    }
-)
+from bs4 import BeautifulSoup, Tag
+from markdownify import ATX, MarkdownConverter
+
+_SKIPPED_TAGS = [
+    "button",
+    "form",
+    "img",
+    "input",
+    "nav",
+    "noscript",
+    "script",
+    "style",
+    "svg",
+    "template",
+]
+_SKIPPED_CLASSES = [
+    "footnote-backref",
+    "headerlink",
+    "linenodiv",
+    "linenos",
+    "md-content__button",
+    "md-source-file",
+]
+_TEXT_ONLY_TAGS = ["a", "b", "em", "i", "span", "strong", "sub", "sup"]
 _WHITESPACE = re.compile(r"\s+")
 _READ_AS_MARKUP = re.compile(r"^(#{1,6}(\s|$)|```|~~~)")
 _BLANK_LINES = re.compile(r"\n{3,}")
-
-
-@dataclass
-class _Element:
-    tag: str
-    attrs: dict[str, str] = field(default_factory=dict)
-    children: list[_Element | str] = field(default_factory=list)
-
-    @property
-    def classes(self) -> set[str]:
-        return set(self.attrs.get("class", "").split())
-
-
-class _TreeBuilder(HTMLParser):
-    """Builds a tree of elements. An end tag closes the nearest open element of
-    its name and any left open inside it; an end tag with no open element is ignored."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.root = _Element("#document")
-        self._open = [self.root]
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        element = _Element(tag, {name: value or "" for name, value in attrs})
-        self._open[-1].children.append(element)
-        if tag not in _VOID_TAGS:
-            self._open.append(element)
-
-    def handle_endtag(self, tag: str) -> None:
-        for depth in range(len(self._open) - 1, 0, -1):
-            if self._open[depth].tag == tag:
-                del self._open[depth:]
-                return
-
-    def handle_data(self, data: str) -> None:
-        self._open[-1].children.append(data)
-
-
-def _first(element: _Element, tag: str) -> _Element | None:
-    for child in element.children:
-        if isinstance(child, _Element):
-            found = child if child.tag == tag else _first(child, tag)
-            if found is not None:
-                return found
-    return None
-
-
-def _child_elements(element: _Element, css_class: str) -> list[_Element]:
-    return [
-        child
-        for child in element.children
-        if isinstance(child, _Element) and css_class in child.classes
-    ]
-
-
-def _skipped(element: _Element) -> bool:
-    return element.tag in _SKIPPED_TAGS or not element.classes.isdisjoint(_SKIPPED_CLASSES)
+_EMPTY_LINES = re.compile(r"\n\s*\n")
 
 
 def _collapse(text: str) -> str:
@@ -154,93 +54,144 @@ def _literal(text: str) -> str:
     return f"\\{text}" if _READ_AS_MARKUP.match(text) else text
 
 
-def _code_span(text: str) -> str:
-    if not text:
-        return ""
-    return f"`` {text} ``" if "`" in text else f"`{text}`"
+def _block(text: str) -> str:
+    return f"\n\n{text}\n\n" if text else ""
 
 
-def _inline(node: _Element | str) -> str:
-    """A node as running text: inline code in backticks, every other element as
-    its text. Block elements, as in a table cell, are set off by spaces."""
-    if isinstance(node, str):
-        return node
-    if _skipped(node):
-        return ""
-    if node.tag == "br":
-        return " "
-    text = "".join(_inline(child) for child in node.children)
-    if node.tag == "code":
-        return _code_span(_collapse(text))
-    return f" {text} " if node.tag in _BLOCK_TAGS else text
+def _bold_paragraph(soup: BeautifulSoup, element: Tag) -> Tag:
+    paragraph = soup.new_tag("p", attrs={"class": "admonition-title"})
+    paragraph.extend(list(element.contents))
+    return paragraph
 
 
-def _inline_text(element: _Element) -> str:
-    return _collapse("".join(_inline(child) for child in element.children))
+def _drop_chrome(root: Tag) -> None:
+    for element in root.find_all(_SKIPPED_TAGS):
+        element.decompose()
+    for element in root.select(", ".join(f".{css_class}" for css_class in _SKIPPED_CLASSES)):
+        element.decompose()
 
 
-def _raw_text(element: _Element) -> str:
-    """The text inside a `pre`, verbatim, without line numbers."""
-    return "".join(
-        child if isinstance(child, str) else _raw_text(child)
-        for child in element.children
-        if isinstance(child, str) or not _skipped(child)
-    )
-
-
-def _paragraph(run: list[str]) -> list[str]:
-    text = _collapse("".join(run))
-    return [_literal(text)] if text else []
-
-
-def _bold(element: _Element) -> list[str]:
-    text = _inline_text(element)
-    return [f"**{text}**"] if text else []
-
-
-def _heading(element: _Element) -> list[str]:
-    text = _inline_text(element)
-    if not text:
-        return []
-    anchor = element.attrs.get("id")
-    suffix = f" {{#{anchor}}}" if anchor else ""
-    return [f"{'#' * int(element.tag[1])} {text}{suffix}"]
-
-
-def _fence(element: _Element) -> list[str]:
-    code = _raw_text(element).strip("\n")
-    return [f"```\n{code}\n```"] if code.strip() else []
-
-
-def _list(element: _Element) -> list[str]:
-    """A `ul` or `ol` as one block: an item per line, the lines of an item's
-    nested blocks indented under it, and no blank lines."""
-    lines: list[str] = []
-    start = element.attrs.get("start", "1")
-    number = int(start) if start.isdigit() else 1
-    for child in element.children:
-        if not isinstance(child, _Element) or child.tag != "li":
-            continue
-        marker = f"{number}. " if element.tag == "ol" else "- "
-        number += 1
-        item = "\n".join(_blocks(child))
-        if not item:
-            continue
-        first, *rest = item.split("\n")
-        lines.append(marker + first)
-        lines.extend(" " * len(marker) + line if line else line for line in rest)
-    return ["\n".join(lines)] if lines else []
-
-
-def _rows(element: _Element) -> Iterator[_Element]:
-    """The `tr` elements of a table, without those of tables nested in its cells."""
-    for child in element.children:
-        if not isinstance(child, _Element) or child.tag == "table":
-            continue
-        if child.tag == "tr":
-            yield child
+def _unwrap_highlight_tables(root: Tag) -> None:
+    """A Pygments table with line numbers is code, not data: it becomes its code
+    cell's `pre`, once `_drop_chrome` has taken the numbers out."""
+    for table in root.select("table.highlighttable"):
+        code = table.select_one("td.code pre")
+        if code is None:
+            table.decompose()
         else:
-            yield from _rows(child)
+            table.replace_with(code.extract())
+
+
+def _flatten_tabbed_sets(soup: BeautifulSoup, root: Tag) -> None:
+    """Material's tabbed content, each tab's body after its label as a bold line.
+    When labels and bodies do not pair up, all labels come before all bodies."""
+    for tabbed in root.select("div.tabbed-set"):
+        labels = tabbed.select(":scope > .tabbed-labels > label")
+        bodies = tabbed.select(":scope > .tabbed-content > .tabbed-block")
+        if not bodies:
+            continue
+        titles = [_bold_paragraph(soup, label) for label in labels]
+        order = (
+            [part for pair in zip(titles, bodies, strict=True) for part in pair]
+            if len(titles) == len(bodies)
+            else [*titles, *bodies]
+        )
+        flat = soup.new_tag("div")
+        flat.extend([part.extract() for part in order])
+        tabbed.replace_with(flat)
+
+
+class _ArticleConverter(MarkdownConverter):
+    class Options(MarkdownConverter.DefaultOptions):
+        heading_style = ATX
+        bullets = "-"
+        escape_asterisks = False
+        escape_underscores = False
+        strip = _TEXT_ONLY_TAGS
+        wrap = True
+        wrap_width = None
+
+    @override
+    def convert_hN(self, n: int, el: Tag, text: str, parent_tags: set[str]) -> str:
+        text = _collapse(text)
+        if not text or "_inline" in parent_tags:
+            return text
+        anchor = el.get("id")
+        suffix = f" {{#{anchor}}}" if anchor else ""
+        return _block(f"{'#' * n} {text}{suffix}")
+
+    @override
+    def convert_p(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        if "_inline" in parent_tags:
+            return f" {text.strip()} "
+        text = _literal(_collapse(text))
+        if "admonition-title" in el.get_attribute_list("class"):
+            return _block(f"**{text}**" if text else "")
+        return _block(text)
+
+    def convert_summary(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        text = _collapse(text)
+        return _block(f"**{text}**" if text else "")
+
+    @override
+    def convert_div(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        """A div of running text, such as a block of TeX, is a paragraph and is
+        escaped like one; a div of blocks, which hold line breaks, passes them on."""
+        if "_inline" in parent_tags:
+            return f" {text.strip()} "
+        text = text.strip()
+        return _block(_literal(text) if "\n" not in text else text)
+
+    @override
+    def convert_br(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        return " "
+
+    @override
+    def convert_hr(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        return ""
+
+    @override
+    def convert_pre(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        code = el.get_text().strip("\n")
+        return _block(f"```\n{code}\n```") if code.strip() else ""
+
+    @override
+    def convert_list(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        """A list as one block, without blank lines, so that the chunker keeps it
+        together where it can."""
+        text = _EMPTY_LINES.sub("\n", text.strip("\n"))
+        if "li" in parent_tags:
+            return "\n" + text
+        return _block(text)
+
+    convert_ul = convert_list
+    convert_ol = convert_list
+
+    @override
+    def convert_table(self, el: Tag, text: str, parent_tags: set[str]) -> str:
+        """A data table as one paragraph per row. The first row is the header when
+        all its cells are `th`."""
+        caption = el.find("caption", recursive=False)
+        blocks = [_collapse(self.process_tag(caption, parent_tags))] if caption else []
+        header: list[str] = []
+        for position, row in enumerate(_rows(el)):
+            cells = row.find_all(["td", "th"], recursive=False)
+            texts = [self._cell_text(cell, parent_tags) for cell in cells]
+            if position == 0 and cells and all(cell.name == "th" for cell in cells):
+                header = texts
+            elif any(texts):
+                blocks.append(_row_text(header, texts))
+        return "".join(_block(block) for block in blocks if block)
+
+    def _cell_text(self, cell: Tag, parent_tags: set[str]) -> str:
+        """A cell's content as running text, without the pipes of a Markdown table."""
+        inline = parent_tags | {cell.name, "_inline"}
+        return _collapse("".join(self.process_element(child, inline) for child in cell.children))
+
+
+def _rows(table: Tag) -> list[Tag]:
+    """The `tr` elements of a table, without those of tables nested in its cells."""
+    return [row for row in table.find_all("tr") if row.find_parent("table") is table]
 
 
 def _row_text(header: list[str], cells: list[str]) -> str:
@@ -254,94 +205,6 @@ def _row_text(header: list[str], cells: list[str]) -> str:
     return _literal("; ".join(parts))
 
 
-def _table(element: _Element) -> list[str]:
-    """A data table as one paragraph per row. The first row is the header when
-    all its cells are `th`."""
-    blocks = [
-        text
-        for child in element.children
-        if isinstance(child, _Element) and child.tag == "caption"
-        for text in _paragraph([_inline(child)])
-    ]
-    header: list[str] = []
-    for position, row in enumerate(_rows(element)):
-        cells = [
-            child
-            for child in row.children
-            if isinstance(child, _Element) and child.tag in ("td", "th")
-        ]
-        texts = [_inline_text(cell) for cell in cells]
-        if position == 0 and cells and all(cell.tag == "th" for cell in cells):
-            header = texts
-        elif any(texts):
-            blocks.append(_row_text(header, texts))
-    return blocks
-
-
-def _tabbed_set(element: _Element) -> list[str]:
-    """Material's tabbed content, each tab's body after its label as a bold line.
-    When labels and bodies do not pair up, all labels come before all bodies."""
-    labels = [
-        label
-        for labels in _child_elements(element, "tabbed-labels")
-        for label in labels.children
-        if isinstance(label, _Element) and label.tag == "label"
-    ]
-    bodies = [
-        body
-        for content in _child_elements(element, "tabbed-content")
-        for body in _child_elements(content, "tabbed-block")
-    ]
-    if not bodies:
-        return _blocks(element)
-    blocks: list[str] = []
-    if len(labels) == len(bodies):
-        for label, body in zip(labels, bodies, strict=True):
-            blocks.extend(_bold(label))
-            blocks.extend(_blocks(body))
-        return blocks
-    for label in labels:
-        blocks.extend(_bold(label))
-    for body in bodies:
-        blocks.extend(_blocks(body))
-    return blocks
-
-
-def _block(element: _Element) -> list[str]:
-    classes = element.classes
-    if _skipped(element) or element.tag == "hr":
-        return []
-    if element.tag in _HEADING_TAGS:
-        return _heading(element)
-    if element.tag == "pre":
-        return _fence(element)
-    if element.tag in ("ul", "ol"):
-        return _list(element)
-    if element.tag == "table" and "highlighttable" not in classes:
-        return _table(element)
-    if element.tag == "summary" or "admonition-title" in classes:
-        return _bold(element)
-    if "tabbed-set" in classes:
-        return _tabbed_set(element)
-    return _blocks(element)
-
-
-def _blocks(element: _Element) -> list[str]:
-    """The children of an element as Markdown blocks. Inline content between
-    block children becomes a paragraph."""
-    blocks: list[str] = []
-    run: list[str] = []
-    for child in element.children:
-        if isinstance(child, str) or child.tag not in _BLOCK_TAGS:
-            run.append(_inline(child))
-            continue
-        blocks.extend(_paragraph(run))
-        run = []
-        blocks.extend(_block(child))
-    blocks.extend(_paragraph(run))
-    return blocks
-
-
 def _tidy(markdown: str) -> str:
     lines = "\n".join(line.rstrip() for line in markdown.split("\n"))
     return _BLANK_LINES.sub("\n\n", lines).strip()
@@ -353,8 +216,9 @@ def article_markdown(html: str) -> str:
     It takes the page's `article`, or its `body` when it has none, or else the
     whole input.
     """
-    builder = _TreeBuilder()
-    builder.feed(html)
-    builder.close()
-    root = _first(builder.root, "article") or _first(builder.root, "body") or builder.root
-    return _tidy("\n\n".join(_block(root)))
+    soup = BeautifulSoup(html, "html.parser")
+    root = soup.find("article") or soup.find("body") or soup
+    _drop_chrome(root)
+    _unwrap_highlight_tables(root)
+    _flatten_tabbed_sets(soup, root)
+    return _tidy(_ArticleConverter().convert_soup(root))
