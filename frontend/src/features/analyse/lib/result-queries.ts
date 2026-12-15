@@ -71,6 +71,8 @@ export interface BuiltInQuery extends ResultQuery {
   builtIn: true;
   /** Choices baked into the definition that change its numbers. */
   assumptions: string[];
+  /** A raw table only some results declare; where it's missing, `empty` (no rows, the same columns) stands in. */
+  needs?: { attribute: string; empty: string };
 }
 
 // ------------------------------------------------------------ Shared SQL
@@ -400,6 +402,41 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, g.p / 1e3 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
+  }),
+  builtIn({
+    name: "load_shed",
+    label: "Load shedding",
+    description:
+      "Load the dispatch sheds at each bus and snapshot: the demand that dispatch and storage leave unmet.",
+    unit: "GW",
+    valueLabel: "Load shed",
+    kind: "power",
+    columns: TIMED,
+    weighted: true,
+    assumptions: [
+      "Only a result whose dispatch may shed load has p_shed; other results have no rows.",
+      "`carrier` is the bus carrier (AC, H2, …).",
+      LOCATION,
+    ],
+    needs: {
+      attribute: "p_shed",
+      empty: `
+WITH t AS (
+    ${SNAPSHOTS}
+)
+SELECT t.period, t.snapshot, NULL::VARCHAR AS bus, NULL::VARCHAR AS carrier, NULL::DOUBLE AS value, t.w
+FROM t
+WHERE false`,
+    },
+    sql: `
+WITH t AS (
+    ${SNAPSHOTS}
+)
+SELECT t.period, t.snapshot, bl.location AS bus, bl.carrier, s.value / 1e3 AS value, t.w
+FROM attributes.p_shed s
+JOIN manta.bus_location bl ON bl.bus = s.bus
+JOIN t ON t.snapshot = s.snapshot
+WHERE NOT bl.virtual`,
   }),
   builtIn({
     name: "prices",
@@ -1417,6 +1454,18 @@ FROM net
 WHERE abs(value) > 1e-9`,
   }),
 ];
+
+/** Whether a result declaring `declared` has every raw table the query reads. */
+export function isAvailable(query: BuiltInQuery, declared: ReadonlySet<string>): boolean {
+  return !query.needs || declared.has(query.needs.attribute);
+}
+
+/** The built-in queries for a result declaring `declared`: one missing its raw table reads no rows. */
+export function queriesFor(declared: ReadonlySet<string>): BuiltInQuery[] {
+  return BUILT_IN_QUERIES.map((query) =>
+    isAvailable(query, declared) ? query : { ...query, sql: query.needs!.empty.trim() },
+  );
+}
 
 export function builtInQuery(name: string): BuiltInQuery | undefined {
   return BUILT_IN_QUERIES.find((query) => query.name === name);

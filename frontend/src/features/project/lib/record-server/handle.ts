@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { Registration } from "./api";
+import type { ViewRegistration } from "./api";
 import { serverQuery } from "./client";
 import { serverQueries } from "./batch";
 import { diffPrefix, registerDiff, registerView, registrationPrefix } from "./registrations";
@@ -51,8 +51,14 @@ export class RecordHandle {
   }
 
   /** Registers the revision in the project's session; shared by every reader of it. */
-  register(): Promise<Registration> {
+  register(): Promise<ViewRegistration> {
     return registerView(this.project, this.store, this.revision);
+  }
+
+  /** The attributes the revision's own schema declares: those its views can be read from. */
+  async declaredAttributes(): Promise<ReadonlySet<string>> {
+    const { manifest } = await this.register();
+    return new Set(Object.keys(manifest.schema.attributes));
   }
 
   /** A record view, `schema.view`, in this revision, as serverQuery reads it. */

@@ -8,7 +8,7 @@ import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
 import type { DiffPair } from "./handle";
 import { registerView } from "./registrations";
 import { solveAggregation } from "../solve-aggregation";
-import type { Manifest, RecordInfo, Revision } from "./types";
+import type { RecordInfo, Revision } from "./types";
 
 // A project's store as the app sees it: the store's references as scenarios
 // and run results, and the manifest and views of its default scenario.
@@ -106,10 +106,7 @@ export async function loadRecordInfo(
     lineage,
     views: registration.views,
     // The layer's manifest repeats the schema the app reads under `schema`.
-    manifest: {
-      id: root.id,
-      ...(registration.manifest.schema as object),
-    } as unknown as Manifest,
+    manifest: { id: root.id, ...registration.manifest.schema },
   };
 }
 
