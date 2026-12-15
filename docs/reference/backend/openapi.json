@@ -5694,6 +5694,30 @@
             ],
             "title": "Skipped Steps"
           },
+          "resolved_select": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Select"
+          },
           "resolved_settings": {
             "anyOf": [
               {
@@ -5715,6 +5739,7 @@
           "valid",
           "issues",
           "skipped_steps",
+          "resolved_select",
           "resolved_settings"
         ],
         "title": "ValidatePlaybookConfigResult"

@@ -76,6 +76,8 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
    An answer without issues also has the plan of the run.
    `skipped_steps` lists the steps that the inputs leave out.
+   `resolved_select` lists the dimension members selected for each step by path, including selections inherited from a parent step.
+   Steps without a selection have no entry.
    `resolved_settings` has the settings that each remaining block step receives.
    Do not send `resolved_settings` back as the `settings` of a run.
    It includes the values that the playbook sets from an input.
