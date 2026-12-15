@@ -13,6 +13,7 @@ import { carrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
+import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
@@ -52,18 +53,15 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 const periodShapes = new Map<string, boolean>();
 
-/** Whether the record's snapshot has investment periods (a struct), or is a plain timestamp; read once per result. */
+/** Whether the record's snapshot is over an investment period; read once per result. */
 async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   const key = `${handle.project}\n${handle.revision}`;
   const known = periodShapes.get(key);
   if (known !== undefined) return known;
-  const [row] = await handle.serverQuery<{ type: string }>(
-    compileQuerySql(
-      "SELECT typeof(snapshot)::VARCHAR AS type FROM dimensions.snapshot LIMIT 1",
-      handle.prefix,
-    ),
+  const [row] = await handle.serverQuery<{ periods: boolean }>(
+    compileQuerySql(hasPeriodsSql("dimensions.snapshot"), handle.prefix),
   );
-  const shape = row === undefined || row.type.startsWith("STRUCT");
+  const shape = row === undefined || row.periods;
   periodShapes.set(key, shape);
   return shape;
 }

@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = "==3.14.*"
 license = "Apache-2.0"
 dependencies = [
-    "datarecord[remote]==0.1.0a3",
+    "datarecord[remote]==0.1.0a4",
     "duckdb>=2,<3",
     "fastapi>=0.141.1",
     "uvicorn[standard]>=0.52.0",
@@ -33,6 +33,9 @@ dev = [
     "pytest-xdist>=3.8",
     "ruff>=0.16.0",
 ]
+
+[tool.uv.sources]
+datarecord = { git = "https://github.com/energy-models/datarecord", branch = "chore/release-v0.1.0a4" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

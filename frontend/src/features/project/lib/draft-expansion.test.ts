@@ -113,13 +113,13 @@ describe("expanding the changes of a draft", () => {
       {
         op: "set",
         name: "p_max_pu",
-        at: { entity: "w1", snapshot: ["2030-01-01T00:00:00", "2030-01-01T01:00:00"] },
+        at: { entity: "w1", timestep: ["2030-01-01T00:00:00", "2030-01-01T01:00:00"] },
         values: [1, 2],
       },
       {
         op: "set",
         name: "p_max_pu",
-        at: { entity: "w2", snapshot: ["2030-01-01T00:00:00", "2030-01-01T01:00:00"] },
+        at: { entity: "w2", timestep: ["2030-01-01T00:00:00", "2030-01-01T01:00:00"] },
         values: [0.5, 1.5],
       },
     ]);
@@ -186,7 +186,7 @@ describe("expanding the changes of a draft", () => {
       MAX_VALUES_PER_OPERATION,
       1,
     ]);
-    expect(operations[1].at.snapshot).toEqual(["t20000"]);
+    expect(operations[1].at.timestep).toEqual(["t20000"]);
   });
 
   it("leaves out an entity whose result is not a finite number", () => {

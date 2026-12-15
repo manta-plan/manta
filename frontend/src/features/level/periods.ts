@@ -8,13 +8,13 @@ import { useRecordPageTab } from "../project/lib/use-record-page";
 import { sqlString } from "../project/lib/record-server/client";
 import type { RecordHandle } from "../project/lib/record-server/handle";
 import type { Level } from "./level";
-import { NO_PERIOD, type LevelQueryScope } from "./level-sql";
+import { hasPeriodsSql, NO_PERIOD, type LevelQueryScope } from "./level-sql";
 import { useCrossFilter, useLevelStore } from "./level-store";
 
 // The record's investment periods (dimensions.snapshot's periods), each with its
 // span of timesteps, and the one shown: global, first by default. A record
-// whose snapshot is a plain datetime has no periods: it gets one span of all
-// its snapshots, with the period NO_PERIOD, and the page shows no period control.
+// whose snapshot is over no period gets one span of all its snapshots, with
+// the period NO_PERIOD, and the page shows no period control.
 
 export interface PeriodSpan {
   period: string;
@@ -31,22 +31,21 @@ export async function loadPeriods(
   handle: RecordHandle,
   mode: "build" | "result" | "unselected",
 ): Promise<PeriodOption[]> {
-  const [shape] = await handle.serverQuery<{ type: string }>(
-    `SELECT typeof(snapshot)::VARCHAR AS type FROM ${handle.name("dimensions.snapshot")} LIMIT 1`,
-  );
-  if (shape && !shape.type.startsWith("STRUCT"))
+  const snapshots = handle.name("dimensions.snapshot");
+  const [shape] = await handle.serverQuery<{ periods: boolean }>(hasPeriodsSql(snapshots));
+  if (shape && !shape.periods)
     return handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,
-             strftime(min(snapshot), '%Y-%m-%dT%H:%M:00Z') AS start,
-             strftime(max(snapshot), '%Y-%m-%dT%H:%M:00Z') AS "end",
+             strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
+             strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
              count(*)::INTEGER AS snapshots
-      FROM ${handle.name("dimensions.snapshot")}`);
+      FROM ${snapshots}`);
   const periods = await handle.serverQuery<PeriodSpan>(`
     SELECT snapshot.period::VARCHAR AS period,
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
            strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
            count(*)::INTEGER AS snapshots
-    FROM ${handle.name("dimensions.snapshot")}
+    FROM ${snapshots}
     GROUP BY ALL ORDER BY min(snapshot.period)`);
   if (mode === "build") return periods;
   const solved = new Set<string>();
@@ -54,7 +53,7 @@ export async function loadPeriods(
     const rows = await handle.serverQuery<{ period: string }>(`
       SELECT DISTINCT snapshot.period::VARCHAR AS period
       FROM ${handle.name("attributes.p")}
-      WHERE snapshot IS NOT NULL`);
+      WHERE snapshot.timestep IS NOT NULL`);
     for (const row of rows) solved.add(row.period);
   }
   return periods.map((span) => ({ ...span, disabled: !solved.has(span.period) }));

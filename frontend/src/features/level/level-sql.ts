@@ -25,10 +25,15 @@ import type { TimeWindow } from "./level-store";
 // with sqlString / numbers, never interpolated raw.
 
 /**
- * The period of a record whose `snapshot` is a plain datetime: it has no investment
+ * The period of a record whose `snapshot` is over `timestep` alone: it has no investment
  * periods, so every entity is active and the one "period" spans every snapshot.
  */
 export const NO_PERIOD = "";
+
+/** One row of `snapshots` (a `dimensions.snapshot` view): whether its snapshot is over a `period`; no row when it has no snapshots. */
+export function hasPeriodsSql(snapshots: string): string {
+  return `SELECT list_contains(struct_keys(snapshot), 'period') AS periods FROM ${snapshots} LIMIT 1`;
+}
 
 /** In ` in 2030`: the period as a phrase, empty for a record without periods. */
 export function inPeriod(period: string): string {
@@ -170,18 +175,13 @@ export function membersSql(
   return `SELECT * FROM entities WHERE ${conditions.join(" AND ")}`;
 }
 
-/** The timestep of a `snapshot` column: a field of the struct, or the column itself when the record has no periods. */
-export function timestepSql(column: string, period: string): string {
-  return period === NO_PERIOD ? column : `${column}.timestep`;
-}
-
 /** A condition on a `snapshot` column: in the period (when the record has any) and the window. */
 export function spanCondition(
   column: string,
   period: string,
   timeWindow: TimeWindow | null,
 ): string {
-  const timestep = timestepSql(column, period);
+  const timestep = `${column}.timestep`;
   const conditions =
     period === NO_PERIOD ? [] : [`${column}.period::VARCHAR = ${sqlString(period)}`];
   if (timeWindow) {
