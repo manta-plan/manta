@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The browser's DuckDB sends the session one request at a time, so a read that is queued behind
-// others only waits. A queued read whose every reader has gone (the tab it was for was left) is
-// dropped when its turn comes, instead of running for nobody.
+// others only waits. The queue lets a few reads start together, so that they can go in one request
+// (see coalesce.ts), and holds the rest back. A queued read whose every reader has gone (the tab it
+// was for was left) is dropped when its turn comes, instead of running for nobody.
 
 /** A queued read that was dropped: nothing wanted its answer any more by its turn. Not a failure. */
 export class Dropped extends Error {
@@ -24,10 +25,13 @@ interface Job {
 const wanting = new Map<string, number>();
 const released = new Set<string>();
 const waiting: Job[] = [];
-let running = 0;
+let running = false;
 
-/** At most this many queued reads run at once: the session answers one at a time anyway. */
-const LIMIT = 1;
+/**
+ * The queued reads that start together, and wait for each other before the next ones start. They
+ * are few, so that a chart does not wait long for the slowest of its batch.
+ */
+export const BATCH_SIZE = 4;
 
 /**
  * Says a reader wants the answer of the read named `key`; the returned function says it no longer
@@ -51,8 +55,9 @@ export function want(key: string): () => void {
   };
 }
 
-function pump() {
-  while (running < LIMIT && waiting.length > 0) {
+function nextBatch(): Job[] {
+  const batch: Job[] = [];
+  while (batch.length < BATCH_SIZE && waiting.length > 0) {
     const job = waiting.shift()!;
     const abandoned = released.has(job.key) && !wanting.has(job.key);
     if (abandoned) {
@@ -61,15 +66,22 @@ function pump() {
       continue;
     }
     released.delete(job.key);
-    running += 1;
-    Promise.resolve()
-      .then(job.run)
-      .then(job.resolve, job.reject)
-      .finally(() => {
-        running -= 1;
-        pump();
-      });
+    batch.push(job);
   }
+  return batch;
+}
+
+function pump() {
+  if (running) return;
+  const batch = nextBatch();
+  if (batch.length === 0) return;
+  running = true;
+  void Promise.all(
+    batch.map((job) => Promise.resolve().then(job.run).then(job.resolve, job.reject)),
+  ).then(() => {
+    running = false;
+    pump();
+  });
 }
 
 /**
@@ -87,6 +99,6 @@ export function queued<T>(key: string, run: () => Promise<T>): Promise<T> {
     reject = fail;
   });
   waiting.push({ key, run, promise, resolve, reject });
-  pump();
+  queueMicrotask(pump);
   return promise;
 }

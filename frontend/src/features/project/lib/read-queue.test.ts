@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { Dropped, queued, want } from "./read-queue";
+import { BATCH_SIZE, Dropped, queued, want } from "./read-queue";
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void;
@@ -14,24 +14,27 @@ function deferred<T = void>() {
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("queued", () => {
-  it("runs reads one at a time, in the order asked", async () => {
+  it("starts a batch of reads together and holds the next ones until the batch is done", async () => {
     const order: string[] = [];
     const first = deferred();
-    const a = queued("a", async () => {
-      order.push("a starts");
-      await first.promise;
-      order.push("a ends");
-      return 1;
-    });
-    const b = queued("b", async () => {
-      order.push("b starts");
-      return 2;
+    const batch = Array.from({ length: BATCH_SIZE }, (_, index) =>
+      queued(`in-${index}`, async () => {
+        order.push(`in-${index} starts`);
+        await first.promise;
+        return index;
+      }),
+    );
+    const after = queued("after", async () => {
+      order.push("after starts");
+      return -1;
     });
     await turn();
-    expect(order, "b waits for a").toEqual(["a starts"]);
+    expect(order, "the batch starts at once and the next read waits").toEqual(
+      batch.map((_, index) => `in-${index} starts`),
+    );
     first.resolve();
-    expect(await Promise.all([a, b])).toEqual([1, 2]);
-    expect(order).toEqual(["a starts", "a ends", "b starts"]);
+    expect(await Promise.all([...batch, after])).toEqual([0, 1, 2, 3, -1]);
+    expect(order.at(-1)).toBe("after starts");
   });
 
   it("answers a second ask for a waiting read with the first, and reads once", async () => {
