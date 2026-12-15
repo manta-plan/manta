@@ -123,7 +123,7 @@ function ResultsInRecord() {
   const periods = catalogue.status === "ready" ? catalogue.catalogue.periods : [];
   return (
     <section className="border-surface-700 border-b">
-      <OverviewSectionHeader title="Results in this record">
+      <OverviewSectionHeader title="Runs">
         {periods.length > 0 && (
           <span className="text-surface-400 text-[11px]">
             Investment periods {periods.join(" · ")}
