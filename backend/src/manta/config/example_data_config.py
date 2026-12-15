@@ -13,18 +13,19 @@ EXAMPLE_DATA_PREFIX = "example-data"
 """Where the downloaded example datarecord stores are kept, each under
 `<prefix>/<store name>`, and copied into projects from."""
 
-EXAMPLE_PROJECT_NAME = "Example project"
+EXAMPLE_PROJECT_NAME = "Croatia & Slovenia future energy plan"
 
 ADMIN_EXAMPLE_PROJECT_UUID = UUID("33b9abe3-2f25-4824-89e2-5a3d93671b6c")
 
-EXAMPLE_RUN = json.loads(Path(__file__).with_name("example_run.json").read_text())
-"""A finished run of a playbook on one example store, kept as the snapshot of a run in
-each new user's example project that has that store (see Run.snapshot)."""
+EXAMPLE_RUNS: list[dict] = json.loads(Path(__file__).with_name("example_runs.json").read_text())
+"""Finished runs of playbooks on example stores, each kept as the snapshot of a run in
+each new user's example project that has its store (see Run.snapshot)."""
 
-EXAMPLE_RUN_SNAPSHOT = {
-    key: EXAMPLE_RUN[key] for key in ("store", "status", "revision", "steps", "logs")
-}
-"""The part of EXAMPLE_RUN kept as its Run.snapshot. The rest has columns of its own."""
+
+def example_run_snapshot(run: dict) -> dict:
+    """The part of an example run kept as its Run.snapshot. The rest has columns of its own."""
+    return {key: run[key] for key in ("store", "status", "revision", "steps", "logs")}
+
 
 _PYPSA_EUR = (
     "Built with PyPSA-Eur (CC-BY-4.0, The PyPSA-Eur Authors) with this [configuration]"
@@ -39,6 +40,10 @@ _PYPSA_CONTRIBUTORS = "(CC-BY-4.0, PyPSA Contributors)."
 
 EXAMPLE_STORE_DESCRIPTIONS = {
     "HRV-SVN-aggregated": "The model the perfect-foresight solve receives, and its results. "
+    f"{_PYPSA_EUR} {_PROCESSED_BY_MANTA}",
+    "HRV-SVN-beta": "Inputs for the weather year 2013, a scenario with every offshore wind "
+    "candidate 30% cheaper to build in every investment period, and the results of one "
+    "capacity-expansion-plus-dispatch run on the base case and one on the scenario. "
     f"{_PYPSA_EUR} {_PROCESSED_BY_MANTA}",
     "HRV-SVN-full-res": f"Unsolved, for the weather year 2013 only. {_PYPSA_EUR}",
     "HRV-SVN-full-res-incl-results": "Inputs for the weather year 2013, and the results of one "

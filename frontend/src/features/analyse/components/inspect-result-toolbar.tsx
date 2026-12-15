@@ -11,6 +11,8 @@ import {
 } from "../lib/inspect-result-selection";
 import { useLoadResultCatalogue } from "../lib/use-result-data";
 import { ToolbarModeMenu } from "../../project/components/toolbar-mode-menu";
+import { resultLabel } from "../../project/lib/record-scenarios";
+import { AggregationMark } from "./aggregation-mark";
 
 // The data pages' toolbar: which of the record's results they show. Hidden until the catalogue has results.
 export function InspectResultToolbar() {
@@ -23,7 +25,7 @@ export function InspectResultToolbar() {
 
   const resultOptions = results.map((run) => ({
     value: run.id,
-    label: run.label,
+    label: resultLabel(run),
     icon: LuChartColumn,
   }));
 
@@ -39,6 +41,7 @@ export function InspectResultToolbar() {
           disabled={results.length < 2}
           disabledHint="the only one there is"
         />
+        <AggregationMark result={selectedRun.id} labelled />
       </Toolbar.Group>
       <Toolbar.Separator className="bg-surface-600 mx-1 h-5 w-px" />
     </>

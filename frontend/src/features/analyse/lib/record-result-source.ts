@@ -12,6 +12,7 @@ import {
 import { carrierRoles, type CarrierRoles } from "./carrier-roles";
 import { CARRIER_GROUPS, type InspectFilters } from "./inspect-filters";
 import { sqlString } from "../../project/lib/record-server/client";
+import { coalescer, type Coalescer } from "../../project/lib/record-server/coalesce";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { hasPeriodsSql } from "../../level/level-sql";
 import {
@@ -51,19 +52,31 @@ export function queryTableInfo(query: ResultQuery): ResultTableInfo {
 
 // ------------------------------------------------------------ Running SQL
 
-const periodShapes = new Map<string, boolean>();
+const periodShapes = new Map<string, Promise<boolean>>();
 
-/** Whether the record's snapshot is over an investment period; read once per result. */
-async function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
+/** Whether the record's snapshot is over an investment period; read once per result, however many ask at once. */
+function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   const key = `${handle.project}\n${handle.revision}`;
   const known = periodShapes.get(key);
   if (known !== undefined) return known;
-  const [row] = await handle.serverQuery<{ periods: boolean }>(
-    compileQuerySql(hasPeriodsSql("dimensions.snapshot"), handle.prefix),
-  );
-  const shape = row === undefined || row.periods;
+  const shape = handle
+    .serverQuery<{ periods: boolean }>(
+      compileQuerySql(hasPeriodsSql("dimensions.snapshot"), handle.prefix),
+    )
+    .then(([row]) => row === undefined || row.periods);
   periodShapes.set(key, shape);
+  shape.catch(() => periodShapes.delete(key));
   return shape;
+}
+
+async function compileResultSql(
+  handle: RecordHandle,
+  sql: string,
+  roles: CarrierRoles,
+): Promise<string> {
+  await handle.register();
+  const hasPeriods = await snapshotHasPeriods(handle);
+  return compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
@@ -72,11 +85,41 @@ export async function runResultSql<T>(
   sql: string,
   roles: CarrierRoles = carrierRoles(handle.project),
 ): Promise<T[]> {
-  await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return handle.serverQuery<T>(
-    compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles),
-  );
+  return handle.serverQuery<T>(await compileResultSql(handle, sql, roles));
+}
+
+const elementQueries = new Map<string, Coalescer>();
+const identities = new WeakMap<object, number>();
+let identityCount = 0;
+
+function identityOf(value: object | undefined): number {
+  if (value === undefined) return 0;
+  if (!identities.has(value)) identities.set(value, ++identityCount);
+  return identities.get(value)!;
+}
+
+/** Which element queries can share a request: those of one revision, with the same diffs registered and the same stop signal. */
+function requestGroup(handle: RecordHandle): string {
+  return `${handle.project}\n${handle.revision}\n${identityOf(handle.diffs)}\n${identityOf(handle.signal)}`;
+}
+
+/** Like runResultSql, in a request shared with the element queries of the same result asked in the same turn. */
+async function runElementSql<T>(
+  handle: RecordHandle,
+  sql: string,
+  roles: CarrierRoles = carrierRoles(handle.project),
+): Promise<T[]> {
+  const group = requestGroup(handle);
+  let queries = elementQueries.get(group);
+  if (!queries) {
+    queries = coalescer(
+      (sqls) => handle.serverQueries(sqls),
+      (one) => handle.serverQuery(one),
+      () => elementQueries.delete(group),
+    );
+    elementQueries.set(group, queries);
+  }
+  return (await queries.ask(await compileResultSql(handle, sql, roles))) as T[];
 }
 
 /** The columns `sql` returns, and their types, without reading its rows. */
@@ -346,11 +389,22 @@ function roundValue(value: number) {
   return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
 }
 
+/**
+ * A guess of how long the session takes over `request`, for the queue to read the lighter first: a
+ * per-period table has no snapshots (0); a time series keeps every snapshot of its table (2); the
+ * rest add the snapshots up (1).
+ */
+export function queryWeight(request: QueryRequest): number {
+  const source = allQueries().find((query) => query.name === request.query.table);
+  if (source?.kind === "static") return 0;
+  return request.query.groupBy.includes("snapshot") ? 2 : 1;
+}
+
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  const rows = await runResultSql<{
+  const rows = await runElementSql<{
     x?: string;
     s?: string;
     value: number | null;

@@ -10,6 +10,7 @@ import { projectRunHref } from "../../project/lib/project-route";
 import type { ExpandedRunState, RunListItem } from "../types";
 import { formatRunDuration, formatRunStartedAt } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
+import { usePlaybookName } from "../playbook-name";
 import { RunDetailsPanel } from "./run-details-panel";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
@@ -31,6 +32,7 @@ export function RunsTable({
 }: RunsTableProps) {
   const { projectId } = useParams<{ projectId: string }>();
   const scenarioText = useRunScenarioText();
+  const playbookName = usePlaybookName();
 
   return (
     <div className="overflow-x-auto">
@@ -49,6 +51,7 @@ export function RunsTable({
         <tbody className="divide-surface-700 divide-y">
           {runs.map((run) => {
             const isExpanded = expandedRunId === run.id;
+            const name = playbookName(run.playbook);
             const expandedRun = expandedRuns[run.id];
 
             return (
@@ -59,7 +62,7 @@ export function RunsTable({
                       className="text-surface-50 hover:text-accent-300 focus-visible:outline-accent-400 font-semibold focus-visible:outline-2"
                       href={projectRunHref(projectId, run.id)}
                     >
-                      {run.name}
+                      {name}
                     </Link>
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
                       <span>{run.id}</span>
@@ -88,12 +91,12 @@ export function RunsTable({
                     <StopRunButton
                       className="mr-2 align-middle"
                       runId={run.id}
-                      runName={run.name}
+                      runName={name}
                       status={run.status}
                     />
                     <Button
                       aria-expanded={isExpanded}
-                      aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${run.name}`}
+                      aria-label={`${isExpanded ? "Collapse" : "Expand"} details for ${name}`}
                       className="hover:bg-surface-700 focus-visible:outline-accent-400 text-surface-400 inline-flex size-8 items-center justify-center rounded align-middle transition focus-visible:outline-2 focus-visible:outline-offset-2"
                       onClick={() => onToggleRunDetails(run.id)}
                     >

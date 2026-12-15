@@ -208,11 +208,19 @@ def test_a_block_solving_by_an_aggregation_writes_results_at_every_snapshot(
     assert not p.duplicated(["entity", "snapshot"]).any()
     assert set(p["snapshot"]) == set(snapshots)
     assert sorted(p.query("entity == 'load'")["snapshot"]) == sorted(snapshots)
+    assert result.meta["manta"]["aggregation"] == aggregation
+    assert "aggregation" not in result.meta
     if twinned:
         flows = p.pivot(index="snapshot", columns="entity", values="value")
         twins = flows.columns[flows.columns.str.endswith(TWIN)]
         assert np.nanmax(flows[twins].abs().to_numpy()) > 1
         np.testing.assert_allclose(flows[twins], flows[twins.str.removesuffix(TWIN)])
+
+
+def test_a_block_solving_the_whole_model_names_no_aggregation(single_period):
+    rev = _run(TimePartition, CLUSTER, single_period)
+    result = _run(OvernightCapacityExpansion, {}, rev)
+    assert "manta" not in result.meta, "a full-resolution solve writes no grouping metadata"
 
 
 @pytest.mark.parametrize(("block_cls", "config", "base_name", "selection", "_"), AGGREGATED)
@@ -805,6 +813,16 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
 
     p = _stored(result, "p").query("entity == 'bus load shedding'")
     assert p["value"].sum() * 1e-3 == pytest.approx(shed)
+
+
+def test_dispatch_can_switch_off_configured_load_shedding(single_period):
+    expanded = _run(OvernightCapacityExpansion, {}, single_period)
+    settings = {"add_load_shedding": False, "load_shedding": {"marginal_cost": 42.0}}
+
+    result = _dispatch(expanded, preparation=settings)
+
+    assert result.ancestry() == [*expanded.ancestry(), result.id]
+    assert "bus load shedding" not in to_network(result).generators.index
 
 
 def test_load_shedding_refuses_a_revision_selected_to_a_scenario(

@@ -145,7 +145,7 @@ describe("project scoped requests", () => {
     expect(url).toBe("/v1/runs");
     expect(body.project_uuid).toBe("uuid-a");
     expect(body.playbook).toEqual({
-      name: "pb",
+      id: "pb",
       inputs: { expansion_mode: "myopic" },
       settings: { cluster: { segments: 5 } },
     });

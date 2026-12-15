@@ -21,6 +21,7 @@ import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { projectRunHref } from "../../project/lib/project-route";
 import { draftMatchesSearch, getRunsPanelEmptyMessage } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
+import { usePlaybookName } from "../playbook-name";
 import { formatRunStatus, normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
@@ -60,6 +61,7 @@ export function RunsPanel() {
   const [, navigate] = useLocation();
   const runs = useRunsStore((s) => s.runs);
   const scenarioText = useRunScenarioText();
+  const playbookName = usePlaybookName();
   const runsTotal = useRunsStore((s) => s.runsTotal);
   const runsOffset = useRunsStore((s) => s.runsOffset);
   const runsError = useRunsStore((s) => s.runsError);
@@ -114,6 +116,7 @@ export function RunsPanel() {
 
         {drafts.map((draft) => {
           const isSelected = detailId === draft.id;
+          const name = playbookName(draft.playbook);
 
           return (
             <div className="group relative" key={draft.id}>
@@ -126,7 +129,7 @@ export function RunsPanel() {
               >
                 <LuFilePen className="text-surface-400 shrink-0" size={14} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
-                  <div className="text-surface-50 truncate font-medium">{draft.playbook}</div>
+                  <div className="text-surface-50 truncate font-medium">{name}</div>
                   <div className="text-surface-400 truncate text-[11px]">
                     {draft.scenarioLabel ? `${draft.scenarioLabel} · ` : ""}
                     Not saved: lost on reload
@@ -135,9 +138,9 @@ export function RunsPanel() {
               </Link>
               <div className="absolute top-1/2 right-2 flex -translate-y-1/2 items-center">
                 <button
-                  aria-label={`Delete draft ${draft.playbook}`}
+                  aria-label={`Delete draft ${name}`}
                   className="text-surface-400 hover:bg-surface-600 hover:text-danger-400 flex h-6 w-6 items-center justify-center rounded opacity-0 outline-none group-hover:opacity-100 focus-visible:opacity-100"
-                  onClick={() => setDraftToDelete({ id: draft.id, name: draft.playbook })}
+                  onClick={() => setDraftToDelete({ id: draft.id, name })}
                   title="Delete run"
                   type="button"
                 >
@@ -165,7 +168,9 @@ export function RunsPanel() {
                 size={14}
               />
               <div className="min-w-0 flex-1">
-                <div className="text-surface-50 truncate font-medium">{run.name}</div>
+                <div className="text-surface-50 truncate font-medium">
+                  {playbookName(run.playbook)}
+                </div>
                 <div className="text-surface-400 truncate text-[11px]">
                   <span className="sr-only">{formatRunStatus(run.status)}. </span>
                   {subLine(run, scenarioText(run))}

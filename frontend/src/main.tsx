@@ -6,6 +6,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App.tsx";
+import { showDeploymentNotice } from "./features/deployment/notice";
 
 // Leftover of the removed default-project cache (`manta.defaultProjectUuid.<sub>`).
 try {
@@ -15,6 +16,9 @@ try {
 } catch {
   // Storage can be blocked; nothing to clean up then.
 }
+
+// A deployment removes the lazy-loaded chunks of the bundle that a tab still runs.
+window.addEventListener("vite:preloadError", () => showDeploymentNotice("new-version"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

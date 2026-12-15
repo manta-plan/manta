@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 name: capacity_expansion
+description: Partition the time series, then decide what to build.
 
 initial_data:
   dims: [snapshot]
