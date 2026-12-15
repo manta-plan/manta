@@ -27,6 +27,36 @@ function handleAnswering(answer: (sql: string) => unknown[]) {
 }
 
 describe("reading a draft's parent for a save", () => {
+  const inPeriodOf = (period: string, id: string): DraftAttributeChange => ({
+    ...filter,
+    id,
+    target: { ...(filter.target as object), period } as DraftAttributeChange["target"],
+  });
+
+  it("matches each filter in the period it was counted in, whatever period is shown at save", async () => {
+    const { handle, sqls } = handleAnswering((sql) =>
+      sql.includes("VALUES ('c2'")
+        ? [{ id: "c2", entity: "late" }]
+        : [{ id: "c1", entity: "early" }],
+    );
+
+    const base = await loadDraftBase(
+      handle,
+      [inPeriodOf("2050", "c1"), { ...filter, id: "c2", op: "set" }],
+      "2030",
+    );
+
+    const forC1 = sqls.find((sql) => sql.includes("VALUES ('c1'"))!;
+    const forC2 = sqls.find((sql) => sql.includes("VALUES ('c2'"))!;
+    expect(forC1, "a change that holds 2050 is read in 2050").toContain("2050");
+    expect(forC1).not.toContain("2030");
+    expect(forC2, "a change from before periods were kept takes the period shown").toContain(
+      "2030",
+    );
+    expect(forC2).not.toContain("2050");
+    expect(base.matches).toEqual({ c1: ["early"], c2: ["late"] });
+  });
+
   it("reads the matched entities, the constants and the series of the entities that hold one", async () => {
     const { handle, sqls } = handleAnswering((sql) => {
       if (sql.includes("VALUES"))

@@ -5,6 +5,8 @@
 /** `GET /v1/chat/status`. It answers when chat is disabled too. */
 export type ChatStatus = {
   enabled: boolean;
+  /** The configured model id, such as `google/gemini-3.5-flash-lite`; null when chat is off. */
+  model: string | null;
   /** The most messages one request may carry, the new one included. */
   max_messages: number;
   max_message_chars: number;

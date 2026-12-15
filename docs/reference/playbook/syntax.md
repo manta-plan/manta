@@ -7,9 +7,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 A playbook is blocks chained together into something you can run, written as a YAML document.
 A block is one unit of work in an energy model workflow, such as aggregating the time series or optimising capacities.
-This page lists every key of a playbook document, and how `playbook` checks a playbook before it runs.
+This page lists every key of a playbook document and how `playbook` checks a playbook before it runs.
 The keys loosely follow the [workflow syntax of GitHub Actions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax).
-For where the two differ, see [the playbook format](../../explanation/blocks-and-playbooks.md#the-playbook-format).
+For where the two differ, see [the playbook format](../../design/playbooks/blocks-and-playbooks.md#the-playbook-format).
 
 The smallest playbook has a `name`, the dimensions of its starting data in `initial_data`, and a list of `steps`:
 
@@ -64,7 +64,8 @@ In step `expansion`, `overnight_capacity_expansion` then optimises capacities by
 
 ## Documents and playbooks
 
-Each example on this page defines one playbook twice, and the two tabs give the same `Playbook`.
+Each example on this page defines one playbook twice.
+The two tabs give the same `Playbook`.
 The YAML tab contains the document as you write it in a file.
 In the Python tab, the same document is built from the classes in `playbook.playbooks` and `playbook.playbooks.syntax`.
 The document is then passed to `playbook_from_doc`, with the catalogue of the blocks that `playbook-library` ships.
@@ -73,12 +74,13 @@ Because `if` and `with` are Python keywords, their names in Python are `if_` and
 | Function | Reads | Returns |
 | --- | --- | --- |
 | `Playbook.from_yaml(path, catalogue)` | A YAML file. The path of a nested playbook is relative to the file that contains its step. | A `Playbook`. |
-| `load_playbook(path, loader, catalogue)` | The playbook that a `PlaybookLoader` finds under `path`, and every playbook nested in it. | A `Playbook`. |
+| `load_playbook(path, loader, catalogue)` | The playbook that a `PlaybookLoader` finds under `path` and every playbook nested in it. | A `Playbook`. |
 | `parse_doc(raw)` | A mapping loaded from YAML or JSON. | A `PlaybookDoc`. |
 | `playbook_from_doc(doc, loader, catalogue)` | A `PlaybookDoc`. | A `Playbook`. |
 | `Playbook.to_doc()` | A `Playbook`. | A `PlaybookDoc`, with nested playbooks written out in place. |
 
-`playbook_from_doc` imports each block by its name where it can, and otherwise looks it up in the description of every block (the `catalogue`).
+`playbook_from_doc` imports each block by its name where it can.
+Otherwise it looks it up in the description of every block (the `catalogue`).
 For a block it finds neither way, `playbook_from_doc` raises `PlaybookLoadError`:
 
 ```text
@@ -100,7 +102,8 @@ stpes
     For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden
 ```
 
-The first error is about the missing key `steps`, and the second about the unknown key `stpes`.
+The first error is about the missing key `steps`.
+The second is about the unknown key `stpes`.
 
 Below its licence header, each shipped playbook has a `# yaml-language-server: $schema=` comment with the path to `playbook/src/playbook/playbooks/playbook.schema.json`.
 With that comment, an editor that runs the YAML language server completes and checks the keys.
@@ -159,15 +162,15 @@ With `dims: [snapshot]` in place of `[snapshot, period]`, `find_playbook_issues(
 [dims] step 'expansion': needs the 'period' dimension, which the data does not have at this point (it has: ['snapshot'])
 ```
 
-The issue gives the missing dimension, and the dimensions the data has before `expansion` runs.
+The issue gives the missing dimension and the dimensions the data has before `expansion` runs.
 
 ## `inputs`
 
 An input is a value that a user sets for one run.
 `inputs` is a mapping from the name of each input to its declaration.
-A name starts with a letter or an underscore, and contains only letters, digits, and underscores.
+A name starts with a letter or an underscore and contains only letters, digits, and underscores.
 
-Each declaration has a `type`, and optionally a `description`, `required`, and a `default`.
+Each declaration has a `type` and optionally a `description`, `required`, and a `default`.
 
 | `type` | Value | Other keys |
 | --- | --- | --- |
@@ -192,7 +195,8 @@ inputs:
 ```
 
 With the inputs `{"aggregate": {"entity": "carrier"}}`, `${{ inputs.aggregate.bus }}` resolves to `busmap_5` and `${{ inputs.aggregate.entity }}` to `carrier`.
-A `dict` input is required if one of its entries is, and it cannot be `null`.
+A `dict` input is required if one of its entries is.
+It cannot be `null`.
 
 A `list` input names the type of its entries in `items`:
 
@@ -207,7 +211,7 @@ inputs:
 With the inputs `{"years": [2030, "2040"]}`, `playbook` reports an `inputs` issue at `years` entry `1`, because `"2040"` is not a number.
 A list of `coordinate` items passes each entry on as text, as a `coordinate` input does.
 
-`required` is `true` or `false`, and is `false` when the declaration leaves it out.
+`required` is `true` or `false` and is `false` when the declaration leaves it out.
 Together with `default`, it sets the value of an input that a run leaves out or gives as `null`:
 
 | `required` | `default` | Left out of the run | `null` in the run |
@@ -227,7 +231,7 @@ inputs.n_hours.number
 
 The location `inputs.n_hours.number` is the declaration of the `number` input `n_hours`.
 
-This playbook has two inputs: the number of hours that `time_partition` aggregates into one, and the length of each rolling horizon dispatch window:
+This playbook has two inputs: the number of hours that `time_partition` aggregates into one and the length of each rolling horizon dispatch window:
 
 === "YAML"
 
@@ -295,7 +299,8 @@ This playbook has two inputs: the number of hours that `time_partition` aggregat
     playbook = playbook_from_doc(doc, catalogue=library_catalogue())
     ```
 
-With the inputs `{"horizon": 336}`, `n_hours` resolves to its default `3`, and `horizon` to `336`.
+With the inputs `{"horizon": 336}`, `n_hours` resolves to its default `3`.
+`horizon` resolves to `336`.
 
 Before any step runs, `playbook` resolves the inputs.
 Each of these is an `inputs` issue:
@@ -351,7 +356,7 @@ The location `steps.0` is the first step in the list.
 
 ### `id`
 
-`id` is the required name of the step, and follows the same rule as the name of an input.
+`id` is the required name of the step and follows the same rule as the name of an input.
 Within one playbook, each step must have its own `id`.
 Two steps with the same `id` are a `structure` issue with the message `duplicate step id`.
 
@@ -360,7 +365,8 @@ In an issue, a step is written as its path of ids from the outermost playbook in
 ### `block`
 
 `block` is the registered name of the block that the step runs, such as `time_partition`.
-The [`with`](#with) of the step sets settings of the block, and a run can give the others.
+The [`with`](#with) of the step sets settings of the block.
+A run can give the others.
 
 ### `playbook`
 
@@ -476,9 +482,10 @@ With `inputs: inherit`, every input of the nested playbook that `with` does not 
     playbook = playbook_from_doc(doc, catalogue=library_catalogue())
     ```
 
-Through `inputs: inherit`, `expand_and_dispatch` has the inputs `expansion_mode` and `period`, and the `if` and `select` of its own `dispatch` step refer to them.
+Through `inputs: inherit`, `expand_and_dispatch` has the inputs `expansion_mode` and `period`, which the `if` and `select` of its own `dispatch` step refer to.
 
-With `with: {expansion_mode: myopic}` in place of `inputs: inherit`, the nested playbook always runs `expansion_myopic`, and the outer playbook has no inputs.
+With `with: {expansion_mode: myopic}` in place of `inputs: inherit`, the nested playbook always runs `expansion_myopic`.
+The outer playbook has no inputs.
 The `if` of `dispatch` then refers to an input that does not exist:
 
 ```text
@@ -493,10 +500,10 @@ An inherited input with the same name as an input of the outer playbook is a `st
 [structure] step 'plan', input 'expansion_mode': inherits input 'expansion_mode', which the playbook already has
 ```
 
-The issue gives the step that inherits the input, and the name that both inputs share.
+The issue gives the step that inherits the input and the name that both inputs share.
 
 For a playbook that nests itself, directly or through another playbook, `load_playbook` raises `PlaybookLoadError` with the chain of files.
-When step `m` of `a.yaml` nests `b.yaml`, and step `n` of `b.yaml` nests `a.yaml`, `load_playbook` raises:
+When step `m` of `a.yaml` nests `b.yaml` and step `n` of `b.yaml` nests `a.yaml`, `load_playbook` raises:
 
 ```text
 step 'n': circular playbook reference: /path/to/a.yaml -> /path/to/b.yaml -> /path/to/a.yaml
@@ -512,15 +519,16 @@ On a `playbook` step, `with` is a mapping of the [inputs of the nested playbook]
 On both kinds of step, `parse_doc` refuses a single expression in place of the mapping.
 
 Each value in `with` is written out in place, is an [expression](#expressions), or is [text with expressions in it](#text-with-expressions), at any depth of the mapping.
-In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping, and the one for `horizon_hours` is inside `optimize_config`.
-A run can give every other setting of the block, and can replace a value that is written out in place.
+In [the inputs example](#inputs), the expression for `n_hours` is at the top of the mapping.
+The one for `horizon_hours` is inside `optimize_config`.
+A run can give every other setting of the block and can replace a value that is written out in place.
 A value that `with` sets through an expression follows an input, so a run sets that input instead.
 [`apply_settings`](#settings-of-a-run) merges the settings of a run into `with`.
 
 Where the block can be imported, `find_playbook_issues` checks `with` against the settings model of the block.
 Where the block cannot be imported, `find_playbook_issues` checks `with` against the JSON schema of the block in the catalogue.
 That check finds wrong types, missing settings, and unknown settings.
-A setting that does not fit is a `config` issue, and the issue contains the path to the setting.
+A setting that does not fit is a `config` issue, which contains the path to the setting.
 
 A JSON schema cannot state a rule that a block states in code.
 `time_partition` needs exactly one of `n_hours` and `segments`, so where `time_partition` cannot be imported, the block enforces this rule only when it runs.
@@ -528,16 +536,17 @@ A JSON schema cannot state a rule that a block states in code.
 ### `if`
 
 `if` is one whole [expression](#expressions), with no text around it.
-When its value is false, `0`, `''` or `null`, the step does not run, and the next step receives the revision that the skipped step would have received.
+When its value is false, `0`, `''`, or `null`, the step does not run.
+The next step receives the revision that the skipped step would have received.
 The [`expansion` example](#playbook) has an `if` on each step, so a run with `{"expansion_mode": "overnight"}` runs only `expansion_overnight`.
 
 An `if` can refer only to inputs, so `playbook` works out which steps run from the inputs alone, before any step starts.
-For why, see [Conditions](../../explanation/blocks-and-playbooks.md#conditions).
+For why, see [Conditions](../../design/playbooks/blocks-and-playbooks.md#conditions).
 
 ### `select`
 
 `select` is a mapping of dimension name to one member of that dimension.
-It cuts the data that the step receives to that member, and removes the dimension from it.
+It cuts the data that the step receives to that member and removes the dimension from it.
 On a `playbook` step, the cut holds for every step of the nested playbook.
 This allows you to run a block on one investment period or one scenario of the data.
 
@@ -564,18 +573,19 @@ A member is text, a whole number, an [expression](#expressions), or [text with e
 Write `select` as an indented mapping, as above, when a member is an expression.
 YAML cannot read `{period: ${{ inputs.period }}}` on one line, because the braces of the expression end the mapping.
 
-The block receives the revision without each selected dimension, and never sees the member.
-In the example, `rolling_horizon_dispatch` receives a model without `period`, and dispatches it as a model of one period.
-`playbook` writes what the block commits back at the selected member, and leaves the data at every other member as it was.
+The block receives the revision without each selected dimension and never sees the member.
+In the example, `rolling_horizon_dispatch` receives a model without `period` and dispatches it as a model of one period.
+`playbook` writes what the block commits back at the selected member and leaves the data at every other member as it was.
 An attribute that is not indexed by any selected dimension has one value for every member, so a block that writes it changes it at every member.
-A block that cannot run on a dimension declares it in its `excludes`, and a step running it must select one member of that dimension.
+A block that cannot run on a dimension declares it in its `excludes`, so a step running it must select one member of that dimension.
 `overnight_capacity_expansion` excludes `period`.
 A block that writes dimensions or properties, rather than attribute values, cannot run under any `select`, because `playbook` cannot write those back at one member.
 `time_partition` is such a block: it writes the time aggregation as a property of `snapshot`, so run it on a step without `select`.
 
 A `select` applies to its own step only.
 When the step ends, the selected dimension is back in the data, with the block's results at the selected member.
-So a later step without `select` works on every member again, and a later step can select another member.
+So a later step without `select` works on every member again.
+A later step can also select another member.
 
 `find_playbook_issues` checks `select` as follows:
 
@@ -609,14 +619,14 @@ It refers to a value by a dotted name that starts at `inputs`, such as `${{ inpu
 | A function | `format('text {0}', value, ...)` and `case(condition, value, ..., default)`. |
 
 The value of a whole expression has the type of its result, so `${{ inputs.horizon }}` is a number.
-`&&`, `||` and `!` return `true` or `false`, and treat `false`, `0`, `''` and `null` as false.
+`&&`, `||`, and `!` return `true` or `false` and treat `false`, `0`, `''`, and `null` as false.
 
 `format` returns its text with each `{n}` replaced by the value after the text at position `n`, counting from `0`.
 `{{` and `}}` in the text stand for one brace.
 
 `case` returns the value after the first condition that is `true`, or the last argument if no condition is `true`.
 Each condition must be `true` or `false`, so write `inputs.segments != null`, not `inputs.segments`.
-`playbook` evaluates only the conditions up to the first `true` one, and only the value it returns.
+`playbook` evaluates only the conditions up to the first `true` one and only the value it returns.
 Together with `format`, `case` chooses a setting from an input:
 
 ```yaml
@@ -641,17 +651,18 @@ with:
 
 With `segments` at `730` and `solver` at `highs`, `name` is `'seg_730'` and `label` is `'highs_730h'`.
 An expression inside text writes `true` and `false` as `true` and `false`.
-An expression whose value is `null`, a mapping or a list cannot be written into text, and is an `inputs` issue.
+An expression whose value is `null`, a mapping, or a list cannot be written into text and is an `inputs` issue.
 To leave a setting `null` when an input is, write the whole setting with `case`, as in [Expressions](#expressions).
 An expression that cannot be evaluated with the input values, such as one that orders a number against text, is an `inputs` issue.
-`find_playbook_issues` returns the issue, and `execute_playbook` raises `PlaybookHasIssuesError` with it.
-For step `cluster` with `if: ${{ inputs.n_hours > 'a' }}`, and `n_hours` at `3`, the issue is:
+`find_playbook_issues` returns the issue.
+`execute_playbook` raises `PlaybookHasIssuesError` with it.
+For step `cluster` with `if: ${{ inputs.n_hours > 'a' }}` and `n_hours` at `3`, the issue is:
 
 ```text
 [inputs] step 'cluster': 3 > 'a' cannot be evaluated. `>` compares two numbers or two strings.
 ```
 
-The issue gives the step whose expression `playbook` could not evaluate, and the values it compared.
+The issue gives the step whose expression `playbook` could not evaluate and the values it compared.
 
 For an `if` with text around its expression, `parse_doc` raises `PlaybookLoadError`:
 
@@ -706,7 +717,8 @@ print(applied.steps[1].with_)
 {'optimize_config': {'horizon_hours': '${{ inputs.horizon }}', 'overlap_hours': 24, 'solver_name': 'highs'}}
 ```
 
-`solver_name` is beside the two settings that `with` sets, and the expression for `horizon_hours` is left for the run to evaluate.
+`solver_name` is beside the two settings that `with` sets.
+The expression for `horizon_hours` is left for the run to evaluate.
 
 `apply_settings` raises `PlaybookHasIssuesError`, with one `config` issue for each of these:
 
@@ -721,7 +733,7 @@ For the settings `{"dispatch": {"optimize_config": {"horizon_hours": 48}}}`, the
 [config] step 'dispatch', setting 'optimize_config.horizon_hours': the playbook sets this to '${{ inputs.horizon }}', so a run cannot set it. Set the input 'horizon' instead
 ```
 
-The issue gives the path to `horizon_hours` within the `with` of `dispatch`, and names the input that sets it.
+The issue gives the path to `horizon_hours` within the `with` of `dispatch` and names the input that sets it.
 The settings `{"dispatch": {"optimize_config": {"overlap_hours": 48}}}` raise no issue, because `overlap_hours` is written out in place as `24`.
 
 ## Checking a playbook
@@ -796,7 +808,7 @@ The issue points at the setting `n_hour` in step `cluster`.
 When it finds no problem, the list is empty.
 `raise_for_playbook_issues` raises `PlaybookHasIssuesError` instead, with the same list as its `issues` attribute.
 The methods `Playbook.find_issues` and `Playbook.raise_for_issues` call these two functions.
-`Playbook.run` checks the playbook against its inputs first, and raises `PlaybookHasIssuesError` before any step runs.
+`Playbook.run` checks the playbook against its inputs first and raises `PlaybookHasIssuesError` before any step runs.
 
 A `PlaybookIssue` has these fields:
 
@@ -824,12 +836,13 @@ With inputs, it first works out which steps run and checks only those, so the se
 When `find_playbook_issues` finds a `structure` or a `reference` issue, it returns before the checks that need inputs.
 For a playbook that contains itself, it returns only the issues about that nesting.
 
-The `dims` check starts from the dimensions in `initial_data`, and goes through the steps in the order they run.
-Each step requires some dimensions, and can add or remove others for the steps after it.
+The `dims` check starts from the dimensions in `initial_data` and goes through the steps in the order they run.
+Each step requires some dimensions and can add or remove others for the steps after it.
 A block can also exclude dimensions, which it must not receive.
 A step's `select` removes each selected dimension from what the step receives, until the step ends.
 A nested playbook is one step to the playbook around it.
-It requires the dimensions that its own `initial_data` lists, and its own steps are checked against those.
+It requires the dimensions that its own `initial_data` lists.
+Its own steps are checked against those.
 If `initial_data` lists a dimension that the starting data does not populate, the problem is found only when the block runs.
 
 ## Shipped playbooks
@@ -849,10 +862,11 @@ Each capacity expansion block merges the buses by `country` and the assets by `t
 The `with` of each capacity expansion step also sets `optimize_config.solver_options`.
 A run can replace each of these values, as they are written out in place.
 
-In `capacity-expansion`, with `time_segments` at its default of `730`, `time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`, and each capacity expansion block solves by `seg_730`.
+In `capacity-expansion`, with `time_segments` at its default of `730`, `time_partition` aggregates the time series into 730 segments in each investment period, kept as `seg_730`.
+Each capacity expansion block solves by `seg_730`.
 
 In `capacity-expansion-plus-dispatch`, the `with` of each optimisation step also sets `optimize_config.solver_name` to the `solver_name` input.
-With `time_segments` at its default of `730`, `time_partition` aggregates the time series of each investment period into 730 segments, and keeps the result as the time aggregation `seg_730`.
+With `time_segments` at its default of `730`, `time_partition` aggregates the time series of each investment period into 730 segments and keeps the result as the time aggregation `seg_730`.
 Each investment period needs at least as many snapshots as `time_segments`.
 The expansion step that runs then solves by `seg_730`.
 Its rolling horizon dispatch merges buses and assets the same way, but solves every hour of the one investment period that its `select` names, as [`select`](#select) describes:
@@ -880,7 +894,8 @@ A run can set other windows in `optimize_config.horizon_hours` and `optimize_con
 The `preparation` of each optimisation step changes the model after aggregation and before the solver runs.
 Its `clip_p_max_pu` sets small time-varying availabilities to 0, as PyPSA-Eur does.
 For the step `dispatch`, `preparation.load_shedding` adds a load-shedding generator at every bus, at the cost and size it sets.
-An empty mapping (`{}`) uses the default cost and size, and a step without `preparation.load_shedding` adds no load shedding.
+An empty mapping (`{}`) uses the default cost and size.
+A step without `preparation.load_shedding` adds no load shedding.
 Set `preparation.add_load_shedding` to `false` to switch off the configured generators without clearing their settings.
 It defaults to `true`, so existing playbooks that supply a mapping keep using it.
 With the default inputs, the dispatch reads the revision narrowed to the 2050 investment period.
@@ -891,10 +906,10 @@ The expansion step before the dispatch writes an optimised value for each capaci
 For a capacity without an optimised value, the dispatch uses the capacity in the model.
 
 The `initial_data` of both playbooks lists `period` and `snapshot`, because myopic and perfect foresight expansion need investment periods.
-So both playbooks need a model with investment periods, a `country` bus property and a `technology_group` asset property, such as `HRV-SVN-full-res`.
+So both playbooks need a model with investment periods, a `country` bus property, and a `technology_group` asset property, such as `HRV-SVN-full-res`.
 
 !!! info "See also"
 
     - [Playbook schema](schema.md): every definition of the JSON schema of a playbook document.
     - [playbook](api.md): the Python API, generated from the docstrings.
-    - [Blocks, playbooks and the catalogue](../../explanation/blocks-and-playbooks.md): why a playbook is checked before it runs.
+    - [Blocks, playbooks, and the catalogue](../../design/playbooks/blocks-and-playbooks.md): why a playbook is checked before it runs.

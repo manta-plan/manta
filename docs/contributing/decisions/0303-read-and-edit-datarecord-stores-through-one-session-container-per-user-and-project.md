@@ -15,7 +15,7 @@ Documents the already implemented read-path and proposes the implementation of t
 
 > [!NOTE]
 > The rest of this ADR was drafted with AI assistance.
-> The author reviews it, and writes the intent above and completes the "Decided in" row in their own words.
+> The author reviews it, writes the intent above, and completes the "Decided in" row in their own words.
 
 ## Context
 
@@ -23,21 +23,24 @@ The frontend reads and edits the data of a project, which lives in datarecord st
 Each committed state of a store is a revision: one layer of files on top of its parent revision.
 Until [#472](https://github.com/manta-plan/manta/pull/472), the frontend read this data from a temporary Quack server (DuckDB's client-server protocol), `docker/quack-server`.
 That server had one token shared by all users, kept no user apart from another, and could not write.
-[#250](https://github.com/manta-plan/manta/issues/250) asked how the backend should serve Quack, and [#267](https://github.com/manta-plan/manta/issues/267) asked for routes that save the edits of a scenario.
+[#250](https://github.com/manta-plan/manta/issues/250) asked how the backend should serve Quack.
+[#267](https://github.com/manta-plan/manta/issues/267) asked for routes that save the edits of a scenario.
 
 Constraints:
 
 - Users send their own SQL, so a query must not reach another user's or another project's data.
-- A query result can be large, and the backend should not carry the data bytes.
-- Two commits on one scenario can race, and only one of them may move the scenario's name.
+- A query result can be large.
+  The backend should not carry the data bytes.
+- Two commits on one scenario can race.
+  Only one of them may move the scenario's name.
 - For the MVP, the context of scenarios and revisions stays in datarecord's metadata and the store's `store.json`, with no new tables in Postgres ([#283](https://github.com/manta-plan/manta/issues/283)).
 
 ## Decision
 
 Each user reads and edits a project's datarecord stores through a datarecord session: a container per user and project, started by the backend.
-The session serves read-only SQL over Quack to the browser, and commits the edits that the backend hands it as new revisions.
+The session serves read-only SQL over Quack to the browser and commits the edits that the backend hands it as new revisions.
 
-- The backend starts, records, and stops sessions, and checks every Quack request before Caddy proxies it to the session.
+- The backend starts, records, and stops sessions and checks every Quack request before Caddy proxies it to the session.
   The data bytes never pass the backend.
 - The backend owns every write.
   It keeps the named pointers to revisions in `store.json`, claims each new revision, and moves a pointer only when the session's commit matches the claim.
@@ -47,7 +50,8 @@ The session serves read-only SQL over Quack to the browser, and commits the edit
 Other options were considered:
 
 - A Quack server inside the backend process ([#250](https://github.com/manta-plan/manta/issues/250)).
-  Every data byte would then pass the backend, and user SQL would run in the process that holds the credentials of all projects.
+  Every data byte would then pass the backend.
+  User SQL would run in the process that holds the credentials of all projects.
 - The frontend sends the data of a new layer ([#267](https://github.com/manta-plan/manta/issues/267)).
   The frontend would have to restate each series it changes, which only a working record does, so it sends operations instead.
 - A Postgres advisory lock around the read, check, and write of `store.json`.
@@ -56,9 +60,10 @@ Other options were considered:
 - References and revision metadata in Postgres now.
   #283 decided against new tables for the MVP.
   Moving them later is open.
-  Kristijan raised the risk of [two sources of truth](https://github.com/manta-plan/manta/pull/303#discussion_r4666074865), and proposed [one `store.json` per revision](https://github.com/manta-plan/manta/pull/303#discussion_r4629695832) instead of one per store, with the [metadata on the revision itself](https://github.com/manta-plan/manta/pull/303#discussion_r4642065422).
-- A loop that released the session row lock during registration calls, and read the session again until its state settled.
-  Registration calls are short, so holding the lock through them costs little, and the loop was dropped for simplicity.
+  Kristijan raised the risk of [two sources of truth](https://github.com/manta-plan/manta/pull/303#discussion_r4666074865) and proposed [one `store.json` per revision](https://github.com/manta-plan/manta/pull/303#discussion_r4629695832) instead of one per store, with the [metadata on the revision itself](https://github.com/manta-plan/manta/pull/303#discussion_r4642065422).
+- A loop that released the session row lock during registration calls and read the session again until its state settled.
+  Registration calls are short, so holding the lock through them costs little.
+  The loop was dropped for simplicity.
 
 ## Design
 
@@ -86,12 +91,12 @@ app -----------> /v1/* -------------------> session, store, and reference routes
 
 The pull requests of this ADR implement the plan of #303 only up to the commit of a changeset: the read path, the references in `store.json`, and one commit of a list of `set` operations as a new revision.
 
-The session opens a working record only for the span of one commit, and discards it after the commit.
-These parts of the plan are out of scope, and need their own pull requests:
+The session opens a working record only for the span of one commit and discards it after the commit.
+These parts of the plan are out of scope and need their own pull requests:
 
 - Registrations of the kind `edit`, which keep a working record open in the session while the user edits, with the routes `.../datarecord-session/changes` and `.../datarecord-session/heartbeat`.
-- Registrations of the kind `diff`, and the change summary of the session's `POST /summaries`.
-- The operations `add` and `remove`, and table payloads in a multipart body.
+- Registrations of the kind `diff` and the change summary of the session's `POST /summaries`.
+- Table payloads in a multipart body and the operations `add` and `remove`.
 - Scoped STS tokens (short-lived S3 keys): a read token for the project's folder, a write token per layer, and the session's `PUT /credentials` to renew them.
 - The session's `POST /suspend`, the idle stage with a cap on sessions, and presence.
 
@@ -106,14 +111,15 @@ The session holds nothing that S3 and the two tables cannot rebuild, so the back
 
 DuckDB-WASM posts each query to `/quack` on the app's own origin.
 Caddy's `forward_auth` sends the request headers, without the body, to the backend's `quack-auth` check.
-The backend checks the user's Keycloak token and the project, and answers with the container's address, or with 409 when no session is active.
-It reuses an answer for the same token and project for up to 10 seconds, and never after the session's container is stopped, so a burst of queries costs one check.
+The backend checks the user's Keycloak token and the project and answers with the container's address, or with 409 when no session is active.
+It reuses an answer for the same token and project for up to 10 seconds and never after the session's container is stopped, so a burst of queries costs one check.
 The check never starts a session.
 Caddy then proxies the body unchanged to the container, where the session checks its Quack token and lets only `SELECT` pass.
 
 The backend stops a session after 10 minutes without a Quack request or a request to its routes.
 It also removes containers that no active row claims.
-The next query gets 409, and the frontend opens the session again.
+The next query gets 409.
+The frontend then opens the session again.
 
 Each session holds the global S3 key for now.
 The launcher takes it from one backend function, `project_read_credential`, which takes the project.
@@ -125,7 +131,8 @@ A token that reads only the project's folder can replace it there, without a cha
 A reference is a named, movable pointer to a revision, like a branch in git.
 A scenario that a user sees is a reference, with its label and description.
 The file `store.json` at the root of each store contains the store's label and its references.
-The field `base` of a reference names the reference it was made from, and the frontend compares a scenario against it.
+The field `base` of a reference names the reference it was made from.
+The frontend compares a scenario against it.
 
 Only the backend writes `store.json`.
 Each change reads the file with its ETag, checks and changes it, and writes it back with `If-Match`.
@@ -134,7 +141,8 @@ Only the check decides a conflict.
 After five 412 answers in a row, the backend answers 503.
 
 The reference named `base` is the root scenario of a store.
-The backend refuses to create, rename, delete, or move it, and no other reference takes its name.
+The backend refuses to create, rename, delete, or move it.
+No other reference takes its name.
 A rename updates the `base` of every reference made from the old name, in the same write.
 
 ### Commits
@@ -145,8 +153,8 @@ A commit makes a new revision from a scenario's current revision and moves the s
    A changeset is an ordered list of operations in a JSON body of at most 10 MB.
    Caddy refuses a longer body with 413.
    The MVP has only `set`; table payloads in a multipart body, `add`, and `remove` come later.
-2. The backend checks that the user owns the project, and that the reference is not `base` and still points to the expected revision.
-   This is the compare half of a compare-and-swap, and it fails before any work starts.
+2. The backend checks that the user owns the project and that the reference is not `base` and still points to the expected revision.
+   This is the compare half of a compare-and-swap and fails before any work starts.
 3. The backend claims the new revision with datarecord's `Store.claim`, which writes the layer's `claim.json` create-only.
 4. The backend sends the claim, a write credential for the claimed layer, and the changeset to the session.
 5. The session opens a working record on the parent revision, applies the operations in order, and commits into the claim.
@@ -156,7 +164,7 @@ A commit makes a new revision from a scenario's current revision and moves the s
 
 The write credential comes from one backend function, `layer_write_credential`, which returns the global key for now.
 A later pull request replaces it with short-lived STS tokens.
-The session gets one that reads the project's folder, and one per commit that writes only the claimed layer.
+The session gets one that reads the project's folder and one per commit that writes only the claimed layer.
 A token cannot be revoked, so the write token lives 900 seconds, the minimum that SeaweedFS allows.
 
 ### Session row lock
@@ -167,7 +175,8 @@ A stop of the session during the commit then fails the commit as a transport err
 
 ### Errors
 
-When a commit reaches the session, a session that does not answer within 60 seconds gives 504, and any other failure gives 502.
+When a commit reaches the session, a session that does not answer within 60 seconds gives 504.
+Any other failure of the call to the session gives 502.
 A 422 with a `code` from the session, which refuses an operation or the commit, passes to the frontend unchanged.
 Every failure after the session has committed ends in `committed, unreferenced: <revision>`, because the revision exists and no reference points to it.
 [Datarecord session errors](../../reference/backend/datarecord-session-errors.md) lists each error the frontend meets.
@@ -190,21 +199,24 @@ Each of 50 rounds of two concurrent `If-Match` writes had exactly one winner.
 ## Consequences
 
 User SQL runs in a container per user and project, so a fault in one user's session stays there.
-The data bytes go from S3 through the session and Caddy to the browser, and the backend checks only headers.
+The data bytes go from S3 through the session and Caddy to the browser.
+The backend checks only headers.
 The backend can stop an idle session and start it again at the cost of one slow request.
 Because references live in `store.json`, a store keeps its scenario names when it is copied or exported.
 The frontend sends operations and needs no datarecord logic to write.
 
 Every Quack request now costs one check in the backend.
-The backend validates the Keycloak token and reads the project for the first request, and reuses that answer for up to 10 seconds.
+For the first request, the backend validates the Keycloak token and reads the project.
+It reuses that answer for up to 10 seconds.
 A logout, or a project that the user no longer owns, therefore takes up to 10 seconds longer to stop the queries.
-The backend needs the Docker daemon, and a deployment on Kubernetes needs a launcher of its own.
-Until the scoped tokens land, every session holds the global S3 key, and only the SQL guard keeps a query inside its project.
+The backend needs the Docker daemon, so a deployment on Kubernetes needs a launcher of its own.
+Until the scoped tokens land, every session holds the global S3 key, so only the SQL guard keeps a query inside its project.
 Manta cannot run on an object store without `If-Match`, which would lose a move of a reference silently.
-A commit that fails after the session committed leaves a revision that no reference points to, and no task removes it yet.
+A commit that fails after the session committed leaves a revision that no reference points to.
+No task removes it yet.
 
-The decision adds the `datarecord-session` service, and changes the backend's session, store, and reference routes, the `/quack` route in Caddy, and the frontend's data client.
+The decision adds the `datarecord-session` service and changes the backend's session, store, and reference routes, the `/quack` route in Caddy, and the frontend's data client.
 It also moves the SeaweedFS image in `docker/compose-dev-services.yaml`, which the test and deployment compose files include.
 
 Revisit where references and revision metadata live after the MVP.
-Two needs would prompt it: queries over the revisions of many stores, and blocks that name the revisions they write.
+Two needs would prompt it: queries over the revisions of many stores and blocks that name the revisions they write.

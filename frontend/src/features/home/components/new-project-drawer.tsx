@@ -30,7 +30,6 @@ export function NewProjectDrawer() {
     if (location !== "/") closeNewProjectDrawer();
   }, [location, closeNewProjectDrawer]);
 
-  // The backend copies the example stores into the new project; it shows its first.
   const canCreate = Boolean(name.trim()) && !isCreating;
   const handleCreate = async () => {
     if (!canCreate) return;

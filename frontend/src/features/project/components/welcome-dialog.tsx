@@ -18,17 +18,18 @@ import { startProjectTour } from "../lib/workspace-tours";
 const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
   {
     label: "Build",
-    description: "Browse the record by level and see what its scenarios change.",
+    description:
+      "Explore the model and create scenarios through the synchronized tree, table, map, and chart.",
     icon: LuBoxes,
   },
   {
     label: "Run",
-    description: "Execute a playbook against a scenario and track its progress.",
+    description: "Pick a playbook, run it on a scenario, and follow each step as it runs.",
     icon: LuHistory,
   },
   {
     label: "Inspect",
-    description: "Browse the results of the runs by level.",
+    description: "Dive into the results of runs through the same synchronized views as Build.",
     icon: LuSearch,
   },
   {
