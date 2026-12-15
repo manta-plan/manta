@@ -75,6 +75,6 @@ export function aggregationText(aggregation: SolveAggregation): string {
   );
   return (
     `This run grouped ${listed(merges)}.\n\n` +
-    "Some values at the original resolution are estimates. Manta distributes the grouped results using rules."
+    "Manta distributes the grouped results back to the original resolution using pre-set rules. Some values shown at the original resolution are therefore estimates."
   );
 }

@@ -97,7 +97,7 @@ describe("aggregationText", () => {
       }),
     ).toBe(
       "This run grouped buses by `country`, assets by `technology_group` and snapshots by `seg_730`.\n\n" +
-        "Some values at the original resolution are estimates. Manta distributes the grouped results using rules.",
+        "Manta distributes the grouped results back to the original resolution using pre-set rules. Some values shown at the original resolution are therefore estimates.",
     );
   });
 

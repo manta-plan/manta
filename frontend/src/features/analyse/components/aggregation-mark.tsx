@@ -48,7 +48,9 @@ export function AggregationMark({
         <Tooltip.Positioner className="z-50" sideOffset={6}>
           <Tooltip.Popup className="border-surface-600 bg-surface-950 text-surface-100 grid max-w-80 gap-1.5 rounded border px-2.5 py-2 text-[11px] leading-snug font-normal break-words shadow-lg">
             {text.split("\n\n").map((paragraph, index) => (
-              <p key={index}>{withInlineCode(paragraph)}</p>
+              <p key={index} className="[&_code]:bg-surface-800 [&_code]:rounded [&_code]:px-1">
+                {withInlineCode(paragraph)}
+              </p>
             ))}
           </Tooltip.Popup>
         </Tooltip.Positioner>
