@@ -17,6 +17,7 @@ import {
   type DraftChangeOp,
   type DraftChangeTarget,
   type DraftFilterTarget,
+  type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
 import { toLoaded, useRecordData, useShownData } from "../../project/lib/record-data";
@@ -25,10 +26,10 @@ import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId } from "../level";
-import { BEFORE_PERIODS, periodEntries, periodsAreYears } from "../level-sql";
+import { BEFORE_PERIODS, NO_PERIOD, periodEntries, periodsAreYears } from "../level-sql";
 import { usePeriods } from "../periods";
 import { loadEntityPeriods, loadFilterOptions, loadMatches, loadPeriodOptions } from "./change-sql";
-import { filterWords, opWords, periodWords, plural } from "./change-wording";
+import { filterWords, listCount, listNoun, opWords, periodWords, plural } from "./change-wording";
 import { ChangeDialogShell } from "./change-dialog-shell";
 import { DEFAULT_CTYPE, levelFilterTarget } from "./level-target";
 import { FormSelect } from "../../../components/form-select";
@@ -44,11 +45,12 @@ import { draftParent } from "./draft-parent";
 
 const FORM_ID = "draft-change-form";
 
-// One change of a draft scenario: an attribute, for one entity or every
-// entity of a type (narrowed by carrier, location and the investment periods
-// it was built in or is active in), set to a value or multiplied or added to. Opened from the
-// Scenarios panel and a level page's "Change…", prefilled with what it was
-// opened on (else the open level) and the period shown.
+// One change of a draft scenario: an attribute, for one entity, the entities a
+// table showed (from a column's pencil), or every entity of a type (narrowed
+// by carrier, location and the investment periods it was built in or is
+// active in), set to a value or multiplied or added to. Opened from the
+// Scenarios panel, a level page's "Change…" and a table's pencils, prefilled
+// with what it was opened on (else the open level) and the period shown.
 
 const NEW_DRAFT = "__new__";
 const ANY = "__any__";
@@ -83,7 +85,7 @@ export function DraftChangeDialog() {
 
   const [draftId, setDraftId] = useState(NEW_DRAFT);
   const [newName, setNewName] = useState("");
-  const [mode, setMode] = useState<"entity" | "filter">("filter");
+  const [mode, setMode] = useState<DraftChangeTarget["kind"]>("filter");
   const [ctype, setCtype] = useState("");
   const [carrier, setCarrier] = useState(ANY);
   const [location, setLocation] = useState(ANY);
@@ -111,12 +113,13 @@ export function DraftChangeDialog() {
     [drafts, record, recordId, seed, newParent],
   );
   const draftOptions = scenarioField.usable;
-  const seedEntity =
-    seed?.change?.target.kind === "entity"
-      ? seed.change.target
-      : seed?.target?.kind === "entity"
-        ? seed.target
-        : null;
+  const seedTarget = seed?.change?.target ?? seed?.target;
+  const seedEntity = seedTarget?.kind === "entity" ? seedTarget : null;
+  const seedList = seedTarget?.kind === "entities" ? seedTarget : null;
+  const listTarget: DraftListTarget | null =
+    seedList && !seed?.change && period !== null && period !== NO_PERIOD
+      ? { ...seedList, period }
+      : seedList;
   const ctypes = useMemo(
     () => [...new Set(record?.entityCounts.map((count) => count.ctype) ?? [])].sort(),
     [record],
@@ -132,8 +135,9 @@ export function DraftChangeDialog() {
     setNewName("");
     setMode(target?.kind ?? "filter");
     setCtype(target && ctypes.includes(target.ctype) ? target.ctype : fallbackCtype);
-    setCarrier(target?.carrier ?? ANY);
-    setLocation(target?.location ?? ANY);
+    const place = target?.kind === "entities" ? null : target;
+    setCarrier(place?.carrier ?? ANY);
+    setLocation(place?.location ?? ANY);
     setPickedPeriods(
       (target?.kind === "filter" ? target.periods : undefined) ?? (period === null ? [] : [period]),
     );
@@ -231,26 +235,30 @@ export function DraftChangeDialog() {
         scope,
       }
     : null;
-  const target: DraftChangeTarget | null = mode === "entity" && seedEntity ? seedEntity : filter;
+  const target: DraftChangeTarget | null =
+    mode === "entity" && seedEntity
+      ? seedEntity
+      : mode === "entities" && listTarget
+        ? listTarget
+        : filter;
   const isFilter = target?.kind === "filter";
+  const isList = target?.kind === "entities";
+  const isGroup = isFilter || isList;
 
-  // The filter's matches, and the numeric or series attributes they store.
+  // The filter's or list's matches, and the numeric or series attributes they store.
+  const counted = isList
+    ? listTarget
+    : isFilter && chosenPeriods.length > 0 && periods.length > 0
+      ? filter
+      : null;
   const matches = useShownData(
     "change-matches",
-    seed && isFilter && filter && chosenPeriods.length > 0 && periods.length > 0
-      ? [
-          filter.ctype,
-          filter.carrier,
-          filter.location,
-          chosenPeriods.join(","),
-          periods.join(","),
-          scope,
-        ]
-      : null,
-    (handle) => loadMatches(handle, filter!, periods),
+    seed && counted ? [counted, periods.join(",")] : null,
+    (handle) => loadMatches(handle, counted!, periods),
   );
   const matchData = matches.status === "ready" ? matches.data : null;
   const noMatch = matchData?.matching === 0;
+  const countError = noMatch || (!matchData && matches.status === "error");
   const shownMatch = useKept(matchData);
 
   const periodOptions = useShownData(
@@ -285,7 +293,7 @@ export function DraftChangeDialog() {
     useRecordData(
       "ctype-attributes",
       handle,
-      seed && !isFilter && target ? [target.ctype] : null,
+      seed && !isGroup && target ? [target.ctype] : null,
       (handle) => loadCtypeAttributes(handle, target!.ctype),
     ),
   );
@@ -293,7 +301,7 @@ export function DraftChangeDialog() {
     useRecordData(
       "entity-detail",
       handle,
-      seed && !isFilter && seedEntity ? [seedEntity.entity] : null,
+      seed && !isGroup && seedEntity ? [seedEntity.entity] : null,
       (handle) => getEntity(handle, seedEntity!.entity, record!.info.manifest),
     ),
   );
@@ -301,7 +309,7 @@ export function DraftChangeDialog() {
   const attributes = useMemo(() => {
     const manifest = record?.info.manifest.attributes ?? {};
     const names = new Set(
-      isFilter
+      isGroup
         ? (shownMatch?.attributes.map((item) => item.attribute) ?? [])
         : ctypeStored.status === "ready"
           ? ctypeStored.data
@@ -311,7 +319,7 @@ export function DraftChangeDialog() {
     return [...names]
       .filter((name) => !resultNames.has(name) && isChangeable(manifest[name]))
       .sort();
-  }, [attribute, ctypeStored, isFilter, shownMatch, record, resultNames]);
+  }, [attribute, ctypeStored, isGroup, shownMatch, record, resultNames]);
   const spec = attribute ? record?.info.manifest.attributes[attribute] : undefined;
   const unit = spec?.unit ?? undefined;
   const current =
@@ -323,7 +331,7 @@ export function DraftChangeDialog() {
 
   const preview = (() => {
     if (!attribute || !valid) return "Choose an attribute and enter a value to see what changes.";
-    if (isFilter) {
+    if (isGroup) {
       if (!shownMatch) return "Counting the matching entities…";
       const series =
         shownMatch.attributes.find((item) => item.attribute === attribute)?.withSeries ?? 0;
@@ -357,14 +365,15 @@ export function DraftChangeDialog() {
         : "Counting…";
 
   const appliesError = Boolean(
-    isFilter &&
-    filter &&
-    (chosenPeriods.length === 0
-      ? !lockedToEntity || entityBuilt.status !== "loading"
-      : noMatch || (!matchData && matches.status === "error")),
+    isFilter
+      ? filter &&
+          (chosenPeriods.length === 0
+            ? !lockedToEntity || entityBuilt.status !== "loading"
+            : countError)
+      : isList && countError,
   );
   const countedHint = useKept(
-    filter && matchData
+    isFilter && filter && matchData
       ? noMatch
         ? `No entity matches: every ${filterWords(filter, carrierLabel)}${periodWords(scope, chosenPeriods, periods)}. Choose other periods or a wider filter.`
         : `${plural(matchData.matching, "entity", "entities")} at ${plural(matchData.locations, "location", "locations")} match: every ${filterWords(filter, carrierLabel)}${periodWords(scope, chosenPeriods, periods)}.`
@@ -376,7 +385,8 @@ export function DraftChangeDialog() {
       : matches.status === "error"
         ? "Couldn't count the matching entities."
         : (countedHint ?? "Counting…");
-  const noAttributes = Boolean(isFilter && matchData && attributes.length === 0);
+  const listHint = listTarget && listWording(listTarget, matchData?.matching ?? null);
+  const noAttributes = Boolean(isGroup && matchData && attributes.length === 0);
 
   const isEditing = Boolean(seed?.change);
   const canSave = Boolean(
@@ -384,7 +394,8 @@ export function DraftChangeDialog() {
     target &&
     attribute &&
     valid &&
-    (target.kind !== "filter" || (chosenPeriods.length > 0 && matchData !== null && !noMatch)) &&
+    (target.kind === "entity" ||
+      ((target.kind !== "filter" || chosenPeriods.length > 0) && matchData !== null && !noMatch)) &&
     (draftId !== NEW_DRAFT ? true : newParent && newName.trim()),
   );
 
@@ -507,7 +518,13 @@ export function DraftChangeDialog() {
           label="Applies to"
           error={appliesError}
           hint={
-            isFilter && filter ? <span className="block min-h-8">{appliesHint}</span> : undefined
+            isFilter && filter ? (
+              <span className="block min-h-8">{appliesHint}</span>
+            ) : isList ? (
+              <span className="block min-h-8">
+                {matches.status === "error" ? "Couldn't count the listed entities." : listHint}
+              </span>
+            ) : undefined
           }
         >
           {seedEntity && (
@@ -528,6 +545,10 @@ export function DraftChangeDialog() {
               title={seedEntity.entity}
             >
               {seedEntity.entity}
+            </div>
+          ) : mode === "entities" && listTarget ? (
+            <div className="border-surface-700 bg-surface-900/60 text-surface-100 truncate rounded border px-2 py-1.5 text-[12px]">
+              {listCount(listTarget)}
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-1.5">
@@ -570,7 +591,7 @@ export function DraftChangeDialog() {
               {spec
                 ? `${spec.description}${unit ? ` (${unit})` : ""}`
                 : (
-                      isFilter
+                      isGroup
                         ? !shownMatch && matches.status === "loading"
                         : ctypeStored.status === "loading"
                     )
@@ -637,6 +658,20 @@ export function DraftChangeDialog() {
       </form>
     </ChangeDialogShell>
   );
+}
+
+/**
+ * What a list covers: "The Generators the table showed in 2040, after its column filters. The
+ * change applies to each of them in every period.", without "in 2040" when the list holds no
+ * period, and with how many of them the scenario shown has when it lacks some.
+ */
+function listWording(target: DraftListTarget, found: number | null): string {
+  const count = target.entities.length;
+  const shown = `The ${listNoun(target)} the table showed${target.period ? ` in ${target.period}` : ""}, after its column filters.`;
+  const applies = `The change applies to ${count === 1 ? "it" : "each of them"} in every period.`;
+  if (found === null || found >= count) return `${shown} ${applies}`;
+  if (found === 0) return `${shown} None of them is in the scenario shown.`;
+  return `${shown} ${applies} Only ${found.toLocaleString()} of the ${count.toLocaleString()} are in the scenario shown.`;
 }
 
 /** Every hint in one cell, so the tallest sets the height and switching does not move the dialog. */

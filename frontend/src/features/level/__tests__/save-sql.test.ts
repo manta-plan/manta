@@ -65,6 +65,27 @@ describe("reading a draft's parent for a save", () => {
     expect(base.matches).toEqual({ c1: ["late"], c2: ["early"] });
   });
 
+  it("matches a list on the names it holds, quoted, whatever its period", async () => {
+    const { handle, sqls } = handleAnswering(() => [{ id: "c1", entity: "O'Neill wind" }]);
+    const list: DraftAttributeChange = {
+      ...filter,
+      op: "set",
+      target: {
+        kind: "entities",
+        entities: ["O'Neill wind", "gone"],
+        ctype: "Generator",
+        period: "2050",
+      },
+    };
+
+    const base = await loadDraftBase(handle, [list], ["2030", "2050"], "2030");
+
+    expect(sqls[0], "the names, quoted, and no period condition").toContain(
+      "SELECT 'c1' AS id, e.entity FROM entities e WHERE e.entity IN ('O''Neill wind', 'gone')\n    ORDER BY",
+    );
+    expect(base.matches, "only the names the parent has").toEqual({ c1: ["O'Neill wind"] });
+  });
+
   it("reads the matched entities, the constants and the series of the entities that hold one", async () => {
     const { handle, sqls } = handleAnswering((sql) => {
       if (sql.includes("AS id, e.entity"))

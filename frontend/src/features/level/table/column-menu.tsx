@@ -126,7 +126,8 @@ function MenuBody<R>({
         <input
           type="search"
           autoFocus
-          placeholder="Contains…"
+          placeholder="Contains… (* for any text)"
+          title="Rows that contain this text, whatever its case. Use * for any text in between: offwind*2050 finds offwind-dc-2050."
           aria-label={`Filter ${column.header}`}
           value={filter?.kind === "contains" ? filter.text : ""}
           onChange={(event) =>

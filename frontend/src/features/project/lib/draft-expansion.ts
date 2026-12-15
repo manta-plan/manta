@@ -35,7 +35,10 @@ export type StoredAttribute = { constant: number | null } | { series: SeriesBloc
 
 /** What the parent holds, for the changes of a draft. */
 export interface DraftBase {
-  /** Per filter change id: the entities it matches, in the period it holds. */
+  /**
+   * Per filter or list change id: the entities it matches (a list, those of its names the parent
+   * has).
+   */
   matches: Record<string, string[]>;
   /** Per `storedKey`: the value the parent stores; an entity that stores none has no key. */
   stored: Record<string, StoredAttribute>;
@@ -49,7 +52,9 @@ export interface Expansion {
   leftOut: number;
 }
 
-/** The entities a change acts on, in the order the base lists them. */
+/**
+ * The entities a change acts on: its one entity, else those the base lists for it, in that order.
+ */
 export function matchedEntities(
   change: Pick<DraftAttributeChange, "id" | "target">,
   base: DraftBase,
@@ -60,7 +65,8 @@ export function matchedEntities(
 
 /**
  * The periods whose snapshots a change rewrites in a series: those of a filter active in them.
- * Null, for every other change, rewrites the whole series. A constant always changes whole.
+ * Null, for every other change (a list among them), rewrites the whole series. A constant always
+ * changes whole.
  */
 export function seriesPeriods(change: Pick<DraftAttributeChange, "target">): Set<string> | null {
   const { target } = change;
@@ -145,10 +151,10 @@ function changedSeries(
  * later change on an entity's attribute starts from what the earlier ones
  * left, so a `multiply` after a `set` multiplies the set value. Within one
  * `multiply` or `add`, the constants come first, as one operation, then each
- * series. A filter change active in some periods rewrites only their
- * snapshots of a series, so even its `set` reads the series first (see
- * `seriesPeriods`). New-entity changes are not expanded: a draft that has one
- * cannot be saved.
+ * series. A list change rewrites each entity's whole series. A filter change
+ * active in some periods rewrites only their snapshots of a series, so even
+ * its `set` reads the series first (see `seriesPeriods`). New-entity changes
+ * are not expanded: a draft that has one cannot be saved.
  */
 export function expandChanges(changes: DraftChange[], base: DraftBase): Expansion {
   const current = new Map<string, StoredAttribute | undefined>();
