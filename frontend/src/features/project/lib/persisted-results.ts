@@ -24,7 +24,10 @@ export const MAX_PERSISTED = 400;
 export function createPersistedResults(backend: PersistedBackend, build: string) {
   const filed = (key: string) => `${build}\n${key}`;
   let writes = 0;
+  let epoch = 0;
   return {
+    /** Counts the times the cache was cleared: an answer asked for before a clear is not kept after it. */
+    epoch: () => epoch,
     /** The answer kept under `key`, or undefined. */
     async get<T>(key: string): Promise<T | undefined> {
       try {
@@ -33,7 +36,8 @@ export function createPersistedResults(backend: PersistedBackend, build: string)
         return undefined;
       }
     },
-    async put(key: string, value: unknown): Promise<void> {
+    async put(key: string, value: unknown, askedAtEpoch = epoch): Promise<void> {
+      if (askedAtEpoch !== epoch) return;
       try {
         await backend.put(filed(key), value, Date.now());
         writes += 1;
@@ -43,6 +47,7 @@ export function createPersistedResults(backend: PersistedBackend, build: string)
       }
     },
     async clear(): Promise<void> {
+      epoch += 1;
       try {
         await backend.clear();
       } catch {
@@ -129,16 +134,21 @@ export function clearPersistedResults(): Promise<void> {
 
 /**
  * `run`'s answer, or the one kept under `key` without running it. A new answer is kept for the next
- * time. The kept answer is looked up first, so a read that has it never waits in a queue.
+ * time, unless the cache was cleared while the read ran (a logout): the answer then belongs to a
+ * user who is gone. The kept answer is looked up first, so a read that has it never waits in a queue.
  */
 export async function persistedRead<T>(
   key: string,
   run: () => Promise<T>,
-  results: Pick<ReturnType<typeof createPersistedResults>, "get" | "put"> = persistedResults(),
+  results: Pick<
+    ReturnType<typeof createPersistedResults>,
+    "get" | "put" | "epoch"
+  > = persistedResults(),
 ): Promise<T> {
+  const askedAtEpoch = results.epoch();
   const kept = await results.get<T>(key);
   if (kept !== undefined) return kept;
   const value = await run();
-  void results.put(key, value);
+  void results.put(key, value, askedAtEpoch);
   return value;
 }

@@ -104,4 +104,28 @@ describe("persistedRead", () => {
     ).rejects.toThrow("failed");
     expect(await results.get("key")).toBeUndefined();
   });
+
+  it("does not keep the answer of a read that was running when the cache was cleared", async () => {
+    const results = createPersistedResults(memoryBackend().backend, "build-1");
+    let finish!: (value: string) => void;
+    const slow = persistedRead(
+      "key",
+      () => new Promise<string>((resolve) => (finish = resolve)),
+      results,
+    );
+    await Promise.resolve();
+    await results.clear();
+    finish("answer of the user who left");
+    expect(await slow, "the reader still gets its answer").toBe("answer of the user who left");
+    await Promise.resolve();
+    expect(await results.get("key"), "but nothing is kept after the clear").toBeUndefined();
+  });
+
+  it("keeps the answer of a read that started after the cache was cleared", async () => {
+    const results = createPersistedResults(memoryBackend().backend, "build-1");
+    await results.clear();
+    await persistedRead("key", async () => "fresh", results);
+    await Promise.resolve();
+    expect(await results.get("key")).toBe("fresh");
+  });
 });
