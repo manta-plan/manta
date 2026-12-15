@@ -863,12 +863,19 @@ class RunService:
         )
 
     def list_user_runs(
-        self, user: AuthenticatedUserResult, limit: int, status_filters: list[str] | None = None
+        self,
+        user: AuthenticatedUserResult,
+        limit: int,
+        status_filters: list[str] | None = None,
+        stores: DatarecordStoreService | None = None,
     ) -> ListUserRunsResult:
         """The user's newest runs over all their projects, newest first.
 
         With `status_filters`, only the newest `_USER_RUNS_STATUS_SCAN` runs are
-        looked through, so an older run with that status is not found."""
+        looked through, so an older run with that status is not found. Without `stores`
+        the runs carry no scenario, scenario label or number; with it, every run of each
+        project with a listed run is read, as `get_run` does. The store service is passed
+        in, not injected."""
         projects = {
             project.id: project
             for project in self.db.query(Project).filter(Project.owner_id == user.id).all()
@@ -896,7 +903,66 @@ class RunService:
         ]
         if normalized_status_filters is not None:
             items = [item for item in items if item.status.upper() in normalized_status_filters]
-        return ListUserRunsResult(items=items[:limit])
+        items = items[:limit]
+        if stores is not None:
+            items = self._place_user_runs(items, projects, flow_runs, user, stores)
+        return ListUserRunsResult(items=items)
+
+    def _place_user_runs(
+        self,
+        items: list[UserRunResult],
+        projects: dict[int, Project],
+        flow_runs: dict[UUID, FlowRun],
+        user: AuthenticatedUserResult,
+        stores: DatarecordStoreService,
+    ) -> list[UserRunResult]:
+        """`items` with the scenario, its label and the number of each run, placed by
+        `_place_runs` among all the runs of its project. Only projects with a listed run
+        are read, and only the flow runs missing from `flow_runs` are read from Prefect."""
+        placements: dict[UUID, dict] = {}
+        listed_uuids = {item.uuid for item in items}
+        listed_project_uuids = {item.project_uuid for item in items}
+        for project in projects.values():
+            if project.uuid not in listed_project_uuids:
+                continue
+            runs = self._list_project_runs(project.id)
+            missing = [
+                flow_run_id for flow_run_id in _flow_run_ids(runs) if flow_run_id not in flow_runs
+            ]
+            project_flow_runs = {**flow_runs, **_read_flow_runs(missing)}
+            results = self._build_run_results(project.uuid, runs, project_flow_runs)
+            listed = [
+                result
+                for result in self._place_runs(project, results, user, stores)
+                if result.uuid in listed_uuids
+            ]
+            labels = self._scenario_labels(project, listed, stores)
+            for result in listed:
+                placements[result.uuid] = {
+                    "scenario": result.scenario,
+                    "scenario_label": labels.get(result.uuid),
+                    "number": result.number,
+                }
+        return [item.model_copy(update=placements[item.uuid]) for item in items]
+
+    def _scenario_labels(
+        self, project: Project, results: list[GetRunResult], stores: DatarecordStoreService
+    ) -> dict[UUID, str]:
+        """The label of the scenario each placed run of `results` started from, by run.
+        Reads the store file of each store once more, after `_place_runs` read it."""
+        files: dict[str, StoreFile | None] = {}
+        labels: dict[UUID, str] = {}
+        for result in results:
+            if result.scenario is None:
+                continue
+            store_url = result.data_record.store_url
+            if store_url not in files:
+                store = self._project_store_name(project, store_url)
+                files[store_url] = stores.store_file(project.uuid, store)
+            file = files[store_url]
+            if file is not None and result.scenario in file.references:
+                labels[result.uuid] = file.references[result.scenario].label
+        return labels
 
     def owns_run(self, run_uuid: UUID, user: AuthenticatedUserResult) -> bool:
         """Whether the run exists and is the user's. Reads the database only, so it
