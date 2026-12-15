@@ -53,6 +53,7 @@ const validPlan: ValidatePlaybookConfigResponse = {
   issues: [],
   skipped_steps: [["expansion_myopic"]],
   resolved_settings: {},
+  resolved_select: {},
 };
 const noPlanIssue: PlaybookIssue = {
   kind: "inputs",
@@ -391,6 +392,35 @@ describe("planDraft", () => {
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
   });
 
+  it("shows only the selections for the latest inputs of each draft", async () => {
+    const draft = newDraft();
+    const other = newDraft();
+    const original = { expansion_overnight: { period: 2050 }, dispatch: { period: 2050 } };
+    const edited = { dispatch: { period: "2030" } };
+    const { planDraft, setDraftInputs } = useRunsStore.getState();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      resolved_select: original,
+    });
+    await planDraft(draft.id);
+    await planDraft(other.id);
+
+    const earlier = planDraft(draft.id);
+    setDraftInputs(draft.id, { expansion_mode: "perfect", dispatch_period: "2030" });
+    await earlier;
+    expect(useRunsStore.getState().draftSelections[draft.id]).toBeUndefined();
+    vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({
+      ...validPlan,
+      skipped_steps: [["expansion_overnight"], ["expansion_myopic"]],
+      resolved_select: edited,
+    });
+    await planDraft(draft.id);
+    expect(useRunsStore.getState().draftSelections).toEqual({
+      [draft.id]: edited,
+      [other.id]: original,
+    });
+  });
+
   it("drops the last plan when the answer has issues, and keeps the issues about the draft", async () => {
     const draft = newDraft();
     const resolved = { dispatch: { optimize_config: { solver_name: "highs" } } };
@@ -409,11 +439,13 @@ describe("planDraft", () => {
       issues: [ofInput, ofStep, ofDefaults],
       skipped_steps: null,
       resolved_settings: null,
+      resolved_select: null,
     });
     await useRunsStore.getState().planDraft(draft.id);
 
     const state = useRunsStore.getState();
     expect(state.draftSkippedSteps[draft.id], "no step is known to be skipped").toEqual([]);
+    expect(state.draftSelections[draft.id]).toBeNull();
     expect(state.resolvedSettings[draft.id], "no setting is known to be resolved").toEqual({});
     expect(
       state.draftPlanIssues[draft.id],
@@ -441,6 +473,7 @@ describe("planDraft", () => {
     await useRunsStore.getState().planDraft(draft.id);
 
     expect(useRunsStore.getState().draftSkippedSteps[draft.id]).toEqual(["expansion_myopic"]);
+    expect(useRunsStore.getState().draftSelections[draft.id]).toBeUndefined();
     expect(
       useRunsStore.getState().resolvedSettings[draft.id],
       "no setting is resolved for the current inputs",
@@ -588,6 +621,7 @@ describe("startDraft", () => {
       issues,
       skipped_steps: null,
       resolved_settings: null,
+      resolved_select: null,
     });
     const draft = newDraft();
 

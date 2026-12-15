@@ -5,6 +5,7 @@
 name: Frontend test
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "frontend/**"

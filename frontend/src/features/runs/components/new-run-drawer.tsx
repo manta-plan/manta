@@ -105,6 +105,11 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
         : getInitialInputs(detail);
   const scenarios = record === null ? [] : listRecordScenarios(record.info.revisions);
   const scenarioName = pickedScenario ?? record?.info.defaultScenario ?? null;
+  const scenarioRevision = record?.info.revisions.find((item) => item.name === scenarioName);
+  const scenarioRecord =
+    record === null || scenarioRevision === undefined
+      ? null
+      : record.handle.withRevision(scenarioRevision.id);
   const isLoadingDetail = playbook !== null && detail === undefined && detailError === undefined;
   const blockedReason =
     playbook === null
@@ -216,6 +221,7 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
           <PlaybookInputsForm
             idPrefix="new-run-input"
             onChange={(next) => setEditedInputs({ playbook, inputs: next })}
+            record={scenarioRecord}
             specs={detail.inputs}
             value={inputs}
           />

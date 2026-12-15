@@ -127,6 +127,42 @@ def test_list_datarecord_stores(
     }
 
 
+def test_list_datarecord_stores_describes_an_example_store_with_its_attribution(
+    app_server: str, headers: dict[str, str], s3_client: S3Client
+) -> None:
+    # Given
+    project_uuid = _create_project(app_server, headers)
+    s3_client.put_object(
+        Bucket=BUCKET,
+        Key=f"{project_uuid}/model-energy/store.json",
+        Body=json.dumps(
+            {
+                "label": "model.energy example",
+                "description": "A single-node capacity expansion example.",
+                "references": {},
+            }
+        ).encode(),
+    )
+
+    # When
+    response = httpx2.get(
+        f"{app_server}/v1/projects/{project_uuid}/datarecord-stores", headers=headers
+    )
+
+    # Then
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "name": "model-energy",
+            "label": "model.energy example",
+            "description": "A single-node capacity expansion example. From the "
+            "[PyPSA documentation]"
+            "(https://docs.pypsa.org/latest/examples/capacity-expansion-planning-single-node/) "
+            "(CC-BY-4.0, PyPSA Contributors).",
+        }
+    ]
+
+
 def test_list_datarecord_revisions(
     app_server: str, headers: dict[str, str], project_with_store
 ) -> None:

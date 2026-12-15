@@ -13,6 +13,7 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import type { StepSelections } from "../../../utils/playbookTypes";
 import type { PlaybookStep } from "../../playbook-config/steps";
 import { RunFlowNode, type RunFlowNodeStatus, type RunFlowNodeType } from "./run-flow-node";
 
@@ -36,6 +37,7 @@ function FitOnResize() {
 type RunFlowSnapshotProps = {
   /** The steps shown, in step order. */
   steps: PlaybookStep[];
+  selections: StepSelections | null | undefined;
   /** The state of a step that `stepStatuses` does not name. */
   status: RunFlowNodeStatus;
   /** The state of each step by its name, once the run's steps are loaded. */
@@ -49,6 +51,7 @@ type RunFlowSnapshotProps = {
 // "Executed" after. Clicking a block opens its settings.
 export function RunFlowSnapshot({
   steps,
+  selections,
   status,
   stepStatuses,
   selectedStepName,
@@ -63,6 +66,7 @@ export function RunFlowSnapshot({
     selected: step.id === selectedStepName,
     data: {
       title: step.id,
+      selection: selections?.[step.id],
       category: step.block ?? "Nested playbook",
       subtitle: step.summary ?? "",
       status: stepStatuses?.[step.id] ?? status,

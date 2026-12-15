@@ -6,8 +6,8 @@
 
 `<prefix>.static_<dtype>(entity, bus, attribute, value)` has one branch per
 attribute of that type over `entity` or `connection` that holds rows by the
-owner map. A branch reads the rows without a snapshot, by the snapshot's first
-field where it is a multi-dimension, so the filter reaches the Parquet scan.
+owner map. A branch reads the rows without a snapshot, by the snapshot's
+`timestep` field, so the filter reaches the Parquet scan.
 `bus` is set only for attributes over `connection`: the bus the port attaches
 to, from the connection's `bus` property. A caller filters on
 `attribute` first, which drops branches before any read.
@@ -28,8 +28,7 @@ DTYPES = ("float", "int", "bool", "str")
 
 
 def _without_snapshot(schema: Schema) -> str:
-    over = schema.dimensions["snapshot"].over if "snapshot" in schema.dimensions else None
-    return "snapshot IS NULL" if over is None else f"snapshot.{quote(next(iter(over)))} IS NULL"
+    return f"snapshot.{field_of(schema, 'snapshot', 'timestep')} IS NULL"
 
 
 def _branch(prefix: str, schema: Schema, attribute: str) -> str:

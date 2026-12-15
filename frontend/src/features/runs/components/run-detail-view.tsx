@@ -15,9 +15,11 @@ import {
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import type { PlaybookIssue } from "../../../utils/playbookTypes";
+import { loadPeriods } from "../../level/periods";
 import { splitInputIssues } from "../../playbook-config/inputs";
 import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
+import { useRecordData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import {
   describeStepErrors,
@@ -33,6 +35,7 @@ import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
 import { formatRunStartedAt } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
+import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
 import { RunLogsSection, runDetailsRefreshMs } from "./run-logs";
@@ -64,6 +67,27 @@ function InputRow({ label, value, mono }: { label: string; value: string; mono?:
   );
 }
 
+function DraftPeriodWarning({ draft, periods }: { draft: RunDraft; periods: string[] }) {
+  const record = useProjectStore((s) => s.record);
+  const handle =
+    record?.handle.project === draft.projectId && record.handle.store === draft.dataRecord.name
+      ? record.handle.withRevision(draft.dataRecord.revision_uuid)
+      : null;
+  const { data, error } = useRecordData("draft-periods", handle, [], (model) =>
+    loadPeriods(model, "build"),
+  );
+  const missing = data && periods.some((period) => !data.some((item) => item.period === period));
+  if (!error && !missing) return null;
+
+  return (
+    <p role="status" className="mt-2 text-xs text-red-300">
+      {error
+        ? "Could not load the model’s investment periods"
+        : "Selected period is not in this model"}
+    </p>
+  );
+}
+
 function IssueList({ issues }: { issues: PlaybookIssue[] }) {
   return (
     <ul className="list-disc pl-5">
@@ -77,6 +101,16 @@ function IssueList({ issues }: { issues: PlaybookIssue[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The revision of the data record a draft runs on. */
+function draftRecord(draft: RunDraft): RecordHandle {
+  return new RecordHandle(
+    draft.projectId,
+    draft.dataRecord.name,
+    draft.dataRecord.revision_uuid,
+    new Map(),
   );
 }
 
@@ -137,6 +171,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const planDraft = useRunsStore((s) => s.planDraft);
   const resolveRunSettings = useRunsStore((s) => s.resolveRunSettings);
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
+  const selections = useRunsStore((s) => s.draftSelections[runId]);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
   const resolvedSettings = useRunsStore((s) => s.resolvedSettings[runId]);
@@ -266,6 +301,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
+  const selectedPeriods = selections
+    ? Object.values(selections).flatMap((step) =>
+        step.period === undefined ? [] : [String(step.period)],
+      )
+    : [];
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =
     draft !== null ? (draftSkippedStepIds ?? []) : getSkippedRunStepIds(runSteps);
@@ -491,11 +531,15 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                         idPrefix="draft-input"
                         issues={inputIssues.byInput}
                         onChange={(next) => setDraftInputs(draft.id, next)}
+                        record={draftRecord(draft)}
                         specs={playbook.inputs}
                         value={draft.inputs}
                       />
                     </div>
                   )}
+                  {selectedPeriods.length > 0 ? (
+                    <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
+                  ) : null}
                   {inputIssues.other.length === 0 ? null : (
                     <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
                       <p>
@@ -543,6 +587,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <div className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}>
             <RunFlowSnapshot
               onSelectStep={openRunNodeConfigDrawer}
+              selections={selections}
               selectedStepName={settingsOpen ? configuringRunNodeId : null}
               status={nodeStatus}
               stepStatuses={runSteps === null ? undefined : toStepStatuses(runSteps)}

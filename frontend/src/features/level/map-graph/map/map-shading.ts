@@ -66,7 +66,7 @@ export function regionSql(
         SELECT d.location, d.snapshot, sum(d.value) AS value FROM (
           SELECT e.location, a.snapshot, a.value FROM ${pSet} a JOIN entities e ON e.entity = a.entity AND e.in_period AND e.ctype = 'Load' WHERE ${inSpan("a.snapshot")}
           UNION ALL
-          SELECT e.location, s.snapshot, a.value FROM ${pSet} a JOIN entities e ON e.entity = a.entity AND e.in_period AND e.ctype = 'Load' CROSS JOIN span s WHERE a.snapshot IS NULL
+          SELECT e.location, s.snapshot, a.value FROM ${pSet} a JOIN entities e ON e.entity = a.entity AND e.in_period AND e.ctype = 'Load' CROSS JOIN span s WHERE a.snapshot.timestep IS NULL
         ) d WHERE d.location IS NOT NULL GROUP BY ALL`;
       return shading === "load-peak"
         ? {
