@@ -222,8 +222,10 @@ function formatCell(value: unknown): string {
       : value.toLocaleString(undefined, { maximumSignificantDigits: 4 });
   if (typeof value === "object") {
     const record = value as Record<string, unknown>;
-    if ("period" in record && "timestep" in record)
-      return `${String(record.period)} · ${new Date(Number(record.timestep)).toISOString().slice(0, 16).replace("T", " ")}`;
+    if ("timestep" in record) {
+      const time = new Date(Number(record.timestep)).toISOString().slice(0, 16).replace("T", " ");
+      return "period" in record ? `${String(record.period)} · ${time}` : time;
+    }
     if ("entity" in record && "bus" in record)
       return `${String(record.entity)} @ ${String(record.bus)}`;
     return JSON.stringify(value);
@@ -518,7 +520,7 @@ function RawPage({
   const counts = useShownRead(async (shown) => {
     const [row] = await runResultSql<{ rows: number; series: number }>(
       shown,
-      `SELECT count(*) AS rows, count(*) FILTER (WHERE snapshot IS NOT NULL) AS series FROM ${view}`,
+      `SELECT count(*) AS rows, count(*) FILTER (WHERE snapshot.timestep IS NOT NULL) AS series FROM ${view}`,
     ).catch(() =>
       runResultSql<{ rows: number; series: number }>(
         shown,
