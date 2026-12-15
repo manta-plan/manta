@@ -115,6 +115,7 @@ async function runElementSql<T>(
     queries = coalescer(
       (sqls) => handle.serverQueries(sqls),
       (one) => handle.serverQuery(one),
+      () => elementQueries.delete(group),
     );
     elementQueries.set(group, queries);
   }

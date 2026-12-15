@@ -18,26 +18,35 @@ export interface Coalescer {
   ask(sql: string): Promise<unknown[]>;
 }
 
-/** Answers each `ask` through `many` together with the others asked in the same turn, or through `one` alone. */
+/**
+ * Answers each `ask` through `many` together with the others asked in the same turn, or through
+ * `one` alone. `onIdle` is called when a request is done and nothing else is waiting.
+ */
 export function coalescer(
   many: (sqls: string[]) => Promise<unknown[][]>,
   one: (sql: string) => Promise<unknown[]>,
+  onIdle: () => void = () => {},
 ): Coalescer {
   let asked: Asked[] = [];
+
+  /** `one`'s answer for the ask; a throw before it returns a promise (the client refuses some SQL at once) rejects the ask too. */
+  const askedAlone = (item: Asked) =>
+    Promise.resolve()
+      .then(() => one(item.sql))
+      .then(item.resolve, item.reject);
 
   async function flush() {
     const batch = asked;
     asked = [];
-    if (batch.length === 1) {
-      await one(batch[0].sql).then(batch[0].resolve, batch[0].reject);
-      return;
-    }
-    try {
-      const answers = await many(batch.map((item) => item.sql));
-      batch.forEach((item, index) => item.resolve(answers[index]));
-    } catch {
-      await Promise.all(batch.map((item) => one(item.sql).then(item.resolve, item.reject)));
-    }
+    if (batch.length === 1) await askedAlone(batch[0]);
+    else
+      try {
+        const answers = await many(batch.map((item) => item.sql));
+        batch.forEach((item, index) => item.resolve(answers[index]));
+      } catch {
+        await Promise.all(batch.map(askedAlone));
+      }
+    if (asked.length === 0) onIdle();
   }
 
   return {

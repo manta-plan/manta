@@ -50,4 +50,38 @@ describe("coalescer", () => {
     expect(results.map((result) => result.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
     expect(one, "each was asked again alone").toHaveBeenCalledTimes(3);
   });
+
+  it("rejects an ask whose query throws at once, and keeps answering the others", async () => {
+    const many = vi.fn(async () => {
+      throw new Error("combined failed");
+    });
+    const one = vi.fn((sql: string): Promise<unknown[]> => {
+      if (sql === "bad") throw new Error("refused before any request");
+      return Promise.resolve(rowsOf(sql));
+    });
+    const { ask } = coalescer(many, one);
+    const together = await Promise.allSettled([ask("a"), ask("bad"), ask("c")]);
+    expect(
+      together.map((result) => result.status),
+      "the throwing query rejects and the others settle",
+    ).toEqual(["fulfilled", "rejected", "fulfilled"]);
+    const [lone] = await Promise.allSettled([ask("bad")]);
+    expect(lone.status, "a lone query that throws rejects too").toBe("rejected");
+  });
+
+  it("says when it is idle after a request, not while another ask is waiting", async () => {
+    const onIdle = vi.fn();
+    const { ask } = coalescer(
+      async (sqls) => sqls.map(rowsOf),
+      async (sql) => rowsOf(sql),
+      onIdle,
+    );
+    const later = () => new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.all([ask("a"), ask("b")]);
+    await later();
+    expect(onIdle).toHaveBeenCalledTimes(1);
+    await ask("c");
+    await later();
+    expect(onIdle, "idle again after the next request").toHaveBeenCalledTimes(2);
+  });
 });
