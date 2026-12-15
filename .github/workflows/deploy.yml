@@ -6,7 +6,8 @@ name: Deploy
 
 # Deploys a Manta instance to a VM on GCP and serves it at
 # https://<vm_name>.manta-plan.org. Run it by hand (Actions > Deploy > Run
-# workflow). Usage is in docs/contributing/test-deployment.md.
+# workflow), or let deploy-staging.yml call it on every push to the release
+# branch. Usage is in docs/contributing/test-deployment.md.
 #
 # The images are built here, in CI (publish-images.yml, pushed to GitHub
 # Container Registry), and the VM only pulls them.
@@ -59,6 +60,10 @@ on:
         default: ""
       disk_size_gb:
         description: Boot disk size of a new VM, in GB (empty is 100)
+        type: string
+        default: ""
+      gcp_zone:
+        description: GCP zone of the VM (empty uses the variable GCP_ZONE)
         type: string
         default: ""
       ref:
@@ -144,6 +149,10 @@ on:
         description: Boot disk size of a new VM, in GB (empty is 100)
         type: string
         default: ""
+      gcp_zone:
+        description: GCP zone of the VM (empty uses the variable GCP_ZONE)
+        type: string
+        default: ""
       ref:
         description: Branch, tag or SHA to deploy
         required: true
@@ -184,7 +193,7 @@ env:
   VM_NAME: ${{ inputs.vm_name }}
   SITE_HOST: ${{ inputs.vm_name }}.manta-plan.org
   GCP_PROJECT: ${{ inputs.gcp_project }}
-  GCP_ZONE: ${{ vars.GCP_ZONE }}
+  GCP_ZONE: ${{ inputs.gcp_zone || vars.GCP_ZONE }}
   GCP_MACHINE_TYPE: ${{ inputs.machine_type || vars.GCP_MACHINE_TYPE }}
   # Where GCP_MACHINE_TYPE came from, for the messages that reject it.
   MACHINE_TYPE_SOURCE: ${{ inputs.machine_type && 'the machine_type input' || 'the repository variable GCP_MACHINE_TYPE' }}
@@ -221,12 +230,19 @@ jobs:
           RESET_ACCOUNTS: ${{ inputs.reset_accounts }}
         run: |
           failed=0
-          for name in GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT GCP_ZONE; do
+          for name in GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT; do
             if [ -z "${!name}" ]; then
               echo "::error::Repository variable $name is not set (Settings > Secrets and variables > Actions > Variables)."
               failed=1
             fi
           done
+          if [ -z "$GCP_ZONE" ]; then
+            echo "::error::No zone is set. Fill in the gcp_zone input, or set the repository variable GCP_ZONE (Settings > Secrets and variables > Actions > Variables)."
+            failed=1
+          elif ! [[ "$GCP_ZONE" =~ ^[a-z]+-[a-z0-9]+-[a-z]$ ]]; then
+            echo "::error::'$GCP_ZONE' is not a GCP zone name. Use a name such as europe-west4-a."
+            failed=1
+          fi
           if [ -z "$GCP_MACHINE_TYPE" ]; then
             echo "::error::No machine type is set. Fill in the machine_type input, or set the repository variable GCP_MACHINE_TYPE (Settings > Secrets and variables > Actions > Variables)."
             failed=1

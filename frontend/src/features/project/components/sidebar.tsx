@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { LuBoxes, LuHistory, LuLayers, LuPlus } from "react-icons/lu";
 import { useLocation } from "wouter";
@@ -17,6 +17,55 @@ import { SidebarPanel } from "./sidebar-panel";
 
 // The scenarios list is short; the record tree below it is not.
 const DEFAULT_TOP_SHARE = 40;
+const MIN_WIDTH = 180;
+
+function useSidebarWidth() {
+  const [viewport, setViewport] = useState(() => window.innerWidth);
+  const [preferred, setPreferred] = useState<number | null>(null);
+  useEffect(() => {
+    const resize = () => setViewport(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+
+  const max = Math.max(MIN_WIDTH, Math.min(440, Math.floor(viewport * 0.4)));
+  const clamp = (value: number) => Math.max(MIN_WIDTH, Math.min(max, Math.round(value)));
+  const width = clamp(preferred ?? Math.min(288, viewport / 4));
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next = {
+      ArrowLeft: width - 16,
+      ArrowRight: width + 16,
+      Home: MIN_WIDTH,
+      End: max,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setPreferred(clamp(next));
+  };
+  return {
+    width,
+    divider: (
+      <div
+        role="separator"
+        aria-label="Resize sidebar width"
+        aria-orientation="vertical"
+        aria-valuemin={MIN_WIDTH}
+        aria-valuemax={max}
+        aria-valuenow={width}
+        aria-valuetext={`${width} pixels`}
+        tabIndex={0}
+        onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId))
+            setPreferred(clamp(event.clientX));
+        }}
+        onKeyDown={onKeyDown}
+        onDoubleClick={() => setPreferred(null)}
+        className="hover:before:bg-accent-500 focus-visible:before:bg-accent-500 absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none outline-none before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:transition-colors"
+      />
+    ),
+  };
+}
 
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -53,6 +102,7 @@ export function Sidebar() {
   const isRunTab = getActiveProjectTab(location) === "run";
   const activeTab = getActiveProjectTab(location) === "inspect" ? "inspect" : "build";
   const sidebarRef = useRef<HTMLElement>(null);
+  const { width, divider } = useSidebarWidth();
   const [primaryPanelHeight, setPrimaryPanelHeight] = useState<number | null>(null);
   // The Record panel is titled with the project's record.
   const record = useProjectStore((s) => s.record);
@@ -88,7 +138,8 @@ export function Sidebar() {
   return (
     <aside
       ref={sidebarRef}
-      className="border-surface-600 bg-surface-800 flex h-full w-72 shrink-0 flex-col border-r"
+      className="border-surface-600 bg-surface-800 relative flex h-full w-72 shrink-0 flex-col border-r"
+      style={isRunTab ? undefined : { width }}
     >
       <div
         data-tour={isRunTab ? "runs-panel" : "scenarios-panel"}
@@ -148,6 +199,7 @@ export function Sidebar() {
           {isRunTab ? <ScenarioPlaybooksPanel /> : <RecordTree />}
         </SidebarPanel>
       </div>
+      {!isRunTab && divider}
     </aside>
   );
 }

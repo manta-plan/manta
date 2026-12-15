@@ -12,17 +12,18 @@ SPDX-License-Identifier: CC-BY-4.0
 
 > [!NOTE]
 > The rest of this ADR was drafted with AI assistance.
-> The author reviews it, and writes the intent above and completes the "Decided in" row in their own words.
+> The author reviews it, writes the intent above, and completes the "Decided in" row in their own words.
 
 ## Context
 
 Inspect and Analyse list the results of a project from the references of its store that have the kind `result`.
 A reference is a named pointer to a revision in the store's `store.json` ([ADR 303](0303-read-and-edit-datarecord-stores-through-one-session-container-per-user-and-project.md)).
 The kind of a reference comes from the revision's `manta.kind` metadata.
-The seeded example results carry that metadata, and `base/overnight` and `base/dispatch2050` point to them.
+The references `base/overnight` and `base/dispatch2050` point to the seeded example results, which carry that metadata.
 
 A finished run writes its step outputs as new revisions in the project's own store, with no `manta.*` metadata and no reference.
-The blocks commit with `store.commit(..., parent=rev)` and no metadata, and the metadata of a committed revision cannot change.
+The blocks commit with `store.commit(..., parent=rev)` and no metadata.
+The metadata of a committed revision cannot change.
 So the results of a run exist in the store, but Inspect and Analyse never list them ([#637](https://github.com/manta-plan/manta/issues/637)).
 
 Constraints:
@@ -41,15 +42,20 @@ The frontend asks the backend to publish once for each completed run it sees.
 Other options were considered:
 
 - The frontend derives the results from the runs API.
-  Inspect and Analyse read references through the datarecord session, so each reader would need a second source, and the results would not be in the store.
+  Inspect and Analyse read references through the datarecord session, so each reader would need a second source.
+  The results would also not be in the store.
 - Blocks stamp `manta.kind` in the revision's metadata.
-  This changes every block and the runner, and it cannot repair the revisions that existing runs already wrote.
+  This changes every block and the runner.
+  It cannot repair the revisions that existing runs already wrote.
 - The backend publishes lazily, when a reader lists the references.
-  A read would then write, and every listing would pay for a Prefect lookup.
+  A read would then write.
+  Every listing would pay for a Prefect lookup.
 - A Prefect automation, or the runner, calls the backend when a run ends.
-  This adds a second trigger and a credential for a caller outside the app, and a missed event has no retry.
+  This adds a second trigger and a credential for a caller outside the app.
+  A missed event has no retry.
 - A table of results in Postgres.
-  [#283](https://github.com/manta-plan/manta/issues/283) decided against new tables for the MVP, and a second source of truth would drift from `store.json`.
+  [#283](https://github.com/manta-plan/manta/issues/283) decided against new tables for the MVP.
+  A second source of truth would drift from `store.json`.
 
 ## Design
 
@@ -72,10 +78,12 @@ Frontend: refreshRevisions(), then Inspect and Analyse list the results
    The constant holds `overnight_capacity_expansion`, `myopic_capacity_expansion`, `perfect_capacity_expansion`, and `rolling_horizon_dispatch`.
    A step that did not run, or did not complete, produces no result.
 2. A reference has the name `<base>/<step id>-<first 8 hex of the run uuid>`, for example `base/expansion_overnight-1a2b3c4d`.
-   Its `revision` is the step's output revision, and its `base` is the scenario reference whose revision was the run's input revision.
+   Its `revision` is the step's output revision.
+   Its `base` is the scenario reference whose revision was the run's input revision.
    Its `label` is the label of that scenario, a colon, the block title, and the run, for example `Base case: Overnight capacity expansion (run 1a2b3c4d)`.
-   Its `kind` is `result`, and `StoreReference` gains the optional fields `kind`, `run`, and `step`.
-3. `DatarecordStoreService.list_revisions` reports the `kind` of a reference as `reference.kind`, and falls back to the revision's `manta.kind`, so the seeded results keep working.
+   Its `kind` is `result`.
+   `StoreReference` gains the optional fields `kind`, `run`, and `step`.
+3. `DatarecordStoreService.list_revisions` reports the `kind` of a reference as `reference.kind` and falls back to the revision's `manta.kind`, so the seeded results keep working.
 4. All references of one run go into one conditional write of `store.json`, through the ETag retries of ADR 303 and its rule of 503 after five 412 answers.
    A name that exists stays as it is, so publishing twice changes nothing.
 5. `POST /v1/projects/{project_uuid}/runs/{run_uuid}/results` checks that the user owns the project, like the other run routes.
@@ -94,11 +102,12 @@ Because the references live in `store.json`, the results survive the deletion of
 The `kind` lives on the reference, so revisions that earlier runs wrote can be published without touching their metadata.
 
 A run that only the REST API has seen is published when someone calls its `POST`, because the frontend triggers publishing and nothing else does.
-Each completed run costs one extra `POST` on every page load, and only the first one reads Prefect and writes the store.
-The backend gains a route, a method on the reference service, and three fields on `StoreReference`, and the frontend gains the call and the refresh.
+Each completed run costs one extra `POST` on every page load, but only the first one reads Prefect and writes the store.
+The backend gains a route, a method on the reference service, and three fields on `StoreReference`.
+The frontend gains the call and the refresh.
 
 `RESULT_BLOCKS` is a stopgap.
-A flag on the block's specification would replace the constant, and needs a change to the blocks.
+A flag on the block's specification would replace the constant but needs a change to the blocks.
 
 This ADR is stacked on #585, which must merge first, because it uses that pull request's writer of `store.json`.
 

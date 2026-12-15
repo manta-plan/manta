@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../conversation";
+import { streamChatReply } from "../api";
+import { createChatSession, type ChatMessage } from "../conversation";
 import {
   chatRetentionMs,
   chatStorageKey,
@@ -13,6 +14,8 @@ import {
   saveStoredChat,
   type ChatSnapshot,
 } from "../storage";
+
+vi.mock("../api", () => ({ streamChatReply: vi.fn() }));
 
 // A sessionStorage in memory, as the tests run without a browser.
 class MemoryStorage implements Storage {
@@ -99,6 +102,82 @@ function storedEntry(userId = "user-a") {
     unknown
   > | null;
 }
+
+describe("Rai in the drawer and dialogs", () => {
+  const status = {
+    enabled: true,
+    model: "google/gemini-3.5-flash-lite",
+    max_messages: 12,
+    max_message_chars: 2000,
+    max_history_chars: 6000,
+    daily_message_limit: 20,
+    messages_used_today: 0,
+  };
+  const refresh = async () => undefined;
+
+  it("includes the dialog's reply in the next drawer question and the saved conversation", async () => {
+    const session = createChatSession("user-a");
+    const drawer = vi.fn();
+    const closeDrawer = session.store.subscribe(drawer);
+    vi.mocked(streamChatReply).mockImplementation(async function* () {
+      yield { type: "text_delta", text: "Answer" };
+      yield { type: "done", finish_reason: "stop" };
+    });
+
+    await session.send("From dialog", status, refresh);
+    expect(drawer.mock.lastCall?.[0].chat.messages.at(-1).text).toBe("Answer");
+    await session.send("From drawer", status, refresh);
+    closeDrawer();
+
+    expect(vi.mocked(streamChatReply).mock.lastCall?.[0]).toEqual([
+      { role: "user", content: "From dialog" },
+      { role: "assistant", content: "Answer" },
+      { role: "user", content: "From drawer" },
+    ]);
+    expect(loadStoredChat("user-a")?.messages.map((item) => item.text)).toEqual([
+      "From dialog",
+      "Answer",
+      "From drawer",
+      "Answer",
+    ]);
+    expect(loadStoredChat("user-b")).toBeNull();
+  });
+
+  it("finishes and saves a reply after the last view closes", async () => {
+    const session = createChatSession("user-a");
+    const closeDialog = session.store.subscribe(vi.fn());
+    session.reset(chat.run);
+    vi.mocked(streamChatReply).mockImplementationOnce(async function* () {
+      yield { type: "text_delta", text: "Finished" };
+      yield { type: "done", finish_reason: "stop" };
+    });
+
+    const reply = session.send("From dialog", status, refresh);
+    closeDialog();
+    expect(session.send("Too soon", status, refresh)).toBeUndefined();
+    await reply;
+
+    expect(vi.mocked(streamChatReply).mock.lastCall?.[2].aborted).toBe(false);
+    const restored = loadStoredChat("user-a");
+    expect(restored?.run).toEqual(chat.run);
+    expect(restored?.messages.at(-1)).toMatchObject({ text: "Finished", status: "complete" });
+  });
+
+  it("discards late events when the conversation is cleared during a reply", async () => {
+    const session = createChatSession("user-a");
+    vi.mocked(streamChatReply).mockImplementationOnce(async function* () {
+      yield { type: "text_delta", text: "Late" };
+      yield { type: "done", finish_reason: "stop" };
+    });
+    const reply = session.send("From drawer", status, refresh);
+    session.reset();
+    await reply;
+
+    expect(vi.mocked(streamChatReply).mock.lastCall?.[2].aborted).toBe(true);
+    expect(session.store.getState().chat.messages).toEqual([]);
+    expect(loadStoredChat("user-a")).toBeNull();
+  });
+});
 
 describe("round trip", () => {
   it("keeps the conversation and reads it back", () => {

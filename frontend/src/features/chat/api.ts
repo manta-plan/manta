@@ -26,6 +26,7 @@ export async function getChatStatus(): Promise<ChatStatus> {
   if (
     !isObject(body) ||
     typeof body.enabled !== "boolean" ||
+    (typeof body.model !== "string" && body.model !== null) ||
     typeof body.max_messages !== "number" ||
     typeof body.max_message_chars !== "number" ||
     typeof body.max_history_chars !== "number" ||
@@ -37,6 +38,7 @@ export async function getChatStatus(): Promise<ChatStatus> {
 
   return {
     enabled: body.enabled,
+    model: body.model,
     max_messages: body.max_messages,
     max_message_chars: body.max_message_chars,
     max_history_chars: body.max_history_chars,

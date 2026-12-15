@@ -4,6 +4,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -11,11 +12,10 @@ import {
   type ReactNode,
 } from "react";
 import { LuFrame, LuMinus, LuPlus } from "react-icons/lu";
+import { graphViewBox, type ViewBox } from "./graph-look";
 
 // An SVG the user can zoom (wheel, + and −) and pan (drag), with a reset.
 // A drag never counts as a click on what it started on.
-
-type ViewBox = [number, number, number, number];
 
 const MIN_SCALE = 1 / 40;
 const MAX_SCALE = 1.6;
@@ -23,17 +23,32 @@ const MAX_SCALE = 1.6;
 export function ZoomPanSvg({
   width,
   height,
+  fitContent = false,
   resetKey,
   label,
   children,
 }: {
   width: number;
   height: number;
+  fitContent?: boolean;
   resetKey: string;
   label: string;
   children: ReactNode;
 }) {
-  const base: ViewBox = [0, 0, width, height];
+  const [bounds, setBounds] = useState<ViewBox | null>(null);
+  const base: ViewBox = bounds ?? [0, 0, width, height];
+  const content = useRef<SVGGElement>(null);
+  useLayoutEffect(() => {
+    const group = content.current;
+    if (!fitContent || !group) return;
+    const fit = () => {
+      setBounds(graphViewBox(width, height, group.getBBox()));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(group);
+    return () => observer.disconnect();
+  }, [fitContent, width, height, resetKey]);
   const [view, setView] = useState<ViewBox | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ x: number; y: number; view: ViewBox; moved: boolean } | null>(null);
@@ -43,7 +58,7 @@ export function ZoomPanSvg({
   // Another graph: its own full view.
   useEffect(() => setView(null), [resetKey]);
 
-  const clamp = (w: number) => Math.min(width * MAX_SCALE, Math.max(width * MIN_SCALE, w));
+  const clamp = (w: number) => Math.min(base[2] * MAX_SCALE, Math.max(base[2] * MIN_SCALE, w));
   /** Zoom by `factor` (<1 in) around a point in viewBox units. */
   const zoomAt = (factor: number, cx: number, cy: number, from = shown) => {
     const w = clamp(from[2] * factor);
@@ -116,27 +131,27 @@ export function ZoomPanSvg({
     "flex h-7 w-7 items-center justify-center rounded text-surface-200 outline-none hover:bg-surface-700 hover:text-surface-50 focus-visible:ring-1 focus-visible:ring-accent-500 disabled:opacity-40";
 
   return (
-    <div className="bg-surface-950 relative h-full w-full overflow-hidden">
+    <div className="bg-surface-950 flex min-h-0 flex-1 overflow-hidden">
       <svg
         ref={svgRef}
         viewBox={shown.map((n) => n.toFixed(1)).join(" ")}
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label={label}
-        className="h-full w-full cursor-grab touch-none select-none active:cursor-grabbing"
+        className="h-full min-w-0 flex-1 cursor-grab touch-none select-none active:cursor-grabbing"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onClickCapture={onClickCapture}
       >
-        {children}
+        <g ref={content}>{children}</g>
       </svg>
       <div
         role="toolbar"
         aria-label="Graph view"
         aria-orientation="vertical"
-        className="border-surface-600 bg-surface-800/95 absolute top-2 right-2 flex w-9 flex-col items-center gap-0.5 rounded-md border p-0.5 shadow-lg shadow-black/30"
+        className="border-surface-600 bg-surface-800/95 m-2 ml-0 flex w-9 shrink-0 flex-col items-center gap-0.5 self-start rounded-md border p-0.5 shadow-lg shadow-black/30"
       >
         <button
           type="button"

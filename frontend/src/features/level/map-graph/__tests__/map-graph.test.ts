@@ -6,13 +6,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
 import { busCarrierOrder } from "../graph/graph-data";
-import { shortId } from "../graph/graph-look";
+import { graphViewBox, labelLines } from "../graph/graph-look";
 import {
   LEVEL_PADDING,
   boundsOf,
   cameraBounds,
   locationPoints,
   padBounds,
+  recordBounds,
   selectionBounds,
   type Bounds,
   type LngLat,
@@ -103,6 +104,41 @@ describe("map geometry", () => {
       [3, 5],
     ]);
     expect(boundsOf([])).toBeNull();
+  });
+
+  it("frames every part of the regions and buses beyond their outlines", () => {
+    const island = (x: number, y: number) => [
+      [
+        [x, y],
+        [x + 1, y],
+        [x, y + 1],
+        [x, y],
+      ],
+    ];
+    const record = recordBounds(
+      [[19, 45]],
+      [
+        { geometry: { type: "Polygon", coordinates: island(13, 46) } },
+        { geometry: { type: "MultiPolygon", coordinates: [island(15, 44), island(16, 41)] } },
+      ],
+    );
+    const expected = padBounds(
+      [
+        [13, 41],
+        [19, 47],
+      ],
+      0.04,
+    );
+    expect(record).toEqual(expected);
+  });
+
+  it("keeps the bus extent for a record without regions and skips an empty record", () => {
+    const points: Bounds = [
+      [4, 50],
+      [6, 51],
+    ];
+    expect(recordBounds(points, [])).toEqual(padBounds(points, 0.04));
+    expect(recordBounds([], [])).toBeNull();
   });
 
   it("pads bounds by a share of the larger side, at least min degrees across", () => {
@@ -250,9 +286,27 @@ describe("graph helpers", () => {
     expect(busCarrierOrder([])).toEqual([]);
   });
 
-  it("cuts long ids with an ellipsis", () => {
-    expect(shortId("abcdef", 6)).toBe("abcdef");
-    expect(shortId("abcdefg", 6)).toBe("abcde…");
+  it("keeps the full carrier and neighbouring bus names on separate lines", () => {
+    expect(() => labelLines("AC", 0)).toThrow(RangeError);
+    expect(labelLines("AC", 8)).toEqual(["AC"]);
+    expect(labelLines("Hydrogen Storage", 8)).toEqual(["Hydrogen", " Storage"]);
+    expect(labelLines("virtual_relation/5203281:1-220", 27)).toEqual([
+      "virtual_relation/",
+      "5203281:1-220",
+    ]);
+  });
+
+  it("wraps an unbroken ID without losing its suffix or splitting a code point", () => {
+    expect(labelLines("abc🌍12345", 4)).toEqual(["abc🌍", "1234", "5"]);
+  });
+
+  it("fits labels beyond each edge with padding and preserves an already fitting view", () => {
+    expect(graphViewBox(660, 400, { x: -9, y: -5, width: 713, height: 427 })).toEqual([
+      -19, -15, 733, 447,
+    ]);
+    expect(graphViewBox(660, 400, { x: 20, y: 10, width: 605, height: 370 })).toEqual([
+      0, 0, 660, 400,
+    ]);
   });
 });
 

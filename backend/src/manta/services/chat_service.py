@@ -286,6 +286,7 @@ class ChatService:
         """Answers when chat is disabled too, so a client can tell why it is."""
         return GetChatStatusResult(
             enabled=self.enabled,
+            model=self.model if self.enabled else None,
             max_messages=self.max_messages,
             max_message_chars=self.max_message_chars,
             max_history_chars=self.max_history_chars,
