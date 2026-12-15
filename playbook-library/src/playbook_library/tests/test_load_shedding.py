@@ -19,11 +19,18 @@ from playbook_library.overnight_capacity_expansion import OvernightCapacityExpan
 from playbook_library.perfect_capacity_expansion import PerfectCapacityExpansion
 from playbook_library.pypsa_configs import Aggregation
 from playbook_library.pypsa_helpers import to_network, write_network
-from playbook_library.pypsa_load_shedding import P_SHED, P_SHED_SPEC, shed_load, split_shed
+from playbook_library.pypsa_load_shedding import (
+    P_SHED,
+    P_SHED_SPEC,
+    bus_demand,
+    shed_load,
+    split_shed,
+)
 from playbook_library.pypsa_spatial_aggregation import SpatialMaps, aggregate_network
-from playbook_library.pypsa_time_aggregation import series_frame
+from playbook_library.pypsa_time_aggregation import series_frame, snapshot_frame
 from playbook_library.rolling_horizon_dispatch import RollingHorizonDispatch
 from playbook_library.tests.networks import ASSETS, new_zoned_network
+from playbook_library.time_partition import TimePartition
 
 pytestmark = pytest.mark.pypsa
 
@@ -181,13 +188,18 @@ def test_a_merged_bus_without_demand_sheds_no_load():
         split_shed(pd.DataFrame({"m": [1.0]}), buses, pd.DataFrame({"a": [0.0]}))
 
 
-@pytest.fixture
-def short_zoned(store_revision) -> Revision:
-    """Store the zoned network with every capacity fixed, too little to meet its demand."""
+def _short_zoned_network() -> pypsa.Network:
+    """Return the zoned network with every capacity fixed, too little to meet its demand."""
     n = new_zoned_network()
     for c in n.components[ASSETS]:
         c.static[c.static.columns[c.static.columns.str.endswith("_extendable")]] = False
-    return store_revision(n, "short")
+    return n
+
+
+@pytest.fixture
+def short_zoned(store_revision) -> Revision:
+    """Store the zoned network with every capacity fixed, too little to meet its demand."""
+    return store_revision(_short_zoned_network(), "short")
 
 
 def test_dispatch_over_merged_buses_writes_the_shed_of_each_bus_by_its_demand(short_zoned):
@@ -230,3 +242,40 @@ def test_dispatch_writes_load_shed_only_at_buses_with_a_load(short_zoned, aggreg
     rows = series_frame(block.run(short_zoned).record, P_SHED)
 
     assert rows.groupby("bus").size().to_dict() == {"a": 6, "b": 6, "d": 6}
+
+
+@pytest.mark.parametrize("aggregation", [{}, {"bus": "zone"}])
+def test_dispatch_by_a_time_aggregation_sheds_at_most_the_demand_of_each_snapshot(
+    store_revision, aggregation
+):
+    n = _short_zoned_network()
+    n.c.loads.dynamic["p_set"] = pd.DataFrame(
+        {
+            "load_a": [0.0, 30.0, 60.0, 60.0, 30.0, 0.0],
+            "load_b": [80.0, 0.0, 40.0, 0.0, 40.0, 80.0],
+            "load_d": [60.0, 120.0, 0.0, 120.0, 0.0, 60.0],
+        },
+        index=n.snapshots,
+    )
+    n.c.storage_units.static["cyclic_state_of_charge"] = False
+    rev = TimePartition({"name": "agg_3h", "n_hours": 3}).run(store_revision(n, "varying"))
+    config = {**aggregation, "snapshot": "agg_3h"}
+    block = RollingHorizonDispatch(
+        {
+            "optimize_config": {"horizon_hours": 6, "overlap_hours": 0},
+            "preparation": {"load_shedding": {}},
+            "aggregation": config,
+        }
+    )
+    n_c = block.optimize(aggregate_network(to_network(rev), rev, Aggregation(**config)))
+
+    rows = series_frame(block.run(rev).record, P_SHED)
+
+    shed = rows.pivot(index="snapshot", columns="bus", values="value")
+    demand = bus_demand(n, n.loads.index).clip(lower=0.0).set_axis(shed.index)[shed.columns]
+    assert (shed <= demand + 1e-6).all().all(), "a bus sheds at most its own demand"
+    clusters = snapshot_frame(rev.record).set_index("snapshot")["agg_3h"]
+    energy = n_c.c.buses.dynamic[P_SHED].sum(axis=1) * n_c.snapshot_weightings.generators
+    assert energy.sum() > 0, "the clusters shed load"
+    expanded = shed.sum(axis=1).groupby(clusters).sum()
+    assert expanded.to_numpy() == pytest.approx(energy.to_numpy()), "each cluster keeps its shed"
