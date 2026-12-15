@@ -35,6 +35,12 @@ DOCKER_DIR = REPO_ROOT / "docker"
 BACKEND_ENV_FILE = REPO_ROOT / "backend" / ".env"
 DOCKER_ENV_TEST_FILE = DOCKER_DIR / ".env.test"
 EXAMPLE_STORE = "HRV-SVN-aggregated"
+TEST_BLOCK_LIBRARY = "manta_test_blocks"
+"""The block library the app under test offers, instead of playbook_library: its blocks
+do no modelling, so a playbook run takes seconds. Its job image is built by
+docker/compose-test-services.yaml."""
+TEST_BLOCK_LIBRARY_PATH = INTEGRATION_DIR / "block_library"
+"""The folder TEST_BLOCK_LIBRARY is imported from."""
 MAX_CONCURRENT_RUNS_PER_USER = 4
 """The app under test's MANTA_MAX_CONCURRENT_RUNS_PER_USER. Set here rather than left
 to backend/.env, whose value suits a deployment: a test may start as many runs as this
@@ -80,8 +86,11 @@ def shared_deployment(request: pytest.FixtureRequest) -> Deployment:
 
 def app_environment(services: dict[str, dict[str, str]]) -> dict[str, str]:
     """The environment that points an app subprocess at the test stack."""
+    python_path = filter(None, [str(TEST_BLOCK_LIBRARY_PATH), os.environ.get("PYTHONPATH")])
     return {
         **os.environ,
+        "PYTHONPATH": os.pathsep.join(python_path),
+        "MANTA_BLOCK_SOURCES": TEST_BLOCK_LIBRARY,
         "POSTGRES_HOST": services["postgres"]["host"],
         "POSTGRES_PORT": services["postgres"]["port"],
         "VECTOR_POSTGRES_HOST": services["vector-postgres"]["host"],
@@ -226,9 +235,10 @@ def _print_compose_logs(config: pytest.Config, compose: DockerCompose) -> None:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    """Boots the same stack dev uses, via compose-test-services.yaml (which includes
-    compose-dev-services.yaml wholesale) isolated under its own Compose project name and
-    ephemeral host ports (see docker/.env.test), then the app on it.
+    """Boots the same stack dev uses, compose-dev-services.yaml, with
+    compose-test-services.yaml on top: isolated under its own Compose project name and
+    ephemeral host ports (see docker/.env.test), and running the test block library's
+    blocks in a slim image. Then it starts the app on it.
 
     Compose prefers the process environment over its env files, which may hold
     backend/.env already, so docker/.env.test is set there as well.
@@ -244,9 +254,9 @@ def pytest_sessionstart(session: pytest.Session) -> None:
             env.setenv(name, value or "")
         compose = DockerCompose(
             DOCKER_DIR,
-            compose_file_name="compose-test-services.yaml",
+            compose_file_name=["compose-dev-services.yaml", "compose-test-services.yaml"],
             env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
-            # Otherwise images built before a change to runner or playbook-library are
+            # Otherwise images built before a change to runner or the test blocks are
             # reused, and the tests silently run the old code.
             build=True,
         )
