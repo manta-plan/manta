@@ -91,7 +91,6 @@ export type StepSettings = Record<string, unknown>;
 
 export type BlockStepDoc = {
   id: string;
-  select?: Record<string, string | number>;
   /** An expression such as `${{ inputs.mode == 'overnight' }}`. Only the backend evaluates it. */
   if: string | null;
   block: string;
@@ -163,6 +162,8 @@ export type PlaybookIssue = {
   setting_path: (string | number)[] | null;
 };
 
+export type StepSelections = Record<string, Record<string, string>>;
+
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;
   issues: PlaybookIssue[];
@@ -170,6 +171,7 @@ export type ValidatePlaybookConfigResponse = {
   skipped_steps: string[][] | null;
   /** The settings each block step that runs receives, by step path. null when not valid. */
   resolved_settings: Record<string, StepSettings> | null;
+  resolved_select: StepSelections | null;
 };
 
 // ── Drawer ──────────────────────────────────────────────────────────────────

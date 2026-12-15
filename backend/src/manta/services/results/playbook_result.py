@@ -110,6 +110,8 @@ class ValidatePlaybookConfigResult(BaseModel):
     PlaybookIssueResult.step_path. The steps inside a skipped nested playbook are not
     listed separately. None when not `valid`."""
 
+    resolved_select: dict[str, dict[str, str]] | None
+
     resolved_settings: dict[str, dict] | None
     """The settings each block step of a run receives, by step path (see
     PlaybookRequest.settings): the default settings, the `with` of the step, and the

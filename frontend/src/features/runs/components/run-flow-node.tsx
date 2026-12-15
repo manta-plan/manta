@@ -16,6 +16,7 @@ export type RunFlowNodeData = {
   /** The block it runs, or "Nested playbook". */
   category: string;
   subtitle: string;
+  selection?: Record<string, string>;
   status: RunFlowNodeStatus;
 };
 
@@ -78,6 +79,15 @@ export function RunFlowNode({ data, selected }: NodeProps<RunFlowNodeType>) {
         {data.subtitle === "" ? null : (
           <div className="text-surface-400 mt-0.5 text-[11px]">{data.subtitle}</div>
         )}
+        {data.selection &&
+          Object.entries(data.selection).map(([dimension, member]) => (
+            <div
+              key={dimension}
+              className="text-surface-100 mt-1 text-right text-xs font-medium wrap-anywhere"
+            >
+              {`${dimension}: ${member}`}
+            </div>
+          ))}
       </div>
       <Handle
         className={clsx(handleClassName, selected && "!border-accent-300 !bg-accent-500")}

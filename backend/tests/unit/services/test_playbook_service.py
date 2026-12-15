@@ -238,6 +238,7 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
         valid=True,
         issues=[],
         skipped_steps=[],
+        resolved_select={},
         resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
     )
 
@@ -748,6 +749,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         valid=True,
         issues=[],
         skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
+        resolved_select={"expansion_overnight": {"period": "2050"}},
         resolved_settings={
             "cluster": _CLUSTER,
             "expansion_overnight": {
@@ -756,6 +758,20 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
             },
         },
     )
+
+
+@pytest.mark.parametrize("mode", ["overnight", "myopic", "perfect"])
+def test_validate_resolves_selections_only_for_steps_that_run(mode: str) -> None:
+    result = _library_service().validate_playbook_config(
+        "capacity-expansion-plus-dispatch",
+        inputs={"expansion_mode": mode, "dispatch_period": "2030"},
+        settings={},
+    )
+
+    expected = {"dispatch": {"period": "2030"}}
+    if mode == "overnight":
+        expected["expansion_overnight"] = {"period": "2030"}
+    assert result.resolved_select == expected
 
 
 def test_validate_playbook_config_resolves_the_settings_each_block_step_receives() -> None:
@@ -771,6 +787,10 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
 
     # Then
     assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
+    assert result.resolved_select == {
+        "expansion_overnight": {"period": "2050"},
+        "dispatch": {"period": "2050"},
+    }
     assert result.resolved_settings == {
         "cluster": {"name": "seg_10", "segments": 10, "n_hours": None},
         "expansion_overnight": {
@@ -804,7 +824,7 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     # of its own steps
     child = {
         "name": "child",
-        "initial_data": {"dims": ["snapshot"]},
+        "initial_data": {"dims": ["snapshot", "period"]},
         "inputs": {"mode": {"type": "string", "default": "overnight"}},
         "steps": [
             {
@@ -822,7 +842,7 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     service = _service_of(
         {
             "name": "outer",
-            "initial_data": {"dims": ["snapshot"]},
+            "initial_data": {"dims": ["snapshot", "period"]},
             "inputs": {"plan": {"type": "boolean", "default": True}},
             "steps": [
                 {
@@ -830,7 +850,12 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
                     "block": "time_partition",
                     "with": {"name": "seg_10", "segments": 10},
                 },
-                {"id": "plan", "playbook": child, "if": "${{ inputs.plan }}"},
+                {
+                    "id": "plan",
+                    "playbook": child,
+                    "if": "${{ inputs.plan }}",
+                    "select": {"period": 2040},
+                },
             ],
         }
     )
@@ -842,6 +867,15 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     assert result.valid is True
     assert result.skipped_steps == skipped_steps
     assert list(result.resolved_settings) == resolved_paths
+    expected = (
+        {}
+        if skipped_steps == [["plan"]]
+        else {
+            "plan": {"period": "2040"},
+            "plan/expansion_overnight": {"period": "2040"},
+        }
+    )
+    assert result.resolved_select == expected
 
 
 @pytest.mark.parametrize(
@@ -865,6 +899,7 @@ def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
     assert result.valid is False
     assert result.issues == service.find_config_issues(_LIBRARY_PLAYBOOK, inputs, {})
     assert result.skipped_steps is None, "inputs with issues have no plan"
+    assert result.resolved_select is None
     assert result.resolved_settings is None, "inputs with issues have no plan"
     found = [
         (issue.kind, issue.step_path, issue.input_path, issue.setting_path)

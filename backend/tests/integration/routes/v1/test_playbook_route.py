@@ -145,6 +145,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "valid": True,
         "issues": [],
         "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
+        "resolved_select": {"expansion_overnight": {"period": "2050"}},
         "resolved_settings": {
             "cluster": _CLUSTER,
             "expansion_overnight": {"aggregation": _AGGREGATION, "optimize_config": _HIPO},
@@ -178,6 +179,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
     body = response.json()
     assert body["valid"] is False
     assert body["skipped_steps"] is None
+    assert body["resolved_select"] is None
     assert body["resolved_settings"] is None
     assert [
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])

@@ -8,7 +8,6 @@ import { getInitialSettings } from "../../playbook-config/steps";
 import type { PlaybookDetail } from "../../../utils/playbookTypes";
 import {
   describeStepErrors,
-  expectedCoverage,
   getActiveSteps,
   getRunLogStepNames,
   draftMatchesSearch,
@@ -53,85 +52,6 @@ describe("getActiveSteps", () => {
       "expansion_overnight",
       "dispatch",
     ]);
-  });
-});
-
-describe("expectedCoverage", () => {
-  const periods = ["2030", "2040"];
-  const coordinate = {
-    type: "coordinate",
-    dim: "period",
-    default: 2040,
-    description: null,
-    required: false,
-  } as const;
-
-  function expansionPlaybook(dispatch: boolean): PlaybookDetail {
-    const name = dispatch ? "capacity-expansion-plus-dispatch" : "capacity-expansion";
-    const input = dispatch ? "dispatch_period" : "period";
-    const select = { period: dispatch ? "${{ inputs.dispatch_period }}" : "${{ inputs.period }}" };
-    const step = { if: null, with: {}, select: {} };
-    const steps = [
-      { ...step, id: "cluster", block: "time_partition" },
-      { ...step, id: "overnight", block: "overnight_capacity_expansion", select },
-      { ...step, id: "myopic", block: "myopic_capacity_expansion" },
-      { ...step, id: "perfect", block: "perfect_capacity_expansion" },
-    ];
-    if (dispatch)
-      steps.push({ ...step, id: "dispatch", block: "rolling_horizon_dispatch", select });
-    const inputs = { [input]: coordinate };
-    return { ...playbook, name, inputs, doc: { name, inputs, steps } };
-  }
-
-  const capacity = expansionPlaybook(false);
-  const combined = expansionPlaybook(true);
-  const overnight = { cluster: {}, overnight: {} };
-
-  it("uses the declared default when the overnight period is cleared", () => {
-    expect(expectedCoverage(capacity, {}, overnight, periods)).toBe(
-      "Capacity results for 2040 only",
-    );
-  });
-
-  it("uses the edited dispatch period for both overnight steps", () => {
-    const plan = { ...overnight, dispatch: {} };
-    expect(expectedCoverage(combined, { dispatch_period: "2030" }, plan, periods)).toBe(
-      "Capacity and dispatch results for 2030 only",
-    );
-  });
-
-  it.each(["myopic", "perfect"])(
-    "distinguishes %s expansion from single-period dispatch",
-    (mode) => {
-      const plan = { cluster: {}, [mode]: {} };
-      expect(expectedCoverage(capacity, { period: 2030 }, plan, periods)).toBe(
-        "Capacity results for all periods",
-      );
-      expect(expectedCoverage(combined, {}, { ...plan, dispatch: {} }, periods)).toBe(
-        "Capacity results for all periods · Dispatch results for 2040 only",
-      );
-    },
-  );
-
-  it("does not promise results for a period missing from this revision", () => {
-    expect(expectedCoverage(capacity, { period: "2045" }, overnight, periods)).toBe(
-      "Selected period is not in this model",
-    );
-  });
-
-  it("makes no prediction without model periods, a current plan and a supported selection", () => {
-    expect(expectedCoverage(capacity, {}, overnight, [""])).toBeNull();
-    expect(expectedCoverage(capacity, {}, undefined, periods)).toBeNull();
-    expect(expectedCoverage(capacity, {}, {}, periods)).toBeNull();
-    expect(expectedCoverage(combined, {}, overnight, periods)).toBeNull();
-    expect(expectedCoverage(playbook, {}, overnight, periods)).toBeNull();
-    const changed = expansionPlaybook(false);
-    changed.doc.steps[1] = {
-      ...changed.doc.steps[1],
-      block: "overnight_capacity_expansion",
-      select: { period: 2030 },
-    };
-    expect(expectedCoverage(changed, {}, overnight, periods)).toBeNull();
   });
 });
 
