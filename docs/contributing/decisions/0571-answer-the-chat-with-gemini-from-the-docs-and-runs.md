@@ -31,7 +31,7 @@ Four constraints shape the choice.
 
 The backend answers the chat through `/v1/chat`, streamed to the project drawer.
 The answer comes from Claude Haiku (`claude-haiku-5-5`), called through Anthropic's OpenAI-compatible API.
-The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs and lookups of that user's runs, steps, logs, and playbook settings.
+The model looks things up through read-only tools that the backend runs as the signed-in user: a search of the public docs, lookups of that user's runs, steps, and logs, and lookups of the playbooks and their settings.
 The docs search uses a pgvector index in its own Postgres, separate from the app database.
 The chat is off unless `CHAT_ENABLED=true`.
 It runs in the dev stack only.
@@ -62,7 +62,8 @@ browser (project drawer)                     backend                            
                                                ├─ search_docs ──▶ vector-postgres (doc_chunks) ◀── docs-ingest
                                                │                    question embedded by Ollama (bge-m3)
                                                └─ list_my_runs, get_run_status, get_run_steps,
-                                                  get_run_logs, get_config_schema ──▶ app database, Prefect
+                                                  get_run_logs, list_playbooks,
+                                                  get_config_schema ──▶ app database, Prefect, stores
 ```
 
 **The conversation.**
@@ -77,7 +78,7 @@ A run that does not exist and a run of another user get the same answer, so a gu
 The backend redacts each tool's result before the model reads it.
 
 **The docs index.**
-`manta-ingest-docs` splits each page of `user-guide`, `installation`, and `design` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
+`manta-ingest-docs` splits each page of `user-guide`, `installation`, `design`, `howto`, and `roadmap` into chunks by heading, embeds them, and stores them in `doc_chunks` on `vector-postgres`.
 It skips a page whose hash and embedding model are unchanged, so a change of `CHAT_EMBED_MODEL` embeds every page again.
 A search merges the nearest chunks with the best full-text matches by reciprocal-rank fusion.
 Only public docs go into the index, never user data.
