@@ -5,6 +5,7 @@
 name: Backend lint
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "backend/**"

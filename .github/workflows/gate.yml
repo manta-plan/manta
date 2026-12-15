@@ -5,6 +5,7 @@
 name: Gate
 
 on:
+  merge_group:
   pull_request:
 
 permissions:
