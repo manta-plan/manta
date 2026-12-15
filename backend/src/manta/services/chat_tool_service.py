@@ -229,7 +229,9 @@ def _playbook_overview(playbook: GetPlaybookResult) -> dict:
     """What tells one playbook from another: what each input means and what each
     top-level step runs."""
     return {
-        "playbook": playbook.name,
+        "playbook": playbook.id,
+        "name": playbook.name,
+        "description": playbook.description,
         "inputs": {name: spec.description for name, spec in playbook.inputs.items()},
         "steps": [_step_overview(step, playbook) for step in playbook.doc.steps],
     }
@@ -642,11 +644,11 @@ class ChatToolService:
         return reference.label if reference is not None else run.scenario
 
     def _list_playbooks(self, call: _ToolCall) -> _ToolOutput:
-        names = [item.name for item in self.playbook_service.list_playbooks().items]
+        ids = [item.id for item in self.playbook_service.list_playbooks().items]
         return _ToolOutput(
             {
                 "playbooks": [
-                    _playbook_overview(self.playbook_service.get_playbook(name)) for name in names
+                    _playbook_overview(self.playbook_service.get_playbook(id_)) for id_ in ids
                 ],
                 "note": "Call get_config_schema for an input's options or a step's settings.",
             }

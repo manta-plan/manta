@@ -924,6 +924,7 @@ def test_list_playbooks_says_what_each_playbook_takes_and_runs() -> None:
     playbooks = {item["playbook"]: item for item in _payload(result)["playbooks"]}
     assert set(playbooks) == {"capacity-expansion", "capacity-expansion-plus-dispatch"}
     expansion = playbooks["capacity-expansion"]
+    assert expansion["name"] == "Long-term planning", "a playbook is listed by id, with its name"
     assert expansion["inputs"]["expansion_mode"] == (
         "How to optimise capacities over the investment periods."
     )

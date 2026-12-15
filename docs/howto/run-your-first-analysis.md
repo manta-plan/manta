@@ -19,6 +19,10 @@ In 2050 the model allows no CO2 emissions, so the cheapest system must rely on r
 Croatia has a long Adriatic coast, but the base case builds almost no offshore wind, opting instead for solar power.
 A question we may want to ask is: what would the 2050 system look like if offshore wind costs 40% less than the model assumes?
 
+The example project already answers a milder version of this question.
+It comes with the scenario **Low Cost Offshore Wind**, which makes all offshore wind 30% cheaper to build, and completed runs for the base case and this scenario.
+In this guide, you build the 40% scenario and its two runs yourself, and you can look at the finished results whenever you want to see what a page shows before your own runs complete.
+
 In this guide, you will follow the four tabs of a project: **Build**, **Run**, **Inspect**, and **Analyse**.
 
 ## Look at the model
@@ -51,6 +55,9 @@ When a term on the page is new to you, ask Rai about it, for example "What is a 
 A scenario is a variation on the base model.
 You can make multiple model variations within a single scenario and create several scenarios.
 Here, we will just vary one input attribute.
+The **Scenarios** panel already lists **Low Cost Offshore Wind**.
+Select its change to see how it is made: it multiplies `capital_cost` by 0.7 for all 84 offshore wind candidates, AC, DC and floating, built in 2030, 2040 or 2050.
+The scenario you create here changes only **Offshore Wind (DC)**, by a larger cut.
 
 1. Check that **Investment period** still shows **2050**, and with **Offshore Wind (DC)** open, select the pencil in the top right corner of the page, **Change… (in a draft scenario)**.
    The dialog **Add a change** opens, and **Applies to** already reads **Generator**, **Offshore Wind (DC)**, and **Anywhere**.
@@ -77,16 +84,16 @@ Here, we will just vary one input attribute.
 ## Start the two runs
 
 A run executes a [playbook](../user-guide/playbooks.md) on one scenario.
-The playbook `capacity-expansion` decides which asset candidates to build at the lowest combined operating and investment cost.
+The playbook **Long-term planning** (`capacity-expansion`) decides which asset candidates to build at the lowest combined operating and investment cost.
 Here, we will start one run on the base case and one on the newly created scenario, with the same inputs, so the cost of offshore wind is the only difference between the two results.
 
 Rai can help you choose the playbook and its inputs.
 Ask "Which playbook should I use to decide what to build?", and Rai compares the playbooks that a run can execute.
-Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?" for the inputs of `capacity-expansion` and the settings of its blocks.
+Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?" for the inputs of **Long-term planning** and the settings of its blocks.
 
 1. Select the **Run** tab, then **New run** (in the top right of the page or the `+` button in the "Runs" section on the left).
 2. In **Scenario**, keep **Base case**.
-3. In **Playbook**, pick `capacity-expansion`.
+3. In **Playbook**, pick **Long-term planning**.
    Keep its inputs as they are: **Expansion Mode** `overnight`, **Period** 2050, and **Time Segments** 730.
    With these inputs the run plans the end-state of the system for 2050 in one step, on 730 stretches of grouped, consecutive hours in place of 8,760 single hours.
    For more details on time segmentation, see the PyPSA documentation on [time series aggregation](https://docs.pypsa.org/latest/examples/time-series-aggregation).
@@ -96,15 +103,16 @@ Ask "What do Expansion Mode, Period and Time Segments mean? What else can I set?
    In this example, we will not update this configuration.
    ![The draft of a capacity-expansion run on the base case, with its three inputs and the blocks cluster and expansion_overnight under Planned Flow.](../static/first-analysis-run.webp)
 5. Select **Start run**, at the top right of the page.
-   The **Runs** panel lists this run as **Base case #2**, because the example project comes with one pre-completed run of the base case already.
-6. Select **New run** again, pick **Cheaper offshore wind** in **Scenario** and `capacity-expansion` in **Playbook**, then create and start the run in the same way.
+   The **Runs** panel lists this run as **Base case #2**, because the example project comes with one finished run of the base case already.
+6. Select **New run** again, pick **Cheaper offshore wind** in **Scenario** and **Long-term planning** in **Playbook**, then create and start the run in the same way.
    You do not need to wait for the first run, because two of your runs can be active at once.
 
 Each run moves from **Queued** to **Running** to **Completed**.
 To read the solver's log, open the run and scroll down to the **Logs** section in the bottom panel on the page, then select the `expansion_overnight` tab.
 The runs will take some minutes to complete.
 Once completed, you can view the results on the **Inspect** and **Analyse** tabs, as the next two sections describe.
-If you'd like to already familiarise yourself with these pages while you wait, then you can already do so using the pre-completed result of the run marked **Base case #1**.
+While you wait, you can already explore these pages with the finished runs **Base case #1** and **Low Cost Offshore Wind #1**.
+These ran **Long term + short term planning**, which adds a rolling horizon dispatch of 2050 after the capacity expansion, so their results include a dispatch step that your runs will not have.
 
 !!! note "If Manta refuses the second run"
 
@@ -128,7 +136,7 @@ The **Inspect** tab has the same pages as **Build**, with the results of a run a
    The table also now has columns for result attributes, such as `p_nom_opt [MW]`, the optimal capacity of each generator, and **Generation in 2050 [TWh]**, the sum of its optimal dispatch over the year.
 4. Select **Offshore Wind (DC)** under **Generator** in the directory tree on the left to update the tiles to show the overall installed capacity of this technology group.
 5. Back in the **Scenarios** panel, switch to the result of your run under **Base case** and read the same tiles, to compare the difference in installed capacity.
-   Your run will be the lowest one in the list, below the pre-completed run that the example project automatically comes with.
+   Your run will be the lowest one in the list, below the results of the finished run that the example project comes with.
 
 ![The Inspect tab with the Generator page of the scenario's result for 2050: tiles with the actual total capacity, Solar as the largest carrier, and the curtailment.](../static/first-analysis-inspect.webp)
 
@@ -184,4 +192,4 @@ This means you can safely share this dashboard with stakeholders.
 To save it as a PDF, select **Export PDF** in the top-right corner of the page.
 
 You now have a scenario, the two runs that test it, and a frozen dashboard that states the result: at 60% of its assumed cost, offshore wind replaces about a third of the solar in the 2050 system and lowers the average price of generated electricity.
-To extend this, you could create more scenarios or try running with a different playbook, perhaps one that runs a perfect-foresight capacity expansion across all investment periods.
+To extend this, you could compare your result with the overnight capacity expansion result of **Low Cost Offshore Wind #1**, which cuts the cost of every kind of offshore wind by less, or try running with a different playbook, perhaps one that runs a perfect-foresight capacity expansion across all investment periods.
