@@ -5,7 +5,7 @@
 from collections.abc import Mapping
 
 from fastapi import Depends, HTTPException
-from playbook.blocks import BlockSpec, Catalogue
+from playbook.blocks import BlockSpec, Catalogue, Selection
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
@@ -223,6 +223,16 @@ def _skipped_step_paths(playbook: Playbook, planned: PlannedGroup) -> list[list[
     return skipped
 
 
+def _resolved_select(planned: PlannedGroup) -> dict[str, Selection]:
+    selections: dict[str, Selection] = {}
+    for step in walk_planned(planned):
+        parent = "/".join(step.path[:-1])
+        selection = {**selections.get(parent, {}), **step.select}
+        if selection:
+            selections["/".join(step.path)] = selection
+    return selections
+
+
 def _resolved_settings(planned: PlannedGroup) -> dict[str, dict]:
     """Return the settings of each block step in `planned`, by the path of the step.
 
@@ -332,7 +342,11 @@ class PlaybookService:
         issues = self.find_config_issues(playbook_name, inputs, settings)
         if issues:
             return ValidatePlaybookConfigResult(
-                valid=False, issues=issues, skipped_steps=None, resolved_settings=None
+                valid=False,
+                issues=issues,
+                skipped_steps=None,
+                resolved_select=None,
+                resolved_settings=None,
             )
         playbook = self.run_playbook(playbook_name, settings)
         planned = plan(playbook, inputs)
@@ -340,6 +354,7 @@ class PlaybookService:
             valid=True,
             issues=[],
             skipped_steps=_skipped_step_paths(playbook, planned),
+            resolved_select=_resolved_select(planned),
             resolved_settings=_resolved_settings(planned),
         )
 

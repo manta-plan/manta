@@ -90,7 +90,7 @@ function setSeries(attribute: string, entity: string, blocks: SeriesBlock[]): Se
     chunked(block.timesteps, MAX_VALUES_PER_OPERATION).map((steps, index): SetOperation => {
       const at: Record<string, CommitLabel | CommitLabel[]> =
         block.period === null
-          ? { entity, snapshot: steps }
+          ? { entity, timestep: steps }
           : { entity, period: block.period, timestep: steps };
       const start = index * MAX_VALUES_PER_OPERATION;
       return {

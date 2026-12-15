@@ -5,13 +5,7 @@
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
-import {
-  levelCtes,
-  spanCondition,
-  timestepSql,
-  type QueryContext,
-  type LevelQueryScope,
-} from "../level-sql";
+import { levelCtes, spanCondition, type QueryContext, type LevelQueryScope } from "../level-sql";
 
 // The chart drawer's reads. Every time series comes back as one list per
 // key (a carrier, an entity, a quantile), aligned to the window's snapshots
@@ -36,7 +30,7 @@ const toNumbers = (values: unknown): (number | null)[] =>
 export async function loadAxis({ handle, scope }: QueryContext): Promise<Axis> {
   const rows = await handle.serverQuery<{ t: number; w: number }>(`
     WITH span AS (SELECT snapshot FROM ${handle.name("dimensions.snapshot")} WHERE ${spanCondition("snapshot", scope.period, scope.timeWindow)})
-    SELECT epoch_ms(${timestepSql("t.snapshot", scope.period)})::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
+    SELECT epoch_ms(t.snapshot.timestep)::DOUBLE AS t, coalesce(w.value, 1)::DOUBLE AS w
     FROM span t LEFT JOIN ${handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = t.snapshot
     ORDER BY t.snapshot`);
   return { times: rows.map((row) => Number(row.t)), weights: rows.map((row) => Number(row.w)) };
@@ -111,7 +105,7 @@ function attributeValuesSql(
   return `
     SELECT x.key, a.snapshot, a.value FROM ${from} WHERE ${span}
     UNION ALL
-    SELECT x.key, t.snapshot, a.value FROM ${from} CROSS JOIN span t WHERE a.snapshot IS NULL`;
+    SELECT x.key, t.snapshot, a.value FROM ${from} CROSS JOIN span t WHERE a.snapshot.timestep IS NULL`;
 }
 
 /**

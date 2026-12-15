@@ -635,7 +635,7 @@ def test_expanding_model_energy_covers_every_snapshot_and_keeps_the_energy_of_ea
     ).set_alias("e")
     at = per_cluster.join(
         clustered.attributes["p"].set_alias("c"),
-        "e.connection = c.connection AND e.agg = c.snapshot",
+        "e.connection = c.connection AND e.agg = c.snapshot.timestep",
     )
     frame = at.project("e.connection::VARCHAR AS connection, energy, size, n, c.value").df()
 
