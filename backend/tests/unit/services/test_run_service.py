@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from playbook.blocks import RevisionRef
 from playbook_library import library_catalogue
 from playbook_library.playbooks import library_playbooks
+from prefect.client.schemas.filters import FlowRunFilter, TaskRunFilter
 from prefect.states import (
     Cancelled,
     Cancelling,
@@ -25,7 +26,13 @@ from prefect.states import (
     Scheduled,
     State,
 )
-from runner.flows import OUTPUT_ARTIFACT_KEY, TIMED_OUT_STATE_NAME, catalogue_parameter
+from runner.flows import (
+    CACHED_FROM_TAG_PREFIX,
+    CACHED_STATE_NAME,
+    OUTPUT_ARTIFACT_KEY,
+    TIMED_OUT_STATE_NAME,
+    catalogue_parameter,
+)
 
 from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
 from manta.entities import Project, Run
@@ -34,7 +41,7 @@ from manta.services.datarecord_store_file_service import StoreFile, StoreReferen
 from manta.services.errors import AuthorizationError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.authenticated_user_result import AuthenticatedUserResult
-from manta.services.results.run_result import DataRecordResult, GetRunResult
+from manta.services.results.run_result import CachedFromResult, DataRecordResult, GetRunResult
 from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
 from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
@@ -715,6 +722,89 @@ def test_list_runs_filters_project_runs_by_status(
     assert [run.status for run in result.items] == ["RUNNING"]
 
 
+def _searched_runs(monkeypatch: pytest.MonkeyPatch, mock_db_class) -> tuple[RunService, Run, Run]:
+    """A service over a project with a completed capacity-expansion run and a running
+    dispatch run, and the two runs."""
+    project = _existing_project()
+    expansion_run = _existing_run(project)
+    dispatch_run = _existing_run(project)
+    dispatch_run.id = 2
+    dispatch_run.uuid = uuid4()
+    dispatch_run.prefect_flow_run_id = uuid4()
+    dispatch_run.playbook = "dispatch"
+    db = mock_db_class(query_results={Project: project, Run: [expansion_run, dispatch_run]})
+    monkeypatch.setattr(
+        run_service_module,
+        "_read_flow_runs",
+        MagicMock(
+            return_value={
+                expansion_run.prefect_flow_run_id: _fake_flow_run("COMPLETED"),
+                dispatch_run.prefect_flow_run_id: _fake_flow_run("RUNNING"),
+            }
+        ),
+    )
+    return RunService(db=db, user_service=UserService(db)), expansion_run, dispatch_run
+
+
+@pytest.mark.parametrize(
+    ("search", "statuses", "expected"),
+    [
+        ("capac", None, ["expansion"]),
+        ("  CAPAC ", None, ["expansion"]),
+        ("store", None, ["expansion", "dispatch"]),
+        ("store", ["RUNNING"], ["dispatch"]),
+        ("no such run", None, []),
+        ("", None, ["expansion", "dispatch"]),
+    ],
+    ids=["playbook", "any_case", "data_record", "with_status", "no_match", "empty"],
+)
+def test_list_runs_searches_project_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    search: str,
+    statuses: list[str] | None,
+    expected: list[str],
+) -> None:
+    # Given
+    service, expansion_run, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+    uuids = {"expansion": expansion_run.uuid, "dispatch": dispatch_run.uuid}
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=statuses,
+        search=search,
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [run.uuid for run in result.items] == [uuids[name] for name in expected]
+    assert result.total == len(expected)
+    assert result.summary.total == 2, "the summary counts the runs the search leaves out too"
+
+
+def test_list_runs_searches_by_part_of_a_run_uuid(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given
+    service, expansion_run, dispatch_run = _searched_runs(monkeypatch, mock_db_class)
+
+    # When
+    result = service.list_runs(
+        project_uuid=_existing_project().uuid,
+        limit=10,
+        offset=0,
+        status_filters=None,
+        search=str(dispatch_run.uuid)[:13].upper(),
+        user=_existing_user(),
+    )
+
+    # Then
+    assert [run.uuid for run in result.items] == [dispatch_run.uuid]
+
+
 def test_list_runs_counts_and_filters_timed_out_runs_apart_from_failed_ones(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -1110,6 +1200,70 @@ def test_get_run_steps_reports_a_step_that_timed_out(
     assert timed_out_step.message == "Flow run exceeded timeout of 3600 second(s)"
 
 
+@pytest.mark.parametrize(
+    ("state", "source_kept", "run_kept", "cached", "linked"),
+    [
+        (Completed(), True, True, False, False),
+        (Completed(name=CACHED_STATE_NAME), True, True, True, True),
+        (Completed(name=CACHED_STATE_NAME), False, True, True, False),
+        (Completed(name=CACHED_STATE_NAME), True, False, True, False),
+    ],
+    ids=["ran", "reused", "reused-source-block-run-deleted", "reused-source-run-deleted"],
+)
+def test_get_run_steps_reports_whether_a_completed_step_reused_an_earlier_output(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_db_class,
+    state,
+    source_kept: bool,
+    run_kept: bool,
+    cached: bool,
+    linked: bool,
+) -> None:
+    # Given a run whose clustering step completed, by running its block or by reusing
+    # the output of a step of another run of the project
+    project = _existing_project()
+    run, source_run = _existing_run(project), _existing_run(project)
+    db = mock_db_class(query_results={Run: run, Project: project})
+    db.execute.return_value.all.return_value = (
+        [(source_run.prefect_flow_run_id, source_run.uuid)] if run_kept else []
+    )
+    started = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
+    source = _fake_block_run("cluster_coarse", "time_partition", "COMPLETED", started)
+    source.parent_task_run_id = uuid4()
+    block_run = _fake_block_run("cluster", "time_partition", "COMPLETED", started)
+    block_run.state = state
+    block_run.tags = [f"{CACHED_FROM_TAG_PREFIX}{source.id}"] if cached else []
+    fake_client = _patch_flow_runs(
+        monkeypatch, _fake_playbook_flow_run("RUNNING", _dispatched()), [block_run]
+    )
+    source_task_run = SimpleNamespace(
+        id=source.parent_task_run_id, flow_run_id=source_run.prefect_flow_run_id
+    )
+
+    def read_flow_runs(flow_run_filter: FlowRunFilter) -> list[SimpleNamespace]:
+        if flow_run_filter.parent_flow_run_id is not None:
+            return [block_run]
+        return [source] if source_kept and flow_run_filter.id.any_ == [source.id] else []
+
+    def read_task_runs(task_run_filter: TaskRunFilter) -> list[SimpleNamespace]:
+        return [source_task_run] if task_run_filter.id.any_ == [source.parent_task_run_id] else []
+
+    fake_client.read_flow_runs.side_effect = read_flow_runs
+    fake_client.read_task_runs.side_effect = read_task_runs
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    result = service.get_run_steps(run_uuid=run.uuid, user=_existing_user())
+
+    # Then
+    [step, *others] = result.steps
+    assert (step.name, step.status, step.cached) == ("cluster", "COMPLETED", cached)
+    assert step.cached_from == (
+        CachedFromResult(run_uuid=source_run.uuid, step="cluster_coarse") if linked else None
+    ), "links the run that computed the output while it and its block run are kept"
+    assert not any(other.cached for other in others), "a step with no block run is not cached"
+
+
 def test_get_run_steps_reports_a_nested_playbook_step_as_unknown(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
@@ -1488,6 +1642,87 @@ def test_delete_flow_runs_deletes_block_runs_then_the_playbook_run(
     # Then
     deleted = [call.args[0] for call in client.delete_flow_run.call_args_list]
     assert deleted == [block_a, block_b, run.prefect_flow_run_id]
+
+
+def test_delete_flow_runs_deletes_the_artifacts_of_the_deleted_runs(
+    monkeypatch, mock_db_class
+) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    block_run, output, cache_entry = uuid4(), uuid4(), uuid4()
+    client = MagicMock()
+    client.read_flow_runs.return_value = [SimpleNamespace(id=block_run)]
+    client.read_artifacts.return_value = [
+        SimpleNamespace(id=output),
+        SimpleNamespace(id=cache_entry),
+    ]
+    _patch_get_client(monkeypatch, client)
+    db = mock_db_class(query_results={Run: [run]})
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    service.delete_flow_runs(project, _existing_user())
+
+    # Then
+    [read] = client.read_artifacts.call_args_list
+    assert read.kwargs["artifact_filter"].flow_run_id.any_ == [block_run, run.prefect_flow_run_id]
+    deleted = [call.args[0] for call in client.delete_artifact.call_args_list]
+    assert deleted == [output, cache_entry]
+
+
+def _pages(items: list[UUID]):
+    """A Prefect read that returns `items` a page at a time, as `limit` and `offset` ask."""
+    return lambda limit, offset, **_: [
+        SimpleNamespace(id=item) for item in items[offset : offset + limit]
+    ]
+
+
+def test_delete_flow_runs_deletes_block_runs_and_artifacts_past_the_first_page(
+    monkeypatch, mock_db_class
+) -> None:
+    # Given more block runs and artifacts than Prefect returns at a time
+    monkeypatch.setattr(run_service_module, "PREFECT_PAGE_SIZE", 2)
+    project = _existing_project()
+    run = _existing_run(project)
+    block_runs, artifacts = [uuid4() for _ in range(5)], [uuid4() for _ in range(5)]
+    client = MagicMock()
+    client.read_flow_runs.side_effect = _pages(block_runs)
+    client.read_artifacts.side_effect = _pages(artifacts)
+    _patch_get_client(monkeypatch, client)
+    db = mock_db_class(query_results={Run: [run]})
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    service.delete_flow_runs(project, _existing_user())
+
+    # Then
+    assert [call.args[0] for call in client.delete_artifact.call_args_list] == artifacts
+    assert [call.args[0] for call in client.delete_flow_run.call_args_list] == [
+        *block_runs,
+        run.prefect_flow_run_id,
+    ]
+
+
+def test_delete_flow_runs_skips_artifacts_that_are_already_gone(monkeypatch, mock_db_class) -> None:
+    # Given
+    project = _existing_project()
+    run = _existing_run(project)
+    gone, left = uuid4(), uuid4()
+    client = MagicMock()
+    client.read_flow_runs.return_value = []
+    client.read_artifacts.return_value = [SimpleNamespace(id=gone), SimpleNamespace(id=left)]
+    client.delete_artifact.side_effect = [run_service_module.ObjectNotFound(Exception()), None]
+    _patch_get_client(monkeypatch, client)
+    db = mock_db_class(query_results={Run: [run]})
+    service = RunService(db=db, user_service=UserService(db))
+
+    # When
+    service.delete_flow_runs(project, _existing_user())
+
+    # Then
+    assert [call.args[0] for call in client.delete_artifact.call_args_list] == [gone, left]
+    client.delete_flow_run.assert_called_once_with(run.prefect_flow_run_id)
 
 
 def test_delete_flow_runs_skips_flow_runs_that_are_already_gone(monkeypatch, mock_db_class) -> None:

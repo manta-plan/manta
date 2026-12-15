@@ -798,6 +798,41 @@ def test_list_runs_filters_project_runs_by_status(
     assert {item["uuid"] for item in lowercase_body["items"]} == set(run_uuids)
 
 
+def test_list_runs_searches_project_runs(
+    app_server: str,
+    prefect_service: dict[str, str],
+    kc_oidc_client: KeycloakOpenID,
+    example_store: Callable[[str], dict[str, dict[str, str]]],
+) -> None:
+    # Given a project with completed runs
+    headers = _auth_headers(app_server, kc_oidc_client)
+    project_uuid = _create_project(app_server, headers)
+    run_uuids = _create_completed_runs(
+        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
+    )
+
+    def search(text: str) -> dict:
+        response = httpx2.get(
+            f"{app_server}/v1/runs",
+            params={"project_uuid": project_uuid, "search": text},
+            headers=headers,
+        )
+        assert response.status_code == 200, f"a search for {text!r} is not a validation error"
+        return response.json()
+
+    # When/Then part of the playbook's name finds every run of it
+    assert {item["uuid"] for item in search("CAPAC")["items"]} == set(run_uuids)
+
+    # And part of a run's UUID finds that run
+    assert [item["uuid"] for item in search(run_uuids[0][:13])["items"]] == [run_uuids[0]]
+
+    # And text no run has gives an empty page, with the project's summary
+    no_match = search("no such run")
+    assert no_match["items"] == []
+    assert no_match["total"] == 0
+    assert no_match["summary"]["total"] == 2
+
+
 def test_get_run_summary_returns_project_counts(
     app_server: str,
     prefect_service: dict[str, str],

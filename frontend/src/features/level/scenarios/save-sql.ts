@@ -9,14 +9,18 @@ import {
   type SeriesBlock,
   type StoredAttribute,
 } from "../../project/lib/draft-expansion";
-import type { DraftAttributeChange, DraftChange } from "../../project/lib/draft-scenarios";
+import {
+  groupByPeriod,
+  type DraftAttributeChange,
+  type DraftChange,
+} from "../../project/lib/draft-scenarios";
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { entitiesSql, NO_PERIOD, timestepSql } from "../level-sql";
 
 // What a draft's changes read from its parent when it is saved: the entities
-// each filter change matches (the ones the change dialog counted, in the
-// period shown) and the values to multiply or add to. Read in the handle of
+// each filter change matches (the ones the change dialog counted, each in the
+// period it was counted in) and the values to multiply or add to. Read in the handle of
 // the draft's parent.
 
 const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
@@ -28,23 +32,26 @@ const attributeChanges = (changes: DraftChange[]): DraftAttributeChange[] =>
 async function loadMatches(
   handle: RecordHandle,
   changes: DraftAttributeChange[],
-  period: string,
+  shown: string,
 ): Promise<Record<string, string[]>> {
   const filters = changes.flatMap((change) =>
     change.target.kind === "filter" ? [{ id: change.id, target: change.target }] : [],
   );
-  if (filters.length === 0) return {};
-  const rows = await handle.serverQuery<{ id: string; entity: string }>(`
-    WITH entities AS (${entitiesSql(handle, period)}),
-    t(id, ctype, carrier, location) AS (VALUES ${filters.map(({ id, target }) => `(${sqlString(id)}, ${sqlString(target.ctype)}, ${literal(target.carrier)}, ${literal(target.location)})`).join(", ")})
-    SELECT t.id, e.entity
-    FROM t JOIN entities e
-      ON e.in_period AND e.ctype = t.ctype
-     AND (t.carrier IS NULL OR e.carrier = t.carrier)
-     AND (t.location IS NULL OR list_contains(e.locations, t.location))
-    ORDER BY t.id, e.entity`);
   const matches: Record<string, string[]> = Object.fromEntries(filters.map(({ id }) => [id, []]));
-  for (const row of rows) matches[row.id].push(row.entity);
+  const found = await Promise.all(
+    groupByPeriod(filters, shown).map(([period, group]) =>
+      handle.serverQuery<{ id: string; entity: string }>(`
+        WITH entities AS (${entitiesSql(handle, period)}),
+        t(id, ctype, carrier, location) AS (VALUES ${group.map(({ id, target }) => `(${sqlString(id)}, ${sqlString(target.ctype)}, ${literal(target.carrier)}, ${literal(target.location)})`).join(", ")})
+        SELECT t.id, e.entity
+        FROM t JOIN entities e
+          ON e.in_period AND e.ctype = t.ctype
+         AND (t.carrier IS NULL OR e.carrier = t.carrier)
+         AND (t.location IS NULL OR list_contains(e.locations, t.location))
+        ORDER BY t.id, e.entity`),
+    ),
+  );
+  for (const row of found.flat()) matches[row.id].push(row.entity);
   return matches;
 }
 

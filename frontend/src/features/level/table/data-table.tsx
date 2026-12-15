@@ -4,6 +4,7 @@
 
 import { useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown, LuChartLine, LuPencil } from "react-icons/lu";
+import { InfoTooltip } from "../../../components/info-tooltip";
 import { formatNumber } from "../../project/lib/record-format";
 import type { OpenAttributeChange } from "../scenarios/use-attribute-change";
 import { useLevelStore } from "../level-store";
@@ -260,6 +261,7 @@ function HeaderCell<R>({
     >
       <span className={`flex items-center gap-1 ${column.kind === "number" ? "justify-end" : ""}`}>
         <span className="truncate">{column.header}</span>
+        {column.headerHelp && <InfoTooltip name={column.header} text={column.headerHelp} />}
         {column.edit && editable && (
           <LuPencil size={10} aria-label="Editable" className="text-surface-500 shrink-0" />
         )}

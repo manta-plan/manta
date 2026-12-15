@@ -2,11 +2,97 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RecordHandle } from "../../project/lib/record-server/handle";
+import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
+import { loadPeriods, selectedSpan } from "../periods";
 import { seasonWindow } from "../seasons";
 
 const WINTER = [11, 0, 1];
+
+describe("investment period selection", () => {
+  function recordWithPeriods(attributes = ["p"]) {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    vi.spyOn(handle, "serverQuery")
+      .mockResolvedValueOnce([{ type: "STRUCT(period INTEGER, timestep TIMESTAMP)" }])
+      .mockResolvedValueOnce([{ period: "2030" }, { period: "2040" }, { period: "2050" }]);
+    vi.spyOn(handle, "register").mockResolvedValue({
+      kind: "view",
+      name: "revision",
+      prefix: handle.prefix,
+      views: { attributes },
+      manifest: {},
+    });
+    return handle;
+  }
+
+  it("keeps unsolved periods visible and moves off a year the next result did not solve", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2050" }]);
+    const periods = await loadPeriods(handle, "result");
+    expect(handle.serverQuery).toHaveBeenLastCalledWith(
+      expect.stringContaining(handle.name("attributes.p")),
+    );
+    expect(periods.map(({ period, disabled }) => [period, disabled])).toEqual([
+      ["2030", true],
+      ["2040", true],
+      ["2050", false],
+    ]);
+    expect(selectedSpan(periods, "2030")?.period).toBe("2050");
+    expect(selectedSpan(periods, null)?.period).toBe("2050");
+  });
+
+  it("keeps a solved selection when multiple years have results", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2040" }, { period: "2050" }]);
+    const periods = await loadPeriods(handle, "result");
+    expect(selectedSpan(periods, "2050")?.period).toBe("2050");
+    expect(selectedSpan(periods, "2030")?.period).toBe("2040");
+  });
+
+  it("leaves all years available in Build without reading results", async () => {
+    const handle = recordWithPeriods();
+    const periods = await loadPeriods(handle, "build");
+    expect(selectedSpan(periods, "2030")?.period).toBe("2030");
+    expect(periods.some((span) => span.disabled)).toBe(false);
+    expect(handle.register).not.toHaveBeenCalled();
+  });
+
+  it("selects no year when a result has no solved snapshots", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce([]);
+    expect(selectedSpan(await loadPeriods(handle, "result"), "2030")).toBeNull();
+  });
+
+  it("does not query a missing dispatch attribute", async () => {
+    const handle = recordWithPeriods([]);
+    expect(selectedSpan(await loadPeriods(handle, "result"), "2030")).toBeNull();
+    expect(handle.serverQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps input years disabled until a run result is selected in Inspect", async () => {
+    const handle = recordWithPeriods();
+    const periods = await loadPeriods(handle, "unselected");
+    expect(periods.map((span) => span.disabled)).toEqual([true, true, true]);
+    expect(handle.register).not.toHaveBeenCalled();
+  });
+
+  it("keeps the single time window for plain timestamps", async () => {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    vi.spyOn(handle, "serverQuery")
+      .mockResolvedValueOnce([{ type: "TIMESTAMP" }])
+      .mockResolvedValueOnce([{ period: NO_PERIOD }]);
+    const periods = await loadPeriods(handle, "result");
+    expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
+  });
+
+  it("surfaces a failed result query", async () => {
+    const handle = recordWithPeriods();
+    vi.mocked(handle.serverQuery).mockRejectedValueOnce(new Error("Could not read dispatch"));
+    await expect(loadPeriods(handle, "result")).rejects.toThrow("Could not read dispatch");
+  });
+});
 
 describe("seasonWindow", () => {
   it("keeps the season's months when the period spans the whole year", () => {

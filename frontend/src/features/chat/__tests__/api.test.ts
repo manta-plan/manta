@@ -53,6 +53,7 @@ describe("requests", () => {
   it("reads the chat status", async () => {
     const status = {
       enabled: true,
+      model: "google/gemini-3.5-flash-lite",
       max_messages: 12,
       max_message_chars: 2000,
       max_history_chars: 6000,

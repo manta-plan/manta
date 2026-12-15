@@ -80,6 +80,8 @@ interface LevelState {
   setMapGraphTab: (panel: MapGraphTab) => void;
   isMapGraphOpen: boolean;
   setMapGraphOpen: (open: boolean) => void;
+  isChartOpen: boolean;
+  setChartOpen: (open: boolean) => void;
   /** The block shown full screen, in a dialog over the page (the table, Map & graph or the chart drawer). */
   expandedBlock: ExpandableBlock | null;
   setExpandedBlock: (block: ExpandableBlock | null) => void;
@@ -148,6 +150,8 @@ export const useLevelStore = create<LevelState>((set) => ({
   setMapGraphTab: (mapGraphTab) => set({ mapGraphTab, isMapGraphOpen: true }),
   isMapGraphOpen: true,
   setMapGraphOpen: (isMapGraphOpen) => set({ isMapGraphOpen }),
+  isChartOpen: true,
+  setChartOpen: (isChartOpen) => set({ isChartOpen }),
   expandedBlock: null,
   setExpandedBlock: (expandedBlock) => set({ expandedBlock }),
   splitHeight: null,
@@ -201,6 +205,7 @@ export const useLevelStore = create<LevelState>((set) => ({
       );
       return {
         pickedSeries: [...kept, series],
+        isChartOpen: true,
         chartMode: "attributes",
         chartAttribute: `${series.ctype} · ${series.attribute}`,
       };

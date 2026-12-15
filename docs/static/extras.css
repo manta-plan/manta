@@ -36,3 +36,43 @@ div.doc-contents:not(.first) {
 .filter-table tr[hidden] {
   display: none;
 }
+
+/* A draw.io diagram shown as an image. It is drawn for a white page, so it keeps a white panel in the dark theme. */
+.md-typeset img.diagram {
+  display: block;
+  margin: 0 auto;
+  background: #fff;
+}
+
+/* The frame, the controls and the clipped stage that diagram-zoom.js puts round a diagram. */
+.diagram-zoom {
+  margin: 1.5em 0;
+}
+
+.diagram-zoom__stage {
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.2rem;
+  background: #fff;
+}
+
+.diagram-zoom__controls {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4em;
+  margin-top: 0.4em;
+}
+
+.diagram-zoom__controls .md-button {
+  min-width: 2.2em;
+  padding: 0.1em 0.7em;
+  font-size: 0.65rem;
+}
+
+.diagram-zoom__controls .md-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
