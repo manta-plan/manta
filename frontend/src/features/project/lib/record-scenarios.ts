@@ -58,12 +58,14 @@ export function parentLabel(info: RecordInfo, name: string | null): string {
   return info.revisions.find((revision) => revision.name === parent)?.label ?? "its parent";
 }
 
-// `?scenario=` if it names a revision that can be shown, else the default.
-export function initialScenario(info: RecordInfo): string | null {
+// `?scenario=` if it names a revision that can be shown, else `likely` (what the page is expected
+// to switch to at once, if it can be shown), else the default.
+export function initialScenario(info: RecordInfo, likely: string | null = null): string | null {
   const requested = new URLSearchParams(window.location.search).get(URL_PARAM);
-  return showableRevisions(info).some((revision) => revision.name === requested)
-    ? requested
-    : defaultScenario(info);
+  const showable = showableRevisions(info);
+  if (showable.some((revision) => revision.name === requested)) return requested;
+  if (likely !== null && showable.some((revision) => revision.name === likely)) return likely;
+  return defaultScenario(info);
 }
 
 // Keeps `?scenario=` in the address bar, so a reload or a shared link shows

@@ -108,6 +108,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "storage-power-by-location",
           "storage-energy-by-location",
         ],
+        { "installed-renewables-last-period": 6, "generation-capacity-last-period": 6 },
       ],
       [
         "Energy balance",
@@ -133,6 +134,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "energy-flow",
           "weekly-power-balance",
         ],
+        { "renewable-share-last-period": 6, "storage-reliance-last-period": 6 },
       ],
       [
         "Dispatch decisions",
@@ -151,9 +153,9 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           "residual-load-by-hour-and-day",
           "load-shedding-over-time",
           "unserved-energy",
+          "unserved-share-of-demand",
           "line-utilisation-map",
           "link-utilisation-map",
-          "unserved-share-of-demand",
           "link-line-utilisation",
           "captive-link-utilisation",
           "capacity-factor-remaining-assets",
@@ -196,6 +198,7 @@ export const BUILT_IN_DASHBOARDS: BuiltInDashboard[] = [
           { dimension: "time", control: "range", label: "Time", selection: null },
           "merit-order-last-period",
         ],
+        { "total-cost": 6, "capex-total": 6, "opex-total": 6, "cost-per-mwh": 6 },
       ],
       [
         "Auxiliary impacts",
