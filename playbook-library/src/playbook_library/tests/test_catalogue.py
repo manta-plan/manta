@@ -41,6 +41,15 @@ def test_the_committed_catalogue_carries_enough_to_offer_a_blocks_settings():
         assert "properties" in description.config_schema, name
 
 
+def test_load_shedding_depends_on_a_boolean_in_the_same_group():
+    schema = library_catalogue().blocks["rolling_horizon_dispatch"].config_schema
+    preparation = schema["$defs"]["DispatchPreparation"]["properties"]
+    switch = preparation["load_shedding"]["x-enabled-by"]
+    assert switch == "add_load_shedding"
+    assert preparation[switch]["type"] == "boolean"
+    assert preparation[switch]["default"] is True
+
+
 def test_every_settings_group_has_a_display_title():
     for name, description in library_catalogue().blocks.items():
         schema = description.config_schema

@@ -205,10 +205,13 @@ function NewRunForm({ onClose }: { onClose: () => void }) {
             <FormSelect
               ariaLabel="Playbook"
               onValueChange={setPlaybook}
-              options={playbooks.map((item) => ({ label: item.name, value: item.name }))}
+              options={playbooks.map((item) => ({ label: item.name, value: item.id }))}
               placeholder="Select a playbook"
               value={playbook}
             />
+          )}
+          {detail === undefined || detail.description === "" ? null : (
+            <p className="text-surface-400 text-[11px]">{detail.description}</p>
           )}
           {detailError === undefined ? null : (
             <p className="text-[12px] text-red-300" role="alert">

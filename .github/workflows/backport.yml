@@ -16,6 +16,10 @@ name: Backport
 # that gets the label after its merge has no push left to start from, so run
 # the workflow by hand for it, with the PR's number.
 #
+# The merge queue can bring several PRs onto main in one push, so the workflow
+# looks at every commit of the push, and opens one PR for each that has the
+# label.
+#
 # The second PR is opened by a GitHub App, because GitHub starts no checks on a
 # PR that a workflow opens with its own token. The app needs read and write
 # access to the repository's contents and pull requests. Its client ID is the
@@ -56,22 +60,23 @@ jobs:
   # Without secrets, so that the many pushes with nothing to backport never
   # ask for the app's token.
   find:
-    name: Find the PR to backport
+    name: Find the PRs to backport
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      pull_number: ${{ steps.find.outputs.pull_number }}
+      pull_numbers: ${{ steps.find.outputs.pull_numbers }}
     steps:
-      - name: Find the merged PR
+      - name: Find the merged PRs
         id: find
         env:
           GH_TOKEN: ${{ github.token }}
           PULL_NUMBER: ${{ inputs.pull_number }}
         run: |
           set -o pipefail
+          numbers=()
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             if ! [[ "$PULL_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
               echo "::error::The pull_number input is '$PULL_NUMBER', which is not the number of a PR. Write digits only, such as 742."
@@ -82,45 +87,58 @@ jobs:
               echo "::error::PR #$PULL_NUMBER is not merged into main, so it has no commit to bring onto $RELEASE_BRANCH. Merge it first."
               exit 1
             fi
-            number=$PULL_NUMBER
+            numbers+=("$PULL_NUMBER")
           else
-            # GitHub can take a few seconds after a merge to list the PR of its
-            # commit. Every commit on main comes from a PR, so an empty list
-            # means it is not ready yet, and a PR without the label ends the
-            # wait at once.
-            for attempt in 1 2 3; do
-              pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls")
-              if [ "$(jq length <<<"$pulls")" -gt 0 ]; then
-                break
+            shas=$(jq -r '.commits[].id' "$GITHUB_EVENT_PATH")
+            if [ -z "$shas" ]; then
+              echo "::warning::The push to main lists no commits, so this run cannot tell which PRs it merged. If one of them has the label $LABEL, run this workflow by hand with the PR's number as pull_number."
+            fi
+            for sha in $shas; do
+              # GitHub can take a few seconds after a merge to list the PR of its
+              # commit. Every commit on main comes from a PR, so an empty list
+              # means it is not ready yet, and a PR without the label ends the
+              # wait at once.
+              for attempt in 1 2 3; do
+                pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls")
+                if [ "$(jq length <<<"$pulls")" -gt 0 ]; then
+                  break
+                fi
+                echo "GitHub lists no PR for commit $sha yet (attempt $attempt of 3)"
+                if [ "$attempt" -lt 3 ]; then
+                  sleep 5
+                fi
+              done
+              if [ "$(jq length <<<"$pulls")" -eq 0 ]; then
+                echo "::warning::GitHub lists no PR for commit $sha, so this run cannot tell if it has the label $LABEL. If its PR has the label, run this workflow by hand with the PR's number as pull_number."
+                continue
               fi
-              echo "GitHub lists no PR for commit $GITHUB_SHA yet (attempt $attempt of 3)"
-              if [ "$attempt" -lt 3 ]; then
-                sleep 5
+              number=$(jq -r --arg sha "$sha" --arg label "$LABEL" \
+                '[.[] | select(.merge_commit_sha == $sha and any(.labels[]; .name == $label))][0].number // empty' <<<"$pulls")
+              if [ -z "$number" ]; then
+                echo "Commit $sha is not the merge of a PR with the label $LABEL, so there is nothing to backport."
+              else
+                echo "PR #$number goes onto $RELEASE_BRANCH."
+                numbers+=("$number")
               fi
             done
-            if [ "$(jq length <<<"$pulls")" -eq 0 ]; then
-              echo "::warning::GitHub lists no PR for commit $GITHUB_SHA, so this run cannot tell if it has the label $LABEL. If its PR has the label, run this workflow by hand with the PR's number as pull_number."
-              echo "pull_number=" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            number=$(jq -r --arg sha "$GITHUB_SHA" --arg label "$LABEL" \
-              '[.[] | select(.merge_commit_sha == $sha and any(.labels[]; .name == $label))][0].number // empty' <<<"$pulls")
           fi
-          if [ -z "$number" ]; then
-            echo "Commit $GITHUB_SHA is not the merge of a PR with the label $LABEL, so there is nothing to backport."
-          else
-            echo "PR #$number goes onto $RELEASE_BRANCH."
-          fi
-          echo "pull_number=$number" >> "$GITHUB_OUTPUT"
+          echo "pull_numbers=$(jq -cn '$ARGS.positional' --args "${numbers[@]}")" >> "$GITHUB_OUTPUT"
 
   backport:
-    name: Open the PR into the release branch
+    name: Open the PR for #${{ matrix.pull_number }} into the release branch
     needs: find
-    if: ${{ needs.find.outputs.pull_number != '' }}
+    if: ${{ needs.find.outputs.pull_numbers != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      # One at a time and in the order of the commits on main, so the PRs
+      # into the release branch are numbered in that order too.
+      max-parallel: 1
+      matrix:
+        pull_number: ${{ fromJSON(needs.find.outputs.pull_numbers) }}
     env:
-      PULL_NUMBER: ${{ needs.find.outputs.pull_number }}
+      PULL_NUMBER: ${{ matrix.pull_number }}
     steps:
       - name: Check that the app is set up
         env:
@@ -151,7 +169,7 @@ jobs:
         uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f # v5.1.0
         with:
           github_token: ${{ steps.app-token.outputs.token }}
-          source_pr_number: ${{ needs.find.outputs.pull_number }}
+          source_pr_number: ${{ matrix.pull_number }}
           target_branches: ${{ env.RELEASE_BRANCH }}
           # Empty, so the action takes the branch from target_branches and
           # looks for no label of its own form.

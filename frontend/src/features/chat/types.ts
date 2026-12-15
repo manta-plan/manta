@@ -25,7 +25,7 @@ export type ChatHistoryMessage = {
 /** The run a conversation is about. */
 export type ChatRun = { id: string; name: string };
 
-/** A docs section an answer is based on; `index` is the `[n]` of the text, from 1. `url` is a path within the docs, not a full address. */
+/** A docs section an answer is based on; `index` is the `[n]` of the text, from 1. `url` is a path within Manta's docs, or a full address for a section of the PyPSA documentation. */
 export type ChatCitation = {
   index: number;
   title: string;

@@ -17,8 +17,8 @@ import { DEFAULT_CARRIER_ROLES, resolveCarrierRoles, type CarrierRoles } from ".
 // - `period`: the investment period, as text; the period filter follows it.
 // - `bus`: a location (site), as the map and the bus filter name them.
 // - `carrier`: the carrier filter follows it.
-// - `snapshot`: the record's snapshot (STRUCT(period, timestep), or a plain
-//   timestamp when the record has no investment periods); a time axis.
+// - `snapshot`: the record's snapshot (STRUCT(period, timestep), or
+//   STRUCT(timestep) when the record has no investment periods); a time axis.
 // - `w`: the hours a snapshot stands for, to weight averages over time.
 
 /**
@@ -75,7 +75,7 @@ export interface BuiltInQuery extends ResultQuery {
 
 // ------------------------------------------------------------ Shared SQL
 
-// A record's snapshot is a STRUCT(period, timestep), or a plain timestamp when it
+// A record's snapshot is a STRUCT(period, timestep), or a STRUCT(timestep) when it
 // has no investment periods. SQL reads its parts through these markers, which
 // compileQuerySql expands for the record's shape (a record without periods has
 // the empty period "" and every entity is active):
@@ -99,7 +99,7 @@ export function resolveSnapshotParts(sql: string, hasPeriods: boolean): string {
       case "period_prefix":
         return hasPeriods ? `CAST(${snapshot}.period AS VARCHAR) || ' · '` : "''";
       default:
-        return hasPeriods ? `${snapshot}.timestep` : snapshot;
+        return `${snapshot}.timestep`;
     }
   });
 }
@@ -165,7 +165,7 @@ const COSTS = `WITH t AS (
   FROM x
   JOIN t ON t.snapshot = x.snapshot
   LEFT JOIN attributes.marginal_cost ms ON ms.entity = x.entity AND ms.snapshot = x.snapshot
-  LEFT JOIN attributes.marginal_cost mk ON mk.entity = x.entity AND mk.snapshot IS NULL
+  LEFT JOIN attributes.marginal_cost mk ON mk.entity = x.entity AND mk.snapshot.timestep IS NULL
   GROUP BY ALL`;
 
 /** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
@@ -218,7 +218,7 @@ FROM g
 JOIN attributes.co2_emissions co ON co.carrier = g.carrier AND co.value <> 0
 JOIN t ON t.snapshot = g.snapshot
 LEFT JOIN attributes.efficiency es ON es.connection = g.connection AND es.snapshot = g.snapshot
-LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot IS NULL`;
+LEFT JOIN attributes.efficiency ek ON ek.connection = g.connection AND ek.snapshot.timestep IS NULL`;
 
 /** Optimised power capacity in GW per period, bus, component and carrier, without the shedding generators: what `capacity` and the tables built on it read. */
 const CAPACITY = `
@@ -675,9 +675,9 @@ WITH t AS (
     JOIN a ON a.entity = g.entity AND a.period = t.period
     JOIN attributes.p_nom_opt n ON n.entity = g.entity
     LEFT JOIN attributes.p_max_pu pu ON pu.entity = g.entity AND pu.snapshot = g.snapshot
-    LEFT JOIN attributes.p_max_pu pk ON pk.entity = g.entity AND pk.snapshot IS NULL
+    LEFT JOIN attributes.p_max_pu pk ON pk.entity = g.entity AND pk.snapshot.timestep IS NULL
     LEFT JOIN attributes.marginal_cost ms ON ms.entity = g.entity AND ms.snapshot = g.snapshot
-    LEFT JOIN attributes.marginal_cost mk ON mk.entity = g.entity AND mk.snapshot IS NULL
+    LEFT JOIN attributes.marginal_cost mk ON mk.entity = g.entity AND mk.snapshot.timestep IS NULL
     WHERE g.carrier IS DISTINCT FROM @shedding_carrier
 ), cap AS (
     SELECT period, snapshot, max(cost) AS price FROM s GROUP BY ALL
@@ -699,7 +699,7 @@ WITH t AS (
     JOIN properties.connection oc ON oc.connection.entity = g.entity AND oc.connection.port = 1
     JOIN manta.bus_location ob ON ob.bus = oc.bus
     JOIN attributes.marginal_price mp ON mp.bus = oc.bus AND mp.snapshot = g.snapshot
-    LEFT JOIN attributes.efficiency ef ON ef.connection = oc.connection AND ef.snapshot IS NULL
+    LEFT JOIN attributes.efficiency ef ON ef.connection = oc.connection AND ef.snapshot.timestep IS NULL
     WHERE g.p > 0 AND ob.carrier <> g.bus_carrier
 )
 SELECT period, snapshot, bus, bus_carrier, carrier, q.quantity,
@@ -1555,9 +1555,9 @@ export function checkOutput(output: OutputColumn[], kind: ValueKind): OutputChec
   if (byName.has("w") && !numeric(byName.get("w")))
     problems.push(`\`w\` is ${byName.get("w")}; it must be a number of hours.`);
   const snapshot = byName.get("snapshot");
-  if (snapshot && !/^(STRUCT\(.*period.*timestep|TIMESTAMP)/i.test(snapshot.replaceAll('"', "")))
+  if (snapshot && !/^STRUCT\((PERIOD [^,]+, )?TIMESTEP [^,]+\)$/.test(snapshot.replaceAll('"', "")))
     problems.push(
-      "`snapshot` must be the record's snapshot (dimensions.snapshot), a STRUCT(period, timestep) or a TIMESTAMP.",
+      "`snapshot` must be the record's snapshot (dimensions.snapshot), a STRUCT(period, timestep) or a STRUCT(timestep).",
     );
   if (kind === "static" && snapshot)
     problems.push(

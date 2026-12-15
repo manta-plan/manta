@@ -6,6 +6,7 @@ import { useEffect, useMemo } from "react";
 import useSWR from "swr";
 import { useParams } from "wouter";
 import { listAllRuns } from "../../runs/api";
+import { useLibraryPlaybooks } from "../../runs/playbook-name";
 import { useProjectStore } from "../../project/store/project-store";
 import type { FrozenInfo } from "../data/dashboards";
 import { frozenRunLabel } from "./freeze";
@@ -31,6 +32,7 @@ export function useRuns(): Run[] {
   const { results } = useResultCatalogue();
   const runs = useBackendRuns();
   const info = useProjectStore((s) => s.record?.info ?? null);
+  const playbooks = useLibraryPlaybooks();
   return useMemo(
     () =>
       runsOf({
@@ -38,8 +40,9 @@ export function useRuns(): Run[] {
         scenarios: (info?.revisions ?? []).filter((revision) => revision.kind === "scenario"),
         store: info?.id ?? "",
         runs: runs ?? [],
+        playbooks,
       }),
-    [results, runs, info],
+    [results, runs, info, playbooks],
   );
 }
 
@@ -49,7 +52,10 @@ export function useFrozenLabel(frozen: FrozenInfo): (ref: string) => string {
   return (ref) => frozenRunLabel(frozen, runs, ref);
 }
 
-/** What a picker shows for a reference: "Latest Base", "Base #12", or "None". */
+/**
+ * What a picker shows for a reference: "Latest Base", "Base #12 (Long-term planning, run
+ * 1a2b3c4d)", or "None".
+ */
 export function refText(runs: Run[], ref: string | null): string {
   if (ref === null) return "None";
   if (isLatestRef(ref)) {

@@ -15,9 +15,11 @@ import {
 } from "react-icons/lu";
 import { Link, useLocation } from "wouter";
 import type { PlaybookIssue } from "../../../utils/playbookTypes";
+import { loadPeriods } from "../../level/periods";
 import { splitInputIssues } from "../../playbook-config/inputs";
 import { RaiMascot } from "../../project/components/rai-mascot";
 import { projectRunHref } from "../../project/lib/project-route";
+import { useRecordData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import {
   describeStepErrors,
@@ -62,6 +64,27 @@ function InputRow({ label, value, mono }: { label: string; value: string; mono?:
         {value}
       </dd>
     </div>
+  );
+}
+
+function DraftPeriodWarning({ draft, periods }: { draft: RunDraft; periods: string[] }) {
+  const record = useProjectStore((s) => s.record);
+  const handle =
+    record?.handle.project === draft.projectId && record.handle.store === draft.dataRecord.name
+      ? record.handle.withRevision(draft.dataRecord.revision_uuid)
+      : null;
+  const { data, error } = useRecordData("draft-periods", handle, [], (model) =>
+    loadPeriods(model, "build"),
+  );
+  const missing = data && periods.some((period) => !data.some((item) => item.period === period));
+  if (!error && !missing) return null;
+
+  return (
+    <p role="status" className="mt-2 text-xs text-red-300">
+      {error
+        ? "Could not load the model’s investment periods"
+        : "Selected period is not in this model"}
+    </p>
   );
 }
 
@@ -148,6 +171,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const planDraft = useRunsStore((s) => s.planDraft);
   const resolveRunSettings = useRunsStore((s) => s.resolveRunSettings);
   const setDraftInputs = useRunsStore((s) => s.setDraftInputs);
+  const selections = useRunsStore((s) => s.draftSelections[runId]);
   const draftSkippedStepIds = useRunsStore((s) => s.draftSkippedSteps[runId]);
   const draftPlanIssues = useRunsStore((s) => s.draftPlanIssues[runId]);
   const resolvedSettings = useRunsStore((s) => s.resolvedSettings[runId]);
@@ -165,21 +189,22 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   const openAiChat = useProjectStore((s) => s.openAiChat);
 
   const kind = selected?.kind;
-  const playbookName =
+  const playbookId =
     selected?.kind === "draft"
       ? selected.draft.playbook
       : selected?.kind === "run"
         ? (selected.detail?.playbook ?? selected.run.playbook)
         : null;
   const playbook = useRunsStore((s) =>
-    playbookName === null ? undefined : s.playbookDetails[playbookName],
+    playbookId === null ? undefined : s.playbookDetails[playbookId],
   );
   const playbookError = useRunsStore((s) =>
-    playbookName === null ? undefined : s.playbookDetailErrors[playbookName],
+    playbookId === null ? undefined : s.playbookDetailErrors[playbookId],
   );
   const isPlaybookMissing = useRunsStore((s) =>
-    playbookName === null ? false : s.missingPlaybooks[playbookName] === true,
+    playbookId === null ? false : s.missingPlaybooks[playbookId] === true,
   );
+  const shownPlaybook = playbook?.name ?? playbookId ?? "";
   useEffect(() => {
     if (kind === "draft" && playbook) continueDraftTour();
   }, [kind, playbook]);
@@ -206,10 +231,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }, [kind, isStartingThisDraft, navigate, projectId]);
 
   useEffect(() => {
-    if (playbookName !== null) {
-      void loadPlaybookDetail(playbookName);
+    if (playbookId !== null) {
+      void loadPlaybookDetail(playbookId);
     }
-  }, [playbookName, loadPlaybookDetail]);
+  }, [playbookId, loadPlaybookDetail]);
 
   // Which steps a draft runs follows from its inputs, and only the backend works that out.
   const draftInputs = selected?.kind === "draft" ? selected.draft.inputs : null;
@@ -277,6 +302,11 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
   }
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
+  const selectedPeriods = selections
+    ? Object.values(selections).flatMap((step) =>
+        step.period === undefined ? [] : [String(step.period)],
+      )
+    : [];
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =
     draft !== null ? (draftSkippedStepIds ?? []) : getSkippedRunStepIds(runSteps);
@@ -358,14 +388,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           /
         </span>
         <h1 className="text-surface-50 mr-auto min-w-0 truncate text-[13px] font-semibold">
-          {draft?.playbook ?? (selected.kind === "run" ? selected.run.name : "")}
+          {shownPlaybook}
         </h1>
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
           <button
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() =>
               openAiChat({
-                run: { id: selected.run.id, name: selected.run.name },
+                run: { id: selected.run.id, name: shownPlaybook },
                 question: whyFailedQuestion,
               })
             }
@@ -379,7 +409,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <StopRunButton
             className="ml-auto"
             runId={selected.run.id}
-            runName={selected.run.name}
+            runName={shownPlaybook}
             status={runStatus}
           />
         ) : null}
@@ -466,7 +496,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 <div className="min-w-0">
                   <dt className={cardLabelClassName}>Playbook</dt>
                   <dd className="text-surface-50 mt-1 truncate text-[13px] font-semibold">
-                    {selected.run.playbook}
+                    {shownPlaybook}
                   </dd>
                 </div>
               </dl>
@@ -480,7 +510,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                 {draft !== null ? (
                   <>
                     <InputRow label="Scenario" value={draft.scenarioLabel ?? "None (base model)"} />
-                    <InputRow label="Playbook" value={draft.playbook} />
+                    <InputRow label="Playbook" value={shownPlaybook} />
                     <InputRow label="Data record" value={draft.dataRecord.name} />
                   </>
                 ) : selected.kind === "run" ? (
@@ -489,10 +519,13 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       label="Scenario"
                       value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
                     />
-                    <InputRow label="Playbook" value={selected.run.playbook} />
+                    <InputRow label="Playbook" value={shownPlaybook} />
                   </>
                 ) : null}
               </dl>
+              {playbook === undefined || playbook.description === "" ? null : (
+                <p className="text-surface-400 mt-1 text-[11px]">{playbook.description}</p>
+              )}
               {draft !== null && playbook !== undefined && inputIssues !== null ? (
                 <>
                   {Object.keys(playbook.inputs).length === 0 ? null : (
@@ -508,6 +541,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                       />
                     </div>
                   )}
+                  {selectedPeriods.length > 0 ? (
+                    <DraftPeriodWarning draft={draft} periods={selectedPeriods} />
+                  ) : null}
                   {inputIssues.other.length === 0 ? null : (
                     <div className="mt-3 grid gap-1 text-[12px] text-red-300" role="alert">
                       <p>
@@ -525,8 +561,8 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
         {selected.kind === "run" && isPlaybookMissing ? (
           <div className="border-surface-600 text-surface-400 flex max-h-64 shrink-0 flex-col gap-2 overflow-y-auto border-b p-3 text-[12px]">
             <p>
-              The library no longer has the playbook {playbookName}, so the flow of this run cannot
-              be drawn.
+              The library no longer has the playbook {playbookId}, so the flow of this run cannot be
+              drawn.
               {selected.detail === null ? null : " It was started with these inputs and settings:"}
             </p>
             {selected.detail === null ? null : (
@@ -555,6 +591,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <div className={draft !== null || settingsOpen ? "min-h-0 flex-1" : "h-64 shrink-0"}>
             <RunFlowSnapshot
               onSelectStep={openRunNodeConfigDrawer}
+              selections={selections}
               selectedStepName={settingsOpen ? configuringRunNodeId : null}
               status={nodeStatus}
               stepStatuses={runSteps === null ? undefined : toStepStatuses(runSteps)}

@@ -14,6 +14,7 @@ _SEGMENTS = "${{ inputs.time_segments }}"
 _WRITTEN_CLUSTER = {"name": f"seg_{_SEGMENTS}", "segments": _SEGMENTS, "n_hours": None}
 _WRITTEN_AGGREGATION = {**_AGGREGATION, "snapshot": f"seg_{_SEGMENTS}"}
 _DEFAULT_SETTINGS = library_playbooks()[_LIBRARY_PLAYBOOK].default_settings
+_LIBRARY_DOC = library_playbooks()[_LIBRARY_PLAYBOOK].doc
 _HIPO = {"solver_options": {"solver": "hipo"}}
 
 
@@ -38,7 +39,11 @@ def test_list_playbooks(app_server: str, kc_oidc_client: KeycloakOpenID) -> None
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == len(library_playbooks())
-    playbook = next(item for item in body["items"] if item["name"] == _LIBRARY_PLAYBOOK)
+    playbook = next(item for item in body["items"] if item["id"] == _LIBRARY_PLAYBOOK)
+    assert (playbook["name"], playbook["description"]) == (
+        _LIBRARY_DOC.name,
+        _LIBRARY_DOC.description,
+    )
     assert playbook["steps"] == [
         {"id": "cluster", "kind": "block", "block": "time_partition"},
         {"id": "expansion_overnight", "kind": "block", "block": "overnight_capacity_expansion"},
@@ -59,7 +64,7 @@ def test_get_playbook(app_server: str, kc_oidc_client: KeycloakOpenID) -> None:
     # settings schema of each block
     assert response.status_code == 200
     body = response.json()
-    assert body["name"] == _LIBRARY_PLAYBOOK
+    assert (body["id"], body["name"]) == (_LIBRARY_PLAYBOOK, "Long-term planning")
     assert body["inputs"] == {
         "expansion_mode": {
             "type": "choice",
@@ -147,6 +152,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "valid": True,
         "issues": [],
         "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
+        "resolved_select": {"expansion_overnight": {"period": 2050}},
         "resolved_settings": {
             "cluster": _CLUSTER,
             "expansion_overnight": {"aggregation": _AGGREGATION, "optimize_config": _HIPO},
@@ -180,6 +186,7 @@ def test_validate_playbook_config_lists_every_issue_with_a_200(
     body = response.json()
     assert body["valid"] is False
     assert body["skipped_steps"] is None
+    assert body["resolved_select"] is None
     assert body["resolved_settings"] is None
     assert [
         (issue["kind"], issue["step_path"], issue["input_path"], issue["setting_path"])

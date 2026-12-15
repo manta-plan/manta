@@ -1358,13 +1358,13 @@
         ]
       }
     },
-    "/v1/playbooks/{playbook_name}": {
+    "/v1/playbooks/{playbook_id}": {
       "get": {
         "tags": [
           "playbooks"
         ],
         "summary": "Get Playbook",
-        "operationId": "get_playbook_v1_playbooks__playbook_name__get",
+        "operationId": "get_playbook_v1_playbooks__playbook_id__get",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1372,12 +1372,12 @@
         ],
         "parameters": [
           {
-            "name": "playbook_name",
+            "name": "playbook_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Playbook Name"
+              "title": "Playbook Id"
             }
           }
         ],
@@ -1405,13 +1405,13 @@
         }
       }
     },
-    "/v1/playbooks/{playbook_name}/validate": {
+    "/v1/playbooks/{playbook_id}/validate": {
       "post": {
         "tags": [
           "playbooks"
         ],
         "summary": "Validate Playbook Config",
-        "operationId": "validate_playbook_config_v1_playbooks__playbook_name__validate_post",
+        "operationId": "validate_playbook_config_v1_playbooks__playbook_id__validate_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1419,12 +1419,12 @@
         ],
         "parameters": [
           {
-            "name": "playbook_name",
+            "name": "playbook_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Playbook Name"
+              "title": "Playbook Id"
             }
           }
         ],
@@ -3785,9 +3785,17 @@
       },
       "GetPlaybookResult": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
           },
           "inputs": {
             "additionalProperties": {
@@ -3852,7 +3860,9 @@
         },
         "type": "object",
         "required": [
+          "id",
           "name",
+          "description",
           "inputs",
           "default_settings",
           "doc",
@@ -4684,7 +4694,15 @@
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name"
+            "minLength": 1,
+            "title": "Name",
+            "description": "The name of the playbook that people read, such as `Capacity expansion`."
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "One sentence on what the playbook does, shown beside its name.",
+            "default": ""
           },
           "initial_data": {
             "$ref": "#/components/schemas/InitialDataDoc"
@@ -4836,9 +4854,9 @@
       },
       "PlaybookRequest": {
         "properties": {
-          "name": {
+          "id": {
             "type": "string",
-            "title": "Name"
+            "title": "Id"
           },
           "inputs": {
             "additionalProperties": true,
@@ -4857,7 +4875,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "name"
+          "id"
         ],
         "title": "PlaybookRequest"
       },
@@ -4969,9 +4987,17 @@
       },
       "PlaybookSummaryResult": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
           },
           "steps": {
             "items": {
@@ -4983,7 +5009,9 @@
         },
         "type": "object",
         "required": [
+          "id",
           "name",
+          "description",
           "steps"
         ],
         "title": "PlaybookSummaryResult"
@@ -5694,6 +5722,30 @@
             ],
             "title": "Skipped Steps"
           },
+          "resolved_select": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Select"
+          },
           "resolved_settings": {
             "anyOf": [
               {
@@ -5715,6 +5767,7 @@
           "valid",
           "issues",
           "skipped_steps",
+          "resolved_select",
           "resolved_settings"
         ],
         "title": "ValidatePlaybookConfigResult"

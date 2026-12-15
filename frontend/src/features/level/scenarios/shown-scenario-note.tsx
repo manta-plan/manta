@@ -4,6 +4,7 @@
 
 import { useProjectStore } from "../../project/store/project-store";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
+import { revisionLabel } from "../../project/lib/record-scenarios";
 
 // Which scenario the map, tree and drawers currently show; sits under the
 // Record header since it describes the tree below it.
@@ -22,16 +23,16 @@ export function ShownScenarioNote() {
     >
       {switching ? (
         <>
-          Loading <span className="text-surface-300">{switching.label}</span>…
+          Loading <span className="text-surface-300">{revisionLabel(record.info, switching)}</span>…
         </>
       ) : shownDraft ? (
         <>
-          Showing: <span className="text-surface-300">{shown.label}</span> ›{" "}
+          Showing: <span className="text-surface-300">{revisionLabel(record.info, shown)}</span> ›{" "}
           <span className="text-warn-500">{shownDraft.name}</span> (draft)
         </>
       ) : (
         <>
-          Showing: <span className="text-surface-300">{shown.label}</span>
+          Showing: <span className="text-surface-300">{revisionLabel(record.info, shown)}</span>
         </>
       )}
     </div>

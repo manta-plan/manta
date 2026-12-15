@@ -5,6 +5,7 @@
 name: Frontend lint
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "frontend/**"

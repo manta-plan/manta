@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import { useStore } from "zustand";
 import { LuCircleAlert, LuSend, LuSquare, LuWorkflow, LuX } from "react-icons/lu";
 import { useChatStatus } from "../../chat/api";
@@ -20,7 +21,7 @@ import { DOCUMENTATION_URL } from "../../../components/documentation-link";
 
 const GREETING = `Hi, I'm Rai, Manta's AI assistant. Ask me about Manta, such as "What is a playbook?", and I'll answer from the documentation and list the pages I used. Or ask about your runs, such as "Why did my last run fail?", and I'll read the run's steps and log and explain them.
 
-In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you.`;
+In this beta I can only read and explain. We plan to expand my capabilities so that I can draft scenarios, fill in run settings, explain and debug results, and build custom charts for you. I can also integrate with your favorite AI provider, or run on a local model!`;
 
 // Shown when the deployment has chat turned off, and when its status cannot be read.
 const DISABLED_GREETING = "Chat isn't enabled in this deployment.";
@@ -30,8 +31,9 @@ const COUNTER_FROM = 0.8;
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Typing speed for the greeting, in characters per second.
-const TYPE_RATE = 80;
+// How long the greeting takes to type out, whatever its length: quick enough to
+// read as near-instant, slow enough that the typing still shows.
+const TYPE_DURATION_MS = 600;
 
 /**
  * Types `text` out once on mount, with a caret. The untyped rest is laid out
@@ -47,7 +49,10 @@ function TypewriterText({ text }: { text: string }) {
     if (!typing) return;
     const start = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
-      const next = Math.min(text.length, Math.floor(((now - start) / 1000) * TYPE_RATE));
+      const next = Math.min(
+        text.length,
+        Math.floor(((now - start) / TYPE_DURATION_MS) * text.length),
+      );
       setCount(next);
       if (next < text.length) frame = requestAnimationFrame(tick);
     });
@@ -83,15 +88,30 @@ function citationLabel(title: string, heading: string) {
   return `${title} · ${heading}`;
 }
 
-function CitationLink({ url, children }: { url: string; children: string }) {
+/**
+ * The address a source opens, or null when `url` is neither a page of Manta's docs, as a path
+ * such as `user-guide/concepts.md#scenario`, nor a full address on docs.pypsa.org.
+ */
+function citationHref(url: string) {
+  if (/^https:\/\/docs\.pypsa\.org\/[\w.\-/]*(#.*)?$/.test(url)) return url;
+
   const match = /^((?:[\w-]+\/)*)([\w-]+)\.md(#.*)?$/.exec(url);
-  if (!match) return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+  if (!match) return null;
 
   const [, directory, page, fragment = ""] = match;
   const path = page === "index" ? directory : `${directory}${page}/`;
+  return `${DOCUMENTATION_URL}${path}${fragment}`;
+}
+
+function CitationLink({ url, children }: { url: string; children: string }) {
+  const href = citationHref(url);
+  if (href === null) {
+    return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+  }
+
   return (
     <a
-      href={`${DOCUMENTATION_URL}${path}${fragment}`}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       className="text-accent-200 hover:text-surface-50 min-w-0 break-words underline underline-offset-2"
@@ -101,7 +121,57 @@ function CitationLink({ url, children }: { url: string; children: string }) {
   );
 }
 
-// One reply of Rai: the text as plain text, then what it looked up, its sources and how it ended.
+const codeClassName = "bg-surface-900/60 rounded px-1 font-mono text-[11px]";
+
+// A heading is shown as a bold line: a reply is a few sentences, not a page.
+const heading: Components["h1"] = ({ children }) => <p className="font-semibold">{children}</p>;
+
+const markdownComponents: Components = {
+  // Keeps a single line break, which Markdown would fold away: log lines stay on their own lines.
+  p: ({ children }) => <p className="break-words whitespace-pre-wrap">{children}</p>,
+  ul: ({ children }) => <ul className="list-disc space-y-0.5 pl-4">{children}</ul>,
+  ol: ({ children, start }) => (
+    <ol start={start} className="list-decimal space-y-0.5 pl-4">
+      {children}
+    </ol>
+  ),
+  code: ({ children }) => <code className={codeClassName}>{children}</code>,
+  pre: ({ children }) => <pre className="overflow-x-auto whitespace-pre-wrap">{children}</pre>,
+  blockquote: ({ children }) => (
+    <blockquote className="border-surface-500 border-l-2 pl-2">{children}</blockquote>
+  ),
+  h1: heading,
+  h2: heading,
+  h3: heading,
+  h4: heading,
+  h5: heading,
+  h6: heading,
+};
+
+// The model repeats text from run names and logs, which a user of another tool may have
+// written. A link or an image from it could send the reader, or their browser, anywhere,
+// so neither is rendered; the sources below a reply are the only links.
+const disallowedMarkdown = ["a", "img"];
+
+/**
+ * A reply's text, with its Markdown formatted: bold, lists, and code. HTML in it is
+ * shown as text, a link is shown as its text only, and an image is left out.
+ */
+function ReplyText({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5 break-words">
+      <ReactMarkdown
+        components={markdownComponents}
+        disallowedElements={disallowedMarkdown}
+        unwrapDisallowed
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+// One reply of Rai: the text, then what it looked up, its sources and how it ended.
 function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   const isStreaming = message.status === "streaming";
   const runningTool = message.tools.findLast((tool) => tool.state === "running");
@@ -114,7 +184,7 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
     <div className="flex items-start gap-2" aria-hidden={isStreaming || undefined}>
       <RaiMascot size={24} className="text-accent-500 mt-1.5 shrink-0" />
       <div className="bg-surface-700/60 text-surface-100 max-w-[85%] rounded-lg px-3 py-1.5 text-[12px] leading-relaxed">
-        {text !== "" && <p className="break-words whitespace-pre-wrap">{text}</p>}
+        {text !== "" && <ReplyText text={text} />}
         {isStreaming && (text === "" || runningTool !== undefined) && (
           <p className={typingClassName}>
             {runningTool === undefined ? "Rai is typing…" : `${runningTool.label}…`}
@@ -267,6 +337,16 @@ export function AiChatPanel({
                   key={availability}
                   text={availability === "ready" ? GREETING : DISABLED_GREETING}
                 />
+              </p>
+              <p className="mt-1.5">
+                <a
+                  href={`${DOCUMENTATION_URL}roadmap/ai/`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-accent-200 hover:text-surface-50 underline underline-offset-2"
+                >
+                  Read what we plan for AI in Manta
+                </a>
               </p>
               {availability === "ready" && status !== undefined && status.model !== null && (
                 <p className="text-surface-300 mt-1.5 text-[11px]">Running on {status.model}.</p>

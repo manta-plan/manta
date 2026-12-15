@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { SolveAggregation } from "../solve-aggregation";
+
 // The record as the app sees it: datarecord's manifest, and the rows the
 // server's `manta` views return (server/app/manta_views.py).
 
@@ -48,6 +50,7 @@ export interface Revision {
   open: boolean;
   // A run result's result attributes: those it adds to its scenario's.
   results: string[];
+  aggregation: SolveAggregation | null;
 }
 
 // One attribute a scenario changes, over how many entities or buses.

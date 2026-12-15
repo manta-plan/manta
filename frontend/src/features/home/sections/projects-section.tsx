@@ -7,6 +7,7 @@ import {
   LuEllipsis,
   LuFolder,
   LuFolderPlus,
+  LuInfo,
   LuPencil,
   LuRotateCw,
   LuTrash2,
@@ -20,6 +21,7 @@ import type { ProjectResponse } from "../api";
 import { useProjectReadiness, useProjects, useProjectsCache } from "../lib/home-data";
 import { useAppStore } from "../store";
 import { PrepareProgress } from "../components/prepare-progress";
+import { ProjectInfoDialog } from "../components/project-info-dialog";
 import { HomeSectionFrame } from "../components/home-primitives";
 import { SectionHeader } from "../components/section-header";
 import { ConfirmDialog } from "../../../components/confirm-dialog";
@@ -28,6 +30,8 @@ import { SidebarSkeletonBlock } from "../../../components/element-states";
 // The beta gives every tester one project, with the example data copied in: creating and
 // removing projects is off until a project can choose its data.
 const PROJECTS_LOCKED_REASON = "Disabled during the beta: every tester gets one project.";
+
+const exampleProjectNames = new Set(["croatia & slovenia future energy plan", "example project"]);
 
 const projectsGrid = "grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3";
 const cardBody = "flex min-h-[104px] min-w-0 flex-col gap-3 p-4";
@@ -72,11 +76,13 @@ function ProjectsError({ error, onRetry }: { error: string; onRetry: () => void 
 function ProjectCard({
   project,
   removing,
+  onInfo,
   onRename,
   onRemove,
 }: {
   project: ProjectResponse;
   removing: boolean;
+  onInfo: () => void;
   onRename: () => void;
   onRemove: () => void;
 }) {
@@ -86,7 +92,9 @@ function ProjectCard({
     <>
       <LuFolder size={22} className="text-accent-400" />
       <div className="min-w-0">
-        <div className="text-surface-50 truncate pr-7 text-[13px] font-medium">{project.name}</div>
+        <div className="text-surface-50 line-clamp-3 text-[13px] font-medium wrap-anywhere">
+          {project.name}
+        </div>
         <div
           className="text-surface-400 mt-0.5 truncate text-[11px]"
           title={new Date(project.updated_at).toLocaleString()}
@@ -105,7 +113,9 @@ function ProjectCard({
   }[readiness.status];
   return (
     <div
-      data-tour={project.name.toLowerCase() === "example project" ? "example-project" : undefined}
+      data-tour={
+        exampleProjectNames.has(project.name.toLowerCase()) ? "example-project" : undefined
+      }
       className="group border-surface-700 bg-surface-800 hover:border-accent-500 relative min-w-0 rounded-lg border transition-colors"
     >
       <span role="status" className="sr-only">
@@ -151,6 +161,13 @@ function ProjectCard({
           <Menu.Positioner className="outline-none" sideOffset={4} align="end">
             <Menu.Popup className="border-surface-600 bg-surface-800 text-surface-100 min-w-[200px] rounded-md border py-1 text-[13px] shadow-2xl shadow-black/50 outline-none">
               <Menu.Item
+                onClick={onInfo}
+                className="data-[highlighted]:bg-accent-600 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
+              >
+                <LuInfo size={14} />
+                <span>Info</span>
+              </Menu.Item>
+              <Menu.Item
                 onClick={onRename}
                 className="data-[highlighted]:bg-accent-600 flex cursor-default items-center gap-2 px-3 py-1.5 outline-none data-[highlighted]:text-white"
               >
@@ -181,6 +198,7 @@ export function ProjectsSection() {
   const openRenameProjectDrawer = useAppStore((s) => s.openRenameProjectDrawer);
   const removeProject = useAppStore((s) => s.removeProject);
   const setStatusMessage = useAppStore((s) => s.setStatusMessage);
+  const [projectInfo, setProjectInfo] = useState<ProjectResponse | null>(null);
   const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
   const [projectToRemove, setProjectToRemove] = useState<{
     id: string;
@@ -257,6 +275,7 @@ export function ProjectsSection() {
               key={project.uuid}
               project={project}
               removing={removingProjectId === project.uuid}
+              onInfo={() => setProjectInfo(project)}
               onRename={() =>
                 openRenameProjectDrawer({
                   id: project.uuid,
@@ -269,6 +288,7 @@ export function ProjectsSection() {
           ))}
         </div>
       )}
+      <ProjectInfoDialog project={projectInfo} onClose={() => setProjectInfo(null)} />
       <ConfirmDialog
         open={Boolean(projectToRemove)}
         onOpenChange={(open) => !open && !removingProjectId && setProjectToRemove(null)}

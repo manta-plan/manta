@@ -57,7 +57,7 @@ export async function createRun(projectUuid: string, options: CreateRunOptions) 
   try {
     return await postJson<CreateRunResponse>("/v1/runs", {
       project_uuid: projectUuid,
-      playbook: { name: options.playbook, inputs: options.inputs, settings: options.settings },
+      playbook: { id: options.playbook, inputs: options.inputs, settings: options.settings },
       data_record: {
         store_url: `s3://${storageBucket}/${projectUuid}/${options.dataRecord.name}`,
         revision_uuid: options.dataRecord.revision_uuid,

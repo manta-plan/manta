@@ -45,6 +45,7 @@ const input = (results: InspectResult[], runs: GetRunResponse[]) => ({
   scenarios,
   store: STORE,
   runs,
+  playbooks: [{ id: "capacity-expansion", name: "Long-term planning" }],
 });
 
 describe("runsOf", () => {
@@ -57,12 +58,14 @@ describe("runsOf", () => {
         scenarioLabel: "Base case",
         label: "base, base/seed",
         number: null,
+        playbookName: null,
+        shortId: null,
         finishedAt: null,
         running: false,
       },
     ]);
-    expect(runName(runs[0]), "a result no run wrote keeps the name Inspect shows").toBe(
-      "base, base/seed",
+    expect(runName(runs[0]), "a result no run wrote keeps its label, after its scenario's").toBe(
+      "Base case: base, base/seed",
     );
   });
 
@@ -70,13 +73,33 @@ describe("runsOf", () => {
     const runs = runsOf(
       input(
         [result("high/overnight", "high", "rev-1")],
-        [backendRun("a", { scenario: "high", number: 3, result_revision_uuid: "rev-1" })],
+        [
+          backendRun("1a2b3c4d-0000-4000-8000-000000000000", {
+            scenario: "high",
+            number: 3,
+            result_revision_uuid: "rev-1",
+          }),
+        ],
       ),
     );
     expect(runs).toMatchObject([
-      { id: "high/overnight", scenario: "high", number: 3, finishedAt: "2026-12-01T10:30:00Z" },
+      {
+        id: "high/overnight",
+        scenario: "high",
+        number: 3,
+        playbookName: "Long-term planning",
+        shortId: "1a2b3c4d",
+        finishedAt: "2026-12-01T10:30:00Z",
+      },
     ]);
-    expect(runName(runs[0])).toBe("High cost #3");
+    expect(runName(runs[0])).toBe("High cost #3 (Long-term planning, run 1a2b3c4d)");
+  });
+
+  it("names the playbook by its id when the library has no such playbook", () => {
+    const runs = runsOf(
+      input([], [backendRun("a", { status: "RUNNING", playbook: "retired-playbook" })]),
+    );
+    expect(runs.map((run) => run.playbookName)).toEqual(["retired-playbook"]);
   });
 
   it("lists a run that is going, which has no result yet, and leaves out one that ended without", () => {
@@ -97,6 +120,8 @@ describe("runsOf", () => {
         scenarioLabel: "Base case",
         label: "Base case",
         number: 2,
+        playbookName: "Long-term planning",
+        shortId: "going",
         finishedAt: null,
         running: true,
       },

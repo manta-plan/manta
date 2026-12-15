@@ -40,3 +40,9 @@ def forwarded_allow_ips() -> str:
     # backend belongs here; any other peer could pick its own address.
     load_dotenv()
     return os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1")
+
+
+def image_tag() -> str | None:
+    """The tag of the image this backend runs from, which a deployment sets to the commit
+    it built from. A stack that builds its images locally has none."""
+    return os.environ.get("IMAGE_TAG") or None

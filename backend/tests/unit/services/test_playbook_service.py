@@ -43,14 +43,44 @@ def test_list_playbooks_lists_every_library_playbook_with_its_steps() -> None:
 
     # Then
     assert result.total == len(library_playbooks())
-    assert [item.name for item in result.items] == list(library_playbooks())
-    playbook = next(item for item in result.items if item.name == _LIBRARY_PLAYBOOK)
+    assert [item.id for item in result.items] == list(library_playbooks())
+    playbook = next(item for item in result.items if item.id == _LIBRARY_PLAYBOOK)
     assert [(step.id, step.kind, step.block) for step in playbook.steps] == [
         ("cluster", "block", "time_partition"),
         ("expansion_overnight", "block", "overnight_capacity_expansion"),
         ("expansion_myopic", "block", "myopic_capacity_expansion"),
         ("expansion_perfect", "block", "perfect_capacity_expansion"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("playbook_id", "name"),
+    [
+        ("capacity-expansion", "Long-term planning"),
+        ("capacity-expansion-plus-dispatch", "Long term + short term planning"),
+    ],
+)
+def test_list_and_get_playbook_give_the_id_name_and_description(
+    playbook_id: str, name: str
+) -> None:
+    # Given
+    service = _library_service()
+    description = library_playbooks()[playbook_id].doc.description
+    assert description, "a library playbook says what it does"
+
+    # When
+    listed = next(item for item in service.list_playbooks().items if item.id == playbook_id)
+    got = service.get_playbook(playbook_id)
+
+    # Then
+    assert (listed.id, listed.name, listed.description) == (playbook_id, name, description)
+    assert (got.id, got.name, got.description) == (playbook_id, name, description)
+
+
+def test_a_playbook_without_a_description_is_listed_with_an_empty_one() -> None:
+    service = _service_of({"name": "bare", "steps": [{"id": "cluster", "block": "time_partition"}]})
+    [listed] = service.list_playbooks().items
+    assert (listed.id, listed.name, listed.description) == ("bare", "bare", "")
 
 
 def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
@@ -64,7 +94,7 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
 
     # Then the inputs come with their type, options and default, so a caller can
     # offer each one without reading the library's source...
-    assert result.name == _LIBRARY_PLAYBOOK
+    assert result.id == _LIBRARY_PLAYBOOK
     assert result.inputs == library_doc.inputs
     assert result.inputs["expansion_mode"].model_dump() == {
         "type": "choice",
@@ -106,8 +136,8 @@ def test_get_playbook_returns_the_inputs_the_document_and_the_blocks() -> None:
         assert block.config_schema == catalogue.blocks[name].config_schema
 
 
-def _with_of(service: PlaybookService, playbook_name: str) -> dict[str, dict]:
-    doc = service.get_playbook(playbook_name).doc
+def _with_of(service: PlaybookService, playbook_id: str) -> dict[str, dict]:
+    doc = service.get_playbook(playbook_id).doc
     return {step.id: step.with_ for step in doc.steps}
 
 
@@ -238,6 +268,7 @@ def test_a_step_called_inputs_takes_settings_like_any_other_step() -> None:
         valid=True,
         issues=[],
         skipped_steps=[],
+        resolved_select={},
         resolved_settings={"inputs": {"name": "seg_10", "segments": 10}},
     )
 
@@ -591,20 +622,20 @@ def test_a_step_that_selects_a_member_reaches_the_run_as_written() -> None:
     assert written["steps"] == [step]
 
 
-@pytest.mark.parametrize("name", list(library_playbooks()))
-def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(name) -> None:
+@pytest.mark.parametrize("playbook_id", list(library_playbooks()))
+def test_every_library_playbook_loads_validates_and_runs_with_its_defaults(playbook_id) -> None:
     # Given
     service = _library_service()
 
     # When
-    playbook = service.run_playbook(name, {})
+    playbook = service.run_playbook(playbook_id, {})
 
     # Then
-    assert playbook.name == name
-    assert service.validate_playbook_config(name, inputs={}, settings={}).valid
+    assert playbook.name == library_playbooks()[playbook_id].doc.name
+    assert service.validate_playbook_config(playbook_id, inputs={}, settings={}).valid
 
 
-def test_get_playbook_with_unknown_name_raises_404() -> None:
+def test_get_playbook_with_unknown_id_raises_404() -> None:
     # Given
     service = _library_service()
 
@@ -771,6 +802,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         valid=True,
         issues=[],
         skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
+        resolved_select={"expansion_overnight": {"period": 2050}},
         resolved_settings={
             "cluster": _CLUSTER,
             "expansion_overnight": {
@@ -779,6 +811,21 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
             },
         },
     )
+
+
+@pytest.mark.parametrize("mode", ["overnight", "myopic", "perfect"])
+@pytest.mark.parametrize("period", [2030, "2030"])
+def test_validate_resolves_selections_only_for_steps_that_run(mode: str, period: int | str) -> None:
+    result = _library_service().validate_playbook_config(
+        "capacity-expansion-plus-dispatch",
+        inputs={"expansion_mode": mode, "dispatch_period": period},
+        settings={},
+    )
+
+    expected = {"dispatch": {"period": period}}
+    if mode == "overnight":
+        expected["expansion_overnight"] = {"period": period}
+    assert result.resolved_select == expected
 
 
 def test_validate_playbook_config_resolves_the_settings_each_block_step_receives() -> None:
@@ -794,6 +841,10 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
 
     # Then
     assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
+    assert result.resolved_select == {
+        "expansion_overnight": {"period": 2050},
+        "dispatch": {"period": 2050},
+    }
     assert result.resolved_settings == {
         "cluster": {"name": "seg_10", "segments": 10, "n_hours": None},
         "expansion_overnight": {
@@ -827,7 +878,7 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     # of its own steps
     child = {
         "name": "child",
-        "initial_data": {"dims": ["snapshot"]},
+        "initial_data": {"dims": ["snapshot", "period"]},
         "inputs": {"mode": {"type": "string", "default": "overnight"}},
         "steps": [
             {
@@ -845,7 +896,7 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     service = _service_of(
         {
             "name": "outer",
-            "initial_data": {"dims": ["snapshot"]},
+            "initial_data": {"dims": ["snapshot", "period"]},
             "inputs": {"plan": {"type": "boolean", "default": True}},
             "steps": [
                 {
@@ -853,7 +904,12 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
                     "block": "time_partition",
                     "with": {"name": "seg_10", "segments": 10},
                 },
-                {"id": "plan", "playbook": child, "if": "${{ inputs.plan }}"},
+                {
+                    "id": "plan",
+                    "playbook": child,
+                    "if": "${{ inputs.plan }}",
+                    "select": {"period": 2040},
+                },
             ],
         }
     )
@@ -865,6 +921,15 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
     assert result.valid is True
     assert result.skipped_steps == skipped_steps
     assert list(result.resolved_settings) == resolved_paths
+    expected = (
+        {}
+        if skipped_steps == [["plan"]]
+        else {
+            "plan": {"period": 2040},
+            "plan/expansion_overnight": {"period": 2040},
+        }
+    )
+    assert result.resolved_select == expected
 
 
 @pytest.mark.parametrize(
@@ -888,6 +953,7 @@ def test_validate_playbook_config_answers_with_every_issue_instead_of_refusing(
     assert result.valid is False
     assert result.issues == service.find_config_issues(_LIBRARY_PLAYBOOK, inputs, {})
     assert result.skipped_steps is None, "inputs with issues have no plan"
+    assert result.resolved_select is None
     assert result.resolved_settings is None, "inputs with issues have no plan"
     found = [
         (issue.kind, issue.step_path, issue.input_path, issue.setting_path)

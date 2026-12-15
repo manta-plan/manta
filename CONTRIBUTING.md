@@ -216,7 +216,7 @@ Python code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/), c
 - **Locally**, a [pre-commit](https://pre-commit.com/) hook runs Ruff against every Python package and auto-fixes what it can before each commit — see [Pre-commit hooks](#pre-commit-hooks) for one-time setup.
 - **In CI**, the same Ruff checks run read-only on every PR: they fail the build on violations but never push a fixup commit.
   If pre-commit was skipped or bypassed, fix locally and re-push.
-  The other pre-commit hooks, which check whitespace, YAML, merge conflict markers, and large files, run the same way, in [pre-commit.ci](https://pre-commit.ci/).
+  The other pre-commit hooks, which check whitespace, YAML, merge conflict markers, and large files, run in the `Pre-commit` workflow, and in [pre-commit.ci](https://pre-commit.ci/).
 - **Secrets** are caught by a [Betterleaks](https://github.com/betterleaks/betterleaks) hook, which scans staged changes before each commit.
   In CI it scans every commit in the PR.
   To scan the history of your current branch, run `pre-commit run betterleaks-history --hook-stage manual`.

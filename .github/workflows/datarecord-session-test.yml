@@ -5,6 +5,7 @@
 name: Datarecord session test
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "datarecord-session/**"
