@@ -5,6 +5,7 @@
 name: User sync test
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "tools/user-sync/**"
