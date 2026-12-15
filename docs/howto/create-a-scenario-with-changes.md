@@ -39,7 +39,7 @@ Manta keeps a draft in your browser until you save it to the project, so save it
    Here that is **Base case**, which Manta already shows: the line above the directory tree reads "Showing: Base case".
 3. Select **New scenario**, the `+` in the header of the **Scenarios** panel.
    The dialog **New scenario** names the scenario that the draft starts from.
-4. Enter a **Name** and, if you want one, a **Description**, then select **Create**.
+4. Enter `Onshore wind cost reduction` in **Name** and, if you want one, a **Description**, then select **Create**.
    The panel lists the draft under **Base case**, with the badge **Draft** and "0 changes".
 
 You can also create the scenario directly from **Add a change** dialog box, whenever you reach it, rather than pre-creating an empty one.
@@ -71,8 +71,9 @@ The pencil in a column header adds one change for every row that the table shows
    **Applies to** reads "32 Generators", with the hint "The Generators the table showed in 2050, after its column filters. The change applies to each of them in every period."
    **Change** is on **Set** with the value that all the rows share, or with no value where they differ.
    It is on **Multiply** where a row holds a time series.
-4. In **Scenario**, keep **New scenario from Base case** and enter `Onshore wind cost reduction` in **New scenario's name**.
-   When a draft already starts from the scenario shown, **Scenario** reads that draft in place of a new scenario.
+4. In **Scenario**, keep **Onshore wind cost reduction**, the draft that you created in the previous section.
+   If you have no draft yet, **Scenario** reads **New scenario from Base case**, as in the screenshot below.
+   In that case, enter `Onshore wind cost reduction` in **New scenario's name**.
 5. Under **Change**, select **Multiply** and enter `0.7`.
    The table below shows the three operations.
 
