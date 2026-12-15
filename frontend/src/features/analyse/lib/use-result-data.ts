@@ -43,13 +43,18 @@ export function useResultRead<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
+  isQueued = false,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
   const handle = recordHandle && result ? recordHandle.withRevision(result.revision) : null;
-  return useRecordData(`analyse-${name}`, handle, args, read, {
-    revalidateIfStale: false,
-    keepPreviousData: keepPrevious,
-  });
+  return useRecordData(
+    `analyse-${name}`,
+    handle,
+    args,
+    read,
+    { revalidateIfStale: false, keepPreviousData: keepPrevious },
+    isQueued,
+  );
 }
 
 // ------------------------------------------------------------ Catalogue
@@ -145,6 +150,7 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
     ...(placeholders.has("carriers") ? { carriers: request.filters.carriers } : {}),
     ...(placeholders.has("time_range") ? { timeRange: request.filters.timeRange } : {}),
     ...(placeholders.has("week") ? { week: request.filters.week } : {}),
+    ...(placeholders.has("month") ? { month: request.filters.month } : {}),
     ...(placeholders.has("bus_carriers") ? { busCarriers: request.filters.busCarriers } : {}),
   };
 }
@@ -173,6 +179,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     result,
     args,
     (handle) => resultSource.runQuery(handle, request!),
+    true,
     true,
   );
   return useMemo((): QueryState => {
