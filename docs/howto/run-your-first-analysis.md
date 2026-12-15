@@ -43,7 +43,7 @@ In this guide, you will follow the four tabs of a project: **Build**, **Run**, *
 ![The Build tab with Offshore Wind (DC) open for 2050: six tiles, a table of 18 candidates, a map with the offshore regions along the Croatian coast, and a chart of hourly availability.](../static/first-analysis-build.webp)
 
 Rai, Manta's assistant, answers questions from the documentation and from your own runs.
-To open it, select **Ask Rai** in the top right corner.
+To open it, select **Ask Rai** in the top-right corner of the page.
 When a term on the page is new to you, ask Rai about it, for example "What is a candidate, and how does it differ from an existing asset?"
 
 ## Create a scenario
@@ -109,7 +109,7 @@ If you'd like to already familiarise yourself with these pages while you wait, t
 !!! note "If Manta refuses the second run"
 
     Manta limits the number of unfinished runs each user can have, as described in the ["Start and follow a run" how-to](start-and-follow-a-run.md#start-a-run).
-    If you are being limited then wait for the first run to be completed before starting the next one.
+    If Manta shows the message "Active run limit reached", wait for the first run to be completed before starting the next one.
 
 When both runs have completed, Rai can check them by the names that the **Runs** panel shows.
 Ask "Did both runs use the same inputs?" to confirm that the scenario is the only difference between them.
