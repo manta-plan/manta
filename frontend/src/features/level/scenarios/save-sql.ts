@@ -16,7 +16,7 @@ import {
 } from "../../project/lib/draft-scenarios";
 import { sqlName, sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { entitiesSql, NO_PERIOD, timestepSql } from "../level-sql";
+import { entitiesSql, NO_PERIOD } from "../level-sql";
 
 // What a draft's changes read from its parent when it is saved: the entities
 // each filter change matches (the ones the change dialog counted, each in the
@@ -95,9 +95,9 @@ async function loadSeries(
     value: number;
   }>(`
     SELECT a.entity, ${period === NO_PERIOD ? "NULL" : "a.snapshot.period"} AS period,
-           strftime(${timestepSql("a.snapshot", period)}, '%Y-%m-%dT%H:%M:%S') AS timestep, a.value
+           strftime(a.snapshot.timestep, '%Y-%m-%dT%H:%M:%S') AS timestep, a.value
     FROM ${view} a
-    WHERE a.snapshot IS NOT NULL AND a.entity IN (${entities.map(sqlString).join(", ")})
+    WHERE a.snapshot.timestep IS NOT NULL AND a.entity IN (${entities.map(sqlString).join(", ")})
     ORDER BY a.entity, a.snapshot`);
   const series = new Map<string, SeriesBlock[]>();
   for (const row of rows) {
