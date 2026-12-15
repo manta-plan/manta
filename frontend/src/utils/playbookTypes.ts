@@ -176,7 +176,8 @@ export type PlaybookIssue = {
   setting_path: (string | number)[] | null;
 };
 
-export type StepSelections = Record<string, Record<string, string>>;
+export type StepSelection = Record<string, string | number>;
+export type StepSelections = Record<string, StepSelection>;
 
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;

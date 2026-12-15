@@ -395,7 +395,7 @@ describe("planDraft", () => {
   it("shows only the selections for the latest inputs of each draft", async () => {
     const draft = newDraft();
     const other = newDraft();
-    const original = { expansion_overnight: { period: "2050" }, dispatch: { period: "2050" } };
+    const original = { expansion_overnight: { period: 2050 }, dispatch: { period: 2050 } };
     const edited = { dispatch: { period: "2030" } };
     const { planDraft, setDraftInputs } = useRunsStore.getState();
     vi.mocked(playbooksApi.validatePlaybookConfig).mockResolvedValue({

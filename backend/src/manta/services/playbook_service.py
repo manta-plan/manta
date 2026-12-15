@@ -5,7 +5,7 @@
 from collections.abc import Mapping
 
 from fastapi import Depends, HTTPException
-from playbook.blocks import BlockSpec, Catalogue
+from playbook.blocks import BlockSpec, Catalogue, Selection
 from playbook.playbooks import (
     BlockStep,
     BlockStepDoc,
@@ -223,8 +223,8 @@ def _skipped_step_paths(playbook: Playbook, planned: PlannedGroup) -> list[list[
     return skipped
 
 
-def _resolved_select(planned: PlannedGroup) -> dict[str, dict[str, str]]:
-    selections = {}
+def _resolved_select(planned: PlannedGroup) -> dict[str, Selection]:
+    selections: dict[str, Selection] = {}
     for step in walk_planned(planned):
         parent = "/".join(step.path[:-1])
         selection = {**selections.get(parent, {}), **step.select}

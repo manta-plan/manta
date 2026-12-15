@@ -4,6 +4,7 @@
 
 from typing import Literal
 
+from playbook.blocks import Selection
 from playbook.playbooks import InputSpec, PlaybookDoc, PlaybookIssueKind
 from pydantic import BaseModel
 
@@ -110,7 +111,7 @@ class ValidatePlaybookConfigResult(BaseModel):
     PlaybookIssueResult.step_path. The steps inside a skipped nested playbook are not
     listed separately. None when not `valid`."""
 
-    resolved_select: dict[str, dict[str, str]] | None
+    resolved_select: dict[str, Selection] | None
 
     resolved_settings: dict[str, dict] | None
     """The settings each block step of a run receives, by step path (see

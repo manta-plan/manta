@@ -5,6 +5,7 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
 import { LuCheck, LuCircleX, LuLoaderCircle, LuSkipForward, LuWorkflow } from "react-icons/lu";
+import type { StepSelection } from "../../../utils/playbookTypes";
 
 // "planned": the run has not started, so no block has a state. The others are the state of
 // the block's step, or that of the run until its steps are loaded.
@@ -16,7 +17,7 @@ export type RunFlowNodeData = {
   /** The block it runs, or "Nested playbook". */
   category: string;
   subtitle: string;
-  selection?: Record<string, string>;
+  selection?: StepSelection;
   status: RunFlowNodeStatus;
 };
 

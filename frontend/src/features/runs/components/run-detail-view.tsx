@@ -302,7 +302,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
 
   const draft: RunDraft | null = selected.kind === "draft" ? selected.draft : null;
   const selectedPeriods = selections
-    ? Object.values(selections).flatMap((step) => (step.period === undefined ? [] : [step.period]))
+    ? Object.values(selections).flatMap((step) =>
+        step.period === undefined ? [] : [String(step.period)],
+      )
     : [];
   const runSteps = expanded?.steps ?? null;
   const skippedStepIds =

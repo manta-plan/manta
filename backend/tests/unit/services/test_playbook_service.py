@@ -772,7 +772,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         valid=True,
         issues=[],
         skipped_steps=[["expansion_myopic"], ["expansion_perfect"]],
-        resolved_select={"expansion_overnight": {"period": "2050"}},
+        resolved_select={"expansion_overnight": {"period": 2050}},
         resolved_settings={
             "cluster": _CLUSTER,
             "expansion_overnight": {
@@ -784,16 +784,17 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
 
 
 @pytest.mark.parametrize("mode", ["overnight", "myopic", "perfect"])
-def test_validate_resolves_selections_only_for_steps_that_run(mode: str) -> None:
+@pytest.mark.parametrize("period", [2030, "2030"])
+def test_validate_resolves_selections_only_for_steps_that_run(mode: str, period: int | str) -> None:
     result = _library_service().validate_playbook_config(
         "capacity-expansion-plus-dispatch",
-        inputs={"expansion_mode": mode, "dispatch_period": "2030"},
+        inputs={"expansion_mode": mode, "dispatch_period": period},
         settings={},
     )
 
-    expected = {"dispatch": {"period": "2030"}}
+    expected = {"dispatch": {"period": period}}
     if mode == "overnight":
-        expected["expansion_overnight"] = {"period": "2030"}
+        expected["expansion_overnight"] = {"period": period}
     assert result.resolved_select == expected
 
 
@@ -811,8 +812,8 @@ def test_validate_playbook_config_resolves_the_settings_each_block_step_receives
     # Then
     assert result.skipped_steps == [["expansion_myopic"], ["expansion_perfect"]]
     assert result.resolved_select == {
-        "expansion_overnight": {"period": "2050"},
-        "dispatch": {"period": "2050"},
+        "expansion_overnight": {"period": 2050},
+        "dispatch": {"period": 2050},
     }
     assert result.resolved_settings == {
         "cluster": {"name": "seg_10", "segments": 10, "n_hours": None},
@@ -894,8 +895,8 @@ def test_validate_playbook_config_plans_the_steps_of_a_nested_playbook(
         {}
         if skipped_steps == [["plan"]]
         else {
-            "plan": {"period": "2040"},
-            "plan/expansion_overnight": {"period": "2040"},
+            "plan": {"period": 2040},
+            "plan/expansion_overnight": {"period": 2040},
         }
     )
     assert result.resolved_select == expected

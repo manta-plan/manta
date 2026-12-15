@@ -147,7 +147,7 @@ def test_validate_playbook_config_without_inputs_or_settings_checks_the_defaults
         "valid": True,
         "issues": [],
         "skipped_steps": [["expansion_myopic"], ["expansion_perfect"]],
-        "resolved_select": {"expansion_overnight": {"period": "2050"}},
+        "resolved_select": {"expansion_overnight": {"period": 2050}},
         "resolved_settings": {
             "cluster": _CLUSTER,
             "expansion_overnight": {"aggregation": _AGGREGATION, "optimize_config": _HIPO},

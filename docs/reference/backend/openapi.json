@@ -5699,7 +5699,14 @@
               {
                 "additionalProperties": {
                   "additionalProperties": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
                   },
                   "type": "object"
                 },
