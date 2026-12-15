@@ -243,10 +243,15 @@ function orNone(id: string, children: TreeNode[]): TreeNode[] {
 }
 
 export function RecordTree() {
+  const { periods, period } = usePeriods();
+  if (periods.length > 0 && period === null) return <ShownScenarioNote />;
+  return <PeriodTree period={period} />;
+}
+
+function PeriodTree({ period }: { period: string | null }) {
   const record = useProjectStore((s) => s.record);
   const recordStatus = useProjectStore((s) => s.recordStatus);
   const reconnect = useProjectStore((s) => s.reconnect);
-  const { period } = usePeriods();
   const counts = useLastReady(
     useShownData("tree-counts", period === null ? null : [period], (handle) =>
       treeCounts(handle, period!),

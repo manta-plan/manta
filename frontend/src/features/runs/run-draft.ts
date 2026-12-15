@@ -6,7 +6,7 @@ import { getPlaybookSteps, type PlaybookStep } from "../playbook-config/steps";
 import { validateStep, type FieldError } from "../playbook-config/validation";
 import { humanize } from "../../utils/jsonSchema";
 import type { PlaybookDetail, PlaybookIssue, RunSettings } from "../../utils/playbookTypes";
-import type { RunStep } from "./types";
+import type { RunDraft, RunStep } from "./types";
 
 /**
  * The top-level steps that run, in step order: every step but the skipped ones. Which steps a
@@ -107,6 +107,18 @@ export function toSentence(message: string): string {
 /** The message the backend or the network gave, with a capital; or the fallback when it has none. */
 export function toMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message !== "" ? toSentence(error.message) : fallback;
+}
+
+/**
+ * Whether `search` is in the draft's playbook, data record or scenario, whatever the case:
+ * what the backend looks through for a run, without the UUID a draft does not have.
+ */
+export function draftMatchesSearch(draft: RunDraft, search: string): boolean {
+  const needle = search.trim().toLowerCase();
+
+  return [draft.playbook, draft.dataRecord.name, draft.scenarioLabel ?? ""].some((text) =>
+    text.toLowerCase().includes(needle),
+  );
 }
 
 /** Why the Runs panel has no rows, or null when it has some. */
