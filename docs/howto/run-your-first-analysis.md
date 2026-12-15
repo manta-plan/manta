@@ -42,17 +42,11 @@ In this guide, you will follow the four tabs of a project: **Build**, **Run**, *
 
 ![The Build tab with Offshore Wind (DC) open for 2050: six tiles, a table of 18 candidates, a map with the offshore regions along the Croatian coast, and a chart of hourly availability.](../static/first-analysis-build.webp)
 
-<<<<<<< HEAD
-Rai, Manta's assistant, answers questions from the documentation and from your own runs.
-To open it, select **Ask Rai** in the top-right corner of the page.
-When a term on the page is new to you, ask Rai about it, for example "What is a candidate, and how does it differ from an existing asset?"
-=======
 !!! rai "Ask Rai about new terms"
 
     Rai, Manta's assistant, answers questions from the documentation and from your own runs.
-    To open it, select **Ask Rai** in the top right corner.
+    To open it, select **Ask Rai** in the top-right corner of the page.
     When a term on the page is new to you, ask Rai about it, for example "What is a candidate, and how does it differ from an existing asset?"
->>>>>>> 13153432 (Create a Rai docs admonition box)
 
 ## Create a scenario
 
