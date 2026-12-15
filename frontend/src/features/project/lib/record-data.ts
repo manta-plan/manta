@@ -14,6 +14,7 @@ import type { RecordHandle } from "./record-server/handle";
 import { isRunResult } from "./record-scenarios";
 import { useProjectStore } from "../store/project-store";
 import { Dropped, queued, want } from "./read-queue";
+import { persistedRead } from "./persisted-results";
 
 // Reads from the datarecord session, cached through SWR, for every tab: one cache
 // (`<SWRConfig value={recordSWRConfig}>` at the app's root) of the most
@@ -141,6 +142,10 @@ async function rereadIfReloaded<T>(
  * answers one at a time), and is dropped if no mounted reader wants it by then
  * (see read-queue.ts): `error` is then left undefined, and the read starts
  * again if a reader comes back to it.
+ *
+ * A `persisted` read is also kept in the browser, under the project, store and revision of `handle`
+ * and the read's name and `args`, and answered from there before it is queued (see
+ * persisted-results.ts). Only for what a solved result's registration answers.
  */
 export function useRecordData<T>(
   name: string,
@@ -149,15 +154,19 @@ export function useRecordData<T>(
   read: (handle: RecordHandle) => Promise<T>,
   options?: SWRConfiguration,
   queuedRead = false,
+  persisted = false,
 ): SWRResponse<T> {
   const key = recordKey(name, handle, args);
   const serialized = queuedRead && key !== null ? unstable_serialize(key) : null;
   const response = useSWR(
     key,
-    () =>
-      serialized === null
-        ? rereadIfReloaded(handle!, read)
-        : queued(serialized, () => rereadIfReloaded(handle!, read)),
+    () => {
+      const run = () =>
+        serialized === null
+          ? rereadIfReloaded(handle!, read)
+          : queued(serialized, () => rereadIfReloaded(handle!, read));
+      return persisted ? persistedRead(`${handle!.store}\n${unstable_serialize(key)}`, run) : run();
+    },
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
