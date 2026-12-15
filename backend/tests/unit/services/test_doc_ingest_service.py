@@ -130,12 +130,23 @@ def test_chunk_markdown_strips_front_matter_and_handles_a_page_without_headings(
     assert chunks[0].content == "Just text.\nSecond line."
 
 
-def test_chunk_markdown_drops_the_licence_comment_below_front_matter() -> None:
-    page = (
-        "---\ntags:\n  - Everyone\n---\n\n<!--\nSPDX-License-Identifier: CC-BY-4.0\n-->\n\n# T\n\nx"
-    )
+LICENCE_BELOW_FRONT_MATTER_PAGE = """---
+tags:
+  - Everyone
+---
 
-    chunks = chunk_markdown(page)
+<!--
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
+# T
+
+x
+"""
+
+
+def test_chunk_markdown_drops_the_licence_comment_below_front_matter() -> None:
+    chunks = chunk_markdown(LICENCE_BELOW_FRONT_MATTER_PAGE)
 
     assert [chunk.content for chunk in chunks] == ["T\n\nx"], "the comment is no chunk"
 
