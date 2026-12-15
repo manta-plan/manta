@@ -8,8 +8,8 @@ SPDX-License-Identifier: CC-BY-4.0
 
 Local development services, run via [Docker Compose](https://docs.docker.com/compose/).
 
-**Not meant for production.** These compose files are for local dev only — no restart policy (crashes should be visible, not silently healed), default credentials, no backups/replication.
-Production deployment is a separate, not-yet-addressed concern.
+**Not meant for production.** The `compose-dev-*.yaml` files are for local dev only: no restart policy (crashes should be visible, not silently healed), default credentials, no backups/replication.
+The internal test deployment layers `compose-deploy.yaml` on them (see [Deployed instances](#deployed-instances)), but it is still a prototype with no backups, not a production deployment.
 
 ## Usage
 
@@ -36,13 +36,6 @@ To run the backend on the host instead (`uv run manta`), stop its container firs
 The frontend container is on port 80 and `pnpm dev` on 5173, so the two can run side by side.
 
 The app is then at <http://localhost> (port 80, `FRONTEND_PORT`).
-A deploy runs:
-
-```bash
-cd docker
-
-docker compose --env-file ../backend/.env -f compose-dev-fullstack.yaml up --build
-```
 
 The frontend container's Caddy sends every `/quack` request to the user's datarecord session, after the backend's check, so the browser reaches it on the frontend's own origin.
 Caddy reaches the session containers by name, so the frontend must stay on `${DATARECORD_SESSION_NETWORK}` (`manta_sessions`, a network of the compose project).
@@ -58,7 +51,7 @@ See [Test deployment](../docs/contributing/test-deployment.md).
 
 On a deployed instance only the frontend's Caddy publishes ports, 80 and 443.
 `compose-deploy.yaml` drops the dev files' published ports for Postgres,
-SeaweedFS, Prefect, Keycloak and the backend, which use
+the vector Postgres, SeaweedFS, Prefect, Keycloak and the backend, which use
 default credentials; the services still reach each other over the compose
 network. Check it on the VM with `docker ps`: only `frontend` shows `->` port
 mappings.

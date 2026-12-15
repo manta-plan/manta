@@ -12,7 +12,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/), Docker, 
 
 When the backend starts, it applies database migrations, creates the storage bucket, and checks that Prefect is reachable.
 So it needs every service from Docker running first.
-Start them as [step 1 of Development setup](full-stack.md#1-start-the-services) shows, and leave them running.
+Start them as [step 1 of Development setup](full-stack.md#1-start-the-services) shows and leave them running.
 Then open a second terminal in the `backend` folder for the steps below.
 
 --8<-- "backend/README.md:docs-setup"
@@ -31,10 +31,11 @@ curl http://127.0.0.1:8000/v1/health
 ```
 
 The backend is answering on port 8000.
-FastAPI's interactive API docs are at `http://127.0.0.1:8000/docs`, and the [REST API reference](../reference/backend/rest-api.md) lists every route.
+FastAPI's interactive API docs are at `http://127.0.0.1:8000/docs`.
+The [REST API reference](../reference/backend/rest-api.md) lists every route.
 
 ## Next steps
 
-- To run the web app against this backend with live reloading, read [Frontend](frontend.md).
+- To run the web app with live reloading, read [Frontend](frontend.md), which runs the backend in Docker.
 - To change the database schema, run the tests, or lint your code, read [Contributing: Backend](../contributing/backend.md).
 - To stop the services, follow [Stopping](full-stack.md#stopping) on the Full stack page.
