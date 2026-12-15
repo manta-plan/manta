@@ -270,6 +270,7 @@ const BUS_CARRIER =
 const SHED_RULE =
   "Load shed is p_shed, where the dispatch sheds load, plus the output of generators of the project's shedding carrier (`load` by default, the PyPSA-Eur convention).";
 const SHED_AS_SUPPLY = `All load shed counts as supply of the carrier '${LOAD_SHEDDING}'. ${SHED_RULE}`;
+const NOT_SOLD = "Load shed is left out: it is not generated, so it sells nothing.";
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
 const builtIn = (query: Omit<BuiltInQuery, "builtIn" | "sql"> & { sql: string }): BuiltInQuery => ({
@@ -633,6 +634,7 @@ GROUP BY period`,
     weighted: true,
     assumptions: [
       "Generators and storage units while they supply (p > 0), at AC buses, at that bus's marginal price; links that deliver electricity are not counted yet.",
+      NOT_SOLD,
       "`w` is the energy delivered (MWh), so an average over buses weights each by its output.",
       "No snapshot column, so the time filter does not narrow it.",
       LOCATION,
@@ -650,7 +652,7 @@ SELECT t.period, g.bus, g.carrier,
 FROM g
 JOIN t ON t.snapshot = g.snapshot
 JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
-WHERE g.p > 0 AND g.bus_carrier = 'AC'
+WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
 GROUP BY t.period, g.bus, g.carrier`,
   }),
   builtIn({
@@ -665,6 +667,7 @@ GROUP BY t.period, g.bus, g.carrier`,
     weighted: false,
     assumptions: [
       "Generators and storage units while they supply (p > 0), at AC buses, at that bus's marginal price.",
+      NOT_SOLD,
       PER_YEAR,
       LOCATION,
     ],
@@ -680,7 +683,7 @@ SELECT t.period, g.bus, g.carrier, sum(pr.value * g.p * t.w) / 1e6 AS value
 FROM g
 JOIN t ON t.snapshot = g.snapshot
 JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
-WHERE g.p > 0 AND g.bus_carrier = 'AC'
+WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
 GROUP BY t.period, g.bus, g.carrier`,
   }),
   builtIn({
@@ -696,6 +699,7 @@ GROUP BY t.period, g.bus, g.carrier`,
     assumptions: [
       "Costs of generators as in carrier_costs, over the output of the carrier's generators, so it reflects the capacity factor the model chose.",
       "Storage and conversion are not included: only carriers with generators have a value here.",
+      NOT_SOLD,
       ACTIVE_RULE,
     ],
     sql: `
@@ -706,6 +710,7 @@ WITH g AS (
 ), out AS (
     SELECT t.period, g.carrier, sum(g.p * t.w) AS mwh
     FROM g JOIN t ON t.snapshot = g.snapshot
+    WHERE NOT ${isShedding("g")}
     GROUP BY ALL
 ), c AS (
     SELECT period, carrier, cost_type, sum(value) AS eur

@@ -237,4 +237,10 @@ describe("load shed", () => {
       /\.ctype = 'Generator' AND \w\.carrier IS NOT DISTINCT FROM 'VOLL'/,
     );
   });
+
+  it.each(["capture_price", "revenue", "lcoe"])("%s leaves the shedding generators out", (name) => {
+    expect(compile(name, ["p_shed"]), "shed load earns no price").toMatch(
+      /NOT \(g\.ctype = 'Generator' AND g\.carrier IS NOT DISTINCT FROM 'VOLL'\)/,
+    );
+  });
 });
