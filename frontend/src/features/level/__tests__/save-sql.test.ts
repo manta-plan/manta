@@ -98,7 +98,7 @@ describe("reading a draft's parent for a save", () => {
     expect(sqls[2]).toContain("a.snapshot.timestep");
   });
 
-  it("reads a plain datetime snapshot without period", async () => {
+  it("reads the timestep of a snapshot without period", async () => {
     const { handle, sqls } = handleAnswering((sql) => {
       if (sql.includes("attribute_summary"))
         return [{ entity: "w1", attribute: "p_max_pu", constant: null, seriesRows: 1 }];
@@ -122,6 +122,7 @@ describe("reading a draft's parent for a save", () => {
       "",
     );
 
+    expect(sqls.at(-1)).toContain("a.snapshot.timestep");
     expect(sqls.at(-1)).not.toContain("snapshot.period");
   });
 

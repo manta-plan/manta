@@ -7,8 +7,9 @@
 The stores are written with the pinned datarecord itself, as no exported store
 opens with it. Their root revisions are empty and `base` holds the data. A
 connection is a port of an entity, attached to the bus in its `bus` property,
-as datarecord 0.1.0a3 stores write them. The stores differ only in their
-snapshot: a plain one, or one over period and timestep. A third store, `bare`,
+as datarecord 0.1.0a4 stores write them. The stores differ only in their
+snapshot: one over timestep, as a network without investment periods writes it,
+or one over period and timestep. A third store, `bare`,
 holds only an entity dimension, too little for the pypsa-eur pack. The session
 runs as its own process, as in its image, so a native Quack client in this
 process reaches it over the network.
@@ -58,9 +59,12 @@ class Snapshots:
 
 SNAPSHOTS = {
     STORE: Snapshots(
-        dimensions={"snapshot": Dimension(dtype="int")},
-        labels={"snapshot": [0, 1]},
-        at={"snapshot": [0, 1]},
+        dimensions={
+            "timestep": Dimension(dtype="int"),
+            "snapshot": Dimension(over=["timestep"]),
+        },
+        labels={"timestep": [0, 1], "snapshot": [{"timestep": t} for t in (0, 1)]},
+        at={"timestep": [0, 1]},
     ),
     PERIODS: Snapshots(
         dimensions={

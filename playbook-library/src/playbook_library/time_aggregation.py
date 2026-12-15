@@ -39,11 +39,11 @@ class TimeAxis:
 class TimeLabels:
     """How a framework reads the time axis of a record as a frame, and stores it back.
 
-    `axis` gives the time axis of a schema. `frame` gives every step of a record with its
-    properties, in axis order. `stored` reverses `frame` for a schema.
+    `axis` is the time axis. `frame` gives every step of a record with its properties, in
+    axis order. `stored` reverses `frame` for a schema.
     """
 
-    axis: Callable[[Schema], TimeAxis]
+    axis: TimeAxis
     frame: Callable[[RecordLike], pd.DataFrame]
     stored: Callable[[Schema, DuckDBPyConnection, pd.DataFrame], DuckDBPyRelation]
 
@@ -107,7 +107,7 @@ def carry_time_properties(
     A property that `source` declares keeps its value in `source`. Without any to add,
     `source` is returned as it is.
     """
-    axis = labels.axis(source.schema)
+    axis = labels.axis
     own = source.schema.properties.get(axis.dim, {})
     declared = base.schema.properties.get(axis.dim, {})
     carried = {name: spec for name, spec in declared.items() if name not in own}
