@@ -149,7 +149,7 @@ The backend keeps no run state of its own.
 A `runs` row links a run to its Prefect flow run.
 The backend reads the run's state from Prefect on every request, so the two never disagree.
 The cost is that every request about a run waits for Prefect and that the backend cannot list runs by state without asking Prefect.
-The one exception is the example run in a new account's Example project, whose row has a `snapshot` of its state, steps, and logs, because that run never ran in the deployment's Prefect.
+The one exception is the example run in a new account's example project, whose row has a `snapshot` of its state, steps, and logs, because that run never ran in the deployment's Prefect.
 
 The Prefect workers and the block containers never call the backend.
 Because `runner` has no client for the backend's API, a run carries on while the backend restarts.
