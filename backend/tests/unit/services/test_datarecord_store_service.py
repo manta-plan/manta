@@ -84,6 +84,88 @@ def test_list_stores_of_a_project_without_files_is_empty(
     assert result.items == []
 
 
+_PYPSA_EUR_ATTRIBUTION = (
+    "Built with PyPSA-Eur (CC-BY-4.0, The PyPSA-Eur Authors) with this [configuration]"
+    "(https://github.com/open-energy-transition/pypsa-eur/blob/dev/pypsa-eur-datarecords/config/"
+    "test/config.keep-assets-perfect-hr-si.yaml). For the data sources used in PyPSA-Eur, refer "
+    "to the [data inventory]"
+    "(https://pypsa-eur.readthedocs.io/en/latest/data_sources/#data-inventory)."
+)
+
+
+@pytest.mark.parametrize(
+    ("store", "description"),
+    [
+        (
+            "HRV-SVN-aggregated",
+            "The model the perfect-foresight solve receives, and its results. "
+            f"{_PYPSA_EUR_ATTRIBUTION} "
+            "Processed by the Manta team (CC-BY-4.0, Manta contributors).",
+        ),
+        (
+            "HRV-SVN-full-res",
+            f"Unsolved, for the weather year 2013 only. {_PYPSA_EUR_ATTRIBUTION}",
+        ),
+        (
+            "HRV-SVN-full-res-incl-results",
+            "Inputs for the weather year 2013, and the results of one "
+            f"capacity-expansion-plus-dispatch run. {_PYPSA_EUR_ATTRIBUTION} "
+            "Processed by the Manta team (CC-BY-4.0, Manta contributors).",
+        ),
+        (
+            "ac-dc-meshed",
+            "A small example that solves in under a second. From the [PyPSA documentation]"
+            "(https://docs.pypsa.org/latest/examples/ac-dc-lopf/) (CC-BY-4.0, PyPSA Contributors).",
+        ),
+        (
+            "model-energy",
+            "A single-node capacity expansion example. From the [PyPSA documentation]"
+            "(https://docs.pypsa.org/latest/examples/capacity-expansion-planning-single-node/) "
+            "(CC-BY-4.0, PyPSA Contributors).",
+        ),
+    ],
+)
+def test_list_stores_describes_an_example_store_with_its_attribution(
+    store, description, workspace, project, tmp_path, mock_db_class
+) -> None:
+    # Given
+    (tmp_path / str(project.uuid) / store).mkdir(parents=True)
+    (tmp_path / str(project.uuid) / store / "store.json").write_text(
+        json.dumps({"label": "Example", "description": "Without attribution.", "references": {}})
+    )
+    service = _service(workspace, tmp_path, project, mock_db_class)
+
+    # When
+    result = service.list_stores(project.uuid, user=_user())
+
+    # Then
+    assert result.items == [
+        DatarecordStoreResult(name=store, label="Example", description=description)
+    ], "an example store's description carries its attribution, whatever its store.json says"
+
+
+@pytest.mark.parametrize("description", ["Its own description.", None])
+def test_list_stores_keeps_the_description_of_any_other_store(
+    description, workspace, project, tmp_path, mock_db_class
+) -> None:
+    # Given
+    (tmp_path / str(project.uuid) / "open-tyndp-NT-cy2009-cba").mkdir(parents=True)
+    (tmp_path / str(project.uuid) / "open-tyndp-NT-cy2009-cba" / "store.json").write_text(
+        json.dumps({"label": "TYNDP", "description": description, "references": {}})
+    )
+    service = _service(workspace, tmp_path, project, mock_db_class)
+
+    # When
+    result = service.list_stores(project.uuid, user=_user())
+
+    # Then
+    assert result.items == [
+        DatarecordStoreResult(
+            name="open-tyndp-NT-cy2009-cba", label="TYNDP", description=description
+        )
+    ]
+
+
 def test_list_revisions_returns_revisions_and_references(
     workspace, project, tmp_path, mock_db_class, build_datarecord_store
 ) -> None:
