@@ -137,7 +137,9 @@ describe("built-in queries", () => {
       expect(sqlOf(name), `${name} takes -p for links`).toMatch(
         /CASE WHEN \w+\.ctype IN \('Generator', 'StorageUnit', 'Store', 'Load'\)[\s\S]*?ELSE -p\.value END/,
       );
-      expect(sqlOf(name), `${name} decides by type, not port`).not.toMatch(/ctype = 'Link' THEN -p/);
+      expect(sqlOf(name), `${name} decides by type, not port`).not.toMatch(
+        /ctype = 'Link' THEN -p/,
+      );
     },
   );
 
