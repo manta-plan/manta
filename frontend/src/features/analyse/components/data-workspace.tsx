@@ -196,7 +196,7 @@ function useShownRead<T>(read: (handle: RecordHandle) => Promise<T>, key: string
       return { value, seconds: (performance.now() - started) / 1000 };
     },
     false,
-    false,
+    null,
     false,
   );
   if (data) return { status: "done", data: data.value, seconds: data.seconds };
