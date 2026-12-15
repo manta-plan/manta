@@ -30,8 +30,9 @@ const COUNTER_FROM = 0.8;
 
 const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-// Typing speed for the greeting, in characters per second.
-const TYPE_RATE = 80;
+// How long the greeting takes to type out, whatever its length: quick enough to
+// read as near-instant, slow enough that the typing still shows.
+const TYPE_DURATION_MS = 600;
 
 /**
  * Types `text` out once on mount, with a caret. The untyped rest is laid out
@@ -47,7 +48,10 @@ function TypewriterText({ text }: { text: string }) {
     if (!typing) return;
     const start = performance.now();
     let frame = requestAnimationFrame(function tick(now) {
-      const next = Math.min(text.length, Math.floor(((now - start) / 1000) * TYPE_RATE));
+      const next = Math.min(
+        text.length,
+        Math.floor(((now - start) / TYPE_DURATION_MS) * text.length),
+      );
       setCount(next);
       if (next < text.length) frame = requestAnimationFrame(tick);
     });
@@ -83,15 +87,30 @@ function citationLabel(title: string, heading: string) {
   return `${title} · ${heading}`;
 }
 
-function CitationLink({ url, children }: { url: string; children: string }) {
+/**
+ * The address a source opens, or null when `url` is neither a page of Manta's docs, as a path
+ * such as `user-guide/concepts.md#scenario`, nor a full address on docs.pypsa.org.
+ */
+function citationHref(url: string) {
+  if (/^https:\/\/docs\.pypsa\.org\/[\w.\-/]*(#.*)?$/.test(url)) return url;
+
   const match = /^((?:[\w-]+\/)*)([\w-]+)\.md(#.*)?$/.exec(url);
-  if (!match) return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+  if (!match) return null;
 
   const [, directory, page, fragment = ""] = match;
   const path = page === "index" ? directory : `${directory}${page}/`;
+  return `${DOCUMENTATION_URL}${path}${fragment}`;
+}
+
+function CitationLink({ url, children }: { url: string; children: string }) {
+  const href = citationHref(url);
+  if (href === null) {
+    return <span className="min-w-0 break-words">{children} (link unavailable)</span>;
+  }
+
   return (
     <a
-      href={`${DOCUMENTATION_URL}${path}${fragment}`}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       className="text-accent-200 hover:text-surface-50 min-w-0 break-words underline underline-offset-2"

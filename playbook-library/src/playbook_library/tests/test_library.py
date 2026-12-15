@@ -815,6 +815,16 @@ def test_load_shedding_meets_the_demand_fixed_capacities_cannot(
     assert p["value"].sum() * 1e-3 == pytest.approx(shed)
 
 
+def test_dispatch_can_switch_off_configured_load_shedding(single_period):
+    expanded = _run(OvernightCapacityExpansion, {}, single_period)
+    settings = {"add_load_shedding": False, "load_shedding": {"marginal_cost": 42.0}}
+
+    result = _dispatch(expanded, preparation=settings)
+
+    assert result.ancestry() == [*expanded.ancestry(), result.id]
+    assert "bus load shedding" not in to_network(result).generators.index
+
+
 def test_load_shedding_refuses_a_revision_selected_to_a_scenario(
     new_single_period_network, store_revision
 ):

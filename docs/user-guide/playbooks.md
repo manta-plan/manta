@@ -17,7 +17,7 @@ It then passes a new version of the model to the next block or back to the app.
 An **input** is a value that you set for the whole playbook, such as the expansion mode.
 An input can switch a block on or off, so one playbook can cover several ways of running a study.
 
-Manta includes the `capacity-expansion-plus-dispatch` playbook.
+Manta includes the **Long term + short term planning** playbook.
 It aggregates the time series, optimises capacity expansion decisions, and then runs a rolling horizon dispatch optimisation to verify them.
 
 ```mermaid
@@ -49,7 +49,7 @@ Whichever expansion mode runs, a rolling horizon dispatch at hourly resolution f
 The dispatch covers the one investment period that the dispatch period input names, 2050 by default.
 With the overnight mode, the expansion optimises capacities for that same period.
 
-The `capacity-expansion` playbook stops after the capacity expansion, with no dispatch.
+The **Long-term planning** playbook stops after the capacity expansion, with no dispatch.
 It has the same expansion mode and time segments inputs and merges the same buses and assets.
 
 An optimisation can group buses, assets, or snapshots and solve the model at that coarser resolution.
@@ -119,7 +119,12 @@ We maintain the following core blocks and playbooks in the Manta project:
 
 ### Playbooks
 
-#### capacity-expansion
+Each heading below is the `name` that the app shows for a playbook.
+The REST API and the runs it lists use the playbook's id instead, which is the stem of its filename: `capacity-expansion` for `capacity-expansion.yaml`.
+A playbook may also have a one-sentence `description`, which the app shows beside its name.
+For every key of a playbook document, see [the playbook syntax](../reference/playbook/syntax.md).
+
+#### Long-term planning { #capacity-expansion }
 
 === "Description"
 
@@ -131,15 +136,15 @@ We maintain the following core blocks and playbooks in the Manta project:
 === "Implementation"
 
     ```yaml
-    --8<-- "playbook-library/src/playbook_library/playbooks/capacity_expansion.yaml"
+    --8<-- "playbook-library/src/playbook_library/playbooks/capacity-expansion.yaml"
     ```
 
-#### capacity-expansion-plus-dispatch
+#### Long term + short term planning { #capacity-expansion-plus-dispatch }
 
 === "Description"
 
     A multi-step playbook, presented earlier on this page under [what a playbook is made of](#what-a-playbook-is-made-of).
-    It runs the same steps as the `capacity-expansion` playbook, then the rolling horizon dispatch block.
+    It runs the same steps as the **Long-term planning** playbook, then the rolling horizon dispatch block.
     Together, these steps represent a simple integrated planning study.
     The capacity expansion optimises the future capacities of a simplified version of a large model, aggregated over time, space, and assets.
     The dispatch then runs a more highly resolved model, with the capacities fixed to their optimal values.
@@ -149,5 +154,5 @@ We maintain the following core blocks and playbooks in the Manta project:
 === "Implementation"
 
     ```yaml
-    --8<-- "playbook-library/src/playbook_library/playbooks/capacity_expansion_plus_dispatch.yaml"
+    --8<-- "playbook-library/src/playbook_library/playbooks/capacity-expansion-plus-dispatch.yaml"
     ```

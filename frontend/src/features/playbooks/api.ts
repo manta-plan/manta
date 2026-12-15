@@ -14,16 +14,16 @@ export async function listPlaybooks() {
   return getJson<ListPlaybooksResponse>("/v1/playbooks");
 }
 
-export async function getPlaybook(playbookName: string) {
-  return getJson<PlaybookDetail>(`/v1/playbooks/${encodeURIComponent(playbookName)}`);
+export async function getPlaybook(playbookId: string) {
+  return getJson<PlaybookDetail>(`/v1/playbooks/${encodeURIComponent(playbookId)}`);
 }
 
 export async function validatePlaybookConfig(
-  playbookName: string,
+  playbookId: string,
   request: ValidatePlaybookConfigRequest,
 ) {
   return postJson<ValidatePlaybookConfigResponse>(
-    `/v1/playbooks/${encodeURIComponent(playbookName)}/validate`,
+    `/v1/playbooks/${encodeURIComponent(playbookId)}/validate`,
     request,
   );
 }

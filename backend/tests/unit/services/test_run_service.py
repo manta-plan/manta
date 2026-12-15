@@ -206,13 +206,13 @@ def test_create_run_persists_a_run_and_returns_its_dto(
     assert result.playbook == _LIBRARY_PLAYBOOK
     assert result.created_at == db.created_at
 
-    # ...and what actually reaches Prefect is the playbook resolved by name, the
+    # ...and what actually reaches Prefect is the playbook resolved by id, the
     # inputs as given (none, so the runner takes each default), the record as plain
     # data, and the catalogue encoded
     # as a JSON string (never a dict — see runner.flows.catalogue_parameter).
     assert dispatch.call_args.args[0] == run_service_module.PLAYBOOK_DEPLOYMENT
     parameters = dispatch.call_args.kwargs["parameters"]
-    assert parameters["playbook"]["name"] == _LIBRARY_PLAYBOOK
+    assert parameters["playbook"]["name"] == library_playbooks()[_LIBRARY_PLAYBOOK].doc.name
     assert parameters["inputs"] == {}
     assert parameters["revision"] == {"store": _store_url(project), "id": str(_REVISION_UUID)}
     assert isinstance(parameters["catalogue"], str)
@@ -1501,7 +1501,8 @@ def test_get_run_logs_of_a_step_the_playbook_does_not_have_raises_404(
 def test_a_run_of_a_playbook_the_library_no_longer_ships_still_reads_back(
     monkeypatch: pytest.MonkeyPatch, mock_db_class
 ) -> None:
-    # Given a run stored under a playbook name the library no longer has
+    # Given a run stored under a playbook id the library no longer has, dispatched
+    # before playbooks had a description
     project = _existing_project()
     user = _existing_user()
     run = _existing_run(project)
@@ -2470,7 +2471,8 @@ def _store_json(scenario_revision: UUID, **extra_references: dict) -> dict:
 
 
 class _PublishingService:
-    """A RunService over a fake storage, publishing into fake reference and store services."""
+    """A RunService over a fake storage, publishing into fake reference and store services.
+    The project's runs are the run of `db` and `earlier` runs created before it."""
 
     def __init__(
         self,
@@ -2479,12 +2481,23 @@ class _PublishingService:
         meta_kinds: dict[str, str] | None = None,
         missing: frozenset[str] = frozenset(),
         extra: dict | None = None,
+        earlier: int = 0,
     ) -> None:
+        self.db = db
+        self.earlier = earlier
         self.service = RunService(
             db=db, storage=_FakeStorage(missing), user_service=UserService(db)
         )
+        self.service._list_project_runs = self._project_runs
         self.references = _FakeReferenceService(extra)
         self.stores = _FakeStoreService(store_file, meta_kinds or {})
+
+    def _project_runs(self, project_id: int) -> list[Run]:
+        run = self.db.query(Run).one_or_none()
+        earlier = [_existing_run(self.db.query(Project).one_or_none()) for _ in range(self.earlier)]
+        for minutes, earlier_run in enumerate(earlier, start=1):
+            earlier_run.created_at = run.created_at - timedelta(minutes=minutes)
+        return [run, *earlier]
 
     def publish_results(self, project_uuid: UUID, run_uuid: UUID, user):
         return self.service.publish_results(
@@ -2535,14 +2548,16 @@ _ALL_STEPS = {
 }
 
 
+@pytest.mark.parametrize(("earlier", "number"), [(0, 1), (2, 3)])
 def test_publish_results_adds_a_reference_for_each_completed_result_step(
-    monkeypatch: pytest.MonkeyPatch, mock_db_class
+    monkeypatch: pytest.MonkeyPatch, mock_db_class, earlier: int, number: int
 ) -> None:
-    # Given a completed run with a clustering, an expansion and a dispatch step
+    # Given a completed run with a clustering, an expansion and a dispatch step, after
+    # `earlier` runs of the same scenario
     project, run, db, _client, block_runs, artifacts = _publish_setup(
         monkeypatch, mock_db_class, "COMPLETED", _ALL_STEPS
     )
-    service, references = _publishing_service(db, _store_json(uuid4()))
+    service, references = _publishing_service(db, _store_json(uuid4()), earlier=earlier)
 
     # When
     result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
@@ -2555,7 +2570,8 @@ def test_publish_results_adds_a_reference_for_each_completed_result_step(
     outputs = {a.flow_run_id: UUID(json.loads(a.data)[0]["id"]) for a in artifacts}
     overnight = added[f"base/expansion_overnight-{short}"]
     assert overnight.revision == outputs[block_runs[1].id]
-    assert overnight.label == f"Base case: Overnight capacity expansion (run {short})"
+    assert overnight.label == f"Run #{number} (step: Overnight capacity expansion)"
+    assert overnight.description == f"Long term + short term planning, run {short}"
     assert overnight.base == "base"
     assert (overnight.kind, overnight.run, overnight.step) == (
         "result",
@@ -2563,7 +2579,7 @@ def test_publish_results_adds_a_reference_for_each_completed_result_step(
         "expansion_overnight",
     )
     dispatch = added[f"base/dispatch-{short}"]
-    assert dispatch.label == f"Base case: Rolling horizon dispatch (run {short})"
+    assert dispatch.label == f"Run #{number} (step: Rolling horizon dispatch)"
     assert dispatch.step == "dispatch"
     assert [(r.name, r.revision, r.step) for r in result.results] == [
         (name, ref.revision, ref.step) for name, ref in added.items()
@@ -2658,10 +2674,9 @@ def test_publish_results_names_the_scenario_the_run_started_from(
     # When
     result = service.publish_results(project.uuid, run.uuid, user=_existing_user())
 
-    # Then the results are based on that scenario and labelled after it
+    # Then the results are based on that scenario
     assert {r.base for r in result.results} == {"base/other"}
     assert result.results[0].name.startswith("base/other/expansion_overnight-")
-    assert result.results[0].label.startswith("Other: ")
 
 
 def test_publish_results_names_the_stored_scenario_after_it_moved_on(
@@ -3094,6 +3109,27 @@ def test_a_stored_scenario_wins_over_the_one_that_points_to_the_revision(
 
     # Then
     assert run.scenario == "base/other"
+
+
+def test_a_run_whose_scenario_is_gone_is_numbered_under_the_scenario_of_its_revision(
+    monkeypatch: pytest.MonkeyPatch, mock_db_class
+) -> None:
+    # Given a run of the root scenario, and a later one whose scenario was deleted
+    project = _existing_project()
+    runs, flow_runs = _runs_of(project, _REVISION_UUID, _REVISION_UUID)
+    runs[0].scenario = "base"
+    runs[1].scenario = "base/deleted"
+    service, stores = _placing_service(
+        monkeypatch, mock_db_class, project, runs, flow_runs, _store_json(_OTHER_REVISION)
+    )
+
+    # When
+    result = _list(service, project, stores)
+
+    # Then
+    assert [(run.scenario, run.number) for run in result.items] == [("base", 1), ("base", 2)], (
+        "a run is numbered under the scenario it would be published under"
+    )
 
 
 def test_a_run_from_a_revision_no_scenario_points_to_has_no_scenario_or_number(

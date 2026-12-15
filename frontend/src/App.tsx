@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { Redirect, Route, Switch } from "wouter";
 import { SWRConfig } from "swr";
 import { AppToasts } from "./components/app-toasts";
+import { DeploymentBanner } from "./features/deployment/deployment-banner";
 import { BetaLimitsDialog } from "./features/beta/beta-limits";
 import { useSessionUser } from "./features/auth/session";
 import { ChatProvider } from "./features/project/components/ai-chat-view";
@@ -19,6 +20,15 @@ import { recordSWRConfig } from "./features/project/lib/record-data";
 import { ProjectPage } from "./pages/project";
 
 function App() {
+  return (
+    <>
+      <AppRoutes />
+      <DeploymentBanner />
+    </>
+  );
+}
+
+function AppRoutes() {
   const user = useSessionUser();
   const theme = useAppStore((state) => state.theme);
 

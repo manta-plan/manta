@@ -125,7 +125,7 @@ describe("saving from the store", () => {
   it("drops a saved draft whose playbook is gone once the playbooks load", async () => {
     useRunsStore.setState({ drafts: [draft("keep", "project-1", "here"), draft("gone")] });
     vi.mocked(playbooksApi.listPlaybooks).mockResolvedValue({
-      items: [{ name: "here" }],
+      items: [{ id: "here" }],
     } as Awaited<ReturnType<typeof playbooksApi.listPlaybooks>>);
 
     await useRunsStore.getState().loadPlaybooks();

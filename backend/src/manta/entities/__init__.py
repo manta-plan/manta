@@ -9,6 +9,7 @@ from manta.entities.datarecord_session import (
     DatarecordSessionStatus,
 )
 from manta.entities.doc_chunk import DocChunk
+from manta.entities.instance import Instance
 from manta.entities.project import Project
 from manta.entities.run import Run
 from manta.entities.saved_element import SavedElement
@@ -20,6 +21,7 @@ __all__ = [
     "DatarecordSession",
     "DatarecordSessionStatus",
     "DocChunk",
+    "Instance",
     "Project",
     "Run",
     "SavedElement",

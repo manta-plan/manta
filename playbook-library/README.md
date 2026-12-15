@@ -123,12 +123,12 @@ Keep PyPSA imports inside the block modules.
 
 1. Write it as a YAML document in `playbooks/`.
    For the format, see [the playbook syntax](../docs/reference/playbook/syntax.md).
-   For a real playbook, see `capacity_expansion_plus_dispatch.yaml`.
+   For a real playbook, see `capacity-expansion-plus-dispatch.yaml`.
 2. Write in the step's `with` the settings that make the playbook what it is, such as the aggregation each solve uses.
    A run can replace a value written there, but not one that `with` sets through an input expression.
    A run can also give every other setting of the block.
 3. Declare an input for a value that decides which steps run, or that several steps share.
-   `capacity_expansion_plus_dispatch.yaml` declares `solver_name`, and the `with` of each optimisation step reads it, so one input sets the solver of every step.
+   In `capacity-expansion-plus-dispatch.yaml`, the `with` of each optimisation step reads the input `solver_name`, so one input sets the solver of every step.
    Give an input a default only if it suits any model.
    Leave out the default of an input that depends on the model, and write the steps to run without it.
    Do not ship any other default settings: every setting a run does not give is the default of its block.

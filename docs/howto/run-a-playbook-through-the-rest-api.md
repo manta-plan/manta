@@ -51,6 +51,10 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
+   Each playbook has an `id`, the stem of its filename, such as `capacity-expansion`.
+   The requests below take that id.
+   Its [`name`](../reference/playbook/syntax.md#name) is the text the app shows.
+   Its [`description`](../reference/playbook/syntax.md#description) is an empty string when the playbook has none.
    The detail has the playbook's inputs, its `default_settings`, its steps under `doc`, and the settings schema of each block under `blocks`:
 
    ```bash
@@ -96,7 +100,7 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    curl -s -X POST http://localhost:8000/v1/runs \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "73b66d48-cdda-4822-b2e8-94da05279654"}}'
+     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"id": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "73b66d48-cdda-4822-b2e8-94da05279654"}}'
    ```
 
    Copy the returned `uuid` as `RUN_UUID`.

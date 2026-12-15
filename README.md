@@ -52,7 +52,7 @@ All configuration comes from [`backend/.env`](https://github.com/manta-plan/mant
 
 The first run takes a while, because Docker builds the images and the backend downloads the example data on its first boot and puts it in SeaweedFS.
 Wait until the `frontend` container has started.
-Once the download has finished, each new account gets an Example project with a copy of the example data records.
+Once the download has finished, each new account gets a project named **Croatia & Slovenia future energy plan** with a copy of the example data records.
 
 ### 3. Open Manta
 
@@ -176,11 +176,11 @@ This explains what you see in the app:
 - A project opens the data record it names, else `HRV-SVN-full-res-incl-results`, else its first.
   The backend copied the example data records into the project when it created the project.
   `HRV-SVN-full-res-incl-results` holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references that Inspect and Analyse show.
-- The Example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
+- The example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
   The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
-- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
-  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country`, and assets by `technology_group`.
+- The Run tab offers the two library playbooks, **Long-term planning** (`capacity-expansion`) and **Long term + short term planning** (`capacity-expansion-plus-dispatch`).
+  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
   The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
@@ -197,7 +197,8 @@ This explains what you see in the app:
 ### 3. Walk through the app
 
 1. **Log in** at `http://localhost` as `manta-admin` with password `manta-admin`, or choose **Continue as guest**.
-2. **Open the existing project**, "Example project", from the Projects page.
+2. Open **Croatia & Slovenia future energy plan** from the Projects page.
+   Older accounts may still see **Example project**.
 3. **Explore Build.** Click through the Record tree, a tile, or a table cell to open level pages, and open the table, the map, and the chart full screen.
    Everything here only reads.
 4. **Draft a scenario.** In the Scenarios panel, click **+** to create a scenario, and on a level page click **Change…** in the toolbar to add a change to it.
@@ -210,7 +211,7 @@ This explains what you see in the app:
    A multiply or add on many entities that hold a time series is large, so the panel first says how long the save takes, over 2 MB, and refuses one over 25 MB.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `capacity-expansion-plus-dispatch`
+   - Playbook: **Long term + short term planning**
    - Expansion mode: `overnight`
    - Dispatch period: `2050`
 
@@ -218,7 +219,7 @@ This explains what you see in the app:
    This opens a draft run with its steps (blocks).
    With the overnight mode, the myopic and perfect foresight expansion steps do not run.
 
-   On the Example project, merging the buses by `country` gives two regions, Croatia and Slovenia.
+   On the example project, merging the buses by `country` gives two regions, Croatia and Slovenia.
    The capacity expansion solves by the 730 segments, and the rolling horizon dispatch solves every hour of 2050.
    Leave the steps at their defaults.
    Click a step to open its settings below the flow diagram.

@@ -232,8 +232,30 @@ describe("AiChatPanel", () => {
     expect(html).toContain(">Manta</a>");
   });
 
+  it("links a PyPSA source to its section on docs.pypsa.org", () => {
+    const url = "https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#capacity";
+    const html = render({
+      chat: chatAfter(
+        {
+          type: "citation",
+          index: 1,
+          title: "PyPSA: Generators",
+          heading_path: "Generators > Capacity",
+          url,
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources).toContain(`href="${url}"`);
+    expect(sources).toContain(">PyPSA: Generators · Generators &gt; Capacity</a>");
+  });
+
   it.each([
     "https://example.org/page.md",
+    "https://docs.pypsa.org.example.org/v1.4.0/user-guide/",
+    "http://docs.pypsa.org/v1.4.0/user-guide/",
     "//example.org/page.md",
     "javascript:alert(1)",
     "/page.md",

@@ -12,7 +12,7 @@ SPDX-License-Identifier: CC-BY-4.0
 # Run your first analysis
 
 This guide shows how to answer a planning question in the web app, from a first look at the model to a dashboard that compares two results.
-You need a Manta account and you will use the **Example project** that Manta creates when you first sign in.
+You need a Manta account and will use **Croatia & Slovenia future energy plan**, the example project that Manta creates when you first sign in.
 
 The example project holds a model of the power system of Croatia and Slovenia, with 32 substations, hourly data for one weather year, and the investment periods 2030, 2040, and 2050.
 In 2050 the model allows no CO2 emissions, so the cheapest system must rely on renewable energy and storage.
@@ -23,7 +23,8 @@ In this guide, you will follow the four tabs of a project: **Build**, **Run**, *
 
 ## Look at the model
 
-1. On the **Projects** page, select **Example project**.
+1. On the **Projects** page, select **Croatia & Slovenia future energy plan**.
+   Older accounts may still see **Example project**.
    The **Build** tab opens on the page **All entities**, with the base case of the model.
    The map shows the 32 locations of the model, the lines between them, and the existing assets.
    These assets are grouped together until you zoom in.

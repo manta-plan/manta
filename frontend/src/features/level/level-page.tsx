@@ -410,7 +410,7 @@ function SourceNote() {
       {stage === "inspect" && result && (
         <>
           {" "}
-          · results of <span className="text-surface-300">{result.label}</span>
+          · Results of: <span className="text-surface-300">{result.label}</span>
         </>
       )}
     </span>

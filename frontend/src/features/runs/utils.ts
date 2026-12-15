@@ -4,6 +4,13 @@
 
 import { format } from "date-fns";
 
+const RUN_ID_LENGTH = 8;
+
+/** The start of a run's uuid, as the backend names the run in the labels of its results. */
+export function shortRunId(uuid: string): string {
+  return uuid.slice(0, RUN_ID_LENGTH);
+}
+
 export function formatRunStartedAt(startedAt: string) {
   return format(new Date(startedAt), "MMM d, HH:mm");
 }
