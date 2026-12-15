@@ -71,7 +71,7 @@ function HowAnalyseWorks() {
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="How Analyse works">
         <div className="flex items-center gap-1">
-          <OverviewTourButton onClick={startAnalyseWorkspaceTour} />
+          <OverviewTourButton onClick={() => startAnalyseWorkspaceTour()} />
         </div>
       </OverviewSectionHeader>
       <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr] lg:divide-x lg:divide-y-0">
