@@ -148,6 +148,66 @@ describe("expanding the changes of a draft", () => {
     expect(operations.map((operation) => operation.values)).toEqual([[2], [3]]);
   });
 
+  it.each([
+    ["multiply", 10, [20]],
+    ["set", 0, [0]],
+  ] as const)(
+    "%s by %d active in 2040 rewrites only that period's snapshots of a series",
+    (op, value, values) => {
+      const active = { ...filter, periods: ["2040"], scope: "active" as const };
+      const { operations } = expandChanges(
+        [change("a", op, value, active, "p_max_pu")],
+        base(
+          { a: ["w1", "g1"] },
+          {
+            [storedKey("w1", "p_max_pu")]: {
+              series: [
+                { period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] },
+                { period: 2040, timesteps: ["2040-01-01T00:00:00"], values: [2] },
+              ],
+            },
+            [storedKey("g1", "p_max_pu")]: { constant: 0.5 },
+          },
+        ),
+      );
+
+      expect(operations, "a constant changes whole; the series only in 2040").toEqual([
+        {
+          op: "set",
+          name: "p_max_pu",
+          at: { entity: ["g1"] },
+          values: [op === "set" ? 0 : 5],
+        },
+        {
+          op: "set",
+          name: "p_max_pu",
+          at: { entity: "w1", period: 2040, timestep: ["2040-01-01T00:00:00"] },
+          values,
+        },
+      ]);
+    },
+  );
+
+  it("starts a later change from the whole series an earlier period-only change left", () => {
+    const active = { ...filter, periods: ["2040"], scope: "active" as const };
+    const { operations } = expandChanges(
+      [change("a", "multiply", 10, active, "p_max_pu"), change("b", "add", 1, filter, "p_max_pu")],
+      base(
+        { a: ["w1"], b: ["w1"] },
+        {
+          [storedKey("w1", "p_max_pu")]: {
+            series: [
+              { period: 2030, timesteps: ["2030-01-01T00:00:00"], values: [1] },
+              { period: 2040, timesteps: ["2040-01-01T00:00:00"], values: [2] },
+            ],
+          },
+        },
+      ),
+    );
+
+    expect(operations.map((operation) => operation.values)).toEqual([[20], [2], [21]]);
+  });
+
   it("splits a change into operations of at most the limit, keeping values aligned", () => {
     const count = MAX_VALUES_PER_OPERATION + 5;
     const entities = Array.from({ length: count }, (_, index) => `g${index}`);

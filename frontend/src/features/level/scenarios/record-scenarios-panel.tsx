@@ -29,13 +29,13 @@ import { hasUnsavableChange, NEW_ENTITY_UNSAVABLE } from "../../project/lib/draf
 import {
   describeNewEntity,
   describeOp,
+  filterScope,
   type DraftChange,
   type DraftScenario,
 } from "../../project/lib/draft-scenarios";
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
-import { filterWords, opWords, plural } from "./change-wording";
-import { inPeriod } from "../level-sql";
+import { filterWords, opWords, periodWords, plural } from "./change-wording";
 import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
 import { loadDraftBase } from "./save-sql";
@@ -357,7 +357,7 @@ function DraftRows({
   const saveDraftToProject = useProjectStore((s) => s.saveDraftToProject);
   const dismissDraftSave = useProjectStore((s) => s.dismissDraftSave);
   const save = useProjectStore((s) => s.draftSaves[draft.id]);
-  const { period } = usePeriods();
+  const { names: periodNames, period } = usePeriods();
   const saving = save?.saving === true;
   const unsavable = hasUnsavableChange(draft);
   const count = draft.changes.length;
@@ -423,7 +423,7 @@ function DraftRows({
               ? undefined
               : () =>
                   void saveDraftToProject(draft.id, (handle) =>
-                    loadDraftBase(handle, draft.changes, period),
+                    loadDraftBase(handle, draft.changes, periodNames, period),
                   ),
             saving
               ? "in progress"
@@ -445,7 +445,7 @@ function DraftRows({
             onClick={() =>
               void saveDraftToProject(
                 draft.id,
-                (handle) => loadDraftBase(handle, draft.changes, period!),
+                (handle) => loadDraftBase(handle, draft.changes, periodNames, period!),
                 true,
               )
             }
@@ -521,6 +521,7 @@ function DraftChangeRow({
   const openEntityDialog = useProjectStore((s) => s.openEntityDialog);
   const removeDraftChange = useProjectStore((s) => s.removeDraftChange);
   const openRecordPage = useOpenRecordPage();
+  const periodNames = usePeriods().names;
   const unit =
     change.kind === "attribute"
       ? (record?.info.manifest.attributes[change.attribute]?.unit ?? undefined)
@@ -568,8 +569,8 @@ function DraftChangeRow({
     );
   } else {
     const matched = figures?.matches[change.id];
-    const group = `${filterWords(change.target, carrierLabel)} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
-    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")} ${change.target.period === undefined ? "in the period shown" : `counted${inPeriod(change.target.period)}`}`}`;
+    const group = `${filterWords(change.target, carrierLabel)}${periodWords(filterScope(change.target), change.target.periods, periodNames)} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
+    what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")}`}`;
     body = (
       <>
         <span className="text-warn-500 shrink-0 font-mono">~</span>

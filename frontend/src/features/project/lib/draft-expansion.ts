@@ -5,6 +5,7 @@
 import type { CommitLabel, SetOperation } from "./record-server/api";
 import {
   applyChanges,
+  filterScope,
   type DraftAttributeChange,
   type DraftChange,
   type DraftChangeTarget,
@@ -57,6 +58,17 @@ export function matchedEntities(
   return target.kind === "entity" ? [target.entity] : (base.matches[change.id] ?? []);
 }
 
+/**
+ * The periods whose snapshots a change rewrites in a series: those of a filter active in them.
+ * Null, for every other change, rewrites the whole series. A constant always changes whole.
+ */
+export function seriesPeriods(change: Pick<DraftAttributeChange, "target">): Set<string> | null {
+  const { target } = change;
+  return target.kind === "filter" && filterScope(target) === "active" && target.periods
+    ? new Set(target.periods)
+    : null;
+}
+
 function chunked<T>(items: readonly T[], size: number): T[][] {
   const parts: T[][] = [];
   for (let start = 0; start < items.length; start += size)
@@ -106,18 +118,26 @@ function setSeries(attribute: string, entity: string, blocks: SeriesBlock[]): Se
 const finite = (value: number | null): value is number => value !== null && Number.isFinite(value);
 
 /**
- * The series after the change, value by value; null when a value comes out as
- * no finite number, which the session refuses.
+ * The series after the change, value by value, and the blocks it changed: those of `periods`, or
+ * every block when that is null or the record has no periods. Null when a value comes out as no
+ * finite number, which the session refuses.
  */
 function changedSeries(
   blocks: SeriesBlock[],
   change: Pick<DraftAttributeChange, "op" | "value">,
-): SeriesBlock[] | null {
-  const changed = blocks.map((block) => ({
-    ...block,
-    values: block.values.map((value) => applyChanges(value, [change])),
-  }));
-  return changed.every((block) => block.values.every(finite)) ? (changed as SeriesBlock[]) : null;
+  periods: Set<string> | null,
+): { blocks: SeriesBlock[]; changed: SeriesBlock[] } | null {
+  const changing = (period: SeriesBlock["period"]) =>
+    periods === null || period === null || periods.has(String(period));
+  const after = blocks.map((block) =>
+    changing(block.period)
+      ? { ...block, values: block.values.map((value) => applyChanges(value, [change])) }
+      : block,
+  );
+  const changed = after.filter((block) => changing(block.period));
+  return changed.every((block) => block.values.every(finite))
+    ? { blocks: after as SeriesBlock[], changed: changed as SeriesBlock[] }
+    : null;
 }
 
 /**
@@ -125,8 +145,10 @@ function changedSeries(
  * later change on an entity's attribute starts from what the earlier ones
  * left, so a `multiply` after a `set` multiplies the set value. Within one
  * `multiply` or `add`, the constants come first, as one operation, then each
- * series. New-entity changes are not expanded: a draft that has one cannot be
- * saved.
+ * series. A filter change active in some periods rewrites only their
+ * snapshots of a series, so even its `set` reads the series first (see
+ * `seriesPeriods`). New-entity changes are not expanded: a draft that has one
+ * cannot be saved.
  */
 export function expandChanges(changes: DraftChange[], base: DraftBase): Expansion {
   const current = new Map<string, StoredAttribute | undefined>();
@@ -141,8 +163,9 @@ export function expandChanges(changes: DraftChange[], base: DraftBase): Expansio
     if (change.kind !== "attribute") continue;
     const { attribute, op, value } = change;
     const entities = matchedEntities(change, base);
+    const periods = seriesPeriods(change);
 
-    if (op === "set") {
+    if (op === "set" && periods === null) {
       for (const entity of entities) current.set(storedKey(entity, attribute), { constant: value });
       operations.push(...setEntities(attribute, entities, value));
       continue;
@@ -153,10 +176,10 @@ export function expandChanges(changes: DraftChange[], base: DraftBase): Expansio
     for (const entity of entities) {
       const before = stored(entity, attribute);
       if (before && "series" in before) {
-        const blocks = changedSeries(before.series, change);
-        if (blocks) {
-          current.set(storedKey(entity, attribute), { series: blocks });
-          series.push({ entity, blocks });
+        const after = changedSeries(before.series, change, periods);
+        if (after) {
+          current.set(storedKey(entity, attribute), { series: after.blocks });
+          series.push({ entity, blocks: after.changed });
         } else leftOut.add(entity);
       } else {
         const after = applyChanges(before?.constant ?? null, [change]);

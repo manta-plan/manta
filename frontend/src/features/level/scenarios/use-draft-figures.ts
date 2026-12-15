@@ -21,14 +21,14 @@ import { loadDraftFigures, valueKey, type DraftFigures } from "./change-sql";
 
 export function useDraftFigures(draft: DraftScenario): DraftFigures | null {
   const scenario = useProjectStore((s) => s.record?.scenario ?? null);
-  const { period } = usePeriods();
+  const { names: periodNames, period } = usePeriods();
   const changes = draft.changes.filter((change) => change.kind === "attribute");
   const args =
     draft.parent === scenario && period !== null && changes.length > 0
-      ? [draft.id, JSON.stringify(changes), period]
+      ? [draft.id, JSON.stringify(changes), periodNames.join(","), period]
       : null;
   const figures = useShownData("draft-figures", args, (handle) =>
-    loadDraftFigures(handle, changes, period!),
+    loadDraftFigures(handle, changes, periodNames, period!),
   );
   return figures.status === "ready" ? figures.data : null;
 }
