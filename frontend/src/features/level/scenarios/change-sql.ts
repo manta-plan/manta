@@ -7,6 +7,8 @@ import {
   filterScope,
   type DraftChange,
   type DraftFilterTarget,
+  type DraftGroupTarget,
+  type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
 import { sqlString } from "../../project/lib/record-server/client";
@@ -16,17 +18,20 @@ import { entitiesSql, NO_PERIOD, periodEntries, periodScopeSql } from "../level-
 // Reads for draft changes, in the shown handle (the draft's parent when a
 // draft is shown). A filter matches the entities of its type, carrier and
 // location built in, or active in, the periods it applies to (SQL doc 10.2
-// to 10.4, over `entities`).
+// to 10.4, over `entities`); a list matches the entities it names that the
+// scenario has, whatever their periods.
 
 /**
- * A condition on an `entities` row (alias e) for a filter target. `periods` are the record's
- * investment periods; `shown` stands in for the periods of a target that holds none.
+ * A condition on an `entities` row (alias e) for a filter or list target. `periods` are the
+ * record's investment periods; `shown` stands in for the periods of a filter that holds none.
  */
 function matchCondition(
-  target: DraftFilterTarget,
+  target: DraftGroupTarget,
   periods: readonly string[],
   shown: string,
 ): string {
+  if (target.kind === "entities")
+    return `e.entity IN (${target.entities.map(sqlString).join(", ")})`;
   const conditions = [
     "e.in_period",
     `e.ctype = ${sqlString(target.ctype)}`,
@@ -39,18 +44,19 @@ function matchCondition(
 }
 
 /**
- * Rows (id, entity): the entities each filter matches, ordered by id and entity. `entities` is
- * read with no period, so its `in_period` says only whether the entity is active at all.
+ * Rows (id, entity): the entities each filter or list matches, ordered by id and entity.
+ * `entities` is read with no period, so its `in_period` says only whether the entity is active
+ * at all.
  */
-export function filterMatchesSql(
+export function matchesSql(
   handle: RecordHandle,
-  filters: { id: string; target: DraftFilterTarget }[],
+  groups: { id: string; target: DraftGroupTarget }[],
   periods: readonly string[],
   shown: string,
 ): string {
   return `
     WITH entities AS (${entitiesSql(handle, NO_PERIOD)})
-    ${filters.map(({ id, target }) => `SELECT ${sqlString(id)} AS id, e.entity FROM entities e WHERE ${matchCondition(target, periods, shown)}`).join("\n    UNION ALL ")}
+    ${groups.map(({ id, target }) => `SELECT ${sqlString(id)} AS id, e.entity FROM entities e WHERE ${matchCondition(target, periods, shown)}`).join("\n    UNION ALL ")}
     ORDER BY id, entity`;
 }
 
@@ -128,10 +134,13 @@ export interface Matches {
   attributes: MatchAttribute[];
 }
 
-/** 10.3: how many entities a filter matches, and the numeric or series attributes they store. */
+/**
+ * 10.3: how many entities a filter or list matches, and the numeric or series attributes they
+ * store.
+ */
 export async function loadMatches(
   handle: RecordHandle,
-  target: DraftFilterTarget & { periods: string[] },
+  target: (DraftFilterTarget & { periods: string[] }) | DraftListTarget,
   periods: readonly string[],
 ): Promise<Matches> {
   const rows = await handle.serverQuery<{
@@ -176,7 +185,7 @@ export interface StoredValue {
 }
 
 export interface DraftFigures {
-  /** Per filter change id: the entities it matches. */
+  /** Per filter or list change id: the entities it matches. */
   matches: Record<string, number>;
   /** Per `${entity}\n${attribute}` of a single-entity change: its stored value before the draft. */
   values: Record<string, StoredValue>;
@@ -184,24 +193,24 @@ export interface DraftFigures {
 
 export const valueKey = (entity: string, attribute: string) => `${entity}\n${attribute}`;
 
-/** How many entities each filter change matches. */
-async function countFilters(
+/** How many entities each filter or list change matches. */
+async function countMatches(
   handle: RecordHandle,
-  filters: { id: string; target: DraftFilterTarget }[],
+  groups: { id: string; target: DraftGroupTarget }[],
   periods: readonly string[],
   shown: string,
 ): Promise<Record<string, number>> {
-  const counts: Record<string, number> = Object.fromEntries(filters.map(({ id }) => [id, 0]));
-  if (filters.length === 0) return counts;
+  const counts: Record<string, number> = Object.fromEntries(groups.map(({ id }) => [id, 0]));
+  if (groups.length === 0) return counts;
   const rows = await handle.serverQuery<{ id: string; n: number }>(`
-    SELECT id, count(*)::INTEGER AS n FROM (${filterMatchesSql(handle, filters, periods, shown)}) GROUP BY id`);
+    SELECT id, count(*)::INTEGER AS n FROM (${matchesSql(handle, groups, periods, shown)}) GROUP BY id`);
   for (const row of rows) counts[row.id] = row.n;
   return counts;
 }
 
 /**
- * 10.2 for a draft: each filter change's matched count, and each single-entity change's value
- * before. `periods` are the record's investment periods, `shown` the one shown.
+ * 10.2 for a draft: each filter or list change's matched count, and each single-entity change's
+ * value before. `periods` are the record's investment periods, `shown` the one shown.
  */
 export async function loadDraftFigures(
   handle: RecordHandle,
@@ -209,8 +218,8 @@ export async function loadDraftFigures(
   periods: readonly string[],
   shown: string,
 ): Promise<DraftFigures> {
-  const filters = changes.flatMap((change) =>
-    change.kind === "attribute" && change.target.kind === "filter"
+  const groups = changes.flatMap((change) =>
+    change.kind === "attribute" && change.target.kind !== "entity"
       ? [{ id: change.id, target: change.target }]
       : [],
   );
@@ -220,7 +229,7 @@ export async function loadDraftFigures(
       : [],
   );
   const [counted, stored] = await Promise.all([
-    countFilters(handle, filters, periods, shown),
+    countMatches(handle, groups, periods, shown),
     singles.length === 0
       ? Promise.resolve([])
       : handle.serverQuery<{

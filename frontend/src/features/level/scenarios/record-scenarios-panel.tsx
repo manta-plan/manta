@@ -35,7 +35,7 @@ import {
 } from "../../project/lib/draft-scenarios";
 import { levelPageId, type Level } from "../level";
 import type { DraftFigures } from "./change-sql";
-import { filterWords, opWords, periodWords, plural } from "./change-wording";
+import { filterWords, listWords, opWords, periodWords, plural } from "./change-wording";
 import { usePeriods } from "../periods";
 import { COMING_SOON_HINT } from "./dialog-parts";
 import { loadDraftBase } from "./save-sql";
@@ -498,9 +498,11 @@ function DraftRows({
 
 // One change of a draft: "~ <id> <attr> <old> → <new>" for one entity, a
 // group row "Generator Solar · capital_cost multiply by 1.3 · 296 entities"
-// for a filter, "+ <id> added" for a new entity. A click shows the draft and
-// opens what the change is about (a new entity, not in the scenario yet,
-// opens its dialog); the pencil edits it, the × removes it.
+// for a filter or "12 Generators chosen in the table for 2040 · capital_cost
+// multiply by 1.3 · 12 entities" for a list, "+ <id> added" for a new entity.
+// A click shows the draft and opens what the change is about (a new entity,
+// not in the scenario yet, opens its dialog); the pencil edits it, the ×
+// removes it.
 function DraftChangeRow({
   draft,
   change,
@@ -537,7 +539,7 @@ function DraftChangeRow({
     const level: Level =
       target.kind === "entity"
         ? { kind: "entity", entity: target.entity }
-        : target.carrier
+        : target.kind === "filter" && target.carrier
           ? { kind: "carrier", ctype: target.ctype, carrier: target.carrier }
           : { kind: "component", ctype: target.ctype };
     openRecordPage(levelPageId(level));
@@ -569,7 +571,12 @@ function DraftChangeRow({
     );
   } else {
     const matched = figures?.matches[change.id];
-    const group = `${filterWords(change.target, carrierLabel)}${periodWords(filterScope(change.target), change.target.periods, periodNames)} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
+    const { target } = change;
+    const entities =
+      target.kind === "filter"
+        ? `${filterWords(target, carrierLabel)}${periodWords(filterScope(target), target.periods, periodNames)}`
+        : listWords(target);
+    const group = `${entities} · ${change.attribute} ${opWords(change.op, change.value, unit)}`;
     what = `${group}${matched === undefined ? "" : `\n${plural(matched, "entity", "entities")}`}`;
     body = (
       <>
@@ -611,7 +618,7 @@ function DraftChangeRow({
     >
       {body}
       <span
-        className={`flex shrink-0 items-center ${change.kind === "attribute" && change.target.kind === "filter" && figures?.matches[change.id] === undefined ? "ml-auto" : ""}`}
+        className={`flex shrink-0 items-center ${change.kind === "attribute" && change.target.kind !== "entity" && figures?.matches[change.id] === undefined ? "ml-auto" : ""}`}
       >
         {action("Edit the change", LuPencil, edit)}
         {action("Remove the change", LuX, () => removeDraftChange(draft.id, change.id))}

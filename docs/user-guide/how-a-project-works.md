@@ -77,7 +77,7 @@ A scenario is the model plus a set of changes that you want to test.
 Examples are a carbon price that doubles by 2035, a new interconnector to a neighbouring country, or faster growth in electric heating.
 
 You define scenarios in the Model stage, starting from an existing scenario and then changing values or adding components.
-You can change a value for one component, or for every component that matches a type, a carrier, or a location.
+You can change a value for one component, for every component that matches a type, a carrier, or a location, or for the rows that a table shows after you filter it.
 A change sets a value, multiplies it, or adds to it.
 A scenario that you define starts as a draft, which Manta keeps in your browser until you save it to the project.
 When you save a draft, Manta turns it into a scenario of the project and removes the draft.
