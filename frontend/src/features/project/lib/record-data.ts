@@ -153,18 +153,18 @@ export function useRecordData<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   options?: SWRConfiguration,
-  queuedRead = false,
+  queueWeight: number | null = null,
   persisted = false,
 ): SWRResponse<T> {
   const key = recordKey(name, handle, args);
-  const serialized = queuedRead && key !== null ? unstable_serialize(key) : null;
+  const serialized = queueWeight !== null && key !== null ? unstable_serialize(key) : null;
   const response = useSWR(
     key,
     () => {
       const run = () =>
         serialized === null
           ? rereadIfReloaded(handle!, read)
-          : queued(serialized, () => rereadIfReloaded(handle!, read));
+          : queued(serialized, () => rereadIfReloaded(handle!, read), queueWeight!);
       return persisted ? persistedRead(`${handle!.store}\n${unstable_serialize(key)}`, run) : run();
     },
     {

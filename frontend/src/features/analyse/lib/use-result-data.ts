@@ -13,6 +13,7 @@ import {
   loadBusCarriers,
   loadCountries,
   queryTableInfo,
+  queryWeight,
   reproducingSql,
 } from "./record-result-source";
 import { BUILT_IN_QUERIES } from "./result-queries";
@@ -45,7 +46,7 @@ export function useResultRead<T>(
   args: readonly unknown[] | null,
   read: (handle: RecordHandle) => Promise<T>,
   keepPrevious = false,
-  isQueued = false,
+  queueWeight: number | null = null,
   isPersisted = true,
 ) {
   const recordHandle = useProjectStore((s) => s.record?.handle ?? null);
@@ -56,7 +57,7 @@ export function useResultRead<T>(
     args,
     read,
     { revalidateIfStale: false, keepPreviousData: keepPrevious },
-    isQueued,
+    queueWeight,
     isPersisted,
   );
 }
@@ -184,7 +185,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     args,
     (handle) => resultSource.runQuery(handle, request!),
     true,
-    true,
+    request ? queryWeight(request) : null,
   );
   return useMemo((): QueryState => {
     // This request's failure comes first: `data` may be the previous query's, kept while this one loaded.

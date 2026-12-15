@@ -389,6 +389,17 @@ function roundValue(value: number) {
   return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
 }
 
+/**
+ * A guess of how long the session takes over `request`, for the queue to read the lighter first: a
+ * per-period table has no snapshots (0); a time series keeps every snapshot of its table (2); the
+ * rest add the snapshots up (1).
+ */
+export function queryWeight(request: QueryRequest): number {
+  const source = allQueries().find((query) => query.name === request.query.table);
+  if (source?.kind === "static") return 0;
+  return request.query.groupBy.includes("snapshot") ? 2 : 1;
+}
+
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)

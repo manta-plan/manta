@@ -37,6 +37,55 @@ describe("queued", () => {
     expect(order.at(-1)).toBe("after starts");
   });
 
+  it("starts the lighter reads first, and not together with heavier ones", async () => {
+    const hold = deferred();
+    const blocker = queued("blocker", () => hold.promise);
+    const order: string[] = [];
+    const read = (name: string) => async () => {
+      order.push(name);
+      return name;
+    };
+    const heavy = queued("heavy", read("heavy"), 2);
+    const middle = queued("middle", read("middle"), 1);
+    const lightA = queued("light-a", read("light-a"), 0);
+    const lightB = queued("light-b", read("light-b"), 0);
+    hold.resolve();
+    await Promise.all([blocker, heavy, middle, lightA, lightB]);
+    expect(order, "lighter first; equal weights in the order asked").toEqual([
+      "light-a",
+      "light-b",
+      "middle",
+      "heavy",
+    ]);
+  });
+
+  it("holds a heavy read back from a batch of lighter ones", async () => {
+    const hold = deferred();
+    const blocker = queued("blocker", () => hold.promise);
+    const gate = deferred();
+    const started: string[] = [];
+    const read = (name: string) => async () => {
+      started.push(name);
+      await gate.promise;
+      return name;
+    };
+    const jobs = [
+      queued("heavy", read("heavy"), 2),
+      queued("light-a", read("light-a"), 0),
+      queued("light-b", read("light-b"), 0),
+    ];
+    hold.resolve();
+    await blocker;
+    await turn();
+    expect(started, "the two light reads go together while the heavy one waits").toEqual([
+      "light-a",
+      "light-b",
+    ]);
+    gate.resolve();
+    await Promise.all(jobs);
+    expect(started).toEqual(["light-a", "light-b", "heavy"]);
+  });
+
   it("answers a second ask for a waiting read with the first, and reads once", async () => {
     const hold = deferred();
     const blocker = queued("blocker", () => hold.promise);
