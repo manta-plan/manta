@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 import pypsa
 import scipy.sparse
 import xarray as xr
@@ -41,6 +42,7 @@ CONSISTENCY = ["unknown_buses", "maintenance", "phase_shift_bounds"]
 INITIAL_STATES = {
     f"{ctype}-energy_balance": (ctype, attrs[-1]) for ctype, *attrs in STATES.values()
 }
+ExtraFunctionality = Callable[[pypsa.Network, pd.Index], None]
 
 
 @dataclass
@@ -98,11 +100,20 @@ CARRIED_OVER: dict[str, Callable[[pypsa.Network, str, Row, int], np.ndarray]] = 
 
 
 def build_model(
-    n: pypsa.Network, snapshots: object, config: PyPSAOptimizeRollingHorizonConfig
+    n: pypsa.Network,
+    snapshots: object,
+    config: PyPSAOptimizeRollingHorizonConfig,
+    extra_functionality: ExtraFunctionality | None,
 ) -> Model:
-    """Build the model of `n` over `snapshots` by PyPSA, with the settings of `config`."""
+    """Build the model of `n` over `snapshots` by PyPSA, with the settings of `config`.
+
+    `extra_functionality` then changes the model, as PyPSA's `optimize` has it.
+    """
     settings = config.model_dump(include=BUILD_SETTINGS)
-    return n.optimize.create_model(snapshots, consistency_check=False, **settings)
+    model = n.optimize.create_model(snapshots, consistency_check=False, **settings)
+    if extra_functionality is not None:
+        extra_functionality(n, n.optimize._window.model_index)
+    return model
 
 
 class FailedWindows(logging.Handler):
@@ -142,7 +153,10 @@ def is_quadratic(n: pypsa.Network) -> bool:
 
 
 def optimize_by_pypsa(
-    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig, window: dict[str, int]
+    n: pypsa.Network,
+    config: PyPSAOptimizeRollingHorizonConfig,
+    window: dict[str, int],
+    extra_functionality: ExtraFunctionality | None,
 ) -> None:
     """Solve `n` by PyPSA's `optimize_with_rolling_horizon`, building a model for every window.
 
@@ -155,7 +169,9 @@ def optimize_by_pypsa(
     logger.addHandler(failed)
     try:
         options = config.model_dump(exclude={"horizon_hours", "overlap_hours"})
-        n.optimize.optimize_with_rolling_horizon(**options, **window)
+        n.optimize.optimize_with_rolling_horizon(
+            **options, **window, extra_functionality=extra_functionality
+        )
     finally:
         logger.removeHandler(failed)
         logger.setLevel(level)
@@ -360,14 +376,17 @@ def follow(n: pypsa.Network, model: Model, full: Model, start: int, length: int)
 
 
 def refuse_unlike_fresh(
-    n: pypsa.Network, model: Model, config: PyPSAOptimizeRollingHorizonConfig
+    n: pypsa.Network,
+    model: Model,
+    config: PyPSAOptimizeRollingHorizonConfig,
+    extra_functionality: ExtraFunctionality | None,
 ) -> None:
     """Raise `NotImplementedError` if `model` differs from a fresh build of its window by PyPSA.
 
     A fresh build replaces the model of `n`, so `model` is put back afterwards.
     """
     window = n._optimize_window
-    fresh = build_model(n, window.network_index, config)
+    fresh = build_model(n, window.network_index, config, extra_functionality)
     n._optimize_window = window
     n._model = model
     diff = ModelDiff.from_models(fresh, model, ignore_dims=["snapshot"])
@@ -403,7 +422,10 @@ def carry_storage_state(n: pypsa.Network, before: object) -> None:
 
 
 def solve_windows(
-    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig, window: dict[str, int]
+    n: pypsa.Network,
+    config: PyPSAOptimizeRollingHorizonConfig,
+    window: dict[str, int],
+    extra_functionality: ExtraFunctionality | None,
 ) -> None:
     """Solve `n` window by window, keeping one model per window length while windows fit it.
 
@@ -412,7 +434,7 @@ def solve_windows(
     that does not solve.
     """
     snapshots = n.snapshots
-    full = build_model(n, snapshots, config)
+    full = build_model(n, snapshots, config, extra_functionality)
     models: dict[int, tuple[Model, Solver]] = {}
     checked = False
     try:
@@ -425,12 +447,14 @@ def solve_windows(
             if cached is not None and follow(n, cached[0], full, start, length):
                 model, solver = cached
                 if not checked:
-                    refuse_unlike_fresh(n, model, config)
+                    refuse_unlike_fresh(n, model, config, extra_functionality)
                     checked = True
             else:
                 if cached is not None:
                     cached[1].close()
-                model = build_model(n, snapshots[start : start + length], config)
+                model = build_model(
+                    n, snapshots[start : start + length], config, extra_functionality
+                )
                 solver = solver_for(model, config)
                 models[length] = (model, solver)
             solver.solver_model.clearSolver()
@@ -447,9 +471,14 @@ def solve_windows(
 
 
 def optimize_rolling_horizon(
-    n: pypsa.Network, config: PyPSAOptimizeRollingHorizonConfig, window: dict[str, int]
+    n: pypsa.Network,
+    config: PyPSAOptimizeRollingHorizonConfig,
+    window: dict[str, int],
+    extra_functionality: ExtraFunctionality | None = None,
 ) -> pypsa.Network:
     """Solve `n` one window at a time by `config`, and return it.
+
+    `extra_functionality` changes the model of every window, as PyPSA's `optimize` has it.
 
     A window solves the `horizon` snapshots of `window`, the next starts `horizon - overlap`
     later, and a later window's results replace the earlier one's, as PyPSA's
@@ -463,11 +492,11 @@ def optimize_rolling_horizon(
     `optimize_by_pypsa` instead.
     """
     if reaches_back(n) or is_quadratic(n):
-        optimize_by_pypsa(n, config, window)
+        optimize_by_pypsa(n, config, window, extra_functionality)
     else:
         n.consistency_check(strict=CONSISTENCY)
         with pypsa.option_context("optimization.model_snapshot_index", "flat"):
-            solve_windows(n, config, window)
+            solve_windows(n, config, window, extra_functionality)
     for c in n.components:
         for attr, series in c.dynamic.items():
             c.dynamic[attr] = series.reindex(n.snapshots)

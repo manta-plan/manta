@@ -192,16 +192,16 @@ describe("validation", () => {
 
 describe("buildSettings", () => {
   it("keeps and validates a disabled group's settings when sending a run", () => {
-    const load_shedding = { marginal_cost: 42, p_nom: 800, scale: 0.1 };
+    const load_shedding = { marginal_cost: 42 };
     const preparation = { add_load_shedding: false, load_shedding };
     const dispatch = { preparation };
     expect(validateStep(step("dispatch"), dispatch)).toEqual([]);
     expect(buildSettings(playbook, { dispatch }).dispatch.preparation).toEqual(preparation);
     expect(
       validateStep(step("dispatch"), {
-        preparation: { ...preparation, load_shedding: { scale: 0 } },
+        preparation: { ...preparation, load_shedding: { marginal_cost: 0 } },
       }).map((error) => error.path),
-    ).toContain("preparation/load_shedding/scale");
+    ).toContain("preparation/load_shedding/marginal_cost");
   });
 
   it("keeps the default settings as they are", () => {

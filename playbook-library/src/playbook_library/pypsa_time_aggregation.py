@@ -26,10 +26,16 @@ from duckdb.sqltypes import DuckDBPyType
 from playbook.blocks.core import DataRecordError
 from playbook.blocks.run import NarrowedRevision
 
+from playbook_library.pypsa_load_shedding import (
+    P_SHED,
+    load_buses,
+    with_load_shed,
+)
 from playbook_library.time_aggregation import (
     Overlay,
     TimeAxis,
     TimeLabels,
+    apportioned,
     checked_clusters,
     cluster_members,
     cluster_starts,
@@ -169,6 +175,51 @@ def series_frame(record: RecordLike, attribute: str) -> pd.DataFrame:
 
 PYPSA_LABELS = TimeLabels(PYPSA_TIME, snapshot_frame, snapshot_axis)
 """How PyPSA labels the snapshots of a record, read as a frame and stored back."""
+
+
+def _shed_frame(n: pypsa.Network, labelled: RecordLike, whole: RecordLike) -> pd.DataFrame:
+    """Return the load shed at each bus and snapshot of `whole`, labelled as by `snapshot_labels`.
+
+    `labelled` is the record `n` was built from, its snapshots labelled as in `whole`. At
+    a snapshot of `n`, it is the shed of `n`, and none where `n` has no series of it.
+    Elsewhere it is the shed `whole` holds, and none where `whole` holds none. It has rows
+    only at the buses of `n` with a load (`load_buses`).
+    """
+    frame = _held_frame(n, labelled)
+    labels = pd.Series(frame["snapshot"].to_numpy(), index=_network_snapshots(n, frame))
+    buses = load_buses(n)
+    own = n.c.buses.dynamic[P_SHED] if P_SHED in n.c.buses.dynamic else pd.DataFrame()
+    own = own.reindex(index=n.snapshots, columns=buses, fill_value=0.0)
+    snapshots = pd.Index(labels.loc[n.snapshots].to_list(), tupleize_cols=False, name="snapshot")
+    shed = own.set_axis(snapshots).rename_axis(columns="bus").stack().rename("value").reset_index()
+    if P_SHED in whole.schema.attributes:
+        stored = series_frame(whole, P_SHED)[shed.columns]
+        shed = pd.concat([stored, shed]).drop_duplicates(["snapshot", "bus"], keep="last")
+    grid = pd.DataFrame({"snapshot": snapshot_frame(whole)["snapshot"]})
+    grid = grid.merge(pd.DataFrame({"bus": buses}), how="cross")
+    return grid.merge(shed, on=["snapshot", "bus"], how="left").fillna({"value": 0.0})
+
+
+def network_record(
+    n: pypsa.Network, parent: Revision | NarrowedRevision, base: RecordLike, results_only: bool
+) -> RecordLike:
+    """Return `n` as `PyPSA.to_datarecord` presents it over `base`, with the load shed of `n`.
+
+    `base` is the record of `parent` that `n` is written over. The load shed is the
+    attribute `p_shed`, at every bus with a load and snapshot of the record `unnarrowed`
+    gives, if `n` has the bus series of it or `base` declares it. Like the results of `n`,
+    it replaces that of `parent` only at the snapshots of `n`, so a step narrowed along
+    another dimension than `period` cannot write it.
+    """
+    con = parent.store.workspace.con
+    shedding = P_SHED in n.c.buses.dynamic or P_SHED in base.schema.attributes
+    whole = unnarrowed(parent) if shedding else base
+    source = PyPSA.to_datarecord(n, con, results_only=results_only, base=base)
+    if not shedding:
+        return source
+    labelled = _with_period(parent) if results_only else whole
+    rows = snapshot_rows(source.schema, con, _shed_frame(n, labelled, whole), ["snapshot"])
+    return with_load_shed(source, rows)
 
 
 def _network_snapshots(n: pypsa.Network, frame: pd.DataFrame) -> pd.Index:
@@ -326,14 +377,19 @@ def write_expanded_results(
       own at the cluster's end. It moves in step with the store weightings. A cluster starts where
       PyPSA starts it: wrapped, at the initial state or carried over. An inactive cluster
       keeps the state PyPSA reports there.
+    - A bus sheds load (`p_shed`) in step with its demand, `p_set` times minus `sign`
+      summed over its active loads and clipped at 0. The shed is scaled by that demand
+      over its unweighted cluster mean, the mean PyPSA clusters `p_set` by, so a bus sheds
+      at most its own demand, and none where that mean is 0.
     - Any other series, flows and duals alike, is held over its cluster.
     - An asset in `left_out`, which the solve left out, draws no demand and starts each
       cluster empty, so it keeps the zero flows and states `n_c` gives it.
 
     Held flows and uncapped generation keep the weighted energy of each cluster. PyPSA
     averages `p_set` and `p_max_pu` unweighted. So only with uniform weightings within a
-    cluster does the cap never bind and the expanded dispatch balance per cluster. The
-    expanded dispatch never balances at each snapshot.
+    cluster does the cap never bind, shed load keep the energy of each cluster, and the
+    expanded dispatch balance per cluster. The expanded dispatch never balances at each
+    snapshot.
 
     Raises `NotImplementedError` for a stochastic network. Raises `ValueError` if `rev`
     has no valid `snapshot.<name>`, or `n_c` is not clustered by it.
@@ -347,7 +403,7 @@ def write_expanded_results(
     leads = frame[cluster_starts(frame, name)]
     if not n_c.snapshots.equals(_network_snapshots(n_c, leads)):
         raise ValueError(f"The network is not clustered by snapshot.{name}")
-    results = PyPSA.to_datarecord(n_c, con, results_only=True, base=rev.record)
+    results = network_record(n_c, rev, rev.record, results_only=True)
     weightings = ("snapshot_weighting_generators", "snapshot_weighting_stores")
     snapshots = snapshot_frame(base)
     weight, progress = (_weighting(base, snapshots, attribute) for attribute in weightings)
@@ -356,6 +412,10 @@ def write_expanded_results(
     dropped = con.from_df(pd.DataFrame({"entity": list(left_out)}, dtype=str))
     demand = _series_of(base, "p_set", "Load").join(dropped, "entity", how="anti")
     profile = _series_of(base, "p_max_pu", "Generator")
+    loads = n_c.loads.loc[n_c.loads["active"], ["bus", "sign"]].rename_axis("entity")
+    by_bus = demand.join(con.from_df(loads.reset_index()), "entity")
+    keys = "bus, snapshot, scenario"
+    bus_demand = by_bus.aggregate(f"{keys}, greatest(sum(-sign * value), 0) AS value", keys)
     capacities = n_c.generators["p_nom_opt"].rename("value").rename_axis("entity")
     capacity = con.from_df(capacities.reset_index())
     held_snapshots = snapshot_rows(base.schema, con, frame[["snapshot"]], ["snapshot"])
@@ -376,6 +436,8 @@ def write_expanded_results(
             return interpolated(rel, members, starts, PYPSA_TIME)
         if attribute == "p":
             return shaped(rel, members, demand, profile, capacity, PYPSA_TIME)
+        if attribute == P_SHED:
+            return apportioned(rel, members, bus_demand, "bus", PYPSA_TIME)
         return held(rel, members, PYPSA_TIME)
 
     attributes = LazyRelations(tuple(results.attributes), expanded)
