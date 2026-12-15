@@ -509,7 +509,9 @@ jobs:
   notify:
     name: Notify Discord
     needs: [preflight, deploy]
-    if: ${{ always() && !inputs.dry_run }}
+    # Only for runs started by hand: a push, through deploy-staging.yml, deploys
+    # staging too often to post each time.
+    if: ${{ always() && !inputs.dry_run && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
