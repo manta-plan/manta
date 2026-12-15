@@ -13,7 +13,9 @@ the record only keeps the shards even.
 
 - `MANTA_TEST_SHARD=<k>/<n>` runs the files of shard k of n.
 - `MANTA_STORE_MODULE_DURATIONS=true` writes into the record how long each file that ran
-  took, without the stack's start and stop, which every shard pays alike.
+  took, without the stack's start and stop, which every shard pays alike. Run it as
+  `pytest tests/integration`: under xdist, only a run that names this folder loads its
+  conftest.py in the process that writes the record.
 """
 
 import json
@@ -59,24 +61,32 @@ def assign(modules: list[str], durations: dict[str, float], count: int) -> list[
     return shards
 
 
-def module_of(item: pytest.Item) -> str:
-    """The test file of `item`, relative to this folder, as the record names it."""
-    return item.path.relative_to(Path(__file__).parent).as_posix()
+def module_of(item: pytest.Item) -> str | None:
+    """The test file of `item`, relative to this folder, as the record names it, or None
+    for a test outside this folder, which no shard splits."""
+    here = Path(__file__).parent
+    return item.path.relative_to(here).as_posix() if item.path.is_relative_to(here) else None
 
 
 def keep_shard(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """Deselects every test outside the shard that MANTA_TEST_SHARD asks for."""
+    """Deselects every integration test outside the shard that MANTA_TEST_SHARD asks for,
+    and keeps every other test."""
     shard = requested_shard()
     if shard is None:
         return
     index, count = shard
     durations = json.loads(DURATIONS_FILE.read_text()) if DURATIONS_FILE.exists() else {}
-    modules = sorted({module_of(item) for item in items})
+    modules = sorted({module for item in items if (module := module_of(item)) is not None})
     kept = set(assign(modules, durations, count)[index - 1])
-    deselected = [item for item in items if module_of(item) not in kept]
+
+    def dropped(item: pytest.Item) -> bool:
+        module = module_of(item)
+        return module is not None and module not in kept
+
+    deselected = [item for item in items if dropped(item)]
     if deselected:
         config.hook.pytest_deselected(items=deselected)
-        items[:] = [item for item in items if module_of(item) in kept]
+        items[:] = [item for item in items if not dropped(item)]
 
 
 def storing_durations() -> bool:
