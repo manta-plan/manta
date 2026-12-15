@@ -58,8 +58,11 @@ beforeEach(() => {
 
 describe("chart SQL", () => {
   it.each([
-    ["Starting available generation by carrier", "carrier, capacity AS cap"],
-    ["Actual available generation by carrier", "carrier, coalesce(capacity_opt, capacity) AS cap"],
+    ["Starting available generation by carrier", "carrier, sign * capacity AS cap"],
+    [
+      "Actual available generation by carrier",
+      "carrier, sign * coalesce(capacity_opt, capacity) AS cap",
+    ],
   ])("loads %s from its selected capacity in Inspect", async (label, capacity) => {
     const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
     await statistic.load({
@@ -196,13 +199,26 @@ describe("chart SQL", () => {
     }
   });
 
-  it("sums signed storage power while keeping line and transformer flow magnitudes", async () => {
+  it("sums one-port power times its sign while keeping line and transformer flow magnitudes", async () => {
     await loadPower(query, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
     const sql = queries.at(-1)!;
-    expect(sql).toContain(
-      "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value) ELSE p.value END AS p",
+    expect(sql, "lines and transformers count by magnitude").toContain(
+      "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value)",
+    );
+    expect(sql, "a shedding generator's kW is scaled by its sign").toContain(
+      "WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN m.sign * p.value",
     );
     expect(sql).toContain("sum(p) AS v");
+  });
+
+  it("counts optimised output at a one-port's sign and a link's outputs at -p", async () => {
+    await loadOptimisedMix(query, "output", "ctype");
+    const output =
+      "greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)";
+    expect(
+      queries[0].split(output).length - 1,
+      "the summed output and its HAVING copy both apply the sign",
+    ).toBe(2);
   });
 
   it.each([

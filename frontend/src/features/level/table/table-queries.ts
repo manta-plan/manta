@@ -182,14 +182,14 @@ export function loadMemberValues(context: QueryContext): Promise<MemberValue[]> 
     WHERE s.dim = 'entity'`);
 }
 
-/** What counts as output, per type: how power at port 0 (bus0) counts (as componentPage's kinds). */
+/** What counts as output, per type: how power at port 0 (bus0) counts (as componentPage's kinds), one-ports times their `sign` and a load's demand positive. */
 export const OUTPUT: Record<string, string> = {
-  Generator: "p.value",
-  StorageUnit: "greatest(p.value, 0)",
+  Generator: "m.sign * p.value",
+  StorageUnit: "greatest(m.sign * p.value, 0)",
   Link: "p.value",
   Line: "abs(p.value)",
   Transformer: "abs(p.value)",
-  Load: "p.value",
+  Load: "-m.sign * p.value",
 };
 
 /** Each member's output in the period (MWh), weighted by snapshot_weighting_generators. Inspect only. */

@@ -331,8 +331,8 @@ const vre = (handle: RecordHandle) =>
   `entity IN (SELECT label FROM ${handle.name("manta.attribute_summary")} WHERE dim = 'entity' AND attribute = 'p_max_pu' AND series_rows > 0)`;
 
 /**
- * Available generation (MW per snapshot): capacity × p_max_pu (1 where none
- * is stored), per carrier or in all. Optimised capacity in Inspect.
+ * Available generation (MW per snapshot): sign × capacity × p_max_pu (1 where
+ * none is stored), per carrier or in all. Optimised capacity in Inspect.
  */
 export function loadAvailable(
   context: QueryContext,
@@ -342,7 +342,7 @@ export function loadAvailable(
   return loadLists(
     context,
     [
-      `g AS (SELECT entity, carrier, ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
+      `g AS (SELECT entity, carrier, sign * ${cap} AS cap FROM members WHERE ctype = 'Generator'${options.vreOnly ? ` AND ${vre(context.handle)}` : ""})`,
       `pu AS (${attributeValuesSql(context, "p_max_pu", "entity", "SELECT entity AS key, entity AS subject FROM g")})`,
     ],
     `SELECT ${options.byCarrier ? "g.carrier" : "'all'"} AS key, t.snapshot, sum(g.cap * coalesce(pu.value, 1)) AS v
@@ -352,11 +352,13 @@ export function loadAvailable(
   );
 }
 
-/** Rows of (entity, carrier, ctype, bus, snapshot, p) for the level's members of `ctypes` in the window (a run result's p). */
+/** Rows of (entity, carrier, ctype, bus, snapshot, p) for the level's members of `ctypes` in the window: a run result's p, times `sign` for one-ports. */
 function powerSql({ handle, scope }: QueryContext, ctypes: string[], extra = ""): string {
   return `
     SELECT m.entity, m.carrier, m.ctype, m.bus, p.snapshot,
-           CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value) ELSE p.value END AS p
+           CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value)
+                WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN m.sign * p.value
+                ELSE p.value END AS p
     FROM ${handle.name("attributes.p")} p
     JOIN members m ON m.entity = p.connection.entity
     WHERE m.ctype IN (${ctypes.map(sqlString).join(", ")}) AND p.connection.port = 0 AND ${spanCondition("p.snapshot", scope.period, scope.timeWindow)}${extra}`;
@@ -529,13 +531,13 @@ export async function loadOptimisedMix(
         WHERE m.ctype <> 'Load' AND m.capacity IS NOT NULL ${by === "ctype" ? "" : "AND m.ctype NOT IN ('Line', 'Transformer')"}${busFilter}
         GROUP BY ALL HAVING sum(coalesce(m.capacity_opt, m.capacity)) > ${NEGLIGIBLE}`
       : `
-        SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
+        SELECT ${category} AS category, m.carrier, sum(greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1))::DOUBLE AS value
         FROM ${context.handle.name("attributes.p")} p
         JOIN members m ON m.entity = p.connection.entity
         LEFT JOIN ${context.handle.name("attributes.snapshot_weighting_generators")} w ON w.snapshot = p.snapshot
         WHERE ((m.ctype IN ('Generator', 'StorageUnit') AND p.connection.port = 0) OR (m.ctype = 'Link' AND p.connection.port > 0))
           AND ${spanCondition("p.snapshot", context.scope.period, context.scope.timeWindow)}${busFilter}
-        GROUP BY ALL HAVING sum(greatest(CASE WHEN p.connection.port > 0 THEN -p.value ELSE p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
+        GROUP BY ALL HAVING sum(greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)) > ${NEGLIGIBLE}`;
   const shedCategory = {
     ctype: sqlString(SHED),
     bus: "s.bus",
