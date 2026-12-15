@@ -38,9 +38,6 @@ _RUN_COMPLETION_TIMEOUT = 60.0
 # the flow's state already reports COMPLETED. Poll for logs to actually show
 # up rather than assuming they're there the instant the run finishes.
 _LOGS_AVAILABLE_TIMEOUT = 15.0
-_UNTIL_CHECKED = {"prepare": {"wait_seconds": 15}}
-"""Settings that keep a run active long enough for a test to look at it while it is,
-and let it finish by itself."""
 _UNTIL_CANCELLED = {"prepare": {"wait_seconds": 100}}
 """Settings that keep a run active until a test cancels it, and below the test stack's
 block timeout (MANTA_BLOCK_TIMEOUT_SECONDS in docker/.env.test), so that a run a failed
@@ -496,7 +493,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     projects = [_create_project(app_server, new_user_headers) for _ in range(2)]
     _wait_for_deployment_registered(prefect_service)
     payloads = [
-        _run_payload(project_uuid, example_store, settings=_UNTIL_CHECKED)
+        _run_payload(project_uuid, example_store, settings=_UNTIL_CANCELLED)
         for project_uuid in projects
     ]
 
@@ -534,8 +531,11 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     other_project_uuid = _create_project(app_server, other_headers)
     _create_run(app_server, other_project_uuid, example_store, other_headers)
 
-    # And once one of their runs has finished, the user can start another
-    _wait_for_terminal_status(app_server, accepted[0].json()["uuid"], new_user_headers)
+    # And once one of their runs has been cancelled, the user can start another
+    run_uuid = accepted[0].json()["uuid"]
+    cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=new_user_headers)
+    assert cancel.status_code == 200, cancel.text
+    assert _wait_for_terminal_status(app_server, run_uuid, new_user_headers) == "CANCELLED"
     _create_run(app_server, projects[0], example_store, new_user_headers)
 
 
@@ -752,7 +752,7 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     run_uuid = _create_run(
-        app_server, project_uuid, example_store, headers, settings=_UNTIL_CHECKED
+        app_server, project_uuid, example_store, headers, settings=_UNTIL_CANCELLED
     )["uuid"]
 
     # When the project is deleted
@@ -766,8 +766,10 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     )
     assert httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).status_code == 200
 
-    # And once the run has finished, the delete goes through
-    _wait_for_terminal_status(app_server, run_uuid, headers)
+    # And once the run has been cancelled, the delete goes through
+    cancel = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
+    assert cancel.status_code == 200, cancel.text
+    assert _wait_for_terminal_status(app_server, run_uuid, headers) == "CANCELLED"
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
     assert response.status_code == 204
 
