@@ -34,7 +34,7 @@ from runner.flows import (
     catalogue_parameter,
 )
 
-from manta.config.example_data_config import EXAMPLE_RUN, EXAMPLE_RUN_SNAPSHOT
+from manta.config.example_data_config import EXAMPLE_RUNS, example_run_snapshot
 from manta.entities import Project, Run
 from manta.services import run_service as run_service_module
 from manta.services.datarecord_store_file_service import StoreFile, StoreReference
@@ -47,6 +47,8 @@ from manta.services.s3_file_storage_service import S3FileStorageService
 from manta.services.user_service import UserService
 
 _BUCKET = "manta"
+EXAMPLE_RUN = EXAMPLE_RUNS[0]
+EXAMPLE_RUN_SNAPSHOT = example_run_snapshot(EXAMPLE_RUN)
 _STORE_URL = f"s3://{_BUCKET}/{uuid4()}/store"
 _REVISION_UUID = UUID("3de02051-8918-45ab-a61b-980b3da170c4")
 

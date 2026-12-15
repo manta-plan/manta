@@ -82,22 +82,25 @@ The stores, sizes and `base` revisions:
 | `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-beta` | 94.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
 
 Each store's `store.json` names its revisions under `references`, `base` being the one a run starts from.
 A download or copy is complete once a store has its `store.json`, which is written last.
-`backend/.env` leaves `HRV-SVN-full-res-weather-years` out of `EXAMPLE_DATA_STORES`, for its size, because each store is copied into every new account's project.
-`HRV-SVN-full-res-incl-results` holds the inputs and results of one `capacity-expansion-plus-dispatch` run, and `config/example_run.json` holds a snapshot of that run.
-The backend adds the run to the example project of each new account, so the Run tab lists it without Prefect.
-To replace the run, on a deployment where it ran:
+`backend/.env` lists only `HRV-SVN-beta` in `EXAMPLE_DATA_STORES`, because each store is copied into every new account's project and the app lists every store a project holds.
+The tests download the other stores from the bucket themselves.
+`HRV-SVN-beta` holds the inputs of `HRV-SVN-full-res`, the scenario `low-cost-offshore-wind`, and the results of one `capacity-expansion-plus-dispatch` run on each, and `config/example_runs.json` holds a snapshot of both runs.
+The backend adds the runs to the Example project of each new account, so the Run tab lists them without Prefect.
+To replace the runs, on a deployment where they ran:
 
-1. Export its store with `scripts/example-data/export_store.py`, passing the revisions of the steps you want to show.
+1. Export their store with `scripts/example-data/export_store.py`, passing the revisions the runs start from and those of the steps you want to show.
    The script stops if `store.json` names a revision it would leave out.
 2. In each result revision's `manifest.json`, set `meta` to `manta.kind: result`, and add the revision to `references` in `store.json`.
 3. Upload the store to a new dated folder of the public bucket, and set `PUBLIC_DATA_VERSION` to that folder, both in `services/example_data_service.py` and in `playbook-library/src/playbook_library/public_data.py`.
-4. Export the run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
-   Save its output as `config/example_run.json`.
-   The backend checks at each signup that every revision the file names is in the copied store, and adds no run if one is missing.
+   A store under a new name can go into the current folder instead, which changes no store that is already there.
+4. Export each run with `scripts/example-data/export_run.py <run uuid> <store>`, where `<store>` is the name of the uploaded store.
+   Save their outputs, as a list, as `config/example_runs.json`.
+   The backend checks at each signup that every revision a run names is in the copied store, and adds no run that misses one.
 
 A deployment that has already downloaded a store keeps its copy, because the backend skips a store whose `store.json` exists.
 So after replacing a store's revisions, delete `s3://manta/example-data/<store>` on each deployment, or start it with its data reset, before the next start downloads the store again.

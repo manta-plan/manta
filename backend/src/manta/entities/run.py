@@ -39,5 +39,5 @@ class Run(Base):
     snapshot."""
     snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     """A finished run this deployment's Prefect never had, served as recorded: its store,
-    the revision it started from, status, steps and logs (see EXAMPLE_RUN_SNAPSHOT).
+    the revision it started from, status, steps and logs (see example_run_snapshot).
     None for a run in Prefect."""
