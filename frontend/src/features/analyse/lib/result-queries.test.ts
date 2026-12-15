@@ -244,6 +244,12 @@ describe("load shed", () => {
     );
   });
 
+  it("charges the shedding generators as load shedding", () => {
+    expect(compile("carrier_costs", [])).toContain(
+      "CASE WHEN (d.ctype = 'Generator' AND d.carrier IS NOT DISTINCT FROM 'VOLL') THEN 'Load shedding' ELSE d.carrier END AS carrier, 'Opex'",
+    );
+  });
+
   it.each(["component_costs", "carrier_costs", "cost_per_mwh"])(
     "%s charges p_shed at the cost of its bus and period",
     (name) => {

@@ -229,7 +229,7 @@ const COSTS = `WITH t AS (
   WHERE e.carrier IS DISTINCT FROM @shedding_carrier
   UNION ALL
   -- Opex: marginal_cost × dispatch × hours (a series, or a constant for every snapshot).
-  SELECT t.period, d.bus, d.ctype, d.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * d.p * t.w)
+  SELECT t.period, d.bus, d.ctype, ${shownCarrier("d")} AS carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * d.p * t.w)
   FROM dispatch d
   JOIN t ON t.snapshot = d.snapshot
   LEFT JOIN attributes.marginal_cost ms ON ms.entity = d.entity AND ms.snapshot = d.snapshot
@@ -282,7 +282,7 @@ const BUS_CARRIER =
 const SHED_RULE =
   "Load shed is p_shed, where the dispatch sheds load, plus the output of generators of the project's shedding carrier (`load` by default, the PyPSA-Eur convention).";
 const SHED_AS_SUPPLY = `All load shed counts as supply of the carrier '${LOAD_SHEDDING}'. ${SHED_RULE}`;
-const SHED_COST = `p_shed adds marginal_cost_shed × power × hours, as Opex of the component Bus and the carrier '${LOAD_SHEDDING}'.`;
+const SHED_COST = `p_shed adds marginal_cost_shed × power × hours, as Opex of the component Bus. Its carrier is '${LOAD_SHEDDING}', as for the Opex of the shedding generators.`;
 const NOT_SOLD = "Load shed is left out: it is not generated, so it sells nothing.";
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
