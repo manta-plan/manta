@@ -95,11 +95,54 @@ export async function loadRecordInfo(
     lineage,
     views: registration.views,
     // The layer's manifest repeats the schema the app reads under `schema`.
-    manifest: {
+    manifest: withCurrencyUnits({
       id: root.id,
       ...(registration.manifest.schema as object),
-    } as unknown as Manifest,
+    } as unknown as Manifest),
   };
+}
+
+/**
+ * The symbol of the model's currency: that of the ISO 4217 code in `meta.currency`, the code
+ * itself when Intl does not know it, and € when the manifest names none.
+ */
+export function currencySymbol(meta: Record<string, unknown> | undefined): string {
+  const code = meta?.currency;
+  if (typeof code !== "string" || !code.trim()) return "€";
+  try {
+    const parts = new Intl.NumberFormat("en", {
+      style: "currency",
+      currency: code.trim(),
+      currencyDisplay: "narrowSymbol",
+    }).formatToParts(0);
+    return parts.find((part) => part.type === "currency")?.value ?? code.trim();
+  } catch {
+    return code.trim();
+  }
+}
+
+/**
+ * The manifest with the word `currency` in its units (PyPSA's `currency/MWh` and the like)
+ * replaced by the model's currency symbol, so every table, chart and dialog shows `€/MWh`.
+ */
+export function withCurrencyUnits(manifest: Manifest): Manifest {
+  const symbol = currencySymbol(manifest.meta);
+  const unit = (text: string | null) => text?.replace(/\bcurrency\b/g, symbol) ?? null;
+  const specs = <T extends { unit: string | null }>(byName: Record<string, T> | undefined) =>
+    byName &&
+    Object.fromEntries(
+      Object.entries(byName).map(([name, spec]) => [name, { ...spec, unit: unit(spec.unit) }]),
+    );
+  return {
+    ...manifest,
+    dimensions: specs(manifest.dimensions),
+    attributes: specs(manifest.attributes),
+    properties:
+      manifest.properties &&
+      Object.fromEntries(
+        Object.entries(manifest.properties).map(([dim, byName]) => [dim, specs(byName)]),
+      ),
+  } as Manifest;
 }
 
 /**
