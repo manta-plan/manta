@@ -130,7 +130,7 @@ export async function withGeometry<T>(
 }
 
 export async function loadMixedRows(context: QueryContext, hasView: HasView): Promise<MixedRow[]> {
-  const hasStatus = await context.handle.hasProperty("entity", "asset_status");
+  const hasStatus = (await context.handle.declaredProperties("entity")).has("asset_status");
   const summary = context.handle.name("manta.attribute_summary");
   return withGeometry<MixedRow>(
     context.handle,
@@ -160,7 +160,7 @@ export async function loadMixedRows(context: QueryContext, hasView: HasView): Pr
 }
 
 export async function loadMemberRows(context: QueryContext): Promise<MemberRow[]> {
-  const hasStatus = await context.handle.hasProperty("entity", "asset_status");
+  const hasStatus = (await context.handle.declaredProperties("entity")).has("asset_status");
   return withGeometry<MemberRow>(
     context.handle,
     (geometry) => `
@@ -272,19 +272,16 @@ export async function loadEntityDims(
   technology_group: string | null;
   geometry: string | null;
 } | null> {
-  const [status, technologyGroup, geometry] = await Promise.all(
-    ["asset_status", "technology_group", "geometry"].map(async (property) =>
-      propertySql(property, await handle.hasProperty("entity", property)),
-    ),
-  );
+  const declared = await handle.declaredProperties("entity");
+  const column = (property: string) => propertySql(property, declared.has(property));
   const rows = await handle.serverQuery<{
     status: string | null;
     technology_group: string | null;
     geometry: string | null;
   }>(`
-    SELECT ${status} AS status,
-           ${technologyGroup} AS technology_group,
-           nullif(trim(${geometry}), '') AS geometry
+    SELECT ${column("asset_status")} AS status,
+           ${column("technology_group")} AS technology_group,
+           nullif(trim(${column("geometry")}), '') AS geometry
     FROM ${handle.name("properties.entity")} p WHERE p.entity = ${sqlString(entity)}`);
   return rows[0] ?? null;
 }

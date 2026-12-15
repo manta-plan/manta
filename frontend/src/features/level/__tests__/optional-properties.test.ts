@@ -32,12 +32,11 @@ const statusReads: [string, (handle: RecordHandle) => Promise<unknown>][] = [
 
 describe("optional entity properties", () => {
   it.each([
-    { subject: "entity", property: "asset_status", declared: true },
-    { subject: "entity", property: "geometry", declared: false },
-    { subject: "bus", property: "asset_status", declared: false },
-  ])("hasProperty($subject, $property) is $declared", async ({ subject, property, declared }) => {
+    { subject: "entity", declared: ["asset_status"] },
+    { subject: "bus", declared: [] },
+  ])("declaredProperties($subject) is $declared", async ({ subject, declared }) => {
     const { handle } = revisionDeclaring(["asset_status"]);
-    expect(await handle.hasProperty(subject, property)).toBe(declared);
+    expect([...(await handle.declaredProperties(subject))]).toEqual(declared);
   });
 
   describe.each(statusReads)("%s", (_name, read) => {

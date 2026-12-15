@@ -169,7 +169,7 @@ type InputsRow = Record<
 };
 
 export async function loadInputs(context: QueryContext, parts: InputParts): Promise<TileInputs> {
-  const hasStatus = await context.handle.hasProperty("entity", "asset_status");
+  const hasStatus = (await context.handle.declaredProperties("entity")).has("asset_status");
   const [row] = await context.handle.serverQuery<InputsRow>(
     inputsSql(context, parts, { hasStatus }),
   );
