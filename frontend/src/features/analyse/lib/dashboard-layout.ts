@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { BUILT_IN_ELEMENT_SPECS } from "./built-in-element-specs";
 import type { ElementSetItem } from "./element-sets";
 
 export const GRID_COLUMNS = 12;
@@ -14,8 +15,10 @@ export const WIDTH_STEPS = [3, 4, 6, 8, 9, 12];
 
 const NUMBER_COLUMNS = 4;
 
+/** Whether the item shows a single number: a custom element charted as one, or a built-in one. */
 export function isNumberItem(item: ElementSetItem) {
-  return item.kind === "custom" && item.chart === "number";
+  if (item.kind === "custom") return item.chart === "number";
+  return item.kind === "preset" && BUILT_IN_ELEMENT_SPECS[item.elementId]?.chart === "number";
 }
 
 /** The columns an item spans: its own width, or the default for what it is. */
