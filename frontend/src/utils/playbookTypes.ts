@@ -76,6 +76,7 @@ type InputBase = {
 
 /** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
 export type InputSpec =
+  | (InputBase & { type: "coordinate"; dim: string; default: string | number | null })
   | (InputBase & { type: "string"; default: string | null })
   | (InputBase & {
       /** An integer input takes only whole numbers, its bounds included. */
@@ -175,6 +176,9 @@ export type PlaybookIssue = {
   setting_path: (string | number)[] | null;
 };
 
+export type StepSelection = Record<string, string | number>;
+export type StepSelections = Record<string, StepSelection>;
+
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;
   issues: PlaybookIssue[];
@@ -182,6 +186,7 @@ export type ValidatePlaybookConfigResponse = {
   skipped_steps: string[][] | null;
   /** The settings each block step that runs receives, by step path. null when not valid. */
   resolved_settings: Record<string, StepSettings> | null;
+  resolved_select: StepSelections | null;
 };
 
 // ── Drawer ──────────────────────────────────────────────────────────────────

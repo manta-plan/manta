@@ -12,6 +12,7 @@ import type {
   PlaybookSummary,
   RunInputs,
   RunSettings,
+  StepSelections,
   StepSettings,
 } from "../../../utils/playbookTypes";
 import {
@@ -74,6 +75,12 @@ export function getDraftStartError(state: RunsState, draftId: string) {
   return state.startError?.draftId === draftId ? state.startError : null;
 }
 
+function clearDraftResolution(state: RunsState, id: string) {
+  const { [id]: _settings, ...resolvedSettings } = state.resolvedSettings;
+  const { [id]: _selection, ...draftSelections } = state.draftSelections;
+  return { resolvedSettings, draftSelections };
+}
+
 export type RunsState = {
   /** The project the Run tab is open in; null until init. */
   projectId: string | null;
@@ -114,6 +121,7 @@ export type RunsState = {
    * none of the steps when the check gave no plan.
    */
   draftSkippedSteps: Record<string, string[]>;
+  draftSelections: Record<string, StepSelections | null>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
   /**
@@ -306,6 +314,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     drafts: loadDrafts(),
     draftSkippedSteps: {},
+    draftSelections: {},
     draftPlanIssues: {},
     resolvedSettings: {},
     selectedScenario: null,
@@ -628,12 +637,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
     setDraftInputs: (id, inputs) =>
       set((state) => {
         // Resolved for the old inputs: the plan of the new inputs resolves them again.
-        const { [id]: _dropped, ...resolvedSettings } = state.resolvedSettings;
-
         return {
           // The plan and Start compare the inputs object to tell a draft edited meanwhile.
           drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-          resolvedSettings,
+          ...clearDraftResolution(state, id),
           startError: null,
         };
       }),
@@ -677,6 +684,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             ...state.draftSkippedSteps,
             [id]: skippedSteps === null ? [] : toSkippedStepIds(skippedSteps),
           },
+          draftSelections: { ...state.draftSelections, [id]: result.resolved_select },
           draftPlanIssues: {
             ...state.draftPlanIssues,
             [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
@@ -692,10 +700,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         }
 
         // The check itself failed: the flow keeps its plan, and Start checks the draft again.
-        set((state) => {
-          const { [id]: _dropped, ...resolvedSettings } = state.resolvedSettings;
-          return { resolvedSettings };
-        });
+        set((state) => clearDraftResolution(state, id));
       }
     },
 
