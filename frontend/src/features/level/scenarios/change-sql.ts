@@ -3,29 +3,114 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
-  groupByPeriod,
+  filterPeriods,
+  filterScope,
   type DraftChange,
-  type DraftChangeTarget,
+  type DraftFilterTarget,
+  type PeriodScope,
 } from "../../project/lib/draft-scenarios";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
-import { entitiesSql } from "../level-sql";
+import { entitiesSql, NO_PERIOD, periodEntries, periodScopeSql } from "../level-sql";
 
 // Reads for draft changes, in the shown handle (the draft's parent when a
-// draft is shown). Matches count the entities active in the shown period, as
-// the level pages do (SQL doc 10.2 to 10.4, over `entities`).
+// draft is shown). A filter matches the entities of its type, carrier and
+// location built in, or active in, the periods it applies to (SQL doc 10.2
+// to 10.4, over `entities`).
 
-type FilterTarget = Extract<DraftChangeTarget, { kind: "filter" }>;
-
-const literal = (value: string | null) => (value === null ? "NULL::VARCHAR" : sqlString(value));
-
-/** A condition on an `entities` row (alias e) for a filter target. */
-function matchCondition(target: FilterTarget): string {
-  const conditions = ["e.in_period", `e.ctype = ${sqlString(target.ctype)}`];
+/**
+ * A condition on an `entities` row (alias e) for a filter target. `periods` are the record's
+ * investment periods; `shown` stands in for the periods of a target that holds none.
+ */
+function matchCondition(
+  target: DraftFilterTarget,
+  periods: readonly string[],
+  shown: string,
+): string {
+  const conditions = [
+    "e.in_period",
+    `e.ctype = ${sqlString(target.ctype)}`,
+    periodScopeSql(filterScope(target), periods, filterPeriods(target, shown)),
+  ];
   if (target.carrier !== null) conditions.push(`e.carrier = ${sqlString(target.carrier)}`);
   if (target.location !== null)
     conditions.push(`list_contains(e.locations, ${sqlString(target.location)})`);
-  return conditions.join(" AND ");
+  return conditions.filter((condition) => condition !== "true").join(" AND ");
+}
+
+/**
+ * Rows (id, entity): the entities each filter matches, ordered by id and entity. `entities` is
+ * read with no period, so its `in_period` says only whether the entity is active at all.
+ */
+export function filterMatchesSql(
+  handle: RecordHandle,
+  filters: { id: string; target: DraftFilterTarget }[],
+  periods: readonly string[],
+  shown: string,
+): string {
+  return `
+    WITH entities AS (${entitiesSql(handle, NO_PERIOD)})
+    ${filters.map(({ id, target }) => `SELECT ${sqlString(id)} AS id, e.entity FROM entities e WHERE ${matchCondition(target, periods, shown)}`).join("\n    UNION ALL ")}
+    ORDER BY id, entity`;
+}
+
+/** The entries of `entries` (see `periodEntries`) for which some row passes `condition(entry)`. */
+async function entriesWith(
+  handle: RecordHandle,
+  entries: readonly string[],
+  condition: (entry: string) => string,
+): Promise<string[]> {
+  const rows = await handle.serverQuery<{ period: string }>(`
+    WITH entities AS (${entitiesSql(handle, NO_PERIOD)})
+    ${entries.map((entry) => `SELECT ${sqlString(entry)} AS period WHERE EXISTS (SELECT 1 FROM entities e WHERE ${condition(entry)})`).join("\n    UNION ALL ")}`);
+  return entries.filter((entry) => rows.some((row) => row.period === entry));
+}
+
+/** The entries an entity counts under `scope`: when it was built (every period for a candidate without a build year), or where it is active. */
+export function loadEntityPeriods(
+  handle: RecordHandle,
+  entity: string,
+  periods: readonly string[],
+  scope: PeriodScope,
+): Promise<string[]> {
+  return entriesWith(
+    handle,
+    periodEntries(scope, periods),
+    (entry) => `e.entity = ${sqlString(entity)} AND ${periodScopeSql(scope, periods, [entry])}`,
+  );
+}
+
+/** The entries in which a filter (its periods aside) matches some entity. */
+export function loadPeriodOptions(
+  handle: RecordHandle,
+  target: DraftFilterTarget,
+  periods: readonly string[],
+): Promise<string[]> {
+  return entriesWith(handle, periodEntries(filterScope(target), periods), (entry) =>
+    matchCondition({ ...target, periods: [entry] }, periods, NO_PERIOD),
+  );
+}
+
+/** A component type, carrier and location that some entity of the periods has. */
+export interface FilterOption {
+  ctype: string;
+  carrier: string | null;
+  location: string | null;
+}
+
+/** The type, carrier and location combinations of the entities a filter's periods and scope match. */
+export async function loadFilterOptions(
+  handle: RecordHandle,
+  periods: readonly string[],
+  chosen: { periods: string[]; scope: PeriodScope },
+): Promise<FilterOption[]> {
+  return handle.serverQuery<FilterOption>(`
+    WITH entities AS (${entitiesSql(handle, NO_PERIOD)})
+    SELECT DISTINCT e.ctype, e.carrier,
+           unnest(CASE WHEN coalesce(len(e.locations), 0) = 0 THEN [NULL::VARCHAR] ELSE e.locations END) AS location
+    FROM entities e
+    WHERE e.in_period AND ${periodScopeSql(chosen.scope, periods, chosen.periods)}
+    ORDER BY ALL`);
 }
 
 export interface MatchAttribute {
@@ -38,23 +123,26 @@ export interface MatchAttribute {
 
 export interface Matches {
   matching: number;
+  /** The distinct locations of the matching entities. */
+  locations: number;
   attributes: MatchAttribute[];
 }
 
 /** 10.3: how many entities a filter matches, and the numeric or series attributes they store. */
 export async function loadMatches(
   handle: RecordHandle,
-  target: FilterTarget,
-  period: string,
+  target: DraftFilterTarget & { periods: string[] },
+  periods: readonly string[],
 ): Promise<Matches> {
   const rows = await handle.serverQuery<{
     matching: number;
+    locations: number;
     attribute: string | null;
     entities: number | null;
     withSeries: number | null;
   }>(`
-    WITH entities AS (${entitiesSql(handle, period)}),
-    members AS (SELECT e.entity FROM entities e WHERE ${matchCondition(target)}),
+    WITH entities AS (${entitiesSql(handle, NO_PERIOD)}),
+    members AS (SELECT e.entity, e.locations FROM entities e WHERE ${matchCondition(target, periods, NO_PERIOD)}),
     attrs AS (
       SELECT s.attribute, count(DISTINCT s.label)::INTEGER AS entities,
              (count(DISTINCT s.label) FILTER (WHERE s.series_rows > 0))::INTEGER AS "withSeries"
@@ -63,11 +151,14 @@ export async function loadMatches(
       WHERE TRY_CAST(s.constant AS DOUBLE) IS NOT NULL OR s.series_rows > 0
       GROUP BY s.attribute
     )
-    SELECT (SELECT count(*) FROM members)::INTEGER AS matching, a.attribute, a.entities, a."withSeries"
+    SELECT (SELECT count(*) FROM members)::INTEGER AS matching,
+           (SELECT count(DISTINCT location) FROM (SELECT unnest(locations) AS location FROM members))::INTEGER AS locations,
+           a.attribute, a.entities, a."withSeries"
     FROM (SELECT 1) one LEFT JOIN attrs a ON true
     ORDER BY a.attribute`);
   return {
     matching: rows[0]?.matching ?? 0,
+    locations: rows[0]?.locations ?? 0,
     attributes: rows
       .filter((row) => row.attribute !== null)
       .map((row) => ({
@@ -93,33 +184,30 @@ export interface DraftFigures {
 
 export const valueKey = (entity: string, attribute: string) => `${entity}\n${attribute}`;
 
-/** How many entities each filter change matches, each in its own period (`shown` for one without). */
+/** How many entities each filter change matches. */
 async function countFilters(
   handle: RecordHandle,
-  filters: { id: string; target: FilterTarget }[],
+  filters: { id: string; target: DraftFilterTarget }[],
+  periods: readonly string[],
   shown: string,
-): Promise<{ id: string; n: number }[]> {
-  const counted = await Promise.all(
-    groupByPeriod(filters, shown).map(([period, group]) =>
-      handle.serverQuery<{ id: string; n: number }>(`
-        WITH entities AS (${entitiesSql(handle, period)}),
-        t(id, ctype, carrier, location) AS (VALUES ${group.map(({ id, target }) => `(${sqlString(id)}, ${sqlString(target.ctype)}, ${literal(target.carrier)}, ${literal(target.location)})`).join(", ")})
-        SELECT t.id, count(e.entity)::INTEGER AS n
-        FROM t LEFT JOIN entities e
-          ON e.in_period AND e.ctype = t.ctype
-         AND (t.carrier IS NULL OR e.carrier = t.carrier)
-         AND (t.location IS NULL OR list_contains(e.locations, t.location))
-        GROUP BY t.id`),
-    ),
-  );
-  return counted.flat();
+): Promise<Record<string, number>> {
+  const counts: Record<string, number> = Object.fromEntries(filters.map(({ id }) => [id, 0]));
+  if (filters.length === 0) return counts;
+  const rows = await handle.serverQuery<{ id: string; n: number }>(`
+    SELECT id, count(*)::INTEGER AS n FROM (${filterMatchesSql(handle, filters, periods, shown)}) GROUP BY id`);
+  for (const row of rows) counts[row.id] = row.n;
+  return counts;
 }
 
-/** 10.2 for a draft: each filter change's matched count, and each single-entity change's value before. */
+/**
+ * 10.2 for a draft: each filter change's matched count, and each single-entity change's value
+ * before. `periods` are the record's investment periods, `shown` the one shown.
+ */
 export async function loadDraftFigures(
   handle: RecordHandle,
   changes: DraftChange[],
-  period: string,
+  periods: readonly string[],
+  shown: string,
 ): Promise<DraftFigures> {
   const filters = changes.flatMap((change) =>
     change.kind === "attribute" && change.target.kind === "filter"
@@ -132,7 +220,7 @@ export async function loadDraftFigures(
       : [],
   );
   const [counted, stored] = await Promise.all([
-    countFilters(handle, filters, period),
+    countFilters(handle, filters, periods, shown),
     singles.length === 0
       ? Promise.resolve([])
       : handle.serverQuery<{
@@ -148,7 +236,7 @@ export async function loadDraftFigures(
           WHERE s.dim = 'entity' AND s.bus IS NULL`),
   ]);
   return {
-    matches: Object.fromEntries(counted.map((row) => [row.id, row.n])),
+    matches: counted,
     values: Object.fromEntries(
       stored.map((row) => [
         valueKey(row.entity, row.attribute),

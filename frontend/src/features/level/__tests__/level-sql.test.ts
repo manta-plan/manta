@@ -5,6 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import {
+  activeInSql,
+  builtInSql,
+  periodScopeSql,
   NO_PERIOD,
   entitiesSql,
   hasPeriodsSql,
@@ -155,5 +158,74 @@ describe("level SQL", () => {
     const a = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
     expect(scopeKey(a)).not.toBe(scopeKey({ ...a, period: "2040" }));
     expect(scopeKey(a)).not.toBe(scopeKey({ ...a, locations: ["x"] }));
+  });
+
+  it.each([
+    [
+      ["2050"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year > 2040 AND e.build_year <= 2050 AND 2050 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["2030"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year = 2030 AND 2030 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["2040"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["2030", "2050"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year = 2030 AND 2030 < e.build_year + e.lifetime) OR (e.build_year > 2040 AND e.build_year <= 2050 AND 2050 < e.build_year + e.lifetime))",
+    ],
+    [
+      ["before"],
+      "(NOT (e.extendable AND e.build_year_unset) AND e.build_year < 2030 AND 2030 < e.build_year + e.lifetime)",
+    ],
+    [
+      ["before", "2040"],
+      "((e.extendable AND e.build_year_unset) OR (e.build_year > 2030 AND e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime) OR (NOT (e.extendable AND e.build_year_unset) AND e.build_year < 2030 AND 2030 < e.build_year + e.lifetime))",
+    ],
+    [[], "false"],
+  ])(
+    "matches what is built in %j and still active in it, before the first period apart",
+    (selected, condition) => {
+      expect(builtInSql(["2030", "2040", "2050"], selected)).toBe(condition);
+    },
+  );
+
+  it.each([
+    [[NO_PERIOD], [NO_PERIOD]],
+    [["a", "b"], ["b"]],
+    [["2030"], ["2030"]],
+  ])(
+    "matches every entity for periods %j, as none can be told apart by build year",
+    (periods, selected) => {
+      expect(builtInSql(periods, selected)).toBe("true");
+    },
+  );
+
+  it.each(["built", "active"] as const)(
+    "matches what is active in the one period of a record with one, for %s",
+    (scope) => {
+      expect(periodScopeSql(scope, ["2030"], ["2030"])).toBe(
+        "(e.build_year <= 2030 AND 2030 < e.build_year + e.lifetime)",
+      );
+    },
+  );
+
+  it("refuses a period the record doesn't have", () => {
+    expect(() => builtInSql(["2030", "2040"], ["2050"])).toThrow("2050");
+    expect(() => activeInSql(["2030", "2040"], ["2050"])).toThrow("2050");
+  });
+
+  it.each([
+    [["2040"], "(e.build_year <= 2040 AND 2040 < e.build_year + e.lifetime)"],
+    [
+      ["2030", "2050"],
+      "((e.build_year <= 2030 AND 2030 < e.build_year + e.lifetime) OR (e.build_year <= 2050 AND 2050 < e.build_year + e.lifetime))",
+    ],
+    [[], "false"],
+  ])("matches what is active in %j", (selected, condition) => {
+    expect(activeInSql(["2030", "2040", "2050"], selected)).toBe(condition);
   });
 });
