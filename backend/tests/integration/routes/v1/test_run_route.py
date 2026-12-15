@@ -3,12 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import httpx2
 import psycopg
+import pytest
 from keycloak.openid_connection import KeycloakOpenID
 from prefect.client.orchestration import SyncPrefectClient
 from prefect.client.schemas.filters import DeploymentFilter, DeploymentFilterId
@@ -38,6 +40,10 @@ _RUN_COMPLETION_TIMEOUT = 240.0
 # the flow's state already reports COMPLETED. Poll for logs to actually show
 # up rather than assuming they're there the instant the run finishes.
 _LOGS_AVAILABLE_TIMEOUT = 15.0
+_FEW_SEGMENTS = {"time_segments": 4}
+"""Inputs for a run that only has to end, not be checked step by step: 4 segments a
+period instead of the playbook's 730, so that runs started together leave each other
+more CPU."""
 
 
 def _auth_headers(app_server: str, kc_oidc_client: KeycloakOpenID) -> dict[str, str]:
@@ -172,39 +178,106 @@ def _wait_for_logs(
     )
 
 
-def _create_completed_runs(
+def _request_stop(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
+    """Asks for the run to be stopped, unless it has already ended."""
+    response = httpx2.post(f"{app_server}/v1/runs/{run_uuid}/cancel", headers=headers)
+    assert response.status_code in (200, 409), response.text
+
+
+def _stop(app_server: str, run_uuid: str, headers: dict[str, str]) -> None:
+    """Stops the run unless it has already ended, and waits until it has."""
+    _request_stop(app_server, run_uuid, headers)
+    _wait_for_terminal_status(app_server, run_uuid, headers)
+
+
+@pytest.fixture
+def stop_after_test(app_server: str) -> Iterator[Callable[[str, dict[str, str]], None]]:
+    """Returns a function that has a run stopped once the test is over, so that a run
+    the test does not wait for leaves the CPU, and its user's run slot, to the tests
+    after it. Every stop is asked for before any is waited for, so they overlap."""
+    runs: list[tuple[str, dict[str, str]]] = []
+    yield lambda run_uuid, headers: runs.append((run_uuid, headers))
+    for run_uuid, headers in runs:
+        _request_stop(app_server, run_uuid, headers)
+    for run_uuid, headers in runs:
+        _wait_for_terminal_status(app_server, run_uuid, headers)
+
+
+@dataclass(frozen=True)
+class _FinishedRuns:
+    """Runs that have completed, shared by the tests that only read finished runs."""
+
+    headers: dict[str, str]
+    project_uuid: str
+    created: dict
+    """The answer to creating `run_uuids[0]`, the run with the playbook's own inputs."""
+    early_steps: list[dict]
+    """The steps of `run_uuids[0]` as reported straight after it was created."""
+    run_uuids: list[str]
+    other_headers: dict[str, str]
+    """The second user's, who has a project of their own with one run in it."""
+    other_project_uuid: str
+    other_run_uuid: str
+
+
+@pytest.fixture(scope="module")
+def finished_runs(
     app_server: str,
+    kc_oidc_client: KeycloakOpenID,
+    second_user: tuple[str, str],
     prefect_service: dict[str, str],
-    project_uuid: str,
     example_store: Callable[[str], dict[str, dict[str, str]]],
-    count: int,
-    headers: dict[str, str],
-) -> list[str]:
+) -> _FinishedRuns:
+    """Three completed runs in one project of manta-admin's, and one in a project of the
+    second user's. Started together, which takes little longer than one run alone, and
+    waited for once for every test that reads them."""
+    headers = _auth_headers(app_server, kc_oidc_client)
+    project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
-    run_uuids = [
-        _create_run(app_server, project_uuid, example_store, headers)["uuid"] for _ in range(count)
+    created = _create_run(app_server, project_uuid, example_store, headers)
+    early_steps = _get_steps(app_server, created["uuid"], headers)
+    others = [
+        _create_run(app_server, project_uuid, example_store, headers, inputs=_FEW_SEGMENTS)
+        for _ in range(2)
     ]
+
+    token = kc_oidc_client.token(*second_user)
+    other_headers = {"Authorization": f"Bearer {token['access_token']}"}
+    other_project_uuid = _create_project(app_server, other_headers)
+    other_run = _create_run(
+        app_server, other_project_uuid, example_store, other_headers, inputs=_FEW_SEGMENTS
+    )
+
+    run_uuids = [created["uuid"], *(run["uuid"] for run in others)]
     for run_uuid in run_uuids:
         _wait_for_completion(app_server, run_uuid, headers)
-    return run_uuids
+    _wait_for_completion(app_server, other_run["uuid"], other_headers)
+    return _FinishedRuns(
+        headers=headers,
+        project_uuid=project_uuid,
+        created=created,
+        early_steps=early_steps,
+        run_uuids=run_uuids,
+        other_headers=other_headers,
+        other_project_uuid=other_project_uuid,
+        other_run_uuid=other_run["uuid"],
+    )
 
 
 def test_create_and_run_a_playbook(
     app_server: str,
     db_connection: psycopg.Connection,
-    kc_oidc_client: KeycloakOpenID,
     prefect_db_connection: psycopg.Connection,
-    prefect_service: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
+    finished_runs: _FinishedRuns,
 ) -> None:
     # Given a project, and the provisioner's deployment registered with the
     # Prefect server
-    headers = _auth_headers(app_server, kc_oidc_client)
-    project_uuid = _create_project(app_server, headers)
-    _wait_for_deployment_registered(prefect_service)
+    headers = finished_runs.headers
+    project_uuid = finished_runs.project_uuid
 
     # When a run is created against it
-    body = _create_run(app_server, project_uuid, example_store, headers)
+    body = finished_runs.created
 
     # Then it's accepted and returns a run uuid linked to the project and playbook
     run_uuid = body["uuid"]
@@ -215,15 +288,14 @@ def test_create_and_run_a_playbook(
     # And its steps are reported straight away, before any has finished: every
     # step of the playbook in order, with the myopic and perfect branches skipped
     # with the default inputs (inputs.expansion_mode: overnight)
-    early_steps = _get_steps(app_server, run_uuid, headers)
+    early_steps = finished_runs.early_steps
     assert [step["name"] for step in early_steps] == _STEP_NAMES
     assert [step["status"] for step in early_steps[2:]] == ["SKIPPED", "SKIPPED"]
 
     # And it eventually completes: dispatched through a real Prefect server,
     # the playbook worker walking the playbook, and a real
     # time_partition block container clustering the example network and an
-    # overnight_capacity_expansion one solving it.
-    _wait_for_completion(app_server, run_uuid, headers)
+    # overnight_capacity_expansion one solving it (waited for by finished_runs)
 
     # And the playbook flow run's own logs are reachable
     logs_body = _wait_for_logs(app_server, run_uuid, headers)
@@ -439,6 +511,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     second_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
     max_concurrent_runs_per_user: int,
+    stop_after_test: Callable[[str, dict[str, str]], None],
 ) -> None:
     # Given a user with two projects and no runs yet
     limit = max_concurrent_runs_per_user
@@ -454,12 +527,15 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     ]
 
     def start_run(index: int) -> httpx2.Response:
-        return httpx2.post(
+        response = httpx2.post(
             f"{app_server}/v1/runs",
             json=payloads[index % len(payloads)],
             headers=new_user_headers,
             timeout=60.0,
         )
+        if response.status_code == 201:
+            stop_after_test(response.json()["uuid"], new_user_headers)
+        return response
 
     # When they start one run more than the limit, all at once and spread over both projects
     with ThreadPoolExecutor(max_workers=limit + 1) as pool:
@@ -489,11 +565,12 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
 
     # And another user can still start a run
     other_project_uuid = _create_project(app_server, second_user_headers)
-    _create_run(app_server, other_project_uuid, example_store, second_user_headers)
+    other_run = _create_run(app_server, other_project_uuid, example_store, second_user_headers)
+    stop_after_test(other_run["uuid"], second_user_headers)
 
-    # And once one of their runs has finished, the user can start another
-    _wait_for_terminal_status(app_server, accepted[0].json()["uuid"], new_user_headers)
-    _create_run(app_server, projects[0], example_store, new_user_headers)
+    # And once one of their runs has ended, the user can start another
+    _stop(app_server, accepted[0].json()["uuid"], new_user_headers)
+    assert start_run(0).status_code == 201
 
 
 def _wait_for_no_active_step(
@@ -520,6 +597,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
     new_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
     max_concurrent_runs_per_user: int,
+    stop_after_test: Callable[[str, dict[str, str]], None],
 ) -> None:
     # Given a user with as many active runs as they may have at once
     headers = new_user_headers
@@ -559,7 +637,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
         assert "COMPLETED" not in statuses[-1:], "a stopped run does not finish its last step"
 
     # And the user can start a run again
-    _create_run(app_server, project_uuid, example_store, headers)
+    stop_after_test(_create_run(app_server, project_uuid, example_store, headers)["uuid"], headers)
 
     # And a run that has ended cannot be stopped again
     again = httpx2.post(f"{app_server}/v1/runs/{run_uuids[0]}/cancel", headers=headers)
@@ -574,6 +652,7 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     prefect_service: dict[str, str],
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
+    stop_after_test: Callable[[str, dict[str, str]], None],
 ) -> None:
     # Given a run started with an input and a setting of its own
     headers = _auth_headers(app_server, kc_oidc_client)
@@ -584,6 +663,7 @@ def test_get_run_returns_the_inputs_and_settings_it_was_started_with(
     run_uuid = _create_run(
         app_server, project_uuid, example_store, headers, inputs=inputs, settings=settings
     )["uuid"]
+    stop_after_test(run_uuid, headers)
 
     # When it is fetched, alone and as part of its project's runs
     run_response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers)
@@ -613,6 +693,7 @@ def test_run_is_cascade_deleted_when_project_is_deleted(
     _wait_for_deployment_registered(prefect_service)
     body = _create_run(app_server, project_uuid, example_store, headers)
     run_uuid = body["uuid"]
+    _stop(app_server, run_uuid, headers)
 
     # When the project is deleted
     with db_connection.cursor() as cursor:
@@ -654,8 +735,8 @@ def test_delete_project_with_an_active_run_is_a_409_until_the_run_finishes(
     )
     assert httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=headers).status_code == 200
 
-    # And once the run has finished, the delete goes through
-    _wait_for_terminal_status(app_server, run_uuid, headers)
+    # And once the run has ended, the delete goes through
+    _stop(app_server, run_uuid, headers)
     response = httpx2.delete(f"{app_server}/v1/projects/{project_uuid}", headers=headers)
     assert response.status_code == 204
 
@@ -667,7 +748,7 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
     kc_oidc_client: KeycloakOpenID,
     example_store: Callable[[str], dict[str, dict[str, str]]],
 ) -> None:
-    # Given a project with a finished run whose Prefect flow run is already gone, as
+    # Given a project with an ended run whose Prefect flow run is already gone, as
     # after a first DELETE that cleaned up Prefect and then failed (for example in S3).
     # The failure itself can't be injected into the app subprocess, so the half-done
     # state is set up directly.
@@ -675,7 +756,8 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
     project_uuid = _create_project(app_server, headers)
     _wait_for_deployment_registered(prefect_service)
     run_uuid = _create_run(app_server, project_uuid, example_store, headers)["uuid"]
-    _wait_for_completion(app_server, run_uuid, headers)
+    _stop(app_server, run_uuid, headers)
+    _wait_for_no_active_step(app_server, run_uuid, headers)
     with db_connection.cursor() as cursor:
         cursor.execute("SELECT prefect_flow_run_id FROM runs WHERE uuid = %s", (run_uuid,))
         [(flow_run_id,)] = cursor.fetchall()
@@ -697,17 +779,12 @@ def test_delete_project_again_after_its_flow_runs_were_already_deleted_is_a_204(
 
 
 def test_list_runs_returns_project_runs_with_pagination_and_summary(
-    app_server: str,
-    prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, finished_runs: _FinishedRuns
 ) -> None:
     # Given a project with multiple completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
-    project_uuid = _create_project(app_server, headers)
-    run_uuids = _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=3, headers=headers
-    )
+    headers = finished_runs.headers
+    project_uuid = finished_runs.project_uuid
+    run_uuids = finished_runs.run_uuids
 
     # When fetching the first page
     first_page_response = httpx2.get(
@@ -747,17 +824,12 @@ def test_list_runs_returns_project_runs_with_pagination_and_summary(
 
 
 def test_list_runs_filters_project_runs_by_status(
-    app_server: str,
-    prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, finished_runs: _FinishedRuns
 ) -> None:
     # Given a project with completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
-    project_uuid = _create_project(app_server, headers)
-    run_uuids = _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
-    )
+    headers = finished_runs.headers
+    project_uuid = finished_runs.project_uuid
+    run_uuids = finished_runs.run_uuids
 
     # When filtering by completed status
     completed_response = httpx2.get(
@@ -769,7 +841,7 @@ def test_list_runs_filters_project_runs_by_status(
     # Then matching runs are returned
     assert completed_response.status_code == 200
     completed_body = completed_response.json()
-    assert completed_body["total"] == 2
+    assert completed_body["total"] == 3
     assert {item["uuid"] for item in completed_body["items"]} == set(run_uuids)
     assert {item["status"] for item in completed_body["items"]} == {"COMPLETED"}
 
@@ -783,8 +855,8 @@ def test_list_runs_filters_project_runs_by_status(
     running_body = running_response.json()
     assert running_body["items"] == []
     assert running_body["total"] == 0
-    assert running_body["summary"]["total"] == 2
-    assert running_body["summary"]["statuses"] == {"COMPLETED": 2}
+    assert running_body["summary"]["total"] == 3
+    assert running_body["summary"]["statuses"] == {"COMPLETED": 3}
 
     # And filtering is case-insensitive end-to-end, not just at the unit level
     lowercase_response = httpx2.get(
@@ -794,22 +866,15 @@ def test_list_runs_filters_project_runs_by_status(
     )
     assert lowercase_response.status_code == 200
     lowercase_body = lowercase_response.json()
-    assert lowercase_body["total"] == 2
+    assert lowercase_body["total"] == 3
     assert {item["uuid"] for item in lowercase_body["items"]} == set(run_uuids)
 
 
-def test_list_runs_searches_project_runs(
-    app_server: str,
-    prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
-    example_store: Callable[[str], dict[str, dict[str, str]]],
-) -> None:
+def test_list_runs_searches_project_runs(app_server: str, finished_runs: _FinishedRuns) -> None:
     # Given a project with completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
-    project_uuid = _create_project(app_server, headers)
-    run_uuids = _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
-    )
+    headers = finished_runs.headers
+    project_uuid = finished_runs.project_uuid
+    run_uuids = finished_runs.run_uuids
 
     def search(text: str) -> dict:
         response = httpx2.get(
@@ -830,21 +895,15 @@ def test_list_runs_searches_project_runs(
     no_match = search("no such run")
     assert no_match["items"] == []
     assert no_match["total"] == 0
-    assert no_match["summary"]["total"] == 2
+    assert no_match["summary"]["total"] == 3
 
 
 def test_get_run_summary_returns_project_counts(
-    app_server: str,
-    prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, finished_runs: _FinishedRuns
 ) -> None:
     # Given a project with completed runs
-    headers = _auth_headers(app_server, kc_oidc_client)
-    project_uuid = _create_project(app_server, headers)
-    _create_completed_runs(
-        app_server, prefect_service, project_uuid, example_store, count=2, headers=headers
-    )
+    headers = finished_runs.headers
+    project_uuid = finished_runs.project_uuid
 
     # When fetching its summary
     response = httpx2.get(
@@ -854,8 +913,8 @@ def test_get_run_summary_returns_project_counts(
     # Then counts are scoped to that project
     assert response.status_code == 200
     assert response.json() == {
-        "total": 2,
-        "statuses": {"COMPLETED": 2},
+        "total": 3,
+        "statuses": {"COMPLETED": 3},
     }
 
 
@@ -1057,6 +1116,7 @@ def test_get_run_rejects_non_owner(
     kc_oidc_client: KeycloakOpenID,
     second_user_headers: dict[str, str],
     example_store: Callable[[str], dict[str, dict[str, str]]],
+    stop_after_test: Callable[[str, dict[str, str]], None],
 ) -> None:
     # Ownership-denial logic itself is exhaustively unit-tested in
     # test_run_service.py; this single endpoint proves the real wiring —
@@ -1068,6 +1128,7 @@ def test_get_run_rejects_non_owner(
     project_uuid = _create_project(app_server, headers)
     body = _create_run(app_server, project_uuid, example_store, headers)
     run_uuid = body["uuid"]
+    stop_after_test(run_uuid, headers)
 
     # When a different, authenticated-but-unrelated user requests it
     response = httpx2.get(f"{app_server}/v1/runs/{run_uuid}", headers=second_user_headers)
@@ -1077,11 +1138,7 @@ def test_get_run_rejects_non_owner(
 
 
 def test_list_runs_does_not_leak_other_users_runs(
-    app_server: str,
-    prefect_service: dict[str, str],
-    kc_oidc_client: KeycloakOpenID,
-    second_user_headers: dict[str, str],
-    example_store: Callable[[str], dict[str, dict[str, str]]],
+    app_server: str, finished_runs: _FinishedRuns
 ) -> None:
     # This isn't testing the ownership gate (see test_get_run_rejects_non_owner
     # and the unit-level *_rejects_non_owner tests) — it's testing that the
@@ -1090,22 +1147,9 @@ def test_list_runs_does_not_leak_other_users_runs(
     # `.filter()` can't distinguish "filtered correctly" from "not filtered
     # at all", so this can only be proven against a real database.
 
-    # Given two users, each with their own project and a completed run in it
-    headers_a = _auth_headers(app_server, kc_oidc_client)
-    project_a = _create_project(app_server, headers_a)
-    _create_completed_runs(
-        app_server, prefect_service, project_a, example_store, count=1, headers=headers_a
-    )
-
-    project_b = _create_project(app_server, second_user_headers)
-    run_b = _create_completed_runs(
-        app_server,
-        prefect_service,
-        project_b,
-        example_store,
-        count=1,
-        headers=second_user_headers,
-    )
+    # Given two users, each with their own project and completed runs in it
+    project_b = finished_runs.other_project_uuid
+    second_user_headers = finished_runs.other_headers
 
     # When user B lists runs for their own project (legitimate access)
     response = httpx2.get(
@@ -1118,4 +1162,4 @@ def test_list_runs_does_not_leak_other_users_runs(
     assert response.status_code == 200
     body = response.json()
     assert body["total"] == 1
-    assert {item["uuid"] for item in body["items"]} == set(run_b)
+    assert {item["uuid"] for item in body["items"]} == {finished_runs.other_run_uuid}

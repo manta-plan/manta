@@ -30,6 +30,7 @@ from fastapi.testclient import TestClient
 from keycloak import KeycloakAdmin, KeycloakOpenIDConnection
 from keycloak.openid_connection import KeycloakOpenID
 from mypy_boto3_s3.client import S3Client
+from shards import keep_shard, register
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 from testcontainers.compose import DockerCompose
@@ -66,10 +67,22 @@ to backend/.env, whose value suits a deployment: most tests start their runs as 
 same user and several do not wait for them to finish."""
 
 
+def _images_prebuilt() -> bool:
+    """Whether the images the stack builds from the working tree are already built and
+    tagged, as CI does before the tests with its own layer cache (MANTA_TEST_IMAGES_PREBUILT)."""
+    return os.environ.get("MANTA_TEST_IMAGES_PREBUILT", "false").lower() == "true"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    register(config)
+
+
 @pytest.hookimpl(tryfirst=True)
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Sends every integration test to one xdist worker (with `--dist loadgroup`), so
-    only that worker boots the shared Compose stack."""
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Keeps the tests of the shard MANTA_TEST_SHARD asks for (see shards.py), and sends
+    every one to one xdist worker (with `--dist loadgroup`), so only that worker boots the
+    shared Compose stack."""
+    keep_shard(config, items)
     here = Path(__file__).parent
     for item in items:
         if item.path.is_relative_to(here):
@@ -109,7 +122,7 @@ def docker_services(pytestconfig: pytest.Config) -> Iterator[DockerCompose]:
             env_file=[str(BACKEND_ENV_FILE), str(DOCKER_ENV_TEST_FILE)],
             # Otherwise images built before a change to runner or playbook-library are
             # reused, and the tests silently run the old code.
-            build=True,
+            build=not _images_prebuilt(),
         ) as compose:
             yield compose
             # Fetched before `stop()` removes the containers — covers the whole session.
@@ -571,9 +584,12 @@ def chat_app_server(
 @pytest.fixture
 def app_server_without_vector_db(app_env: dict[str, str], app_server: str) -> Iterator[str]:
     """An app subprocess whose vector database is down: nothing listens on its port.
-    Started after `app_server`, so migrations and example data are already in place."""
+    Started after `app_server`, so migrations and example data are already in place.
+    One worker, which serves the app in the process that started it, rather than
+    another that imports it again: no test of it counts anything across workers."""
     env = {
         **app_env,
+        "APP_WORKERS": "1",
         "EXAMPLE_DATA_SEED": "false",
         "VECTOR_POSTGRES_HOST": "127.0.0.1",
         "VECTOR_POSTGRES_PORT": str(_free_port()),
@@ -652,11 +668,12 @@ class _ReachableDockerLauncher(DockerDatarecordSessionLauncher):
 @pytest.fixture(scope="session")
 def datarecord_session_image(docker_services: DockerCompose) -> str:
     """The datarecord session's image, built from the working tree."""
-    subprocess.run(  # noqa: S603 — fixed args, no untrusted input
-        ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."],  # noqa: S607
-        cwd=REPO_ROOT / "datarecord-session",
-        check=True,
-    )
+    if not _images_prebuilt():
+        subprocess.run(  # noqa: S603 — fixed args, no untrusted input
+            ["docker", "build", "--quiet", "--tag", DATARECORD_SESSION_IMAGE, "."],  # noqa: S607
+            cwd=REPO_ROOT / "datarecord-session",
+            check=True,
+        )
     return DATARECORD_SESSION_IMAGE
 
 

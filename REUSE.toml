@@ -65,6 +65,11 @@ SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
 
 [[annotations]]
+path = "backend/tests/integration/module_durations.json"
+SPDX-FileCopyrightText = "Manta contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
 path = "graphify-out/**"
 SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC0-1.0"

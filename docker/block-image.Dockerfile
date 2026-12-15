@@ -52,16 +52,21 @@ ARG ENV_NAME=pypsa
 
 WORKDIR /opt/manta
 
-COPY playbook ./playbook
-COPY playbook-library ./playbook-library
-
-# One environment of playbook-library's pixi.toml, so the image carries exactly
-# what `pixi run -e <env>` tests against. git fetches its git dependencies.
+# git fetches the environment's git dependencies.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /root/.aws \
-    && printf '[default]\n' > /root/.aws/config \
+    && printf '[default]\n' > /root/.aws/config
+
+# The environment is installed from the manifests alone, so a change to the sources
+# of playbook or playbook-library, copied in below, reuses this layer instead of
+# installing the whole environment again. Both are editable installs that point at
+# their src folders, so an empty package stands in for each until then.
+COPY playbook/pyproject.toml playbook/README.md ./playbook/
+COPY playbook-library/pyproject.toml playbook-library/README.md playbook-library/pixi.toml playbook-library/pixi.lock ./playbook-library/
+RUN mkdir -p playbook/src/playbook playbook-library/src/playbook_library \
+    && touch playbook/src/playbook/__init__.py playbook-library/src/playbook_library/__init__.py \
     && pixi install --manifest-path playbook-library/pixi.toml --locked -e ${ENV_NAME}
 
 ENV PATH=/opt/manta/playbook-library/.pixi/envs/${ENV_NAME}/bin:${PATH}
@@ -72,6 +77,9 @@ ENV MANTA_ENV=${ENV_NAME}
 # extension is cached here. Without it, every throwaway block container downloads it.
 RUN python -c "import duckdb; duckdb.execute('INSTALL httpfs')"
 
+COPY playbook ./playbook
+COPY playbook-library ./playbook-library
+
 FROM bare AS block-prefect-runtime
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.18 /uv /usr/local/bin/uv
@@ -81,9 +89,12 @@ COPY --from=ghcr.io/astral-sh/uv:0.11.18 /uv /usr/local/bin/uv
 # than a copy.
 WORKDIR /app
 
-COPY runner ./runner
-
 # Into the block environment from `bare`, which playbook-library's pixi.toml knows
 # nothing about. The `docker` extra is deliberately absent: nothing here talks to
-# the Docker daemon.
-RUN uv pip install --no-cache --no-sources --python "$(command -v python)" ./runner
+# the Docker daemon. Its dependencies first, from its manifest alone, so a change to
+# runner's sources only reinstalls runner itself.
+COPY runner/pyproject.toml ./runner/
+RUN uv pip install --no-cache --no-sources --python "$(command -v python)" -r runner/pyproject.toml
+
+COPY runner ./runner
+RUN uv pip install --no-cache --no-sources --no-deps --python "$(command -v python)" ./runner

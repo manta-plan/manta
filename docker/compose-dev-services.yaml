@@ -64,6 +64,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+      # Checked every second while it starts, so whatever waits on it starts as soon
+      # as it is up rather than up to an interval later.
+      start_period: 30s
+      start_interval: 1s
 
   prefect-server:
     image: prefecthq/prefect:3.8.3-python3.12
@@ -98,8 +102,10 @@ services:
       retries: 10
       # Startup runs Prefect's own database migrations, which can be slow on a
       # fresh volume or a slower machine. Failed checks during this window don't
-      # count against the retries; a passing one still marks it healthy at once.
+      # count against the retries; a passing one still marks it healthy at once,
+      # checked every second rather than every interval.
       start_period: 60s
+      start_interval: 1s
 
   # Everything below runs playbooks: one one-shot build step per block
   # environment, the one-shot provisioner, and the two long-lived workers.
