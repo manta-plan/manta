@@ -20,7 +20,7 @@ import { useRecordData } from "../../project/lib/record-data";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { recordResults } from "../../project/lib/record-results";
 import { useProjectStore } from "../../project/store/project-store";
-import { queuedQuery } from "./query-queue";
+import { useIsElementNear } from "./element-visibility";
 
 // How the Analyse tab reads result data: through SWR, in the app's one record
 // cache (recordData.ts), like Build and Inspect. A solved result never
@@ -153,13 +153,15 @@ function followedFilters(request: QueryRequest): Partial<InspectFilters> {
 /**
  * The answer to one query of one result, under the page's filters. Pass null
  * for either to skip it, e.g. when nothing is being compared. The previous
- * answer stays on screen while a changed query loads.
+ * answer stays on screen while a changed query loads. An element that is not
+ * near the screen yet (see element-visibility.ts) waits, and shows as loading.
  */
 export function useResultQuery(query: CustomQuery | null, resultId: string | null): QueryState {
   const { filters } = useInspectFilters();
   const result = useCatalogueResult(resultId);
   const roles = useCarrierRoles(useProjectStore((s) => s.record?.handle.project ?? null));
-  const request: QueryRequest | null = query ? { query, filters, roles } : null;
+  const isNear = useIsElementNear();
+  const request: QueryRequest | null = query && isNear ? { query, filters, roles } : null;
   const args = request
     ? [
         JSON.stringify(request.query),
@@ -171,7 +173,7 @@ export function useResultQuery(query: CustomQuery | null, resultId: string | nul
     "query",
     result,
     args,
-    (handle) => queuedQuery(() => resultSource.runQuery(handle, request!)),
+    (handle) => resultSource.runQuery(handle, request!),
     true,
   );
   return useMemo((): QueryState => {
