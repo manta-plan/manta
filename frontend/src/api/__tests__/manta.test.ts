@@ -119,6 +119,14 @@ describe("postStream", () => {
     expect(getDeploymentNotice()).toBeNull();
   });
 
+  it("says that Manta is restarting when the request gets no answer", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(getJson("/v1/projects")).rejects.toThrow("Failed to fetch");
+
+    expect(getDeploymentNotice()).toBe("restarting");
+  });
+
   it("throws the server's reason and its Retry-After on a 429", async () => {
     fetchMock.mockResolvedValue(
       Response.json(

@@ -26,4 +26,29 @@ describe("DeploymentBanner", () => {
     expect(html).toContain("sign in again");
     expect(html).toContain(">Refresh</button>");
   });
+
+  it("says that Manta is restarting, with nothing to press", () => {
+    showDeploymentNotice("restarting");
+
+    const html = renderToStaticMarkup(<DeploymentBanner />);
+
+    expect(html).toContain("Manta is restarting");
+    expect(html).not.toContain("<button");
+  });
+
+  it("offers a refresh for a new version", () => {
+    showDeploymentNotice("new-version");
+
+    const html = renderToStaticMarkup(<DeploymentBanner />);
+
+    expect(html).toContain("A new version of Manta is available");
+    expect(html).toContain(">Refresh</button>");
+  });
+
+  it("keeps the notice that says more", () => {
+    showDeploymentNotice("instance-reset");
+    showDeploymentNotice("restarting");
+
+    expect(renderToStaticMarkup(<DeploymentBanner />)).toContain("Manta was reset");
+  });
 });

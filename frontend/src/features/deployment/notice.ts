@@ -5,19 +5,29 @@
 import { useSyncExternalStore } from "react";
 
 /** What a deployment did to the instance that this tab talks to. */
-export type DeploymentNotice = "instance-reset";
+export type DeploymentNotice = "restarting" | "new-version" | "instance-reset";
+
+// What the user most needs to hear comes last: a reset says more than a new version, and
+// a new version says more than a restart that is over.
+const noticeOrder: DeploymentNotice[] = ["restarting", "new-version", "instance-reset"];
 
 let currentNotice: DeploymentNotice | null = null;
 const listeners = new Set<() => void>();
 
-/** Shows the banner for `notice`. It stays until the user refreshes the page. */
+/** Shows the banner for `notice`, unless one that says more is showing. */
 export function showDeploymentNotice(notice: DeploymentNotice) {
-  if (currentNotice === notice) {
+  if (currentNotice !== null && noticeOrder.indexOf(currentNotice) >= noticeOrder.indexOf(notice)) {
     return;
   }
 
-  currentNotice = notice;
-  listeners.forEach((listener) => listener());
+  setNotice(notice);
+}
+
+/** Takes the banner for `notice` down, when it is the one showing. */
+export function clearDeploymentNotice(notice: DeploymentNotice) {
+  if (currentNotice === notice) {
+    setNotice(null);
+  }
 }
 
 export function getDeploymentNotice(): DeploymentNotice | null {
@@ -28,9 +38,13 @@ export function useDeploymentNotice(): DeploymentNotice | null {
   return useSyncExternalStore(subscribe, getDeploymentNotice, getDeploymentNotice);
 }
 
-/** Forgets the notice, for tests: in the app only a page refresh ends it. */
+/** Forgets the notice, for tests: in the app only a page refresh ends a notice that stays. */
 export function resetDeploymentNotice() {
-  currentNotice = null;
+  setNotice(null);
+}
+
+function setNotice(notice: DeploymentNotice | null) {
+  currentNotice = notice;
   listeners.forEach((listener) => listener());
 }
 
