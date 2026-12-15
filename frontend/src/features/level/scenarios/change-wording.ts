@@ -2,7 +2,12 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import type { DraftChangeOp, DraftChangeTarget } from "../../project/lib/draft-scenarios";
+import {
+  type DraftChangeOp,
+  type DraftChangeTarget,
+  type PeriodScope,
+} from "../../project/lib/draft-scenarios";
+import { BEFORE_PERIODS, periodsAreYears } from "../level-sql";
 
 // How a draft change reads in the Scenarios panel and the change dialog's
 // preview: "multiply by 1.3", "Generator Solar at BE0 1AC".
@@ -30,6 +35,28 @@ export function filterWords(
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+const either = (items: readonly string[]) =>
+  items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items.at(-1)}` : items[0];
+
+/**
+ * " built in 2040 or 2050", " built before 2030 or in 2040" or " active in 2050" of the record's
+ * `periods`, " built in the period shown" for a filter that holds none; empty where the record's
+ * periods can't tell entities apart (see `periodsAreYears`).
+ */
+export function periodWords(
+  scope: PeriodScope,
+  chosen: readonly string[] | undefined,
+  periods: readonly string[],
+): string {
+  if (!periodsAreYears(periods)) return "";
+  const verb = scope === "built" ? "built in" : "active in";
+  if (chosen === undefined) return ` ${verb} the period shown`;
+  const years = chosen.filter((period) => period !== BEFORE_PERIODS);
+  if (scope === "active" || !chosen.includes(BEFORE_PERIODS)) return ` ${verb} ${either(years)}`;
+  const before = `before ${Math.min(...periods.map(Number))}`;
+  return ` built ${years.length > 0 ? `${before} or in ${either(years)}` : before}`;
 }
 
 export const plural = (count: number, one: string, many: string) =>

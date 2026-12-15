@@ -46,6 +46,7 @@ export function FormSelect({
     >
       <Select.Trigger
         aria-label={ariaLabel}
+        title={options.find((option) => option.value === value)?.label ?? placeholder}
         className="border-surface-600 bg-surface-900 text-surface-50 focus-visible:border-accent-500 flex h-8 items-center gap-2 rounded border px-2 text-left text-[13px] outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
       >
         {Icon && <Icon size={14} className="text-surface-400 shrink-0" />}
@@ -65,13 +66,14 @@ export function FormSelect({
           sideOffset={4}
           className="z-50"
         >
-          <Select.Popup className="border-surface-600 bg-surface-800 w-[var(--anchor-width)] overflow-hidden rounded border p-1 shadow-xl outline-none">
+          <Select.Popup className="border-surface-600 bg-surface-800 max-h-[min(16rem,var(--available-height))] w-max max-w-[min(32rem,var(--available-width))] min-w-[var(--anchor-width)] overflow-y-auto rounded border p-1 shadow-xl outline-none">
             <Select.List>
               {options.map((option) => (
                 <Select.Item
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
+                  title={option.label}
                   className="text-surface-200 data-[highlighted]:bg-surface-700 data-[selected]:text-surface-50 flex h-8 cursor-default items-center gap-2 rounded px-2 text-[12px] outline-none data-[disabled]:opacity-40"
                 >
                   <Select.ItemText className="min-w-0 flex-1 truncate">
