@@ -1540,7 +1540,7 @@ def _imbalance(n: pypsa.Network, segments: np.ndarray) -> pd.Series:
         pytest.param("zoned_record", {}, {"bus": "zone", "entity": "carrier"}, 3, id="zoned"),
         pytest.param(
             "hrv_svn_aggregated",
-            {"period": "2050"},
+            {"period": 2050},
             {"bus": "country", "entity": "technology_group"},
             72,
             marks=pytest.mark.slow,

@@ -177,7 +177,7 @@ def _period_weighting(rev: Revision, selection: dict[str, str]) -> float:
         ),
         pytest.param(
             OvernightCapacityExpansion,
-            {"period": "2050"},
+            {"period": 2050},
             [2050],
             [9.445219081e9],
             id="overnight2050",
