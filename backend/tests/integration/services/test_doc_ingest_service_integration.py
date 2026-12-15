@@ -42,7 +42,10 @@ def embed_calls() -> list[int]:
 
 @pytest.fixture
 def service(
-    vector_db_migrated: None, vector_postgres_service: dict[str, str], embed_calls: list[int]
+    vector_db_migrated: None,
+    vector_postgres_service: dict[str, str],
+    embed_calls: list[int],
+    unsigned_chat_requests: None,
 ) -> Iterator[DocIngestService]:
     """A service on the migrated test vector database, with a fake embeddings API.
     Leaves `doc_chunks` empty."""
@@ -61,7 +64,7 @@ def service(
     with Session(engine) as db:
         db.query(DocChunk).delete()
         db.commit()
-        yield DocIngestService(db, client, "http://models.test/v1", "fake-model", None, "openai")
+        yield DocIngestService(db, client, "http://models.test/v1", "fake-model", "openai")
         db.rollback()
         db.query(DocChunk).delete()
         db.commit()

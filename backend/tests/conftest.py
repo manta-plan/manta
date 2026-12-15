@@ -13,6 +13,7 @@ import pytest
 from datarecord import AttributeSpec, Dimension, Revision, Schema, Store, Workspace
 from duckdb import DuckDBPyConnection
 
+from manta.services import chat_service, doc_ingest_service
 from manta.services.results.datarecord_store_result import (
     DatarecordReferenceResult,
     DatarecordRevisionResult,
@@ -141,3 +142,11 @@ def build_datarecord_store() -> DatarecordStoreBuilder:
         )
 
     return build
+
+
+@pytest.fixture
+def unsigned_chat_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The chat and the docs ingest send their requests with no `Authorization`
+    header, so a test that talks to a fake model needs no Google Cloud credentials."""
+    monkeypatch.setattr(chat_service, "chat_auth_headers", dict)
+    monkeypatch.setattr(doc_ingest_service, "chat_auth_headers", dict)
