@@ -385,32 +385,38 @@ const LAND_USE_SHADOW_PRICE = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, PRICE);
  * Per period, snapshot, bus, bus carrier and carrier, the power (MW) the active generators that
  * `where` keeps could have produced by their hourly p_max_pu, what they curtailed, and the hours a
  * snapshot stands for. The two hourly tables meet on integer ids with one value each, as rows with
- * their labels outgrow the session's memory.
+ * their labels outgrow the session's memory. The p_max_pu can cover more periods than the result
+ * dispatched, so only the snapshots in `produced` are read.
  */
 const availability = (where = "true") => `
 WITH t AS (
     ${SNAPSHOTS}
 ), generators AS NOT MATERIALIZED (
     ${ENTITIES} WHERE ctype = 'Generator' AND ${where}
-), available AS (
-    SELECT generators.id AS entity_id, t.id AS snapshot_id, generators.site, n.max_injection_mw * pu.value AS mw
-    FROM attributes.p_max_pu pu
-    JOIN generators ON generators.entity = pu.entity
-    JOIN t ON t.snapshot = pu.snapshot
-    JOIN (${POWER_CAPACITY}) n ON n.entity = generators.entity
-    JOIN (
-        ${ACTIVE}
-    ) a ON a.entity = generators.entity AND a.period = t.period
-), produced AS (
-    SELECT generators.id AS entity_id, t.id AS snapshot_id, ${injection("generators", "p.value")} AS mw
+), produced AS MATERIALIZED (
+    SELECT generators.id AS entity_id, t.id AS snapshot_id, t.period, ${injection("generators", "p.value")} AS mw
     FROM attributes.p p
     JOIN generators ON generators.connection = p.connection
     JOIN t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0
+), series AS (
+    SELECT generators.id AS entity_id, d.id AS snapshot_id, pu.value
+    FROM attributes.p_max_pu pu
+    JOIN generators ON generators.entity = pu.entity
+    JOIN (SELECT id, snapshot FROM t WHERE id IN (SELECT snapshot_id FROM produced)) d ON d.snapshot = pu.snapshot
+), sized AS (
+    SELECT generators.id, generators.site, a.period, n.max_injection_mw
+    FROM generators
+    JOIN (${POWER_CAPACITY}) n ON n.entity = generators.entity
+    JOIN (
+        ${ACTIVE}
+    ) a ON a.entity = generators.entity
 ), sums AS (
-    SELECT a.site, a.snapshot_id, sum(a.mw) AS avail_mw, sum(greatest(a.mw - p.mw, 0)) AS curtailed_mw
-    FROM available a
-    JOIN produced p ON p.entity_id = a.entity_id AND p.snapshot_id = a.snapshot_id
+    SELECT n.site, p.snapshot_id, sum(n.max_injection_mw * pu.value) AS avail_mw,
+        sum(greatest(n.max_injection_mw * pu.value - p.mw, 0)) AS curtailed_mw
+    FROM produced p
+    JOIN series pu ON pu.entity_id = p.entity_id AND pu.snapshot_id = p.snapshot_id
+    JOIN sized n ON n.id = p.entity_id AND n.period = p.period
     GROUP BY ALL
 )
 SELECT t.period, t.snapshot, s.bus, s.bus_carrier, s.carrier, sums.avail_mw, sums.curtailed_mw, t.duration
