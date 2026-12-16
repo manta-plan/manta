@@ -55,6 +55,12 @@ export class RecordHandle {
     return registerView(this.project, this.store, this.revision);
   }
 
+  /** Whether this revision's own schema declares `property` of the dim `subject`: a property is optional in a record. */
+  async hasProperty(subject: string, property: string): Promise<boolean> {
+    const { manifest } = await this.register();
+    return property in (manifest.schema.properties[subject] ?? {});
+  }
+
   /** The attributes the revision's own schema declares: those its views can be read from. */
   async declaredAttributes(): Promise<ReadonlySet<string>> {
     const { manifest } = await this.register();
