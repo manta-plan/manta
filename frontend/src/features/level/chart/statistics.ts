@@ -30,8 +30,6 @@ export interface CarrierLook {
 }
 
 export interface StatisticContext extends QueryContext {
-  /** The project's shedding carrier. */
-  shedding: string;
   carrier: (carrier: string | null) => CarrierLook;
   /** marginal_price's unit, as the record states it. */
   priceUnit: string;
@@ -227,8 +225,8 @@ async function loadVsRenewables(
     loadAxis(context),
     loadTotalLoad(context),
     actual
-      ? loadPower(context, context.shedding, ["Generator"], { byCarrier: false, vreOnly: true })
-      : loadAvailable(context, context.shedding, {
+      ? loadPower(context, ["Generator"], { byCarrier: false, vreOnly: true })
+      : loadAvailable(context, {
           optimised: false,
           vreOnly: true,
           byCarrier: false,
@@ -262,7 +260,7 @@ async function availableGeneration(
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
     loadAxis(context),
-    loadAvailable(context, context.shedding, { optimised: actual, vreOnly: false, byCarrier }),
+    loadAvailable(context, { optimised: actual, vreOnly: false, byCarrier }),
   ]);
   return byCarrierSpec(axis, "GW", lists, context, GW, byCarrier);
 }
@@ -275,17 +273,14 @@ async function dispatch(
 ): Promise<ChartSpec | null> {
   const [axis, lists] = await Promise.all([
     loadAxis(context),
-    loadPower(context, context.shedding, ctypes, { byCarrier }),
+    loadPower(context, ctypes, { byCarrier }),
   ]);
   return byCarrierSpec(axis, "GW", lists, context, GW, stacked);
 }
 
 /** Generators' power with all load shed on top, or the load shed alone. */
 async function supply(context: StatisticContext, shedOnly = false): Promise<ChartSpec | null> {
-  const [axis, lists] = await Promise.all([
-    loadAxis(context),
-    loadSupply(context, context.shedding, shedOnly),
-  ]);
+  const [axis, lists] = await Promise.all([loadAxis(context), loadSupply(context, shedOnly)]);
   return byCarrierSpec(axis, "GW", lists, context, GW, true);
 }
 
@@ -326,8 +321,8 @@ async function stateOfCharge(
 async function curtailment(context: StatisticContext): Promise<ChartSpec | null> {
   const [axis, available, dispatched] = await Promise.all([
     loadAxis(context),
-    loadAvailable(context, context.shedding, { optimised: true, vreOnly: true, byCarrier: false }),
-    loadPower(context, context.shedding, ["Generator"], { byCarrier: false, vreOnly: true }),
+    loadAvailable(context, { optimised: true, vreOnly: true, byCarrier: false }),
+    loadPower(context, ["Generator"], { byCarrier: false, vreOnly: true }),
   ]);
   const a = available.get("all");
   if (!a) return null;
@@ -365,7 +360,7 @@ async function capacityBars(
   unit: string,
   actual: boolean,
 ): Promise<ChartSpec | null> {
-  const rows = await loadCapacity(context, context.shedding, { ctypes, by, optimised: actual });
+  const rows = await loadCapacity(context, { ctypes, by, optimised: actual });
   return categoryBars(rows, unit, context, by === "carrier" ? "carrier" : "none");
 }
 
@@ -374,7 +369,7 @@ async function optimisedMix(
   what: "capacity" | "output",
   by: "ctype" | "bus" | "bus-ctype",
 ): Promise<ChartSpec | null> {
-  const rows = await loadOptimisedMix(context, context.shedding, what, by);
+  const rows = await loadOptimisedMix(context, what, by);
   const unitLabel = (ctype: string) =>
     what === "capacity" && ctype === "Store"
       ? "Store (GWh)"
@@ -641,7 +636,7 @@ function levelStatistics(level: Level, inspect: boolean): Statistic[] {
             const [axis, load, available] = await Promise.all([
               loadAxis(context),
               loadTotalLoad(context),
-              loadAvailable(context, context.shedding, {
+              loadAvailable(context, {
                 optimised: actual,
                 vreOnly: false,
                 byCarrier: false,

@@ -3,12 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMemo } from "react";
-import { useShownData } from "../../project/lib/record-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { isGroupLevel, isLocationLevel } from "../level";
 import { useLevelPage } from "../level-page-context";
-import { scopeKey } from "../level-sql";
 import { useLevelStore } from "../level-store";
+import { useLevelData } from "../use-level-data";
 import {
   aggregationCaption,
   aggregationLabel,
@@ -44,10 +43,8 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const withBuses = isLocationLevel(level);
   const manifest = record?.info.manifest;
 
-  const optionsData = useShownData(
-    "level-chart-attributes",
-    scope ? [scopeKey(scope), withBuses] : null,
-    (handle) => loadAttributeOptions({ handle, scope: scope! }, withBuses),
+  const optionsData = useLevelData("level-chart-attributes", scope, [withBuses], (context) =>
+    loadAttributeOptions(context, withBuses),
   );
   const options = useMemo(
     () =>
@@ -75,10 +72,11 @@ export function AttributesView({ inspect }: { inspect: boolean }) {
   const isPicked = picked.length > 0;
 
   const ready = scope && option && option.available && option.n > 0 && aggregation && !isPicked;
-  const chart = useShownData(
+  const chart = useLevelData(
     "level-chart-attribute",
-    ready ? [scopeKey(scope), option.id, aggregation, inspect] : null,
-    (handle) => loadAttributeChart({ handle, scope: scope! }, option!, aggregation!, inspect),
+    scope,
+    ready ? [option.id, aggregation, inspect] : null,
+    (context) => loadAttributeChart(context, option!, aggregation!, inspect),
   );
   const spec = chart.status === "ready" ? chart.data : null;
 

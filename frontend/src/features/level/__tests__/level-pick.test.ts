@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { levelBusesSql } from "../chart/chart-sql";
 import { ALL_ENTITIES, ALL_LOCATIONS, type Level } from "../level";
@@ -101,7 +102,7 @@ describe("cross-tree filter in SQL", () => {
     };
     const handle = new RecordHandle("project", "store", "rec", new Map());
     const busesSql = (at: LevelQueryScope, acOnly: boolean) =>
-      levelBusesSql({ handle, scope: at }, acOnly);
+      levelBusesSql({ handle, scope: at, roles: DEFAULT_CARRIER_ROLES }, acOnly);
     expect(busesSql(scope, true)).toContain("b.location = 'BE0 0'");
     expect(busesSql({ ...scope, filter: { kind: "bus", bus: "B", location: null } }, false)).toBe(
       "SELECT 'B' AS bus",

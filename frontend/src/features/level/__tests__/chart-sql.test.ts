@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
+import { DEFAULT_CARRIER_ROLES } from "../../analyse/lib/carrier-roles";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { statisticsFor } from "../chart/statistics";
 import { ALL_ENTITIES } from "../level";
@@ -38,7 +39,8 @@ function recordHandle(revision: string): RecordHandle {
 }
 
 const handle = recordHandle("rec");
-const query: QueryContext = { handle, scope };
+const query: QueryContext = { handle, scope, roles: DEFAULT_CARRIER_ROLES };
+const voll: QueryContext = { ...query, roles: { ...DEFAULT_CARRIER_ROLES, shedding: "VOLL" } };
 
 function declares(attributes: string[]) {
   const schema = { attributes: Object.fromEntries(attributes.map((name) => [name, {}])) };
@@ -67,7 +69,6 @@ describe("chart SQL", () => {
     const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
     await statistic.load({
       ...query,
-      shedding: "load",
       carrier: () => ({ name: "solar", color: "blue" }),
       priceUnit: "EUR/MWh",
     });
@@ -89,7 +90,7 @@ describe("chart SQL", () => {
   });
 
   it("qualifies every relation with the prefix of its handle", async () => {
-    await loadAvailable(query, "load", { optimised: false, vreOnly: true, byCarrier: true });
+    await loadAvailable(query, { optimised: false, vreOnly: true, byCarrier: true });
     expect(queries[0]).toContain(`${handle.prefix}.attribute_summary`);
     expect(queries[0]).toContain(`${handle.prefix}.attributes."p_max_pu"`);
   });
@@ -145,7 +146,7 @@ describe("chart SQL", () => {
   it("lets selected locations replace a location level's own location for its buses", () => {
     const sql = levelBusesSql(
       {
-        handle,
+        ...query,
         scope: { ...scope, level: { kind: "location", location: "A" }, locations: ["A", "B"] },
       },
       false,
@@ -154,7 +155,7 @@ describe("chart SQL", () => {
     expect(sql, "the level's location is not ANDed on top").not.toContain("b.location = 'A'");
     expect(
       levelBusesSql(
-        { handle, scope: { ...scope, level: { kind: "location", location: "A" } } },
+        { ...query, scope: { ...scope, level: { kind: "location", location: "A" } } },
         false,
       ),
       "without a selection the level's location applies",
@@ -163,22 +164,21 @@ describe("chart SQL", () => {
 
   it("takes no bus for a selected line, not its end buses", () => {
     const at = { ...scope, level: { kind: "location" as const, location: "A" } };
-    const lineOnly = levelBusesSql({ handle, scope: { ...at, lines: ["AC 0"] } }, false);
+    const lineOnly = levelBusesSql({ ...query, scope: { ...at, lines: ["AC 0"] } }, false);
     expect(lineOnly, "the line's end buses stay out").not.toContain("manta.branches");
     expect(lineOnly, "no bus at all").toContain("AND false");
     expect(lineOnly, "a selected line replaces the level's location").not.toContain(
       "b.location = 'A'",
     );
     expect(
-      levelBusesSql({ handle, scope: { ...at, locations: ["B"], lines: ["AC 0"] } }, false),
+      levelBusesSql({ ...query, scope: { ...at, locations: ["B"], lines: ["AC 0"] } }, false),
       "the selected locations' buses only",
     ).toContain("AND b.location IN ('B')");
   });
 
   it("quotes names into the optimised mix query", async () => {
     await loadOptimisedMix(
-      { handle, scope: { ...scope, level: { kind: "bus", bus: "it's", location: null } } },
-      "load",
+      { ...query, scope: { ...scope, level: { kind: "bus", bus: "it's", location: null } } },
       "capacity",
       "bus",
     );
@@ -187,9 +187,9 @@ describe("chart SQL", () => {
 
   it("drops groups whose summed capacity or output is solver noise, not only zero", async () => {
     declares(["p_shed"]);
-    await loadCapacity(query, "load", { ctypes: ["Generator"], by: "carrier", optimised: true });
-    await loadOptimisedMix(query, "load", "capacity", "ctype");
-    await loadOptimisedMix(query, "load", "output", "bus");
+    await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
+    await loadOptimisedMix(query, "capacity", "ctype");
+    await loadOptimisedMix(query, "output", "bus");
     expect(queries.at(-1), "the output mix stacks the shed load").toContain("p_shed");
     for (const sql of queries) {
       expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
@@ -202,7 +202,7 @@ describe("chart SQL", () => {
   });
 
   it("sums one-port power times its sign while keeping line and transformer flow magnitudes", async () => {
-    await loadPower(query, "load", ["StorageUnit", "Line", "Generator"], { byCarrier: true });
+    await loadPower(query, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
     const sql = queries.at(-1)!;
     expect(sql, "lines and transformers count by magnitude").toContain(
       "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value)",
@@ -214,15 +214,15 @@ describe("chart SQL", () => {
   });
 
   it("counts optimised output at a one-port's sign and a link's outputs at -p", async () => {
-    await loadOptimisedMix(query, "load", "output", "ctype");
+    await loadOptimisedMix(query, "output", "ctype");
     expect(queries.at(-1), "the sign is applied before the sum and its threshold").toContain(
       "greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) AS p",
     );
   });
 
   it.each([
-    ["the supply", () => loadSupply(query, "load")],
-    ["the dispatch by bus", () => loadOptimisedMix(query, "load", "output", "bus")],
+    ["the supply", () => loadSupply(query)],
+    ["the dispatch by bus", () => loadOptimisedMix(query, "output", "bus")],
   ])("reads p_shed into %s only where the result declares it", async (_name, load) => {
     const shedView = `${handle.prefix}.attributes."p_shed"`;
     await load();
@@ -236,13 +236,10 @@ describe("chart SQL", () => {
   it.each([
     [
       "available generation",
-      () => loadAvailable(query, "VOLL", { optimised: true, vreOnly: false, byCarrier: true }),
+      () => loadAvailable(voll, { optimised: true, vreOnly: false, byCarrier: true }),
     ],
-    [
-      "capacity",
-      () => loadCapacity(query, "VOLL", { ctypes: null, by: "carrier", optimised: true }),
-    ],
-    ["the capacity mix", () => loadOptimisedMix(query, "VOLL", "capacity", "ctype")],
+    ["capacity", () => loadCapacity(voll, { ctypes: null, by: "carrier", optimised: true })],
+    ["the capacity mix", () => loadOptimisedMix(voll, "capacity", "ctype")],
   ])(
     "leaves the shedding generators, and no load of their carrier, out of %s",
     async (_name, load) => {
@@ -255,16 +252,16 @@ describe("chart SQL", () => {
 
   it("stacks the shed load per bus, weighted by snapshot hours", async () => {
     declares(["p_shed"]);
-    await loadOptimisedMix(query, "load", "output", "bus-ctype");
+    await loadOptimisedMix(query, "output", "bus-ctype");
     const sql = queries.at(-1)!;
     expect(sql).toContain("SELECT s.bus, 'Load shedding', 'Load shedding', s.snapshot, s.value");
     expect(sql).toContain("sum(m.p * coalesce(w.value, 1))");
   });
 
   it.each([
-    ["the supply", () => loadSupply(query, "VOLL")],
-    ["the load shed alone", () => loadSupply(query, "VOLL", true)],
-    ["the dispatch by component", () => loadOptimisedMix(query, "VOLL", "output", "ctype")],
+    ["the supply", () => loadSupply(voll)],
+    ["the load shed alone", () => loadSupply(voll, true)],
+    ["the dispatch by component", () => loadOptimisedMix(voll, "output", "ctype")],
   ])("counts the shedding generators as load shed in %s", async (_name, load) => {
     await load();
     expect(queries.at(-1)).toContain(

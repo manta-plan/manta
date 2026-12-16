@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordHandle } from "../../../project/lib/record-server/handle";
 import { ALL_ENTITIES } from "../../level";
+import { baseScope, type QueryContext } from "../../level-sql";
 import { busCarrierOrder } from "../graph/graph-data";
 import { graphViewBox, labelLines } from "../graph/graph-look";
 import {
@@ -28,7 +29,6 @@ import {
 import { lineSql, regionSql } from "../map/map-shading";
 import { branchWidth } from "../map/map-style";
 import {
-  baseScope,
   highlightOf,
   isMissingRelation,
   levelOnlyScope,
@@ -44,6 +44,11 @@ import {
 import { mapSummaryText } from "../map/map-summary";
 
 const handle = new RecordHandle("project", "store", "rec", new Map());
+const context = (shedding: string): QueryContext => ({
+  handle,
+  scope: { level: ALL_ENTITIES, period: "2030", timeWindow: null },
+  roles: { variable: [], shedding },
+});
 
 const bus = (name: string, location: string, x: number, y: number, carrier = "AC"): BusRow => ({
   bus: name,
@@ -444,7 +449,7 @@ describe("layer shading", () => {
     for (const { options } of REGION_SHADING_ROWS) {
       for (const option of options) {
         for (const withResults of [false, true]) {
-          const { sql } = regionSql(handle, option.id, withResults, "load");
+          const { sql } = regionSql(context("load"), option.id, withResults);
           expect(sql.length).toBeGreaterThan(0);
           // Every relation is qualified; none is bare.
           expect(sql.replaceAll(handle.prefix, "rec")).not.toMatch(
@@ -458,27 +463,27 @@ describe("layer shading", () => {
   });
 
   it("reads the optimised capacity only with results", () => {
-    expect(regionSql(handle, "generator-capacity", false, "load").sql).not.toContain(
+    expect(regionSql(context("load"), "generator-capacity", false).sql).not.toContain(
       "capacity_opt",
     );
-    expect(regionSql(handle, "generator-capacity", true, "load").sql).toContain(
+    expect(regionSql(context("load"), "generator-capacity", true).sql).toContain(
       "coalesce(e.capacity_opt, e.capacity)",
     );
-    expect(regionSql(handle, "generator-capacity", true, "load").unit).toBe("MW, optimised");
+    expect(regionSql(context("load"), "generator-capacity", true).unit).toBe("MW, optimised");
     expect(lineSql(handle, "capacity", false).unit).toBe("MVA");
   });
 
   it.each(["generator-capacity", "generator-utilisation"] as const)(
     "leaves the shedding generators out of %s",
     (shading) => {
-      expect(regionSql(handle, shading, true, "VOLL").sql).toContain(
+      expect(regionSql(context("VOLL"), shading, true).sql).toContain(
         "e.carrier IS DISTINCT FROM 'VOLL'",
       );
     },
   );
 
   it("reads storage volume from max_hours through the attribute summary", () => {
-    expect(regionSql(handle, "storage-volume", false, "load").sql).toContain(
+    expect(regionSql(context("load"), "storage-volume", false).sql).toContain(
       `${handle.prefix}.attribute_summary`,
     );
   });
