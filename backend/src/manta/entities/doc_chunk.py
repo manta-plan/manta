@@ -9,19 +9,23 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from manta.entities.base import VectorBase
 
+MANTA_SOURCE = "manta"
+PYPSA_SOURCE = "pypsa"
+
 EMBEDDING_DIMENSIONS = 1024
 """The vector size requested from `gemini-embedding-2`. Another size needs a
 migration, not only a re-embed, because the column type carries the size."""
 
 
 class DocChunk(VectorBase):
-    """One section of a public documentation page, with its embedding.
+    """One section of a public documentation page, with its embedding: a page of
+    Manta's own docs or of the PyPSA documentation.
 
     Holds documentation only, never user data."""
 
     __tablename__ = "doc_chunks"
     __table_args__ = (
-        UniqueConstraint("doc_path", "chunk_index"),
+        UniqueConstraint("source", "doc_path", "chunk_index"),
         Index(
             "ix_doc_chunks_embedding",
             "embedding",
@@ -31,14 +35,19 @@ class DocChunk(VectorBase):
         Index("ix_doc_chunks_tsv", "tsv", postgresql_using="gin"),
     )
 
-    # Path of the page below the docs folder, e.g. `user-guide/concepts.md`.
+    # Whose documentation the page is from: `manta` or `pypsa`.
+    source: Mapped[str] = mapped_column(index=True, server_default=MANTA_SOURCE)
+    # Path of the page within its documentation: below the docs folder for Manta,
+    # e.g. `user-guide/concepts.md`, and below the version for PyPSA, e.g.
+    # `user-guide/components/generators/`.
     doc_path: Mapped[str] = mapped_column(index=True)
     chunk_index: Mapped[int]
     # The headings above the chunk, e.g. `Concepts > Project`, shown in citations.
     heading_path: Mapped[str]
-    # `doc_path` plus the heading's anchor, so a citation points at a section.
+    # Where the section is, with the heading's anchor: `doc_path#anchor` for Manta,
+    # and the full address on docs.pypsa.org for PyPSA.
     url: Mapped[str]
-    # The docs section the page is in (`user-guide`, `explanation`, ...).
+    # The docs section the page is in (`user-guide`, `design`, ...).
     kind: Mapped[str]
     content: Mapped[str] = mapped_column(Text)
     # Hash of the whole page: an unchanged page is not embedded again.

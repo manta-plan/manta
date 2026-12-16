@@ -9,6 +9,10 @@ from pydantic import BaseModel
 
 class GetChatStatusResult(BaseModel):
     enabled: bool
+    model: str | None
+    """The chat model's id as `CHAT_MODEL` sets it, e.g. `gemini-3.5-flash-lite`.
+    `None` when chat is disabled."""
+
     max_messages: int
     """The most messages one request may carry, the new one included."""
 
@@ -35,7 +39,8 @@ class ChatCitationResult(BaseModel):
     title: str
     heading_path: str
     url: str
-    """Relative to the docs root, e.g. `user-guide/run.md#start-a-run`."""
+    """Relative to the docs root for Manta's docs, e.g. `user-guide/run.md#start-a-run`,
+    and a full address for the PyPSA documentation."""
 
 
 class ChatToolResult(BaseModel):

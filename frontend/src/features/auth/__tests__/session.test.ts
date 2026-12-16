@@ -4,7 +4,9 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatStorageKey, loadStoredChat, saveStoredChat } from "../../chat/storage";
-import { clearSession, getSignedInAccessToken, startSession } from "../session";
+import { checkInstance, forgetInstance } from "../../deployment/instance";
+import { getDeploymentNotice, resetDeploymentNotice } from "../../deployment/notice";
+import { clearSession, getSignedInAccessToken, refreshAccessToken, startSession } from "../session";
 
 // sessionStorage and localStorage in memory, as the tests run without a browser.
 function memoryStorage(): Storage {
@@ -80,5 +82,29 @@ describe("clearSession", () => {
 
     expect(window.sessionStorage.getItem(chatStorageKey("user-a"))).toBeNull();
     expect(getSignedInAccessToken()).toBe("access");
+  });
+});
+
+describe("refreshAccessToken", () => {
+  it("announces a reset when Keycloak's new keys end the session at another instance", async () => {
+    forgetInstance();
+    resetDeploymentNotice();
+    checkInstance(new Response(null, { headers: { "X-Manta-Instance-Id": "instance-1" } }));
+    startSession(tokens as never, false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(null, {
+            status: 401,
+            headers: { "X-Manta-Instance-Id": "instance-2" },
+          }),
+      ),
+    );
+
+    await expect(refreshAccessToken("access")).resolves.toBeNull();
+
+    expect(getDeploymentNotice()).toBe("instance-reset");
+    expect(getSignedInAccessToken()).toBeNull();
   });
 });

@@ -13,25 +13,27 @@ On the Quack path, Caddy proxies each request to the session after the backend c
 ## Response bodies
 
 The backend answers an error with the JSON body `{"detail": ...}`.
-For most errors `detail` is a text, and the tables below quote it, with the parts that vary in angle brackets.
+For most errors `detail` is a text.
+The tables below quote it, with the parts that vary in angle brackets.
 When a request fails validation, in the backend or in the session, `detail` is a list of problems.
 Each problem has the keys `type`, `loc`, and `msg`.
 A changeset that the session refuses has an object in `detail`, described under [commit a revision](#commit-a-revision).
 
 A 500 with the plain-text body `Internal Server Error` is an unhandled fault in the backend.
 Examples are a failed write to the bucket, or an error answer of the session that the backend does not map.
-The frontend retries the request, and reports the fault if it persists.
+The frontend retries the request and reports the fault if it persists.
 
 ## Every route
 
-The rows below apply to every route on this page, and to the Quack auth check that Caddy calls on the Quack path.
-The auth check takes the project from the `X-Manta-Project` header, and the other routes take it from the path.
+The rows below apply to every route on this page and to the Quack auth check that Caddy calls on the Quack path.
+The auth check takes the project from the `X-Manta-Project` header.
+The other routes take it from the path.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
 | No bearer token | 401 `Not authenticated` | Log in again. |
 | Malformed or badly signed token | 401 `Unauthorized` | Log in again. |
-| Expired token | 401 `Unauthorized` | Refresh the token, and on the Quack path renew the token in the Quack secret before it expires. |
+| Expired token | 401 `Unauthorized` | Refresh the token and, on the Quack path, renew the token in the Quack secret before it expires. |
 | Token whose Keycloak session ended, for example by a logout | 401 `session is no longer active` | Log in again. |
 | Token from another Keycloak realm | 401 `unexpected issuer: got <issuer>, expected <issuer>` | Log in again. |
 | Valid token of a user the backend does not know | 401 `user is not registered` | Log in again. |
@@ -45,35 +47,76 @@ The auth check takes the project from the `X-Manta-Project` header, and the othe
 The rows below apply to the five routes that call the session.
 These are [open a session](#open-a-session), [commit a revision](#commit-a-revision), and the routes that [get](#get-a-registration), [put](#put-a-registration), or [delete](#delete-a-registration) a registration.
 For the commit itself, the session's answers map as under [commit a revision](#commit-a-revision) instead.
-Each of these routes except the delete starts the session when it is stopped, or restarts it when it does not answer its health check.
-After a start, the backend replays every registration of the session, and the rows below apply to the replay too.
+Only the open starts the session when it is stopped and restarts it when it does not answer its health check.
+The backend keeps no registration: a started session holds none, so the frontend puts each one it needs again.
+The other four routes answer 409 `no_session` when no session runs, as under [no running session](#no-running-session).
 The HTTP client of the backend waits 60 seconds for an answer of the session.
+For [put a registration](#put-a-registration), which passes the lines of the session on, this wait applies between two chunks of its answer, not between two lines.
+[Open a session](#open-a-session) makes its own lines, so this wait does not bound it.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| A started session is not healthy within 30 seconds | 503 `The datarecord session did not become healthy` | Retry later. |
-| The connection to the session fails | 502 `The datarecord session <session> did not answer <method> <path>: <error>` | Retry, which restarts a session that does not answer. |
-| The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer <method> <path>: ReadTimeout(...)` | Retry later, because the session is busy. |
+| A started session is not healthy within 30 seconds | An `error` line of the step `health`, see [open a session](#open-a-session) | Retry later. |
+| The connection to the session fails, on a registration route | 409 `no_session`, as under [no running session](#no-running-session) | Open the session, then repeat the call. |
+| The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer <method> <path>: ReadTimeout(...)`, or for a stream that has sent a line, an `error` line | Retry later, because the session is busy. |
 | The session answers 404 or 422 without a JSON `detail` | 502 `The datarecord session <session> answered <method> <path> with <status> but no JSON detail: <body>` | Report a bug. |
+| The session answers a registration that the backend cannot read | 502 `The datarecord session <session> answered a registration the backend cannot read: <error>` for a get, 502 `The datarecord session <session> sent a registration line the backend cannot read: <error>` for a put, or for a put that has sent a line, an `error` line with that text | Report a bug. |
 | The session answers another error status, such as a 500 | plain-text 500 `Internal Server Error` | Retry, then report a bug. |
-| The backend fails to start the session container | plain-text 500 `Internal Server Error` | Retry, then report a bug. |
+| The backend fails to start the session container | An `error` line of the step `start` or `health`, see [open a session](#open-a-session) | Retry, then report a bug. |
 
-When the session answers 404 or 422 to a registration during the replay, the backend skips that registration and keeps its row.
-Only [open a session](#open-a-session) reports a skip.
-The other routes answer as if nothing was skipped.
-The skip shows later on the Quack path, as the catalog error under [the session over Quack](#the-session-over-quack).
+### No running session
+
+The three registration routes, the commit of a revision, and the Quack auth check answer the same 409 when the project has no running session. A connection that fails while a registration route calls the session answers it too, but a commit whose connection fails answers 502, because the session may have committed it.
+This is the case when the session was never opened, was suspended, was stopped by the idle sweep, failed its health check, or dropped the connection of the call.
+The registration routes and the commit check the health of the session and leave it as it is: only [open a session](#open-a-session) restarts one.
+Every start of a session hands out a new Quack token, so a browser that attaches again with the token of the session before is refused with `Authentication failed` and opens the session again.
+The `detail` is an object, which sets this 409 apart from the other 409 answers of the commit by its `code`:
+
+```json
+{"detail": {"code": "no_session", "message": "No active datarecord session for project <uuid>, open it with POST /v1/projects/<uuid>/datarecord-session"}}
+```
+
+A call that the backend rejects before it reaches the session changes nothing: the commit claims no revision.
+No route starts the session either.
+A registration call whose connection drops after the session received it may have changed the registration, so the frontend registers again.
+The frontend opens the session with [open a session](#open-a-session), then repeats the call once.
+
+## Streamed answers
+
+[Open a session](#open-a-session) and [put a registration](#put-a-registration) answer 200 with `Content-Type: application/x-ndjson`.
+The body is one compact JSON object per line.
+Every line ends with a newline.
+The backend sends each line as it arrives and the reverse proxy does not buffer, so the frontend can show the step of a call in flight.
+Every line has a `type`:
+
+| `type` | Other fields | When |
+|---|---|---|
+| `step` | `step`, the name of the step, and for a step that counts, `done` and `total` | As each step starts, and for a step that counts, after each unit. |
+| `result` | `result`, the body of the call | Last line, on success. |
+| `error` | `step`, the step it stopped in, and `detail`, a text | Last line, on failure. |
+
+Every stream ends with one `result` or one `error` line.
+A failure before the first line answers its status code, as the rows of each route say.
+The 200 goes out with the first line, so a failure after it is only in the `error` line.
+A stream that ends with neither line, because the session or the backend died, is a lost session: the frontend opens the session again.
 
 ## Open a session
 
-[`POST /v1/projects/{project_uuid}/datarecord-session`](rest-api.md#post-v1projectsproject_uuiddatarecord-session) opens the session and answers the Quack connection.
+[`POST /v1/projects/{project_uuid}/datarecord-session`](rest-api.md#post-v1projectsproject_uuiddatarecord-session) opens the session and streams its start, as under [streamed answers](#streamed-answers).
+The `result` is the Quack connection.
+The steps are `start`, before the container starts, and `health`, before the wait of up to 30 seconds for its health check.
+The backend holds the lock on the session's row until the last line, so a second open waits for the lock and then answers the `result` line alone.
 
-| Condition | Status and `detail` | What the frontend should do |
+| Condition | Answer | What the frontend should do |
 |---|---|---|
-| The replay skips a registration | 207, the body of a 200, with the skipped names in `skipped_registrations` | Show which registrations are missing, then get each one and put or delete it. The session is usable. |
+| The session runs already | 200, the `result` line alone, with the `generation` of the session that runs | Nothing. |
+| The session was stopped or did not answer | 200, the lines `start` and `health`, then the `result` with a new empty session and the next `generation` | Forget every registration of the project, because the new session holds none, and put them again on demand. |
+| The session is not healthy within 30 seconds | 200, the lines `start` and `health`, then `{"type": "error", "step": "health", "detail": "The datarecord session did not become healthy"}` | Retry later. |
+| The backend fails to start the container | 200, the line `start`, then an `error` line of the step `start` or `health` | Retry, then report a bug. |
 
 ## Suspend a session
 
-[`DELETE /v1/projects/{project_uuid}/datarecord-session`](rest-api.md#delete-v1projectsproject_uuiddatarecord-session) stops the session and keeps its registrations.
+[`DELETE /v1/projects/{project_uuid}/datarecord-session`](rest-api.md#delete-v1projectsproject_uuiddatarecord-session) stops the session, which loses its registrations.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
@@ -85,36 +128,44 @@ The skip shows later on the Quack path, as the catalog error under [the session 
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| No registration of that name | 404 `Registration '<name>' not found` | Put the registration. |
-| The backend has the registration and the session lacks it, because the replay skipped it | 404 `<name> is not registered` | Put the registration again, and delete it if the put answers 404. |
+| No registration of that name in the session | 404 `<name> is not registered` | Put the registration. |
+| No session runs | 409 `no_session` | Open the session, put the registration again, and repeat the call. |
 
 ## Put a registration
 
 [`PUT /v1/projects/{project_uuid}/datarecord-session/registrations/{name}`](rest-api.md#put-v1projectsproject_uuiddatarecord-sessionregistrationsname) creates or replaces a registration.
-When the session refuses it, the backend keeps no row for it.
+The session holds the registration only while it runs.
+The answer is a stream, as under [streamed answers](#streamed-answers).
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
+| No session runs | 409 `no_session`, before any line | Open the session, then repeat the call. |
 | Name outside `[a-z0-9][a-z0-9_-]{0,62}`, or a body without a valid `kind`, store or revision | 422, a list | Fix the input. |
 | The store has no such revision | 404 `<store> has no revision <revision>` | Tell the user. |
 | The session refuses the body, for example a reserved name, a store name with `/` or `..`, or an unknown view pack | 422, a list from the session | Fix the input. |
+| The session builds the registration | 200, as under [streamed answers](#streamed-answers): the steps `views`, `static`, `summary` with `done` of `total`, and `packs` for a view, the step `diff` for a diff, then the `result`, the description of the registration | Show the step. |
+| The registration exists already | 200, the `result` line alone | Nothing. |
+| The same request is being built by another call | 200, the lines of that build from its current step on, then the `result` | Show the step. |
+| Another request for the name is being built | 200, after that build ends, the lines of its own build, then the `result` | Show the step. |
+| The connection to the session fails or times out after the first line | 200, then an `error` line of the last step seen, with the failure as its `detail` | Open the session, then repeat the call. |
+| The session ends the stream with no `result` or `error` line | 200, the lines as the session sent them | Count the session as lost: open it, then repeat the call. |
+| The session sends an `error` line | 200, the line as it is | Show `detail`. |
 
 ## Delete a registration
 
 [`DELETE /v1/projects/{project_uuid}/datarecord-session/registrations/{name}`](rest-api.md#delete-v1projectsproject_uuiddatarecord-sessionregistrationsname) deletes a registration.
 This route never starts a session.
-When the session is stopped or does not answer its health check, the backend deletes the row only, and stops a session that does not answer.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
-| No registration of that name | 404 `Registration '<name>' not found` | Nothing. |
-| The session lacks the registration, is stopped, or does not answer | 204 | Nothing. |
+| No registration of that name in the session | 404 `<name> is not registered` | Nothing. |
+| No session runs | 409 `no_session` | Nothing, because a new session holds no registration. |
 
 ## Commit a revision
 
-[`POST /v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-revisions`](rest-api.md#post-v1projectsproject_uuiddatarecord-storesstoredatarecord-revisions) applies a changeset to the revision that `reference` points to, and moves `reference` to the new revision.
+[`POST /v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-revisions`](rest-api.md#post-v1projectsproject_uuiddatarecord-storesstoredatarecord-revisions) applies a changeset to the revision that `reference` points to and moves `reference` to the new revision.
 Only a reference to a revision of kind `scenario`, other than the root scenario `base`, takes a commit.
-The backend checks the reference before it calls the session, and moves it with a compare-and-swap on the store's `store.json` after the session has committed.
+The backend checks the reference before it calls the session and moves it with a compare-and-swap on the store's `store.json` after the session has committed.
 To list the references of a store, call [`GET .../datarecord-revisions`](rest-api.md#get-v1projectsproject_uuiddatarecord-storesstoredatarecord-revisions).
 
 The rows below apply before the session commits.
@@ -125,17 +176,24 @@ The rows below apply before the session commits.
 | Reference name that does not match its pattern, `expected_revision` that is no UUID, a `format` other than 1, or no operations | 422, a list | Fix the request. |
 | The store has no `store.json` | 404 `Store '<store>' not found in project <uuid>, list its stores at /v1/projects/<uuid>/datarecord-stores` | List the stores again. |
 | No reference of that name | 404 `Reference '<name>' not found in store '<store>'` | List the references again. |
-| The reference is `base` | 409 `Reference 'base' is the root scenario of store '<store>', which is not edited; create a reference on it and commit to that one` | Create a reference with `base` as its base, and commit to it. |
+| The reference is `base` | 409 `Reference 'base' is the root scenario of store '<store>', which is not edited; create a reference on it and commit to that one` | Create a reference with `base` as its base and commit to it. |
 | The reference points to another revision than `expected_revision` | 409 `Reference '<name>' of store '<store>' points to revision <revision>, not <expected>; list the references again` | List the references, then apply the edits to the current revision or tell the user that the scenario changed. |
 | The reference points to a revision that the store does not hold, so `store.json` and the store disagree | 502 `Reference '<name>' of store '<store>' points to revision <revision>, which the store does not hold` | Report a bug. |
 | The reference points to a revision of another kind than `scenario`, such as a result | 409 `Reference '<name>' of store '<store>' points to a revision of kind '<kind>', which is not edited; only a scenario is, so commit to a reference that points to a scenario revision`, with `None` in place of `'<kind>'` when the revision has no kind | Offer no edit on that reference. |
 
+The backend checks for a running session before it claims the new revision.
+
+| Condition | Status and `detail` | What the frontend should do |
+|---|---|---|
+| No session runs | 409 `no_session`, an object, nothing claimed | Open the session, then send the same commit again. |
+
 The rows below apply to the commit in the session.
 When the session refuses the changeset, `detail` is an object with the keys `code`, `index`, `op`, `exception`, and `message`.
 The code `invalid_changeset` means that the changeset does not parse, for example an unknown `op`, an unknown key, or a `set` with both `value` and `values`.
-Its `index` names the operation when all problems concern one, else it is null, and `op` is null.
+Its `index` names the operation when all problems concern one, else it is null.
+Its `op` is null.
 The code `operation_refused` means that the operation at `index` does not fit the schema of the parent revision.
-The code `commit_refused` means that datarecord refused the whole commit, and `index` and `op` are null.
+The code `commit_refused` means that datarecord refused the whole commit, so `index` and `op` are null.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
@@ -145,7 +203,7 @@ The code `commit_refused` means that datarecord refused the whole commit, and `i
 | The session does not answer within 60 seconds | 504 `The datarecord session <session> did not answer the commit of claim <revision>, so revision <revision> may still be committed: ReadTimeout(...)` | List the references, then retry. |
 
 The rows below apply after the session has committed the revision.
-Each `detail` ends in `; committed, unreferenced: <revision>`, which names the new revision: it exists in the store, and no reference points to it.
+Each `detail` ends in `; committed, unreferenced: <revision>`, which names the new revision: it exists in the store, but no reference points to it.
 In each case, the frontend lists the references and commits the changeset again on the revision that the reference points to now.
 
 | Condition | Status and `detail` |
@@ -190,7 +248,8 @@ The label and description of `base` change like those of any other reference.
 
 ## Delete a reference
 
-[`DELETE /v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-references/{name}`](rest-api.md#delete-v1projectsproject_uuiddatarecord-storesstoredatarecord-referencesname) deletes a reference, and the references made from it then count as made from its base.
+[`DELETE /v1/projects/{project_uuid}/datarecord-stores/{store}/datarecord-references/{name}`](rest-api.md#delete-v1projectsproject_uuiddatarecord-storesstoredatarecord-referencesname) deletes a reference.
+The references made from it then count as made from its base.
 
 | Condition | Status and `detail` | What the frontend should do |
 |---|---|---|
@@ -209,12 +268,12 @@ The auth check never starts a session.
 
 | Condition | Status and body | What the frontend should do |
 |---|---|---|
-| No session is active, because it was never opened or the idle sweep stopped it | 409 `No active datarecord session for project <uuid>, open it with POST /v1/projects/<uuid>/datarecord-session` | Open the session, then `ATTACH` again. |
-| The session container is gone, and the backend still has the session as active | 502 from Caddy, empty body | Open the session, which restarts it, then `ATTACH` again. |
+| No session is active, because it was never opened or the idle sweep stopped it | 409 `no_session`, as under [no running session](#no-running-session) | Open the session, then `ATTACH` again. |
+| The session container is gone, but the backend still has the session as active | 502 from Caddy, empty body | Open the session, which restarts it, then `ATTACH` again. |
 | The backend names an upstream that is not a session container | 502 `no session upstream`, plain text | Report a bug in the deployment. |
 
 The native DuckDB client hides the response body of the Quack path.
-It shows the 409 as `IO Error: Failed to send message: Conflict`, and the 502 as `IO Error: Failed to send message: HTTP Error: Request returned HTTP 502 for HTTP POST to '.../quack'`.
+It shows the 409 as `IO Error: Failed to send message: Conflict` and the 502 as `IO Error: Failed to send message: HTTP Error: Request returned HTTP 502 for HTTP POST to '.../quack'`.
 The frontend decides by the status or the error text, not by `detail`.
 This page does not cover how DuckDB-Wasm reports these statuses.
 
@@ -226,8 +285,8 @@ The session itself answers the rows below as DuckDB errors.
 |---|---|---|
 | Wrong Quack token | `Authentication failed` | Use the token that [open a session](#open-a-session) answered. |
 | A statement other than `SELECT`, or a read outside the session's catalog | `Authorization failed` | Fix the query, which is a frontend bug. |
-| The session restarted | `Invalid connection id` | `ATTACH` again. |
-| A query on a registration that the replay skipped | `Catalog Error: Table with name "<name>" does not exist` | Get the registration, then put or delete it as under [get a registration](#get-a-registration). |
+| The session restarted | `Invalid connection id` | `ATTACH` again and put the registrations that the query reads again. |
+| A query on a registration that the session does not hold, for example after a restart | `Catalog Error: Table with name "<name>" does not exist because schema "<schema>" does not exist` | Put the registration again, then repeat the query. |
 
 !!! info "See also"
 

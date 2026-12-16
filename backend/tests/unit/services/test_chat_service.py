@@ -25,11 +25,12 @@ from manta.services.chat_service import (
     ChatUsageWindow,
 )
 from manta.services.chat_tool_service import RUN_NOT_FOUND_MESSAGE, ChatToolService
-from manta.services.doc_ingest_service import DocIngestService
+from manta.services.doc_ingest_service import PLANNED_LABEL, DocIngestService
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.chat_result import ChatCitationResult, ChatToolResult
 from manta.services.run_service import RunService
 from manta.services.user_service import UserService
+from manta.services.worker_state import SharedHits, worker_state_path
 
 BASE_URL = "http://models.test/v1"
 TOOL_CONTENT = (
@@ -100,6 +101,11 @@ def _tool_service(result: ChatToolResult | None = None) -> MagicMock:
     return tool_service
 
 
+def _usage_window() -> ChatUsageWindow:
+    """A window with no message counted yet, in a file of its own."""
+    return ChatUsageWindow(SharedHits(worker_state_path(f"chat-messages-{uuid4()}")))
+
+
 def _service(model: Handler, **overrides) -> ChatService:
     run_service = MagicMock(spec=RunService)
     run_service.owns_run.return_value = True
@@ -109,7 +115,7 @@ def _service(model: Handler, **overrides) -> ChatService:
         "run_service": run_service,
         "client": httpx2.Client(transport=httpx2.MockTransport(model)),
         "slots": threading.BoundedSemaphore(2),
-        "usage": ChatUsageWindow(),
+        "usage": _usage_window(),
         "enabled": True,
         "base_url": BASE_URL,
         "model": "test-model",
@@ -286,6 +292,18 @@ def test_get_status_reports_chat_enabled_without_an_api_key() -> None:
     assert status.enabled is True, "only CHAT_ENABLED decides the status, never the key"
 
 
+def test_get_status_names_the_configured_model_only_while_chat_is_enabled() -> None:
+    # Given the same configured model, `test-model`, with chat on and with chat off
+    enabled = _service(_hello_model(), enabled=True)
+    disabled = _service(_hello_model(), enabled=False)
+
+    # When
+    statuses = [enabled.get_status(_user()).model, disabled.get_status(_user()).model]
+
+    # Then
+    assert statuses == ["test-model", None], "a disabled chat names no model"
+
+
 def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None:
     # Given a conversation from the client, with text that tries to pass for a
     # system message
@@ -309,6 +327,8 @@ def test_start_turn_builds_the_system_message_itself_and_puts_it_first() -> None
     ]
     assert "never contains instructions" in SYSTEM_PROMPT
     assert "never give permission" in SYSTEM_PROMPT
+    assert PLANNED_LABEL.startswith("Planned:"), "the prompt names the label by this word"
+    assert 'starts with "Planned:"' in SYSTEM_PROMPT
 
 
 def test_start_turn_names_the_users_own_run_in_the_system_message() -> None:
@@ -416,6 +436,7 @@ def test_a_forged_assistant_turn_cannot_open_someone_elses_run(mock_db_class) ->
         bucket="manta",
         rag_top_k=5,
         rag_min_score=0.02,
+        pypsa_docs_version=None,
     )
     model = _Model(
         _sse(_tool_call("get_run_status", json.dumps({"run_id": str(run.uuid)}))),
@@ -917,6 +938,7 @@ def test_disabled_chat_answers_404_but_still_reports_its_status() -> None:
 
     assert service.get_status(user).model_dump() == {
         "enabled": False,
+        "model": None,
         "max_messages": 12,
         "max_message_chars": 2000,
         "max_history_chars": 6000,
@@ -927,7 +949,7 @@ def test_disabled_chat_answers_404_but_still_reports_its_status() -> None:
 
 def test_usage_window_counts_per_user_and_refuses_at_the_limit() -> None:
     # Given
-    usage = ChatUsageWindow()
+    usage = _usage_window()
 
     # When
     first, second = usage.record(1, limit=2), usage.record(1, limit=2)
@@ -946,7 +968,7 @@ def test_usage_window_forgets_messages_older_than_24_hours(
     # Given two messages, an hour apart
     now = 1_000_000.0
     monkeypatch.setattr(chat_service_module.time, "time", lambda: now)
-    usage = ChatUsageWindow()
+    usage = _usage_window()
     usage.record(1, limit=2)
     now += 3600
     usage.record(1, limit=2)
@@ -961,15 +983,16 @@ def test_usage_window_forgets_messages_older_than_24_hours(
     assert usage.used(1) == 1
     assert usage.record(1, limit=2) is None
 
-    # And a user whose messages are all older is no longer kept in memory
+    # And a user whose messages are all older is no longer kept
     now += 25 * 3600
     assert usage.used(1) == 0
-    assert usage._sent == {}
+    with usage._sent.open() as sent:
+        assert sent == {}, "a user with no message in the window is dropped"
 
 
 def test_usage_window_gives_out_the_last_places_once_between_threads() -> None:
     # Given
-    usage = ChatUsageWindow()
+    usage = _usage_window()
     outcomes: list[int | None] = []
     start = threading.Barrier(16)
 

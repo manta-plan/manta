@@ -169,6 +169,32 @@
         }
       }
     },
+    "/v1/basemaps/config": {
+      "get": {
+        "tags": [
+          "basemaps"
+        ],
+        "summary": "Basemap Config",
+        "operationId": "basemap_config_v1_basemaps_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BasemapConfigResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ]
+      }
+    },
     "/v1/chat/status": {
       "get": {
         "tags": [
@@ -520,33 +546,20 @@
         ],
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Answers `application/x-ndjson`, one JSON object per line: `step` lines, then one last `result` or `error` line, each as its `itemSchema` describes. A failure before the first line answers its status code, and one after it an `error` line. The steps are `start` and `health`, and a session that runs answers the `result` line alone",
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/OpenDatarecordSessionResult"
+                  "type": "string"
+                },
+                "itemSchema": {
+                  "$ref": "#/components/schemas/OpenDatarecordSessionLine"
                 }
               }
             }
           },
-          "207": {
-            "description": "The session is open, but the replay skipped the registrations in `skipped_registrations`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OpenDatarecordSessionResult"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "The datarecord session failed: retry"
-          },
-          "503": {
-            "description": "The datarecord session did not start: retry"
-          },
-          "504": {
-            "description": "The datarecord session is busy: retry"
+          "404": {
+            "description": "The project does not exist"
           },
           "422": {
             "description": "Validation Error",
@@ -645,6 +658,9 @@
               }
             }
           },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+          },
           "404": {
             "description": "The project, registration, store or revision does not exist"
           },
@@ -722,14 +738,20 @@
         },
         "responses": {
           "200": {
-            "description": "Successful Response",
+            "description": "Answers `application/x-ndjson`, one JSON object per line: `step` lines, then one last `result` or `error` line, each as its `itemSchema` describes. A failure before the first line answers its status code, and one after it an `error` line. The steps of a view are `views`, `static`, `summary` (with `done` of `total`) and `packs`, the one of a diff is `diff`, and a registration that exists already answers the `result` line alone",
             "content": {
-              "application/json": {
+              "application/x-ndjson": {
                 "schema": {
-                  "$ref": "#/components/schemas/DatarecordSessionRegistrationResult"
+                  "type": "string"
+                },
+                "itemSchema": {
+                  "$ref": "#/components/schemas/DatarecordSessionRegistrationLine"
                 }
               }
             }
+          },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
           },
           "404": {
             "description": "The project, registration, store or revision does not exist"
@@ -788,6 +810,9 @@
           "404": {
             "description": "The project or registration does not exist"
           },
+          "409": {
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
+          },
           "422": {
             "description": "The request is invalid"
           },
@@ -836,7 +861,7 @@
             }
           },
           "409": {
-            "description": "The project has no active session: open it with POST first"
+            "description": "The project has no running session: open it with POST first, `detail.code` is `no_session`"
           },
           "422": {
             "description": "Validation Error",
@@ -1014,7 +1039,7 @@
             "description": "The project, store or reference does not exist, see the reference page Datarecord session errors"
           },
           "409": {
-            "description": "The reference moved or is not an edited scenario, see the reference page Datarecord session errors"
+            "description": "The project has no running session (`detail.code` is `no_session`), the reference moved, or it is not an edited scenario, see the reference page Datarecord session errors"
           },
           "413": {
             "description": "The reverse proxy refuses a body over 10 MB, so split the changeset into commits"
@@ -1333,13 +1358,13 @@
         ]
       }
     },
-    "/v1/playbooks/{playbook_name}": {
+    "/v1/playbooks/{playbook_id}": {
       "get": {
         "tags": [
           "playbooks"
         ],
         "summary": "Get Playbook",
-        "operationId": "get_playbook_v1_playbooks__playbook_name__get",
+        "operationId": "get_playbook_v1_playbooks__playbook_id__get",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1347,12 +1372,12 @@
         ],
         "parameters": [
           {
-            "name": "playbook_name",
+            "name": "playbook_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Playbook Name"
+              "title": "Playbook Id"
             }
           }
         ],
@@ -1380,13 +1405,13 @@
         }
       }
     },
-    "/v1/playbooks/{playbook_name}/validate": {
+    "/v1/playbooks/{playbook_id}/validate": {
       "post": {
         "tags": [
           "playbooks"
         ],
         "summary": "Validate Playbook Config",
-        "operationId": "validate_playbook_config_v1_playbooks__playbook_name__validate_post",
+        "operationId": "validate_playbook_config_v1_playbooks__playbook_id__validate_post",
         "security": [
           {
             "OAuth2PasswordBearer": []
@@ -1394,12 +1419,12 @@
         ],
         "parameters": [
           {
-            "name": "playbook_name",
+            "name": "playbook_id",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
-              "title": "Playbook Name"
+              "title": "Playbook Id"
             }
           }
         ],
@@ -1924,6 +1949,39 @@
                 }
               ],
               "title": "Statuses"
+            }
+          },
+          {
+            "name": "scenario",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scenario"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
             }
           }
         ],
@@ -2467,6 +2525,38 @@
         ],
         "title": "AuthConfigResult"
       },
+      "BasemapConfigResult": {
+        "properties": {
+          "carto_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carto Api Key"
+          },
+          "esri_api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Esri Api Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "carto_api_key",
+          "esri_api_key"
+        ],
+        "title": "BasemapConfigResult"
+      },
       "BlockStepDoc": {
         "properties": {
           "id": {
@@ -2576,6 +2666,26 @@
           "type"
         ],
         "title": "BooleanItem"
+      },
+      "CachedFromResult": {
+        "properties": {
+          "run_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Uuid"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_uuid",
+          "step"
+        ],
+        "title": "CachedFromResult",
+        "description": "The run and step that computed the output a cached step reused."
       },
       "ChatMessageRequest": {
         "properties": {
@@ -2989,6 +3099,17 @@
             "type": "string",
             "format": "uuid",
             "title": "Revision Uuid"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
           }
         },
         "type": "object",
@@ -3011,7 +3132,14 @@
           },
           "selection": {
             "additionalProperties": {
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
             },
             "type": "object",
             "title": "Selection"
@@ -3222,6 +3350,52 @@
         ],
         "title": "DatarecordRevisionResult"
       },
+      "DatarecordSessionErrorLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error",
+            "title": "Type",
+            "default": "error"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step",
+          "detail"
+        ],
+        "title": "DatarecordSessionErrorLine",
+        "description": "The last line of a stream that failed after its first line: `step` is the step it\nstopped in."
+      },
+      "DatarecordSessionRegistrationLine": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DatarecordSessionStepLine"
+          },
+          {
+            "$ref": "#/components/schemas/DatarecordSessionRegistrationResultLine"
+          },
+          {
+            "$ref": "#/components/schemas/DatarecordSessionErrorLine"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "error": "#/components/schemas/DatarecordSessionErrorLine",
+            "result": "#/components/schemas/DatarecordSessionRegistrationResultLine",
+            "step": "#/components/schemas/DatarecordSessionStepLine"
+          }
+        }
+      },
       "DatarecordSessionRegistrationResult": {
         "properties": {
           "name": {
@@ -3281,7 +3455,8 @@
               "type": "string"
             },
             "type": "array",
-            "title": "Packs"
+            "title": "Packs",
+            "default": []
           },
           "manifest": {
             "additionalProperties": true,
@@ -3305,14 +3480,71 @@
           "prefix",
           "kind",
           "store",
-          "revision",
-          "after",
-          "before",
-          "packs",
           "manifest",
           "views"
         ],
         "title": "DatarecordSessionRegistrationResult"
+      },
+      "DatarecordSessionRegistrationResultLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "result",
+            "title": "Type",
+            "default": "result"
+          },
+          "result": {
+            "$ref": "#/components/schemas/DatarecordSessionRegistrationResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "DatarecordSessionRegistrationResultLine",
+        "description": "The last line of the stream of a registration that succeeded."
+      },
+      "DatarecordSessionStepLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "step",
+            "title": "Type",
+            "default": "step"
+          },
+          "step": {
+            "type": "string",
+            "title": "Step"
+          },
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step"
+        ],
+        "title": "DatarecordSessionStepLine",
+        "description": "A line of an NDJSON stream that says a step starts. A step that counts also has `done`\nof `total` units, and sends a line again after each unit."
       },
       "DatarecordStoreResult": {
         "properties": {
@@ -3373,6 +3605,9 @@
                     "$ref": "#/components/schemas/NumberInput"
                   },
                   {
+                    "$ref": "#/components/schemas/IntegerInput"
+                  },
+                  {
                     "$ref": "#/components/schemas/BooleanInput"
                   },
                   {
@@ -3391,6 +3626,7 @@
                     "boolean": "#/components/schemas/BooleanInput",
                     "choice": "#/components/schemas/ChoiceInput",
                     "coordinate": "#/components/schemas/CoordinateInput",
+                    "integer": "#/components/schemas/IntegerInput",
                     "list": "#/components/schemas/ListInput",
                     "number": "#/components/schemas/NumberInput",
                     "string": "#/components/schemas/StringInput"
@@ -3503,6 +3739,17 @@
             "type": "boolean",
             "title": "Enabled"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
           "max_messages": {
             "type": "integer",
             "title": "Max Messages"
@@ -3527,6 +3774,7 @@
         "type": "object",
         "required": [
           "enabled",
+          "model",
           "max_messages",
           "max_message_chars",
           "max_history_chars",
@@ -3537,9 +3785,17 @@
       },
       "GetPlaybookResult": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
           },
           "inputs": {
             "additionalProperties": {
@@ -3549,6 +3805,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/NumberInput"
+                },
+                {
+                  "$ref": "#/components/schemas/IntegerInput"
                 },
                 {
                   "$ref": "#/components/schemas/BooleanInput"
@@ -3573,6 +3832,7 @@
                   "choice": "#/components/schemas/ChoiceInput",
                   "coordinate": "#/components/schemas/CoordinateInput",
                   "dict": "#/components/schemas/DictInput",
+                  "integer": "#/components/schemas/IntegerInput",
                   "list": "#/components/schemas/ListInput",
                   "number": "#/components/schemas/NumberInput",
                   "string": "#/components/schemas/StringInput"
@@ -3600,7 +3860,9 @@
         },
         "type": "object",
         "required": [
+          "id",
           "name",
+          "description",
           "inputs",
           "default_settings",
           "doc",
@@ -3668,13 +3930,70 @@
             "$ref": "#/components/schemas/DataRecordResult"
           },
           "status": {
-            "type": "string",
-            "title": "Status"
+            "$ref": "#/components/schemas/RunStatus"
           },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "scenario": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "result_revision_uuid": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Revision Uuid"
           }
         },
         "type": "object",
@@ -3765,6 +4084,108 @@
         "type": "object",
         "title": "InitialDataDoc",
         "description": "What the data already looks like before the playbook starts.\n\nThe author of the playbook states these dimensions. We aim to drop this key once\nthe backend can read the data record itself. The dimensions check needs to know\nwhether a dimension is populated, and the manifest of the record shows only that\nthe dimension is recorded."
+      },
+      "IntegerInput": {
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "type": {
+            "type": "string",
+            "const": "integer",
+            "title": "Type"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "IntegerInput"
+      },
+      "IntegerItem": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "integer",
+            "title": "Type"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "IntegerItem",
+        "description": "A whole number from `minimum` to `maximum`, both inclusive, when they are given."
       },
       "JsonValue": {},
       "ListDashboardsResult": {
@@ -3865,6 +4286,9 @@
                 "$ref": "#/components/schemas/NumberItem"
               },
               {
+                "$ref": "#/components/schemas/IntegerItem"
+              },
+              {
                 "$ref": "#/components/schemas/BooleanItem"
               },
               {
@@ -3881,6 +4305,7 @@
                 "boolean": "#/components/schemas/BooleanItem",
                 "choice": "#/components/schemas/ChoiceItem",
                 "coordinate": "#/components/schemas/CoordinateItem",
+                "integer": "#/components/schemas/IntegerItem",
                 "number": "#/components/schemas/NumberItem",
                 "string": "#/components/schemas/StringItem"
               }
@@ -4090,6 +4515,34 @@
             "const": "number",
             "title": "Type"
           },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
           "default": {
             "anyOf": [
               {
@@ -4118,6 +4571,34 @@
             "type": "string",
             "const": "number",
             "title": "Type"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
           }
         },
         "additionalProperties": false,
@@ -4125,7 +4606,29 @@
         "required": [
           "type"
         ],
-        "title": "NumberItem"
+        "title": "NumberItem",
+        "description": "A number from `minimum` to `maximum`, both inclusive, when they are given."
+      },
+      "OpenDatarecordSessionLine": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DatarecordSessionStepLine"
+          },
+          {
+            "$ref": "#/components/schemas/OpenDatarecordSessionResultLine"
+          },
+          {
+            "$ref": "#/components/schemas/DatarecordSessionErrorLine"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "error": "#/components/schemas/DatarecordSessionErrorLine",
+            "result": "#/components/schemas/OpenDatarecordSessionResultLine",
+            "step": "#/components/schemas/DatarecordSessionStepLine"
+          }
+        }
       },
       "OpenDatarecordSessionResult": {
         "properties": {
@@ -4139,23 +4642,34 @@
           },
           "quack": {
             "$ref": "#/components/schemas/QuackConnectionResult"
-          },
-          "skipped_registrations": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Skipped Registrations"
           }
         },
         "type": "object",
         "required": [
           "status",
           "generation",
-          "quack",
-          "skipped_registrations"
+          "quack"
         ],
         "title": "OpenDatarecordSessionResult"
+      },
+      "OpenDatarecordSessionResultLine": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "result",
+            "title": "Type",
+            "default": "result"
+          },
+          "result": {
+            "$ref": "#/components/schemas/OpenDatarecordSessionResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "OpenDatarecordSessionResultLine",
+        "description": "The last line of the stream of a session start that succeeded."
       },
       "PlaybookBlockResult": {
         "properties": {
@@ -4180,7 +4694,15 @@
         "properties": {
           "name": {
             "type": "string",
-            "title": "Name"
+            "minLength": 1,
+            "title": "Name",
+            "description": "The name of the playbook that people read, such as `Capacity expansion`."
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "description": "One sentence on what the playbook does, shown beside its name.",
+            "default": ""
           },
           "initial_data": {
             "$ref": "#/components/schemas/InitialDataDoc"
@@ -4194,6 +4716,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/NumberInput"
+                  },
+                  {
+                    "$ref": "#/components/schemas/IntegerInput"
                   },
                   {
                     "$ref": "#/components/schemas/BooleanInput"
@@ -4218,6 +4743,7 @@
                     "choice": "#/components/schemas/ChoiceInput",
                     "coordinate": "#/components/schemas/CoordinateInput",
                     "dict": "#/components/schemas/DictInput",
+                    "integer": "#/components/schemas/IntegerInput",
                     "list": "#/components/schemas/ListInput",
                     "number": "#/components/schemas/NumberInput",
                     "string": "#/components/schemas/StringInput"
@@ -4328,9 +4854,9 @@
       },
       "PlaybookRequest": {
         "properties": {
-          "name": {
+          "id": {
             "type": "string",
-            "title": "Name"
+            "title": "Id"
           },
           "inputs": {
             "additionalProperties": true,
@@ -4349,7 +4875,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "name"
+          "id"
         ],
         "title": "PlaybookRequest"
       },
@@ -4461,9 +4987,17 @@
       },
       "PlaybookSummaryResult": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
           },
           "steps": {
             "items": {
@@ -4475,7 +5009,9 @@
         },
         "type": "object",
         "required": [
+          "id",
           "name",
+          "description",
           "steps"
         ],
         "title": "PlaybookSummaryResult"
@@ -4708,6 +5244,24 @@
         ],
         "title": "RefreshTokenRequest"
       },
+      "RunStatus": {
+        "type": "string",
+        "enum": [
+          "SCHEDULED",
+          "PENDING",
+          "RUNNING",
+          "PAUSED",
+          "CANCELLING",
+          "CANCELLED",
+          "COMPLETED",
+          "FAILED",
+          "CRASHED",
+          "TIMED_OUT",
+          "UNKNOWN"
+        ],
+        "title": "RunStatus",
+        "description": "The states a run is in: the types of a Prefect state, `TIMED_OUT` for a run that\nexceeded its timeout, and `UNKNOWN` for a run Prefect reports no state for."
+      },
       "RunStepResult": {
         "properties": {
           "name": {
@@ -4728,6 +5282,20 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "cached": {
+            "type": "boolean",
+            "title": "Cached"
+          },
+          "cached_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CachedFromResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "start_time": {
             "anyOf": [
@@ -4780,6 +5348,8 @@
           "name",
           "block",
           "status",
+          "cached",
+          "cached_from",
           "start_time",
           "end_time",
           "message",
@@ -5152,6 +5722,30 @@
             ],
             "title": "Skipped Steps"
           },
+          "resolved_select": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "integer"
+                      }
+                    ]
+                  },
+                  "type": "object"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Select"
+          },
           "resolved_settings": {
             "anyOf": [
               {
@@ -5173,6 +5767,7 @@
           "valid",
           "issues",
           "skipped_steps",
+          "resolved_select",
           "resolved_settings"
         ],
         "title": "ValidatePlaybookConfigResult"

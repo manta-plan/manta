@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { InfoTooltip } from "../../../components/info-tooltip";
 import { plainText, withInlineCode } from "../../../components/inline-code";
 import { blockedSettings, checkableGroups } from "../../playbook-config/exclusiveSettings";
@@ -10,6 +10,7 @@ import {
   applySettings,
   describeOverride,
   formatValue,
+  isSetByExpression,
   writtenAt,
 } from "../../playbook-config/overrides";
 import { getIn, isObject, setIn, withKey } from "../../../utils/jsonObject";
@@ -20,6 +21,8 @@ import {
   isConstant,
   resolveSchema,
   seedDefaults,
+  settingCondition,
+  type SettingCondition,
 } from "../../../utils/jsonSchema";
 import type {
   ArrayFieldProps,
@@ -97,8 +100,41 @@ export function PlaybookConfigForm({
   );
 }
 
-function ObjectFields({
+function ConditionalSetting({
   context,
+  condition,
+  children,
+}: {
+  context: FormContext;
+  condition: SettingCondition | null;
+  children: ReactNode;
+}) {
+  if (condition === null) {
+    return children;
+  }
+
+  const { path, label, defaultOn } = condition;
+  const value = getIn(context.settings, path);
+  const enabled = isSetByExpression(context.written, path)
+    ? getIn(context.resolved, path) === true
+    : value === undefined
+      ? defaultOn
+      : value === true;
+
+  return (
+    <div className="grid gap-1">
+      <fieldset className="min-w-0 disabled:opacity-50" disabled={!enabled}>
+        {children}
+      </fieldset>
+      {enabled ? null : (
+        <p className="text-surface-400 text-xs">Available when {withInlineCode(label)} is on.</p>
+      )}
+    </div>
+  );
+}
+
+function ObjectFields({
+  context: form,
   path,
   properties,
   required,
@@ -108,7 +144,7 @@ function ObjectFields({
 }: ObjectFieldsProps) {
   const entries = Object.entries(properties).filter(
     ([key, property]) =>
-      !flat || isConstant(property) || resolveSchema(key, property, context.defs).kind !== "object",
+      !flat || isConstant(property) || resolveSchema(key, property, form.defs).kind !== "object",
   );
 
   if (entries.length === 0) {
@@ -119,15 +155,16 @@ function ObjectFields({
 
   // Only the step's own top-level settings can exclude each other.
   const exclusive = checkableGroups(
-    path.length === 0 ? context.exclusive : [],
-    context.written,
-    context.settings,
-    context.resolved,
+    path.length === 0 ? form.exclusive : [],
+    form.written,
+    form.settings,
+    form.resolved,
   );
   const blocked = blockedSettings(exclusive.groups, exclusive.settings);
+  const context = { ...form, blocked, properties };
 
   return (
-    <div className="grid gap-4">
+    <div className="grid items-start gap-x-5 gap-y-3 @2xl:grid-cols-2 [&>*]:min-w-0">
       {entries.map(([key, property]) => {
         const fieldPath = [...path, key];
         const id = `${context.idPrefix}.${fieldPath.join(".")}`;
@@ -160,19 +197,25 @@ function ObjectFields({
           );
         }
 
+        const resolved = resolveSchema(key, property, context.defs);
         return (
-          <Field
+          <ConditionalSetting
+            condition={settingCondition(resolved, properties, context.defs, fieldPath)}
             context={context}
-            id={id}
-            isBlocked={blocked.has(key)}
-            isRequired={required.includes(key)}
             key={key}
-            name={key}
-            onChange={(next) => onChange(withKey(value, key, next))}
-            path={fieldPath}
-            resolved={resolveSchema(key, property, context.defs)}
-            value={value[key]}
-          />
+          >
+            <Field
+              context={context}
+              id={id}
+              isBlocked={blocked.has(key)}
+              isRequired={required.includes(key)}
+              name={key}
+              onChange={(next) => onChange(withKey(value, key, next))}
+              path={fieldPath}
+              resolved={resolved}
+              value={value[key]}
+            />
+          </ConditionalSetting>
         );
       })}
     </div>
@@ -210,6 +253,18 @@ function FixedField({ id, label, written, resolved, description }: FixedFieldPro
   );
 }
 
+function blockedReason(context: FieldProps["context"], name: string, label: string) {
+  const blocker = context.blocked.get(name);
+  if (blocker === undefined) {
+    return null;
+  }
+
+  const other = context.properties[blocker]?.title ?? humanize(blocker);
+  return context.written[blocker] === undefined
+    ? `Reset ${other} to use ${label}.`
+    : `Unavailable while ${other} is set.`;
+}
+
 function Field({
   context,
   id,
@@ -222,47 +277,65 @@ function Field({
   onChange,
 }: FieldProps) {
   const { kind, schema, nullable, label, description } = resolved;
-  const placeholder =
-    resolved.hasDefault && resolved.defaultValue !== null ? String(resolved.defaultValue) : "";
+  const defaultText = !resolved.hasDefault
+    ? ""
+    : resolved.defaultValue === null
+      ? "None"
+      : formatValue(resolved.defaultValue);
+  const placeholder = resolved.defaultValue === null ? "Default (None)" : defaultText;
+  const reset = nullable && resolved.hasDefault ? "Reset to default" : "Reset";
+  const resetHelp = resolved.hasDefault
+    ? `Reset restores the block default (${defaultText}).`
+    : "Reset removes the setting.";
+  const help = nullable
+    ? [description, `None sets the value to null. ${resetHelp}`].filter(Boolean).join("\n\n")
+    : description;
+  const reason = blockedReason(context, name, label);
   // Clearing an input means "use the default", never null; null is the toggle's job.
   const cleared = undefined;
   const isNull = value === null;
   const error = context.errors.find((item) => item.path === path.join("/"))?.message ?? null;
 
   const heading = (
-    <div className="flex items-center justify-between gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex min-w-0 items-center gap-1.5">
-        <label className="cursor-pointer text-sm font-semibold" htmlFor={id}>
+        <label
+          className="cursor-pointer text-sm font-semibold"
+          htmlFor={isNull ? `${id}.null` : id}
+        >
           {withInlineCode(label)}
           <span className="text-surface-400 ml-2 text-xs font-normal">
             {nullable ? " optional" : isRequired && !resolved.hasDefault ? "required" : ""}
           </span>
         </label>
-        {description === null ? null : <InfoTooltip name={label} text={description} />}
+        {help === null ? null : <InfoTooltip name={label} text={help} />}
       </div>
       <div className="flex items-center gap-3">
         {nullable ? (
           <label
-            className="text-surface-400 flex cursor-pointer items-center gap-1 text-xs"
+            className="text-surface-200 flex cursor-pointer items-center gap-1 text-xs"
             htmlFor={`${id}.null`}
           >
             <input
+              aria-label={`None for ${plainText(label)}`}
               checked={isNull}
               className="accent-primary size-3.5 cursor-pointer"
+              disabled={isBlocked}
               id={`${id}.null`}
               onChange={(event) => onChange(event.target.checked ? null : cleared)}
               type="checkbox"
             />
-            null
+            None
           </label>
         ) : null}
         {value !== undefined ? (
           <button
-            className="text-surface-400 hover:text-surface-50 text-xs underline"
+            aria-label={`${reset} for ${plainText(label)}`}
+            className="text-surface-200 hover:text-surface-50 text-xs underline"
             onClick={() => onChange(undefined)}
             type="button"
           >
-            Reset
+            {reset}
           </button>
         ) : null}
       </div>
@@ -270,10 +343,8 @@ function Field({
   );
   const footer = (
     <>
-      {isBlocked ? (
-        <p className="text-surface-400 text-xs">
-          Unavailable while the other option is set. Reset it first.
-        </p>
+      {reason !== null ? (
+        <p className="text-surface-200 text-xs">{withInlineCode(reason)}</p>
       ) : null}
       {error === null ? null : <p className="text-xs text-red-300">{error}</p>}
     </>
@@ -323,7 +394,7 @@ function Field({
                 : ""
             }
           >
-            <option value="">{placeholder === "" ? "—" : `Default (${placeholder})`}</option>
+            <option value="">{resolved.hasDefault ? `Default (${defaultText})` : "—"}</option>
             {(schema.enum ?? []).map((option) => (
               <option key={String(option)} value={String(option)}>
                 {String(option)}
@@ -480,7 +551,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
   const written = writtenAt(context.written, path);
   const setValue = (next: unknown) => onChange(setIn(root, path, next));
 
-  return (
+  const section = (
     <details
       className="border-surface-600 bg-surface-900 rounded-md border p-3"
       open={isEnabled && !nullable}
@@ -503,7 +574,7 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
           />
         ) : (
           <>
-            {nullable ? (
+            {nullable && (group.condition === null || written === undefined) ? (
               <label className="flex items-center gap-2 text-sm" htmlFor={`${id}.enabled`}>
                 <input
                   checked={isEnabled}
@@ -544,6 +615,12 @@ function GroupSection({ context, group, root, onChange }: GroupSectionProps) {
         )}
       </div>
     </details>
+  );
+
+  return (
+    <ConditionalSetting condition={group.condition} context={context}>
+      {section}
+    </ConditionalSetting>
   );
 }
 

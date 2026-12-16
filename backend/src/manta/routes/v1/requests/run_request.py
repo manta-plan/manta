@@ -12,9 +12,9 @@ class PlaybookRequest(BaseModel):
     # the `config` of the old request gets a 422, not a run with the defaults.
     model_config = ConfigDict(extra="forbid")
 
-    name: str
-    """A library playbook's own name (playbook_library.playbooks.library_playbooks()
-    keys by this), not a file path or deployment name."""
+    id: str
+    """The id of a library playbook: the stem of its filename, such as
+    `capacity-expansion` (see PlaybookSummaryResult.id)."""
 
     inputs: dict = Field(default_factory=dict)
     """The value of each input of the playbook that the run sets, by input name. An
@@ -45,6 +45,12 @@ class DataRecordRequest(BaseModel):
 
     revision_uuid: UUID
     """The revision of that store the run starts from. Must exist."""
+
+    scenario: str | None = None
+    """The name of the scenario reference of that store the revision is the current one
+    of, which the run records as its scenario. Omitted for a run that starts from a
+    revision no scenario is picked for. Must be a scenario of the store that points to
+    `revision_uuid`."""
 
 
 class CreateRunRequest(BaseModel):

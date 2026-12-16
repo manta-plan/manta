@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 from google.auth.exceptions import DefaultCredentialsError, RefreshError
 from google.auth.transport.requests import Request
 
+from manta.services.worker_state import SharedSlots, worker_state_path
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 _API_KEY_MODE = "api_key"
@@ -60,8 +62,39 @@ def chat_docs_sections() -> list[str]:
     """The folders below the docs folder that are indexed. `contributing` and
     `reference` are left out by default: end users rarely ask about them."""
     load_dotenv()
-    sections = os.environ.get("CHAT_DOCS_SECTIONS", "user-guide,installation,explanation")
+    sections = os.environ.get("CHAT_DOCS_SECTIONS", "user-guide,installation,design,howto,roadmap")
     return [s.strip() for s in sections.split(",") if s.strip()]
+
+
+def chat_pypsa_docs_version() -> str | None:
+    """The version of the PyPSA documentation the chat searches, as its site names
+    it, such as `v1.4.0`. It follows the PyPSA version that playbook-library locks,
+    and a unit test fails when the two differ. Set but empty means none: the chat
+    then has no PyPSA documentation."""
+    load_dotenv()
+    return os.environ.get("CHAT_PYPSA_DOCS_VERSION", "v1.4.0").strip() or None
+
+
+def chat_pypsa_docs_base_url() -> str:
+    load_dotenv()
+    return os.environ.get("CHAT_PYPSA_DOCS_BASE_URL", "https://docs.pypsa.org").rstrip("/")
+
+
+def chat_pypsa_docs_sections() -> list[str]:
+    """The paths of the PyPSA documentation that are indexed. The API reference and
+    the examples are left out by default: they are for people who write code with
+    PyPSA, and the chat explains its terms to people who do not."""
+    load_dotenv()
+    sections = os.environ.get("CHAT_PYPSA_DOCS_SECTIONS", "user-guide")
+    return [s.strip() for s in sections.split(",") if s.strip()]
+
+
+def chat_pypsa_docs_excluded() -> list[str]:
+    """Paths below `chat_pypsa_docs_sections` that are not indexed. Plotting is
+    left out by default, as it is about PyPSA's Python API only."""
+    load_dotenv()
+    excluded = os.environ.get("CHAT_PYPSA_DOCS_EXCLUDED", "user-guide/plotting")
+    return [s.strip() for s in excluded.split(",") if s.strip()]
 
 
 def chat_rag_top_k() -> int:
@@ -224,8 +257,8 @@ def chat_timeout_seconds() -> float:
 
 
 def chat_daily_message_limit() -> int:
-    """Messages one user may send in any 24 hours. Counted in memory, per process
-    (see ChatUsageWindow)."""
+    """Messages one user may send in any 24 hours, counted over every worker of the
+    backend (see ChatUsageWindow)."""
     load_dotenv()
     return int(os.environ.get("CHAT_DAILY_MESSAGE_LIMIT", "50"))
 
@@ -238,7 +271,7 @@ def get_chat_http_client() -> httpx2.Client:
 
 
 @lru_cache
-def get_chat_slots() -> threading.BoundedSemaphore:
-    """Bounds the answers generated at once in this process. Each one holds a worker
-    thread."""
-    return threading.BoundedSemaphore(chat_max_concurrent())
+def get_chat_slots() -> SharedSlots:
+    """Bounds the answers generated at once, over every worker of the backend. Each one
+    holds a request thread."""
+    return SharedSlots(chat_max_concurrent(), worker_state_path("chat-slots"))

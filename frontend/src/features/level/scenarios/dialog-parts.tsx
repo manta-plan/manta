@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import type { ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 
@@ -13,14 +14,11 @@ export const PRIMARY_BUTTON_CLASS =
 export const SECONDARY_BUTTON_CLASS =
   "h-8 rounded px-3 text-[12px] font-medium text-surface-300 outline-none hover:bg-surface-700 hover:text-surface-50";
 
-export const SCENARIO_CREATION_NOTICE =
-  "Creating scenarios is coming soon. For now, this form is a preview and can't be submitted.";
-export const CHANGE_CREATION_NOTICE =
-  "Adding changes is coming soon. For now, this form is a preview and can't be submitted.";
+export const DRAFT_NOTICE = "Drafts are kept in this browser until you save them to the project.";
 export const COMING_SOON_HINT = "Coming soon";
 
-/** Sits above a dialog's footer where its create action is switched off for the MVP. */
-export function ComingSoonNotice({ children }: { children: ReactNode }) {
+/** Sits above a dialog's footer, and says where a draft is kept. */
+export function DraftNotice({ children }: { children: ReactNode }) {
   return (
     <p
       role="note"
@@ -39,6 +37,7 @@ export function DialogShell({
   children,
   footer,
   notice,
+  tourId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,12 +46,17 @@ export function DialogShell({
   children: ReactNode;
   footer: ReactNode;
   notice?: ReactNode;
+  /** The dialog's `data-tour` anchor, for a guided tour to point at. */
+  tourId?: string;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-black/50" />
-        <Dialog.Popup className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none">
+        <Dialog.Popup
+          data-tour={tourId}
+          className="border-surface-600 bg-surface-800 fixed top-1/2 left-1/2 z-40 flex max-h-[calc(100vh-64px)] w-[440px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border shadow-2xl shadow-black/50 outline-none"
+        >
           <div className="px-5 pt-5">
             <Dialog.Title className="text-surface-50 text-[14px] font-semibold">
               {title}
@@ -66,6 +70,7 @@ export function DialogShell({
           <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-5 py-4">{children}</div>
           {notice}
           <div className="border-surface-700 flex items-center gap-2 border-t px-5 py-3">
+            <DialogSupportActions />
             {footer}
           </div>
         </Dialog.Popup>
@@ -77,17 +82,27 @@ export function DialogShell({
 export function Field({
   label,
   hint,
+  error = false,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  /** The hint says what is wrong, so it shows in red. */
+  error?: boolean;
   children: ReactNode;
 }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-surface-400 text-[11px] font-medium">{label}</span>
       {children}
-      {hint && <span className="text-surface-500 text-[11px] leading-4">{hint}</span>}
+      {hint && (
+        <span
+          role={error ? "alert" : undefined}
+          className={`text-[11px] leading-4 ${error ? "text-danger-400" : "text-surface-500"}`}
+        >
+          {hint}
+        </span>
+      )}
     </label>
   );
 }

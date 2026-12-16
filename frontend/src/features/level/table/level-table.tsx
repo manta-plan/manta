@@ -9,6 +9,12 @@ import { useProjectStore } from "../../project/store/project-store";
 import type { Level } from "../level";
 import { useLevelPage } from "../level-page-context";
 import { scopeKey, windowKey, type LevelQueryScope } from "../level-sql";
+import { useLevelChangeTarget } from "../scenarios/level-target";
+import {
+  useOpenAttributeChange,
+  type AttributeChangeRequest,
+  type OpenAttributeChange,
+} from "../scenarios/use-attribute-change";
 import { AttributesTable } from "./attributes-table";
 import { useCarrierInfo } from "./format";
 import type { TableColumn } from "./columns";
@@ -84,6 +90,12 @@ export function LevelTable() {
   const carrierInfo = useCarrierInfo();
   const regionOf = useRegionOf(record);
   const inspect = stage === "inspect" && result !== null;
+  const openChange = useOpenAttributeChange(stage === "build");
+  const changeTarget = useLevelChangeTarget(level);
+  const changeAttribute =
+    openChange && changeTarget?.kind === "entity"
+      ? (request: AttributeChangeRequest) => openChange(changeTarget, request)
+      : null;
 
   const results = useMemo(() => {
     if (!inspect || !record) return new Set<string>();
@@ -122,8 +134,21 @@ export function LevelTable() {
       parentLabel: parent?.label ?? "its parent",
       results,
       regionOf,
+      openChange,
     };
-  }, [record, period, level, inspect, hours, carrierInfo, openLevel, stage, results, regionOf]);
+  }, [
+    record,
+    period,
+    level,
+    inspect,
+    hours,
+    carrierInfo,
+    openLevel,
+    stage,
+    results,
+    regionOf,
+    openChange,
+  ]);
 
   if (level.kind === "entity")
     return (
@@ -134,6 +159,7 @@ export function LevelTable() {
         hours={hours}
         changes={ctx?.changes ?? null}
         parentLabel={ctx?.parentLabel ?? ""}
+        onChange={changeAttribute}
       />
     );
   const title = level.kind === "all-locations" ? "Locations" : "Entities";
@@ -183,7 +209,15 @@ function MixedTable({
   );
   const rows = data.status === "ready" ? data.data : EMPTY_MIXED;
   const columns = useMemo(() => mixedColumns(ctx, rows), [ctx, rows]);
-  return <EntityTable data={data} rows={rows} columns={columns} openLevel={ctx.openLevel} />;
+  return (
+    <EntityTable
+      data={data}
+      rows={rows}
+      columns={columns}
+      openLevel={ctx.openLevel}
+      isGenerator={(row) => row.ctype === "Generator"}
+    />
+  );
 }
 
 function MembersTable({
@@ -231,7 +265,16 @@ function MembersTable({
       : values.status !== "ready"
         ? values
         : { status: "ready", refreshing: members.refreshing || values.refreshing };
-  return <EntityTable data={state} rows={entries} columns={columns} openLevel={ctx.openLevel} />;
+  return (
+    <EntityTable
+      data={state}
+      rows={entries}
+      columns={columns}
+      openLevel={ctx.openLevel}
+      onChange={ctx.openChange}
+      isGenerator={() => ctype === "Generator"}
+    />
+  );
 }
 
 function EntityTable<R extends { entity: string }>({
@@ -239,11 +282,15 @@ function EntityTable<R extends { entity: string }>({
   rows,
   columns,
   openLevel,
+  onChange,
+  isGenerator,
 }: {
   data: DataState;
   rows: readonly R[];
   columns: TableColumn<R>[];
   openLevel: (level: Level) => void;
+  onChange?: OpenAttributeChange | null;
+  isGenerator: (row: R) => boolean;
 }) {
   return (
     <DataTable
@@ -254,6 +301,8 @@ function EntityTable<R extends { entity: string }>({
       rowKey={(row) => row.entity}
       onOpenRow={(row) => openLevel({ kind: "entity", entity: row.entity })}
       openLabel={(row) => `Open ${row.entity}`}
+      rowTourId={(row) => (isGenerator(row) ? "generator-row" : undefined)}
+      onChange={onChange ?? undefined}
       isRefreshing={data.status === "ready" && data.refreshing}
       status={statusOf(data, "entities")}
     />

@@ -6,6 +6,8 @@ import { LuWifi, LuWifiOff, LuLoaderCircle, LuCloud, LuCircleUser } from "react-
 import { useSessionUser } from "../../auth/session";
 import { useAppStore } from "../../home/store";
 import { useProjectStore } from "../store/project-store";
+import { ProgressIndicator } from "./progress-indicator";
+import { useProgressStore } from "../lib/record-server/progress";
 import { useWorkspaceView } from "../lib/use-workspace-view";
 
 function ConnectionButton() {
@@ -44,6 +46,7 @@ export function Footer() {
   const statusMessage = useAppStore((s) => s.statusMessage);
   const footerHint = useProjectStore((s) => s.footerHint);
   const username = useSessionUser()?.username;
+  const calls = useProgressStore((s) => s.calls);
 
   const mainView = useWorkspaceView().isMapShown ? "map" : "blank";
 
@@ -91,6 +94,7 @@ export function Footer() {
           </>
         ) : null}
         {mainView !== "blank" && <span className="text-surface-600">|</span>}
+        <ProgressIndicator calls={Object.values(calls)} />
         <ConnectionButton />
       </div>
     </footer>

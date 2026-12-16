@@ -7,8 +7,9 @@
 The stores are written with the pinned datarecord itself, as no exported store
 opens with it. Their root revisions are empty and `base` holds the data. A
 connection is a port of an entity, attached to the bus in its `bus` property,
-as datarecord 0.1.0a3 stores write them. The stores differ only in their
-snapshot: a plain one, or one over period and timestep. A third store, `bare`,
+as datarecord 0.1.0a4 stores write them. The stores differ only in their
+snapshot: one over timestep, as a network without investment periods writes it,
+or one over period and timestep. A third store, `bare`,
 holds only an entity dimension, too little for the pypsa-eur pack. The session
 runs as its own process, as in its image, so a native Quack client in this
 process reaches it over the network.
@@ -16,6 +17,7 @@ process reaches it over the network.
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -57,9 +59,12 @@ class Snapshots:
 
 SNAPSHOTS = {
     STORE: Snapshots(
-        dimensions={"snapshot": Dimension(dtype="int")},
-        labels={"snapshot": [0, 1]},
-        at={"snapshot": [0, 1]},
+        dimensions={
+            "timestep": Dimension(dtype="int"),
+            "snapshot": Dimension(over=["timestep"]),
+        },
+        labels={"timestep": [0, 1], "snapshot": [{"timestep": t} for t in (0, 1)]},
+        at={"timestep": [0, 1]},
     ),
     PERIODS: Snapshots(
         dimensions={
@@ -282,6 +287,21 @@ def api(endpoints: Endpoints) -> Iterator[httpx.Client]:
 Register = Callable[..., httpx.Response]
 
 
+def lines(response: httpx.Response) -> list[dict[str, Any]]:
+    """The NDJSON lines of a registration's answer."""
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("application/x-ndjson"), response.headers
+    assert response.text.endswith("\n") and "\n\n" not in response.text, "one object per line"
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def result(response: httpx.Response) -> dict[str, Any]:
+    """The registration that a successful PUT answers, from its last line."""
+    *steps, last = lines(response)
+    assert last["type"] == "result" and all(s["type"] == "step" for s in steps), lines(response)
+    return last["result"]
+
+
 @pytest.fixture
 def register(api: httpx.Client) -> Iterator[Register]:
     def put(name: str, revision: str, /, **overrides: Any) -> httpx.Response:
@@ -295,9 +315,7 @@ def register(api: httpx.Client) -> Iterator[Register]:
 
 @pytest.fixture
 def registered(register: Register, revisions: Revisions) -> str:
-    response = register("base", revisions.base, packs=["pypsa-eur"])
-    response.raise_for_status()
-    return response.json()["prefix"]
+    return result(register("base", revisions.base, packs=["pypsa-eur"]))["prefix"]
 
 
 def attach(port: int, token: str) -> duckdb.DuckDBPyConnection:

@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Dialog } from "@base-ui/react/dialog";
 import { SkeletonRows } from "../../../components/element-states";
@@ -13,7 +14,7 @@ import { resolveShownResult } from "../lib/shown-result";
 import { ResultContext } from "../lib/result-comparison";
 import { loadAttributeTypes } from "../lib/record-result-source";
 import { recordResults } from "../../project/lib/record-results";
-import { BUILT_IN_QUERIES } from "../lib/result-queries";
+import { BUILT_IN_QUERIES, isAvailable } from "../lib/result-queries";
 import { useResultRead } from "../lib/use-result-data";
 import { useProjectStore } from "../../project/store/project-store";
 import { RecordSearchBox } from "../../level/tree/record-search";
@@ -24,6 +25,7 @@ import { RecordSearchBox } from "../../level/tree/record-search";
 // table picked. Raw tables are for browsing; elements read computed ones.
 
 const NO_TYPES = new Map<string, string[]>();
+const NO_ATTRIBUTES = new Set<string>();
 
 function GroupLabel({ children, action }: { children: string; action?: ReactNode }) {
   return (
@@ -87,11 +89,8 @@ const matches = (text: string, term: string) =>
     .filter(Boolean)
     .every((word) => text.toLowerCase().includes(word));
 
-/** The shown result's attributes by component type: its own results, and with `withInputs` the inputs it was solved from. */
-function useRawGroups(withInputs: boolean): {
-  groups: [string, string[]][];
-  loading: boolean;
-} {
+/** The result the registry shows: the widget's, else the page's selection. */
+function useShownResult() {
   const info = useProjectStore((s) => s.record?.info ?? null);
   const selection = useResultSelection();
   const elementResultId = useContext(ResultContext);
@@ -100,6 +99,24 @@ function useRawGroups(withInputs: boolean): {
     results.length > 0
       ? resolveShownResult({ results, periods: [], tables: [] }, elementResultId, selection)
       : null;
+  return { info, result };
+}
+
+/** The computed tables the shown result can answer; one reading a raw table the result lacks is left out. */
+function useComputedQueries() {
+  const { result } = useShownResult();
+  const declared = useResultRead("declared-attributes", result, [], (handle) =>
+    handle.declaredAttributes(),
+  ).data;
+  return BUILT_IN_QUERIES.filter((query) => isAvailable(query, declared ?? NO_ATTRIBUTES));
+}
+
+/** The shown result's attributes by component type: its own results, and with `withInputs` the inputs it was solved from. */
+function useRawGroups(withInputs: boolean): {
+  groups: [string, string[]][];
+  loading: boolean;
+} {
+  const { info, result } = useShownResult();
   const revision = info?.revisions.find((item) => item.name === result?.id) ?? null;
   // Which component types have each attribute, through the record cache (SWR); without it, everything groups under Other.
   const typesRead = useResultRead("attribute-types", result, [], loadAttributeTypes);
@@ -136,7 +153,7 @@ function TableList({
   const [term, setTerm] = useState("");
   const [withInputs, setWithInputs] = useState(true);
   const find = term;
-  const computed = BUILT_IN_QUERIES.filter((query) =>
+  const computed = useComputedQueries().filter((query) =>
     matches(`${query.name} ${query.label} ${query.description}`, find),
   );
   const { groups, loading } = useRawGroups(withInputs);
@@ -233,6 +250,7 @@ export function TableRegistryDialog() {
               Computed tables are ours, built from each solved result; elements read these. Raw
               tables are the result as the record stores it, to browse.
             </Dialog.Description>
+            <DialogSupportActions />
             <Dialog.Close
               aria-label="Close"
               className="text-surface-400 hover:text-surface-100 ml-auto shrink-0 rounded outline-none"

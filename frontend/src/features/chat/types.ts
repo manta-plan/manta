@@ -5,6 +5,8 @@
 /** `GET /v1/chat/status`. It answers when chat is disabled too. */
 export type ChatStatus = {
   enabled: boolean;
+  /** The configured model id, such as `google/gemini-3.5-flash-lite`; null when chat is off. */
+  model: string | null;
   /** The most messages one request may carry, the new one included. */
   max_messages: number;
   max_message_chars: number;
@@ -23,7 +25,7 @@ export type ChatHistoryMessage = {
 /** The run a conversation is about. */
 export type ChatRun = { id: string; name: string };
 
-/** A docs section an answer is based on; `index` is the `[n]` of the text, from 1. `url` is a path within the docs, not a full address. */
+/** A docs section an answer is based on; `index` is the `[n]` of the text, from 1. `url` is a path within Manta's docs, or a full address for a section of the PyPSA documentation. */
 export type ChatCitation = {
   index: number;
   title: string;

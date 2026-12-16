@@ -39,11 +39,11 @@ class TimeAxis:
 class TimeLabels:
     """How a framework reads the time axis of a record as a frame, and stores it back.
 
-    `axis` gives the time axis of a schema. `frame` gives every step of a record with its
-    properties, in axis order. `stored` reverses `frame` for a schema.
+    `axis` is the time axis. `frame` gives every step of a record with its properties, in
+    axis order. `stored` reverses `frame` for a schema.
     """
 
-    axis: Callable[[Schema], TimeAxis]
+    axis: TimeAxis
     frame: Callable[[RecordLike], pd.DataFrame]
     stored: Callable[[Schema, DuckDBPyConnection, pd.DataFrame], DuckDBPyRelation]
 
@@ -107,7 +107,7 @@ def carry_time_properties(
     A property that `source` declares keeps its value in `source`. Without any to add,
     `source` is returned as it is.
     """
-    axis = labels.axis(source.schema)
+    axis = labels.axis
     own = source.schema.properties.get(axis.dim, {})
     declared = base.schema.properties.get(axis.dim, {})
     carried = {name: spec for name, spec in declared.items() if name not in own}
@@ -270,3 +270,30 @@ def shaped(
         f"r.* EXCLUDE (demand, profile), m.{dim} AS member, {found}"
     )
     return _restated(expanded.project(f"* REPLACE (member AS {dim}, {SHAPED} AS value)"), rel)
+
+
+APPORTIONED = "CASE WHEN mean = 0 THEN 0 ELSE value * share / mean END"
+
+
+def apportioned(
+    rel: DuckDBPyRelation,
+    members: DuckDBPyRelation,
+    shares: DuckDBPyRelation,
+    key: str,
+    axis: TimeAxis,
+) -> DuckDBPyRelation:
+    """Spread each flow of `rel` at a representative over its cluster, by `shares`.
+
+    `rel` and `shares` are series keyed by `key`, and a member without a row in `shares`
+    has a share of 0. A flow at a member is its value at the representative times the
+    member's share over the unweighted mean share across the cluster, so its unweighted
+    mean is kept. It is 0 where that mean is 0.
+    """
+    dim = axis.dim
+    on = f"s.{key} = r.{key} AND s.scenario IS NOT DISTINCT FROM r.scenario AND s.{dim} = m.{dim}"
+    paired = _paired(rel, members, axis).join(shares.set_alias("s"), on, "left")
+    share = "coalesce(s.value, 0)"
+    mean = f"avg({share}) OVER (PARTITION BY r.{key}, r.scenario, r.{dim})"
+    gathered = paired.project(f"r.*, m.{dim} AS member, {share} AS share, {mean} AS mean")
+    expanded = gathered.project(f"* REPLACE (member AS {dim}, {APPORTIONED} AS value)")
+    return _restated(expanded, rel)

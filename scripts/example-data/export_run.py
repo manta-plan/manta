@@ -10,7 +10,7 @@ Run inside a deployed backend container, which reaches Prefect and Postgres:
         uv run --no-sync python - <run uuid> <store>' < scripts/example-data/export_run.py
 
 `<store>` is the name of the example store the run's revisions are uploaded in, such
-as `HRV-SVN-full-res-incl-results`. Store URLs are reduced to revision ids, because
+as `HRV-SVN-beta`. Store URLs are reduced to revision ids, because
 each project holds its own copy of that store.
 """
 
@@ -60,7 +60,7 @@ active = {step.path[-1] for step in plan(playbook, flow_run.parameters["inputs"]
 by_step = _latest_block_runs_by_step_name(block_runs)
 outputs = _read_block_run_outputs(list(by_step.values()))
 steps = [
-    _build_run_step_result(step, active, by_step, outputs).model_dump(mode="json")
+    _build_run_step_result(step, active, by_step, outputs, {}).model_dump(mode="json")
     for step in playbook.steps
 ]
 for step in steps:

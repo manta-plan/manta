@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
+import { AggregationMark } from "../analyse/components/aggregation-mark";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
@@ -57,7 +58,6 @@ export function LevelPage({
   const resetForLevel = useLevelStore((s) => s.resetForLevel);
   const setCrossFilter = useLevelStore((s) => s.setCrossFilter);
   const pageId = levelPageId(level);
-  const [splitRef, splitSize] = useElementSize<HTMLDivElement>();
   // What belongs to the last level (filters, sort, focus, picks) goes.
   useEffect(() => resetForLevel(pageId), [pageId, resetForLevel]);
 
@@ -87,18 +87,7 @@ export function LevelPage({
       >
         <PageHead />
         <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3">
-          <PeriodsError />
-          <LevelTiles />
-          <Split ref={splitRef} />
-          <DrawerHandle splitRef={splitRef} measuredHeight={splitSize.height} />
-          <BlockFullscreenDialog />
-          <section
-            data-tour="charts"
-            aria-label="Chart"
-            className="border-surface-700 bg-surface-900 flex min-h-[260px] flex-1 basis-0 flex-col border border-b-0 max-[860px]:flex-none"
-          >
-            <BlockSlot block="chart" />
-          </section>
+          <PeriodContent />
         </main>
       </div>
     </LevelPageContext.Provider>
@@ -108,6 +97,7 @@ export function LevelPage({
 // ------------------------------------------------------------ Page head
 
 function PageHead() {
+  const { result } = useLevelPage();
   return (
     <header className="border-surface-700 bg-surface-800 flex shrink-0 flex-col gap-1.5 border-b px-4 pt-2.5 pb-3">
       <Breadcrumb />
@@ -119,6 +109,7 @@ function PageHead() {
           <Title />
           <CountPill />
           <SourceNote />
+          {result && <AggregationMark result={result.id} labelled />}
         </div>
         <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
           <PeriodControl />
@@ -129,10 +120,39 @@ function PageHead() {
   );
 }
 
-/** Every read waits for the periods: if they can't be read, say so rather than load forever. */
-function PeriodsError() {
-  const { error } = usePeriods();
-  if (!error) return null;
+function LevelBlocks() {
+  const [splitRef, splitSize] = useElementSize<HTMLDivElement>();
+  const isChartOpen = useLevelStore((s) => s.isChartOpen);
+  return (
+    <>
+      <LevelTiles />
+      <Split ref={splitRef} />
+      {isChartOpen && <DrawerHandle splitRef={splitRef} measuredHeight={splitSize.height} />}
+      <BlockFullscreenDialog />
+      <section
+        data-tour="charts"
+        aria-label="Chart"
+        className={`border-surface-700 bg-surface-900 flex flex-col border border-b-0 ${isChartOpen ? "min-h-[260px] flex-1 basis-0 max-[860px]:flex-none" : "shrink-0"}`}
+      >
+        <BlockSlot block="chart" />
+      </section>
+    </>
+  );
+}
+
+function PeriodContent() {
+  const { error, periods, period } = usePeriods();
+  const { result } = useLevelPage();
+  if (!error) {
+    if (periods.length === 0 || period !== null) return <LevelBlocks />;
+    return (
+      <div role="status" className="text-surface-300 m-auto text-center text-[13px]">
+        {result
+          ? "This run has no results for any investment period."
+          : "Select a run result in the left panel to inspect its investment periods."}
+      </div>
+    );
+  }
   return (
     <div
       role="alert"
@@ -146,10 +166,10 @@ function PeriodsError() {
 
 function PeriodControl() {
   const { periods, period } = usePeriods();
+  const { result } = useLevelPage();
   const setPeriod = useLevelStore((s) => s.setPeriod);
   // A record without investment periods has the time window alone.
-  if (periods.length === 0 || period === null || period === NO_PERIOD)
-    return <div className="h-8" />;
+  if (periods.length === 0 || period === NO_PERIOD) return <div className="h-8" />;
   // Equal columns, so any number of periods lines up; many scroll in the track.
   return (
     <div className="flex max-w-full min-w-0 items-center gap-2">
@@ -165,12 +185,17 @@ function PeriodControl() {
         size="md"
         equal
         ariaLabel="Investment period"
-        value={period}
+        value={period ?? NO_PERIOD}
         onChange={setPeriod}
         options={periods.map((item) => ({
           value: item.period,
           label: item.period,
-          title: `Show the entities active in ${item.period}: build_year ≤ ${item.period} < build_year + lifetime`,
+          disabled: item.disabled,
+          title: item.disabled
+            ? result
+              ? `No results available for ${item.period}.`
+              : "Select a run result first."
+            : `Show the entities active in ${item.period}: build_year ≤ ${item.period} < build_year + lifetime`,
         }))}
         className="min-w-0"
       />
@@ -378,12 +403,14 @@ function SourceNote() {
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (
-    <span className="text-surface-500 min-w-0 truncate text-[11px]">
+    <span
+      className={`text-surface-500 min-w-0 truncate text-[11px] ${shown?.aggregation ? "flex-1" : ""}`}
+    >
       Inputs from <span className="text-surface-300">{inputs}</span>
       {stage === "inspect" && result && (
         <>
           {" "}
-          · results of <span className="text-surface-300">{result.label}</span>
+          · Results of: <span className="text-surface-300">{result.label}</span>
         </>
       )}
     </span>
@@ -396,7 +423,7 @@ const KEY_STEP = 40;
 
 /** The table beside the map or graph: `splitHeight` tall, or while that's automatic the same flex share as the chart section. */
 function Split({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
-  const height = useLevelStore((s) => s.splitHeight);
+  const height = useLevelStore((s) => (s.isChartOpen ? s.splitHeight : null));
   const ratio = useLevelStore((s) => s.splitRatio);
   const setRatio = useLevelStore((s) => s.setSplitRatio);
   const isSideOpen = useLevelStore((s) => s.isMapGraphOpen);
@@ -420,7 +447,7 @@ function Split({ ref }: { ref: RefObject<HTMLDivElement | null> }) {
   return (
     <div
       ref={ref}
-      className={`flex min-h-[200px] max-[860px]:flex-col max-[860px]:gap-3 ${height === null ? "flex-1 basis-0 max-[860px]:flex-none" : "shrink max-[860px]:shrink-0"}`}
+      className={`flex min-h-[200px] max-[860px]:block max-[860px]:h-auto! max-[860px]:flex-none max-[860px]:space-y-3 ${height === null ? "flex-1 basis-0" : "shrink"}`}
       style={height === null ? undefined : { height: `var(--split-height, ${height}px)` }}
     >
       <section

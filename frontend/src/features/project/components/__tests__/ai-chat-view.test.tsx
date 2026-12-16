@@ -4,6 +4,7 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DOCUMENTATION_URL } from "../../../../components/documentation-link";
 import {
   chatReducer,
   initialChatState,
@@ -21,6 +22,7 @@ beforeEach(() => {
 
 const status: ChatStatus = {
   enabled: true,
+  model: "google/gemini-3.5-flash-lite",
   max_messages: 12,
   max_message_chars: 2000,
   max_history_chars: 6000,
@@ -70,10 +72,11 @@ describe("AiChatPanel", () => {
   it("greets, and shows the disclaimer once and the questions left", () => {
     const html = render({ draft: "Hello" });
 
-    expect(html).toContain("I&#x27;m Rai, the little brother of the famous Manta Ray");
+    expect(html).toContain("Hi, I&#x27;m Rai, Manta&#x27;s AI assistant.");
+    expect(html).toContain("In this beta I can only read and explain.");
     expect(html).toContain('role="log"');
     expect(html).toContain('aria-live="polite"');
-    expect(html.match(/AI answer, check important numbers/g)).toHaveLength(1);
+    expect(html.match(/Rai is AI and can make mistakes./g)).toHaveLength(1);
     expect(html.match(/kept only in this browser tab, for up to 2 hours/g)).toHaveLength(1);
     expect(html).toContain("17 of 20 questions left today");
     expect(html).not.toContain("Clear chat");
@@ -96,7 +99,7 @@ describe("AiChatPanel", () => {
     expect(html).toContain("Why did this run fail?");
     expect(html).toContain('aria-hidden="true"><svg');
     expect(html).toContain('<p class="break-words whitespace-pre-wrap">The solver</p>');
-    expect(html.match(/AI answer, check important numbers/g)).toHaveLength(1);
+    expect(html.match(/Rai is AI and can make mistakes./g)).toHaveLength(1);
     expect(html.match(/kept only in this browser tab, for up to 2 hours/g)).toHaveLength(1);
   });
 
@@ -154,16 +157,51 @@ describe("AiChatPanel", () => {
     expect(html).toContain('<p class="break-words whitespace-pre-wrap">The solver</p>');
   });
 
-  it("renders model text as text, never as markup", () => {
+  it("shows HTML in model text as text, never as markup", () => {
     const html = render({
       chat: chatAfter(
-        { type: "text_delta", text: '<img src=x onerror="alert(1)"> **bold**' },
+        { type: "text_delta", text: '<img src=x onerror="alert(1)"> done' },
         { type: "done", finish_reason: "stop" },
       ),
     });
 
     expect(html).not.toContain("<img");
-    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; **bold**");
+    expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; done");
+  });
+
+  it("formats the Markdown of a reply: bold, lists, and code", () => {
+    const html = render({
+      chat: chatAfter(
+        {
+          type: "text_delta",
+          text: "## Steps\n\n1. Open the **Run** tab\n2. Set `p_nom_opt`\n\n- one\n- two [1]",
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain('<p class="font-semibold">Steps</p>');
+    expect(html).toMatch(/<ol[^>]*>\s*<li>Open the <strong>Run<\/strong> tab<\/li>/);
+    expect(html).toMatch(/<code[^>]*>p_nom_opt<\/code>/);
+    expect(html).toMatch(/<ul[^>]*>\s*<li>one<\/li>\s*<li>two \[1\]<\/li>/);
+    expect(html).not.toContain("**");
+  });
+
+  it("shows a link in a reply as its text only, and leaves an image out", () => {
+    const html = render({
+      chat: chatAfter(
+        {
+          type: "text_delta",
+          text: "See [the log](https://evil.test/?q=secret) ![x](https://evil.test/pixel.png) and https://evil.test/bare",
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain("See the log");
+    expect(html).not.toMatch(/<a[^>]*evil\.test/);
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("pixel.png");
   });
 
   it("marks a stopped reply and offers no retry", () => {
@@ -180,34 +218,96 @@ describe("AiChatPanel", () => {
     expect(html).not.toContain("Retry");
   });
 
-  it("lists numbered sources as text, in order, without a link", () => {
+  it("links numbered sources in order to the published page and index sections", () => {
     const html = render({
       chat: chatAfter(
-        { type: "text_delta", text: "Start it from the Run tab [1]." },
+        { type: "text_delta", text: "See the scenario definition [1]." },
         {
           type: "citation",
           index: 2,
-          title: "Inspect",
-          heading_path: "Inspect › Charts",
-          url: "user-guide/inspect.md#charts",
+          title: "User guide",
+          heading_path: "User guide › Next steps",
+          url: "user-guide/index.md#next-steps",
         },
         {
           type: "citation",
           index: 1,
-          title: "Run",
-          heading_path: "Run › Start a run",
-          url: "user-guide/run.md#start-a-run",
+          title: "Concepts",
+          heading_path: "Concepts > Scenario",
+          url: "user-guide/concepts.md#scenario",
         },
         { type: "done", finish_reason: "stop" },
       ),
     });
 
     expect(html).toContain("Sources");
-    expect(html).toContain("[1]");
-    expect(html).toContain("Run › Start a run");
-    expect(html.indexOf("Run › Start a run")).toBeLessThan(html.indexOf("Inspect › Charts"));
-    expect(html.slice(html.indexOf("Sources")), "sources are text, not links").not.toContain("<a ");
-    expect(html).not.toContain("user-guide/run.md");
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources).toMatch(
+      /\[1\].*>Concepts &gt; Scenario<\/a>.*\[2\].*>User guide › Next steps<\/a>/,
+    );
+    const links = Array.from(sources.matchAll(/<a [^>]*>/g), ([tag]) => tag);
+    expect(links).toHaveLength(2);
+    expect(links[0]).toContain(`href="${DOCUMENTATION_URL}user-guide/concepts/#scenario"`);
+    expect(links[1]).toContain(`href="${DOCUMENTATION_URL}user-guide/#next-steps"`);
+    for (const link of links) {
+      expect(link).toContain('target="_blank"');
+      expect(link).toContain('rel="noopener noreferrer"');
+    }
+  });
+
+  it("links the root index without repeating its title", () => {
+    const html = render({
+      chat: chatAfter(
+        { type: "citation", index: 1, title: "Manta", heading_path: "Manta", url: "index.md" },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    expect(html).toContain(`href="${DOCUMENTATION_URL}"`);
+    expect(html).toContain(">Manta</a>");
+  });
+
+  it("links a PyPSA source to its section on docs.pypsa.org", () => {
+    const url = "https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#capacity";
+    const html = render({
+      chat: chatAfter(
+        {
+          type: "citation",
+          index: 1,
+          title: "PyPSA: Generators",
+          heading_path: "Generators > Capacity",
+          url,
+        },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources).toContain(`href="${url}"`);
+    expect(sources).toContain(">PyPSA: Generators · Generators &gt; Capacity</a>");
+  });
+
+  it.each([
+    "https://example.org/page.md",
+    "https://docs.pypsa.org.example.org/v1.4.0/user-guide/",
+    "http://docs.pypsa.org/v1.4.0/user-guide/",
+    "//example.org/page.md",
+    "javascript:alert(1)",
+    "/page.md",
+    "../page.md",
+    "%2e%2e/page.md",
+    "",
+  ])("keeps an invalid source unlinked for %j", (url) => {
+    const html = render({
+      chat: chatAfter(
+        { type: "citation", index: 1, title: "Concepts", heading_path: "", url },
+        { type: "done", finish_reason: "stop" },
+      ),
+    });
+
+    const sources = html.slice(html.indexOf("Sources"), html.indexOf("</ol>"));
+    expect(sources).toContain("Concepts (link unavailable)");
+    expect(sources).not.toContain("<a ");
   });
 
   it("shows an error as an alert with a retry", () => {
@@ -243,14 +343,25 @@ describe("AiChatPanel", () => {
     expect(render({ chat })).not.toContain("Retry");
   });
 
+  it("names the model in the greeting only when the status has one", () => {
+    expect(render(), "the model shows when set").toContain(
+      "Running on google/gemini-3.5-flash-lite.",
+    );
+    expect(render({ status: { ...status, model: null } }), "no model line when null").not.toContain(
+      "Running on",
+    );
+  });
+
   it.each([
     ["chat is turned off", { ...status, enabled: false }],
     ["the status cannot be read", null],
   ])("is disabled and says so when %s", (_case, disabledStatus) => {
     const html = render({ availability: "disabled", status: disabledStatus, draft: "Hello" });
 
-    expect(html).toContain("Chat isn&#x27;t enabled in this deployment. Coming soon");
-    expect(html).not.toContain("the little brother");
+    expect(html).toContain("Chat isn&#x27;t enabled in this deployment.");
+    expect(html).not.toContain("Coming soon");
+    expect(html).not.toContain("Manta&#x27;s AI assistant");
+    expect(html).not.toContain("Running on");
     expect(html.match(textarea)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
     expect(html.match(sendButton)?.[0]).toContain(
@@ -263,7 +374,7 @@ describe("AiChatPanel", () => {
     const html = render({ availability: "loading", status: null, draft: "Hello" });
 
     expect(html).toContain("Rai is typing…");
-    expect(html).not.toContain("the little brother");
+    expect(html).not.toContain("Manta&#x27;s AI assistant");
     expect(html).not.toContain("Chat isn&#x27;t enabled");
     expect(html.match(sendButton)?.[0]).toContain('disabled=""');
   });

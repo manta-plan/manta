@@ -16,11 +16,14 @@ from playbook_library.playbooks import LibraryPlaybook, library_playbooks
 
 from manta.entities import Project, Run, User
 from manta.services.chat_tool_service import RUN_NOT_FOUND_MESSAGE, ChatToolService
+from manta.services.datarecord_store_file_service import StoreFile
+from manta.services.datarecord_store_service import DatarecordStoreService
 from manta.services.doc_ingest_service import DocIngestService, EmbeddingError
 from manta.services.playbook_service import PlaybookService
 from manta.services.results.chat_result import ChatToolResult
 from manta.services.results.doc_ingest_result import DocSearchHit
 from manta.services.results.run_result import (
+    CachedFromResult,
     DataRecordResult,
     GetRunLogsResult,
     GetRunResult,
@@ -29,7 +32,7 @@ from manta.services.results.run_result import (
     RunStepResult,
     UserRunResult,
 )
-from manta.services.run_service import RunService
+from manta.services.run_service import RUN_LOG_PAGE_SIZE, RunService
 from manta.services.user_service import UserService
 
 BUCKET = "manta"
@@ -50,15 +53,22 @@ def _playbook_service() -> PlaybookService:
 
 
 def _service(
-    run_service=None, doc_ingest_service=None, rag_min_score: float = 0.02, playbook_service=None
+    run_service=None,
+    doc_ingest_service=None,
+    rag_min_score: float = 0.02,
+    playbook_service=None,
+    pypsa_docs_version: str | None = None,
+    stores=None,
 ) -> ChatToolService:
     return ChatToolService(
         run_service=run_service or MagicMock(spec=RunService),
         playbook_service=playbook_service or _playbook_service(),
         doc_ingest_service=doc_ingest_service or MagicMock(spec=DocIngestService),
+        stores=stores or MagicMock(spec=DatarecordStoreService),
         bucket=BUCKET,
         rag_top_k=5,
         rag_min_score=rag_min_score,
+        pypsa_docs_version=pypsa_docs_version,
     )
 
 
@@ -90,12 +100,20 @@ def _payload(result: ChatToolResult):
     return json.loads(body)
 
 
-def _step(name: str, status: str, message: str | None = None, minutes: int = 2) -> RunStepResult:
+def _step(
+    name: str,
+    status: str,
+    message: str | None = None,
+    minutes: int = 2,
+    cached_from: CachedFromResult | None = None,
+) -> RunStepResult:
     ran = status not in ("NOT_STARTED", "SKIPPED")
     return RunStepResult(
         name=name,
         block=f"{name}_block",
         status=status,
+        cached=cached_from is not None,
+        cached_from=cached_from,
         start_time=STARTED if ran else None,
         end_time=STARTED + timedelta(minutes=minutes) if ran and status != "RUNNING" else None,
         message=message,
@@ -107,6 +125,35 @@ def _step(name: str, status: str, message: str | None = None, minutes: int = 2) 
             else None
         ),
     )
+
+
+def _run_result(run_uuid=None, **fields) -> GetRunResult:
+    return GetRunResult(
+        **{
+            "uuid": run_uuid or uuid4(),
+            "project_uuid": uuid4(),
+            "playbook": "expand",
+            "inputs": {},
+            "settings": {},
+            "data_record": DataRecordResult(
+                store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4(), selection={}
+            ),
+            "status": "COMPLETED",
+            "created_at": STARTED,
+            **fields,
+        }
+    )
+
+
+def _paged_logs(run_uuid, lines: list[str], run_status: str = "COMPLETED"):
+    """`RunService.get_run_logs` over `lines`, a page at a time as the real one reads."""
+
+    def get_run_logs(run_uuid_, user, step=None, offset=0) -> GetRunLogsResult:
+        return GetRunLogsResult(
+            uuid=run_uuid, logs=lines[offset : offset + RUN_LOG_PAGE_SIZE], run_status=run_status
+        )
+
+    return get_run_logs
 
 
 def _hit(
@@ -134,6 +181,7 @@ def test_definitions_describe_the_tools_backed_by_real_data() -> None:
         "get_run_status",
         "get_run_steps",
         "get_run_logs",
+        "list_playbooks",
         "get_config_schema",
     ]
     assert all(definition["type"] == "function" for definition in definitions)
@@ -141,8 +189,14 @@ def test_definitions_describe_the_tools_backed_by_real_data() -> None:
     assert logs["type"] == "object"
     assert logs["required"] == []
     assert logs["properties"]["run_id"]["type"] == "string"
+    assert logs["properties"]["step"]["type"] == "string"
     assert logs["properties"]["tail"]["maximum"] == 200
-    assert definitions[5]["function"]["parameters"]["required"] == ["playbook"]
+    assert definitions[5]["function"]["parameters"] == {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    }, "list_playbooks takes no arguments"
+    assert definitions[6]["function"]["parameters"]["required"] == ["playbook"]
     assert "title" not in json.dumps(definitions)
 
 
@@ -212,23 +266,12 @@ def test_run_tool_refuses_when_the_answers_tool_budget_is_used_up() -> None:
 
 
 def test_run_tool_cuts_a_result_to_the_tools_own_cap() -> None:
-    # Given a status whose failure message alone is longer than the 2,000 of get_run_status
+    # Given a status whose failure message alone is longer than the 6,000 of get_run_status
     run_uuid = uuid4()
     run_service = MagicMock(spec=RunService)
-    run_service.get_run.return_value = GetRunResult(
-        uuid=run_uuid,
-        project_uuid=uuid4(),
-        playbook="expand",
-        inputs={},
-        settings={},
-        data_record=DataRecordResult(
-            store_url=f"s3://{BUCKET}/p/store", revision_uuid=uuid4(), selection={}
-        ),
-        status="FAILED",
-        created_at=STARTED,
-    )
+    run_service.get_run.return_value = _run_result(run_uuid, status="FAILED")
     run_service.get_run_steps.return_value = GetRunStepsResult(
-        uuid=run_uuid, steps=[_step("dispatch", "FAILED", message="x" * 5_000)], run_status="FAILED"
+        uuid=run_uuid, steps=[_step("dispatch", "FAILED", message="x" * 9_000)], run_status="FAILED"
     )
 
     # When
@@ -236,7 +279,7 @@ def test_run_tool_cuts_a_result_to_the_tools_own_cap() -> None:
 
     # Then
     assert result.ok is True
-    assert len(result.content) < 2_100
+    assert len(result.content) < 6_100
     assert result.content.endswith("[truncated]\n</tool_result>")
 
 
@@ -272,24 +315,27 @@ def test_list_my_runs_lists_the_users_runs_without_configs_or_paths() -> None:
                 playbook="expand",
                 status="FAILED",
                 created_at=STARTED,
+                scenario="base",
+                scenario_label="Base case",
+                number=2,
             )
         ]
     )
+    service = _service(run_service)
 
     # When: the model asks for more runs than a tool may list
-    result = _run(
-        _service(run_service), "list_my_runs", {"status": "failed", "limit": 500}, user=user
-    )
+    result = _run(service, "list_my_runs", {"status": "failed", "limit": 500}, user=user)
 
     # Then
     run_service.list_user_runs.assert_called_once_with(
-        user=user, limit=20, status_filters=["failed"]
+        user=user, limit=20, status_filters=["failed"], stores=service.stores
     )
     assert result.ok is True
     assert _payload(result) == {
         "runs": [
             {
                 "run_id": str(run_uuid),
+                "name": "Base case #2",
                 "project": "North Sea Wind",
                 "playbook": "expand",
                 "status": "FAILED",
@@ -346,7 +392,7 @@ def test_run_tools_use_the_run_the_user_is_looking_at_when_none_is_given() -> No
     result = _run(_service(run_service), "get_run_logs", user=user, run_uuid=run_uuid)
 
     # Then
-    run_service.get_run_logs.assert_called_once_with(run_uuid, user=user)
+    run_service.get_run_logs.assert_called_once_with(run_uuid, user=user, step=None, offset=0)
     assert result.ok is True
 
 
@@ -365,12 +411,14 @@ def test_run_tools_ask_for_a_run_when_there_is_none() -> None:
 
 def test_get_run_steps_lists_the_steps_without_where_their_output_is_stored() -> None:
     # Given
-    run_uuid = uuid4()
+    run_uuid, source_uuid = uuid4(), uuid4()
+    source = CachedFromResult(run_uuid=source_uuid, step="aggregate_all")
     run_service = MagicMock(spec=RunService)
     run_service.get_run_steps.return_value = GetRunStepsResult(
         uuid=run_uuid,
         steps=[
             _step("cluster", "COMPLETED", minutes=3),
+            _step("aggregate", "COMPLETED", minutes=0, cached_from=source),
             _step("dispatch", "RUNNING"),
             _step("report", "SKIPPED"),
         ],
@@ -383,10 +431,21 @@ def test_get_run_steps_lists_the_steps_without_where_their_output_is_stored() ->
     # Then
     payload = _payload(result)
     assert payload["run_status"] == "RUNNING"
-    assert [(s["step"], s["block"], s["status"], s["seconds"]) for s in payload["steps"]] == [
-        ("cluster", "cluster_block", "COMPLETED", 180),
-        ("dispatch", "dispatch_block", "RUNNING", None),
-        ("report", "report_block", "SKIPPED", None),
+    assert [
+        (s["step"], s["block"], s["status"], s["cached"], s["cached_from"], s["seconds"])
+        for s in payload["steps"]
+    ] == [
+        ("cluster", "cluster_block", "COMPLETED", False, None, 180),
+        (
+            "aggregate",
+            "aggregate_block",
+            "COMPLETED",
+            True,
+            {"run_uuid": str(source_uuid), "step": "aggregate_all"},
+            0,
+        ),
+        ("dispatch", "dispatch_block", "RUNNING", False, None, None),
+        ("report", "report_block", "SKIPPED", False, None, None),
     ]
     assert "s3://" not in result.content
     assert "output" not in payload["steps"][0]
@@ -396,9 +455,7 @@ def test_get_run_logs_returns_the_last_lines_asked_for() -> None:
     # Given
     run_uuid = uuid4()
     run_service = MagicMock(spec=RunService)
-    run_service.get_run_logs.return_value = GetRunLogsResult(
-        uuid=run_uuid, logs=[f"line {n}" for n in range(300)], run_status="COMPLETED"
-    )
+    run_service.get_run_logs.side_effect = _paged_logs(run_uuid, [f"line {n}" for n in range(300)])
     service = _service(run_service)
 
     # When
@@ -408,7 +465,9 @@ def test_get_run_logs_returns_the_last_lines_asked_for() -> None:
 
     # Then
     assert len(_payload(default)["last_lines"]) == 50
-    assert _payload(three)["last_lines"] == ["line 297", "line 298", "line 299"]
+    assert _payload(three)["last_lines"] == ["line 297", "line 298", "line 299"], (
+        "the last lines of the log, not of its first page"
+    )
     assert len(_payload(too_many)["last_lines"]) == 200
 
 
@@ -416,8 +475,8 @@ def test_get_run_logs_keeps_the_newest_lines_when_the_cap_is_hit() -> None:
     # Given 200 lines of 200 characters, more than the 16,000 a log result may be
     run_uuid = uuid4()
     run_service = MagicMock(spec=RunService)
-    run_service.get_run_logs.return_value = GetRunLogsResult(
-        uuid=run_uuid, logs=[f"{n:03d} " + "x" * 196 for n in range(200)], run_status="FAILED"
+    run_service.get_run_logs.side_effect = _paged_logs(
+        run_uuid, [f"{n:03d} " + "x" * 196 for n in range(200)], "FAILED"
     )
 
     # When
@@ -455,6 +514,11 @@ def test_get_config_schema_describes_a_playbook_then_one_of_its_steps() -> None:
     )
 
     # Then
+    assert (overview["playbook"], overview["name"]) == (
+        "capacity-expansion-plus-dispatch",
+        "Long term + short term planning",
+    )
+    assert overview["description"], "the model reads what the playbook does"
     assert overview["inputs"]["expansion_mode"]["default"] == "overnight"
     assert overview["default_settings"] == {}, "a library playbook ships no default settings"
     assert [(s["step"], s["block"]) for s in overview["steps"]] == [
@@ -522,7 +586,7 @@ def test_get_config_schema_names_the_playbooks_and_steps_that_exist() -> None:
 
     # Then
     assert no_playbook.ok is False
-    assert "capacity-expansion" in _payload(no_playbook)["error"]
+    assert "capacity-expansion (Long-term planning)" in _payload(no_playbook)["error"]
     assert no_step.ok is False
     assert "expansion_overnight" in _payload(no_step)["error"]
 
@@ -540,7 +604,7 @@ def test_search_docs_drops_weak_hits_and_cites_only_what_the_model_gets() -> Non
     result = _run(_service(doc_ingest_service=docs), "search_docs", {"query": "start a run"})
 
     # Then
-    docs.search.assert_called_once_with("start a run", top_k=5)
+    docs.search.assert_called_once_with("start a run", top_k=5, source="manta")
     assert result.ok is True
     assert [citation.model_dump() for citation in result.citations] == [
         {
@@ -563,6 +627,73 @@ def test_search_docs_drops_weak_hits_and_cites_only_what_the_model_gets() -> Non
     ]
     assert passages[0]["content"] == "Runs > Start\n\nPress Run."
     assert "page-3" not in result.content
+
+
+def test_search_pypsa_docs_is_a_tool_only_when_a_version_is_indexed() -> None:
+    # When
+    without = [d["function"]["name"] for d in _service().definitions()]
+    with_version = _service(pypsa_docs_version="v1.4.0").definitions()
+
+    # Then
+    assert "search_pypsa_docs" not in without
+    assert [d["function"]["name"] for d in with_version][:2] == [
+        "search_docs",
+        "search_pypsa_docs",
+    ], "both searches come before the tools about runs"
+    assert "PyPSA 1.4.0" in with_version[1]["function"]["description"]
+
+
+def test_search_pypsa_docs_searches_the_pypsa_source_and_names_it_in_the_citation() -> None:
+    # Given
+    docs = MagicMock(spec=DocIngestService)
+    docs.search.return_value = [
+        DocSearchHit(
+            doc_path="user-guide/components/generators/",
+            heading_path="Generator",
+            url="https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#generator",
+            content="Generator\n\nattribute: p_nom_opt; description: Optimised nominal capacity.",
+            score=0.0328,
+            vector_rank=1,
+            text_rank=1,
+        )
+    ]
+    service = _service(doc_ingest_service=docs, pypsa_docs_version="v1.4.0")
+
+    # When
+    result = _run(service, "search_pypsa_docs", {"query": "p_nom_opt"})
+
+    # Then
+    docs.search.assert_called_once_with("p_nom_opt", top_k=5, source="pypsa")
+    assert [citation.model_dump() for citation in result.citations] == [
+        {
+            "index": 1,
+            "title": "PyPSA: Generator",
+            "heading_path": "Generator",
+            "url": "https://docs.pypsa.org/v1.4.0/user-guide/components/generators/#generator",
+        }
+    ]
+    assert "p_nom_opt" in _payload(result)["passages"][0]["content"]
+
+
+def test_search_pypsa_docs_says_which_documentation_has_nothing() -> None:
+    # Given
+    docs = MagicMock(spec=DocIngestService)
+    docs.search.return_value = []
+    service = _service(doc_ingest_service=docs, pypsa_docs_version="v1.4.0")
+
+    # When
+    result = _run(service, "search_pypsa_docs", {"query": "start a run"})
+
+    # Then
+    assert _payload(result)["note"] == "The PyPSA documentation has nothing on this. Say so."
+
+
+def test_search_pypsa_docs_is_refused_when_no_version_is_indexed() -> None:
+    # When
+    result = _run(_service(), "search_pypsa_docs", {"query": "p_nom_opt"})
+
+    # Then
+    assert result.ok is False, "a tool outside the registry does not run"
 
 
 def test_search_docs_returns_no_passage_and_no_citation_for_an_off_topic_question() -> None:
@@ -593,7 +724,7 @@ def test_search_docs_numbers_passages_on_from_earlier_searches_and_caps_k() -> N
     )
 
     # Then
-    docs.search.assert_called_once_with("runs", top_k=8)
+    docs.search.assert_called_once_with("runs", top_k=8, source="manta")
     assert [citation.index for citation in result.citations] == [3, 4]
 
 
@@ -668,3 +799,206 @@ def test_list_my_runs_says_so_when_the_user_has_no_runs() -> None:
     # Then
     assert result.ok is True
     assert _payload(result) == {"runs": [], "note": "The user has no runs that match."}
+
+
+def test_list_my_runs_lists_the_runs_unnamed_when_the_stores_cannot_be_read() -> None:
+    # Given a store that fails to read, and a run service that lists without it
+    user = _user()
+    run = UserRunResult(
+        uuid=uuid4(),
+        project_uuid=uuid4(),
+        project_name="North Sea Wind",
+        playbook="expand",
+        status="RUNNING",
+        created_at=STARTED,
+    )
+    run_service = MagicMock(spec=RunService)
+    run_service.list_user_runs.side_effect = lambda stores=None, **_: (
+        ListUserRunsResult(items=[run]) if stores is None else (_ for _ in ()).throw(OSError())
+    )
+
+    # When
+    result = _run(_service(run_service), "list_my_runs", user=user)
+
+    # Then
+    assert result.ok is True
+    [listed] = _payload(result)["runs"]
+    assert (listed["name"], listed["status"]) == (None, "RUNNING")
+
+
+def test_get_run_status_names_the_run_and_what_it_was_started_with() -> None:
+    # Given a run of the scenario `offshore`, whose store file labels it
+    run_uuid = uuid4()
+    run = _run_result(
+        run_uuid,
+        inputs={"expansion_mode": "overnight", "period": 2050},
+        settings={"cluster": {"segments": 730}},
+        scenario="offshore",
+        number=1,
+    )
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run.return_value = run
+    run_service.get_run_steps.return_value = GetRunStepsResult(
+        uuid=run_uuid, steps=[_step("cluster", "COMPLETED")], run_status="COMPLETED"
+    )
+    stores = MagicMock(spec=DatarecordStoreService)
+    stores.store_file.return_value = StoreFile.model_validate(
+        {
+            "label": "Store",
+            "references": {
+                "offshore": {"revision": str(uuid4()), "label": "Cheaper offshore wind"}
+            },
+        }
+    )
+    user = _user()
+
+    # When
+    result = _run(
+        _service(run_service, stores=stores), "get_run_status", {"run_id": str(run_uuid)}, user=user
+    )
+
+    # Then
+    run_service.get_run.assert_called_once_with(run_uuid, user=user, stores=stores)
+    stores.store_file.assert_called_once_with(run.project_uuid, "store")
+    payload = _payload(result)
+    assert payload["name"] == "Cheaper offshore wind #1", "the run is named as the app names it"
+    assert payload["scenario"] == "Cheaper offshore wind"
+    assert payload["inputs"] == {"expansion_mode": "overnight", "period": 2050}
+    assert payload["settings"] == {"cluster": {"segments": 730}}
+    assert "s3://" not in result.content
+
+
+def test_get_run_status_answers_unnamed_when_the_stores_cannot_be_read() -> None:
+    # Given a store that fails to read, and a run service that answers without it
+    run_uuid = uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run.side_effect = lambda run_uuid_, user, stores=None: (
+        _run_result(run_uuid) if stores is None else (_ for _ in ()).throw(OSError())
+    )
+    run_service.get_run_steps.return_value = GetRunStepsResult(
+        uuid=run_uuid, steps=[], run_status="COMPLETED"
+    )
+    stores = MagicMock(spec=DatarecordStoreService)
+
+    # When
+    result = _run(_service(run_service, stores=stores), "get_run_status", {"run_id": str(run_uuid)})
+
+    # Then
+    assert result.ok is True
+    payload = _payload(result)
+    assert (payload["name"], payload["scenario"], payload["status"]) == (None, None, "COMPLETED")
+    stores.store_file.assert_not_called()
+
+
+def test_get_run_logs_reads_the_log_of_one_step() -> None:
+    # Given a run whose solver step wrote more than one page of log
+    user = _user()
+    run_uuid = uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run_steps.return_value = GetRunStepsResult(
+        uuid=run_uuid,
+        steps=[_step("cluster", "COMPLETED"), _step("expansion_overnight", "COMPLETED")],
+        run_status="COMPLETED",
+    )
+    solver_log = [f"iteration {n}" for n in range(RUN_LOG_PAGE_SIZE)] + ["Model status: Optimal"]
+    run_service.get_run_logs.side_effect = _paged_logs(run_uuid, solver_log)
+
+    # When
+    result = _run(
+        _service(run_service),
+        "get_run_logs",
+        {"run_id": str(run_uuid), "step": "expansion_overnight", "tail": 2},
+        user=user,
+    )
+
+    # Then
+    assert [call.kwargs for call in run_service.get_run_logs.call_args_list] == [
+        {"user": user, "step": "expansion_overnight", "offset": 0},
+        {"user": user, "step": "expansion_overnight", "offset": RUN_LOG_PAGE_SIZE},
+    ]
+    payload = _payload(result)
+    assert payload["step"] == "expansion_overnight"
+    assert payload["last_lines"] == [
+        f"iteration {RUN_LOG_PAGE_SIZE - 1}",
+        "Model status: Optimal",
+    ], "the end of the step's log is on its second page"
+
+
+def test_get_run_logs_names_the_steps_of_the_run_for_a_step_it_does_not_have() -> None:
+    # Given
+    run_uuid = uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run_steps.return_value = GetRunStepsResult(
+        uuid=run_uuid,
+        steps=[_step("cluster", "COMPLETED"), _step("expansion_overnight", "RUNNING")],
+        run_status="RUNNING",
+    )
+
+    # When
+    result = _run(_service(run_service), "get_run_logs", {"run_id": str(run_uuid), "step": "solve"})
+
+    # Then
+    assert result.ok is False
+    assert _payload(result) == {
+        "error": "Step not found. The steps are: cluster, expansion_overnight."
+    }
+    run_service.get_run_logs.assert_not_called()
+
+
+def test_get_run_logs_says_so_when_a_step_has_written_no_log() -> None:
+    # Given
+    run_uuid = uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run_steps.return_value = GetRunStepsResult(
+        uuid=run_uuid, steps=[_step("dispatch", "NOT_STARTED")], run_status="RUNNING"
+    )
+    run_service.get_run_logs.side_effect = _paged_logs(run_uuid, [], "RUNNING")
+
+    # When
+    result = _run(
+        _service(run_service), "get_run_logs", {"run_id": str(run_uuid), "step": "dispatch"}
+    )
+
+    # Then
+    assert result.ok is True
+    payload = _payload(result)
+    assert payload["last_lines"] == []
+    assert "no log" in payload["note"]
+
+
+def test_get_run_logs_stops_reading_a_log_that_does_not_end() -> None:
+    # Given a log that always has another full page
+    run_uuid = uuid4()
+    run_service = MagicMock(spec=RunService)
+    run_service.get_run_logs.side_effect = lambda run_uuid_, user, step, offset: GetRunLogsResult(
+        uuid=run_uuid,
+        logs=[f"line {offset + n}" for n in range(RUN_LOG_PAGE_SIZE)],
+        run_status="RUNNING",
+    )
+
+    # When
+    result = _run(_service(run_service), "get_run_logs", {"run_id": str(run_uuid), "tail": 1})
+
+    # Then
+    assert run_service.get_run_logs.call_count == 50
+    assert _payload(result)["last_lines"] == [f"line {50 * RUN_LOG_PAGE_SIZE - 1}"]
+
+
+def test_list_playbooks_says_what_each_playbook_takes_and_runs() -> None:
+    # When
+    result = _run(_service(), "list_playbooks")
+
+    # Then
+    assert result.ok is True
+    playbooks = {item["playbook"]: item for item in _payload(result)["playbooks"]}
+    assert set(playbooks) == {"capacity-expansion", "capacity-expansion-plus-dispatch"}
+    expansion = playbooks["capacity-expansion"]
+    assert expansion["name"] == "Long-term planning", "a playbook is listed by id, with its name"
+    assert expansion["inputs"]["expansion_mode"] == (
+        "How to optimise capacities over the investment periods."
+    )
+    assert [step["step"] for step in expansion["steps"]][:2] == ["cluster", "expansion_overnight"]
+    assert all(step["summary"] for step in expansion["steps"]), "every block step has its summary"
+    assert "dispatch" in [
+        step["step"] for step in playbooks["capacity-expansion-plus-dispatch"]["steps"]
+    ]

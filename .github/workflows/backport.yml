@@ -1,0 +1,185 @@
+# SPDX-FileCopyrightText: Manta contributors
+#
+# SPDX-License-Identifier: CC0-1.0
+
+name: Backport
+
+# Brings a fix from main onto the release branch. When a PR with the label
+# `beta` is merged into main, this workflow opens a second PR that cherry-picks
+# its commit onto RELEASE_BRANCH, and sets that PR to merge by itself once its
+# checks pass. Usage is in docs/contributing/test-deployment.md, under "Getting
+# a fix onto the release branch".
+#
+# It starts from the push to main that a merge makes, and not from the PR's own
+# `closed` event: for a PR from a fork that event has no secrets, and GitHub
+# blocks `pull_request_target`, which has them, in public repositories. A PR
+# that gets the label after its merge has no push left to start from, so run
+# the workflow by hand for it, with the PR's number.
+#
+# The merge queue can bring several PRs onto main in one push, so the workflow
+# looks at every commit of the push, and opens one PR for each that has the
+# label.
+#
+# The second PR is opened by a GitHub App, because GitHub starts no checks on a
+# PR that a workflow opens with its own token. The app needs read and write
+# access to the repository's contents and pull requests. Its client ID is the
+# repository variable BACKPORT_APP_CLIENT_ID and its private key the secret
+# BACKPORT_APP_PRIVATE_KEY.
+#
+# GitHub only lets a PR merge by itself into a branch that requires something
+# of it, so the release branch needs a ruleset with a required check. The
+# ruleset must not require an approval: the app cannot approve its own PR, so
+# the second PR would wait until someone approves it by hand.
+#
+# When the commit does not apply to the release branch, the workflow fails and
+# comments on the merged PR with the commands for a cherry-pick by hand.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      pull_number:
+        description: Number of a merged PR to bring onto the release branch
+        required: true
+        type: string
+
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+  && format('Backport #{0}', inputs.pull_number)
+  || format('Backport check for {0}', github.sha) }}
+
+permissions:
+  contents: read
+
+env:
+  RELEASE_BRANCH: release/mvp-beta
+  LABEL: beta
+
+jobs:
+  # Without secrets, so that the many pushes with nothing to backport never
+  # ask for the app's token.
+  find:
+    name: Find the PRs to backport
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      pull_numbers: ${{ steps.find.outputs.pull_numbers }}
+    steps:
+      - name: Find the merged PRs
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_NUMBER: ${{ inputs.pull_number }}
+        run: |
+          set -o pipefail
+          numbers=()
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if ! [[ "$PULL_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::The pull_number input is '$PULL_NUMBER', which is not the number of a PR. Write digits only, such as 742."
+              exit 1
+            fi
+            merged=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PULL_NUMBER" | jq -r '.merged and .base.ref == "main"')
+            if [ "$merged" != "true" ]; then
+              echo "::error::PR #$PULL_NUMBER is not merged into main, so it has no commit to bring onto $RELEASE_BRANCH. Merge it first."
+              exit 1
+            fi
+            numbers+=("$PULL_NUMBER")
+          else
+            shas=$(jq -r '.commits[].id' "$GITHUB_EVENT_PATH")
+            if [ -z "$shas" ]; then
+              echo "::warning::The push to main lists no commits, so this run cannot tell which PRs it merged. If one of them has the label $LABEL, run this workflow by hand with the PR's number as pull_number."
+            fi
+            for sha in $shas; do
+              # GitHub can take a few seconds after a merge to list the PR of its
+              # commit. Every commit on main comes from a PR, so an empty list
+              # means it is not ready yet, and a PR without the label ends the
+              # wait at once.
+              for attempt in 1 2 3; do
+                pulls=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls")
+                if [ "$(jq length <<<"$pulls")" -gt 0 ]; then
+                  break
+                fi
+                echo "GitHub lists no PR for commit $sha yet (attempt $attempt of 3)"
+                if [ "$attempt" -lt 3 ]; then
+                  sleep 5
+                fi
+              done
+              if [ "$(jq length <<<"$pulls")" -eq 0 ]; then
+                echo "::warning::GitHub lists no PR for commit $sha, so this run cannot tell if it has the label $LABEL. If its PR has the label, run this workflow by hand with the PR's number as pull_number."
+                continue
+              fi
+              number=$(jq -r --arg sha "$sha" --arg label "$LABEL" \
+                '[.[] | select(.merge_commit_sha == $sha and any(.labels[]; .name == $label))][0].number // empty' <<<"$pulls")
+              if [ -z "$number" ]; then
+                echo "Commit $sha is not the merge of a PR with the label $LABEL, so there is nothing to backport."
+              else
+                echo "PR #$number goes onto $RELEASE_BRANCH."
+                numbers+=("$number")
+              fi
+            done
+          fi
+          echo "pull_numbers=$(jq -cn '$ARGS.positional' --args "${numbers[@]}")" >> "$GITHUB_OUTPUT"
+
+  backport:
+    name: Open the PR for #${{ matrix.pull_number }} into the release branch
+    needs: find
+    if: ${{ needs.find.outputs.pull_numbers != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      # One at a time and in the order of the commits on main, so the PRs
+      # into the release branch are numbered in that order too.
+      max-parallel: 1
+      matrix:
+        pull_number: ${{ fromJSON(needs.find.outputs.pull_numbers) }}
+    env:
+      PULL_NUMBER: ${{ matrix.pull_number }}
+    steps:
+      - name: Check that the app is set up
+        env:
+          CLIENT_ID: ${{ vars.BACKPORT_APP_CLIENT_ID }}
+          HAS_PRIVATE_KEY: ${{ secrets.BACKPORT_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ "$HAS_PRIVATE_KEY" != "true" ]; then
+            echo "::error::PR #$PULL_NUMBER has the label $LABEL, but the GitHub App that opens the PR into $RELEASE_BRANCH is not set up: the repository variable BACKPORT_APP_CLIENT_ID or the secret BACKPORT_APP_PRIVATE_KEY is missing. Set both (Settings > Secrets and variables > Actions) and run this workflow by hand with pull_number $PULL_NUMBER, or cherry-pick the commit by hand."
+            exit 1
+          fi
+
+      - name: Create the app's token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.BACKPORT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BACKPORT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # With the app's token, because the action pushes the new branch with
+      # the credentials of this checkout.
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Open the PR
+        uses: korthout/backport-action@9dce6d167545b056008566103faa694b173d3b3f # v5.1.0
+        with:
+          github_token: ${{ steps.app-token.outputs.token }}
+          source_pr_number: ${{ matrix.pull_number }}
+          target_branches: ${{ env.RELEASE_BRANCH }}
+          # Empty, so the action takes the branch from target_branches and
+          # looks for no label of its own form.
+          label_pattern: ""
+          branch_name: backport/${pull_number}
+          # The title of the merged PR, unchanged, so it passes the PR title
+          # check as that one did.
+          pull_title: ${pull_title}
+          pull_description: |-
+            Backport of #${pull_number} to `${target_branch}`, opened by the Backport workflow.
+            It merges by itself once its checks pass.
+          auto_merge_enabled: true
+          auto_merge_method: squash

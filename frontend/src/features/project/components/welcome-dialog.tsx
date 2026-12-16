@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { DialogSupportActions } from "../../../components/dialog-support-actions";
 import { Dialog } from "@base-ui/react/dialog";
 import { useLocation, useParams } from "wouter";
 import { FaFly } from "react-icons/fa";
@@ -17,17 +18,18 @@ import { startProjectTour } from "../lib/workspace-tours";
 const WORKSPACES: { label: string; description: string; icon: IconType }[] = [
   {
     label: "Build",
-    description: "Browse the record by level and see what its scenarios change.",
+    description:
+      "Explore the model and create scenarios through the synchronized tree, table, map, and chart.",
     icon: LuBoxes,
   },
   {
     label: "Run",
-    description: "Execute a playbook against a scenario and track its progress.",
+    description: "Pick a playbook, run it on a scenario, and follow each step as it runs.",
     icon: LuHistory,
   },
   {
     label: "Inspect",
-    description: "Browse the results of the runs by level.",
+    description: "Dive into the results of runs through the same synchronized views as Build.",
     icon: LuSearch,
   },
   {
@@ -78,9 +80,10 @@ export function WelcomeDialog() {
             Welcome to {projectName ?? "your project"}
           </Dialog.Title>
           <Dialog.Description className="text-surface-400 mt-1.5 text-[12px] leading-5">
-            A project has four workspaces, one per tab. Each has a short tour, under the tour button{" "}
+            A project has four workspaces, one per tab, and each has a short tour. If you ever lose
+            it, the tour button{" "}
             <FaFly aria-hidden="true" size={13} className="text-surface-200 inline align-[-2px]" />{" "}
-            in the header.
+            in the header restarts it.
           </Dialog.Description>
 
           <ol className="mt-4 flex flex-col gap-3">
@@ -100,6 +103,7 @@ export function WelcomeDialog() {
           </ol>
 
           <div className="mt-5 flex items-center justify-end gap-3">
+            <DialogSupportActions />
             <button
               type="button"
               onClick={dismiss}

@@ -18,10 +18,10 @@ class _PyPSAOptimizeTransmissionLossesSchema(ConfigSchema):
     only `tangents`: straight lines that touch the loss curve, which underestimate the
     losses between the points they touch."""
 
-    segments: int = Field(2, ge=1)
+    segments: int = Field(2, ge=1, le=10)
     """Number of straight lines per flow direction. Each adds two constraints per line or
     transformer and snapshot, so fewer segments give a smaller model but a rougher
-    approximation. A line that carries less than 1/(2 × `segments`) of its largest
+    approximation. A line that carries less than 1/(2 x `segments`) of its largest
     possible flow has no losses: with 2 segments, less than a quarter."""
 
 
@@ -56,7 +56,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     # to maintain it manually.
     model_config = ConfigDict(title="Rolling Horizon Optimisation")
 
-    horizon_hours: float = Field(default=336, gt=0)
+    horizon_hours: int = Field(default=336, gt=0, le=8784)
     """Hours of each window to solve at once.
 
     It must be a whole number of snapshots of the network solved. Solved by a time
@@ -64,7 +64,7 @@ class PyPSAOptimizeRollingHorizonConfig(PyPSAOptimizeSchema):
     and must be a whole number.
     """
 
-    overlap_hours: float = Field(default=168, ge=0)
+    overlap_hours: int = Field(default=168, ge=0)
     """Hours that each window shares with the next, so each window moves forward by
     `horizon_hours` less this.
 
@@ -109,10 +109,10 @@ class Aggregation(ConfigSchema):
 class Preparation(ConfigSchema):
     model_config = ConfigDict(title="Model Preparation")
 
-    clip_p_max_pu: float | None = Field(None, ge=0.0, title="Clip `p_max_pu`")
-    """Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below
-    this value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow
-    the solver. None changes nothing."""
+    clip_p_max_pu: float | None = Field(None, ge=0.0, le=1.0, title="Clip `p_max_pu`")
+    """Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero
+    when their absolute value is at or below this threshold. This removes tiny values that
+    slow the solver. Choose None to leave these values unchanged."""
 
 
 class PyPSAOptimizeBlockConfig(ConfigSchema):
@@ -132,13 +132,5 @@ class PyPSAOptimizeBlockConfig(ConfigSchema):
 class LoadSheddingConfig(ConfigSchema):
     model_config = ConfigDict(title="Load Shedding")
 
-    marginal_cost: float = Field(100.0, ge=0.0)
-    """Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:
-    with the default `sign`, per kWh."""
-
-    p_nom: float = Field(1e9, ge=0.0, title="Capacity (`p_nom`)")
-    """Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW."""
-
-    sign: float = Field(1e-3, gt=0.0)
-    """Scale of shed load against the model's power unit. The default 1e-3 measures shed load
-    in kW where the model uses MW."""
+    marginal_cost: float = Field(1.0e5, gt=0.0, le=1.0e7)
+    """Cost of shedding load, in the model's currency per MWh."""

@@ -26,7 +26,7 @@ SPDX-License-Identifier = "CC0-1.0"
 [[annotations]]
 path = [
     "frontend/package.json",
-    "backend/src/manta/config/example_run.json",
+    "backend/src/manta/config/example_runs.json",
     "docs/reference/backend/openapi.json",
     "playbook/src/playbook/playbooks/playbook.schema.json",
     "playbook-library/src/playbook_library/catalogue.json",
@@ -43,6 +43,16 @@ path = [
 ]
 SPDX-FileCopyrightText = "Manta contributors"
 SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "docs/static/diagrams/*.drawio.svg"
+SPDX-FileCopyrightText = "Manta contributors"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "docs/static/panzoom.min.js"
+SPDX-FileCopyrightText = "Timmy Willison and other contributors"
+SPDX-License-Identifier = "MIT"
 
 [[annotations]]
 path = "frontend/src/assets/lottie/*.json"

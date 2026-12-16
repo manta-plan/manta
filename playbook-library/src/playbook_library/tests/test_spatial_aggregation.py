@@ -26,7 +26,12 @@ from pypsa.geo import haversine_pts
 
 from playbook_library.overnight_capacity_expansion import OvernightCapacityExpansion
 from playbook_library.pypsa_configs import Aggregation, PyPSAOptimizeSchema
-from playbook_library.pypsa_helpers import optimize_network, to_network, write_aggregated_results
+from playbook_library.pypsa_helpers import (
+    apply_decided_capacities,
+    optimize_network,
+    to_network,
+    write_aggregated_results,
+)
 from playbook_library.pypsa_spatial_aggregation import (
     HELD,
     SpatialMaps,
@@ -347,6 +352,25 @@ def test_merging_lines_above_their_s_nom_max_raises(aggregation, members, store_
 
 
 @pytest.mark.parametrize(
+    ("aggregation", "members"),
+    [
+        pytest.param(ZONES, ["ac", "db"], id="by-zone"),
+        pytest.param(CARRIERS, ["ab", "ab2"], id="by-carrier"),
+    ],
+)
+def test_lines_decided_a_hair_below_their_s_nom_min_merge(aggregation, members, store_revision):
+    """Lines a solve kept at their minimum, read back a rounding error below it, still merge."""
+    n = new_parallel_network()
+    n.lines.loc[members, ["s_nom_min", "s_nom_max"]] = [[100.0, 150.0], [300.0, 400.0]]
+    n.lines.loc[members, "s_nom_extendable"] = True
+    apply_decided_capacities(n, pd.Series([100.0 - 1e-12, 300.0 - 1e-12], index=members))
+    rev = store_revision(set_status(n), "decided")
+    merged = aggregate_network(to_network(rev), rev, aggregation)
+
+    assert merged.lines.loc[members[0], "s_nom_max"] == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize(
     ("ctype", "members", "attr"),
     [
         ("Store", ["st_c", "st_d"], "e_initial"),
@@ -440,6 +464,7 @@ def test_merging_by_bus_drops_transformers_within_a_merged_bus(
         _, result = write_aggregated_results(n_c, n, rev, SPATIAL, False)
         expanded = to_network(result)
 
+        assert result.meta["manta"]["aggregation"] == {"bus": "zone", "entity": "carrier"}
         assert n_c.transformers.empty
         assert expanded.transformers.loc["t", "s_nom_opt"] == 100.0
         assert (expanded.transformers_t.p0["t"] == 0).all()
@@ -1516,7 +1541,7 @@ def _imbalance(n: pypsa.Network, segments: np.ndarray) -> pd.Series:
         pytest.param("zoned_record", {}, {"bus": "zone", "entity": "carrier"}, 3, id="zoned"),
         pytest.param(
             "hrv_svn_aggregated",
-            {"period": "2050"},
+            {"period": 2050},
             {"bus": "country", "entity": "technology_group"},
             72,
             marks=pytest.mark.slow,

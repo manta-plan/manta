@@ -14,6 +14,7 @@ import {
   LuRotateCcw,
   LuShare2,
   LuSnowflake,
+  LuSettings2,
   LuUndo2,
   LuFileDown,
   LuX,
@@ -39,6 +40,7 @@ import {
   type LibraryRef,
 } from "../lib/library-drag";
 import { printDashboard } from "../lib/print-dashboard";
+import { CarrierRolesDialog } from "./carrier-roles-dialog";
 import { FreezeDialog } from "./freeze-dialog";
 import {
   FrozenBanner,
@@ -83,6 +85,7 @@ import {
 } from "../lib/use-result-data";
 import { itemLabel } from "../lib/element-library";
 import { showToast } from "../../../utils/toasts";
+import { resultLabel } from "../../project/lib/record-scenarios";
 
 const buttonClassName =
   "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500 flex h-7 items-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-surface-800";
@@ -141,6 +144,7 @@ function TabBar({
       <div
         role="tablist"
         aria-label="Dashboard tabs"
+        data-tour="dashboard-tabs"
         className="flex min-w-0 items-end gap-1 overflow-x-auto"
       >
         {dashboard.tabs.map((tab) => {
@@ -279,6 +283,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
     return () => controller.abort();
   }, [isPrinting]);
   const [isFreezeOpen, setFreezeOpen] = useState(false);
+  const [isCarriersOpen, setCarriersOpen] = useState(false);
+  const recordProject = useProjectStore((s) => s.record?.handle.project ?? null);
   const [dataItemId, setDataItemId] = useState<string | null>(null);
   const [dataDrawerHeight, setDataDrawerHeight] = useState(DATA_DRAWER_DEFAULT_HEIGHT);
   const [dataDrawerBody, setDataDrawerBody] = useState<HTMLDivElement | null>(null);
@@ -421,7 +427,10 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       subtitle: spec.subtitle,
       query: spec.query,
       chart: spec.chart,
+      options: spec.options,
       mapViewState: store().viewState,
+      overlay: spec.overlay,
+      mapScale: spec.mapScale,
     });
     store().setFreshItemId(copy.id);
     updateItems((list) => list.map((item) => (item.id === id ? copy : item)), "Edit a copy");
@@ -465,12 +474,14 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
       result: resolveRef("result", dashboard, tab).ref,
       comparison: resolveRef("comparison", dashboard, tab).ref,
     };
-    const { selected: selectedRun, compared: comparisonRun } = resolveSelection(
+    const { selected, compared } = resolveSelection(
       runs,
       catalogue.results,
       resolveRef("result", dashboard, tab, item).ref,
       resolveRef("comparison", dashboard, tab, item).ref,
     );
+    const selectedRun = { id: selected.id, label: resultLabel(selected) };
+    const comparisonRun = compared && { id: compared.id, label: resultLabel(compared) };
     const elementRuns = {
       inherited,
       canCompare: true,
@@ -686,8 +697,24 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                 </button>
               </>
             )}
+            {!frozen && recordProject !== null && (
+              <button
+                type="button"
+                onClick={() => setCarriersOpen(true)}
+                title="Which carriers are variable, and which stands for load shedding"
+                className={buttonClassName}
+              >
+                <LuSettings2 size={13} />
+                Carriers
+              </button>
+            )}
             {!frozen && (
-              <button type="button" onClick={() => setFreezeOpen(true)} className={buttonClassName}>
+              <button
+                type="button"
+                data-tour="freeze"
+                onClick={() => setFreezeOpen(true)}
+                className={buttonClassName}
+              >
                 <LuSnowflake size={13} />
                 Freeze
               </button>
@@ -696,7 +723,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
               <button
                 type="button"
                 data-tour="edit-layout"
-                aria-pressed={isEditing}
+                aria-pressed={isBuiltIn ? undefined : isEditing}
                 onClick={() => (isEditing ? store().setEditingLayout(false) : editLayout())}
                 className={`flex h-7 min-w-[6.75rem] items-center justify-center gap-1.5 rounded border px-2 text-[12px] font-medium outline-none ${
                   isEditing
@@ -704,8 +731,8 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
                     : "border-surface-600 bg-surface-800 text-surface-200 hover:bg-surface-700 focus-visible:border-accent-500"
                 }`}
               >
-                <LuPencilRuler size={13} />
-                {isEditing ? "Done" : "Edit layout"}
+                {isBuiltIn ? <LuCopy size={13} /> : <LuPencilRuler size={13} />}
+                {isBuiltIn ? "Duplicate to edit" : isEditing ? "Done" : "Edit layout"}
               </button>
             )}
           </div>
@@ -738,6 +765,7 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <DashboardGrid
               items={items}
+              deferOffscreen
               isEditing={isEditing}
               insertBeforeId={insertTarget?.tabId === tab.id ? insertTarget.beforeItemId : null}
               renderItem={renderItem}
@@ -820,6 +848,13 @@ function DashboardPage({ dashboardId }: { dashboardId: string }) {
           )}
         </ElementDataDrawerContext.Provider>
       </InspectFilterContext.Provider>
+      {!frozen && recordProject !== null && (
+        <CarrierRolesDialog
+          project={recordProject}
+          open={isCarriersOpen}
+          onOpenChange={setCarriersOpen}
+        />
+      )}
       {!frozen && (
         <FreezeDialog
           dashboard={dashboard}

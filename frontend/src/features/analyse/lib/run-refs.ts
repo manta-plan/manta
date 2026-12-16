@@ -4,6 +4,7 @@
 
 import type { Dashboard, DashboardTab } from "../data/dashboards";
 import { plural } from "../../level/tiles/format";
+import { resultLabel } from "../../project/lib/record-scenarios";
 import type { Run, RunRefs } from "./run-source";
 import type { ElementSetItem } from "./element-sets";
 
@@ -75,12 +76,30 @@ export function newerRun(runs: Run[], ref: string | null): Run | null {
   const locked = runs.find((run) => run.id === ref);
   if (!locked) return null;
   const latest = latestRun(runs, locked.scenario);
-  return latest && latest.number > locked.number ? latest : null;
+  return latest && runs.indexOf(latest) > runs.indexOf(locked) ? latest : null;
 }
 
-/** A run's name: "Base #14". */
+/**
+ * A run's name: "Base #14 (Long-term planning, run 1a2b3c4d)". When no Manta run wrote its result,
+ * it is the result's label with the scenario's label in front.
+ */
 export function runName(run: Run): string {
-  return `${run.scenarioLabel} #${run.number}`;
+  const short = mantaRunName(run);
+  return short === null ? resultLabel(run) : `${run.scenarioLabel} ${short}`;
+}
+
+/**
+ * A run's name within its scenario: "#14 (Long-term planning, run 1a2b3c4d)", or what its
+ * result is called when no Manta run wrote it.
+ */
+export function runShortName(run: Run): string {
+  return mantaRunName(run) ?? run.label;
+}
+
+function mantaRunName({ number, shortId, playbookName }: Run): string | null {
+  if (number === null || shortId === null) return null;
+  const tag = `run ${shortId}`;
+  return `#${number} (${playbookName === null ? tag : `${playbookName}, ${tag}`})`;
 }
 
 const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
@@ -97,14 +116,17 @@ export function formatRunDate(finishedAt: string | null): string | null {
 
 function withDate(text: string, run: Run): string {
   const date = formatRunDate(run.finishedAt);
-  return date ? `${text} (${date})` : text;
+  return date ? `${text}, finished ${date}` : text;
 }
 
 function scenarioLabelOf(runs: Run[], scenario: string): string {
   return runs.find((run) => run.scenario === scenario)?.scenarioLabel ?? scenario;
 }
 
-/** A reference as the summary line reads it: "Latest Base run, now Base #14 (27 Nov 2026)". */
+/**
+ * A reference as the summary line reads it:
+ * "Latest Base run, now Base #14 (Long-term planning, run 1a2b3c4d), finished 27 Nov 2026".
+ */
 export function describeRef(runs: Run[], ref: string | null): string {
   if (ref === null) return "nothing";
   const run = resolveRun(runs, ref);

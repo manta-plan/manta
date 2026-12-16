@@ -19,11 +19,16 @@ class HighsOptions(ConfigSchema):
     parallel: Literal["on", "off"] = "on"
     """Let HiGHS use several CPU threads, where its algorithm can."""
 
-    primal_feasibility_tolerance: float = Field(1.0e-05, ge=1.0e-10)
+    # TODO(post-MVP): decide on an upper bound, if needed.
+    # Currently unbounded as we set it at the playbook level.
+    threads: int = Field(0, ge=0)
+    """The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine."""
+
+    primal_feasibility_tolerance: float = Field(1.0e-05, ge=1.0e-10, le=1.0e-03)
     """Largest amount by which the solution may break a constraint or bound. Smaller values
     give a more exact solution but a slower solve."""
 
-    dual_feasibility_tolerance: float = Field(1.0e-05, ge=1.0e-10)
+    dual_feasibility_tolerance: float = Field(1.0e-05, ge=1.0e-10, le=1.0e-03)
     """Largest error HiGHS accepts in the optimality conditions on the dual values (shadow
     prices). Smaller values give more exact prices but a slower solve."""
 

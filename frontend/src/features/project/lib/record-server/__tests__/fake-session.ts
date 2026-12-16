@@ -46,7 +46,14 @@ const connection = {
     } else if (sql !== "LOAD quack") {
       session.queries.push({ sql, attached: session.attached });
     }
-    const rows = session.rows(sql);
+    const given = session.rows(sql);
+    const rows =
+      given.length === 0 && sql.includes("AS q, coalesce(to_json(list(t))")
+        ? [...sql.matchAll(/SELECT (\d+) AS q/g)].map((found) => ({
+            q: Number(found[1]),
+            rows: "[]",
+          }))
+        : given;
     return { toArray: () => rows.map((row) => ({ toJSON: () => row })) };
   },
 };
@@ -108,6 +115,5 @@ export function openedSession(project: string, opens: number) {
     status: "running",
     generation: opens,
     quack: { uri: "quack:localhost:5173", token: `quack-${project}-${opens}` },
-    skipped_registrations: [],
   };
 }

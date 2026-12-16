@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import type { OpenAttributeChange } from "../scenarios/use-attribute-change";
+import { isChangeable } from "../../project/lib/draft-scenarios";
 import type { ReactNode } from "react";
 import { componentKind } from "../component-page";
 import { entityLabel, formatValue } from "../../project/lib/record-format";
@@ -37,6 +39,8 @@ export interface ColumnContext {
   /** Result attributes (Inspect). */
   results: Set<string>;
   regionOf: (location: string) => string | null;
+  /** Opens the change dialog from a cell (Build only). */
+  openChange: OpenAttributeChange | null;
 }
 
 /** What every entity row has. */
@@ -56,6 +60,8 @@ const unitOf = (manifest: Manifest, attribute: string | null) =>
   attribute ? (manifest.attributes[attribute]?.unit ?? null) : null;
 const withUnit = (name: string, unit: string | null) => (unit ? `${name} [${unit}]` : name);
 const CHANGED = "bg-accent-600/15 text-accent-200";
+const OPTIMISED_CAPACITY_HELP =
+  "Total capacity after optimisation (`p_nom_opt`, `s_nom_opt` or `e_nom_opt`). This includes any existing capacity the model keeps. A candidate can have positive capacity and still keep its input status.";
 
 function changedTitle(
   ctx: ColumnContext,
@@ -137,6 +143,8 @@ function entityColumns<R extends EntityRow>(
     columns.push({
       key: "status",
       header: "Status",
+      headerHelp:
+        "Asset status comes from the input data and stays the same after a run.\n\n`existing` means an installed asset, `estimate` means its installed capacity is estimated, and `candidate` means the model can invest in it.\n\nA dash means no status was supplied. Loads represent demand and usually have no asset status.",
       kind: "text",
       value: (row) => row.status,
       render: (row) => <StatusCell status={row.status} />,
@@ -254,7 +262,8 @@ export function mixedColumns(
   columns.push({
     key: "capacity",
     header: "Capacity",
-    description: "p_nom, s_nom or e_nom; a load’s peak p_set in the time window",
+    headerHelp:
+      "Capacity in the input data (`p_nom`, `s_nom` or `e_nom`). For loads, this is peak demand (`p_set`) in the selected time window.",
     kind: "number",
     value: (row) => (row.ctype === "Load" ? row.peak : row.capacity),
     render: (row) => (
@@ -303,8 +312,8 @@ export function mixedColumns(
   if (ctx.inspect) {
     columns.push({
       key: "optimised",
-      header: "Optimised",
-      description: "p_nom_opt, s_nom_opt or e_nom_opt from the run result",
+      header: "Optimised capacity",
+      headerHelp: OPTIMISED_CAPACITY_HELP,
       kind: "number",
       value: (row) => row.capacity_opt,
       render: (row) => formatCell(row.capacity_opt),
@@ -452,6 +461,20 @@ export function memberColumns(
         if (picked) return <SeriesChip series={picked} hours={ctx.hours} />;
         return formatValue(text(entry), { name: attribute, dtype: spec.dtype, unit: null });
       },
+      edit: isChangeable(spec)
+        ? (entry) => ({
+            attribute,
+            value: series(entry) ? null : text(entry),
+            series: series(entry) !== null,
+            target: {
+              kind: "entity",
+              entity: entry.entity,
+              ctype: entry.ctype,
+              carrier: entry.carrier,
+              location: entry.location,
+            },
+          })
+        : undefined,
       cellClass: (entry) =>
         change(entry)
           ? CHANGED
@@ -471,7 +494,7 @@ export function memberColumns(
       columns.push({
         key: "optimised",
         header: withUnit(kind.optimised, unit),
-        description: "From the run result",
+        headerHelp: OPTIMISED_CAPACITY_HELP,
         kind: "number",
         value: (entry) => entry.capacity_opt,
         render: (entry) => formatCell(entry.capacity_opt),
@@ -640,32 +663,52 @@ export function locationColumns(ctx: ColumnContext): TableColumn<LocationRow>[] 
       value: (row) => row.gen_capacity_opt,
       render: (row) => formatCell(row.gen_capacity_opt),
     });
-    const price = (row: LocationRow): PickedSeries | null =>
-      row.price_bus
-        ? {
-            entity: row.price_bus,
-            ctype: "Bus",
-            attribute: "marginal_price",
-            bus: row.price_bus,
-            unit: "€/MWh",
-          }
-        : null;
-    columns.push({
-      key: "marginal_price",
-      header: "marginal_price [€/MWh]",
-      description: "The price at the location’s own bus, from the run result",
-      kind: "series",
-      series: price,
-      value: (row) => (price(row) ? SERIES_VALUE : null),
-      render: (row) => {
-        const series = price(row);
-        return series ? (
-          <SeriesChip series={series} hours={ctx.hours} />
-        ) : (
-          <span className="text-surface-500">—</span>
-        );
-      },
-    });
+    columns.push(
+      busSeriesColumn(
+        ctx,
+        "marginal_price",
+        "€/MWh",
+        "The price at the location’s own bus, from the run result",
+        (row) => row.price_bus,
+      ),
+      busSeriesColumn(
+        ctx,
+        "p_shed",
+        "MW",
+        "The load shed at the location’s own bus, from the run result",
+        (row) => row.shed_bus,
+      ),
+    );
   }
   return columns;
+}
+
+/** A series column of the location's own bus: a chip where `busOf` names one storing `attribute`. */
+function busSeriesColumn(
+  ctx: ColumnContext,
+  attribute: string,
+  unit: string,
+  description: string,
+  busOf: (row: LocationRow) => string | null,
+): TableColumn<LocationRow> {
+  const pick = (row: LocationRow): PickedSeries | null => {
+    const bus = busOf(row);
+    return bus ? { entity: bus, ctype: "Bus", attribute, bus, unit } : null;
+  };
+  return {
+    key: attribute,
+    header: withUnit(attribute, unit),
+    description,
+    kind: "series",
+    series: pick,
+    value: (row) => (pick(row) ? SERIES_VALUE : null),
+    render: (row) => {
+      const series = pick(row);
+      return series ? (
+        <SeriesChip series={series} hours={ctx.hours} />
+      ) : (
+        <span className="text-surface-500">—</span>
+      );
+    },
+  };
 }

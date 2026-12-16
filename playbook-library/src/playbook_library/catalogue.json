@@ -112,9 +112,17 @@
                 "title": "Parallel",
                 "type": "string"
               },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
+              },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Primal Feasibility Tolerance",
                 "type": "number"
@@ -122,6 +130,7 @@
               "dual_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest error HiGHS accepts in the optimality conditions on the dual values (shadow\nprices). Smaller values give more exact prices but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Dual Feasibility Tolerance",
                 "type": "number"
@@ -154,6 +163,7 @@
               "clip_p_max_pu": {
                 "anyOf": [
                   {
+                    "maximum": 1.0,
                     "minimum": 0.0,
                     "type": "number"
                   },
@@ -162,7 +172,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -223,7 +233,8 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -363,9 +374,17 @@
                 "title": "Parallel",
                 "type": "string"
               },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
+              },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Primal Feasibility Tolerance",
                 "type": "number"
@@ -373,6 +392,7 @@
               "dual_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest error HiGHS accepts in the optimality conditions on the dual values (shadow\nprices). Smaller values give more exact prices but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Dual Feasibility Tolerance",
                 "type": "number"
@@ -405,6 +425,7 @@
               "clip_p_max_pu": {
                 "anyOf": [
                   {
+                    "maximum": 1.0,
                     "minimum": 0.0,
                     "type": "number"
                   },
@@ -413,7 +434,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -474,7 +495,8 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -613,9 +635,17 @@
                 "title": "Parallel",
                 "type": "string"
               },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
+              },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Primal Feasibility Tolerance",
                 "type": "number"
@@ -623,6 +653,7 @@
               "dual_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest error HiGHS accepts in the optimality conditions on the dual values (shadow\nprices). Smaller values give more exact prices but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Dual Feasibility Tolerance",
                 "type": "number"
@@ -655,6 +686,7 @@
               "clip_p_max_pu": {
                 "anyOf": [
                   {
+                    "maximum": 1.0,
                     "minimum": 0.0,
                     "type": "number"
                   },
@@ -663,7 +695,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
               }
             },
@@ -724,7 +756,8 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -844,6 +877,7 @@
               "clip_p_max_pu": {
                 "anyOf": [
                   {
+                    "maximum": 1.0,
                     "minimum": 0.0,
                     "type": "number"
                   },
@@ -852,8 +886,14 @@
                   }
                 ],
                 "default": null,
-                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows at or below\nthis value, by absolute value, to 0, as PyPSA-Eur does. It removes tiny values that slow\nthe solver. None changes nothing.",
+                "description": "Set time-varying availabilities (`p_max_pu`, `p_min_pu`) and storage inflows to zero\nwhen their absolute value is at or below this threshold. This removes tiny values that\nslow the solver. Choose None to leave these values unchanged.",
                 "title": "Clip `p_max_pu`"
+              },
+              "add_load_shedding": {
+                "default": true,
+                "description": "Let the dispatch shed load as `load_shedding` sets. Turn off to keep its settings unused.",
+                "title": "Add Load Shedding",
+                "type": "boolean"
               },
               "load_shedding": {
                 "anyOf": [
@@ -865,7 +905,8 @@
                   }
                 ],
                 "default": null,
-                "description": "Let each bus shed load at a cost, so that demand the capacities cannot meet is shed.\n\nA value adds a load-shedding generator at every bus, with this cost and size, before\nthe block dispatches. None adds no load shedding."
+                "description": "Let each bus with a load shed it at this cost, as the result `p_shed`, in MW. None sheds\nno load.",
+                "x-enabled-by": "add_load_shedding"
               }
             },
             "title": "Model Preparation",
@@ -895,9 +936,17 @@
                 "title": "Parallel",
                 "type": "string"
               },
+              "threads": {
+                "default": 0,
+                "description": "The most CPU threads HiGHS starts. 0 lets HiGHS choose from the cores of the machine.",
+                "minimum": 0,
+                "title": "Threads",
+                "type": "integer"
+              },
               "primal_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest amount by which the solution may break a constraint or bound. Smaller values\ngive a more exact solution but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Primal Feasibility Tolerance",
                 "type": "number"
@@ -905,6 +954,7 @@
               "dual_feasibility_tolerance": {
                 "default": 1e-05,
                 "description": "Largest error HiGHS accepts in the optimality conditions on the dual values (shadow\nprices). Smaller values give more exact prices but a slower solve.",
+                "maximum": 0.001,
                 "minimum": 1e-10,
                 "title": "Dual Feasibility Tolerance",
                 "type": "number"
@@ -935,24 +985,11 @@
             "additionalProperties": false,
             "properties": {
               "marginal_cost": {
-                "default": 100.0,
-                "description": "Cost of shedding one unit of load, in the model's currency per unit that `sign` sets:\nwith the default `sign`, per kWh.",
-                "minimum": 0.0,
-                "title": "Marginal Cost",
-                "type": "number"
-              },
-              "p_nom": {
-                "default": 1000000000.0,
-                "description": "Most load each bus can shed, in the unit that `sign` sets: with the default `sign`, kW.",
-                "minimum": 0.0,
-                "title": "Capacity (`p_nom`)",
-                "type": "number"
-              },
-              "sign": {
-                "default": 0.001,
-                "description": "Scale of shed load against the model's power unit. The default 1e-3 measures shed load\nin kW where the model uses MW.",
+                "default": 100000.0,
+                "description": "Cost of shedding load, in the model's currency per MWh.",
                 "exclusiveMinimum": 0.0,
-                "title": "Sign",
+                "maximum": 10000000.0,
+                "title": "Marginal Cost",
                 "type": "number"
               }
             },
@@ -1001,15 +1038,16 @@
                 "default": 336,
                 "description": "Hours of each window to solve at once.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, whose clusters can last different hours, it counts clusters instead,\nand must be a whole number.",
                 "exclusiveMinimum": 0,
+                "maximum": 8784,
                 "title": "Horizon Hours",
-                "type": "number"
+                "type": "integer"
               },
               "overlap_hours": {
                 "default": 168,
                 "description": "Hours that each window shares with the next, so each window moves forward by\n`horizon_hours` less this.\n\nIt must be a whole number of snapshots of the network solved. Solved by a time\naggregation, it counts clusters instead, as `horizon_hours` does. Results of the\noverlapping snapshots are superseded by those of the next window.",
                 "minimum": 0,
                 "title": "Overlap Hours",
-                "type": "number"
+                "type": "integer"
               }
             },
             "title": "Rolling Horizon Optimisation",
@@ -1027,7 +1065,8 @@
               },
               "segments": {
                 "default": 2,
-                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 \u00d7 `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "description": "Number of straight lines per flow direction. Each adds two constraints per line or\ntransformer and snapshot, so fewer segments give a smaller model but a rougher\napproximation. A line that carries less than 1/(2 x `segments`) of its largest\npossible flow has no losses: with 2 segments, less than a quarter.",
+                "maximum": 10,
                 "minimum": 1,
                 "title": "Segments",
                 "type": "integer"
@@ -1086,7 +1125,8 @@
           "n_hours": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0,
+                "maximum": 8784,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -1100,7 +1140,8 @@
           "segments": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0,
+                "maximum": 8784,
+                "minimum": 1,
                 "type": "integer"
               },
               {

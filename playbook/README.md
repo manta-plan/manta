@@ -47,7 +47,7 @@ src/playbook/
 ```
 
 `blocks` never imports `playbooks`.
-A block library only depends on the half it needs.
+A playbook library only depends on the half it needs.
 
 ## Getting started
 <!-- --8<-- [start:docs-setup] -->
@@ -100,7 +100,7 @@ What a block declares:
 Every revision a block run touches shares one `Workspace`, opened by whatever runs the block (`LocalBlockRunner`, `run_one`) before the block runs and closed after it, so a block never opens a store of its own.
 
 Between processes a revision travels as a `RevisionRef`: a `store` (a local directory or an `s3://` URL) and the `id` of one revision in it.
-A `RevisionRef` can also carry a `selection`, the member of each dimension that a step's [`select`](#selecting-one-member) narrows it to, such as `{"period": "2050"}`.
+A `RevisionRef` can also carry a `selection`, the member of each dimension that a step's [`select`](#selecting-one-member) narrows it to, such as `{"period": 2050}`.
 `run_block` in `playbook.blocks.run` cuts the revision to that selection before `run` receives it, so `run` sees no selected dimension.
 What `run` commits through `base.store` lands at the selected members.
 Under a selection, `base.record` is a datarecord `Selection`, not a `Record`, so `run` cannot wrap it in a `WorkingRecord`.
@@ -122,7 +122,7 @@ Write one for every setting.
 ### Making a block findable
 
 A playbook names a block by name, in processes that often cannot import it.
-So a block library announces its blocks without importing them:
+So a playbook library announces its blocks without importing them:
 
 ```python
 # playbook_library/__init__.py
@@ -206,7 +206,7 @@ Before any step runs, `playbook` checks the input values a run is given and fill
 An optional input without a default is `null` when the run leaves it out.
 `playbook` refuses an unknown name and a required input without a value.
 It also refuses `null` for an input with a default, a value of the wrong type, and a choice outside `options`.
-A `coordinate` value is text or a whole number, and `playbook` passes it on as text.
+A `coordinate` value is text or a whole number, and `playbook` passes it on as given: a date is ISO 8601 text.
 Each entry of a `list` is checked against `items` in the same way, and an entry that does not fit is reported at its index.
 
 ### Expressions
@@ -326,7 +326,7 @@ For the shipped `capacity-expansion` playbook with `{"expansion_mode": "greenfie
 
 `greenfield` is not one of the options, so no step is checked.
 
-For a playbook whose `cluster` step sets `n_hour: 3` for `cluster_time`, a misspelling of `n_hours`, the loop prints:
+For a playbook whose `cluster` step sets `n_hour: 3` for `time_partition`, a misspelling of `n_hours`, the loop prints:
 
 ```text
 [config] step 'cluster', setting 'n_hour': there is no setting called 'n_hour'

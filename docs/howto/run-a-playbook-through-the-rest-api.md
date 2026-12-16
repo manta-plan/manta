@@ -28,7 +28,8 @@ You need three terminals: one for the Docker stack, one for the backend, and one
    Wait until the logs settle before going on.
    Two dashboards are then up, for following along in later steps:
 
-   - Prefect, at [localhost:4200](http://localhost:4200): each run, and the flow run of each of its steps, with their logs.
+   - Prefect, at [localhost:4200](http://localhost:4200): each run and the flow run of each of its steps, with their logs.
+     It asks for the login in `PREFECT_API_AUTH_STRING` (`prefect:prefect` in `backend/.env`).
    - SeaweedFS, at [localhost:23646](http://localhost:23646): the `manta` bucket's files, such as the example data and the revisions runs write.
 
 2. In the second terminal, start the backend (from `backend/`) and leave it running:
@@ -46,16 +47,23 @@ You need three terminals: one for the Docker stack, one for the backend, and one
      | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
    ```
 
-   The token expires after 5 minutes.
+   The token expires after an hour.
    Repeat this step when a request returns `401`.
 
 4. List the playbooks you can run, then look at one in detail.
-   The detail has the playbook's inputs, its `default_settings`, its steps as written under `doc`, and the settings schema of each block under `blocks`:
+   Each playbook has an `id`, the stem of its filename, such as `capacity-expansion`.
+   The requests below take that id.
+   Its [`name`](../reference/playbook/syntax.md#name) is the text the app shows.
+   Its [`description`](../reference/playbook/syntax.md#description) is an empty string when the playbook has none.
+   The detail has the playbook's inputs, its `default_settings`, its steps under `doc`, and the settings schema of each block under `blocks`:
 
    ```bash
    curl -s http://localhost:8000/v1/playbooks -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/playbooks/capacity-expansion -H "Authorization: Bearer $TOKEN"
    ```
+
+   The steps are as their author wrote them, except for the settings that the installation sets.
+   Under a [CPU limit on the block containers](../design/platform/orchestration.md#how-much-memory-and-cpu-a-block-may-use), these are the solver threads.
 
 5. Check the inputs and settings of a run before you start it.
    The answer lists every issue, each naming its step and, where there is one, the input or the setting at fault.
@@ -71,38 +79,44 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
    Sending `{}` instead checks the playbook with the default of each input and its `default_settings`, which has no issues.
    An answer without issues also has the plan of the run.
-   `skipped_steps` lists the steps that the inputs leave out, and `resolved_settings` has the settings that each remaining block step receives.
+   `skipped_steps` lists the steps that the inputs leave out.
+   `resolved_select` lists the dimension members selected for each step by path, including selections inherited from a parent step.
+   Steps without a selection have no entry.
+   `resolved_settings` has the settings that each remaining block step receives.
    Do not send `resolved_settings` back as the `settings` of a run.
-   It includes the values that the playbook sets from an input, and the backend refuses a run that sets one of those.
+   It includes the values that the playbook sets from an input.
+   The backend refuses a run that sets one of those.
 
 6. Create a run in manta-admin's example project (`33b9abe3-2f25-4824-89e2-5a3d93671b6c`, see [Example data](../contributing/backend.md#example-data)), from the `base` revision of its `HRV-SVN-aggregated` store.
-   By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period, and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
+   By default, `capacity-expansion` aggregates the time series into 730 segments in each investment period and merges the buses by `country` and the assets by `technology_group`, so it needs a store with those properties.
    `HRV-SVN-aggregated` has them and is already aggregated that way, so the run solves a small model.
    Each step writes its output as a new revision into that same store.
    Leaving out `playbook.inputs` and `playbook.settings` runs the playbook with the default of each input and its `default_settings`.
-   `playbook.settings` has the settings of a step under its step path, such as `expansion`, and they are merged over the `default_settings`.
+   `playbook.settings` has the settings of a step under its step path, such as `expansion_overnight`.
+   They are merged over the `default_settings`.
    Inputs or settings with issues are refused with a `422` listing the same issues the check above returns:
 
    ```bash
    curl -s -X POST http://localhost:8000/v1/runs \
      -H "Authorization: Bearer $TOKEN" \
      -H "Content-Type: application/json" \
-     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"name": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "3a8848c2-8c11-42f7-8eb7-3d966dfeb853"}}'
+     -d '{"project_uuid": "33b9abe3-2f25-4824-89e2-5a3d93671b6c", "playbook": {"id": "capacity-expansion"}, "data_record": {"store_url": "s3://manta/33b9abe3-2f25-4824-89e2-5a3d93671b6c/HRV-SVN-aggregated", "revision_uuid": "73b66d48-cdda-4822-b2e8-94da05279654"}}'
    ```
 
    Copy the returned `uuid` as `RUN_UUID`.
 
 7. Follow the run.
-   The first request returns the run's overall `status`, and the `inputs`, `settings`, and `data_record` it was started with.
+   The first request returns the run's overall `status` and the `inputs`, `settings`, and `data_record` it was started with, and its `scenario` when the request gave one in `data_record`.
    The `inputs` and `settings` are as the request gave them, so you can post them again to start the same run.
    The second returns each step's `status`: `SKIPPED` when the run's inputs turn the step off, `NOT_STARTED` before it begins, and Prefect's own state from then on, plus its `output` record once it has completed, or the `message` with its error if it failed.
-   The third returns the playbook's own logs, and the fourth those of one step, such as its solver log:
+   The third returns the playbook's own logs.
+   The fourth returns those of one step, such as its solver log:
 
    ```bash
    curl -s http://localhost:8000/v1/runs/RUN_UUID -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/steps -H "Authorization: Bearer $TOKEN"
    curl -s http://localhost:8000/v1/runs/RUN_UUID/logs -H "Authorization: Bearer $TOKEN"
-   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion" -H "Authorization: Bearer $TOKEN"
+   curl -s "http://localhost:8000/v1/runs/RUN_UUID/logs?step=expansion_overnight" -H "Authorization: Bearer $TOKEN"
    ```
 
    Repeat them until the run's `status` is `COMPLETED`.
@@ -124,7 +138,8 @@ You need three terminals: one for the Docker stack, one for the backend, and one
 
 !!! warning "Reset the stack"
     To start again from empty volumes, add `-v`.
-    This deletes every project, user, run, and stored file of the local stack, and the backend downloads the example data again at its next start.
+    This deletes every project, user, run, and stored file of the local stack.
+    The backend downloads the example data again at its next start.
 
     ```bash
     docker compose --env-file ../backend/.env -f compose-dev-services.yaml down -v

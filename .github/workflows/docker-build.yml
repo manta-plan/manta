@@ -9,6 +9,7 @@ name: Docker build
 # rather than the next person's local `docker compose up`.
 
 on:
+  merge_group:
   pull_request:
     paths:
       - "backend/**"
@@ -22,6 +23,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   backend:

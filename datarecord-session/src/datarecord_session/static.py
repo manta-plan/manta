@@ -6,14 +6,16 @@
 
 `<prefix>.static_<dtype>(entity, bus, attribute, value)` has one branch per
 attribute of that type over `entity` or `connection` that holds rows by the
-owner map. A branch reads the rows without a snapshot, by the snapshot's first
-field where it is a multi-dimension, so the filter reaches the Parquet scan.
+owner map. A branch reads the rows without a snapshot, by the snapshot's
+`timestep` field, so the filter reaches the Parquet scan.
 `bus` is set only for attributes over `connection`: the bus the port attaches
 to, from the connection's `bus` property. A caller filters on
 `attribute` first, which drops branches before any read.
 """
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 import duckdb
 from datarecord import Schema
@@ -26,8 +28,7 @@ DTYPES = ("float", "int", "bool", "str")
 
 
 def _without_snapshot(schema: Schema) -> str:
-    over = schema.dimensions["snapshot"].over if "snapshot" in schema.dimensions else None
-    return "snapshot IS NULL" if over is None else f"snapshot.{quote(next(iter(over)))} IS NULL"
+    return f"snapshot.{field_of(schema, 'snapshot', 'timestep')} IS NULL"
 
 
 def _branch(prefix: str, schema: Schema, attribute: str) -> str:
@@ -78,7 +79,7 @@ def _summary_select(prefix: str, schema: Schema, attribute: str) -> str:
         if series
         else "any_value(a.value::VARCHAR)"
     )
-    rows = "count(*) FILTER (WHERE a.snapshot IS NOT NULL)" if series else "0"
+    rows = "count(*) FILTER (WHERE a.snapshot IS NOT NULL)" if series else "0::BIGINT"
     return (
         f"SELECT {literal(attribute)} AS attribute, '{dim}' AS dim, {label}::VARCHAR AS label, "
         f"{bus}::VARCHAR AS bus, {constant} AS constant, {rows} AS series_rows FROM {table} "
@@ -86,7 +87,12 @@ def _summary_select(prefix: str, schema: Schema, attribute: str) -> str:
     )
 
 
-def create_summary(con: duckdb.DuckDBPyConnection, prefix: str, schema: Schema) -> list[str]:
+def create_summary(
+    con: duckdb.DuckDBPyConnection,
+    prefix: str,
+    schema: Schema,
+    progress: Callable[[int, int], None] | None = None,
+) -> list[str]:
     """`<prefix>.attribute_summary(attribute, dim, label, bus, constant, series_rows)` and
     `<prefix>.ctype_attributes(ctype, attribute, entities)`.
 
@@ -97,7 +103,10 @@ def create_summary(con: duckdb.DuckDBPyConnection, prefix: str, schema: Schema) 
     an entity page would otherwise scan every attribute. `bus` is set for an attribute over
     `connection`: the bus the port attaches to. `ctype_attributes` lists the attributes with a
     stored value for some entity of each ctype, where an entity without a value reads the default
-    rather than the attribute not applying to it."""
+    rather than the attribute not applying to it.
+
+    The summary is filled by one statement per attribute, so that `progress(done, total)` is called
+    with `done` 0 before the first and after each of the `total` attributes."""
     stored = {
         a for (a,) in con.execute(f"SELECT DISTINCT attribute FROM {prefix}.owner_map").fetchall()
     }
@@ -109,9 +118,15 @@ def create_summary(con: duckdb.DuckDBPyConnection, prefix: str, schema: Schema) 
         "SELECT NULL::VARCHAR AS attribute, NULL::VARCHAR AS dim, NULL::VARCHAR AS label, "
         "NULL::VARCHAR AS bus, NULL::VARCHAR AS constant, 0::BIGINT AS series_rows WHERE false"
     )
-    con.execute(
-        f"CREATE TABLE {prefix}.attribute_summary AS {' UNION ALL '.join(selects) or empty}"
-    )
+    total = len(selects)
+    if progress is not None:
+        progress(0, total)
+    con.execute(f"CREATE TABLE {prefix}.attribute_summary AS {selects[0] if selects else empty}")
+    for done, select in enumerate(selects, start=1):
+        if done > 1:
+            con.execute(f"INSERT INTO {prefix}.attribute_summary {select}")
+        if progress is not None:
+            progress(done, total)
     con.execute(
         f"""
         CREATE VIEW {prefix}.ctype_attributes AS

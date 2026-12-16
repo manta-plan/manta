@@ -9,6 +9,9 @@ OpenAI-compatible embeddings API, and the chunks are stored in `doc_chunks`. A
 search embeds the question the same way and merges the nearest chunks with the
 best full-text matches.
 
+The pages come from a source: Manta's own docs folder, or the PyPSA documentation
+(see `pypsa_docs_service`). Each source is ingested and searched on its own.
+
 Only public documentation goes through here, never user data.
 """
 
@@ -21,7 +24,7 @@ from pathlib import Path
 import httpx2
 from fastapi import Depends
 from sqlalchemy import func, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Query, Session
 
 from manta.config.chat_config import (
     ChatCredentialsError,
@@ -34,7 +37,7 @@ from manta.config.chat_config import (
 )
 from manta.config.vector_database_config import get_vector_db_session
 from manta.entities import DocChunk
-from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
+from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS, MANTA_SOURCE
 from manta.services.results.doc_ingest_result import (
     DocSearchHit,
     DocsStatusResult,
@@ -61,6 +64,16 @@ _HEADING_ID = re.compile(r"\s*\{\s*#([\w-]+)[^}]*\}\s*$")
 _FENCE = re.compile(r"^\s*(```|~~~)")
 _LEADING_COMMENT = re.compile(r"\A\s*<!--.*?-->\s*", re.DOTALL)
 _FRONT_MATTER = re.compile(r"\A---\n.*?\n---\n", re.DOTALL)
+_PLANNED_STATUS = re.compile(r"^status:\s*planned\s*$", re.MULTILINE)
+_PLANNED_WARNING = re.compile(r'^!!! warning "Planned"\s*$')
+_WHOLE_PAGE = 0
+
+PLANNED_LABEL = (
+    "Planned: unless it says otherwise, this passage describes how Manta is meant to "
+    "work, not how it works today."
+)
+"""Starts the text of every chunk of planned text, after its heading path. The chat's
+system prompt names the word it starts with."""
 
 
 @dataclass(frozen=True)
@@ -76,19 +89,31 @@ class Chunk:
 
 
 @dataclass(frozen=True)
-class _Page:
+class DocPage:
+    """One documentation page of a source, as Markdown."""
+
     doc_path: str
+    """The page's path within its source, which names it in `doc_chunks`."""
+
     markdown: str
+    url: str
+    """Where the page is. A chunk's own URL is this plus `#` and its anchor."""
+
+    kind: str
+    """The docs section the page is in, such as `user-guide`."""
+
     content_hash: str
+    """Changes whenever the page has to be embedded and stored again."""
 
 
 @dataclass(frozen=True)
 class _IngestPlan:
-    """The docs pages compared with the stored chunks, before anything is embedded."""
+    """The pages of one source compared with its stored chunks, before anything is
+    embedded."""
 
-    new: list[_Page]
-    changed: list[_Page]
-    unchanged: list[_Page]
+    new: list[DocPage]
+    changed: list[DocPage]
+    unchanged: list[DocPage]
     removed: list[str]
 
 
@@ -136,22 +161,41 @@ def _pack(blocks: list[str], max_chars: int) -> list[str]:
     return texts
 
 
+def _split_front_matter(markdown: str) -> tuple[str, str]:
+    """The front matter of a page and the text below it, without the licence
+    comment, which comes before the front matter or after it."""
+    markdown = _LEADING_COMMENT.sub("", markdown, count=1)
+    front_matter = _FRONT_MATTER.match(markdown)
+    if front_matter is None:
+        return "", markdown
+    body = _LEADING_COMMENT.sub("", markdown[front_matter.end() :], count=1)
+    return front_matter.group(0), body
+
+
 def chunk_markdown(markdown: str, max_chars: int = MAX_CHUNK_CHARS) -> list[Chunk]:
     """Splits a page into chunks: one per heading section, and more when a section
-    is longer than `max_chars`. A section without text gives no chunk."""
-    markdown = markdown.replace("\r\n", "\n")
-    markdown = _FRONT_MATTER.sub("", _LEADING_COMMENT.sub("", markdown, count=1), count=1)
+    is longer than `max_chars`. A section without text gives no chunk.
+
+    Every chunk of planned text has `PLANNED_LABEL` after its heading path. A page
+    is planned as a whole when its front matter has `status: planned`. A section is
+    planned, with the sections below its heading, when it contains the warning
+    `!!! warning "Planned"`. The docs call both the labels of planned text."""
+    front_matter, markdown = _split_front_matter(markdown.replace("\r\n", "\n"))
 
     chunks: list[Chunk] = []
     # Level, title and anchor of each heading above the current section.
     headings: list[tuple[int, str, str]] = []
     section: list[str] = []
+    # Level of the heading whose section is planned, or None outside planned text.
+    planned_level = _WHOLE_PAGE if _PLANNED_STATUS.search(front_matter) else None
 
     def close_section() -> None:
         path = " > ".join(title for _, title, _ in headings)
         anchor = headings[-1][2] if headings else ""
+        label = PLANNED_LABEL if planned_level is not None else ""
         for body in _pack(_blocks(section), max_chars):
-            chunks.append(Chunk(path, anchor, f"{path}\n\n{body}" if path else body))
+            content = "\n\n".join(part for part in (path, label, body) if part)
+            chunks.append(Chunk(path, anchor, content))
         section.clear()
 
     in_fence = False
@@ -160,10 +204,14 @@ def chunk_markdown(markdown: str, max_chars: int = MAX_CHUNK_CHARS) -> list[Chun
             in_fence = not in_fence
         heading = None if in_fence else _HEADING.match(line)
         if heading is None:
+            if planned_level is None and not in_fence and _PLANNED_WARNING.match(line):
+                planned_level = headings[-1][0] if headings else _WHOLE_PAGE
             section.append(line)
             continue
         close_section()
         level = len(heading.group(1))
+        if planned_level is not None and level <= planned_level:
+            planned_level = None
         while headings and headings[-1][0] >= level:
             headings.pop()
         title = heading.group(2)
@@ -175,6 +223,26 @@ def chunk_markdown(markdown: str, max_chars: int = MAX_CHUNK_CHARS) -> list[Chun
     return chunks
 
 
+def manta_doc_pages(docs_dir: Path, sections: list[str]) -> list[DocPage]:
+    """The Markdown pages of `sections` below Manta's docs folder, each once even
+    when two sections overlap."""
+    pages: dict[str, DocPage] = {}
+    for section in sections:
+        for path in sorted((docs_dir / section).rglob("*.md")):
+            doc_path = path.relative_to(docs_dir).as_posix()
+            if doc_path in pages:
+                continue
+            markdown = path.read_text(encoding="utf-8")
+            pages[doc_path] = DocPage(
+                doc_path=doc_path,
+                markdown=markdown,
+                url=doc_path,
+                kind=doc_path.split("/", 1)[0],
+                content_hash=hashlib.sha256(markdown.encode()).hexdigest(),
+            )
+    return list(pages.values())
+
+
 def _vector_literal(vector: list[float]) -> str:
     return "[" + ",".join(repr(float(value)) for value in vector) + "]"
 
@@ -184,7 +252,7 @@ _SEARCH_SQL = text(
     WITH vector_hits AS (
         SELECT id, row_number() OVER (ORDER BY embedding <=> CAST(:embedding AS vector)) AS rank
         FROM doc_chunks
-        WHERE embedding_model = :model
+        WHERE embedding_model = :model AND source = :source
         ORDER BY embedding <=> CAST(:embedding AS vector)
         LIMIT :candidates
     ),
@@ -198,7 +266,7 @@ _SEARCH_SQL = text(
     text_hits AS (
         SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, query) DESC) AS rank
         FROM doc_chunks, question
-        WHERE embedding_model = :model AND tsv @@ query
+        WHERE embedding_model = :model AND source = :source AND tsv @@ query
         ORDER BY ts_rank_cd(tsv, query) DESC
         LIMIT :candidates
     )
@@ -309,16 +377,24 @@ class DocIngestService:
         return vectors
 
     def ingest(self, docs_dir: Path, sections: list[str], force: bool = False) -> IngestDocsResult:
-        """Brings `doc_chunks` in line with the Markdown pages of `sections`.
+        """Brings the chunks of Manta's own docs in line with the Markdown pages of
+        `sections`, as `ingest_pages` describes."""
+        return self.ingest_pages(MANTA_SOURCE, manta_doc_pages(docs_dir, sections), force)
 
-        A page whose text and embedding model are unchanged is skipped, unless
+    def ingest_pages(
+        self, source: str, pages: list[DocPage], force: bool = False
+    ) -> IngestDocsResult:
+        """Brings the chunks of `source` in line with `pages`, which are all of its
+        pages: a stored page that is not among them is deleted.
+
+        A page whose hash and embedding model are unchanged is skipped, unless
         `force` is set, which a change to the chunking needs. Each page is replaced
         in its own transaction, so a search never sees half a page."""
-        plan = self._plan(docs_dir, sections)
+        plan = self._plan(source, pages)
 
         embedded_docs = removed_docs = embedded_chunks = 0
         for doc_path in plan.removed:
-            self.db.query(DocChunk).filter(DocChunk.doc_path == doc_path).delete()
+            self._stored(source, doc_path).delete()
             self.db.commit()
             removed_docs += 1
 
@@ -328,15 +404,16 @@ class DocIngestService:
             chunks = chunk_markdown(page.markdown)
             # Embedded before the delete, so a failing API leaves the old chunks in place.
             vectors = self.embed([chunk.content for chunk in chunks]) if chunks else []
-            self.db.query(DocChunk).filter(DocChunk.doc_path == doc_path).delete()
+            self._stored(source, doc_path).delete()
             for index, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True)):
                 self.db.add(
                     DocChunk(
+                        source=source,
                         doc_path=doc_path,
                         chunk_index=index,
                         heading_path=chunk.heading_path,
-                        url=f"{doc_path}#{chunk.anchor}" if chunk.anchor else doc_path,
-                        kind=doc_path.split("/", 1)[0],
+                        url=f"{page.url}#{chunk.anchor}" if chunk.anchor else page.url,
+                        kind=page.kind,
                         content=chunk.content,
                         content_hash=page.content_hash,
                         embedding_model=self.model,
@@ -349,7 +426,7 @@ class DocIngestService:
                 embedded_chunks += len(chunks)
             elif doc_path in stored:
                 removed_docs += 1
-            logger.info("Embedded %s (%d chunks)", doc_path, len(chunks))
+            logger.info("Embedded %s page %s (%d chunks)", source, doc_path, len(chunks))
 
         return IngestDocsResult(
             embedded_docs=embedded_docs,
@@ -361,7 +438,11 @@ class DocIngestService:
 
     def status(self, docs_dir: Path, sections: list[str]) -> DocsStatusResult:
         """What `ingest` would embed or delete now, without embedding anything."""
-        plan = self._plan(docs_dir, sections)
+        return self.status_of_pages(MANTA_SOURCE, manta_doc_pages(docs_dir, sections))
+
+    def status_of_pages(self, source: str, pages: list[DocPage]) -> DocsStatusResult:
+        """What `ingest_pages` would embed or delete now, without embedding anything."""
+        plan = self._plan(source, pages)
         return DocsStatusResult(
             new=[page.doc_path for page in plan.new],
             changed=[page.doc_path for page in plan.changed],
@@ -369,43 +450,45 @@ class DocIngestService:
             unchanged=[page.doc_path for page in plan.unchanged],
         )
 
-    def _plan(self, docs_dir: Path, sections: list[str]) -> _IngestPlan:
-        """Sorts the Markdown pages of `sections` by how they compare with the stored
-        chunks: a page is unchanged only when its text hash and embedding model match."""
+    def _stored(self, source: str, doc_path: str) -> Query[DocChunk]:
+        """The stored chunks of one page of one source, as a query."""
+        return self.db.query(DocChunk).filter(
+            DocChunk.source == source, DocChunk.doc_path == doc_path
+        )
+
+    def _plan(self, source: str, pages: list[DocPage]) -> _IngestPlan:
+        """Sorts `pages` by how they compare with the stored chunks of `source`: a
+        page is unchanged only when its hash and embedding model match."""
         stored = {
             doc_path: (content_hash, model)
             for doc_path, content_hash, model in self.db.query(
                 DocChunk.doc_path, DocChunk.content_hash, DocChunk.embedding_model
-            ).distinct()
+            )
+            .filter(DocChunk.source == source)
+            .distinct()
         }
         plan = _IngestPlan(new=[], changed=[], unchanged=[], removed=[])
-        seen: set[str] = set()
-        for section in sections:
-            for path in sorted((docs_dir / section).rglob("*.md")):
-                doc_path = path.relative_to(docs_dir).as_posix()
-                if doc_path in seen:
-                    continue
-                seen.add(doc_path)
-                markdown = path.read_text(encoding="utf-8")
-                page = _Page(doc_path, markdown, hashlib.sha256(markdown.encode()).hexdigest())
-                if page.doc_path not in stored:
-                    plan.new.append(page)
-                elif stored[page.doc_path] == (page.content_hash, self.model):
-                    plan.unchanged.append(page)
-                else:
-                    plan.changed.append(page)
-        plan.removed.extend(sorted(stored.keys() - seen))
+        for page in pages:
+            if page.doc_path not in stored:
+                plan.new.append(page)
+            elif stored[page.doc_path] == (page.content_hash, self.model):
+                plan.unchanged.append(page)
+            else:
+                plan.changed.append(page)
+        plan.removed.extend(sorted(stored.keys() - {page.doc_path for page in pages}))
         return plan
 
-    def search(self, question: str, top_k: int) -> list[DocSearchHit]:
-        """The `top_k` chunks that best match the question, by embedding distance
-        and full-text match merged with reciprocal-rank fusion."""
+    def search(self, question: str, top_k: int, source: str = MANTA_SOURCE) -> list[DocSearchHit]:
+        """The `top_k` chunks of `source` that best match the question, by embedding
+        distance and full-text match merged with reciprocal-rank fusion."""
         embedding = self.embed([question])[0]
+        self._scan_past_other_sources()
         rows = self.db.execute(
             _SEARCH_SQL,
             {
                 "embedding": _vector_literal(embedding),
                 "model": self.model,
+                "source": source,
                 "question": question,
                 "candidates": _CANDIDATES,
                 "rrf_k": _RRF_K,
@@ -413,3 +496,10 @@ class DocIngestService:
             },
         )
         return [DocSearchHit.model_validate(dict(row._mapping)) for row in rows]
+
+    def _scan_past_other_sources(self) -> None:
+        """Makes the vector index keep scanning until it has enough chunks of the
+        searched source, for this transaction. Without it the index returns its
+        nearest chunks of any source first and the filter then drops the others,
+        which can leave fewer candidates than asked for. Needs pgvector 0.8."""
+        self.db.execute(text("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)"))

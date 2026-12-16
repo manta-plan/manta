@@ -4,7 +4,7 @@
 
 import { Button } from "@base-ui/react/button";
 import { FiPlay, FiRefreshCw } from "react-icons/fi";
-import { LuArrowRight, LuCirclePlay, LuGitCommitVertical, LuWorkflow } from "react-icons/lu";
+import { LuCirclePlay, LuGitCommitVertical, LuWorkflow } from "react-icons/lu";
 import { useProjectStore } from "../../project/store/project-store";
 import { summarizeRunStatuses } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
@@ -33,7 +33,7 @@ function HowRunsWork() {
   return (
     <section className="border-surface-700 border-b">
       <OverviewSectionHeader title="How Runs Work" />
-      <div className="divide-surface-700 grid divide-y lg:grid-cols-[1fr_auto_1fr_auto_1fr] lg:divide-x lg:divide-y-0">
+      <div className="divide-surface-700 grid divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
         <div className={conceptClassName}>
           <div className={conceptTitleClassName}>
             <LuGitCommitVertical className="text-accent-400" size={15} aria-hidden="true" />
@@ -43,9 +43,6 @@ function HowRunsWork() {
             A scenario is a variant of the record. It is the input a run starts from.
           </p>
           <div className={conceptCountClassName}>{scenariosCount} available scenarios</div>
-        </div>
-        <div className="text-surface-500 hidden items-center justify-center px-3 lg:flex">
-          <LuArrowRight size={15} aria-hidden="true" />
         </div>
         <div className={conceptClassName}>
           <div className={conceptTitleClassName}>
@@ -60,9 +57,6 @@ function HowRunsWork() {
               ? `${playbooksCount} available playbooks`
               : "Loading playbooks..."}
           </div>
-        </div>
-        <div className="text-surface-500 hidden items-center justify-center px-3 lg:flex">
-          <LuArrowRight size={15} aria-hidden="true" />
         </div>
         <div className={conceptClassName}>
           <div className={conceptTitleClassName}>
