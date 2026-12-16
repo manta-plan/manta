@@ -44,6 +44,18 @@ function isShowingStatistic(label: string): boolean {
   return picker?.textContent?.trim() === label;
 }
 
+/**
+ * The first generator's name cell, or the whole table while the rows have not rendered. A row
+ * spans every column, however far off screen, so highlighting it would scroll the page sideways.
+ */
+function firstGeneratorRow(): Element {
+  return (
+    document.querySelector('[data-tour="generator-row"] td') ??
+    document.querySelector('[data-tour="table"]') ??
+    document.body
+  );
+}
+
 function isShown(anchor: string): boolean {
   return document.querySelector(`[data-tour="${anchor}"]`) !== null;
 }
@@ -67,11 +79,14 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
         "This main screen shows your model as a whole, with all its entities and their properties. Navigate the model by clicking entities in the table, or explore it on the map.",
       ),
       waitsFor(
-        tourStep(
-          isShown("generator-row") ? "generator-row" : "table",
-          "Select an entity",
-          "Click the first generator in the table. This opens its attributes and moves the map to its location.",
-        ),
+        {
+          ...tourStep(
+            "table",
+            "Select an entity",
+            "Click the first generator in the table. This opens its attributes and moves the map to its location.",
+          ),
+          element: firstGeneratorRow,
+        },
         clickOn('[data-tour="table"] tbody tr[tabindex]'),
       ),
       waitsFor(
