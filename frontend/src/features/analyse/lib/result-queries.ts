@@ -292,15 +292,12 @@ const balance = (scale: string) => `
 WITH t AS (
     ${SNAPSHOTS}
 )
-SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
+SELECT t.period, t.snapshot, e.bus, e.country, e.bus_carrier,
     e.ctype AS component, ${shownCarrier("e")} AS carrier,
     ${injection("e", "p.value")} * ${scale} AS value,
     t.duration
 FROM attributes.p p
-JOIN properties.connection pc ON pc.connection = p.connection
-JOIN properties.entity e ON e.entity = p.connection.entity
-JOIN properties.bus b ON b.bus = pc.bus
-JOIN manta.bus_location bl ON bl.bus = pc.bus
+JOIN manta.connection_site e ON e.connection = p.connection
 JOIN t ON t.snapshot = p.snapshot
 WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')
 UNION ALL

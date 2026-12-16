@@ -14,6 +14,7 @@ const PACK_VIEWS = new Set([
   "regions",
   "entity_geometry",
   "snapshot",
+  "connection_site",
   "entity_site",
 ]);
 // The views a registration holds beside its schemas.

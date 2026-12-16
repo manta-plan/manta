@@ -169,22 +169,36 @@ def _snapshot_sql(r: str, schema: Schema) -> str:
     )
 
 
-def _entity_site_sql(r: str, p: str, schema: Schema) -> str:
-    """`(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier)`, `bus` being the
-    location. DuckDB expects each filter behind it to keep a fifth of the rows, and then joins the
-    hourly values in the wrong order: stored, its size is known."""
+def _connection_site_sql(r: str, p: str, schema: Schema) -> str:
+    """`(connection, entity, port, ctype, sign, carrier, bus, country, bus_carrier, virtual)`: one
+    row per port of an entity, `bus` being the location of the port's bus. An hourly value meets
+    all its labels in one join."""
     entity = field_of(schema, "connection", "entity")
     port = field_of(schema, "connection", "port")
     sign = "e.sign" if "sign" in schema.properties["entity"] else "NULL::DOUBLE"
+    country = "p.country" if "country" in schema.properties["bus"] else "NULL::VARCHAR"
     return f"""
-        SELECT row_number() OVER (ORDER BY e.entity) AS id,
-               dense_rank() OVER (ORDER BY b.location, b.carrier, e.carrier) AS site,
-               c.connection, e.entity, e.ctype, {sign} AS sign, e.carrier,
-               b.location AS bus, b.carrier AS bus_carrier
+        SELECT c.connection, e.entity, c.connection.{port} AS port, e.ctype, {sign} AS sign,
+               e.carrier, b.location AS bus, {country} AS country, b.carrier AS bus_carrier,
+               b.virtual
         FROM {r}.properties.connection c
         JOIN {r}.properties.entity e ON e.entity = c.connection.{entity}
+        JOIN {r}.properties.bus p ON p.bus = c.bus
         JOIN {p}.bus_location b ON b.bus = c.bus
-        WHERE c.connection.{port} = 0 AND NOT b.virtual
+    """
+
+
+def _entity_site_sql(p: str) -> str:
+    """`(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier)`: the rows of
+    `connection_site` at port 0 and a real location. DuckDB expects each filter behind it to keep
+    a fifth of the rows, and then joins the hourly values in the wrong order: stored without the
+    other ports, its size is known."""
+    return f"""
+        SELECT row_number() OVER (ORDER BY entity) AS id,
+               dense_rank() OVER (ORDER BY bus, bus_carrier, carrier) AS site,
+               connection, entity, ctype, sign, carrier, bus, bus_carrier
+        FROM {p}.connection_site
+        WHERE port = 0 AND NOT virtual
     """
 
 
@@ -259,7 +273,8 @@ def pypsa_eur_relations(r: str, schema: Schema) -> dict[str, Relation]:
             "VIEW", _entity_geometry_sql(r, set(schema.properties.get("entity", {})))
         ),
         "snapshot": Relation("TABLE", _snapshot_sql(r, schema)),
-        "entity_site": Relation("TABLE", _entity_site_sql(r, p, schema)),
+        "connection_site": Relation("TABLE", _connection_site_sql(r, p, schema)),
+        "entity_site": Relation("TABLE", _entity_site_sql(p)),
     }
 
 
