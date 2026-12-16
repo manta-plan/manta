@@ -116,10 +116,6 @@ export type RunsState = {
   missingPlaybooks: Record<string, true>;
 
   drafts: RunDraft[];
-  /**
-   * The top-level steps each draft's inputs leave out, by draft id. No entry until checked, and
-   * none of the steps when the check gave no plan.
-   */
   draftSkippedSteps: Record<string, string[]>;
   draftSelections: Record<string, StepSelections | null>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
@@ -677,13 +673,11 @@ export const useRunsStore = create<RunsState>((set, get) => {
           return;
         }
 
-        // An answer with issues has no plan. The last plan was for other inputs, so it goes:
-        // the flow shows every step, next to the issues that say why.
         set((state) => ({
-          draftSkippedSteps: {
-            ...state.draftSkippedSteps,
-            [id]: skippedSteps === null ? [] : toSkippedStepIds(skippedSteps),
-          },
+          draftSkippedSteps:
+            skippedSteps === null
+              ? state.draftSkippedSteps
+              : { ...state.draftSkippedSteps, [id]: toSkippedStepIds(skippedSteps) },
           draftSelections: { ...state.draftSelections, [id]: result.resolved_select },
           draftPlanIssues: {
             ...state.draftPlanIssues,
