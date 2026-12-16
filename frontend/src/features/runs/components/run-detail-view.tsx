@@ -52,17 +52,47 @@ const planDelayMs = 300;
 
 const cardLabelClassName = "text-surface-400 text-[11px] font-semibold tracking-wide uppercase";
 
-function InputRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+/** A labelled value of the Input card, with `note`, when given, under the value to explain it. */
+function InputRow({
+  label,
+  value,
+  mono,
+  note,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  note?: string;
+}) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-surface-400 shrink-0">{label}</dt>
       <dd
-        className={`text-surface-100 truncate text-right ${mono ? "font-mono" : ""}`}
+        className={`text-surface-100 text-right ${mono ? "font-mono" : ""} ${note === undefined ? "truncate" : ""}`}
         title={value}
       >
         {value}
+        {note === undefined ? null : (
+          <span className="text-surface-400 mt-0.5 block text-[11px] leading-4">{note}</span>
+        )}
       </dd>
     </div>
+  );
+}
+
+/**
+ * The scenario a started run came from. The backend names it only while the run's data record
+ * has a scenario it can match to the run, so null means the data record no longer has it.
+ */
+export function ScenarioRow({ scenario }: { scenario: string | null }) {
+  return scenario === null ? (
+    <InputRow
+      label="Scenario"
+      note="Its data record no longer has the scenario this run started from."
+      value="Not found"
+    />
+  ) : (
+    <InputRow label="Scenario" value={scenario} />
   );
 }
 
@@ -510,10 +540,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                   </>
                 ) : selected.kind === "run" ? (
                   <>
-                    <InputRow
-                      label="Scenario"
-                      value={scenarioText(selected.detail ?? selected.run) ?? "Not recorded"}
-                    />
+                    <ScenarioRow scenario={scenarioText(selected.detail ?? selected.run)} />
                     <InputRow label="Playbook" value={shownPlaybook} />
                   </>
                 ) : null}
