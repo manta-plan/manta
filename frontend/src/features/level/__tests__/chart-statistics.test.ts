@@ -53,6 +53,15 @@ describe("statistics per level", () => {
     expect(labels({ kind: "bus", bus: "b", location: null }, true)).toContain("Bus price");
   });
 
+  it.each<Level>([
+    { kind: "all-entities" },
+    { kind: "all-locations" },
+    { kind: "location", location: "BE0" },
+    { kind: "bus", bus: "b", location: null },
+  ])("charts load shedding as a run result at $kind", (level) => {
+    expect(statisticsFor(level, true).find((s) => s.label === "Load shedding")?.result).toBe(true);
+  });
+
   it("keeps labels unique within a level", () => {
     const levels: Level[] = [
       { kind: "all-entities" },
@@ -85,6 +94,16 @@ describe("carrier series", () => {
       "noise below NEGLIGIBLE goes, before the GW scale makes everything small",
     ).toEqual(["wind", "solar"]);
     expect(series[0].values, "kept series are scaled").toEqual([0.5e-3, 2e-3, null]);
+  });
+
+  it("stacks load shed on top, under its own name and colour", () => {
+    const lists = new Map([
+      ["Load shedding", [5]],
+      ["wind", [1]],
+    ]);
+    const shed = carrierSeries(lists, look, 1).at(-1)!;
+    expect(shed.name).toBe("Load shedding");
+    expect(shed.color, "not the project's carrier look").not.toBe(look("Load shedding").color);
   });
 });
 

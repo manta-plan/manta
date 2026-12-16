@@ -188,7 +188,7 @@ export function Header() {
               {TABS.map((tab, index) => (
                 <div key={tab.id} className="relative z-10 flex items-center">
                   <Tabs.Tab
-                    data-tour={tab.id === "build" ? "build-tab" : undefined}
+                    data-tour={`${tab.id}-tab`}
                     value={tab.id}
                     onClick={() => goToTab(tab.id)}
                     // aria-selected text is fixed white, not the theme-following

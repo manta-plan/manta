@@ -14,6 +14,7 @@ import { TruncatedLineError } from "../../../../api/ndjson";
 import { isObject } from "../../../../utils/jsonObject";
 import { beginProgress, endProgress, updateProgress } from "./progress";
 import type { ProgressCall } from "./progress";
+import type { RecordSchema } from "./types";
 
 // The backend's datarecord routes (backend/src/manta/routes/v1): a project's
 // stores, their revisions and references, and the project's datarecord session.
@@ -87,6 +88,12 @@ export interface Registration {
   // Schema → view names (a diff has `diff: ["changes"]`).
   views: Record<string, string[]>;
   manifest: Record<string, unknown>;
+}
+
+/** A revision's registration, whose manifest carries the full schema the revision was written under. */
+export interface ViewRegistration extends Registration {
+  kind: "view";
+  manifest: { schema: RecordSchema };
 }
 
 export type RegistrationRequest =

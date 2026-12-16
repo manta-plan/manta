@@ -209,6 +209,71 @@ describe("the record slice", () => {
     expect(result()?.results).toEqual(["p", "p_nom_opt"]);
   });
 
+  it("reads the shown scenario again when a refresh finds its reference moved", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({
+        id: "p1-x2",
+        parent: "p1-x",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
+      found.references = found.references.map((reference) =>
+        reference.name === "x" ? { ...reference, revision: "p1-x2" } : reference,
+      );
+      return found;
+    });
+
+    await get().refreshRevisions();
+    await until(() => get().record?.handle.revision === "p1-x2", "x is read at its new revision");
+
+    expect(get().record!.scenario).toBe("x");
+    expect(get().record!.info.revisions.find((revision) => revision.name === "x")?.id).toBe(
+      "p1-x2",
+    );
+  });
+
+  it("opens the new revision of a scenario whose switch began before the refresh found it", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    const held = deferred<void>();
+    api.putRegistration.mockImplementation(
+      async (_project: string, name: string, request: RegistrationRequest) => {
+        if (name === viewRegistrationName("p1-x")) await held.promise;
+        return registration(name, request);
+      },
+    );
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({
+        id: "p1-x2",
+        parent: "p1-x",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
+      found.references = found.references.map((reference) =>
+        reference.name === "x" ? { ...reference, revision: "p1-x2" } : reference,
+      );
+      return found;
+    });
+
+    get().showScenario("x");
+    await get().refreshRevisions();
+    held.resolve();
+    await until(() => get().record?.handle.revision === "p1-x2", "x is read at its new revision");
+
+    expect(get().record!.scenario).toBe("x");
+    expect(get().switchingScenario).toBeNull();
+  });
+
   it("gives a run result what every step of its run merged before it solved", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");

@@ -21,6 +21,8 @@ export interface SegmentedOption<T extends string> {
   /** Greyed and not choosable; `title` says why. */
   disabled?: boolean;
   title?: string;
+  /** The option's `data-tour` anchor, for a guided tour to point at. */
+  tourId?: string;
 }
 
 interface SegmentedProps<T extends string> {
@@ -69,7 +71,7 @@ export function Segmented<T extends string>({
       <div
         role={isTabs ? "tablist" : "radiogroup"}
         aria-label={ariaLabel}
-        className={`min-w-0 gap-0.5 overflow-x-auto ${equal ? "grid flex-1 auto-cols-fr grid-flow-col" : "flex"}`}
+        className={`min-w-0 [scrollbar-width:none] gap-0.5 overflow-x-auto overflow-y-hidden [&::-webkit-scrollbar]:hidden ${equal ? "grid flex-1 auto-cols-fr grid-flow-col" : "flex"}`}
       >
         {options.map((option) => {
           const active = option.value === value;
@@ -86,6 +88,7 @@ export function Segmented<T extends string>({
               // aria-disabled, not disabled: a disabled button shows no tooltip.
               aria-disabled={option.disabled || undefined}
               title={option.title}
+              data-tour={option.tourId}
               onClick={() => !option.disabled && !active && onChange(option.value)}
               className={`focus-visible:ring-accent-500 relative isolate flex items-center justify-center gap-1.5 rounded px-2.5 text-[12px] leading-none font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-1 ${
                 size === "md" ? "min-w-14 px-3 tabular-nums" : ""

@@ -57,13 +57,14 @@ function changedScenarios(info: RecordInfo): string[] {
 }
 
 /**
- * What a scenario made after the record loaded changes: its diff pair, which a
- * read registers when it names it, and its row of changes, which the load reads for the scenarios it found.
- * Null when `info` holds no such scenario.
+ * What a scenario made, or moved to a new revision, after the record loaded changes: its diff
+ * pair, which a read registers when it names it, and its row of changes, which the load reads for
+ * the scenarios it found. Null when `info` holds no such scenario.
  */
 async function changesOfNewScenarios(record: LoadedRecord, info: RecordInfo) {
-  const known = new Set(changedScenarios(record.info));
-  if (changedScenarios(info).every((name) => known.has(name))) return null;
+  const known = new Map(record.info.revisions.map((revision) => [revision.name, revision.id]));
+  const byName = new Map(info.revisions.map((revision) => [revision.name, revision.id]));
+  if (changedScenarios(info).every((name) => known.get(name) === byName.get(name))) return null;
   const diffs = scenarioDiffs(info);
   const scenarioChanges = await getScenarioChanges(
     record.handle.withDiffs(diffs),
@@ -182,32 +183,45 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         });
     },
 
+    // Adds what the store gained, again when a scenario switch changed the record meanwhile. A
+    // shown scenario that moved to a new revision is read again.
     refreshRevisions: async () => {
-      const { record } = get();
-      if (!record) return;
-      const info = await withNewRevisions(record.handle.project, record.info);
-      if (info === record.info) return;
-      const changed = await changesOfNewScenarios(record, info);
-      const current = get().record;
-      if (current?.info !== record.info) return;
-      set({
-        record: {
-          ...current,
-          info,
-          ...(changed && {
-            handle: current.handle.withDiffs(changed.diffs),
-            scenarioChanges: changed.scenarioChanges,
-          }),
-        },
-      });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { record } = get();
+        if (!record) return;
+        const info = await withNewRevisions(record.handle.project, record.info);
+        if (info === record.info) return;
+        const changed = await changesOfNewScenarios(record, info);
+        const current = get().record;
+        if (current?.info !== record.info) continue;
+        set({
+          record: {
+            ...current,
+            info,
+            ...(changed && {
+              handle: current.handle.withDiffs(changed.diffs),
+              scenarioChanges: changed.scenarioChanges,
+            }),
+          },
+        });
+        const shown = current.scenario;
+        const { switchingScenario } = get();
+        if (
+          shown &&
+          (switchingScenario === null || switchingScenario === shown) &&
+          revisionId(info, shown) !== revisionId(record.info, shown)
+        )
+          get().showScenario(shown, { reload: true });
+        return;
+      }
     },
 
     switchingScenario: null,
-    showScenario: (name: string) => {
+    showScenario: (name: string, options?: { reload?: boolean }) => {
       const { record, switchingScenario } = get();
       if (!record) return;
       if (get().shownDraftId) set({ shownDraftId: null });
-      if (name === (switchingScenario ?? record.scenario)) return;
+      if (!options?.reload && name === (switchingScenario ?? record.scenario)) return;
       switching?.abort();
       const controller = new AbortController();
       switching = controller;
@@ -223,6 +237,10 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           const parts = await fetchScenario(reads, record.info, name);
           signal.throwIfAborted();
           const latest = get().record!;
+          if (revisionId(latest.info, name) !== parts.handle.revision) {
+            get().showScenario(name, { reload: true });
+            return;
+          }
           const shown = withOpen(latest.info, opened);
           writeScenarioToUrl(shown, name);
           const handle = record.handle.withRevision(parts.handle.revision);

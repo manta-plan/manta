@@ -7,12 +7,14 @@
 # Tags the commit that the release instance now runs, after its deployment
 # succeeded.
 #
-#   RELEASE_BRANCH=release/mvp-beta SHA=<commit> VM_NAME=app \
+#   RELEASE_BRANCH_PREFIX=release/mvp-beta- SHA=<commit> VM_NAME=app \
 #     GH_TOKEN=<token> scripts/deploy/tag-release.sh
 #
-# The tag is the branch name without release/, a dot and the next free number:
-# mvp-beta.1, mvp-beta.2 and so on. Every tag therefore names a commit that ran
-# on the instance, and a rollback deploys one by its tag.
+# The tag is the prefix without release/ and without its last hyphen, then a
+# dot and the next free number: mvp-beta.1, mvp-beta.2 and so on. The numbers
+# run on across the release branches, so the instance has one list of tags.
+# Every tag names a commit that ran on the instance, and a rollback deploys one
+# by its tag.
 #
 # A commit that already has such a tag keeps it and gets no second one, so a
 # rollback or a repeated deployment adds no tag.
@@ -20,9 +22,10 @@
 # The token needs write access to the repository's contents.
 set -euo pipefail
 
-: "${RELEASE_BRANCH:?}" "${SHA:?}" "${VM_NAME:?}" "${GITHUB_REPOSITORY:?}"
+: "${RELEASE_BRANCH_PREFIX:?}" "${SHA:?}" "${VM_NAME:?}" "${GITHUB_REPOSITORY:?}"
 
-name=${RELEASE_BRANCH#release/}
+name=${RELEASE_BRANCH_PREFIX#release/}
+name=${name%-}
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 # One line per tag that starts with the name: the ref and the object it names.

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import { useStore } from "zustand";
 import { LuCircleAlert, LuSend, LuSquare, LuWorkflow, LuX } from "react-icons/lu";
 import { useChatStatus } from "../../chat/api";
@@ -120,7 +121,57 @@ function CitationLink({ url, children }: { url: string; children: string }) {
   );
 }
 
-// One reply of Rai: the text as plain text, then what it looked up, its sources and how it ended.
+const codeClassName = "bg-surface-900/60 rounded px-1 font-mono text-[11px]";
+
+// A heading is shown as a bold line: a reply is a few sentences, not a page.
+const heading: Components["h1"] = ({ children }) => <p className="font-semibold">{children}</p>;
+
+const markdownComponents: Components = {
+  // Keeps a single line break, which Markdown would fold away: log lines stay on their own lines.
+  p: ({ children }) => <p className="break-words whitespace-pre-wrap">{children}</p>,
+  ul: ({ children }) => <ul className="list-disc space-y-0.5 pl-4">{children}</ul>,
+  ol: ({ children, start }) => (
+    <ol start={start} className="list-decimal space-y-0.5 pl-4">
+      {children}
+    </ol>
+  ),
+  code: ({ children }) => <code className={codeClassName}>{children}</code>,
+  pre: ({ children }) => <pre className="overflow-x-auto whitespace-pre-wrap">{children}</pre>,
+  blockquote: ({ children }) => (
+    <blockquote className="border-surface-500 border-l-2 pl-2">{children}</blockquote>
+  ),
+  h1: heading,
+  h2: heading,
+  h3: heading,
+  h4: heading,
+  h5: heading,
+  h6: heading,
+};
+
+// The model repeats text from run names and logs, which a user of another tool may have
+// written. A link or an image from it could send the reader, or their browser, anywhere,
+// so neither is rendered; the sources below a reply are the only links.
+const disallowedMarkdown = ["a", "img"];
+
+/**
+ * A reply's text, with its Markdown formatted: bold, lists, and code. HTML in it is
+ * shown as text, a link is shown as its text only, and an image is left out.
+ */
+function ReplyText({ text }: { text: string }) {
+  return (
+    <div className="space-y-1.5 break-words">
+      <ReactMarkdown
+        components={markdownComponents}
+        disallowedElements={disallowedMarkdown}
+        unwrapDisallowed
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+// One reply of Rai: the text, then what it looked up, its sources and how it ended.
 function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   const isStreaming = message.status === "streaming";
   const runningTool = message.tools.findLast((tool) => tool.state === "running");
@@ -133,7 +184,7 @@ function AssistantMessage({ message, onRetry }: { message: ChatMessage; onRetry?
     <div className="flex items-start gap-2" aria-hidden={isStreaming || undefined}>
       <RaiMascot size={24} className="text-accent-500 mt-1.5 shrink-0" />
       <div className="bg-surface-700/60 text-surface-100 max-w-[85%] rounded-lg px-3 py-1.5 text-[12px] leading-relaxed">
-        {text !== "" && <p className="break-words whitespace-pre-wrap">{text}</p>}
+        {text !== "" && <ReplyText text={text} />}
         {isStreaming && (text === "" || runningTool !== undefined) && (
           <p className={typingClassName}>
             {runningTool === undefined ? "Rai is typing…" : `${runningTool.label}…`}

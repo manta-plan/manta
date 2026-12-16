@@ -4,7 +4,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { StoreReference } from "./api";
-import { baseOf, forkPoint, rootOf } from "./record-info";
+import type { AttributeSpec, Manifest } from "./types";
+import { baseOf, forkPoint, rootOf, withCurrencyUnits } from "./record-info";
 import { diffRegistrationName, viewRegistrationName } from "./registrations";
 
 const reference = (name: string, kind: string, revision: string, base: string | null) =>
@@ -96,5 +97,41 @@ describe("baseOf", () => {
 
   it("is null for the root", () => {
     expect(baseOf(references[0], references, lineage)).toBeNull();
+  });
+});
+
+describe("withCurrencyUnits", () => {
+  const spec = (unit: string | null) => ({ unit }) as AttributeSpec;
+  const manifest = {
+    id: "r",
+    version: 1,
+    dimensions: { snapshot: { dtype: "datetime", unit: null, description: "" } },
+    attributes: {
+      capital_cost: spec("currency/MW"),
+      marginal_cost: spec("currency/MWh"),
+      objective: spec("currency"),
+      p_nom: spec("MW"),
+      currency_note: spec("currency_code"),
+      efficiency: spec(null),
+    },
+    properties: { entity: { build_cost: spec("currency/MW") } },
+    meta: {},
+  } as Manifest;
+  const units = (m: Manifest) =>
+    Object.fromEntries(Object.entries(m.attributes).map(([name, s]) => [name, s.unit]));
+
+  it("shows € for the word currency in attribute units", () => {
+    expect(units(withCurrencyUnits(manifest))).toEqual({
+      capital_cost: "€/MW",
+      marginal_cost: "€/MWh",
+      objective: "€",
+      p_nom: "MW",
+      currency_note: "currency_code",
+      efficiency: null,
+    });
+  });
+
+  it("rewrites property units too", () => {
+    expect(withCurrencyUnits(manifest).properties.entity.build_cost.unit).toBe("€/MW");
   });
 });
