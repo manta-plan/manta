@@ -62,7 +62,7 @@ This includes a decision made for the MVP and revisited after it.
 | [637](0637-publish-the-results-of-a-finished-run-as-references.md) | Publish the results of a finished run as references | Accepted |
 | [666](0666-let-a-deploy-run-override-the-settings-of-an-instance.md) | Let a Deploy run override the settings of an instance | Implemented |
 | [705](0705-reuse-the-output-of-a-block-step-that-ran-before.md) | Reuse the output of a block step that ran before with the same input, settings, and image | Accepted |
-| [708](0708-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md) | Call Vertex AI as the VM's service account for the chat of a deployed instance | Proposed |
+| [708](0708-call-vertex-ai-as-the-vms-service-account-for-the-chat-of-a-deployed-instance.md) | Call Vertex AI as the VM's service account, with no API key | Proposed |
 | [732](0732-identify-a-library-playbook-by-its-file-stem.md) | Identify a library playbook by its file stem, with a display name and a description | Proposed |
 | [755](0755-keep-the-scenario-a-run-was-created-from-on-the-run.md) | Keep the scenario a run was created from on the run | Accepted |
 | [766](0766-result-aggregation.md) | Record how each solve grouped its inputs | Implemented |
