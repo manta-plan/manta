@@ -243,7 +243,7 @@ The VM name and the start of the branch names are set in [`deploy.yml`](https://
 ### Getting a change onto the release instance
 
 Every change goes into `main` as usual, and a release starts from `main`.
-To release the commits that `main` has, create a release branch from it, then deploy that branch to `app`:
+To release the commits that `main` has, create a release branch from it, **test the tour and all main features on the staging environment**, then deploy that branch to `app`:
 
 ```bash
 git fetch origin
