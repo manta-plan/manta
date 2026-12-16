@@ -203,6 +203,11 @@ function timedAggregates(kind: ValueKind, aggregate: Aggregate): { space: string
   return { space, time: `${AGGREGATES[aggregate]}(v)` };
 }
 
+/** Whether a query only adds energies up, hours included, so that adding them per snapshot first changes nothing but the cost. */
+function isTotal(kind: ValueKind, aggregate: Aggregate, groups: readonly string[]): boolean {
+  return kind === "energy" && aggregate === "sum" && !groups.includes("snapshot");
+}
+
 /** Whether a carrier label belongs to one of the groups the filter keeps: carrierGroupOf's matching, in SQL. */
 function carrierCondition(groups: string[]): string {
   const matches = CARRIER_GROUPS.filter((group) => groups.includes(group.id)).flatMap((group) =>
@@ -357,7 +362,7 @@ export function elementSql(source: ResultQuery, request: QueryRequest): string {
     groups[0] === "snapshot"
       ? `epoch(${resolution ? "min" : "any_value"}(@timestep(snapshot))) + 1e10 * coalesce(any_value(@period_num(snapshot)), 0)`
       : "NULL::DOUBLE";
-  if (source.kind === "static" || !timed) {
+  if (source.kind === "static" || !timed || isTotal(source.kind, aggregate, groups)) {
     const selects = groups.map((name, index) => `${labelSql(name, true)} AS ${keys[index]}`);
     const combined =
       source.weighting && aggregate === "avg"
