@@ -434,7 +434,12 @@ function DraftRows({
           {saving ? "Saving…" : plural(count, "change", "changes")}
         </span>
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
-          {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
+          {action(
+            "Add a change",
+            LuPlus,
+            saving ? undefined : () => openChangeDialog({ draftId: draft.id }),
+            "saving",
+          )}
           {action("Add an entity", LuPackagePlus)}
           {!draft.amend &&
             action("Rename or describe", LuPencil, () =>
@@ -619,16 +624,18 @@ function DraftChangeRow({
     );
   }
 
+  const saving = useProjectStore((s) => s.draftSaves[draft.id]?.saving === true);
   const action = (label: string, Icon: typeof LuX, onClick: () => void) => (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={saving ? `${label} (saving)` : label}
+      disabled={saving}
       onClick={(event) => {
         event.stopPropagation();
         onClick();
       }}
-      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none"
+      className="text-surface-500 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 shrink-0 rounded p-0.5 outline-none disabled:cursor-not-allowed disabled:opacity-40"
     >
       <Icon size={11} />
     </button>

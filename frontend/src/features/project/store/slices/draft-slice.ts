@@ -12,7 +12,12 @@ import {
   type EntityDialogSeed,
 } from "../../lib/draft-scenarios";
 import type { DraftBase } from "../../lib/draft-expansion";
-import { saveDraft, SaveFailure, SaveNeedsConfirmation } from "../../lib/draft-save";
+import {
+  saveDraft,
+  SaveFailure,
+  SaveMayHaveLanded,
+  SaveNeedsConfirmation,
+} from "../../lib/draft-save";
 import type { RecordHandle } from "../../lib/record-server/handle";
 import type { ProjectStoreGet, ProjectStoreSet } from "../types";
 
@@ -108,7 +113,8 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       if (get().shownDraftId === id) set({ shownDraftId: null });
     },
     /** Adds the change, or replaces the draft's change with its id. */
-    saveDraftChange: (draftId: string, change: DraftChangeInput) =>
+    saveDraftChange: (draftId: string, change: DraftChangeInput) => {
+      if (get().draftSaves[draftId]?.saving) return;
       update((drafts) =>
         drafts.map((draft) => {
           if (draft.id !== draftId) return draft;
@@ -120,15 +126,18 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
               : [...draft.changes, saved],
           });
         }),
-      ),
-    removeDraftChange: (draftId: string, changeId: string) =>
+      );
+    },
+    removeDraftChange: (draftId: string, changeId: string) => {
+      if (get().draftSaves[draftId]?.saving) return;
       update((drafts) =>
         drafts.map((draft) =>
           draft.id === draftId
             ? touch(draft, { changes: draft.changes.filter((change) => change.id !== changeId) })
             : draft,
         ),
-      ),
+      );
+    },
 
     // Saving: per draft, whether a save is in flight and why the last one failed
     // (kept in memory only), and what the last successful save left out.
@@ -181,6 +190,11 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           track({ saving: false, error: null, confirm: error.message });
           return;
         }
+        if (error instanceof SaveMayHaveLanded) {
+          track({ saving: false, error: null, confirm: error.message });
+          void get().refreshRevisions();
+          return;
+        }
         track({ saving: false, error: error instanceof Error ? error.message : String(error) });
         if (error instanceof SaveFailure && error.kept) void get().refreshRevisions();
         return;
@@ -209,7 +223,7 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         },
       });
       if (refreshed && get().record?.info.revisions.some((revision) => revision.name === name))
-        get().showScenario(name, { reload: draft.amend });
+        get().showScenario(name);
     },
 
     // Showing a draft shows its parent: the server has only that. Showing

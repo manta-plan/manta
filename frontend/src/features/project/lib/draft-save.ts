@@ -139,6 +139,13 @@ export class SaveFailure extends Error {
   }
 }
 
+/**
+ * A save onto a scenario whose commit may have landed although its answer failed, or whose
+ * reference another writer moved: the scenario may already hold the changes, and saving again
+ * would apply them twice. The draft is kept, and the user chooses.
+ */
+export class SaveMayHaveLanded extends Error {}
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -197,9 +204,9 @@ async function undoReference(
 
 /**
  * Adds the operations to the draft's parent scenario with one commit, which either moves its
- * reference or leaves it. More than one commit is refused, because no route moves a reference back.
- * A commit whose answer failed may have landed, or another writer may have moved the reference:
- * the draft is kept, and the failure says the scenario may hold the changes already.
+ * reference or leaves it. Operations that need more than one commit are refused, because no route
+ * moves a reference back. A commit whose answer failed may have landed, or another writer may have
+ * moved the reference: the draft is kept, and the user is asked before it is saved again.
  */
 async function amendScenario(
   request: SaveRequest,
@@ -207,7 +214,7 @@ async function amendScenario(
   leftOut: number,
 ): Promise<SavedScenario> {
   const { project, store, parent } = request;
-  if (commitBatches(operations).length > 1)
+  if (operationBytes(operations) > MAX_COMMIT_BYTES)
     throw new SaveFailure(
       `These changes are about ${megabytes(operationBytes(operations))} MB of values, over the ${megabytes(MAX_COMMIT_BYTES)} MB that one save onto a scenario takes. Narrow them to fewer entities, for example one carrier or one location, and add them in separate drafts.`,
     );
@@ -233,9 +240,8 @@ async function amendScenario(
       );
     }
     if (moved)
-      throw new SaveFailure(
-        `${message} The scenario ${parent.name} has moved on since this draft was made, so it may already hold these changes. Reload the page to see it, then delete the draft or save it again.`,
-        parent.name,
+      throw new SaveMayHaveLanded(
+        `${message} The scenario ${parent.name} has moved on since this save began, so it may already hold these changes, and saving again would add them a second time. The scenario is shown as it is now.`,
       );
     throw new SaveFailure(message);
   }

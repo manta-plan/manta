@@ -179,24 +179,37 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         });
     },
 
+    // Adds what the store gained, again when a scenario switch changed the record meanwhile. A
+    // shown scenario that moved to a new revision is read again.
     refreshRevisions: async () => {
-      const { record } = get();
-      if (!record) return;
-      const info = await withNewRevisions(record.handle.project, record.info);
-      if (info === record.info) return;
-      const changed = await changesOfNewScenarios(record, info);
-      const current = get().record;
-      if (current?.info !== record.info) return;
-      set({
-        record: {
-          ...current,
-          info,
-          ...(changed && {
-            handle: current.handle.withDiffs(changed.diffs),
-            scenarioChanges: changed.scenarioChanges,
-          }),
-        },
-      });
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { record } = get();
+        if (!record) return;
+        const info = await withNewRevisions(record.handle.project, record.info);
+        if (info === record.info) return;
+        const changed = await changesOfNewScenarios(record, info);
+        const current = get().record;
+        if (current?.info !== record.info) continue;
+        set({
+          record: {
+            ...current,
+            info,
+            ...(changed && {
+              handle: current.handle.withDiffs(changed.diffs),
+              scenarioChanges: changed.scenarioChanges,
+            }),
+          },
+        });
+        const shown = current.scenario;
+        const { switchingScenario } = get();
+        if (
+          shown &&
+          (switchingScenario === null || switchingScenario === shown) &&
+          revisionId(info, shown) !== revisionId(record.info, shown)
+        )
+          get().showScenario(shown, { reload: true });
+        return;
+      }
     },
 
     switchingScenario: null,
@@ -220,6 +233,10 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           const parts = await fetchScenario(reads, info, name);
           signal.throwIfAborted();
           const latest = get().record!;
+          if (revisionId(latest.info, name) !== parts.handle.revision) {
+            get().showScenario(name, { reload: true });
+            return;
+          }
           const shown = withOpen(latest.info, name);
           writeScenarioToUrl(shown, name);
           const handle = record.handle.withRevision(parts.handle.revision);

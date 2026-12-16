@@ -25,6 +25,7 @@ import {
   referenceName,
   saveDraft,
   SaveFailure,
+  SaveMayHaveLanded,
   SaveNeedsConfirmation,
 } from "./draft-save";
 
@@ -393,16 +394,30 @@ describe("adding the changes of a draft to its scenario", () => {
     expect(api.deleteReference, "the user's scenario is never deleted").not.toHaveBeenCalled();
   });
 
-  it("keeps the draft when its answer failed after the reference moved, whoever moved it", async () => {
+  it("asks before saving again when its answer failed after the reference moved, whoever moved it", async () => {
     refuseCommit(new Error("connection lost"));
     api.listRevisions.mockResolvedValue(store([reference("wind", "rev-new")]));
 
-    const failure = (await saveDraft(amending()).catch((error: unknown) => error)) as SaveFailure;
+    const failure = await saveDraft(amending()).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SaveMayHaveLanded);
+    expect((failure as Error).message).toMatch(
+      /connection lost.*may already hold these changes.*a second time/,
+    );
+    expect(api.deleteReference).not.toHaveBeenCalled();
+  });
+
+  it("refuses one operation above the commit size, not only several", async () => {
+    const failure = (await saveDraft(
+      amending({
+        draft: { ...draft([{ ...change, op: "set", value: 3 }]), parent: "wind", amend: true },
+        read: async () => ({ matches: { c1: ["e".repeat(MAX_COMMIT_BYTES + 1000)] }, stored: {} }),
+      }),
+    ).catch((error: unknown) => error)) as SaveFailure;
 
     expect(failure).toBeInstanceOf(SaveFailure);
-    expect(failure.message).toMatch(/connection lost.*may already hold these changes/);
-    expect(failure.kept, "the scenario is listed again").toBe("wind");
-    expect(api.deleteReference).not.toHaveBeenCalled();
+    expect(failure.message).toMatch(/separate drafts/);
+    expect(calls, "nothing was sent").toEqual([]);
   });
 
   it("fails and leaves the scenario alone when its answer failed and the reference did not move", async () => {
