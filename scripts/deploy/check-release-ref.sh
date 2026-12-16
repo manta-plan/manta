@@ -12,8 +12,8 @@
 #
 # The release instance is the VM for which the Deploy workflow sets
 # RELEASE_BRANCH_PREFIX. Its release branches are the branches named with that
-# prefix and a name after it that has no slash: release/mvp-beta-1 or
-# release/mvp-beta-december. The instance takes only commits that are on one of
+# prefix and a name after it that has no slash: release/mvp-beta-A or
+# release/mvp-beta-B. The instance takes only commits that are on one of
 # them, so a commit of a feature branch, or one that main got after the newest
 # release branch started, cannot reach it through a wrong `ref` input. The
 # check looks at the commit and not at the name typed into `ref`, so a tag on a

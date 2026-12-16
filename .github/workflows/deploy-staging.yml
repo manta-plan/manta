@@ -8,6 +8,11 @@ name: Deploy staging
 # staging.manta-plan.org, through deploy.yml. Creating such a branch is a push
 # too, so a new release branch reaches staging by itself.
 #
+# Every deployment from here deletes the instance's data and its user accounts
+# first, so staging starts each time as a new instance does. A deployment to
+# staging that someone starts by hand, with the Deploy workflow, resets only
+# what its form ticks.
+#
 # The GCP project, the zone and the machine type are fixed here, not taken
 # from the repository variables. Usage is in
 # docs/contributing/test-deployment.md, under "The staging instance".
@@ -40,4 +45,6 @@ jobs:
       gcp_zone: us-central1-b
       machine_type: c4-highmem-4
       ref: ${{ github.sha }}
+      reset_data: true
+      reset_accounts: true
     secrets: inherit

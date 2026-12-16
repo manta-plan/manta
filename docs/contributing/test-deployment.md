@@ -217,7 +217,7 @@ A new instance needs no reset: set both secrets before its first deployment, as 
 ## The release instance
 
 The VM `app` is the release instance: the one that others rely on.
-Its release branches are the branches named `release/mvp-beta-` and a name of your choice, such as `release/mvp-beta-1`.
+Its release branches are the branches named `release/mvp-beta-` and a name of your choice, such as `release/mvp-beta-A` for the first release and `release/mvp-beta-B` for the second.
 The Deploy workflow treats `app` differently from every other VM in two ways:
 
 - It deploys to `app` only commits that are on a release branch.
@@ -267,16 +267,24 @@ git push origin <branch of the fix>
 The VM `staging` follows the release branches: [`deploy-staging.yml`](https://github.com/manta-plan/manta/blob/main/.github/workflows/deploy-staging.yml) runs the Deploy workflow on every push to a branch named `release/mvp-beta-*` and deploys the pushed commit to `staging.manta-plan.org`.
 Creating a release branch is such a push, so a new release branch reaches `staging` by itself, and reaches `app` only when someone deploys it there.
 
-The workflow file fixes three inputs, so `staging` does not follow the repository variables for them:
+The workflow file fixes five inputs:
 
-| Input          | Value            |
-| -------------- | ---------------- |
-| `gcp_project`  | `manta-mvp-beta` |
-| `gcp_zone`     | `us-central1-b`  |
-| `machine_type` | `c4-highmem-4`   |
+| Input            | Value            |
+| ---------------- | ---------------- |
+| `gcp_project`    | `manta-mvp-beta` |
+| `gcp_zone`       | `us-central1-b`  |
+| `machine_type`   | `c4-highmem-4`   |
+| `reset_data`     | ticked           |
+| `reset_accounts` | ticked           |
+
+`staging` therefore does not follow the repository variables for the project, the zone, and the machine type.
+Each of these deployments also deletes the data and the accounts of `staging` first, as [Resetting an instance](#resetting-an-instance) describes, so every release is tested on an instance that starts as a new one does.
+After such a deployment only the admin login can sign in.
+The accounts of the user sheet come back with the next hourly run of the [user sync](https://github.com/manta-plan/manta/blob/main/tools/user-sync/README.md) when `staging` is in `USER_SYNC_INSTANCES`, or when you run the user sync by hand.
+A deployment to `staging` that you start with the Deploy form resets only what you tick there.
 
 Every other input keeps its default.
-To change one of the three, or the branches, edit the file.
+To change one of the five, or the branches, edit the file.
 A push runs the workflow file of the pushed branch, so a change of the file takes effect on the release branches that start after it is on `main`.
 Deployments to the VM queue rather than overlap.
 
