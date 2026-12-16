@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: CC0-1.0
 
 site_name: Manta
-site_description: An open-source energy modelling platform, designed to make cutting-edge energy models accessible to all.
+site_description: An open-source platform, designed to make open-source energy modelling tools accessible to all.
 repo_url: https://github.com/manta-plan/manta
 site_dir: .docs
 edit_uri: edit/main/docs/
