@@ -4,19 +4,20 @@
 
 name: Deploy staging
 
-# Deploys every push to the release branch `release/mvp-beta` to
-# staging.manta-plan.org, through deploy.yml.
+# Deploys every push to a release branch, `release/mvp-beta-*`, to
+# staging.manta-plan.org, through deploy.yml. Creating such a branch is a push
+# too, so a new release branch reaches staging by itself.
 #
 # The GCP project, the zone and the machine type are fixed here, not taken
 # from the repository variables. Usage is in
 # docs/contributing/test-deployment.md, under "The staging instance".
 #
-# A push runs the workflow file of the pushed branch, so the release branch
+# A push runs the workflow file of the pushed branch, so a release branch
 # must contain this file.
 
 on:
   push:
-    branches: [release/mvp-beta]
+    branches: ["release/mvp-beta-*"]
 
 permissions:
   # Write, though nothing here tags: deploy.yml's tag job asks for it, and
