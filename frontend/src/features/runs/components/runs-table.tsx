@@ -10,7 +10,7 @@ import { projectRunHref } from "../../project/lib/project-route";
 import type { ExpandedRunState, RunListItem } from "../types";
 import { formatRunDuration, formatRunStartedAt } from "../utils";
 import { useRunScenarioText } from "../run-scenario";
-import { usePlaybookName } from "../playbook-name";
+import { useRunName } from "../playbook-name";
 import { RunDetailsPanel } from "./run-details-panel";
 import { RunStatusBadge } from "./run-status-badge";
 import { StopRunButton } from "./stop-run-button";
@@ -32,7 +32,7 @@ export function RunsTable({
 }: RunsTableProps) {
   const { projectId } = useParams<{ projectId: string }>();
   const scenarioText = useRunScenarioText();
-  const playbookName = usePlaybookName();
+  const runName = useRunName();
 
   return (
     <div className="overflow-x-auto">
@@ -51,7 +51,8 @@ export function RunsTable({
         <tbody className="divide-surface-700 divide-y">
           {runs.map((run) => {
             const isExpanded = expandedRunId === run.id;
-            const name = playbookName(run.playbook);
+            const name = runName(run);
+            const scenario = scenarioText({ scenario: run.scenario, number: null });
             const expandedRun = expandedRuns[run.id];
 
             return (
@@ -65,13 +66,11 @@ export function RunsTable({
                       {name}
                     </Link>
                     <div className="text-surface-400 mt-1 flex items-center gap-2">
-                      <span>{run.id}</span>
-                      <span aria-hidden="true">/</span>
                       <span>{run.playbook}</span>
-                      {scenarioText(run) === null ? null : (
+                      {scenario === null ? null : (
                         <>
                           <span aria-hidden="true">/</span>
-                          <span>{scenarioText(run)}</span>
+                          <span>{scenario}</span>
                         </>
                       )}
                     </div>

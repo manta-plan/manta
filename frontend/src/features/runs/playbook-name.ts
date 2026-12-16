@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import { useRunsStore } from "./store/runs-store";
+import { runName } from "./utils";
 
 /**
  * The name of the playbook with id `id`, or `id` itself when no playbook in `playbooks` has
@@ -29,4 +30,10 @@ export function useLibraryPlaybooks(): { id: string; name: string }[] {
 export function usePlaybookName(): (id: string) => string {
   const playbooks = useLibraryPlaybooks();
   return (id) => playbookName(playbooks, id);
+}
+
+/** `runName` of a run, by the name of its library playbook. */
+export function useRunName(): (run: { playbook: string; number: number | null }) => string {
+  const name = usePlaybookName();
+  return (run) => runName(name(run.playbook), run.number);
 }

@@ -21,7 +21,7 @@ import { ConfirmDialog } from "../../../components/confirm-dialog";
 import { projectRunHref } from "../../project/lib/project-route";
 import { draftMatchesSearch, getRunsPanelEmptyMessage } from "../run-draft";
 import { useRunScenarioText } from "../run-scenario";
-import { usePlaybookName } from "../playbook-name";
+import { usePlaybookName, useRunName } from "../playbook-name";
 import { formatRunStatus, normalizeRunStatus } from "../status";
 import { splitStatusFilter } from "../status-groups";
 import { useRunsStore } from "../store/runs-store";
@@ -62,6 +62,7 @@ export function RunsPanel() {
   const runs = useRunsStore((s) => s.runs);
   const scenarioText = useRunScenarioText();
   const playbookName = usePlaybookName();
+  const runName = useRunName();
   const runsTotal = useRunsStore((s) => s.runsTotal);
   const runsOffset = useRunsStore((s) => s.runsOffset);
   const runsError = useRunsStore((s) => s.runsError);
@@ -168,12 +169,10 @@ export function RunsPanel() {
                 size={14}
               />
               <div className="min-w-0 flex-1">
-                <div className="text-surface-50 truncate font-medium">
-                  {playbookName(run.playbook)}
-                </div>
+                <div className="text-surface-50 truncate font-medium">{runName(run)}</div>
                 <div className="text-surface-400 truncate text-[11px]">
                   <span className="sr-only">{formatRunStatus(run.status)}. </span>
-                  {subLine(run, scenarioText(run))}
+                  {subLine(run, scenarioText({ scenario: run.scenario, number: null }))}
                 </div>
               </div>
             </Link>

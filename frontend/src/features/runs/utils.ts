@@ -11,6 +11,15 @@ export function shortRunId(uuid: string): string {
   return uuid.slice(0, RUN_ID_LENGTH);
 }
 
+/**
+ * How the Run tab names a run: "Run #4 · Capacity expansion", by the number Inspect gives its
+ * results, then its playbook. A run without a number, such as a draft or a run whose scenario
+ * its data record no longer has, keeps the playbook name alone.
+ */
+export function runName(playbook: string, number: number | null): string {
+  return number === null ? playbook : `Run #${number} · ${playbook}`;
+}
+
 export function formatRunStartedAt(startedAt: string) {
   return format(new Date(startedAt), "MMM d, HH:mm");
 }
