@@ -5,6 +5,7 @@
 import type { CommitLabel, SetOperation } from "./record-server/api";
 import {
   applyChanges,
+  filterScope,
   type DraftAttributeChange,
   type DraftChange,
   type DraftChangeTarget,
@@ -34,7 +35,10 @@ export type StoredAttribute = { constant: number | null } | { series: SeriesBloc
 
 /** What the parent holds, for the changes of a draft. */
 export interface DraftBase {
-  /** Per filter change id: the entities it matches, in the period it holds. */
+  /**
+   * Per filter or list change id: the entities it matches (a list, those of its names the parent
+   * has).
+   */
   matches: Record<string, string[]>;
   /** Per `storedKey`: the value the parent stores; an entity that stores none has no key. */
   stored: Record<string, StoredAttribute>;
@@ -48,13 +52,27 @@ export interface Expansion {
   leftOut: number;
 }
 
-/** The entities a change acts on, in the order the base lists them. */
+/**
+ * The entities a change acts on: its one entity, else those the base lists for it, in that order.
+ */
 export function matchedEntities(
   change: Pick<DraftAttributeChange, "id" | "target">,
   base: DraftBase,
 ): string[] {
   const target: DraftChangeTarget = change.target;
   return target.kind === "entity" ? [target.entity] : (base.matches[change.id] ?? []);
+}
+
+/**
+ * The periods whose snapshots a change rewrites in a series: those of a filter active in them.
+ * Null, for every other change (a list among them), rewrites the whole series. A constant always
+ * changes whole.
+ */
+export function seriesPeriods(change: Pick<DraftAttributeChange, "target">): Set<string> | null {
+  const { target } = change;
+  return target.kind === "filter" && filterScope(target) === "active" && target.periods
+    ? new Set(target.periods)
+    : null;
 }
 
 function chunked<T>(items: readonly T[], size: number): T[][] {
@@ -90,7 +108,7 @@ function setSeries(attribute: string, entity: string, blocks: SeriesBlock[]): Se
     chunked(block.timesteps, MAX_VALUES_PER_OPERATION).map((steps, index): SetOperation => {
       const at: Record<string, CommitLabel | CommitLabel[]> =
         block.period === null
-          ? { entity, snapshot: steps }
+          ? { entity, timestep: steps }
           : { entity, period: block.period, timestep: steps };
       const start = index * MAX_VALUES_PER_OPERATION;
       return {
@@ -106,18 +124,26 @@ function setSeries(attribute: string, entity: string, blocks: SeriesBlock[]): Se
 const finite = (value: number | null): value is number => value !== null && Number.isFinite(value);
 
 /**
- * The series after the change, value by value; null when a value comes out as
- * no finite number, which the session refuses.
+ * The series after the change, value by value, and the blocks it changed: those of `periods`, or
+ * every block when that is null or the record has no periods. Null when a value comes out as no
+ * finite number, which the session refuses.
  */
 function changedSeries(
   blocks: SeriesBlock[],
   change: Pick<DraftAttributeChange, "op" | "value">,
-): SeriesBlock[] | null {
-  const changed = blocks.map((block) => ({
-    ...block,
-    values: block.values.map((value) => applyChanges(value, [change])),
-  }));
-  return changed.every((block) => block.values.every(finite)) ? (changed as SeriesBlock[]) : null;
+  periods: Set<string> | null,
+): { blocks: SeriesBlock[]; changed: SeriesBlock[] } | null {
+  const changing = (period: SeriesBlock["period"]) =>
+    periods === null || period === null || periods.has(String(period));
+  const after = blocks.map((block) =>
+    changing(block.period)
+      ? { ...block, values: block.values.map((value) => applyChanges(value, [change])) }
+      : block,
+  );
+  const changed = after.filter((block) => changing(block.period));
+  return changed.every((block) => block.values.every(finite))
+    ? { blocks: after as SeriesBlock[], changed: changed as SeriesBlock[] }
+    : null;
 }
 
 /**
@@ -125,8 +151,10 @@ function changedSeries(
  * later change on an entity's attribute starts from what the earlier ones
  * left, so a `multiply` after a `set` multiplies the set value. Within one
  * `multiply` or `add`, the constants come first, as one operation, then each
- * series. New-entity changes are not expanded: a draft that has one cannot be
- * saved.
+ * series. A list change rewrites each entity's whole series. A filter change
+ * active in some periods rewrites only their snapshots of a series, so even
+ * its `set` reads the series first (see `seriesPeriods`). New-entity changes
+ * are not expanded: a draft that has one cannot be saved.
  */
 export function expandChanges(changes: DraftChange[], base: DraftBase): Expansion {
   const current = new Map<string, StoredAttribute | undefined>();
@@ -141,8 +169,9 @@ export function expandChanges(changes: DraftChange[], base: DraftBase): Expansio
     if (change.kind !== "attribute") continue;
     const { attribute, op, value } = change;
     const entities = matchedEntities(change, base);
+    const periods = seriesPeriods(change);
 
-    if (op === "set") {
+    if (op === "set" && periods === null) {
       for (const entity of entities) current.set(storedKey(entity, attribute), { constant: value });
       operations.push(...setEntities(attribute, entities, value));
       continue;
@@ -153,10 +182,10 @@ export function expandChanges(changes: DraftChange[], base: DraftBase): Expansio
     for (const entity of entities) {
       const before = stored(entity, attribute);
       if (before && "series" in before) {
-        const blocks = changedSeries(before.series, change);
-        if (blocks) {
-          current.set(storedKey(entity, attribute), { series: blocks });
-          series.push({ entity, blocks });
+        const after = changedSeries(before.series, change, periods);
+        if (after) {
+          current.set(storedKey(entity, attribute), { series: after.blocks });
+          series.push({ entity, blocks: after.changed });
         } else leftOut.add(entity);
       } else {
         const after = applyChanges(before?.constant ?? null, [change]);

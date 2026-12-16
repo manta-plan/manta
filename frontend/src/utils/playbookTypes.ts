@@ -13,8 +13,12 @@ export type PlaybookStepSummary = {
 };
 
 export type PlaybookSummary = {
-  /** The playbook's own name; what POST /v1/runs takes as `playbook`. */
+  /** The stem of the playbook's filename, e.g. "capacity-expansion": what POST /v1/runs takes. */
+  id: string;
+  /** The name to show people, e.g. "Long-term planning". */
   name: string;
+  /** One sentence on what the playbook does. Empty when the playbook has none. */
+  description: string;
   steps: PlaybookStepSummary[];
 };
 
@@ -23,7 +27,7 @@ export type ListPlaybooksResponse = {
   total: number;
 };
 
-// ── GET /v1/playbooks/{name} ────────────────────────────────────────────────
+// ── GET /v1/playbooks/{id} ──────────────────────────────────────────────────
 
 /** The subset of JSON Schema that Pydantic emits for a block's config. */
 export type JsonSchemaType =
@@ -36,6 +40,7 @@ export type JsonSchemaType =
   | "array";
 
 export type JsonSchemaProperty = {
+  "x-enabled-by"?: string;
   type?: JsonSchemaType | JsonSchemaType[];
   /** e.g. `int | None` is [{ type: "integer" }, { type: "null" }]. */
   anyOf?: JsonSchemaProperty[];
@@ -76,12 +81,27 @@ type InputBase = {
 
 /** One input of a playbook: what a run may set, and what it gets when the run leaves it out. */
 export type InputSpec =
+  | (InputBase & { type: "coordinate"; dim: string; default: string | number | null })
   | (InputBase & { type: "string"; default: string | null })
-  | (InputBase & { type: "number"; default: number | null })
+  | (InputBase & {
+      /** An integer input takes only whole numbers, its bounds included. */
+      type: "number" | "integer";
+      /** The least value a run may give, inclusive; null for no bound. */
+      minimum: number | null;
+      /** The greatest value a run may give, inclusive; null for no bound. */
+      maximum: number | null;
+      default: number | null;
+    })
   | (InputBase & { type: "boolean"; default: boolean | null })
   | (InputBase & {
       type: "choice";
       options: (string | number)[];
+      default: string | number | null;
+    })
+  | (InputBase & {
+      /** A label of the dimension `dim` of the run's data record, such as 2050 of `period`. */
+      type: "coordinate";
+      dim: string;
       default: string | number | null;
     });
 
@@ -112,6 +132,7 @@ export type StepDoc = BlockStepDoc | PlaybookStepDoc;
 /** A playbook as its author wrote it, with the settings the installation sets for every run. */
 export type PlaybookDoc = {
   name: string;
+  description?: string;
   initial_data?: { dims?: string[] };
   inputs: Record<string, InputSpec>;
   steps: StepDoc[];
@@ -124,7 +145,12 @@ export type PlaybookBlock = {
 };
 
 export type PlaybookDetail = {
+  /** The stem of the playbook's filename (see PlaybookSummary.id). */
+  id: string;
+  /** The name to show people, e.g. "Long-term planning". */
   name: string;
+  /** One sentence on what the playbook does. Empty when the playbook has none. */
+  description: string;
   /** The inputs a run takes, by name: the playbook's own and those its nested playbooks pass up. */
   inputs: Record<string, InputSpec>;
   /** The settings every run starts from, by step id. The backend merges a run's settings over them. */
@@ -134,7 +160,7 @@ export type PlaybookDetail = {
   blocks: Record<string, PlaybookBlock>;
 };
 
-// ── POST /v1/playbooks/{name}/validate, and the playbook of POST /v1/runs ────
+// ── POST /v1/playbooks/{id}/validate, and the playbook of POST /v1/runs ─────
 
 /** The value of each input a run sets, by input name. One left out takes its default. */
 export type RunInputs = Record<string, unknown>;
@@ -161,6 +187,9 @@ export type PlaybookIssue = {
   setting_path: (string | number)[] | null;
 };
 
+export type StepSelection = Record<string, string | number>;
+export type StepSelections = Record<string, StepSelection>;
+
 export type ValidatePlaybookConfigResponse = {
   valid: boolean;
   issues: PlaybookIssue[];
@@ -168,6 +197,7 @@ export type ValidatePlaybookConfigResponse = {
   skipped_steps: string[][] | null;
   /** The settings each block step that runs receives, by step path. null when not valid. */
   resolved_settings: Record<string, StepSettings> | null;
+  resolved_select: StepSelections | null;
 };
 
 // ── Drawer ──────────────────────────────────────────────────────────────────

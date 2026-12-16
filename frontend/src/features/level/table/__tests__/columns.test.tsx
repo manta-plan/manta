@@ -24,7 +24,7 @@ import {
 } from "../level-columns";
 import { ALL_ENTITIES } from "../../level";
 import type { Manifest } from "../../../project/lib/record-server/types";
-import type { LocationRow, MixedRow } from "../table-queries";
+import { OUTPUT, type LocationRow, type MixedRow } from "../table-queries";
 import type { ColumnFilter } from "../../level-store";
 
 interface Row {
@@ -77,6 +77,19 @@ describe("filter", () => {
     expect(passes(filter, "wind")).toBe(true);
     expect(passes(filter, null)).toBe(true);
     expect(passes(filter, "solar")).toBe(false);
+  });
+
+  it.each([
+    ["offwind*2050", "offwind-dc-2050", true],
+    ["OFFWIND*2050", "DE0 0 offwind-ac-2050 new", true],
+    ["offwind*2050", "offwind-dc-2040", false],
+    ["2050*offwind", "offwind-dc-2050", false],
+    ["wind*wind", "offwind", false],
+    ["*2050", "solar-2050", true],
+    ["*", "solar", true],
+    ["a.c", "abc", false],
+  ])("matches the parts of %s in order in %s: %s", (text, value, expected) => {
+    expect(passes({ kind: "contains", text }, value)).toBe(expected);
   });
 
   it("matches a substring without regard to case", () => {
@@ -256,6 +269,20 @@ const mixed: MixedRow = {
   dispatch_rows: 8760,
 };
 
+describe("member output", () => {
+  it.each([
+    ["Generator", "m.sign * p.value"],
+    ["StorageUnit", "greatest(m.sign * p.value, 0)"],
+    ["Load", "-m.sign * p.value"],
+    ["Link", "p.value"],
+    ["Line", "abs(p.value)"],
+  ])("counts a %s's power at port 0 as %s", (ctype, output) => {
+    expect(OUTPUT[ctype], "one-ports apply their sign, a load's demand counts positive").toBe(
+      output,
+    );
+  });
+});
+
 describe("columns per level", () => {
   it("gives a mixed level its entity columns, capacity and profile; Inspect adds results", () => {
     const build = mixedColumns(context(false), [mixed]);
@@ -320,7 +347,7 @@ describe("columns per level", () => {
     expect(geo.value({ ...mixed, geometry: null })).toBeNull();
   });
 
-  it("makes a location table with a region, buses count and, on Inspect, the price series", () => {
+  it("makes a location table with a region, buses count and, on Inspect, the price and shed series", () => {
     const location: LocationRow = {
       location: "BE0 0",
       buses: [{ bus: "BE0 0", carrier: "AC" }],
@@ -332,6 +359,7 @@ describe("columns per level", () => {
       lines: 1,
       demand_load: "load 1",
       price_bus: "BE0 0",
+      shed_bus: "BE0 0",
     };
     const build = locationColumns(context(false));
     expect(build.map((c) => c.key)).not.toContain("marginal_price");
@@ -345,6 +373,14 @@ describe("columns per level", () => {
       ctype: "Bus",
       attribute: "marginal_price",
     });
+    const shed = inspect.find((c) => c.key === "p_shed")!;
+    expect(shed.header).toBe("p_shed [MW]");
+    expect(shed.series?.(location)).toMatchObject({
+      ctype: "Bus",
+      attribute: "p_shed",
+      unit: "MW",
+    });
+    expect(shed.series?.({ ...location, shed_bus: null })).toBeNull();
   });
 
   it("gives a members table's number columns a cell edit that names the entity and prefills its value", () => {

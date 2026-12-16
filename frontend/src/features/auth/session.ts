@@ -5,6 +5,9 @@
 import { useSyncExternalStore } from "react";
 
 import { clearStoredChats } from "../chat/storage";
+import { checkInstance } from "../deployment/instance";
+import { checkVersion } from "../deployment/version";
+import { clearPersistedResults } from "../project/lib/persisted-results";
 import type { RefreshResponse, TokenResponse } from "./types";
 
 // Access token, refresh token and their expiries live under one key so another
@@ -131,6 +134,7 @@ export function clearSession() {
   }
   // The chat this tab keeps belongs to the user who is leaving.
   clearStoredChats();
+  void clearPersistedResults();
   notifyListeners();
 }
 
@@ -169,6 +173,9 @@ async function runRefresh(staleAccessToken: string): Promise<string | null> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh_token: stored.session.refreshToken }),
   });
+
+  checkInstance(response);
+  checkVersion(response);
 
   if (response.status === 401) {
     // The refresh token is invalid, expired or revoked. Only end the session

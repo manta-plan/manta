@@ -42,6 +42,7 @@ export const RESULT_ATTRIBUTES = new Set([
   "p_internal",
   "spill",
   "marginal_price",
+  "p_shed",
   "v_ang",
   "v_mag_pu",
   "mu",

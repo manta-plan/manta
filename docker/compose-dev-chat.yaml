@@ -16,7 +16,8 @@ name: manta
 
 services:
   # One-shot on every `up`: embeds new and changed docs pages, deletes removed
-  # ones, and skips the rest by their hash, then exits.
+  # ones, and skips the rest by their hash, then exits. The pages are docs/ and
+  # the PyPSA user guide, which it downloads from docs.pypsa.org.
   docs-ingest:
     image: ${MANTA_BACKEND_IMAGE:-manta-backend}:${IMAGE_TAG:-latest}
     command: uv run --no-sync manta-ingest-docs ingest

@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { clearSession, getValidAccessToken, refreshAccessToken } from "../features/auth/session";
+import { checkInstance } from "../features/deployment/instance";
+import { noteRequestFailed } from "../features/deployment/restart";
+import { checkVersion } from "../features/deployment/version";
 import { readNdjson } from "./ndjson";
 
 export function getJson<ResponseBody>(url: string) {
@@ -138,7 +141,19 @@ function sendRequest(url: string, init: RequestInit, accessToken: string | null)
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
-  return fetch(url, { ...init, headers });
+  return fetch(url, { ...init, headers }).then(
+    (response) => {
+      checkInstance(response);
+      checkVersion(response);
+
+      return response;
+    },
+    (error: unknown) => {
+      noteRequestFailed(error);
+
+      throw error;
+    },
+  );
 }
 
 // What an error response says: `detail` is either the message, or a code with a message.

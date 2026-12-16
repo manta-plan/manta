@@ -142,6 +142,8 @@ nav:
       - Playbooks and blocks: user-guide/playbooks.md
   - How-to guides:
       - howto/index.md
+      - Run your first analysis: howto/run-your-first-analysis.md
+      - Create a scenario with changes: howto/create-a-scenario-with-changes.md
       - Start and follow a run: howto/start-and-follow-a-run.md
       - Prepare a framework or workflow: howto/prepare-for-manta.md
       - Prepare a PyPSA model: howto/prepare-pypsa-model.md
@@ -208,6 +210,9 @@ nav:
           - contributing/decisions/0571-answer-the-chat-with-gemini-from-the-docs-and-runs.md
           - contributing/decisions/0616-send-logs-and-metrics-of-a-deployed-instance-to-google-cloud.md
           - contributing/decisions/0637-publish-the-results-of-a-finished-run-as-references.md
+          - contributing/decisions/0640-ask-the-user-to-refresh-after-a-redeployment.md
           - contributing/decisions/0666-let-a-deploy-run-override-the-settings-of-an-instance.md
           - contributing/decisions/0705-reuse-the-output-of-a-block-step-that-ran-before.md
+          - contributing/decisions/0732-identify-a-library-playbook-by-its-file-stem.md
           - contributing/decisions/0755-keep-the-scenario-a-run-was-created-from-on-the-run.md
+          - contributing/decisions/0766-result-aggregation.md

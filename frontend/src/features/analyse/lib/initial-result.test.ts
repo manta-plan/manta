@@ -16,6 +16,7 @@ const revision = (name: string, kind: Revision["kind"], parent: string | null): 
   description: "",
   open: false,
   results: [],
+  aggregation: null,
 });
 
 const info = {

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
@@ -15,7 +16,7 @@ describe("investment period selection", () => {
   function recordWithPeriods(attributes = ["p"]) {
     const handle = new RecordHandle("project", "store", "revision", new Map());
     vi.spyOn(handle, "serverQuery")
-      .mockResolvedValueOnce([{ type: "STRUCT(period INTEGER, timestep TIMESTAMP)" }])
+      .mockResolvedValueOnce([{ periods: true }])
       .mockResolvedValueOnce([{ period: "2030" }, { period: "2040" }, { period: "2050" }]);
     vi.spyOn(handle, "register").mockResolvedValue({
       kind: "view",
@@ -23,7 +24,7 @@ describe("investment period selection", () => {
       prefix: handle.prefix,
       views: { attributes },
       manifest: {},
-    });
+    } as unknown as ViewRegistration);
     return handle;
   }
 
@@ -78,10 +79,10 @@ describe("investment period selection", () => {
     expect(handle.register).not.toHaveBeenCalled();
   });
 
-  it("keeps the single time window for plain timestamps", async () => {
+  it("keeps the single time window without investment periods", async () => {
     const handle = new RecordHandle("project", "store", "revision", new Map());
     vi.spyOn(handle, "serverQuery")
-      .mockResolvedValueOnce([{ type: "TIMESTAMP" }])
+      .mockResolvedValueOnce([{ periods: false }])
       .mockResolvedValueOnce([{ period: NO_PERIOD }]);
     const periods = await loadPeriods(handle, "result");
     expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);

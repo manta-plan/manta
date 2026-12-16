@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { LuChevronRight, LuCircleDot, LuLayers, LuMapPin } from "react-icons/lu";
+import { AggregationMark } from "../analyse/components/aggregation-mark";
 import { useShownData } from "../project/lib/record-data";
 import { getEntityListItem } from "../project/lib/record-server/queries";
 import type { InspectResult } from "../project/lib/record-results";
@@ -96,6 +97,7 @@ export function LevelPage({
 // ------------------------------------------------------------ Page head
 
 function PageHead() {
+  const { result } = useLevelPage();
   return (
     <header className="border-surface-700 bg-surface-800 flex shrink-0 flex-col gap-1.5 border-b px-4 pt-2.5 pb-3">
       <Breadcrumb />
@@ -107,6 +109,7 @@ function PageHead() {
           <Title />
           <CountPill />
           <SourceNote />
+          {result && <AggregationMark result={result.id} labelled />}
         </div>
         <div className="ml-auto flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2">
           <PeriodControl />
@@ -400,12 +403,14 @@ function SourceNote() {
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (
-    <span className="text-surface-500 min-w-0 truncate text-[11px]">
+    <span
+      className={`text-surface-500 min-w-0 truncate text-[11px] ${shown?.aggregation ? "flex-1" : ""}`}
+    >
       Inputs from <span className="text-surface-300">{inputs}</span>
       {stage === "inspect" && result && (
         <>
           {" "}
-          · results of <span className="text-surface-300">{result.label}</span>
+          · Results of: <span className="text-surface-300">{result.label}</span>
         </>
       )}
     </span>

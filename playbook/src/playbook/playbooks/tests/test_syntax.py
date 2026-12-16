@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import re
+
 import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
@@ -44,6 +46,10 @@ def test_each_kind_of_step_is_told_apart():
     assert isinstance(partition, BlockStepDoc)
 
 
+def test_a_playbook_without_a_description_has_an_empty_one():
+    assert PlaybookDoc.model_validate(one_step({"id": "a", "block": "b"})).description == ""
+
+
 @pytest.mark.parametrize("member", ["w1", 2050, "${{ inputs.period }}", "w${{ inputs.week }}"])
 @pytest.mark.parametrize("kind", [{"block": "b"}, {"playbook": "c"}])
 def test_a_step_selects_a_member_as_written(kind, member):
@@ -57,6 +63,7 @@ def test_a_step_selects_a_member_as_written(kind, member):
     [
         pytest.param({"name": "x", "steps": []}, id="no-steps"),
         pytest.param({"name": "x", "steps": [{"id": "a", "block": "b"}], "extra": 1}, id="extra"),
+        pytest.param({"name": "", "steps": [{"id": "a", "block": "b"}]}, id="empty-name"),
         pytest.param(one_step({"id": "a"}), id="step-runs-nothing"),
         pytest.param(one_step({"id": "a", "block": "b", "playbook": "c"}), id="block-and-playbook"),
         pytest.param(one_step({"id": "a", "block": "b", "inputs": "inherit"}), id="block-inherit"),
@@ -97,6 +104,21 @@ def test_a_step_selects_a_member_as_written(kind, member):
         pytest.param(one_input({"type": "string", "default": 1}), id="string-default-number"),
         pytest.param(one_input({"type": "number", "default": "3"}), id="number-default-string"),
         pytest.param(one_input({"type": "number", "default": True}), id="number-default-bool"),
+        pytest.param(one_input({"type": "integer", "default": 730.5}), id="integer-default-half"),
+        pytest.param(one_input({"type": "integer", "default": 730.0}), id="integer-default-float"),
+        pytest.param(one_input({"type": "integer", "default": True}), id="integer-default-bool"),
+        pytest.param(one_input({"type": "integer", "minimum": 1.5}), id="integer-minimum-fraction"),
+        pytest.param(
+            one_input({"type": "number", "minimum": float("nan")}), id="number-minimum-nan"
+        ),
+        pytest.param(
+            one_input({"type": "number", "maximum": float("inf")}), id="number-maximum-inf"
+        ),
+        pytest.param(one_input({"type": "number", "minimum": True}), id="number-minimum-bool"),
+        pytest.param(
+            one_input({"type": "list", "items": {"type": "integer"}, "default": [1, 2.5]}),
+            id="list-default-entry-not-integer",
+        ),
         pytest.param(one_input({"type": "boolean", "default": "yes"}), id="boolean-default-string"),
         pytest.param(one_input({"type": "choice", "options": ["a", True]}), id="choice-bool"),
         pytest.param(
@@ -173,9 +195,55 @@ def test_a_malformed_document_is_refused(doc):
 
 
 @pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        (
+            {"type": "number", "minimum": 5, "maximum": 1},
+            "`minimum` 5 is greater than `maximum` 1. Swap them, or change one of them.",
+        ),
+        (
+            {"type": "number", "minimum": 1, "default": 0},
+            "`default` does not fit the input: 0 is less than the minimum 1. "
+            "Change `default`, or the keys it must fit.",
+        ),
+        (
+            {"type": "number", "maximum": 10, "default": 10.5},
+            "`default` does not fit the input: 10.5 is greater than the maximum 10.",
+        ),
+        (
+            {"type": "integer", "minimum": 5, "maximum": 1},
+            "`minimum` 5 is greater than `maximum` 1. Swap them, or change one of them.",
+        ),
+        (
+            {"type": "integer", "maximum": 1000, "default": 1001},
+            "`default` does not fit the input: 1001 is greater than the maximum 1000.",
+        ),
+        (
+            {"type": "number", "default": float("inf")},
+            "`default` does not fit the input: inf is not a number.",
+        ),
+        (
+            {"type": "list", "items": {"type": "number", "minimum": 1}, "default": [0]},
+            "`default` entry 0 does not fit the input: 0 is less than the minimum 1.",
+        ),
+        (
+            {"type": "choice", "options": ["a"], "default": "b"},
+            "`default` does not fit the input: 'b' is not one of ['a'].",
+        ),
+    ],
+)
+def test_a_default_that_does_not_fit_is_refused_with_what_to_change(spec, message):
+    with pytest.raises(ValidationError, match=re.escape(message)):
+        PlaybookDoc.model_validate(one_input(spec))
+
+
+@pytest.mark.parametrize(
     ("spec", "field", "value"),
     [
         ({"type": "number", "default": 3}, "default", 3),
+        ({"type": "number", "minimum": 1, "maximum": 1000, "default": 1000}, "maximum", 1000),
+        ({"type": "integer", "minimum": 1, "maximum": 1000, "default": 730}, "default", 730),
+        ({"type": "list", "items": {"type": "integer"}, "default": [1, 2]}, "default", [1, 2]),
         ({"type": "choice", "options": [1, 2.5, "a"], "default": 1}, "options", [1, 2.5, "a"]),
         ({"type": "coordinate", "dim": "period", "default": 2050}, "default", 2050),
         ({"type": "list", "items": {"type": "number"}, "default": [1, 2.5]}, "default", [1, 2.5]),

@@ -14,6 +14,7 @@ import { itemHeight } from "../lib/dashboard-layout";
 import {
   CARRIER_GROUPS,
   DAYS_IN_YEAR,
+  MONTHS_IN_YEAR,
   WEEKS_IN_YEAR,
   FILTER_CONTROL_LABELS,
   FILTER_DIMENSIONS,
@@ -22,6 +23,7 @@ import {
   MAX_CHIPS,
   controlAvailable,
   dayLabel,
+  monthLabel,
   fittingControl,
   parseTimeRange,
   toggleSelection,
@@ -91,6 +93,13 @@ function useDimensionOptions(dimension: FilterDimension, resultId: string): Dime
         Array.from({ length: WEEKS_IN_YEAR }, (_, index) => ({
           value: String(index + 1),
           label: weekLabel(index + 1),
+        })),
+      );
+    case "month":
+      return ready(
+        Array.from({ length: MONTHS_IN_YEAR }, (_, index) => ({
+          value: String(index + 1),
+          label: monthLabel(index + 1),
         })),
       );
     case "bus_carrier":

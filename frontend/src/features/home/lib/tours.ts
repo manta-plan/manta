@@ -19,7 +19,7 @@ export function startHomeTour(onStarted?: () => void) {
         'Manta is a work in progress. See <a href="https://manta-plan.org/" target="_blank" rel="noreferrer">our website</a> for plans and the roadmap.',
       ),
       document.querySelector('[data-tour="example-project"]')
-        ? tourStep("example-project", "Projects", "Click the example project to get started.")
+        ? tourStep("example-project", "Projects", "Open this project to get started.")
         : tourStep("home-nav-projects", "Projects", "Open Projects to see your projects."),
     ],
     onStarted,

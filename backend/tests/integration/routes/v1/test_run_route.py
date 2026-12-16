@@ -97,7 +97,7 @@ def _create_run(
     payload = {
         "project_uuid": project_uuid,
         "playbook": {
-            "name": _LIBRARY_PLAYBOOK,
+            "id": _LIBRARY_PLAYBOOK,
             "inputs": inputs or {},
             "settings": settings or {},
         },
@@ -330,7 +330,7 @@ def test_create_run_with_unknown_playbook_returns_404(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": "does-not-exist"},
+            "playbook": {"id": "does-not-exist"},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -355,7 +355,7 @@ def test_create_run_with_another_projects_store_returns_403(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": other_project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -380,7 +380,7 @@ def test_create_run_with_unknown_revision_returns_404(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             "data_record": {**data_record, "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -407,7 +407,7 @@ def test_create_run_refuses_inputs_with_issues_with_a_422(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "greenfield"}},
+            "playbook": {"id": _LIBRARY_PLAYBOOK, "inputs": {"expansion_mode": "greenfield"}},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -447,7 +447,7 @@ def test_create_run_beyond_the_users_active_run_limit_returns_429(
     payloads = [
         {
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         }
         for project_uuid in projects
@@ -533,7 +533,7 @@ def test_cancel_run_stops_the_users_active_runs_and_frees_their_slots(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             **example_store(project_uuid),
         },
         headers=headers,
@@ -912,7 +912,7 @@ def test_run_endpoints_require_authentication(app_server: str) -> None:
         f"{app_server}/v1/runs",
         json={
             "project_uuid": project_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
     )
@@ -950,7 +950,7 @@ def test_run_endpoints_reject_malformed_uuid(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": "not-a-uuid",
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
         headers=headers,
@@ -1027,7 +1027,7 @@ def test_run_endpoints_return_404_for_unknown_ids(
         f"{app_server}/v1/runs",
         json={
             "project_uuid": unknown_uuid,
-            "playbook": {"name": _LIBRARY_PLAYBOOK},
+            "playbook": {"id": _LIBRARY_PLAYBOOK},
             "data_record": {"store_url": "s3://unused/record", "revision_uuid": str(uuid4())},
         },
         headers=headers,

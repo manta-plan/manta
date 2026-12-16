@@ -12,6 +12,7 @@ import type {
   PlaybookSummary,
   RunInputs,
   RunSettings,
+  StepSelections,
   StepSettings,
 } from "../../../utils/playbookTypes";
 import {
@@ -74,6 +75,12 @@ export function getDraftStartError(state: RunsState, draftId: string) {
   return state.startError?.draftId === draftId ? state.startError : null;
 }
 
+function clearDraftResolution(state: RunsState, id: string) {
+  const { [id]: _settings, ...resolvedSettings } = state.resolvedSettings;
+  const { [id]: _selection, ...draftSelections } = state.draftSelections;
+  return { resolvedSettings, draftSelections };
+}
+
 export type RunsState = {
   /** The project the Run tab is open in; null until init. */
   projectId: string | null;
@@ -114,6 +121,7 @@ export type RunsState = {
    * none of the steps when the check gave no plan.
    */
   draftSkippedSteps: Record<string, string[]>;
+  draftSelections: Record<string, StepSelections | null>;
   /** The issues that leave each draft without a plan, by draft id; [] when it has a plan. */
   draftPlanIssues: Record<string, PlaybookIssue[]>;
   /**
@@ -124,7 +132,7 @@ export type RunsState = {
    * failed, and none of the steps when the check gave no plan.
    */
   resolvedSettings: Record<string, RunSettings>;
-  /** Preselected in the New Run panel: a scenario's name and a playbook's name. */
+  /** Preselected in the New Run panel: a scenario's name and a playbook's id. */
   selectedScenario: string | null;
   selectedPlaybook: string | null;
   /** Moves on each time the panel opens, so its form starts again. */
@@ -153,7 +161,7 @@ export type RunsState = {
   lookUpRun: (runId: string) => Promise<void>;
 
   loadPlaybooks: () => Promise<void>;
-  loadPlaybookDetail: (name: string) => Promise<void>;
+  loadPlaybookDetail: (id: string) => Promise<void>;
 
   prepareNewRun: (selection?: { scenario?: string | null; playbook?: string | null }) => void;
   createDraft: (input: NewDraftInput) => RunDraft;
@@ -306,6 +314,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
 
     drafts: loadDrafts(),
     draftSkippedSteps: {},
+    draftSelections: {},
     draftPlanIssues: {},
     resolvedSettings: {},
     selectedScenario: null,
@@ -548,12 +557,12 @@ export const useRunsStore = create<RunsState>((set, get) => {
         const response = await listPlaybooks();
 
         // A saved draft of a playbook that is gone cannot be run: drop it.
-        const names = new Set(response.items.map((item) => item.name));
+        const ids = new Set(response.items.map((item) => item.id));
 
         set((state) => ({
           playbooks: response.items,
           playbooksStatus: "ready",
-          drafts: state.drafts.filter((draft) => names.has(draft.playbook)),
+          drafts: state.drafts.filter((draft) => ids.has(draft.playbook)),
         }));
       } catch (error) {
         set({
@@ -563,27 +572,27 @@ export const useRunsStore = create<RunsState>((set, get) => {
       }
     },
 
-    loadPlaybookDetail: async (name) => {
-      if (get().playbookDetails[name] !== undefined || detailRequests.has(name)) {
+    loadPlaybookDetail: async (id) => {
+      if (get().playbookDetails[id] !== undefined || detailRequests.has(id)) {
         return;
       }
 
-      detailRequests.add(name);
+      detailRequests.add(id);
 
       set((state) => {
-        const { [name]: _cleared, ...errors } = state.playbookDetailErrors;
+        const { [id]: _cleared, ...errors } = state.playbookDetailErrors;
 
         return { playbookDetailErrors: errors };
       });
 
       try {
-        const detail = await getPlaybook(name);
+        const detail = await getPlaybook(id);
 
         set((state) => {
-          const { [name]: _found, ...missingPlaybooks } = state.missingPlaybooks;
+          const { [id]: _found, ...missingPlaybooks } = state.missingPlaybooks;
 
           return {
-            playbookDetails: { ...state.playbookDetails, [name]: detail },
+            playbookDetails: { ...state.playbookDetails, [id]: detail },
             missingPlaybooks,
           };
         });
@@ -593,14 +602,14 @@ export const useRunsStore = create<RunsState>((set, get) => {
         set((state) => ({
           playbookDetailErrors: {
             ...state.playbookDetailErrors,
-            [name]: toMessage(error, "Failed to load playbook."),
+            [id]: toMessage(error, "Failed to load playbook."),
           },
           missingPlaybooks: isMissing
-            ? { ...state.missingPlaybooks, [name]: true }
+            ? { ...state.missingPlaybooks, [id]: true }
             : state.missingPlaybooks,
         }));
       } finally {
-        detailRequests.delete(name);
+        detailRequests.delete(id);
       }
     },
 
@@ -628,12 +637,10 @@ export const useRunsStore = create<RunsState>((set, get) => {
     setDraftInputs: (id, inputs) =>
       set((state) => {
         // Resolved for the old inputs: the plan of the new inputs resolves them again.
-        const { [id]: _dropped, ...resolvedSettings } = state.resolvedSettings;
-
         return {
           // The plan and Start compare the inputs object to tell a draft edited meanwhile.
           drafts: state.drafts.map((draft) => (draft.id === id ? { ...draft, inputs } : draft)),
-          resolvedSettings,
+          ...clearDraftResolution(state, id),
           startError: null,
         };
       }),
@@ -677,6 +684,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
             ...state.draftSkippedSteps,
             [id]: skippedSteps === null ? [] : toSkippedStepIds(skippedSteps),
           },
+          draftSelections: { ...state.draftSelections, [id]: result.resolved_select },
           draftPlanIssues: {
             ...state.draftPlanIssues,
             [id]: skippedSteps === null ? toPlanIssues(result.issues) : [],
@@ -692,10 +700,7 @@ export const useRunsStore = create<RunsState>((set, get) => {
         }
 
         // The check itself failed: the flow keeps its plan, and Start checks the draft again.
-        set((state) => {
-          const { [id]: _dropped, ...resolvedSettings } = state.resolvedSettings;
-          return { resolvedSettings };
-        });
+        set((state) => clearDraftResolution(state, id));
       }
     },
 

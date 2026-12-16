@@ -95,9 +95,9 @@ While a user prepares a run, the backend starts no flow run and no solver.
 It serves everything from the catalogue, without importing a block.
 
 `GET /v1/playbooks` lists the playbooks `playbook-library` ships.
-`GET /v1/playbooks/{playbook_name}` returns one: its inputs, its default settings, its steps as written in the playbook, and the summary and settings schema of each block.
+`GET /v1/playbooks/{playbook_id}` returns one: its inputs, its default settings, its steps as written in the playbook, and the summary and settings schema of each block.
 
-`POST /v1/playbooks/{playbook_name}/validate` checks a set of input values and settings and returns every issue it finds.
+`POST /v1/playbooks/{playbook_id}/validate` checks a set of input values and settings and returns every issue it finds.
 It answers with HTTP 200 even when it finds issues, because an editor calls it while the user types, when issues are the expected answer.
 Each issue states its step path and, where one is at fault, its settings path, so an editor can mark the right step and the right field.
 When it finds no issues, it also returns the plan of the run: the steps that the input values leave out and the settings that each remaining block step receives.
@@ -115,7 +115,7 @@ It sends `POST /v1/runs` only once the check finds no issues.
 `POST /v1/runs` does seven things, in this order:
 
 1. It finds the project and refuses a user who does not own it.
-2. It finds the playbook by name in `playbook-library`.
+2. It finds the playbook in `playbook-library` by its id, the stem of its filename.
    The request contains the input values under `playbook.inputs` and the settings of each step under `playbook.settings`, keyed by step path such as `plan/expansion_myopic`.
 3. It merges the playbook's default settings, then the request's settings, into each step's `with` using `apply_settings`.
    Last, it merges the solver threads that [the block CPU limit](orchestration.md#how-much-memory-and-cpu-a-block-may-use) sets.
@@ -285,7 +285,7 @@ A step with no flow run yet has no lines.
 For a name that matches no top-level step of the playbook, the endpoint returns `404`.
 One request returns at most 200 lines, so a caller pages through a log with `?offset=<n>` until a request returns none.
 
-The example run in a new account's Example project has no flow run.
+The example run in a new account's example project has no flow run.
 The backend seeded it from a finished run and keeps a copy in its own database.
 It returns the run's state, steps, and logs from that copy, paged in the same way.
 
