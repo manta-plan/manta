@@ -4,9 +4,11 @@
 
 import { describe, expect, it } from "vitest";
 import type { InspectResult } from "../../project/lib/record-results";
+import type { RecordInfo, Revision } from "../../project/lib/record-server/types";
 import type { GetRunResponse } from "../../runs/types";
+import { formatRunStartedAt } from "../../runs/utils";
 import { newerRun, runName } from "./run-refs";
-import { runsOf } from "./run-source";
+import { runOfResults, runsOf, scenarioRuns } from "./run-source";
 
 const STORE = "model";
 
@@ -35,10 +37,17 @@ const backendRun = (uuid: string, extra: Partial<GetRunResponse> = {}): GetRunRe
   ...extra,
 });
 
+const SUBMITTED = formatRunStartedAt("2026-12-01T10:00:00Z");
+
 const scenarios = [
   { name: "base", label: "Base case" },
   { name: "high", label: "High cost" },
 ];
+
+const blockResult = (id: string, title: string, revision: string): InspectResult => ({
+  ...result(id, "base", revision),
+  label: `Run #1 (step: ${title})`,
+});
 
 const input = (results: InspectResult[], runs: GetRunResponse[]) => ({
   results,
@@ -49,7 +58,7 @@ const input = (results: InspectResult[], runs: GetRunResponse[]) => ({
 });
 
 describe("runsOf", () => {
-  it("lists a result no run wrote with no number, as the record names it", () => {
+  it("lists a result no run wrote with no run details, as the record names it", () => {
     const runs = runsOf(input([result("base/seed", "base", "rev-seed")], []));
     expect(runs).toEqual([
       {
@@ -57,9 +66,10 @@ describe("runsOf", () => {
         scenario: "base",
         scenarioLabel: "Base case",
         label: "base, base/seed",
-        number: null,
+        block: null,
         playbookName: null,
         shortId: null,
+        submittedAt: null,
         finishedAt: null,
         running: false,
       },
@@ -69,7 +79,7 @@ describe("runsOf", () => {
     );
   });
 
-  it("takes the number and finish time of the run that wrote a result", () => {
+  it("takes the playbook, id and times of the run that wrote a result", () => {
     const runs = runsOf(
       input(
         [result("high/overnight", "high", "rev-1")],
@@ -86,13 +96,57 @@ describe("runsOf", () => {
       {
         id: "high/overnight",
         scenario: "high",
-        number: 3,
         playbookName: "Long-term planning",
         shortId: "1a2b3c4d",
+        submittedAt: "2026-12-01T10:00:00Z",
         finishedAt: "2026-12-01T10:30:00Z",
       },
     ]);
-    expect(runName(runs[0])).toBe("High cost #3 (Long-term planning, run 1a2b3c4d)");
+    expect(runName(runs[0])).toBe(`High cost, ${SUBMITTED} (Long-term planning, 1a2b3c4d)`);
+  });
+
+  it.each([
+    ["the id their names end with", "-1a2b3c4d", "rev-dispatch"],
+    ["its number, as an example record's results do", "", null],
+  ])("lists every block result of a run under the run, found by %s", (_, suffix, linked) => {
+    const runs = runsOf(
+      input(
+        [
+          blockResult(`base/overnight${suffix}`, "Overnight capacity expansion", "rev-overnight"),
+          blockResult(`base/dispatch${suffix}`, "Rolling horizon dispatch", "rev-dispatch"),
+        ],
+        [backendRun("1a2b3c4d-0000-4000-8000-000000000000", { result_revision_uuid: linked })],
+      ),
+    );
+    expect(runs.map(runName)).toEqual([
+      `Base case, ${SUBMITTED} (Long-term planning, Overnight capacity expansion, 1a2b3c4d)`,
+      `Base case, ${SUBMITTED} (Long-term planning, Rolling horizon dispatch, 1a2b3c4d)`,
+    ]);
+  });
+
+  it("names a result after the run its name ends with, before the run linked to its revision", () => {
+    const ids = ["5e6f7a8b", "1a2b3c4d"];
+    const runs = runsOf(
+      input(
+        ids.map((id) => blockResult(`base/expansion-${id}`, "Expansion", "rev-shared")),
+        ids.map((id) =>
+          backendRun(`${id}-0000-4000-8000-000000000000`, { result_revision_uuid: "rev-shared" }),
+        ),
+      ),
+    );
+    expect(runs.map((run) => run.shortId)).toEqual(ids);
+  });
+
+  it("keeps a result under its own scenario when the backend gives its run none", () => {
+    const runs = runsOf(
+      input(
+        [blockResult("base/expansion-1a2b3c4d", "Expansion", "rev-1")],
+        [backendRun("1a2b3c4d-0000-4000-8000-000000000000", { scenario: null, number: null })],
+      ),
+    );
+    expect(runs).toMatchObject([
+      { scenario: "base", scenarioLabel: "Base case", shortId: "1a2b3c4d" },
+    ]);
   });
 
   it("names the playbook by its id when the library has no such playbook", () => {
@@ -119,9 +173,10 @@ describe("runsOf", () => {
         scenario: "base",
         scenarioLabel: "Base case",
         label: "Base case",
-        number: 2,
+        block: null,
         playbookName: "Long-term planning",
         shortId: "going",
+        submittedAt: "2026-12-01T10:00:00Z",
         finishedAt: null,
         running: true,
       },
@@ -147,5 +202,76 @@ describe("runsOf", () => {
     expect(newerRun(runs, "base/seed")?.id, "the run after a seeded result is newer").toBe(
       "base/new",
     );
+  });
+});
+
+describe("runOfResults", () => {
+  const ours = backendRun("1a2b3c4d-0000-0000-0000-000000000000", { number: 2 });
+  const first = backendRun("5e6f7a8b-0000-0000-0000-000000000000");
+  const elsewhere = backendRun("9c9c9c9c-0000-0000-0000-000000000000", {
+    data_record: { store_url: "s3://manta/p/other", revision_uuid: "r0" },
+  });
+  const linked = backendRun("0d0d0d0d-0000-0000-0000-000000000000", {
+    scenario: "high",
+    result_revision_uuid: "rev-1",
+  });
+  const runs = [elsewhere, first, ours, linked];
+
+  it.each([
+    ["the run its results' names end with", { number: 7, runId: "1a2b3c4d" }, "base", ours],
+    ["the scenario's run of its number, without an id", { number: 1, runId: null }, "base", first],
+    ["no run of another scenario", { number: 2, runId: null }, "high", undefined],
+    [
+      "no run with a result of its own, without an id",
+      { number: 1, runId: null },
+      "high",
+      undefined,
+    ],
+    ["no run of another store", { number: 1, runId: "9c9c9c9c" }, "base", undefined],
+    ["no run for a result that names none", { number: null, runId: null }, "base", undefined],
+  ])("finds %s", (_, group, scenario, expected) => {
+    expect(runOfResults(group, scenario, STORE, runs)).toBe(expected);
+  });
+});
+
+describe("scenarioRuns", () => {
+  const revision = (name: string, label: string, extra: Partial<Revision> = {}): Revision => ({
+    name,
+    id: `id-${name}`,
+    parent: "base",
+    kind: "result",
+    label,
+    description: "",
+    open: false,
+    results: [],
+    aggregation: null,
+    ...extra,
+  });
+  const info = {
+    id: STORE,
+    revisions: [
+      revision("base", "Base case", { parent: null, kind: "scenario" }),
+      revision("base/old", "Base case, old"),
+      revision("base/expansion-5e6f7a8b", "Run #1 (step: Expansion)"),
+      revision("base/expansion-1a2b3c4d", "Run #2 (step: Expansion)"),
+      revision("base/dispatch-1a2b3c4d", "Run #2 (step: Dispatch)"),
+    ],
+  } as RecordInfo;
+  const first = backendRun("5e6f7a8b-0000-0000-0000-000000000000");
+  const second = backendRun("1a2b3c4d-0000-0000-0000-000000000000", {
+    number: 2,
+    created_at: "2026-12-02T10:00:00Z",
+  });
+
+  it("lists a scenario's results by run, newest run first, then the results no run wrote", () => {
+    const listed = scenarioRuns(info, "base", [first, second]).map(({ group, run }) => [
+      run?.uuid,
+      group.results.map(({ revision: result }) => result.name),
+    ]);
+    expect(listed).toEqual([
+      [second.uuid, ["base/expansion-1a2b3c4d", "base/dispatch-1a2b3c4d"]],
+      [first.uuid, ["base/expansion-5e6f7a8b"]],
+      [undefined, ["base/old"]],
+    ]);
   });
 });

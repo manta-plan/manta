@@ -15,6 +15,16 @@ export function formatRunStartedAt(startedAt: string) {
   return format(new Date(startedAt), "MMM d, HH:mm");
 }
 
+const SUBMITTED_FORMAT = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "long",
+});
+
+/** When a run was submitted, with the year and the viewer's time zone. */
+export function formatRunSubmittedAt(createdAt: string): string {
+  return SUBMITTED_FORMAT.format(new Date(createdAt));
+}
+
 /**
  * The whole seconds between a run's start and its end, or until `now` for a run that has
  * not ended. null for a run that has not started.
