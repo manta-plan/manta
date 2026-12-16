@@ -97,13 +97,14 @@ A 409 makes the frontend show that the project changed while saving and tell the
 A commit whose connection failed may have succeeded.
 The frontend then lists the references.
 When the scenario's reference moved past the revision it held, the commit may have landed, or another tab may have moved the reference, and nothing tells the two apart.
-The draft stays, and the failure tells the user that the scenario may already hold the changes, to reload the page, and to delete the draft or save it again after looking.
+The draft stays, the scenario is shown as it is now, and the draft row asks before it saves again, because saving again would add the changes a second time.
 In every other failure the scenario is as it was, so the draft stays with the failure shown on it.
+A draft cannot be changed while it is being saved, because a change made then would go with the draft when the save ends.
 
 **After the save.**
-The frontend removes the draft, lists the references again, and reads the scenario at its new revision.
-Because the scenario may be the one that is shown, the read must not be skipped when the name is the same.
-`showScenario` therefore takes a request to read the scenario again, which the save uses to open the revision that the reference now points to.
+The frontend removes the draft and lists the references again.
+When the refresh finds that the shown scenario's reference moved, it reads the scenario again at the new revision, which `showScenario` skips for a scenario that is already shown unless it is asked to.
+A scenario switch that began before the refresh checks, when it ends, that it read the revision the record now names, and reads again when it did not.
 The change rows, counts, and figures of the scenario come from that revision.
 
 **What does not follow.**
@@ -119,4 +120,4 @@ The Run and Analyse pages already name a run by its stored scenario, so they sta
 - An edit is final: the only way back is a new scenario made from an earlier revision, which the web app cannot do yet.
 - A scenario and the runs and scenarios made from it can differ from each other after an edit, but nothing in the web app says so.
   Revisit this when a user mistakes one for the other, for example by marking a run whose scenario has moved on.
-- The frontend changes: the draft slice, the Build tab's scenario rows and draft panel, the save in `draft-save.ts`, and `showScenario`.
+- The frontend changes: the draft slice, the Build tab's scenario rows and draft panel, the save in `draft-save.ts`, and the record slice's refresh and `showScenario`.
