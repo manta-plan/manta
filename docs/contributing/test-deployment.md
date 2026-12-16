@@ -228,7 +228,7 @@ The Deploy workflow treats `app` differently from every other VM in two ways:
   The numbers continue from one release branch to the next, so `app` has one list of tags.
   A commit that already has such a tag gets no second one.
 
-To deploy, run the workflow with `vm_name` set to `app` and `ref` set to a release branch.
+To deploy, run the workflow with `vm_name` set to `app` and `ref` set to a release branch (in most cases, you'll also want to enable `reset_data`).
 To roll back, set `ref` to the tag of an earlier deployment, which you find in the list of tags:
 
 ```bash
