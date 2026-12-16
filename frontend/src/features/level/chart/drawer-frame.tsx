@@ -7,9 +7,9 @@ import { FullscreenButton } from "../fullscreen/fullscreen-button";
 import { useInFullscreen } from "../fullscreen/fullscreen-context";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LuChartLine, LuChevronDown, LuChevronRight, LuMousePointerClick } from "react-icons/lu";
-import { useShownData } from "../../project/lib/record-data";
 import { useLevelPage } from "../level-page-context";
-import { NO_PERIOD, scopeKey } from "../level-sql";
+import { NO_PERIOD, baseScope } from "../level-sql";
+import { useLevelData } from "../use-level-data";
 import { useLevelStore, type ChartDrawerMode } from "../level-store";
 import { loadAxis } from "./chart-sql";
 import { ChartSpaceContext, bodySpace } from "./use-chart-height";
@@ -136,21 +136,7 @@ function ModeSwitch({ mode, statisticsOn }: { mode: ChartDrawerMode; statisticsO
 function PeriodNote() {
   const { scope } = useLevelPage();
   const timeWindow = useLevelStore((s) => s.timeWindow);
-  const axis = useShownData(
-    "level-chart-axis",
-    scope
-      ? [
-          scopeKey({
-            ...scope,
-            level: { kind: "all-entities" },
-            locations: [],
-            lines: [],
-            filter: null,
-          }),
-        ]
-      : null,
-    (handle) => loadAxis({ handle, scope: scope! }),
-  );
+  const axis = useLevelData("level-chart-axis", scope && baseScope(scope), [], loadAxis);
   if (!scope) return null;
   const hourly = axis.status === "ready" && axis.data.weights.every((weight) => weight === 1);
   const resolution =

@@ -33,6 +33,9 @@ export const DEFAULT_CARRIER_ROLES: CarrierRoles = {
   shedding: "load",
 };
 
+/** The carrier shed load is shown as, beside the carriers that supply. */
+export const LOAD_SHEDDING = "Load shedding";
+
 const STORAGE_KEY = "manta.analyse.carrier-roles";
 
 const listeners = new Set<() => void>();

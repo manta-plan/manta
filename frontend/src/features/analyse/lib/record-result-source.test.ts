@@ -221,7 +221,7 @@ describe("the latest period condition", () => {
 });
 
 describe("built-in queries per result", () => {
-  it("reads load_shed from a run that declares p_shed and no rows from one that doesn't", async () => {
+  it("read p_shed from a run that declares it and no rows from one that doesn't", async () => {
     const declared: Record<string, string[]> = { shed: ["p", "p_shed"], plain: ["p"] };
     api.putRegistration.mockImplementation(
       async (_project: string, name: string, request: { revision: string }) =>
@@ -233,7 +233,7 @@ describe("built-in queries per result", () => {
     const sqlFor = (revision: string) =>
       reproducingSql(record.withRevision(revision), {
         query: {
-          table: "load_shed",
+          table: "unserved_energy",
           aggregate: "sum",
           groupBy: [],
           where: [],

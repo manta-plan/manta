@@ -8,8 +8,9 @@ import { countryName } from "../../project/lib/record-format";
 import { sqlString } from "../../project/lib/record-server/client";
 import type { RecordHandle } from "../../project/lib/record-server/handle";
 import { parseWktLineString, parseWktPolygonal, type WktPolygonal } from "../../project/lib/wkt";
-import { ALL_ENTITIES, levelPageId, type Level } from "../level";
-import { levelCtes, scopeKey, type QueryContext, type LevelQueryScope } from "../level-sql";
+import { levelPageId, type Level } from "../level";
+import { baseScope, levelCtes, type QueryContext, type LevelQueryScope } from "../level-sql";
+import { useLevelData } from "../use-level-data";
 import { NO_SELECTION, type Selection } from "../level-store";
 
 // What the map and the graph read: the record's places (buses, regions,
@@ -43,18 +44,6 @@ export interface BranchRow {
   location1: string;
   capacity: number | null;
   capacity_opt: number | null;
-}
-
-/** The scope with the level's own filters (and the cross-tree filter) off: what the whole map reads. */
-export function baseScope(scope: LevelQueryScope): LevelQueryScope {
-  return {
-    level: ALL_ENTITIES,
-    period: scope.period,
-    timeWindow: scope.timeWindow,
-    locations: [],
-    lines: [],
-    filter: null,
-  };
 }
 
 /** The level without the map's location selection: what the map frames, so a selection never moves it. */
@@ -123,12 +112,13 @@ function loadBranches(context: QueryContext): Promise<BranchRow[]> {
     );
 }
 
+/** What the whole map reads over a period, whatever the time window. */
+export const periodScope = (scope: LevelQueryScope | null): LevelQueryScope | null =>
+  scope && { ...baseScope(scope), timeWindow: null };
+
 /** Branches between locations, active in the period. */
 export function useBranches(scope: LevelQueryScope | null) {
-  const base = scope && baseScope(scope);
-  return useShownData("side-branches", base ? [base.period] : null, (handle) =>
-    loadBranches({ handle, scope: base! }),
-  );
+  return useLevelData("side-branches", periodScope(scope), [], loadBranches);
 }
 
 // ------------------------------------------------------------ Highlight
@@ -182,9 +172,7 @@ export function useHighlight(
   buses: BusRow[] | null,
   branches: BranchRow[] | null,
 ): Highlight | null {
-  const data = useShownData("side-highlight", scope ? [scopeKey(scope)] : null, (handle) =>
-    loadHighlight({ handle, scope: scope! }),
-  );
+  const data = useLevelData("side-highlight", scope, [], loadHighlight);
   const row = data.status === "ready" ? data.data : null;
   const key = levelPageId(level);
   const locations = scope?.locations ?? NONE;
@@ -331,9 +319,7 @@ function loadSites(context: QueryContext): Promise<SiteRow[] | null> {
 
 /** The scope's entities with a location of their own; null when the record has none to give. */
 export function useSites(scope: LevelQueryScope | null) {
-  return useShownData("side-sites", scope ? [scopeKey(scope)] : null, (handle) =>
-    loadSites({ handle, scope: scope! }),
-  );
+  return useLevelData("side-sites", scope, [], loadSites);
 }
 
 /** A LINESTRING's or MULTILINESTRING's points, parts joined end to end: enough to draw a route. */
@@ -392,9 +378,8 @@ async function loadFocus(context: QueryContext, entity: string): Promise<FocusTa
 
 /** Where the entity the table asked about is: its site, its bus's location, a branch's ends. */
 export function useFocusTarget(scope: LevelQueryScope | null, entity: string | null) {
-  const base = scope && baseScope(scope);
-  return useShownData("side-focus", base && entity ? [base.period, entity] : null, (handle) =>
-    loadFocus({ handle, scope: base! }, entity!),
+  return useLevelData("side-focus", periodScope(scope), entity ? [entity] : null, (context) =>
+    loadFocus(context, entity!),
   );
 }
 

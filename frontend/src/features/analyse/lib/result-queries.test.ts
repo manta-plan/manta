@@ -5,11 +5,8 @@
 import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_QUERIES,
-  builtInQuery,
   checkOutput,
   compileQuerySql,
-  isAvailable,
-  queriesFor,
   resolveSnapshotParts,
 } from "./result-queries";
 
@@ -58,10 +55,10 @@ describe("built-in queries", () => {
   it.each(BUILT_IN_QUERIES.map((query) => [query.name, query]))(
     "%s reads no snapshot period for a record without investment periods",
     (_name, query) => {
-      const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, false);
+      const without = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", new Set(), false);
       expect(without).not.toMatch(/snapshot\.period/);
       expect(without).not.toContain("@");
-      const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", undefined, true);
+      const withPeriods = compileQuerySql(`SELECT * FROM ${query.name}`, "rec", new Set(), true);
       expect(withPeriods).not.toContain("@");
     },
   );
@@ -85,22 +82,26 @@ describe("built-in queries", () => {
   });
 
   it("counts every active entity in the one empty period when there are no periods", () => {
-    const sql = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
+    const sql = compileQuerySql("SELECT * FROM capacity", "rec", new Set(), false);
     expect(sql).toContain("y.period IS NULL");
     expect(sql).toContain("SELECT DISTINCT NULL::DOUBLE AS period FROM");
   });
 
-  it("leaves the shedding carrier out of capacity, capacity factor, merit order and capex", () => {
-    for (const name of ["capacity", "capacity_factor", "merit_order", "capex"]) {
-      const sql = BUILT_IN_QUERIES.find((query) => query.name === name)?.sql;
-      if (sql === undefined) continue;
-      expect(sql, `${name} excludes the shedding generators`).toContain(
-        "IS DISTINCT FROM @shedding_carrier",
-      );
-    }
-    const compiled = compileQuerySql("SELECT * FROM capacity", "rec", undefined, false);
-    expect(compiled).toContain("IS DISTINCT FROM 'load'");
+  it.each(["capacity_factor", "merit_order"])("%s leaves the shedding carrier out", (name) => {
+    const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(), false);
+    expect(sql, "these read generators only").toContain("carrier IS DISTINCT FROM 'load'");
   });
+
+  it.each(["capacity", "shedding_balance", "carrier_costs", "component_costs"])(
+    "%s leaves out the shedding generators, not other components of their carrier",
+    (name) => {
+      const sql = compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(), false);
+      expect(sql, "only a generator stands for load shedding").toContain(
+        "NOT (e.ctype = 'Generator' AND e.carrier IS NOT DISTINCT FROM 'load')",
+      );
+      expect(sql, "the carrier alone decides nothing").not.toContain("carrier IS DISTINCT FROM");
+    },
+  );
 
   const sqlOf = (name: string) => BUILT_IN_QUERIES.find((query) => query.name === name)!.sql;
   const INJECTION =
@@ -202,24 +203,72 @@ describe("built-in queries", () => {
   });
 });
 
-describe("queries a result can answer", () => {
-  const loadShed = builtInQuery("load_shed")!;
+describe("load shed", () => {
+  const compile = (name: string, declared: string[], hasPeriods = true) =>
+    compileQuerySql(`SELECT * FROM ${name}`, "rec", new Set(declared), hasPeriods, {
+      variable: [],
+      shedding: "VOLL",
+    });
+
+  it.each(["unserved_energy", "unserved_share", "shedding_balance"])(
+    "%s adds p_shed, where the result declares it, to the shedding generators' output",
+    (name) => {
+      const declared = compile(name, ["p_shed"]);
+      expect(declared.match(/rec\.attributes\.p_shed/g), "p_shed is read once").toHaveLength(1);
+      const plain = compile(name, []);
+      expect(plain, "an undeclared p_shed is never read").not.toContain("p_shed");
+      for (const sql of [declared, plain])
+        expect(sql, "the shedding generators count in either").toContain("carrier = 'VOLL'");
+    },
+  );
 
   it.each([
-    [new Set(["p", "p_shed"]), true],
-    [new Set(["p"]), false],
-  ])("lists load_shed only where p_shed is declared (%o)", (declared, available) => {
-    expect(isAvailable(loadShed, declared)).toBe(available);
-    expect(isAvailable(builtInQuery("dispatch")!, declared)).toBe(true);
-  });
-
-  it("swaps only a query whose raw table is missing for one with no rows", () => {
-    const queries = queriesFor(new Set(["p"]));
-    const sql = compileQuerySql("SELECT * FROM load_shed", "rec", queries);
-    expect(sql).not.toContain("p_shed");
-    expect(sql).toContain("WHERE false");
-    expect(queries.filter((query) => query.name !== "load_shed")).toEqual(
-      BUILT_IN_QUERIES.filter((query) => query.name !== "load_shed"),
+    "supply",
+    "dispatch",
+    "energy_balance",
+    "power_balance",
+    "electricity_shares",
+    "energy_flow",
+  ])("%s counts all shed load once, as the carrier Load shedding", (name) => {
+    const sql = compile(name, ["p_shed"]);
+    expect(sql.match(/rec\.attributes\.p_shed/g), "p_shed is read once").toHaveLength(1);
+    expect(sql, "p_shed takes the shared carrier name").toContain("'Load shedding'");
+    expect(sql, "only generators of the shedding carrier are shed load").toMatch(
+      /\.ctype = 'Generator' AND \w\.carrier IS NOT DISTINCT FROM 'VOLL'/,
     );
   });
+
+  it("reads p_shed only at the dispatched snapshots, as it is stored as 0 at the others", () => {
+    expect(compile("energy_balance", ["p_shed"])).toContain(
+      "FROM rec.attributes.p_shed WHERE snapshot IN (SELECT snapshot FROM rec.attributes.p)",
+    );
+  });
+
+  it.each(["capture_price", "revenue", "lcoe"])("%s leaves the shedding generators out", (name) => {
+    expect(compile(name, ["p_shed"]), "shed load earns no price").toMatch(
+      /NOT \(g\.ctype = 'Generator' AND g\.carrier IS NOT DISTINCT FROM 'VOLL'\)/,
+    );
+  });
+
+  it("charges the shedding generators as load shedding", () => {
+    expect(compile("carrier_costs", [])).toContain(
+      "CASE WHEN (d.ctype = 'Generator' AND d.carrier IS NOT DISTINCT FROM 'VOLL') THEN 'Load shedding' ELSE d.carrier END AS carrier, 'Opex'",
+    );
+  });
+
+  it.each(["component_costs", "carrier_costs", "cost_per_mwh"])(
+    "%s charges p_shed at the cost of its bus and period",
+    (name) => {
+      const period = (hasPeriods: boolean) =>
+        compile(name, ["p_shed", "marginal_cost_shed"], hasPeriods);
+      expect(period(true), "one cost per period, or one for all").toContain(
+        "rec.attributes.marginal_cost_shed c ON c.bus = s.bus AND (c.period IS NULL OR c.period = s.snapshot.period)",
+      );
+      expect(period(false)).toContain("(c.period IS NULL OR c.period = NULL::DOUBLE)");
+      expect(period(true)).toContain("sum(c.value * s.value * t.w)");
+      expect(compile(name, ["p_shed"]), "an undeclared cost is never read").not.toContain(
+        "attributes.marginal_cost_shed",
+      );
+    },
+  );
 });
