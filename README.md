@@ -226,7 +226,7 @@ This explains what you see in the app:
    Select another step to switch settings, or drag the top edge of the drawer to resize it.
    Use the chevron at the top right to collapse the run details and give the diagram more space.
    As a guest or a new account, you can compare the steps and settings of the finished example run with those of your run.
-   Its dispatch solved windows of 168 hours that overlap by 24 hours, where a new run defaults to 336 hours that overlap by 168.
+   It ran with the same defaults as a new run, so its dispatch solved windows of 336 hours that overlap by 168.
 6. **Start the run** (**Start run**) and watch the steps go through to completed.
    Logs appear once the run starts.
    Close the settings drawer to see them, or select an earlier run in the sidebar to see its logs.

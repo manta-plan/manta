@@ -67,7 +67,7 @@ The backend creates the bucket each time it starts, if it is missing, so you onl
 
 With `EXAMPLE_DATA_SEED=true`, as `backend/.env` sets it, startup also does the following:
 
-1. It downloads the example `datarecord` stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-15` folder of the public `manta-public-test-data` bucket into `s3://manta/example-data/<store>`.
+1. It downloads the example `datarecord` stores listed in `EXAMPLE_DATA_STORES` (all of them when empty) from the `2026-12-16` folder of the public `manta-public-test-data` bucket into `s3://manta/example-data/<store>`.
    That folder belongs to no project, so no run writes to it.
    The backend skips a store that is already there, so only a clean SeaweedFS volume needs the download.
    Without internet access, the backend logs a warning and starts without the stores.
@@ -88,7 +88,7 @@ The table shows each store, its size, and its `base` revision:
 | `HRV-SVN-aggregated` | 1.9 MB | `73b66d48-cdda-4822-b2e8-94da05279654` |
 | `HRV-SVN-full-res` | 12.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-incl-results` | 50.0 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
-| `HRV-SVN-beta` | 94.9 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
+| `HRV-SVN-beta` | 58.8 MB | `9e9ee96a-8af7-466f-9252-aae4646eb664` |
 | `HRV-SVN-full-res-weather-years` | 106.7 MB | `6cb02d4f-8b62-40df-932f-33382b1cc7e4` |
 
 Each store's `store.json` names its revisions under `references`.
