@@ -113,19 +113,26 @@ export function resolveSnapshotParts(sql: string, hasPeriods: boolean): string {
   });
 }
 
-/** Each attribute only some results declare, with the empty relation that stands in where it is missing. */
+/** Each attribute only some results declare: what its marker reads where it is `declared`, and the `empty` relation that stands in elsewhere. A result stores p_shed as 0 at the snapshots it did not dispatch, so only those that have a p count. */
 const OPTIONAL_ATTRIBUTES = {
-  p_shed:
-    "(SELECT snapshot, NULL::VARCHAR AS bus, NULL::DOUBLE AS value FROM dimensions.snapshot WHERE false)",
-  marginal_cost_shed:
-    "(SELECT NULL::BIGINT AS period, NULL::VARCHAR AS bus, NULL::DOUBLE AS value WHERE false)",
+  p_shed: {
+    declared:
+      "(SELECT snapshot, bus, value FROM attributes.p_shed WHERE snapshot IN (SELECT snapshot FROM attributes.p))",
+    empty:
+      "(SELECT snapshot, NULL::VARCHAR AS bus, NULL::DOUBLE AS value FROM dimensions.snapshot WHERE false)",
+  },
+  marginal_cost_shed: {
+    declared: "attributes.marginal_cost_shed",
+    empty:
+      "(SELECT NULL::BIGINT AS period, NULL::VARCHAR AS bus, NULL::DOUBLE AS value WHERE false)",
+  },
 };
 
 /** `sql` with the markers of OPTIONAL_ATTRIBUTES written out for a result declaring `declared`. */
 function resolveOptionalAttributes(sql: string, declared: ReadonlySet<string>): string {
   return Object.entries(OPTIONAL_ATTRIBUTES).reduce(
-    (text, [name, empty]) =>
-      text.replaceAll(`@${name}`, declared.has(name) ? `attributes.${name}` : empty),
+    (text, [name, source]) =>
+      text.replaceAll(`@${name}`, declared.has(name) ? source.declared : source.empty),
     sql,
   );
 }

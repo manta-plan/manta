@@ -242,6 +242,12 @@ describe("load shed", () => {
     );
   });
 
+  it("reads p_shed only at the dispatched snapshots, as it is stored as 0 at the others", () => {
+    expect(compile("energy_balance", ["p_shed"])).toContain(
+      "FROM rec.attributes.p_shed WHERE snapshot IN (SELECT snapshot FROM rec.attributes.p)",
+    );
+  });
+
   it.each(["capture_price", "revenue", "lcoe"])("%s leaves the shedding generators out", (name) => {
     expect(compile(name, ["p_shed"]), "shed load earns no price").toMatch(
       /NOT \(g\.ctype = 'Generator' AND g\.carrier IS NOT DISTINCT FROM 'VOLL'\)/,
