@@ -146,7 +146,7 @@ function PeriodContent() {
       <div role="status" className="text-surface-300 m-auto text-center text-[13px]">
         {result
           ? "This run has no results for any investment period."
-          : "Select a run result in the left panel to inspect its investment periods."}
+          : "Select a run in the left panel first to inspect its results."}
       </div>
     );
   }
@@ -166,7 +166,7 @@ function PeriodControl() {
   const { result } = useLevelPage();
   const setPeriod = useLevelStore((s) => s.setPeriod);
   // A record without investment periods has the time window alone.
-  if (periods.length === 0 || period === NO_PERIOD) return <div className="h-8" />;
+  if (periods.every((item) => item.period === NO_PERIOD)) return <div className="h-8" />;
   // Equal columns, so any number of periods lines up; many scroll in the track.
   return (
     <div className="flex max-w-full min-w-0 items-center gap-2">
@@ -398,6 +398,8 @@ function SourceNote() {
   const record = useProjectStore((s) => s.record);
   if (!record) return null;
   const shown = record.info.revisions.find((revision) => revision.name === record.scenario);
+  if (stage === "inspect" && !result)
+    return <span className="text-surface-500 min-w-0 truncate text-[11px]">No run selected</span>;
   const inputs = result ? result.scenarioLabel : (shown?.label ?? record.info.label);
   return (
     <span className="text-surface-500 min-w-0 truncate text-[11px]">

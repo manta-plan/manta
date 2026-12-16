@@ -14,7 +14,9 @@ import { useCrossFilter, useLevelStore } from "./level-store";
 // The record's investment periods (dimensions.snapshot's periods), each with its
 // span of timesteps, and the one shown: global, first by default. A record
 // whose snapshot is over no period gets one span of all its snapshots, with
-// the period NO_PERIOD, and the page shows no period control.
+// the period NO_PERIOD, and the page shows no period control. On Inspect
+// with no run selected every span is disabled, so no period is shown and the
+// page reads nothing.
 
 export interface PeriodSpan {
   period: string;
@@ -33,13 +35,15 @@ export async function loadPeriods(
 ): Promise<PeriodOption[]> {
   const snapshots = handle.name("dimensions.snapshot");
   const [shape] = await handle.serverQuery<{ periods: boolean }>(hasPeriodsSql(snapshots));
-  if (shape && !shape.periods)
-    return handle.serverQuery<PeriodSpan>(`
+  if (shape && !shape.periods) {
+    const spans = await handle.serverQuery<PeriodSpan>(`
       SELECT ${sqlString(NO_PERIOD)} AS period,
              strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,
              strftime(max(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS "end",
              count(*)::INTEGER AS snapshots
       FROM ${snapshots}`);
+    return mode === "unselected" ? spans.map((span) => ({ ...span, disabled: true })) : spans;
+  }
   const periods = await handle.serverQuery<PeriodSpan>(`
     SELECT snapshot.period::VARCHAR AS period,
            strftime(min(snapshot.timestep), '%Y-%m-%dT%H:%M:00Z') AS start,

@@ -87,6 +87,15 @@ describe("investment period selection", () => {
     expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
   });
 
+  it("shows nothing in Inspect until a run is selected, without investment periods too", async () => {
+    const handle = new RecordHandle("project", "store", "revision", new Map());
+    vi.spyOn(handle, "serverQuery")
+      .mockResolvedValueOnce([{ periods: false }])
+      .mockResolvedValueOnce([{ period: NO_PERIOD }]);
+    const periods = await loadPeriods(handle, "unselected");
+    expect(selectedSpan(periods, null), "no span is shown before a run is picked").toBeNull();
+  });
+
   it("surfaces a failed result query", async () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockRejectedValueOnce(new Error("Could not read dispatch"));
