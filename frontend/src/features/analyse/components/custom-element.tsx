@@ -74,7 +74,7 @@ import {
 } from "../lib/run-difference";
 import type { CustomItem, CustomElementState } from "../lib/element-sets";
 import { useElementColorScheme } from "../lib/element-color-scheme";
-import { isConnectionResult, scaleDomain, type MapScale } from "../lib/map-lines";
+import { isConnectionResult, mapLayerStyle, scaleDomain, type MapScale } from "../lib/map-lines";
 import { MapLineLayers, MapLineLegend } from "./map-line-layers";
 import { LINE_LAYER_ID, useMapLines } from "../lib/use-map-lines";
 import type { ViewState } from "../../project/store/types";
@@ -868,7 +868,6 @@ export interface MapHover {
   comparisonLabel: string;
 }
 
-const DIVERGING_RAMP = [LOWER_COLOR, "#d9dde2", HIGHER_COLOR];
 const NO_SCALE: MapScale = { diverging: false, domain: null };
 
 export function ResultMapPanel({
@@ -923,7 +922,15 @@ export function ResultMapPanel({
   const bounds = useMemo(() => regionBounds(areaData.features), [areaData]);
   const [low, high] = domain;
   const span = high - low || 1;
-  const ramp = diverging || scale.diverging ? DIVERGING_RAMP : VIRIDIS;
+  const combined = !linesOnly && lines !== null;
+  const { ramp, label } = mapLayerStyle(
+    result.table.valueLabel,
+    diverging || scale.diverging,
+    combined ? "Locations" : null,
+  );
+  const lineStyle =
+    lineResult &&
+    mapLayerStyle(lineResult.table.valueLabel, scale.diverging, combined ? "Lines" : null);
   const fillColor = [
     "case",
     ["==", ["get", "value"], null],
@@ -1000,7 +1007,9 @@ export function ResultMapPanel({
               paint={{ "line-color": "#ffffff", "line-width": 0.5, "line-opacity": 0.6 }}
             />
           </Source>
-          {lines && <MapLineLayers data={lines} scale={scale} dark={theme === "dark"} />}
+          {lines && lineStyle && (
+            <MapLineLayers data={lines} ramp={lineStyle.ramp} dark={theme === "dark"} />
+          )}
           <ScaleControl position="bottom-left" />
           <AttributionControl position="bottom-right" compact />
         </Map>
@@ -1009,7 +1018,7 @@ export function ResultMapPanel({
         {!linesOnly && (
           <>
             <div className="text-surface-400 truncate text-[10px] font-medium tracking-wide uppercase">
-              {result.table.valueLabel} [{result.table.unit}]
+              {label} [{result.table.unit}]
             </div>
             <div
               className="mt-1 h-2 rounded-sm"
@@ -1021,12 +1030,12 @@ export function ResultMapPanel({
             </div>
           </>
         )}
-        {lines && lineResult && (
+        {lines && lineResult && lineStyle && (
           <div className={linesOnly ? "" : "border-surface-700 mt-1.5 border-t pt-1.5"}>
             <MapLineLegend
               data={lines}
-              scale={scale}
-              label={lineResult.table.valueLabel}
+              ramp={lineStyle.ramp}
+              label={lineStyle.label}
               unit={lineResult.table.unit}
             />
           </div>
