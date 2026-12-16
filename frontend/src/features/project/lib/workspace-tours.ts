@@ -153,7 +153,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
           tourStep(
             "change-setting",
             "Set the change",
-            "Select the attribute <code>p_nom</code>, the operation <strong>Multiply</strong> and the value 1.3, then click <strong>Add change</strong>. This raises the starting capacity of all generators in the model by 30%.",
+            "Select the attribute <code>p_nom_max</code>, the operation <strong>Multiply</strong> and the value 1.3, then click <strong>Add change</strong>. This raises the maximum capacity of all candidate generating assets by 30%.",
           ),
         ),
         storeGrows(changeCount),
