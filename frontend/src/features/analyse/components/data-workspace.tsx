@@ -102,7 +102,7 @@ export function DataWorkspace({
   if (catalogueState.catalogue.results.length === 0)
     return (
       <Message
-        title="No results in this record"
+        title="No runs in this record"
         detail="This project's record holds no solved results yet, so there's no data to show."
       />
     );

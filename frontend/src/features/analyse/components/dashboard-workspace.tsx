@@ -937,7 +937,7 @@ export function DashboardWorkspace({ pageId }: { pageId: string | null }) {
   if (catalogueState.catalogue.results.length === 0)
     return (
       <PageMessage
-        title="No results in this record"
+        title="No runs in this record"
         detail="This project's record holds no solved results yet, so there's nothing to show."
       />
     );
