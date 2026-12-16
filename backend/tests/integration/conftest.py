@@ -551,12 +551,12 @@ def chat_app_server(
     `app_server` keeps the chat disabled, which is the default and has tests of its
     own. Started after it, so migrations and example data are already in place.
 
-    It has no Google Cloud credentials, so every message ends in `model_unavailable`
-    and the fake model is never asked; `NO_GCE_CHECK` makes that lookup fail at once
-    instead of probing for a GCE metadata server.
+    The fake model is not Vertex AI, so the app sends it no token and looks up no
+    Google Cloud credentials, whatever credentials the machine has.
 
-    A daily limit low enough for a test to reach. That limit is counted per user for
-    as long as the app runs, so a test that uses it up must be a file's last one."""
+    One answer at a time, so a test can fill the only slot, and a daily limit low
+    enough for a test to reach. That limit is counted per user for as long as the app
+    runs, so a test that uses it up must be a file's last one."""
     env = {
         **app_env,
         "EXAMPLE_DATA_SEED": "false",
@@ -566,8 +566,6 @@ def chat_app_server(
         "CHAT_MODEL": "fake-model",
         "CHAT_MAX_CONCURRENT": "1",
         "CHAT_DAILY_MESSAGE_LIMIT": "12",
-        # google-auth reads only lowercase "true".
-        "NO_GCE_CHECK": "true",
     }
     with _run_app(env) as base_url:
         yield base_url

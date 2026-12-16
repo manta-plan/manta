@@ -6,6 +6,7 @@ import os
 import threading
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import google.auth
 import httpx2
@@ -23,6 +24,7 @@ _VERTEX_EMBED_BASE_URL = (
     "https://aiplatform.googleapis.com/v1beta1/projects/<project>/locations/global"
 )
 _GCP_SCOPES = ["https://www.googleapis.com/auth/cloud-platform"]
+_VERTEX_HOST = "aiplatform.googleapis.com"
 
 
 class ChatCredentialsError(Exception):
@@ -163,10 +165,23 @@ def get_gcp_access_token() -> GcpAccessToken:
     return GcpAccessToken()
 
 
-def chat_auth_headers() -> dict[str, str]:
-    """The request headers that sign a request: the machine's Google Cloud access
-    token as a Bearer token. Raises `ChatCredentialsError` when that token cannot be
-    had."""
+def is_vertex_ai_url(url: str) -> bool:
+    """Whether `url` is an HTTPS address of Vertex AI: the global host
+    `aiplatform.googleapis.com` or a regional one such as
+    `europe-west4-aiplatform.googleapis.com`."""
+    parsed = urlsplit(url)
+    host = parsed.hostname or ""
+    return parsed.scheme == "https" and (host == _VERTEX_HOST or host.endswith(f"-{_VERTEX_HOST}"))
+
+
+def chat_auth_headers(url: str) -> dict[str, str]:
+    """The request headers that sign a request to `url`: the machine's Google Cloud
+    access token as a Bearer token. Only Vertex AI is sent the token, because it lets
+    whoever holds it call any API the service account may. A request to any other
+    host, such as a stand-in model in a test, goes unsigned, and no credentials are
+    looked up for it. Raises `ChatCredentialsError` when the token cannot be had."""
+    if not is_vertex_ai_url(url):
+        return {}
     return {"Authorization": f"Bearer {get_gcp_access_token().get()}"}
 
 

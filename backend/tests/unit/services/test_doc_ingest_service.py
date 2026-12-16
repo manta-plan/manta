@@ -12,9 +12,8 @@ import httpx2
 import pytest
 from google.auth.exceptions import DefaultCredentialsError
 
-from manta.config.chat_config import chat_auth_headers
+from manta.config.chat_config import get_gcp_access_token
 from manta.entities.doc_chunk import EMBEDDING_DIMENSIONS
-from manta.services import doc_ingest_service as doc_ingest_service_module
 from manta.services.doc_ingest_service import (
     PLANNED_LABEL,
     DocIngestService,
@@ -25,8 +24,7 @@ from manta.services.doc_ingest_service import (
 )
 
 BASE_URL = "http://models.test/v1"
-
-pytestmark = pytest.mark.usefixtures("unsigned_chat_requests")
+VERTEX_EMBED_BASE_URL = "https://aiplatform.googleapis.com/v1beta1/projects/test/locations/global"
 
 
 PAGE = """<!--
@@ -61,9 +59,9 @@ manta run start
 """
 
 
-def _service(handler, api: str = "openai") -> DocIngestService:
+def _service(handler, api: str = "openai", base_url: str = BASE_URL) -> DocIngestService:
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
-    return DocIngestService(MagicMock(), client, BASE_URL, "bge-m3", api)
+    return DocIngestService(MagicMock(), client, base_url, "bge-m3", api)
 
 
 def _embeddings(request: httpx2.Request) -> httpx2.Response:
@@ -278,7 +276,7 @@ def test_embed_turns_missing_credentials_into_an_embedding_error(
         raise DefaultCredentialsError("No Google Cloud credentials were found.")
 
     monkeypatch.setattr(google.auth, "default", no_credentials)
-    monkeypatch.setattr(doc_ingest_service_module, "chat_auth_headers", chat_auth_headers)
+    get_gcp_access_token.cache_clear()
     requests: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -287,7 +285,7 @@ def test_embed_turns_missing_credentials_into_an_embedding_error(
 
     # When/Then
     with pytest.raises(EmbeddingError, match="No Google Cloud credentials were found"):
-        _service(handler).embed(["a"])
+        _service(handler, api="vertex", base_url=VERTEX_EMBED_BASE_URL).embed(["a"])
     assert requests == [], "the embeddings API is not asked without credentials"
 
 

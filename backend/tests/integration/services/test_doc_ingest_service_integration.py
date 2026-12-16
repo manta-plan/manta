@@ -45,7 +45,6 @@ def service(
     vector_db_migrated: None,
     vector_postgres_service: dict[str, str],
     embed_calls: list[int],
-    unsigned_chat_requests: None,
 ) -> Iterator[DocIngestService]:
     """A service on the migrated test vector database, with a fake embeddings API.
     Leaves `doc_chunks` empty."""

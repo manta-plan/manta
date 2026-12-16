@@ -15,7 +15,7 @@ import pytest
 from fastapi import HTTPException
 from google.auth.exceptions import DefaultCredentialsError
 
-from manta.config.chat_config import chat_auth_headers
+from manta.config.chat_config import get_gcp_access_token
 from manta.entities import Project, Run, User
 from manta.services import chat_service as chat_service_module
 from manta.services.chat_service import (
@@ -35,8 +35,10 @@ from manta.services.user_service import UserService
 from manta.services.worker_state import SharedHits, worker_state_path
 
 BASE_URL = "http://models.test/v1"
+VERTEX_CHAT_BASE_URL = (
+    "https://aiplatform.googleapis.com/v1/projects/test/locations/global/endpoints/openapi"
+)
 
-pytestmark = pytest.mark.usefixtures("unsigned_chat_requests")
 
 TOOL_CONTENT = (
     '<tool_result name="get_run_logs">\n{"last_lines": ["solver timed out"]}\n</tool_result>'
@@ -218,12 +220,12 @@ def test_stream_reply_reports_missing_credentials_as_model_unavailable(
         raise DefaultCredentialsError("No Google Cloud credentials were found.")
 
     monkeypatch.setattr(google.auth, "default", no_credentials)
-    monkeypatch.setattr(chat_service_module, "chat_auth_headers", chat_auth_headers)
+    get_gcp_access_token.cache_clear()
     model = _hello_model()
     slots = threading.BoundedSemaphore(1)
 
     # When
-    events = _ask(_service(model, slots=slots))
+    events = _ask(_service(model, slots=slots, base_url=VERTEX_CHAT_BASE_URL))
 
     # Then
     assert [(name, data["code"]) for name, data in events] == [("error", "model_unavailable")], (

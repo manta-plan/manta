@@ -339,14 +339,15 @@ class DocIngestService:
         )
 
     def _embed_batch_openai(self, batch: list[str]) -> list[list[float]]:
+        url = f"{self.base_url}/embeddings"
         response = self.client.post(
-            f"{self.base_url}/embeddings",
+            url,
             json={
                 "model": self.model,
                 "input": batch,
                 "dimensions": EMBEDDING_DIMENSIONS,
             },
-            headers=chat_auth_headers(),
+            headers=chat_auth_headers(url),
         )
         response.raise_for_status()
         data = sorted(response.json()["data"], key=lambda item: item["index"])
@@ -358,11 +359,12 @@ class DocIngestService:
         is a request. The base URL ends with the location
         (`.../projects/<project>/locations/global`) and the model has no `google/`
         prefix."""
-        headers = chat_auth_headers()
+        url = f"{self.base_url}/publishers/google/models/{self.model}:embedContent"
+        headers = chat_auth_headers(url)
         vectors: list[list[float]] = []
         for chunk_text in batch:
             response = self.client.post(
-                f"{self.base_url}/publishers/google/models/{self.model}:embedContent",
+                url,
                 json={
                     "content": {"parts": [{"text": chunk_text}]},
                     "outputDimensionality": EMBEDDING_DIMENSIONS,

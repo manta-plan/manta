@@ -504,12 +504,13 @@ class ChatService:
         }
         if with_tools:
             payload["tools"] = self.tool_service.definitions()
+        url = f"{self.base_url}/chat/completions"
         try:
             with self.client.stream(
                 "POST",
-                f"{self.base_url}/chat/completions",
+                url,
                 json=payload,
-                headers=chat_auth_headers(),
+                headers=chat_auth_headers(url),
                 # The read timeout is per chunk, so the deadline is checked on
                 # every chunk as well.
                 timeout=httpx2.Timeout(seconds_left, connect=min(10, seconds_left)),
