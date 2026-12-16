@@ -27,6 +27,10 @@ describe("chart spec helpers", () => {
     expect(isPerUnit("MW")).toBe(false);
     expect(isRate("currency/MWh")).toBe(true);
     expect(isRate("EUR/MWh")).toBe(true);
+    expect(isRate("€/MWh"), "a rewritten price per MWh is a rate").toBe(true);
+    expect(isRate("€"), "a bare currency symbol is a price").toBe(true);
+    expect(isRate("$"), "any currency symbol is a price").toBe(true);
+    expect(isRate("currency"), "PyPSA's bare currency unit is a price").toBe(true);
     expect(isRate("MW")).toBe(false);
   });
 
