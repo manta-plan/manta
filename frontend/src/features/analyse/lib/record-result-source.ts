@@ -18,6 +18,7 @@ import { hasPeriodsSql } from "../../level/level-sql";
 import {
   BUILT_IN_QUERIES,
   compileQuerySql,
+  queriesFor,
   type OutputColumn,
   type ResultQuery,
   type ValueKind,
@@ -69,14 +70,18 @@ function snapshotHasPeriods(handle: RecordHandle): Promise<boolean> {
   return shape;
 }
 
+/** `sql` ready to run on one result, with the built-in queries as that result can answer them. */
 async function compileResultSql(
   handle: RecordHandle,
   sql: string,
   roles: CarrierRoles,
 ): Promise<string> {
   await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(sql, handle.prefix, BUILT_IN_QUERIES, hasPeriods, roles);
+  const [hasPeriods, declared] = await Promise.all([
+    snapshotHasPeriods(handle),
+    handle.declaredAttributes(),
+  ]);
+  return compileQuerySql(sql, handle.prefix, queriesFor(declared), hasPeriods, roles);
 }
 
 /** Rows of `sql` (plain record names; computed tables by name) for one result. */
@@ -374,19 +379,26 @@ export async function reproducingSql(handle: RecordHandle, request: QueryRequest
   const source = allQueries().find((query) => query.name === request.query.table);
   if (!source)
     throw new Error(`There's no query named "${request.query.table}". Pick another in the editor.`);
-  await handle.register();
-  const hasPeriods = await snapshotHasPeriods(handle);
-  return compileQuerySql(
+  return compileResultSql(
+    handle,
     elementSql(source, request),
-    handle.prefix,
-    BUILT_IN_QUERIES,
-    hasPeriods,
     request.roles ?? carrierRoles(handle.project),
   );
 }
 
 function roundValue(value: number) {
   return Math.abs(value) >= 100 ? Math.round(value * 10) / 10 : Number(value.toPrecision(3));
+}
+
+/**
+ * A guess of how long the session takes over `request`, for the queue to read the lighter first: a
+ * per-period table has no snapshots (0); a time series keeps every snapshot of its table (2); the
+ * rest add the snapshots up (1).
+ */
+export function queryWeight(request: QueryRequest): number {
+  const source = allQueries().find((query) => query.name === request.query.table);
+  if (source?.kind === "static") return 0;
+  return request.query.groupBy.includes("snapshot") ? 2 : 1;
 }
 
 async function runQuery(handle: RecordHandle, request: QueryRequest): Promise<QueryResult> {

@@ -323,7 +323,13 @@ class InitialDataDoc(Strict):
 class PlaybookDoc(Strict):
     """A whole playbook, as written down."""
 
-    name: str
+    name: str = Field(
+        min_length=1,
+        description="The name of the playbook that people read, such as `Capacity expansion`.",
+    )
+    description: str = Field(
+        default="", description="One sentence on what the playbook does, shown beside its name."
+    )
     initial_data: InitialDataDoc = Field(default_factory=InitialDataDoc)
     inputs: dict[Identifier, InputSpec] = Field(
         default_factory=dict, json_schema_extra={"additionalProperties": False}

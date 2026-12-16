@@ -5,11 +5,26 @@
 import { LuTriangleAlert } from "react-icons/lu";
 import { useDeploymentNotice, type DeploymentNotice } from "./notice";
 
-const messages: Record<DeploymentNotice, { title: string; description: string }> = {
+const messages: Record<
+  DeploymentNotice,
+  { title: string; description: string; refreshes: boolean }
+> = {
+  restarting: {
+    title: "Manta is restarting",
+    description:
+      "It is being updated and is back in a few minutes. This page carries on when it is.",
+    refreshes: false,
+  },
+  "new-version": {
+    title: "A new version of Manta is available",
+    description: "This page runs an older version, so some of it may not work. Refresh to update.",
+    refreshes: true,
+  },
   "instance-reset": {
     title: "Manta was reset",
     description:
       "Its data was deleted, so the projects and runs on this page are gone. Refresh the page, and sign in again if asked.",
+    refreshes: true,
   },
 };
 
@@ -21,7 +36,7 @@ export function DeploymentBanner() {
     return null;
   }
 
-  const { title, description } = messages[notice];
+  const { title, description, refreshes } = messages[notice];
 
   return (
     <div
@@ -33,13 +48,15 @@ export function DeploymentBanner() {
         <p className="text-surface-50 text-[12px] font-medium">{title}</p>
         <p className="text-surface-400 mt-0.5 text-[11px] leading-4">{description}</p>
       </div>
-      <button
-        type="button"
-        onClick={() => window.location.reload()}
-        className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-6 shrink-0 rounded px-2 text-[11px] font-medium text-white outline-none focus-visible:ring-1"
-      >
-        Refresh
-      </button>
+      {refreshes && (
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="bg-accent-600 hover:bg-accent-500 focus-visible:ring-accent-300 h-6 shrink-0 rounded px-2 text-[11px] font-medium text-white outline-none focus-visible:ring-1"
+        >
+          Refresh
+        </button>
+      )}
     </div>
   );
 }

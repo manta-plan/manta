@@ -16,6 +16,7 @@ export class Dropped extends Error {
 
 interface Job {
   key: string;
+  weight: number;
   run: () => Promise<unknown>;
   promise: Promise<unknown>;
   resolve: (value: unknown) => void;
@@ -55,18 +56,27 @@ export function want(key: string): () => void {
   };
 }
 
+function dropAbandoned() {
+  for (const job of [...waiting]) {
+    if (!(released.has(job.key) && !wanting.has(job.key))) continue;
+    waiting.splice(waiting.indexOf(job), 1);
+    if (!waiting.some((other) => other.key === job.key)) released.delete(job.key);
+    job.reject(new Dropped());
+  }
+}
+
+/**
+ * The next reads to start together: the lightest ones waiting, up to BATCH_SIZE, in the order asked.
+ * Only reads of one weight go together, so a light read does not wait for a heavy one.
+ */
 function nextBatch(): Job[] {
-  const batch: Job[] = [];
-  while (batch.length < BATCH_SIZE && waiting.length > 0) {
-    const job = waiting.shift()!;
-    const abandoned = released.has(job.key) && !wanting.has(job.key);
-    if (abandoned) {
-      if (!waiting.some((other) => other.key === job.key)) released.delete(job.key);
-      job.reject(new Dropped());
-      continue;
-    }
+  dropAbandoned();
+  if (waiting.length === 0) return [];
+  const lightest = Math.min(...waiting.map((job) => job.weight));
+  const batch = waiting.filter((job) => job.weight === lightest).slice(0, BATCH_SIZE);
+  for (const job of batch) {
+    waiting.splice(waiting.indexOf(job), 1);
     released.delete(job.key);
-    batch.push(job);
   }
   return batch;
 }
@@ -85,11 +95,13 @@ function pump() {
 }
 
 /**
- * `run`, once its turn comes, or rejected with Dropped if no reader wants `key` by then. A read
+ * `run`, once its turn comes, or rejected with Dropped if no reader wants `key` by then. Lighter
+ * reads (a smaller `weight`, a guess of how long the session takes) go first, so that the small
+ * charts of a tab appear while the heavy ones are still being read. A read
  * of `key` that is already waiting answers this call too, so asking again (a reader that comes
  * back after SWR forgot the first ask) does not read the same data twice.
  */
-export function queued<T>(key: string, run: () => Promise<T>): Promise<T> {
+export function queued<T>(key: string, run: () => Promise<T>, weight = 0): Promise<T> {
   const same = waiting.find((job) => job.key === key);
   if (same) return same.promise as Promise<T>;
   let resolve!: (value: unknown) => void;
@@ -98,7 +110,7 @@ export function queued<T>(key: string, run: () => Promise<T>): Promise<T> {
     resolve = done as (value: unknown) => void;
     reject = fail;
   });
-  waiting.push({ key, run, promise, resolve, reject });
+  waiting.push({ key, weight, run, promise, resolve, reject });
   queueMicrotask(pump);
   return promise;
 }

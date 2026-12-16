@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { NO_PERIOD } from "../level-sql";
 import { useLevelStore } from "../level-store";
@@ -23,7 +24,7 @@ describe("investment period selection", () => {
       prefix: handle.prefix,
       views: { attributes },
       manifest: {},
-    });
+    } as unknown as ViewRegistration);
     return handle;
   }
 

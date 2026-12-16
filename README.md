@@ -173,14 +173,14 @@ The Build, Inspect, and Analyse tabs send SQL to `/quack`, which reaches the use
 
 This explains what you see in the app:
 
-- A project opens the data record it names, else `HRV-SVN-full-res-incl-results`, else its first.
+- A project opens the data record it names, else `HRV-SVN-beta`, else its first.
   The backend copied the example data records into the project when it created the project.
-  `HRV-SVN-full-res-incl-results` holds the results of one `capacity-expansion-plus-dispatch` run, made on a deployed instance, as two references that Inspect and Analyse show.
-- The example project of every new account, guests included, lists that run on the Run tab, finished, with its steps and logs.
-  The backend serves it from a snapshot in its database, so it has no flow run in Prefect.
+  `HRV-SVN-beta` holds the results of two `capacity-expansion-plus-dispatch` runs, one on the base case and one on the scenario `low-cost-offshore-wind`, made on a deployed instance, as references that Inspect and Analyse show.
+- The Example project of every new account, guests included, lists both runs on the Run tab, finished, with their steps and logs.
+  The backend serves them from snapshots in its database, so they have no flow run in Prefect.
   `manta-admin`'s project has no example run, because the backend creates that project at startup, not at first login.
-- The Run tab offers the two library playbooks, `capacity-expansion` and `capacity-expansion-plus-dispatch`.
-  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country`, and assets by `technology_group`.
+- The Run tab offers the two library playbooks, **Long-term planning** (`capacity-expansion`) and **Long term + short term planning** (`capacity-expansion-plus-dispatch`).
+  Both set their aggregation in the `with` of each step: the number of segments that the `time_segments` input gives, 730 by default, buses merged by `country` and assets by `technology_group`.
   The run form shows these values greyed out, because a run cannot change a value that the `with` of a step sets.
 - A run executes on a copy of the data record the project shows, in the backend's own storage.
   You do not pick the data record when you create a run.
@@ -211,7 +211,7 @@ This explains what you see in the app:
    A multiply or add on many entities that hold a time series is large, so the panel first says how long the save takes, over 2 MB, and refuses one over 25 MB.
 5. **Create a run** on the Run tab, with **New run**:
    - Scenario: any
-   - Playbook: `capacity-expansion-plus-dispatch`
+   - Playbook: **Long term + short term planning**
    - Expansion mode: `overnight`
    - Dispatch period: `2050`
 
@@ -243,8 +243,8 @@ This explains what you see in the app:
 | What | Works | Not yet |
 | --- | --- | --- |
 | Playbooks | `capacity-expansion` and `capacity-expansion-plus-dispatch` are offered, and `capacity-expansion-plus-dispatch` has run from the app on a deployed instance with its default settings | Other inputs and settings. `capacity-expansion` on `HRV-SVN-aggregated` is covered through the API, see [Run a playbook through the REST API](docs/howto/run-a-playbook-through-the-rest-api.md) |
-| Data records | `HRV-SVN-full-res-incl-results` opens by default | The other example records are listed (`ac-dc-meshed`, `model-energy`, `HRV-SVN-full-res`, and `HRV-SVN-aggregated`) but not checked with a run from the app |
-| Data shown in Build, Inspect, and Analyse | `HRV-SVN-full-res-incl-results`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
+| Data records | `HRV-SVN-beta` is the only one listed, and opens by default | Any other record |
+| Data shown in Build, Inspect, and Analyse | `HRV-SVN-beta`, and the results of your own finished run in Inspect and Analyse, after the frontend refreshes | Any other record, which has no results |
 | Scenarios | Viewing the scenario, drafting, editing, and removing scenarios and changes in the browser, saving a draft of value changes to the project, and running a playbook from a saved scenario | Creating entities and saving a draft with a new entity |
 | Login | Username and password, and guest | |
 | Privacy policy | A static page at `/privacy`, linked from the login card, the Help menu, and the home sidebar. Its text is `frontend/src/features/legal/privacy-policy.md` | Editing the text from the app: change that file in a PR |

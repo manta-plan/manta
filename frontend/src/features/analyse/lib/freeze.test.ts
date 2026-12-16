@@ -21,6 +21,8 @@ const run = (scenario: string, number: number, label: string): Run => ({
   scenarioLabel: label,
   label: `${label} #${number}`,
   number,
+  playbookName: null,
+  shortId: "1a2b3c4d",
   finishedAt: null,
   running: false,
 });
@@ -84,9 +86,9 @@ describe("freezing a dashboard", () => {
       frozenAt: "2026-12-05T10:00:00.000Z",
       note: "for the board",
       runLabels: {
-        "base/run-12": "Base #12",
-        "res/run-3": "High RES #3",
-        "base/run-11": "Base #11",
+        "base/run-12": "Base #12 (run 1a2b3c4d)",
+        "res/run-3": "High RES #3 (run 1a2b3c4d)",
+        "base/run-11": "Base #11 (run 1a2b3c4d)",
       },
     });
   });
@@ -115,8 +117,8 @@ describe("the freeze summary", () => {
     expect(freezeSummary(RUNS, live())).toEqual({
       tabs: 2,
       elements: 2,
-      results: ["Base #12", "Base #11", "High RES #3"],
-      comparisons: ["High RES #3", "latest:none"],
+      results: ["Base #12 (run 1a2b3c4d)", "Base #11 (run 1a2b3c4d)", "High RES #3 (run 1a2b3c4d)"],
+      comparisons: ["High RES #3 (run 1a2b3c4d)", "latest:none"],
     });
   });
 });
@@ -147,8 +149,10 @@ describe("naming a frozen run", () => {
     const { frozen } = freeze();
     if (!frozen) throw new Error("frozen");
 
-    expect(frozenRunLabel(frozen, RUNS, "base/run-12")).toBe("Base #12");
-    expect(frozenRunLabel(frozen, [], "base/run-12"), "the run was deleted").toBe("Base #12");
+    expect(frozenRunLabel(frozen, RUNS, "base/run-12")).toBe("Base #12 (run 1a2b3c4d)");
+    expect(frozenRunLabel(frozen, [], "base/run-12"), "the run was deleted").toBe(
+      "Base #12 (run 1a2b3c4d)",
+    );
     expect(frozenRunLabel(frozen, [], "other")).toBe("other");
   });
 
@@ -157,7 +161,7 @@ describe("naming a frozen run", () => {
     if (!frozen) throw new Error("frozen");
 
     expect(frozenSummaryText(frozen)).toBe(
-      "Frozen on 5 Dec 2026 with the results of Base #12, High RES #3 and Base #11.",
+      "Frozen on 5 Dec 2026 with the results of Base #12 (run 1a2b3c4d), High RES #3 (run 1a2b3c4d) and Base #11 (run 1a2b3c4d).",
     );
     expect(FROZEN_STORED_NOTE).toContain("stored and stay as they are");
   });

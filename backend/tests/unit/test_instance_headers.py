@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from starlette.testclient import TestClient
 
-from manta.instance_headers import INSTANCE_ID_HEADER, InstanceHeadersMiddleware
+from manta.instance_headers import COMMIT_HEADER, INSTANCE_ID_HEADER, InstanceHeadersMiddleware
 
 
 def _app(instance_id: UUID | None) -> FastAPI:
@@ -74,3 +74,29 @@ def test_a_response_before_the_worker_knows_its_instance_has_no_header() -> None
 
     # Then
     assert INSTANCE_ID_HEADER not in response.headers, "no header is better than a wrong one"
+
+
+def test_every_response_names_the_commit_the_image_was_built_from(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a deployed image, which is tagged with its commit
+    monkeypatch.setenv("IMAGE_TAG", "2fb8604a1c")
+    client = TestClient(_app(uuid4()))
+
+    # When
+    response = client.get("/missing-token")
+
+    # Then
+    assert response.headers[COMMIT_HEADER] == "2fb8604a1c", "even a refusal names the version"
+
+
+def test_a_stack_without_an_image_tag_names_no_commit(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Given a stack that built its own images
+    monkeypatch.delenv("IMAGE_TAG", raising=False)
+    client = TestClient(_app(uuid4()))
+
+    # When
+    response = client.get("/ok")
+
+    # Then
+    assert COMMIT_HEADER not in response.headers, "there is no commit to name"

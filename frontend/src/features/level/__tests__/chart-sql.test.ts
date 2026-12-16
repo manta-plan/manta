@@ -4,6 +4,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NEGLIGIBLE } from "../../project/lib/negligible";
+import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { statisticsFor } from "../chart/statistics";
 import { ALL_ENTITIES } from "../level";
@@ -20,6 +21,7 @@ import {
   loadPicked,
   loadPower,
   levelBusesSql,
+  loadShed,
 } from "../chart/chart-sql";
 
 const scope: LevelQueryScope = { level: ALL_ENTITIES, period: "2030", timeWindow: null };
@@ -38,14 +40,29 @@ function recordHandle(revision: string): RecordHandle {
 const handle = recordHandle("rec");
 const query: QueryContext = { handle, scope };
 
+function declares(attributes: string[]) {
+  const schema = { attributes: Object.fromEntries(attributes.map((name) => [name, {}])) };
+  vi.spyOn(handle, "register").mockResolvedValue({
+    name: "rec",
+    prefix: handle.prefix,
+    kind: "view",
+    views: {},
+    manifest: { schema },
+  } as unknown as ViewRegistration);
+}
+
 beforeEach(() => {
   queries.length = 0;
+  declares([]);
 });
 
 describe("chart SQL", () => {
   it.each([
-    ["Starting available generation by carrier", "carrier, capacity AS cap"],
-    ["Actual available generation by carrier", "carrier, coalesce(capacity_opt, capacity) AS cap"],
+    ["Starting available generation by carrier", "carrier, sign * capacity AS cap"],
+    [
+      "Actual available generation by carrier",
+      "carrier, sign * coalesce(capacity_opt, capacity) AS cap",
+    ],
   ])("loads %s from its selected capacity in Inspect", async (label, capacity) => {
     const statistic = statisticsFor(ALL_ENTITIES, true).find((item) => item.label === label)!;
     await statistic.load({
@@ -167,9 +184,11 @@ describe("chart SQL", () => {
   });
 
   it("drops groups whose summed capacity or output is solver noise, not only zero", async () => {
+    declares(["p_shed"]);
     await loadCapacity(query, { ctypes: ["Generator"], by: "carrier", optimised: true });
     await loadOptimisedMix(query, "capacity", "ctype");
     await loadOptimisedMix(query, "output", "bus");
+    expect(queries.at(-1), "the output mix stacks the shed load").toContain("p_shed");
     for (const sql of queries) {
       expect(sql, "each group's sum is held to the NEGLIGIBLE threshold").toContain(
         `> ${NEGLIGIBLE}`,
@@ -180,12 +199,46 @@ describe("chart SQL", () => {
     }
   });
 
-  it("sums signed storage power while keeping line and transformer flow magnitudes", async () => {
+  it("sums one-port power times its sign while keeping line and transformer flow magnitudes", async () => {
     await loadPower(query, ["StorageUnit", "Line", "Generator"], { byCarrier: true });
     const sql = queries.at(-1)!;
-    expect(sql).toContain(
-      "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value) ELSE p.value END AS p",
+    expect(sql, "lines and transformers count by magnitude").toContain(
+      "CASE WHEN m.ctype IN ('Line', 'Transformer') THEN abs(p.value)",
+    );
+    expect(sql, "a shedding generator's kW is scaled by its sign").toContain(
+      "WHEN m.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load') THEN m.sign * p.value",
     );
     expect(sql).toContain("sum(p) AS v");
+  });
+
+  it("counts optimised output at a one-port's sign and a link's outputs at -p", async () => {
+    await loadOptimisedMix(query, "output", "ctype");
+    const output =
+      "greatest(CASE WHEN m.ctype = 'Link' THEN -p.value ELSE m.sign * p.value END, 0) * coalesce(w.value, 1)";
+    expect(
+      queries[0].split(output).length - 1,
+      "the summed output and its HAVING copy both apply the sign",
+    ).toBe(2);
+  });
+
+  it.each([
+    ["the shed load", () => loadShed(query)],
+    ["the dispatch by bus", () => loadOptimisedMix(query, "output", "bus")],
+  ])("reads p_shed into %s only where the result declares it", async (_name, load) => {
+    const shedView = `${handle.prefix}.attributes."p_shed"`;
+    await load();
+    expect(queries.join("\n"), "an undeclared view is never read").not.toContain(shedView);
+    declares(["p_shed"]);
+    await load();
+    expect(queries.at(-1)).toContain(shedView);
+    expect(queries.at(-1)).toContain("bus_location");
+  });
+
+  it("stacks the shed load per bus, weighted by snapshot hours", async () => {
+    declares(["p_shed"]);
+    await loadOptimisedMix(query, "output", "bus-ctype");
+    const sql = queries.at(-1)!;
+    expect(sql).toContain("s.bus || ' · ' || 'Load shedding' AS category");
+    expect(sql).toContain("sum(s.value * coalesce(w.value, 1))");
   });
 });

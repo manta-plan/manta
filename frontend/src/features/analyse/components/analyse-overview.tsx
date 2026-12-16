@@ -11,6 +11,7 @@ import { LIBRARY_FOLDERS } from "../lib/element-library";
 import { BUILT_IN_DASHBOARDS } from "../data/dashboards";
 import { projectAnalyseHref } from "../../project/lib/project-route";
 import { recordResults } from "../../project/lib/record-results";
+import { resultLabel } from "../../project/lib/record-scenarios";
 import { useLoadResultCatalogue } from "../lib/use-result-data";
 import { startAnalyseWorkspaceTour } from "../lib/analyse-tours";
 import { useProjectStore } from "../../project/store/project-store";
@@ -144,10 +145,7 @@ function ResultsInRecord() {
           {results.map((result) => (
             <li key={result.id} className="flex items-center gap-3 px-5 py-2">
               <span className="text-surface-100 min-w-0 flex-1 truncate font-mono text-[12px]">
-                {result.label}
-              </span>
-              <span className="text-surface-400 w-40 shrink-0 truncate text-[12px]">
-                {result.scenarioLabel ? `from ${result.scenarioLabel}` : ""}
+                {resultLabel(result)}
               </span>
             </li>
           ))}

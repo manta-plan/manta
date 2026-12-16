@@ -2,7 +2,9 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
+import { playbookName } from "../../runs/playbook-name";
 import { isRunFinished } from "../../runs/status";
+import { shortRunId } from "../../runs/utils";
 import type { GetRunResponse } from "../../runs/types";
 import type { InspectResult } from "../../project/lib/record-results";
 
@@ -16,6 +18,10 @@ export interface Run {
   label: string;
   /** 1 for the first run of its scenario, counting up; null for a result no Manta run wrote. */
   number: number | null;
+  /** The display name of the playbook the run ran; null for a result no Manta run wrote. */
+  playbookName: string | null;
+  /** The start of the uuid of the run; null for a result no Manta run wrote. */
+  shortId: string | null;
   /** ISO date the run finished, or null when it did not or the source does not know it. */
   finishedAt: string | null;
   running: boolean;
@@ -40,6 +46,8 @@ export interface RunSourceInput {
   store: string;
   /** The project's runs, from the backend; empty while they load or when they cannot be read. */
   runs: GetRunResponse[];
+  /** The library playbooks, to name the playbook each run ran. */
+  playbooks: { id: string; name: string }[];
 }
 
 const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).pop();
@@ -50,7 +58,7 @@ const storeNameOf = (storeUrl: string) => storeUrl.split("/").filter(Boolean).po
  * wrote; one still going is listed with no result yet. A result no run wrote, such as one the
  * record came with, is kept, with no number, so the pickers never lose a result to show a run.
  */
-export function runsOf({ results, scenarios, store, runs }: RunSourceInput): Run[] {
+export function runsOf({ results, scenarios, store, runs, playbooks }: RunSourceInput): Run[] {
   const labelOf = (name: string) => scenarios.find((item) => item.name === name)?.label ?? name;
   const ours = runs.filter((run) => storeNameOf(run.data_record.store_url) === store);
   const written = new Map(
@@ -68,6 +76,8 @@ export function runsOf({ results, scenarios, store, runs }: RunSourceInput): Run
             scenarioLabel: result.scenarioLabel || result.scenario,
             label: result.label,
             number: null,
+            playbookName: null,
+            shortId: null,
             finishedAt: null,
             running: false,
           },
@@ -81,6 +91,8 @@ export function runsOf({ results, scenarios, store, runs }: RunSourceInput): Run
       ? results.find((item) => item.revision === run.result_revision_uuid)
       : undefined;
     const scenarioLabel = labelOf(run.scenario);
+    const named = playbookName(playbooks, run.playbook);
+    const shortId = shortRunId(run.uuid);
     if (result)
       return [
         {
@@ -89,6 +101,8 @@ export function runsOf({ results, scenarios, store, runs }: RunSourceInput): Run
           scenarioLabel,
           label: result.label,
           number: run.number,
+          playbookName: named,
+          shortId,
           finishedAt: run.end_time,
           running: false,
         },
@@ -101,6 +115,8 @@ export function runsOf({ results, scenarios, store, runs }: RunSourceInput): Run
         scenarioLabel,
         label: scenarioLabel,
         number: run.number,
+        playbookName: named,
+        shortId,
         finishedAt: null,
         running: true,
       },

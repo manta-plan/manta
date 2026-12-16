@@ -21,6 +21,8 @@ class CreateRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
     playbook: str
+    """The id of the library playbook the run was created with, e.g.
+    `capacity-expansion` (see PlaybookSummaryResult.id)."""
     created_at: datetime
 
 
@@ -45,6 +47,8 @@ class GetRunResult(BaseModel):
     uuid: UUID
     project_uuid: UUID
     playbook: str
+    """The id of the library playbook the run was created with, e.g.
+    `capacity-expansion` (see PlaybookSummaryResult.id)."""
     inputs: dict
     """The input values this run was created with, as the caller sent them. An input
     that is not in it took its default (see GetPlaybookResult.inputs)."""
@@ -105,6 +109,8 @@ class UserRunResult(BaseModel):
     project_uuid: UUID
     project_name: str
     playbook: str
+    """The id of the library playbook the run was created with, e.g.
+    `capacity-expansion` (see PlaybookSummaryResult.id)."""
     status: str
     created_at: datetime
     scenario: str | None = None

@@ -13,8 +13,12 @@ export type PlaybookStepSummary = {
 };
 
 export type PlaybookSummary = {
-  /** The playbook's own name; what POST /v1/runs takes as `playbook`. */
+  /** The stem of the playbook's filename, e.g. "capacity-expansion": what POST /v1/runs takes. */
+  id: string;
+  /** The name to show people, e.g. "Long-term planning". */
   name: string;
+  /** One sentence on what the playbook does. Empty when the playbook has none. */
+  description: string;
   steps: PlaybookStepSummary[];
 };
 
@@ -23,7 +27,7 @@ export type ListPlaybooksResponse = {
   total: number;
 };
 
-// ── GET /v1/playbooks/{name} ────────────────────────────────────────────────
+// ── GET /v1/playbooks/{id} ──────────────────────────────────────────────────
 
 /** The subset of JSON Schema that Pydantic emits for a block's config. */
 export type JsonSchemaType =
@@ -128,6 +132,7 @@ export type StepDoc = BlockStepDoc | PlaybookStepDoc;
 /** A playbook as its author wrote it, with the settings the installation sets for every run. */
 export type PlaybookDoc = {
   name: string;
+  description?: string;
   initial_data?: { dims?: string[] };
   inputs: Record<string, InputSpec>;
   steps: StepDoc[];
@@ -140,7 +145,12 @@ export type PlaybookBlock = {
 };
 
 export type PlaybookDetail = {
+  /** The stem of the playbook's filename (see PlaybookSummary.id). */
+  id: string;
+  /** The name to show people, e.g. "Long-term planning". */
   name: string;
+  /** One sentence on what the playbook does. Empty when the playbook has none. */
+  description: string;
   /** The inputs a run takes, by name: the playbook's own and those its nested playbooks pass up. */
   inputs: Record<string, InputSpec>;
   /** The settings every run starts from, by step id. The backend merges a run's settings over them. */
@@ -150,7 +160,7 @@ export type PlaybookDetail = {
   blocks: Record<string, PlaybookBlock>;
 };
 
-// ── POST /v1/playbooks/{name}/validate, and the playbook of POST /v1/runs ────
+// ── POST /v1/playbooks/{id}/validate, and the playbook of POST /v1/runs ─────
 
 /** The value of each input a run sets, by input name. One left out takes its default. */
 export type RunInputs = Record<string, unknown>;

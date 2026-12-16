@@ -110,8 +110,8 @@ The colours, their meanings, and the other rules for a diagram are in [the docs-
 
 An explanation page describes Manta as it is built.
 Text about a planned state is labelled.
-The index of the in-app chat splits a page at its headings and keeps only the heading path with each piece, so a labelled section has no subheadings.
-The one piece of the section then starts with its label.
+The in-app chat reads both labels below when it indexes a page.
+It tells a user who asks about labelled text that the work is planned and not built.
 
 A page that is planned as a whole, such as [What Manta will become](../roadmap/what-manta-will-become.md), has `status: planned` in its front matter:
 
@@ -132,6 +132,8 @@ On any other page, put the planned text in a section of its own and start the se
     [What Manta will become](../../roadmap/what-manta-will-become.md#kubernetes) lists the work it needs.
 ```
 
+Write the first line of the warning exactly as above, because the chat's index recognises that line.
+The label covers the section and every subsection below its heading.
 Link the section of What Manta will become that covers the plan, because that section names the milestone.
 
 A plan that lifts one limit can instead follow the sentence that states the limit, in a sentence, a `note`, or a `warning`:

@@ -82,17 +82,27 @@ export function DialogShell({
 export function Field({
   label,
   hint,
+  error = false,
   children,
 }: {
   label: string;
   hint?: ReactNode;
+  /** The hint says what is wrong, so it shows in red. */
+  error?: boolean;
   children: ReactNode;
 }) {
   return (
     <label className="flex flex-col gap-1">
       <span className="text-surface-400 text-[11px] font-medium">{label}</span>
       {children}
-      {hint && <span className="text-surface-500 text-[11px] leading-4">{hint}</span>}
+      {hint && (
+        <span
+          role={error ? "alert" : undefined}
+          className={`text-[11px] leading-4 ${error ? "text-danger-400" : "text-surface-500"}`}
+        >
+          {hint}
+        </span>
+      )}
     </label>
   );
 }

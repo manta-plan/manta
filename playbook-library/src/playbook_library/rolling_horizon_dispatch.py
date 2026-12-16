@@ -4,7 +4,9 @@
 
 import logging
 import math
+from collections.abc import Callable
 
+import pandas as pd
 import pypsa
 from datarecord import Revision
 from playbook.blocks.core import BlockDims
@@ -27,11 +29,9 @@ from playbook_library.pypsa_helpers import (
     solve_and_write,
     to_network,
     unscope_global_constraints,
-    whole_network,
-    write_network,
 )
+from playbook_library.pypsa_load_shedding import shed_load
 from playbook_library.pypsa_rolling_horizon import optimize_rolling_horizon
-from playbook_library.pypsa_spatial_aggregation import STATUS
 from playbook_library.pypsa_time_aggregation import STATES
 
 LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
@@ -39,12 +39,13 @@ LIMITS_OVER_TIME = ["primary_energy", "operational_limit"]
 
 class DispatchPreparation(Preparation):
     add_load_shedding: bool = True
-    """Add the configured load-shedding generators. Turn off to keep their settings unused."""
+    """Let the dispatch shed load as `load_shedding` sets. Turn off to keep its settings unused."""
 
     load_shedding: LoadSheddingConfig | None = Field(
         None, json_schema_extra={"x-enabled-by": "add_load_shedding"}
     )
-    """Cost and size of the load-shedding generator at each bus. None adds no load shedding."""
+    """Let each bus with a load shed it at this cost, as the result `p_shed`, in MW. None sheds
+    no load."""
 
 
 class RollingHorizonDispatchConfig(PyPSAOptimizeBlockConfig):
@@ -66,6 +67,7 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
     one period has it dispatch that period alone. It runs against the optimal capacities
     of an earlier capacity expansion (`Capacities.FIXED`). Only the results are written, so
     the capacities dispatched against appear as `p_nom_opt` and the like, not as inputs.
+    With load shedding, the load each bus sheds is the result `p_shed`, in MW.
 
     It never solves over investment periods (`multi_investment_periods`), so PyPSA ignores
     the settings that make storage cycle or start afresh in each period, and storage
@@ -130,24 +132,6 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
             split.tolist(),
         )
 
-    def with_load_shedding(self, base: Revision) -> Revision:
-        """Add load shedding to the network of `base`, and store it as a child revision of it.
-
-        The load-shedding generators are then part of the stored model, in every
-        investment period, so a later results-only write includes their results. They are
-        `existing` assets with their carrier as the value of the entity property, so that an
-        entity aggregation merges them.
-        """
-        n = whole_network(base)
-        before = n.c.generators.static.index
-        n.optimize.add_load_shedding(**self.config.preparation.load_shedding.pypsa_options())
-        added = n.c.generators.static.index.difference(before)
-        n.c.generators.static.loc[added, STATUS] = "existing"
-        entity = self.config.aggregation.entity
-        if entity is not None:
-            n.c.generators.static.loc[added, entity] = n.c.generators.static.loc[added, "carrier"]
-        return write_network(n, base)
-
     def refuse_restarting_storage(self, n: pypsa.Network) -> None:
         """Raise `NotImplementedError` for storage of `n` that a window starts afresh.
 
@@ -200,12 +184,27 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         (length,) = lengths
         return length
 
+    def extra_functionality(self) -> Callable[[pypsa.Network, pd.Index], None] | None:
+        """Return the extra functionality that sheds load as `load_shedding` sets.
+
+        Returns None where it is not set or `add_load_shedding` is off.
+        """
+        preparation = self.config.preparation
+        if not preparation.add_load_shedding or preparation.load_shedding is None:
+            return None
+        return shed_load(preparation.load_shedding.marginal_cost)
+
     def optimize(self, n: pypsa.Network) -> pypsa.Network:
-        """Solve `n` one window at a time without the limits a window would split, and return it."""
+        """Solve `n` one window at a time without the limits a window would split, and return it.
+
+        With load shedding, each bus with a load may shed it in every window.
+        """
         window = self.window(n)
         self.drop_split_global_constraints(n, window)
         set_framework_log_levels()
-        return optimize_rolling_horizon(n, self.config.optimize_config, window)
+        return optimize_rolling_horizon(
+            n, self.config.optimize_config, window, self.extra_functionality()
+        )
 
     def run(self, base: Revision) -> Revision:
         periods = investment_periods(base)
@@ -214,11 +213,6 @@ class RollingHorizonDispatch(PyPSABlock[RollingHorizonDispatchConfig]):
         unscope_global_constraints(n_new)
         if self.config.aggregation.snapshot is not None:
             self.refuse_restarting_storage(n_new)
-        preparation = self.config.preparation
-        if preparation.add_load_shedding and preparation.load_shedding is not None:
-            n_new.optimize.add_load_shedding(**preparation.load_shedding.pypsa_options())
-            base = self.with_load_shedding(base)
-
         return solve_and_write(
             n_new, base, self.optimize, self.config, multi_investment_periods=False
         )[1]

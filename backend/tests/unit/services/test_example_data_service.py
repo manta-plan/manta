@@ -18,7 +18,8 @@ from manta.config.example_data_config import (
     ADMIN_EXAMPLE_PROJECT_UUID,
     ADMIN_IDP_SUBJECT,
     ADMIN_USERNAME,
-    EXAMPLE_RUN,
+    EXAMPLE_RUNS,
+    example_run_snapshot,
 )
 from manta.entities import Project, Run, User
 from manta.services import example_data_service
@@ -30,8 +31,11 @@ from manta.services.example_data_service import (
 
 ISSUER = "http://localhost:8080/realms/manta"
 BASE = "00000000-0000-0000-0000-000000000000"
-STORE = EXAMPLE_RUN["store"]
-STEP_OUTPUT = next(step["output"] for step in EXAMPLE_RUN["steps"] if step["output"] is not None)
+STORE = EXAMPLE_RUNS[0]["store"]
+START = EXAMPLE_RUNS[0]["revision"]
+STEP_OUTPUT = next(
+    step["output"] for step in EXAMPLE_RUNS[0]["steps"] if step["output"] is not None
+)
 
 FILES = {
     "small/store.json": json.dumps({"references": {"base": {"revision": BASE}}}).encode(),
@@ -195,14 +199,14 @@ def _unlistable_manifests(**kwargs: str) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("downloaded", "failing", "missing", "warning"),
+    ("downloaded", "failing", "missing", "kept", "warning"),
     [
-        ([STORE, "small"], None, None, None),
-        ([STORE, "small"], "small", None, None),
-        (["small"], None, None, f"Example store {STORE!r} was not copied"),
-        ([STORE], STORE, None, f"Example store {STORE!r} was not copied"),
-        ([STORE], None, EXAMPLE_RUN["revision"], f"lacks revisions {EXAMPLE_RUN['revision']}"),
-        ([STORE], None, STEP_OUTPUT, f"lacks revisions {STEP_OUTPUT}"),
+        ([STORE, "small"], None, None, EXAMPLE_RUNS, None),
+        ([STORE, "small"], "small", None, EXAMPLE_RUNS, None),
+        (["small"], None, None, [], f"Example store {STORE!r} was not copied"),
+        ([STORE], STORE, None, [], f"Example store {STORE!r} was not copied"),
+        ([STORE], None, START, EXAMPLE_RUNS[1:], f"lacks revisions {START}"),
+        ([STORE], None, STEP_OUTPUT, EXAMPLE_RUNS[1:], f"lacks revisions {STEP_OUTPUT}"),
     ],
     ids=[
         "store_copied",
@@ -220,6 +224,7 @@ def test_create_project_adds_the_example_run_only_with_its_store_and_revisions(
     downloaded: list[str],
     failing: str | None,
     missing: str | None,
+    kept: list[dict],
     warning: str | None,
 ) -> None:
     # Given
@@ -246,14 +251,9 @@ def test_create_project_adds_the_example_run_only_with_its_store_and_revisions(
     assert [
         (run.project_id, run.playbook, run.inputs, run.settings, run.snapshot) for run in runs
     ] == [
-        (
-            added[0].id,
-            EXAMPLE_RUN["playbook"],
-            EXAMPLE_RUN["inputs"],
-            EXAMPLE_RUN["settings"],
-            {key: EXAMPLE_RUN[key] for key in ("store", "status", "revision", "steps", "logs")},
-        )
-    ] * (warning is None), "the snapshot keeps only what the run's columns don't hold"
+        (added[0].id, run["playbook"], run["inputs"], run["settings"], example_run_snapshot(run))
+        for run in kept
+    ], "each run whose store and revisions the project holds, its snapshot without its columns"
     assert ("gets no example run" in caplog.text) == (warning is not None)
     assert warning is None or warning in caplog.text
 
