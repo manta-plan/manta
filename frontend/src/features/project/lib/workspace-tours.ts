@@ -151,7 +151,7 @@ export function startBuildWorkspaceTour(onStarted?: () => void) {
       waitsFor(
         sideStep(
           tourStep(
-            "change-setting",
+            "change-dialog",
             "Set the change",
             "Select the attribute <code>p_nom_max</code>, the operation <strong>Multiply</strong> and the value 1.3, then click <strong>Add change</strong>. This raises the maximum capacity of all candidate generating assets by 30%.",
           ),
@@ -181,7 +181,7 @@ function sideStep(step: DriveStep): DriveStep {
   };
 }
 
-/** The Run tour, on the run that the example project already holds. */
+/** The Run tour, on a run that the example project already holds. */
 export function startRunWorkspaceTour(onStarted?: () => void) {
   startTour(
     "run",
@@ -195,7 +195,7 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
         tourStep(
           "runs-panel",
           "Runs",
-          "We have already created a run for you to explore. Other runs will be shown here. You can create your own run by clicking <strong>+</strong>.<br>Click the run to open it.",
+          "We have already created runs for you to explore. Your own runs will be shown here too. You can create one by clicking <strong>+</strong>.<br>Click one of the runs to open it.",
         ),
         whenTrue(() => isShown("run-input")),
       ),
@@ -249,7 +249,7 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
         tourStep(
           "scenarios-panel",
           "Scenarios and runs",
-          "Each scenario lists its finished runs. Select the run that we prepared for you.",
+          "Each scenario lists the results of its finished runs. Select one of the results that we prepared for you.",
         ),
         storeHolds(isShowingRunResult),
       ),
