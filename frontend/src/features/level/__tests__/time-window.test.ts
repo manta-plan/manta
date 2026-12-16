@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getJson, postJson } from "../../../api/manta";
 import type { ViewRegistration } from "../../project/lib/record-server/api";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { NO_PERIOD } from "../level-sql";
@@ -12,9 +13,28 @@ import { seasonWindow } from "../seasons";
 
 const WINTER = [11, 0, 1];
 
+vi.mock("../../../api/manta", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../api/manta")>()),
+  getJson: vi.fn(),
+  postJson: vi.fn(),
+}));
+
 describe("investment period selection", () => {
-  function recordWithPeriods(attributes = ["p"]) {
-    const handle = new RecordHandle("project", "store", "revision", new Map());
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(getJson).mockResolvedValue({ items: [], total: 0 });
+  });
+
+  const result = {
+    lineage: {
+      "dispatch-revision": "expansion-revision",
+      "expansion-revision": "base",
+      base: null,
+    },
+  };
+
+  function recordWithPeriods(attributes = ["p"], revision = "revision") {
+    const handle = new RecordHandle("project", "store", revision, new Map());
     vi.spyOn(handle, "serverQuery")
       .mockResolvedValueOnce([{ periods: true }])
       .mockResolvedValueOnce([{ period: "2030" }, { period: "2040" }, { period: "2050" }]);
@@ -31,7 +51,7 @@ describe("investment period selection", () => {
   it("keeps unsolved periods visible and moves off a year the next result did not solve", async () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2050" }]);
-    const periods = await loadPeriods(handle, "result");
+    const periods = await loadPeriods(handle, result);
     expect(handle.serverQuery).toHaveBeenLastCalledWith(
       expect.stringContaining(handle.name("attributes.p")),
     );
@@ -47,9 +67,105 @@ describe("investment period selection", () => {
   it("keeps a solved selection when multiple years have results", async () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockResolvedValueOnce([{ period: "2040" }, { period: "2050" }]);
-    const periods = await loadPeriods(handle, "result");
+    const periods = await loadPeriods(handle, result);
     expect(selectedSpan(periods, "2050")?.period).toBe("2050");
     expect(selectedSpan(periods, "2030")?.period).toBe("2040");
+  });
+
+  function runWithDispatch(mode: string, period: number | string, published = true) {
+    const store_url = "s3://manta/project/store";
+    const run = {
+      uuid: "run",
+      status: "COMPLETED",
+      data_record: { store_url, revision_uuid: "base" },
+      playbook: "capacity-expansion-plus-dispatch",
+      inputs: { expansion_mode: mode, dispatch_period: period },
+      settings: {},
+      result_revision_uuid: published ? "dispatch-revision" : null,
+    };
+    vi.mocked(getJson)
+      .mockResolvedValueOnce({ items: [run], total: 1 })
+      .mockResolvedValueOnce({
+        steps: [
+          { name: "skipped", output: null },
+          { name: `expansion_${mode}`, output: { store_url, revision_uuid: "expansion-revision" } },
+          { name: "dispatch", output: { store_url, revision_uuid: "dispatch-revision" } },
+        ],
+      });
+    vi.mocked(postJson).mockResolvedValue({
+      valid: true,
+      resolved_select: {
+        ...(mode === "overnight" ? { expansion_overnight: { period } } : {}),
+        dispatch: { period },
+      },
+    });
+    return run;
+  }
+
+  const years = ["2030", "2040", "2050"];
+
+  function resultWithPower(step: string, periods = years) {
+    const handle = recordWithPeriods(["p"], `${step}-revision`);
+    vi.mocked(handle.serverQuery).mockResolvedValueOnce(periods.map((period) => ({ period })));
+    return handle;
+  }
+
+  it.each([
+    ["overnight", "expansion", ["2050"]],
+    ["overnight", "dispatch", ["2050"]],
+    ["myopic", "expansion", years],
+    ["myopic", "dispatch", ["2050"]],
+    ["perfect", "expansion", years],
+    ["perfect", "dispatch", ["2050"]],
+  ] as const)("limits %s %s to its own solved years", async (mode, step, expected) => {
+    runWithDispatch(mode, 2050);
+    const handle = resultWithPower(
+      step,
+      mode === "overnight" && step === "expansion" ? ["2050"] : years,
+    );
+    const periods = await loadPeriods(handle, result);
+    expect(periods.map((span) => span.period)).toEqual(years);
+    expect(periods.filter((span) => !span.disabled).map((span) => span.period)).toEqual(expected);
+    expect(selectedSpan(periods, "2030")?.period).toBe(expected[0]);
+  });
+
+  it("matches an example run by step output when it has no published final revision", async () => {
+    const run = runWithDispatch("overnight", "2040", false);
+    const periods = await loadPeriods(resultWithPower("dispatch"), result);
+    expect(selectedSpan(periods, "2050")?.period).toBe("2040");
+    expect(postJson).toHaveBeenCalledWith(`/v1/playbooks/${run.playbook}/validate`, {
+      inputs: run.inputs,
+      settings: run.settings,
+    });
+  });
+
+  it("does not enable inherited periods when the step selection cannot be read", async () => {
+    runWithDispatch("perfect", 2050);
+    vi.mocked(postJson).mockResolvedValueOnce({ valid: false, resolved_select: null });
+    await expect(loadPeriods(resultWithPower("dispatch"), result)).rejects.toThrow("dispatch");
+  });
+
+  it("does not offer an inherited year when the selected period has no power rows", async () => {
+    runWithDispatch("myopic", 2050);
+    const periods = await loadPeriods(resultWithPower("dispatch", ["2030"]), result);
+    expect(selectedSpan(periods, "2030")).toBeNull();
+  });
+
+  it("checks the published result before other runs on the same input", async () => {
+    const store_url = "s3://manta/project/store";
+    const example = {
+      uuid: "example",
+      status: "COMPLETED",
+      created_at: "2026-01-01",
+      data_record: { store_url, revision_uuid: "base" },
+      result_revision_uuid: null,
+    };
+    const published = { ...example, uuid: "published", result_revision_uuid: "dispatch-revision" };
+    vi.mocked(getJson)
+      .mockResolvedValueOnce({ items: [example, published], total: 2 })
+      .mockResolvedValueOnce({ steps: [] });
+    await expect(loadPeriods(resultWithPower("dispatch"), result)).rejects.toThrow("No run step");
+    expect(getJson).toHaveBeenLastCalledWith("/v1/runs/published/steps");
   });
 
   it("leaves all years available in Build without reading results", async () => {
@@ -58,17 +174,18 @@ describe("investment period selection", () => {
     expect(selectedSpan(periods, "2030")?.period).toBe("2030");
     expect(periods.some((span) => span.disabled)).toBe(false);
     expect(handle.register).not.toHaveBeenCalled();
+    expect(getJson).not.toHaveBeenCalled();
   });
 
   it("selects no year when a result has no solved snapshots", async () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockResolvedValueOnce([]);
-    expect(selectedSpan(await loadPeriods(handle, "result"), "2030")).toBeNull();
+    expect(selectedSpan(await loadPeriods(handle, result), "2030")).toBeNull();
   });
 
   it("does not query a missing dispatch attribute", async () => {
     const handle = recordWithPeriods([]);
-    expect(selectedSpan(await loadPeriods(handle, "result"), "2030")).toBeNull();
+    expect(selectedSpan(await loadPeriods(handle, result), "2030")).toBeNull();
     expect(handle.serverQuery).toHaveBeenCalledTimes(2);
   });
 
@@ -84,14 +201,14 @@ describe("investment period selection", () => {
     vi.spyOn(handle, "serverQuery")
       .mockResolvedValueOnce([{ periods: false }])
       .mockResolvedValueOnce([{ period: NO_PERIOD }]);
-    const periods = await loadPeriods(handle, "result");
+    const periods = await loadPeriods(handle, result);
     expect(selectedSpan(periods, "2050")?.period).toBe(NO_PERIOD);
   });
 
   it("surfaces a failed result query", async () => {
     const handle = recordWithPeriods();
     vi.mocked(handle.serverQuery).mockRejectedValueOnce(new Error("Could not read dispatch"));
-    await expect(loadPeriods(handle, "result")).rejects.toThrow("Could not read dispatch");
+    await expect(loadPeriods(handle, result)).rejects.toThrow("Could not read dispatch");
   });
 });
 
