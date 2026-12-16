@@ -70,6 +70,7 @@ export function DraftScenarioDialog() {
       open={dialog !== null}
       onClose={close}
       title={editing ? "Edit scenario" : "New scenario"}
+      tourId={editing ? undefined : "scenario-dialog"}
       description={
         <>
           {editing ? "A draft" : "A draft, kept in this browser until you save it to the project,"}{" "}

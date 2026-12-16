@@ -8,7 +8,7 @@ import type { StoreReference, StoreRevisions, StoreSummary } from "./api";
 import type { DiffPair } from "./handle";
 import { registerView } from "./registrations";
 import { solveAggregation } from "../solve-aggregation";
-import type { RecordInfo, Revision } from "./types";
+import type { Manifest, RecordInfo, Revision } from "./types";
 
 // A project's store as the app sees it: the store's references as scenarios
 // and run results, and the manifest and views of its default scenario.
@@ -106,8 +106,32 @@ export async function loadRecordInfo(
     lineage,
     views: registration.views,
     // The layer's manifest repeats the schema the app reads under `schema`.
-    manifest: { id: root.id, ...registration.manifest.schema },
+    manifest: withCurrencyUnits({ id: root.id, ...registration.manifest.schema }),
   };
+}
+
+/**
+ * The manifest with the word `currency` in its units (PyPSA's `currency/MWh` and the like)
+ * replaced by €, so every table, chart and dialog shows `€/MWh`. € because all example models are
+ * in EUR, until datarecords carry the currency per attribute unit.
+ */
+export function withCurrencyUnits(manifest: Manifest): Manifest {
+  const unit = (text: string | null) => text?.replace(/\bcurrency\b/g, "€") ?? null;
+  const specs = <T extends { unit: string | null }>(byName: Record<string, T> | undefined) =>
+    byName &&
+    Object.fromEntries(
+      Object.entries(byName).map(([name, spec]) => [name, { ...spec, unit: unit(spec.unit) }]),
+    );
+  return {
+    ...manifest,
+    dimensions: specs(manifest.dimensions),
+    attributes: specs(manifest.attributes),
+    properties:
+      manifest.properties &&
+      Object.fromEntries(
+        Object.entries(manifest.properties).map(([dim, byName]) => [dim, specs(byName)]),
+      ),
+  } as Manifest;
 }
 
 /**

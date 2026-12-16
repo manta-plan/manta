@@ -56,7 +56,11 @@ const NEW_DRAFT = "__new__";
 const ANY = "__any__";
 
 const OPS: { value: DraftChangeOp; label: string; hint: string }[] = [
-  { value: "set", label: "Set", hint: "Replaces the value. A time series becomes this constant." },
+  {
+    value: "set",
+    label: "Set",
+    hint: "Replaces the value. A time series becomes this constant.",
+  },
   {
     value: "multiply",
     label: "Multiply",
@@ -403,7 +407,12 @@ export function DraftChangeDialog() {
     if (!canSave || !record || !target) return;
     const id =
       draftId === NEW_DRAFT
-        ? createDraft({ recordId, parent: newParent!.name, name: newName, description: "" }).id
+        ? createDraft({
+            recordId,
+            parent: newParent!.name,
+            name: newName,
+            description: "",
+          }).id
         : draftId;
     saveDraftChange(id, {
       id: seed?.change?.id,
@@ -506,7 +515,10 @@ export function DraftChangeDialog() {
               />
               <Toggles
                 ariaLabel="Investment periods"
-                options={offeredPeriods.map((item) => ({ value: item, label: periodLabel(item) }))}
+                options={offeredPeriods.map((item) => ({
+                  value: item,
+                  label: periodLabel(item),
+                }))}
                 chosen={chosenPeriods}
                 onChange={lockedToEntity ? undefined : setPickedPeriods}
               />
@@ -551,7 +563,7 @@ export function DraftChangeDialog() {
               {listCount(listTarget)}
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-1.5">
+            <div data-tour="change-applies-to" className="grid grid-cols-3 gap-1.5">
               <FormSelect
                 value={ctype}
                 onValueChange={(next) => {
@@ -559,7 +571,10 @@ export function DraftChangeDialog() {
                   setCarrier(ANY);
                 }}
                 ariaLabel="Component type"
-                options={options.ctypes.map((name) => ({ value: name, label: name }))}
+                options={options.ctypes.map((name) => ({
+                  value: name,
+                  label: name,
+                }))}
               />
               <FormSelect
                 value={carrier}
@@ -583,71 +598,76 @@ export function DraftChangeDialog() {
           )}
         </Field>
 
-        <Field
-          label="Attribute"
-          error={!spec && noAttributes}
-          hint={
-            <span className="block min-h-8">
-              {spec
-                ? `${spec.description}${unit ? ` (${unit})` : ""}`
-                : (
-                      isGroup
-                        ? !shownMatch && matches.status === "loading"
-                        : ctypeStored.status === "loading"
-                    )
-                  ? "Loading the attributes…"
-                  : noAttributes
-                    ? "The matching entities store no numeric attribute."
-                    : undefined}
-            </span>
-          }
-        >
-          <FormSelect
-            value={attribute || null}
-            onValueChange={setAttribute}
-            placeholder="Choose an attribute"
-            ariaLabel="Attribute"
-            options={attributes.map((name) => ({ value: name, label: name }))}
-          />
-        </Field>
-
-        <Field
-          label="Change"
-          hint={
-            <StackedHints
-              shown={op}
-              hints={
-                Object.fromEntries(OPS.map((item) => [item.value, item.hint])) as Record<
-                  DraftChangeOp,
-                  string
-                >
-              }
-            />
-          }
-        >
-          <div className="flex gap-1.5">
-            <Segmented
-              ariaLabel="Operation"
-              value={op}
-              onChange={setOp}
-              options={OPS.map((item) => ({ value: item.value, label: item.label }))}
-              className="shrink-0"
-            />
-            <input
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-              inputMode="decimal"
-              placeholder={op === "multiply" ? "1.3" : "0"}
-              aria-label="Value"
-              className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
-            />
-            {op !== "multiply" && unit && (
-              <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
-                {unit}
+        <div data-tour="change-setting" className="flex flex-col gap-3">
+          <Field
+            label="Attribute"
+            error={!spec && noAttributes}
+            hint={
+              <span className="block min-h-8">
+                {spec
+                  ? `${spec.description}${unit ? ` (${unit})` : ""}`
+                  : (
+                        isGroup
+                          ? !shownMatch && matches.status === "loading"
+                          : ctypeStored.status === "loading"
+                      )
+                    ? "Loading the attributes…"
+                    : noAttributes
+                      ? "The matching entities store no numeric attribute."
+                      : undefined}
               </span>
-            )}
-          </div>
-        </Field>
+            }
+          >
+            <FormSelect
+              value={attribute || null}
+              onValueChange={setAttribute}
+              placeholder="Choose an attribute"
+              ariaLabel="Attribute"
+              options={attributes.map((name) => ({ value: name, label: name }))}
+            />
+          </Field>
+
+          <Field
+            label="Change"
+            hint={
+              <StackedHints
+                shown={op}
+                hints={
+                  Object.fromEntries(OPS.map((item) => [item.value, item.hint])) as Record<
+                    DraftChangeOp,
+                    string
+                  >
+                }
+              />
+            }
+          >
+            <div className="flex gap-1.5">
+              <Segmented
+                ariaLabel="Operation"
+                value={op}
+                onChange={setOp}
+                options={OPS.map((item) => ({
+                  value: item.value,
+                  label: item.label,
+                }))}
+                className="shrink-0"
+              />
+              <input
+                value={value}
+                onChange={(event) => setValue(event.target.value)}
+                inputMode="decimal"
+                placeholder={op === "multiply" ? "1.3" : "0"}
+                aria-label="Value"
+                className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
+              />
+              {op !== "multiply" && unit && (
+                <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
+                  {unit}
+                </span>
+              )}
+            </div>
+          </Field>
+        </div>
 
         <div
           aria-live="polite"

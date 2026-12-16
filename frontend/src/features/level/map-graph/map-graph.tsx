@@ -45,6 +45,7 @@ export function MapGraph() {
               icon: LuNetwork,
               disabled: !graphOn,
               title: graphOn ? undefined : GRAPH_OFF,
+              tourId: "graph-tab",
             },
           ]}
         />
