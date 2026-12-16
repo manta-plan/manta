@@ -20,37 +20,16 @@ import {
   type DraftListTarget,
   type PeriodScope,
 } from "../../project/lib/draft-scenarios";
-import {
-  toLoaded,
-  useRecordData,
-  useShownData,
-} from "../../project/lib/record-data";
+import { toLoaded, useRecordData, useShownData } from "../../project/lib/record-data";
 import { getEntity } from "../../project/lib/record-server/queries";
 import { useOpenRecordPageId } from "../../project/lib/use-record-page";
 import { useShownDraft } from "../../project/lib/use-shown-draft";
 import { useProjectStore } from "../../project/store/project-store";
 import { levelOfPageId } from "../level";
-import {
-  BEFORE_PERIODS,
-  NO_PERIOD,
-  periodEntries,
-  periodsAreYears,
-} from "../level-sql";
+import { BEFORE_PERIODS, NO_PERIOD, periodEntries, periodsAreYears } from "../level-sql";
 import { usePeriods } from "../periods";
-import {
-  loadEntityPeriods,
-  loadFilterOptions,
-  loadMatches,
-  loadPeriodOptions,
-} from "./change-sql";
-import {
-  filterWords,
-  listCount,
-  listNoun,
-  opWords,
-  periodWords,
-  plural,
-} from "./change-wording";
+import { loadEntityPeriods, loadFilterOptions, loadMatches, loadPeriodOptions } from "./change-sql";
+import { filterWords, listCount, listNoun, opWords, periodWords, plural } from "./change-wording";
 import { ChangeDialogShell } from "./change-dialog-shell";
 import { DEFAULT_CTYPE, levelFilterTarget } from "./level-target";
 import { FormSelect } from "../../../components/form-select";
@@ -146,10 +125,7 @@ export function DraftChangeDialog() {
       ? { ...seedList, period }
       : seedList;
   const ctypes = useMemo(
-    () =>
-      [
-        ...new Set(record?.entityCounts.map((count) => count.ctype) ?? []),
-      ].sort(),
+    () => [...new Set(record?.entityCounts.map((count) => count.ctype) ?? [])].sort(),
     [record],
   );
 
@@ -157,31 +133,19 @@ export function DraftChangeDialog() {
   useEffect(() => {
     if (!seed) return;
     const level = levelOfPageId(openPageId);
-    const target =
-      seed.change?.target ??
-      seed.target ??
-      (level ? levelFilterTarget(level) : null);
-    const fallbackCtype = ctypes.includes(DEFAULT_CTYPE)
-      ? DEFAULT_CTYPE
-      : (ctypes[0] ?? "");
-    setDraftId(
-      seed.draftId ?? shownDraft?.id ?? draftOptions[0]?.id ?? NEW_DRAFT,
-    );
+    const target = seed.change?.target ?? seed.target ?? (level ? levelFilterTarget(level) : null);
+    const fallbackCtype = ctypes.includes(DEFAULT_CTYPE) ? DEFAULT_CTYPE : (ctypes[0] ?? "");
+    setDraftId(seed.draftId ?? shownDraft?.id ?? draftOptions[0]?.id ?? NEW_DRAFT);
     setNewName("");
     setMode(target?.kind ?? "filter");
-    setCtype(
-      target && ctypes.includes(target.ctype) ? target.ctype : fallbackCtype,
-    );
+    setCtype(target && ctypes.includes(target.ctype) ? target.ctype : fallbackCtype);
     const place = target?.kind === "entities" ? null : target;
     setCarrier(place?.carrier ?? ANY);
     setLocation(place?.location ?? ANY);
     setPickedPeriods(
-      (target?.kind === "filter" ? target.periods : undefined) ??
-        (period === null ? [] : [period]),
+      (target?.kind === "filter" ? target.periods : undefined) ?? (period === null ? [] : [period]),
     );
-    setScopeChoice(
-      seed.change && target?.kind === "filter" ? filterScope(target) : null,
-    );
+    setScopeChoice(seed.change && target?.kind === "filter" ? filterScope(target) : null);
     setAttribute(seed.change?.attribute ?? seed.attribute ?? "");
     setOp(seed.change?.op ?? seed.op ?? (seed.attribute ? "set" : "multiply"));
     setValue(seed.change ? String(seed.change.value) : (seed.value ?? ""));
@@ -208,8 +172,7 @@ export function DraftChangeDialog() {
         label: regionOf.has(name) ? `${name} · ${regionOf.get(name)}` : name,
       }));
   }, [record]);
-  const carrierLabel = (name: string) =>
-    record?.carriers[name]?.niceName || name;
+  const carrierLabel = (name: string) => record?.carriers[name]?.niceName || name;
 
   const scope = scopeChoice ?? (attribute ? defaultScope(attribute) : "built");
   const lockedToEntity = Boolean(
@@ -221,9 +184,7 @@ export function DraftChangeDialog() {
   );
   const entityBuilt = useShownData(
     "entity-periods",
-    seed && seedEntity && hasPeriods
-      ? [seedEntity.entity, periods.join(","), scope]
-      : null,
+    seed && seedEntity && hasPeriods ? [seedEntity.entity, periods.join(","), scope] : null,
     (handle) => loadEntityPeriods(handle, seedEntity!.entity, periods, scope),
   );
   const entityPeriods = useMemo(
@@ -238,18 +199,13 @@ export function DraftChangeDialog() {
     (item) => scope === "built" || item !== BEFORE_PERIODS,
   );
   const firstPeriod = hasPeriods ? Math.min(...periods.map(Number)) : null;
-  const periodLabel = (item: string) =>
-    item === BEFORE_PERIODS ? `Before ${firstPeriod}` : item;
+  const periodLabel = (item: string) => (item === BEFORE_PERIODS ? `Before ${firstPeriod}` : item);
 
-  const optionPeriods =
-    chosenPeriods.length > 0 ? chosenPeriods : periodEntries(scope, periods);
+  const optionPeriods = chosenPeriods.length > 0 ? chosenPeriods : periodEntries(scope, periods);
   const available = useShownData(
     "change-filter-options",
-    seed && hasPeriods
-      ? [optionPeriods.join(","), periods.join(","), scope]
-      : null,
-    (handle) =>
-      loadFilterOptions(handle, periods, { periods: optionPeriods, scope }),
+    seed && hasPeriods ? [optionPeriods.join(","), periods.join(","), scope] : null,
+    (handle) => loadFilterOptions(handle, periods, { periods: optionPeriods, scope }),
   );
   const offered = useKept(available.status === "ready" ? available.data : null);
   const options = useMemo(() => {
@@ -265,8 +221,7 @@ export function DraftChangeDialog() {
     return {
       ctypes: ctypes.filter((name) => name === ctype || types.has(name)),
       carriers: carriers.filter(
-        (count) =>
-          count.carrier === carrier || carrierNames.has(count.carrier!),
+        (count) => count.carrier === carrier || carrierNames.has(count.carrier!),
       ),
       locations: locations.filter(
         (item) => item.value === location || locationNames.has(item.value),
@@ -313,26 +268,17 @@ export function DraftChangeDialog() {
   const periodOptions = useShownData(
     "change-period-options",
     seed && isFilter && filter && hasPeriods && !lockedToEntity
-      ? [
-          filter.ctype,
-          filter.carrier,
-          filter.location,
-          scope,
-          periods.join(","),
-        ]
+      ? [filter.ctype, filter.carrier, filter.location, scope, periods.join(",")]
       : null,
     (handle) => loadPeriodOptions(handle, filter!, periods),
   );
-  const periodsOffered = useKept(
-    periodOptions.status === "ready" ? periodOptions.data : null,
-  );
+  const periodsOffered = useKept(periodOptions.status === "ready" ? periodOptions.data : null);
   const offeredPeriods = lockedToEntity
     ? entityPeriods
     : periodEntries(scope, periods).filter(
         (item) => periodsOffered === null || periodsOffered.includes(item),
       );
-  const freshPeriods =
-    periodOptions.status === "ready" ? periodOptions.data : null;
+  const freshPeriods = periodOptions.status === "ready" ? periodOptions.data : null;
   useEffect(() => {
     if (lockedToEntity || freshPeriods === null) return;
     setPickedPeriods((picked) => {
@@ -343,10 +289,7 @@ export function DraftChangeDialog() {
 
   // One entity: the attributes its type stores, and its value before and after.
   const resultNames = useMemo(
-    () =>
-      new Set(
-        record?.info.revisions.flatMap((revision) => revision.results) ?? [],
-      ),
+    () => new Set(record?.info.revisions.flatMap((revision) => revision.results) ?? []),
     [record],
   );
   const handle = record?.handle ?? null;
@@ -381,27 +324,21 @@ export function DraftChangeDialog() {
       .filter((name) => !resultNames.has(name) && isChangeable(manifest[name]))
       .sort();
   }, [attribute, ctypeStored, isGroup, shownMatch, record, resultNames]);
-  const spec = attribute
-    ? record?.info.manifest.attributes[attribute]
-    : undefined;
+  const spec = attribute ? record?.info.manifest.attributes[attribute] : undefined;
   const unit = spec?.unit ?? undefined;
   const current =
     detail.status === "ready"
-      ? detail.data?.attributes.find(
-          (item) => item.name === attribute && item.bus === null,
-        )
+      ? detail.data?.attributes.find((item) => item.name === attribute && item.bus === null)
       : undefined;
   const number = value.trim() === "" ? NaN : Number(value);
   const valid = Number.isFinite(number);
 
   const preview = (() => {
-    if (!attribute || !valid)
-      return "Choose an attribute and enter a value to see what changes.";
+    if (!attribute || !valid) return "Choose an attribute and enter a value to see what changes.";
     if (isGroup) {
       if (!shownMatch) return "Counting the matching entities…";
       const series =
-        shownMatch.attributes.find((item) => item.attribute === attribute)
-          ?.withSeries ?? 0;
+        shownMatch.attributes.find((item) => item.attribute === attribute)?.withSeries ?? 0;
       const seriesNote =
         series > 0
           ? ` (${series.toLocaleString()} with a time series, ${op === "set" ? "replaced by a constant" : "changed value by value"})`
@@ -422,9 +359,7 @@ export function DraftChangeDialog() {
   })();
 
   const noPeriodHint = !lockedToEntity
-    ? filter &&
-      periodOptions.status === "ready" &&
-      periodOptions.data.length === 0
+    ? filter && periodOptions.status === "ready" && periodOptions.data.length === 0
       ? `There is no ${filterWords(filter, carrierLabel)} in any investment period. Choose another carrier or location.`
       : "Choose at least one investment period."
     : entityBuilt.status === "ready"
@@ -454,8 +389,7 @@ export function DraftChangeDialog() {
       : matches.status === "error"
         ? "Couldn't count the matching entities."
         : (countedHint ?? "Counting…");
-  const listHint =
-    listTarget && listWording(listTarget, matchData?.matching ?? null);
+  const listHint = listTarget && listWording(listTarget, matchData?.matching ?? null);
   const noAttributes = Boolean(isGroup && matchData && attributes.length === 0);
 
   const isEditing = Boolean(seed?.change);
@@ -465,9 +399,7 @@ export function DraftChangeDialog() {
     attribute &&
     valid &&
     (target.kind === "entity" ||
-      ((target.kind !== "filter" || chosenPeriods.length > 0) &&
-        matchData !== null &&
-        !noMatch)) &&
+      ((target.kind !== "filter" || chosenPeriods.length > 0) && matchData !== null && !noMatch)) &&
     (draftId !== NEW_DRAFT ? true : newParent && newName.trim()),
   );
 
@@ -515,19 +447,10 @@ export function DraftChangeDialog() {
               Remove
             </button>
           )}
-          <button
-            type="button"
-            onClick={close}
-            className={`${SECONDARY_BUTTON_CLASS} ml-auto`}
-          >
+          <button type="button" onClick={close} className={`${SECONDARY_BUTTON_CLASS} ml-auto`}>
             Cancel
           </button>
-          <button
-            type="submit"
-            form={FORM_ID}
-            disabled={!canSave}
-            className={PRIMARY_BUTTON_CLASS}
-          >
+          <button type="submit" form={FORM_ID} disabled={!canSave} className={PRIMARY_BUTTON_CLASS}>
             {isEditing ? "Save" : "Add change"}
           </button>
         </>
@@ -611,9 +534,7 @@ export function DraftChangeDialog() {
               <span className="block min-h-8">{appliesHint}</span>
             ) : isList ? (
               <span className="block min-h-8">
-                {matches.status === "error"
-                  ? "Couldn't count the listed entities."
-                  : listHint}
+                {matches.status === "error" ? "Couldn't count the listed entities." : listHint}
               </span>
             ) : undefined
           }
@@ -642,10 +563,7 @@ export function DraftChangeDialog() {
               {listCount(listTarget)}
             </div>
           ) : (
-            <div
-              data-tour="change-applies-to"
-              className="grid grid-cols-3 gap-1.5"
-            >
+            <div data-tour="change-applies-to" className="grid grid-cols-3 gap-1.5">
               <FormSelect
                 value={ctype}
                 onValueChange={(next) => {
@@ -674,10 +592,7 @@ export function DraftChangeDialog() {
                 value={location}
                 onValueChange={setLocation}
                 ariaLabel="Location"
-                options={[
-                  { value: ANY, label: "Any location" },
-                  ...options.locations,
-                ]}
+                options={[{ value: ANY, label: "Any location" }, ...options.locations]}
               />
             </div>
           )}
@@ -718,9 +633,10 @@ export function DraftChangeDialog() {
               <StackedHints
                 shown={op}
                 hints={
-                  Object.fromEntries(
-                    OPS.map((item) => [item.value, item.hint]),
-                  ) as Record<DraftChangeOp, string>
+                  Object.fromEntries(OPS.map((item) => [item.value, item.hint])) as Record<
+                    DraftChangeOp,
+                    string
+                  >
                 }
               />
             }
@@ -742,10 +658,7 @@ export function DraftChangeDialog() {
                 inputMode="decimal"
                 placeholder={op === "multiply" ? "1.3" : "0"}
                 aria-label="Value"
-                className={clsx(
-                  INPUT_CLASS,
-                  value.trim() !== "" && !valid && "border-danger-500",
-                )}
+                className={clsx(INPUT_CLASS, value.trim() !== "" && !valid && "border-danger-500")}
               />
               {op !== "multiply" && unit && (
                 <span className="text-surface-400 self-center text-[12px] whitespace-nowrap">
@@ -782,13 +695,7 @@ function listWording(target: DraftListTarget, found: number | null): string {
 }
 
 /** Every hint in one cell, so the tallest sets the height and switching does not move the dialog. */
-function StackedHints<K extends string>({
-  shown,
-  hints,
-}: {
-  shown: K;
-  hints: Record<K, string>;
-}) {
+function StackedHints<K extends string>({ shown, hints }: { shown: K; hints: Record<K, string> }) {
   return (
     <span className="grid">
       {(Object.keys(hints) as K[]).map((key) => (
@@ -837,9 +744,7 @@ function Toggles({
               onChange?.(
                 options
                   .map((option) => option.value)
-                  .filter((item) =>
-                    item === value ? !on : chosen.includes(item),
-                  ),
+                  .filter((item) => (item === value ? !on : chosen.includes(item))),
               )
             }
             className={clsx(

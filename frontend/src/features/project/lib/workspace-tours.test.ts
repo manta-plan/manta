@@ -66,6 +66,7 @@ const BUILD_TITLES = [
   "Navigation tree",
   "Charts",
   "Scenarios",
+  "New scenario",
   "Name your scenario",
   "Add a change",
   "What the change applies to",
@@ -132,17 +133,26 @@ describe("Build tour", () => {
     const waiting = buildSteps().flatMap((step, index) => (waits(step) ? [index + 1] : []));
 
     expect(waiting, "the steps, counted from 1, whose Next is hidden").toEqual([
-      2, 3, 4, 5, 6, 7, 8, 10,
+      2, 3, 4, 5, 7, 8, 9, 11,
     ]);
   });
 
-  it("points at the table when no generator row is on screen", () => {
-    expect(buildSteps()[1].element).toBe('[data-tour="table"]');
+  it("points at the table until a generator row is on screen, then at the row's name cell", () => {
+    const table = {};
+    const cell = {};
+    const found: Record<string, object> = { '[data-tour="table"]': table };
+    vi.stubGlobal("document", { querySelector: (selector: string) => found[selector] ?? null });
+    const target = buildSteps()[1].element as () => Element;
+
+    expect(target(), "no rows yet").toBe(table);
+
+    found['[data-tour="generator-row"] td'] = cell;
+    expect(target(), "a row has rendered").toBe(cell);
   });
 
   it("moves on once the user has created the scenario", () => {
     const steps = buildSteps();
-    const moveNext = open(steps[6], 6);
+    const moveNext = open(steps[7], 7);
 
     projectStore.setDrafts([{ changes: [] }]);
 
@@ -153,7 +163,7 @@ describe("Build tour", () => {
   it("moves on once the user has added the change, not when a scenario is created", () => {
     projectStore.setDrafts([{ changes: [] }]);
     const steps = buildSteps();
-    const moveNext = open(steps[9], 9);
+    const moveNext = open(steps[10], 10);
 
     projectStore.setDrafts([{ changes: [] }, { changes: [] }]);
     expect(moveNext).not.toHaveBeenCalled();

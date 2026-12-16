@@ -10,7 +10,6 @@ import {
   tourStep,
   waitsFor,
   whenTrue,
-  type TourAction,
 } from "../../tours/tour-runner";
 import { type ProjectState } from "../store/project-store";
 import { isRunResult } from "./record-scenarios";
@@ -37,11 +36,9 @@ export function startProjectTour(onBuildStarted?: () => void) {
 
 const STARTING_AVAILABLE_GENERATION = "Starting available generation";
 
-function isShowingStatistic(label: string): boolean {
-  const picker = document.querySelector(
-    '[data-tour="charts"] [aria-label="Choose a statistic"]',
-  );
-  return picker?.textContent?.trim() === label;
+function isShowingStatistic(...labels: string[]): boolean {
+  const picker = document.querySelector('[data-tour="charts"] [aria-label="Choose a statistic"]');
+  return labels.includes(picker?.textContent?.trim() ?? "");
 }
 
 /**
@@ -227,15 +224,14 @@ export function startRunWorkspaceTour(onStarted?: () => void) {
 
 const DISPATCH_BY_CARRIER = "Dispatch by carrier";
 
+/** The Generator level, which the tab switch keeps, calls the same chart "Dispatch". */
+const GENERATOR_DISPATCH = "Dispatch";
+
 function isShowingRunResult(state: ProjectState): boolean {
   const record = state.record;
   return (
     state.switchingScenario === null &&
-    isRunResult(
-      record?.info.revisions.find(
-        (revision) => revision.name === record?.scenario,
-      ),
-    )
+    isRunResult(record?.info.revisions.find((revision) => revision.name === record?.scenario))
   );
 }
 
@@ -268,7 +264,7 @@ export function startInspectWorkspaceTour(onStarted?: () => void) {
           "Charts",
           `Result charts are now available for your model. Select <strong>Statistics</strong> and then from the drop-down menu on the left pick <strong>${DISPATCH_BY_CARRIER}</strong> to see how much each technology generated over time.`,
         ),
-        whenTrue(() => isShowingStatistic(DISPATCH_BY_CARRIER)),
+        whenTrue(() => isShowingStatistic(DISPATCH_BY_CARRIER, GENERATOR_DISPATCH)),
       ),
       tourStep(
         null,
