@@ -177,6 +177,42 @@ describe("the record slice", () => {
     expect(revisions.find((revision) => revision.name === "x")?.open).toBe(true);
   });
 
+  it("reads a shown scenario again at the revision its reference moved to", async () => {
+    const get = createStore();
+    get().loadRecord("p1", "s");
+    await until(() => get().recordStatus === "ready", "the record loaded");
+    get().showScenario("x");
+    await until(() => get().record?.scenario === "x", "x is shown");
+    api.listRevisions.mockImplementation(async (project: string) => {
+      const found = revisionsOf(project);
+      found.revisions.push({
+        id: "p1-x2",
+        parent: "p1-x",
+        status: "committed",
+        kind: null,
+        meta: {},
+      });
+      found.references = found.references.map((reference) =>
+        reference.name === "x" ? { ...reference, revision: "p1-x2" } : reference,
+      );
+      return found;
+    });
+
+    await get().refreshRevisions();
+    get().showScenario("x");
+    expect(
+      get().switchingScenario,
+      "a plain request for the shown scenario does nothing",
+    ).toBeNull();
+    get().showScenario("x", { reload: true });
+    await until(() => get().record?.handle.revision === "p1-x2", "x is read at its new revision");
+
+    expect(get().record!.scenario).toBe("x");
+    expect(get().record!.info.revisions.find((revision) => revision.name === "x")?.id).toBe(
+      "p1-x2",
+    );
+  });
+
   it("gives a run result what every step of its run merged before it solved", async () => {
     const get = createStore();
     get().loadRecord("p1", "s");

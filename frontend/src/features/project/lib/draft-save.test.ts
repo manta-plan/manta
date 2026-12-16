@@ -338,3 +338,80 @@ describe("the size of a save", () => {
     expect(calls).toEqual(["create", "commit"]);
   });
 });
+
+describe("adding the changes of a draft to its scenario", () => {
+  const amending = (overrides: Partial<Parameters<typeof saveDraft>[0]> = {}) =>
+    request({
+      draft: { ...draft(), parent: "wind", amend: true },
+      parent: { name: "wind", id: "rev-wind" },
+      ...overrides,
+    });
+
+  it("commits once to the scenario's own reference and makes none", async () => {
+    const saved = await saveDraft(amending());
+
+    expect(calls, "no reference is made").toEqual(["commit"]);
+    expect(api.commitRevision).toHaveBeenCalledWith("p", "store", {
+      reference: "wind",
+      expected_revision: "rev-wind",
+      changeset: {
+        format: 1,
+        operations: [{ op: "set", name: "capital_cost", at: { entity: ["g1"] }, values: [20] }],
+      },
+    });
+    expect(saved.reference.revision).toBe("rev-new");
+  });
+
+  it("refuses changes that need more than one commit before anything is sent", async () => {
+    const half = Math.floor(MAX_COMMIT_BYTES * 0.8);
+    const two = draft([
+      { ...change, id: "a", op: "set", value: 3 },
+      { ...change, id: "b", attribute: "marginal_cost", op: "set", value: 3 },
+    ]);
+    const failure = (await saveDraft(
+      amending({
+        draft: { ...two, parent: "wind", amend: true },
+        read: async () => ({
+          matches: { a: ["e".repeat(half)], b: ["f".repeat(half)] },
+          stored: {},
+        }),
+      }),
+    ).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toMatch(/separate drafts/);
+    expect(calls, "nothing was sent").toEqual([]);
+  });
+
+  it("refuses a stale scenario with the project-changed text and keeps nothing", async () => {
+    refuseCommit(new ApiError(409, "reference moved"));
+
+    const failure = (await saveDraft(amending()).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure.message).toMatch(/project changed while saving.*reference moved/);
+    expect(api.listRevisions, "a refusal is not checked").not.toHaveBeenCalled();
+    expect(api.deleteReference, "the user's scenario is never deleted").not.toHaveBeenCalled();
+  });
+
+  it("counts the save as done when its answer failed after the reference moved", async () => {
+    refuseCommit(new Error("connection lost"));
+    api.listRevisions.mockResolvedValue(store([reference("wind", "rev-new")]));
+
+    const saved = await saveDraft(amending());
+
+    expect(saved.reference.revision).toBe("rev-new");
+    expect(api.deleteReference).not.toHaveBeenCalled();
+  });
+
+  it("fails and leaves the scenario alone when its answer failed and the reference did not move", async () => {
+    refuseCommit(new Error("connection lost"));
+    api.listRevisions.mockResolvedValue(store([reference("wind", "rev-wind")]));
+
+    const failure = (await saveDraft(amending()).catch((error: unknown) => error)) as SaveFailure;
+
+    expect(failure).toBeInstanceOf(SaveFailure);
+    expect(failure.message).toBe("connection lost");
+    expect(failure.kept).toBeNull();
+    expect(api.deleteReference).not.toHaveBeenCalled();
+  });
+});

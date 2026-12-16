@@ -53,13 +53,14 @@ function changedScenarios(info: RecordInfo): string[] {
 }
 
 /**
- * What a scenario made after the record loaded changes: its diff pair, which a
- * read registers when it names it, and its row of changes, which the load reads for the scenarios it found.
- * Null when `info` holds no such scenario.
+ * What a scenario made, or moved to a new revision, after the record loaded changes: its diff
+ * pair, which a read registers when it names it, and its row of changes, which the load reads for
+ * the scenarios it found. Null when `info` holds no such scenario.
  */
 async function changesOfNewScenarios(record: LoadedRecord, info: RecordInfo) {
-  const known = new Set(changedScenarios(record.info));
-  if (changedScenarios(info).every((name) => known.has(name))) return null;
+  const known = new Map(record.info.revisions.map((revision) => [revision.name, revision.id]));
+  const byName = new Map(info.revisions.map((revision) => [revision.name, revision.id]));
+  if (changedScenarios(info).every((name) => known.get(name) === byName.get(name))) return null;
   const diffs = scenarioDiffs(info);
   const scenarioChanges = await getScenarioChanges(
     record.handle.withDiffs(diffs),
@@ -199,11 +200,11 @@ export function createRecordSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
     },
 
     switchingScenario: null,
-    showScenario: (name: string) => {
+    showScenario: (name: string, options?: { reload?: boolean }) => {
       const { record, switchingScenario } = get();
       if (!record) return;
       if (get().shownDraftId) set({ shownDraftId: null });
-      if (name === (switchingScenario ?? record.scenario)) return;
+      if (!options?.reload && name === (switchingScenario ?? record.scenario)) return;
       switching?.abort();
       const controller = new AbortController();
       switching = controller;

@@ -131,20 +131,23 @@ export async function loadProjectRecordInfo(
 }
 
 /**
- * The record with the scenarios and run results the store has gained since it was loaded, or
- * the same record when it has gained none. What is already open stays open.
+ * The record with the scenarios and run results the store has gained since it was loaded, and the
+ * scenarios whose reference moved to a new revision, or the same record when there are none.
+ * What is already open stays open, except a revision that was replaced.
  */
 export async function withNewRevisions(project: string, info: RecordInfo): Promise<RecordInfo> {
   const found = await listRevisions(project, info.id);
-  const known = new Set(info.revisions.map((revision) => revision.name));
+  const current = new Map(info.revisions.map((revision) => [revision.name, revision]));
   const lineage = lineageOf(found);
   const revisions = revisionsOf(found, lineage, info.defaultScenario);
-  if (revisions.every((revision) => known.has(revision.name))) return info;
-  const current = new Map(info.revisions.map((revision) => [revision.name, revision]));
+  if (revisions.every((revision) => current.get(revision.name)?.id === revision.id)) return info;
   return {
     ...info,
     lineage,
-    revisions: revisions.map((revision) => current.get(revision.name) ?? revision),
+    revisions: revisions.map((revision) => {
+      const known = current.get(revision.name);
+      return known?.id === revision.id ? known : revision;
+    }),
   };
 }
 

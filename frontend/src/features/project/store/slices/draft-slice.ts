@@ -62,6 +62,7 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       parent: string;
       name: string;
       description: string;
+      amend?: boolean;
     }): DraftScenario => {
       const now = new Date().toISOString();
       const draft: DraftScenario = {
@@ -75,6 +76,22 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       };
       update((drafts) => [...drafts, draft]);
       return draft;
+    },
+    amendScenario: (scenario: string) => {
+      const { record, draftScenarios } = get();
+      if (!record) return;
+      const draft =
+        draftScenarios.find(
+          (item) => item.amend && item.parent === scenario && item.recordId === record.info.id,
+        ) ??
+        get().createDraft({
+          recordId: record.info.id,
+          parent: scenario,
+          name: `Changes to ${record.info.revisions.find((item) => item.name === scenario)?.label ?? scenario}`,
+          description: "",
+          amend: true,
+        });
+      get().showDraft(draft.id);
     },
     updateDraft: (id: string, patch: { name?: string; description?: string }) =>
       update((drafts) =>
@@ -178,7 +195,7 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
         draftSaveNote: { scenario: name, label: saved.reference.label, leftOut: saved.leftOut },
       });
       if (get().record?.info.revisions.some((revision) => revision.name === name))
-        get().showScenario(name);
+        get().showScenario(name, { reload: draft.amend });
     },
 
     // Showing a draft shows its parent: the server has only that. Showing

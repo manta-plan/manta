@@ -90,6 +90,7 @@ export function RecordScenariosPanel({
   const shownChange = useProjectStore((s) => s.scenarioChange);
   const openScenarioChange = useProjectStore((s) => s.openScenarioChange);
   const showScenario = useProjectStore((s) => s.showScenario);
+  const amendScenario = useProjectStore((s) => s.amendScenario);
   const switchingScenario = useProjectStore((s) => s.switchingScenario);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const recordStatus = useProjectStore((s) => s.recordStatus);
@@ -213,10 +214,24 @@ export function RecordScenariosPanel({
                 <LuGitCommitVertical size={13} className="text-accent-400 shrink-0" />
                 <span className="truncate">{scenario.label}</span>
                 <span
-                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"}`}
+                  className={`ml-auto shrink-0 truncate text-[11px] ${hiddenRunResult ? "text-accent-300 max-w-1/2" : "text-surface-500"} ${isBuild && parent ? "group-focus-within:hidden group-hover:hidden" : ""}`}
                 >
                   {meta}
                 </span>
+                {isBuild && parent && (
+                  <button
+                    type="button"
+                    aria-label="Add changes to this scenario"
+                    title="Add changes to this scenario"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      amendScenario(scenario.name);
+                    }}
+                    className="text-surface-400 hover:bg-surface-600 hover:text-surface-50 focus-visible:text-surface-50 ml-auto hidden shrink-0 rounded p-0.5 outline-none group-focus-within:block group-hover:block"
+                  >
+                    <LuPlus size={12} />
+                  </button>
+                )}
               </div>
               {isOpen &&
                 activeTab === "changes" &&
@@ -385,7 +400,13 @@ function DraftRows({
     <>
       <div
         onClick={() => showDraft(draft.id)}
-        title={[draft.description, "A draft, kept in this browser", !isShown && "Click to show it"]
+        title={[
+          draft.description,
+          draft.amend
+            ? `More changes for ${draft.parent}, kept in this browser until saved`
+            : "A draft, kept in this browser",
+          !isShown && "Click to show it",
+        ]
           .filter(Boolean)
           .join("\n")}
         className={`group flex h-[26px] cursor-pointer items-center gap-1.5 pr-2 pl-5 text-[12px] ${isShown ? "bg-accent-600/25 text-surface-50" : "text-surface-200 hover:bg-surface-700/60"}`}
@@ -413,11 +434,16 @@ function DraftRows({
         <span className="ml-auto hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex">
           {action("Add a change", LuPlus, () => openChangeDialog({ draftId: draft.id }))}
           {action("Add an entity", LuPackagePlus)}
-          {action("Rename or describe", LuPencil, () =>
-            openScenarioDialog({ mode: "edit", draftId: draft.id }),
-          )}
+          {!draft.amend &&
+            action("Rename or describe", LuPencil, () =>
+              openScenarioDialog({ mode: "edit", draftId: draft.id }),
+            )}
           {action(
-            saving ? "Saving to the project…" : "Save to the project",
+            saving
+              ? "Saving to the project…"
+              : draft.amend
+                ? "Save to the scenario"
+                : "Save to the project",
             LuSave,
             unsavable || saving || period === null || count === 0
               ? undefined

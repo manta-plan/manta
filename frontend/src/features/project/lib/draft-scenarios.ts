@@ -115,6 +115,8 @@ export interface DraftScenario {
   parent: string;
   name: string;
   description: string;
+  /** Saved onto its parent scenario as more commits, not as a scenario of its own. */
+  amend?: boolean;
   changes: DraftChange[];
   createdAt: string;
   updatedAt: string;

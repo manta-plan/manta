@@ -196,6 +196,45 @@ async function undoReference(
 }
 
 /**
+ * Adds the operations to the draft's parent scenario with one commit, which either moves its
+ * reference or leaves it. More than one commit is refused, because no route moves a reference back.
+ * A commit whose answer failed may have landed: the save is done when the reference moved on.
+ */
+async function amendScenario(
+  request: SaveRequest,
+  operations: SetOperation[],
+  leftOut: number,
+): Promise<SavedScenario> {
+  const { project, store, parent } = request;
+  if (commitBatches(operations).length > 1)
+    throw new SaveFailure(
+      `These changes are about ${megabytes(operationBytes(operations))} MB of values, over the ${megabytes(MAX_COMMIT_BYTES)} MB that one save onto a scenario takes. Narrow them to fewer entities, for example one carrier or one location, and add them in separate drafts.`,
+    );
+  try {
+    const { reference } = await commitRevision(project, store, {
+      reference: parent.name,
+      expected_revision: parent.id,
+      changeset: { format: 1, operations },
+    });
+    return { reference, leftOut };
+  } catch (error) {
+    const message = failureText(error);
+    if (error instanceof ApiError && error.status === 409) throw new SaveFailure(message);
+    try {
+      const found = (await listRevisions(project, store)).references.find(
+        (reference) => reference.name === parent.name,
+      );
+      if (found && found.revision !== parent.id) return { reference: found, leftOut };
+    } catch (checkError) {
+      throw new SaveFailure(
+        `${message} The scenario ${parent.name} could not be checked: ${describe(checkError)}`,
+      );
+    }
+    throw new SaveFailure(message);
+  }
+}
+
+/**
  * Saves the draft: expands its changes against the parent, makes the
  * reference, then commits the operations in as many commits as the size limit
  * needs. A failure after the reference was made deletes it (see
@@ -211,6 +250,8 @@ export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
         ? "The draft has no changes to save."
         : "None of the entities in the draft has a value to change, so there is nothing to save.",
     );
+
+  if (draft.amend) return amendScenario(request, operations, leftOut);
 
   const bytes = operationBytes(operations);
   if (bytes > MAX_SAVE_BYTES)
