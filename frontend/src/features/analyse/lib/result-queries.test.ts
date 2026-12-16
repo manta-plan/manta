@@ -172,7 +172,7 @@ describe("built-in queries", () => {
         "p.value * t.objective_weight AS mwh",
       );
       expect(dispatch, `${name} never charges a storage unit's net p`).toContain(
-        "x.ctype IN ('Generator', 'Store', 'Link')",
+        "entity_site.ctype IN ('Generator', 'Store', 'Link')",
       );
       expect(sql, `${name} Opex reads the dispatch`).toContain(
         "sum(coalesce(c.by_series, 0) + coalesce(mk.value, 0) * coalesce(c.other_mwh, 0))",
@@ -270,7 +270,7 @@ describe("load shed", () => {
 
   it("charges the shedding generators as load shedding", () => {
     expect(compile("carrier_costs", [])).toContain(
-      "CASE WHEN (x.ctype = 'Generator' AND x.carrier IS NOT DISTINCT FROM 'VOLL') THEN 'Load shedding' ELSE x.carrier END AS carrier, 'Opex'",
+      "CASE WHEN (entity_site.ctype = 'Generator' AND entity_site.carrier IS NOT DISTINCT FROM 'VOLL') THEN 'Load shedding' ELSE entity_site.carrier END AS carrier, 'Opex'",
     );
   });
 

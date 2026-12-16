@@ -14,6 +14,7 @@ const PACK_VIEWS = new Set([
   "regions",
   "entity_geometry",
   "snapshot",
+  "entity_site",
 ]);
 // The views a registration holds beside its schemas.
 const REGISTRATION_VIEWS = new Set(["attribute_summary", "ctype_attributes"]);

@@ -24,6 +24,8 @@ the earlier record server. They encode PyPSA-Eur conventions:
   hours in `snapshot_weighting_generators`, and money by
   `snapshot_weighting_objective`, as in PyPSA's objective. Its period is text,
   empty without investment periods.
+- An entity's site is its location, bus carrier and carrier at port 0. An entity
+  at a virtual location has none.
 """
 
 from __future__ import annotations
@@ -167,6 +169,25 @@ def _snapshot_sql(r: str, schema: Schema) -> str:
     )
 
 
+def _entity_site_sql(r: str, p: str, schema: Schema) -> str:
+    """`(id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier)`, `bus` being the
+    location. DuckDB expects each filter behind it to keep a fifth of the rows, and then joins the
+    hourly values in the wrong order: stored, its size is known."""
+    entity = field_of(schema, "connection", "entity")
+    port = field_of(schema, "connection", "port")
+    sign = "e.sign" if "sign" in schema.properties["entity"] else "NULL::DOUBLE"
+    return f"""
+        SELECT row_number() OVER (ORDER BY e.entity) AS id,
+               dense_rank() OVER (ORDER BY b.location, b.carrier, e.carrier) AS site,
+               c.connection, e.entity, e.ctype, {sign} AS sign, e.carrier,
+               b.location AS bus, b.carrier AS bus_carrier
+        FROM {r}.properties.connection c
+        JOIN {r}.properties.entity e ON e.entity = c.connection.{entity}
+        JOIN {p}.bus_location b ON b.bus = c.bus
+        WHERE c.connection.{port} = 0 AND NOT b.virtual
+    """
+
+
 class Relation(NamedTuple):
     """What a pack creates under one name.
 
@@ -238,6 +259,7 @@ def pypsa_eur_relations(r: str, schema: Schema) -> dict[str, Relation]:
             "VIEW", _entity_geometry_sql(r, set(schema.properties.get("entity", {})))
         ),
         "snapshot": Relation("TABLE", _snapshot_sql(r, schema)),
+        "entity_site": Relation("TABLE", _entity_site_sql(r, p, schema)),
     }
 
 

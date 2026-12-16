@@ -205,13 +205,9 @@ const ACTIVE = `SELECT e.entity, coalesce(CAST(y.period AS VARCHAR), '') AS peri
             AND y.period < coalesce(b.value, 0) + coalesce(l.value, 'inf'::DOUBLE)))
       AND coalesce(a.value, true)`;
 
-/** Every entity at its own bus, or a link's input, with an `id` to join hourly tables on and a `site` per bus, bus carrier and carrier. A CTE of it is MATERIALIZED, so that every reader sees the same ids. */
-const NUMBERED_ENTITIES = `SELECT row_number() OVER () AS id, dense_rank() OVER (ORDER BY bl.location, bl.carrier, e.carrier) AS site,
-        pc.connection, e.entity, e.ctype, e.sign, e.carrier, bl.location AS bus, bl.carrier AS bus_carrier
-    FROM properties.connection pc
-    JOIN properties.entity e ON e.entity = pc.connection.entity
-    JOIN manta.bus_location bl ON bl.bus = pc.bus
-    WHERE pc.connection.port = 0 AND NOT bl.virtual`;
+/** Every entity at its own bus, or a link's input, with an `id` to join hourly tables on and a `site` per location (`bus`), bus carrier and carrier. The session stores it as a table, whose size DuckDB knows, where it misjudges the joins behind it. A CTE of it is NOT MATERIALIZED, so that DuckDB sees the table. */
+const ENTITIES =
+  "SELECT id, site, connection, entity, ctype, sign, carrier, bus, bus_carrier FROM manta.entity_site";
 
 /** An attribute's value per entity where it holds for every snapshot. Grouped, so that DuckDB expects one row per entity rather than one per stored value. */
 const CONSTANT = (attribute: string) => `SELECT entity, any_value(value) AS value
@@ -219,10 +215,10 @@ const CONSTANT = (attribute: string) => `SELECT entity, any_value(value) AS valu
     WHERE snapshot.timestep IS NULL
     GROUP BY entity`;
 
-/** The raw p of the entities in the CTE x at the snapshots in the CTE t, on their ids. A CTE of it is MATERIALIZED, so that a later join on the period cannot make DuckDB pair every entity with every snapshot first. */
-const NUMBERED_DISPATCH = `SELECT x.id AS entity_id, t.id AS snapshot_id, t.period, p.value
+/** The raw p of the CTE generators at the snapshots in the CTE t, on their ids. */
+const NUMBERED_DISPATCH = `SELECT generators.id AS entity_id, t.id AS snapshot_id, t.period, p.value
     FROM attributes.p p
-    JOIN x ON x.connection = p.connection
+    JOIN generators ON generators.connection = p.connection
     JOIN t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0`;
 
@@ -244,23 +240,21 @@ const POWER_CAPACITY = `SELECT n.entity, abs(${oneportSign("e")}) * n.value AS c
  */
 const COSTS = `WITH t AS (
     ${SNAPSHOTS}
-  ), x AS MATERIALIZED (
-    ${NUMBERED_ENTITIES}
   ), dispatch AS (
-    SELECT x.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh
+    SELECT entity_site.id AS entity_id, t.id AS snapshot_id, t.period, p.value * t.objective_weight AS mwh
     FROM attributes.p p
-    JOIN x ON x.connection = p.connection
+    JOIN manta.entity_site ON entity_site.connection = p.connection
     JOIN t ON t.snapshot = p.snapshot
-    WHERE p.connection.port = 0 AND x.ctype IN ('Generator', 'Store', 'Link')
+    WHERE p.connection.port = 0 AND entity_site.ctype IN ('Generator', 'Store', 'Link')
     UNION ALL
-    SELECT x.id, t.id, t.period, pd.value * t.objective_weight
+    SELECT entity_site.id, t.id, t.period, pd.value * t.objective_weight
     FROM attributes.p_dispatch pd
-    JOIN x ON x.entity = pd.entity
+    JOIN manta.entity_site ON entity_site.entity = pd.entity
     JOIN t ON t.snapshot = pd.snapshot
   ), cost_series AS (
-    SELECT x.id AS entity_id, t.id AS snapshot_id, mc.value
+    SELECT entity_site.id AS entity_id, t.id AS snapshot_id, mc.value
     FROM attributes.marginal_cost mc
-    JOIN x ON x.entity = mc.entity
+    JOIN manta.entity_site ON entity_site.entity = mc.entity
     JOIN t ON t.snapshot = mc.snapshot
   ), charged AS (
     SELECT d.entity_id, d.period, sum(ms.value * d.mwh) AS by_series, sum(d.mwh) FILTER (WHERE ms.value IS NULL) AS other_mwh
@@ -278,10 +272,10 @@ const COSTS = `WITH t AS (
   WHERE NOT ${isShedding("e")}
   UNION ALL
   -- Opex: marginal_cost × dispatch × snapshot_weighting_objective (a series, or a constant for every snapshot).
-  SELECT c.period, x.bus, x.ctype, ${shownCarrier("x")} AS carrier, 'Opex', sum(coalesce(c.by_series, 0) + coalesce(mk.value, 0) * coalesce(c.other_mwh, 0))
+  SELECT c.period, entity_site.bus, entity_site.ctype, ${shownCarrier("entity_site")} AS carrier, 'Opex', sum(coalesce(c.by_series, 0) + coalesce(mk.value, 0) * coalesce(c.other_mwh, 0))
   FROM charged c
-  JOIN x ON x.id = c.entity_id
-  LEFT JOIN attributes.marginal_cost mk ON mk.entity = x.entity AND mk.snapshot.timestep IS NULL
+  JOIN manta.entity_site ON entity_site.id = c.entity_id
+  LEFT JOIN attributes.marginal_cost mk ON mk.entity = entity_site.entity AND mk.snapshot.timestep IS NULL
   GROUP BY ALL
   UNION ALL
   -- Opex of p_shed: the shedding cost of the bus in the period × the load shed × snapshot_weighting_objective.
@@ -396,21 +390,21 @@ const LAND_USE_SHADOW_PRICE = GLOBAL_CONSTRAINTS(LAND_USE, PLACE, PRICE);
 const availability = (where = "true") => `
 WITH t AS (
     ${SNAPSHOTS}
-), x AS MATERIALIZED (
-    SELECT * FROM (${NUMBERED_ENTITIES}) WHERE ctype = 'Generator' AND ${where}
+), generators AS NOT MATERIALIZED (
+    ${ENTITIES} WHERE ctype = 'Generator' AND ${where}
 ), available AS (
-    SELECT x.id AS entity_id, t.id AS snapshot_id, x.site, n.max_injection_mw * pu.value AS mw
+    SELECT generators.id AS entity_id, t.id AS snapshot_id, generators.site, n.max_injection_mw * pu.value AS mw
     FROM attributes.p_max_pu pu
-    JOIN x ON x.entity = pu.entity
+    JOIN generators ON generators.entity = pu.entity
     JOIN t ON t.snapshot = pu.snapshot
-    JOIN (${POWER_CAPACITY}) n ON n.entity = x.entity
+    JOIN (${POWER_CAPACITY}) n ON n.entity = generators.entity
     JOIN (
         ${ACTIVE}
-    ) a ON a.entity = x.entity AND a.period = t.period
+    ) a ON a.entity = generators.entity AND a.period = t.period
 ), produced AS (
-    SELECT x.id AS entity_id, t.id AS snapshot_id, ${injection("x", "p.value")} AS mw
+    SELECT generators.id AS entity_id, t.id AS snapshot_id, ${injection("generators", "p.value")} AS mw
     FROM attributes.p p
-    JOIN x ON x.connection = p.connection
+    JOIN generators ON generators.connection = p.connection
     JOIN t ON t.snapshot = p.snapshot
     WHERE p.connection.port = 0
 ), sums AS (
@@ -422,7 +416,7 @@ WITH t AS (
 SELECT t.period, t.snapshot, s.bus, s.bus_carrier, s.carrier, sums.avail_mw, sums.curtailed_mw, t.duration
 FROM sums
 JOIN t ON t.id = sums.snapshot_id
-JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM x) s ON s.site = sums.site`;
+JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) s ON s.site = sums.site`;
 
 const VARIABLE_AVAILABILITY = availability("carrier IN @variable_carriers");
 
@@ -826,32 +820,32 @@ FROM c JOIN out ON out.period = c.period AND out.carrier = c.carrier`,
     sql: `
 WITH t AS (
     ${SNAPSHOTS}
-), x AS MATERIALIZED (
-    SELECT * FROM (${NUMBERED_ENTITIES}) WHERE ctype = 'Generator' AND carrier IS DISTINCT FROM @shedding_carrier
+), generators AS NOT MATERIALIZED (
+    ${ENTITIES} WHERE ctype = 'Generator' AND carrier IS DISTINCT FROM @shedding_carrier
 ), c AS (
-    SELECT x.id, x.ctype, x.sign, x.site, a.period, n.max_injection_mw, coalesce(pk.value, 1) AS pu, coalesce(mk.value, 0) AS cost
-    FROM x
+    SELECT generators.id, generators.ctype, generators.sign, generators.site, a.period, n.max_injection_mw, coalesce(pk.value, 1) AS pu, coalesce(mk.value, 0) AS cost
+    FROM generators
     JOIN (
         ${ACTIVE}
-    ) a ON a.entity = x.entity
-    JOIN (${POWER_CAPACITY}) n ON n.entity = x.entity
-    LEFT JOIN (${CONSTANT("p_max_pu")}) pk ON pk.entity = x.entity
-    LEFT JOIN (${CONSTANT("marginal_cost")}) mk ON mk.entity = x.entity
-), dispatch AS MATERIALIZED (
+    ) a ON a.entity = generators.entity
+    JOIN (${POWER_CAPACITY}) n ON n.entity = generators.entity
+    LEFT JOIN (${CONSTANT("p_max_pu")}) pk ON pk.entity = generators.entity
+    LEFT JOIN (${CONSTANT("marginal_cost")}) mk ON mk.entity = generators.entity
+), dispatch AS (
     ${NUMBERED_DISPATCH}
 ), g AS (
     SELECT p.entity_id, p.snapshot_id, c.site, c.max_injection_mw, c.pu, c.cost, ${injection("c", "p.value")} AS mw
     FROM dispatch p
     JOIN c ON c.id = p.entity_id AND c.period = p.period
 ), pu_series AS (
-    SELECT x.id AS entity_id, t.id AS snapshot_id, pu.value
+    SELECT generators.id AS entity_id, t.id AS snapshot_id, pu.value
     FROM attributes.p_max_pu pu
-    JOIN x ON x.entity = pu.entity
+    JOIN generators ON generators.entity = pu.entity
     JOIN t ON t.snapshot = pu.snapshot
 ), cost_series AS (
-    SELECT x.id AS entity_id, t.id AS snapshot_id, mc.value
+    SELECT generators.id AS entity_id, t.id AS snapshot_id, mc.value
     FROM attributes.marginal_cost mc
-    JOIN x ON x.entity = mc.entity
+    JOIN generators ON generators.entity = mc.entity
     JOIN t ON t.snapshot = mc.snapshot
 ), priced AS (
     SELECT n.site, n.snapshot_id, n.max_injection_mw * coalesce(pu.value, n.pu) / 1e3 AS available,
@@ -868,7 +862,7 @@ WITH t AS (
     SELECT t.period, t.snapshot, l.bus, l.bus_carrier, l.carrier, sums.* EXCLUDE (site, snapshot_id), t.duration
     FROM sums
     JOIN t ON t.id = sums.snapshot_id
-    JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM x) l ON l.site = sums.site
+    JOIN (SELECT DISTINCT site, bus, bus_carrier, carrier FROM generators) l ON l.site = sums.site
 ), cap AS (
     SELECT period, snapshot, max(price) AS price FROM s GROUP BY ALL
 ), d AS (
@@ -1036,8 +1030,8 @@ SELECT * FROM su`,
     sql: `
 WITH t AS (
     ${SNAPSHOTS}
-), x AS MATERIALIZED (
-    SELECT * FROM (${NUMBERED_ENTITIES}) WHERE ctype = 'Generator'
+), generators AS NOT MATERIALIZED (
+    ${ENTITIES} WHERE ctype = 'Generator'
 ), a AS (
     ${ACTIVE}
 ), cap AS (
@@ -1057,11 +1051,11 @@ WITH t AS (
     )
     GROUP BY ALL
 ), sized AS (
-    SELECT x.id, x.ctype, x.sign, x.carrier, a.period
-    FROM x
-    JOIN a ON a.entity = x.entity
-    JOIN (${POWER_CAPACITY}) n ON n.entity = x.entity
-), dispatch AS MATERIALIZED (
+    SELECT generators.id, generators.ctype, generators.sign, generators.carrier, a.period
+    FROM generators
+    JOIN a ON a.entity = generators.entity
+    JOIN (${POWER_CAPACITY}) n ON n.entity = generators.entity
+), dispatch AS (
     ${NUMBERED_DISPATCH}
 ), sums AS (
     SELECT p.snapshot_id, z.carrier, sum(${injection("z", "p.value")}) AS mw

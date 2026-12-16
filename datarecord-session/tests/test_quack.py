@@ -66,6 +66,24 @@ def test_static_views_hold_the_constants(
         ),
         ("regions", []),
         ("snapshot", [(1, {"timestep": 0}, "", 3.0, 2.0), (2, {"timestep": 1}, "", 1.0, 1.0)]),
+        (
+            "entity_site",
+            [
+                (1, 1, {"entity": "line", "port": 0}, "line", "Line", None, "AC", "DE0", "AC"),
+                (2, 3, {"entity": "load", "port": 0}, "load", "Load", None, "AC", "DE1", "AC"),
+                (
+                    3,
+                    2,
+                    {"entity": "wind", "port": 0},
+                    "wind",
+                    "Generator",
+                    None,
+                    "wind",
+                    "DE0",
+                    "AC",
+                ),
+            ],
+        ),
         ("entity_geometry", []),
     ],
 )
