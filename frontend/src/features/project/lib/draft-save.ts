@@ -150,6 +150,11 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The text as a sentence: with a full stop at its end. */
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /** What a refusal says when the project's scenarios moved under the save: the parent changed, or the session ended. */
 function failureText(error: unknown): string {
   if (error instanceof ApiError && error.status === 409)
@@ -236,12 +241,12 @@ async function amendScenario(
       moved = found !== undefined && found.revision !== parent.id;
     } catch (checkError) {
       throw new SaveFailure(
-        `${message} The scenario ${parent.name} could not be checked: ${describe(checkError)}`,
+        `${sentence(message)} The scenario ${parent.name} could not be checked: ${describe(checkError)}`,
       );
     }
     if (moved)
       throw new SaveMayHaveLanded(
-        `${message} The scenario ${parent.name} has moved on since this save began, so it may already hold these changes, and saving again would add them a second time. The scenario is shown as it is now.`,
+        `${sentence(message)} The scenario ${parent.name} has moved on since this save began, so it may already hold these changes, and saving again would add them a second time. The scenario is shown as it is now.`,
       );
     throw new SaveFailure(message);
   }
