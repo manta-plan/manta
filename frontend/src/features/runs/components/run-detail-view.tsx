@@ -32,8 +32,9 @@ import { getRunStatusHint, isRunFailed, isStepSkipped, normalizeRunStatus } from
 import { getDraftStartError, useRunsStore } from "../store/runs-store";
 import type { RunDraft, RunStep } from "../types";
 import { useSelectedRun } from "../use-selected-run";
-import { formatRunStartedAt } from "../utils";
+import { formatRunStartedAt, runName } from "../utils";
 import { PlaybookInputsForm } from "./playbook-inputs-form";
+import { RunId } from "./run-id";
 import { RecordHandle } from "../../project/lib/record-server/handle";
 import { RunFlowSnapshot } from "./run-flow-snapshot";
 import type { RunFlowNodeStatus } from "./run-flow-node";
@@ -204,6 +205,10 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
     playbookId === null ? false : s.missingPlaybooks[playbookId] === true,
   );
   const shownPlaybook = playbook?.name ?? playbookId ?? "";
+  const shownName =
+    selected?.kind === "run"
+      ? runName(shownPlaybook, (selected.detail ?? selected.run).number)
+      : shownPlaybook;
   const isStartingThisDraft = startingDraftId === runId;
 
   // Another run's block settings do not belong next to this one.
@@ -381,14 +386,14 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           /
         </span>
         <h1 className="text-surface-50 mr-auto min-w-0 truncate text-[13px] font-semibold">
-          {shownPlaybook}
+          {shownName}
         </h1>
         {selected.kind === "run" && (runStatus === "FAILED" || runStatus === "CRASHED") ? (
           <button
             className="border-surface-600 text-surface-200 hover:bg-surface-700 focus-visible:outline-accent-400 ml-auto inline-flex h-7 shrink-0 items-center gap-1.5 rounded border px-2 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
             onClick={() =>
               openAiChat({
-                run: { id: selected.run.id, name: shownPlaybook },
+                run: { id: selected.run.id, name: shownName },
                 question: whyFailedQuestion,
               })
             }
@@ -402,7 +407,7 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
           <StopRunButton
             className="ml-auto"
             runId={selected.run.id}
-            runName={shownPlaybook}
+            runName={shownName}
             status={runStatus}
           />
         ) : null}
@@ -477,12 +482,9 @@ export function RunDetailView({ runId, projectId }: { runId: string; projectId: 
                   </dd>
                 </div>
                 <div className="min-w-0">
-                  <dt className={cardLabelClassName}>Run UUID</dt>
-                  <dd
-                    className="text-surface-50 mt-1 truncate font-mono text-[12px]"
-                    title={selected.run.id}
-                  >
-                    {selected.run.id}
+                  <dt className={cardLabelClassName}>Run ID</dt>
+                  <dd className="text-surface-50 mt-1 text-[12px]">
+                    <RunId id={selected.run.id} />
                   </dd>
                 </div>
                 <div className="min-w-0">
