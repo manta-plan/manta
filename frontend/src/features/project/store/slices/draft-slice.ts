@@ -12,7 +12,12 @@ import {
   type EntityDialogSeed,
 } from "../../lib/draft-scenarios";
 import type { DraftBase } from "../../lib/draft-expansion";
-import { saveDraft, SaveFailure, SaveNeedsConfirmation } from "../../lib/draft-save";
+import {
+  saveDraft,
+  SaveFailure,
+  SaveMayHaveLanded,
+  SaveNeedsConfirmation,
+} from "../../lib/draft-save";
 import type { RecordHandle } from "../../lib/record-server/handle";
 import type { ProjectStoreGet, ProjectStoreSet } from "../types";
 
@@ -34,6 +39,8 @@ export interface DraftSaveNote {
   scenario: string;
   label: string;
   leftOut: number;
+  /** What the save could not do afterwards, such as show the scenario. */
+  warning?: string;
 }
 
 const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
@@ -62,6 +69,7 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       parent: string;
       name: string;
       description: string;
+      amend?: boolean;
     }): DraftScenario => {
       const now = new Date().toISOString();
       const draft: DraftScenario = {
@@ -76,6 +84,22 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       update((drafts) => [...drafts, draft]);
       return draft;
     },
+    amendScenario: (scenario: string) => {
+      const { record, draftScenarios } = get();
+      if (!record) return;
+      const draft =
+        draftScenarios.find(
+          (item) => item.amend && item.parent === scenario && item.recordId === record.info.id,
+        ) ??
+        get().createDraft({
+          recordId: record.info.id,
+          parent: scenario,
+          name: `Changes to ${record.info.revisions.find((item) => item.name === scenario)?.label ?? scenario}`,
+          description: "",
+          amend: true,
+        });
+      get().showDraft(draft.id);
+    },
     updateDraft: (id: string, patch: { name?: string; description?: string }) =>
       update((drafts) =>
         drafts.map((draft) =>
@@ -89,7 +113,8 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
       if (get().shownDraftId === id) set({ shownDraftId: null });
     },
     /** Adds the change, or replaces the draft's change with its id. */
-    saveDraftChange: (draftId: string, change: DraftChangeInput) =>
+    saveDraftChange: (draftId: string, change: DraftChangeInput) => {
+      if (get().draftSaves[draftId]?.saving) return;
       update((drafts) =>
         drafts.map((draft) => {
           if (draft.id !== draftId) return draft;
@@ -101,15 +126,18 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
               : [...draft.changes, saved],
           });
         }),
-      ),
-    removeDraftChange: (draftId: string, changeId: string) =>
+      );
+    },
+    removeDraftChange: (draftId: string, changeId: string) => {
+      if (get().draftSaves[draftId]?.saving) return;
       update((drafts) =>
         drafts.map((draft) =>
           draft.id === draftId
             ? touch(draft, { changes: draft.changes.filter((change) => change.id !== changeId) })
             : draft,
         ),
-      ),
+      );
+    },
 
     // Saving: per draft, whether a save is in flight and why the last one failed
     // (kept in memory only), and what the last successful save left out.
@@ -162,22 +190,39 @@ export function createDraftSlice(set: ProjectStoreSet, get: ProjectStoreGet) {
           track({ saving: false, error: null, confirm: error.message });
           return;
         }
+        if (error instanceof SaveMayHaveLanded) {
+          track({ saving: false, error: null, confirm: error.message });
+          void get().refreshRevisions();
+          return;
+        }
         track({ saving: false, error: error instanceof Error ? error.message : String(error) });
         if (error instanceof SaveFailure && error.kept) void get().refreshRevisions();
         return;
       }
       track(null);
       get().deleteDraft(id);
+      let refreshed = true;
       try {
         await get().refreshRevisions();
       } catch (error) {
+        refreshed = false;
         console.error("Failed to list the saved scenario", error);
       }
       const name = saved.reference.name;
       set({
-        draftSaveNote: { scenario: name, label: saved.reference.label, leftOut: saved.leftOut },
+        draftSaveNote: {
+          scenario: name,
+          label: saved.reference.label,
+          leftOut: saved.leftOut,
+          ...(refreshed
+            ? {}
+            : {
+                warning:
+                  "The project's scenarios could not be listed again: reload the page to see it.",
+              }),
+        },
       });
-      if (get().record?.info.revisions.some((revision) => revision.name === name))
+      if (refreshed && get().record?.info.revisions.some((revision) => revision.name === name))
         get().showScenario(name);
     },
 

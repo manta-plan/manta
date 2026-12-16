@@ -35,7 +35,7 @@ from playbook_library.pypsa_configs import (
     PyPSAOptimizeBlockConfig,
     PyPSAOptimizeSchema,
 )
-from playbook_library.pypsa_load_shedding import P_SHED
+from playbook_library.pypsa_load_shedding import P_SHED, without_shed_cost
 from playbook_library.pypsa_spatial_aggregation import (
     aggregate_network,
     dropped_assets,
@@ -78,7 +78,7 @@ def nominal_attr(component_name: str) -> str:
 
 def _build(record: RecordLike) -> pypsa.Network:
     try:
-        return PyPSA.build(record)
+        return PyPSA.build(without_shed_cost(record))
     except UnsupportedRecordError as exc:
         raise DataRecordError(str(exc)) from exc
 

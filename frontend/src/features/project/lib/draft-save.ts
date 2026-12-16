@@ -139,8 +139,20 @@ export class SaveFailure extends Error {
   }
 }
 
+/**
+ * A save onto a scenario whose commit may have landed although its answer failed, or whose
+ * reference another writer moved: the scenario may already hold the changes, and saving again
+ * would apply them twice. The draft is kept, and the user chooses.
+ */
+export class SaveMayHaveLanded extends Error {}
+
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The text as a sentence: with a full stop at its end. */
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
 /** What a refusal says when the project's scenarios moved under the save: the parent changed, or the session ended. */
@@ -196,6 +208,51 @@ async function undoReference(
 }
 
 /**
+ * Adds the operations to the draft's parent scenario with one commit, which either moves its
+ * reference or leaves it. Operations that need more than one commit are refused, because no route
+ * moves a reference back. A commit whose answer failed may have landed, or another writer may have
+ * moved the reference: the draft is kept, and the user is asked before it is saved again.
+ */
+async function amendScenario(
+  request: SaveRequest,
+  operations: SetOperation[],
+  leftOut: number,
+): Promise<SavedScenario> {
+  const { project, store, parent } = request;
+  if (operationBytes(operations) > MAX_COMMIT_BYTES)
+    throw new SaveFailure(
+      `These changes are about ${megabytes(operationBytes(operations))} MB of values, over the ${megabytes(MAX_COMMIT_BYTES)} MB that one save onto a scenario takes. Narrow them to fewer entities, for example one carrier or one location, and add them in separate drafts.`,
+    );
+  try {
+    const { reference } = await commitRevision(project, store, {
+      reference: parent.name,
+      expected_revision: parent.id,
+      changeset: { format: 1, operations },
+    });
+    return { reference, leftOut };
+  } catch (error) {
+    const message = failureText(error);
+    if (error instanceof ApiError && error.status === 409) throw new SaveFailure(message);
+    let moved: boolean;
+    try {
+      const found = (await listRevisions(project, store)).references.find(
+        (reference) => reference.name === parent.name,
+      );
+      moved = found !== undefined && found.revision !== parent.id;
+    } catch (checkError) {
+      throw new SaveFailure(
+        `${sentence(message)} The scenario ${parent.name} could not be checked: ${describe(checkError)}`,
+      );
+    }
+    if (moved)
+      throw new SaveMayHaveLanded(
+        `${sentence(message)} The scenario ${parent.name} has moved on since this save began, so it may already hold these changes, and saving again would add them a second time. The scenario is shown as it is now.`,
+      );
+    throw new SaveFailure(message);
+  }
+}
+
+/**
  * Saves the draft: expands its changes against the parent, makes the
  * reference, then commits the operations in as many commits as the size limit
  * needs. A failure after the reference was made deletes it (see
@@ -211,6 +268,8 @@ export async function saveDraft(request: SaveRequest): Promise<SavedScenario> {
         ? "The draft has no changes to save."
         : "None of the entities in the draft has a value to change, so there is nothing to save.",
     );
+
+  if (draft.amend) return amendScenario(request, operations, leftOut);
 
   const bytes = operationBytes(operations);
   if (bytes > MAX_SAVE_BYTES)

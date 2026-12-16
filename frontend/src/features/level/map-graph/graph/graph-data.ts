@@ -2,11 +2,11 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-import { useShownData } from "../../../project/lib/record-data";
 import type { Level } from "../../level";
 import type { QueryContext, LevelQueryScope } from "../../level-sql";
-import { levelCtes, scopeKey } from "../../level-sql";
-import { baseScope, type BusRow } from "../map-graph-data";
+import { levelCtes } from "../../level-sql";
+import { useLevelData } from "../../use-level-data";
+import { periodScope, type BusRow } from "../map-graph-data";
 
 // What the graph reads beyond the map's data: the links inside each
 // location (All locations), and what's at one location (the schematic).
@@ -29,10 +29,7 @@ function loadInnerLinks(context: QueryContext): Promise<InnerLink[]> {
 
 /** One row per pair of buses a link joins inside a location, with a carrier. */
 export function useInnerLinks(scope: LevelQueryScope | null) {
-  const base = scope && baseScope(scope);
-  return useShownData("graph-inner-links", base ? [base.period] : null, (handle) =>
-    loadInnerLinks({ handle, scope: base! }),
-  );
+  return useLevelData("graph-inner-links", periodScope(scope), [], loadInnerLinks);
 }
 
 export interface SchematicEntity {
@@ -76,9 +73,7 @@ export function useSchematic(scope: LevelQueryScope | null, location: string | n
           locations: [],
         }
       : null;
-  return useShownData("graph-schematic", own ? [scopeKey(own)] : null, (handle) =>
-    loadSchematic({ handle, scope: own! }),
-  );
+  return useLevelData("graph-schematic", own, [], loadSchematic);
 }
 
 /**

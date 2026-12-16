@@ -4,7 +4,12 @@
 
 import { injection, oneportSign } from "../../project/lib/record-server/power-sql";
 import { viewName } from "../../project/lib/record-server/view-names";
-import { DEFAULT_CARRIER_ROLES, resolveCarrierRoles, type CarrierRoles } from "./carrier-roles";
+import {
+  DEFAULT_CARRIER_ROLES,
+  LOAD_SHEDDING,
+  resolveCarrierRoles,
+  type CarrierRoles,
+} from "./carrier-roles";
 
 // The Analyse page's computed tables: our SQL that prepares a solved
 // result's raw tables (attributes.p, marginal_price, p_nom_opt, …) into tables
@@ -72,8 +77,6 @@ export interface BuiltInQuery extends ResultQuery {
   builtIn: true;
   /** Choices baked into the definition that change its numbers. */
   assumptions: string[];
-  /** A raw table only some results declare; where it's missing, `empty` (no rows, the same columns) stands in. */
-  needs?: { attribute: string; empty: string };
 }
 
 // ------------------------------------------------------------ Shared SQL
@@ -89,6 +92,9 @@ export interface BuiltInQuery extends ResultQuery {
 // and the carriers a project sets (carrier-roles.ts):
 //   @variable_carriers   the weather-driven carriers, as a list to follow IN
 //   @shedding_carrier    the carrier of the load shedding generators
+// and the attributes only some results declare, which read no rows elsewhere:
+//   @p_shed              the load the dispatch shed (snapshot, bus, value)
+//   @marginal_cost_shed  its cost per MWh (period, bus, value); a NULL period is every period
 const SNAPSHOT_MARKER = /@(period_text|period_num|period_prefix|timestep)\(([^()]+)\)/g;
 
 /** `sql` with its snapshot markers written out for a snapshot with or without investment periods. */
@@ -105,6 +111,30 @@ export function resolveSnapshotParts(sql: string, hasPeriods: boolean): string {
         return `${snapshot}.timestep`;
     }
   });
+}
+
+/** Each attribute only some results declare: what its marker reads where it is `declared`, and the `empty` relation that stands in elsewhere. A result stores p_shed as 0 at the snapshots it did not dispatch, so only those that have a p count. */
+const OPTIONAL_ATTRIBUTES = {
+  p_shed: {
+    declared:
+      "(SELECT snapshot, bus, value FROM attributes.p_shed WHERE snapshot IN (SELECT snapshot FROM attributes.p))",
+    empty:
+      "(SELECT snapshot, NULL::VARCHAR AS bus, NULL::DOUBLE AS value FROM dimensions.snapshot WHERE false)",
+  },
+  marginal_cost_shed: {
+    declared: "attributes.marginal_cost_shed",
+    empty:
+      "(SELECT NULL::BIGINT AS period, NULL::VARCHAR AS bus, NULL::DOUBLE AS value WHERE false)",
+  },
+};
+
+/** `sql` with the markers of OPTIONAL_ATTRIBUTES written out for a result declaring `declared`. */
+function resolveOptionalAttributes(sql: string, declared: ReadonlySet<string>): string {
+  return Object.entries(OPTIONAL_ATTRIBUTES).reduce(
+    (text, [name, source]) =>
+      text.replaceAll(`@${name}`, declared.has(name) ? source.declared : source.empty),
+    sql,
+  );
 }
 
 /** Each snapshot, its period (as text) and the hours it stands for. */
@@ -125,6 +155,33 @@ const flows = (
     WHERE e.ctype IN (${ctypes.map((ctype) => `'${ctype}'`).join(", ")})
       AND p.connection.port = 0
       AND NOT bl.virtual`;
+
+/** Whether the entity `e` is a generator that stands for load shedding; other components may share its carrier. */
+const isShedding = (e: string) =>
+  `(${e}.ctype = 'Generator' AND ${e}.carrier IS NOT DISTINCT FROM @shedding_carrier)`;
+
+/** The carrier of the entity `e`, with a shedding generator's shown as LOAD_SHEDDING. */
+const shownCarrier = (e: string) =>
+  `CASE WHEN ${isShedding(e)} THEN '${LOAD_SHEDDING}' ELSE ${e}.carrier END`;
+
+/** Load shed (MW) per snapshot and location, as the carrier LOAD_SHEDDING: the solver's p_shed and the output of the shedding carrier's generators, which are separate terms of a bus's balance. */
+const SHED = `SELECT s.snapshot, bl.location AS bus, bl.carrier AS bus_carrier, '${LOAD_SHEDDING}' AS carrier, s.value AS p
+    FROM @p_shed s
+    JOIN manta.bus_location bl ON bl.bus = s.bus
+    WHERE NOT bl.virtual
+    UNION ALL
+    SELECT snapshot, bus, bus_carrier, '${LOAD_SHEDDING}', p FROM (
+        ${flows(["Generator"])}
+    ) WHERE carrier = @shedding_carrier`;
+
+/** Power (MW) that `ctypes` supply at their bus, with all load shed as one more carrier. */
+const supplied = (
+  ctypes: string[],
+) => `SELECT f.snapshot, f.bus, f.bus_carrier, f.carrier, f.p FROM (
+        ${flows(ctypes)}
+    ) f WHERE NOT ${isShedding("f")}
+    UNION ALL
+    ${SHED}`;
 
 /** An entity's location: where it's attached, or a link's input. */
 const LOCATIONS = `SELECT pc.connection.entity AS entity, any_value(bl.location) AS bus
@@ -176,14 +233,23 @@ const COSTS = `WITH t AS (
   JOIN properties.entity e ON e.entity = cc.entity
   JOIN (${ACTIVE}) a ON a.entity = cc.entity
   JOIN (${LOCATIONS}) l ON l.entity = cc.entity
-  WHERE e.carrier IS DISTINCT FROM @shedding_carrier
+  WHERE NOT ${isShedding("e")}
   UNION ALL
   -- Opex: marginal_cost × dispatch × hours (a series, or a constant for every snapshot).
-  SELECT t.period, d.bus, d.ctype, d.carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * d.p * t.w)
+  SELECT t.period, d.bus, d.ctype, ${shownCarrier("d")} AS carrier, 'Opex', sum(coalesce(ms.value, mk.value, 0) * d.p * t.w)
   FROM dispatch d
   JOIN t ON t.snapshot = d.snapshot
   LEFT JOIN attributes.marginal_cost ms ON ms.entity = d.entity AND ms.snapshot = d.snapshot
   LEFT JOIN attributes.marginal_cost mk ON mk.entity = d.entity AND mk.snapshot.timestep IS NULL
+  GROUP BY ALL
+  UNION ALL
+  -- Opex of p_shed: the shedding cost of the bus in the period × the load shed × hours.
+  SELECT t.period, bl.location, 'Bus', '${LOAD_SHEDDING}', 'Opex', sum(c.value * s.value * t.w)
+  FROM @p_shed s
+  JOIN @marginal_cost_shed c ON c.bus = s.bus AND (c.period IS NULL OR c.period = @period_num(s.snapshot))
+  JOIN manta.bus_location bl ON bl.bus = s.bus
+  JOIN t ON t.snapshot = s.snapshot
+  WHERE NOT bl.virtual
   GROUP BY ALL`;
 
 /** What enters each bus at each snapshot, times `scale` (a hours factor, or a unit): the rows of the energy and power balance. */
@@ -192,7 +258,7 @@ WITH t AS (
     ${SNAPSHOTS}
 )
 SELECT t.period, t.snapshot, bl.location AS bus, b.country, bl.carrier AS bus_carrier,
-    e.ctype AS component, e.carrier,
+    e.ctype AS component, ${shownCarrier("e")} AS carrier,
     ${injection("e", "p.value")} * ${scale} AS value,
     t.w
 FROM attributes.p p
@@ -201,7 +267,13 @@ JOIN properties.entity e ON e.entity = p.connection.entity
 JOIN properties.bus b ON b.bus = pc.bus
 JOIN manta.bus_location bl ON bl.bus = pc.bus
 JOIN t ON t.snapshot = p.snapshot
-WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')`;
+WHERE e.ctype IN ('Generator', 'StorageUnit', 'Store', 'Load', 'Link', 'Line', 'Transformer', 'Process')
+UNION ALL
+SELECT t.period, t.snapshot, bl.location, b.country, bl.carrier, 'Bus', '${LOAD_SHEDDING}', s.value * ${scale}, t.w
+FROM @p_shed s
+JOIN properties.bus b ON b.bus = s.bus
+JOIN manta.bus_location bl ON bl.bus = s.bus
+JOIN t ON t.snapshot = s.snapshot`;
 
 // ------------------------------------------------------------ Built-in queries
 
@@ -214,6 +286,11 @@ const ACTIVE_RULE =
 const PER_YEAR = "Each period's snapshot weights add up to a year, so energies are a year's.";
 const BUS_CARRIER =
   "`bus_carrier` is the carrier of the bus the row is attached to (AC, H2, heat, …), as `carrier` is the entity's.";
+const SHED_RULE =
+  "Load shed is p_shed, where the dispatch sheds load, plus the output of generators of the project's shedding carrier (`load` by default, the PyPSA-Eur convention).";
+const SHED_AS_SUPPLY = `All load shed counts as supply of the carrier '${LOAD_SHEDDING}'. ${SHED_RULE}`;
+const SHED_COST = `p_shed adds marginal_cost_shed × power × hours, as Opex of the component Bus. Its carrier is '${LOAD_SHEDDING}', as for the Opex of the shedding generators.`;
+const NOT_SOLD = "Load shed is left out: it is not generated, so it sells nothing.";
 const LOCATION = "`bus` is the location (site) of the bus, as the map and the bus filter name it.";
 
 const builtIn = (query: Omit<BuiltInQuery, "builtIn" | "sql"> & { sql: string }): BuiltInQuery => ({
@@ -247,7 +324,7 @@ JOIN (
 JOIN (
     ${LOCATIONS}
 ) l ON l.entity = n.entity
-WHERE e.carrier IS DISTINCT FROM @shedding_carrier`;
+WHERE NOT ${isShedding("e")}`;
 
 /** One row per global constraint of a type, with its period (as text, empty for none) and its mu read as a positive price. */
 const GLOBAL_CONSTRAINTS = (where: string, columns: string, value: string) => `
@@ -336,12 +413,13 @@ export const BUILT_IN_QUERIES: BuiltInQuery[] = [
     weighted: true,
     assumptions: [
       "Generators only; storage discharge and link output are not supply here.",
+      SHED_AS_SUPPLY,
       PER_YEAR,
       LOCATION,
     ],
     sql: `
 WITH g AS (
-    ${flows(["Generator"])}
+    ${supplied(["Generator"])}
 ), t AS (
     ${SNAPSHOTS}
 )
@@ -382,12 +460,13 @@ FROM g JOIN t ON t.snapshot = g.snapshot`,
     weighted: true,
     assumptions: [
       "Generators and storage units; storage charging is negative. Links and stores are left out.",
+      SHED_AS_SUPPLY,
       BUS_CARRIER,
       LOCATION,
     ],
     sql: `
 WITH g AS (
-    ${flows(["Generator", "StorageUnit"])}
+    ${supplied(["Generator", "StorageUnit"])}
 ), t AS (
     ${SNAPSHOTS}
 )
@@ -416,41 +495,6 @@ WITH g AS (
 )
 SELECT t.period, t.snapshot, g.bus, g.carrier, g.bus_carrier, -g.p / 1e3 AS value, t.w
 FROM g JOIN t ON t.snapshot = g.snapshot`,
-  }),
-  builtIn({
-    name: "load_shed",
-    label: "Load shedding",
-    description:
-      "Load the dispatch sheds at each bus and snapshot: the demand that dispatch and storage leave unmet.",
-    unit: "GW",
-    valueLabel: "Load shed",
-    kind: "power",
-    columns: TIMED,
-    weighted: true,
-    assumptions: [
-      "Only a result whose dispatch may shed load has p_shed; other results have no rows.",
-      "`carrier` is the bus carrier (AC, H2, …).",
-      LOCATION,
-    ],
-    needs: {
-      attribute: "p_shed",
-      empty: `
-WITH t AS (
-    ${SNAPSHOTS}
-)
-SELECT t.period, t.snapshot, NULL::VARCHAR AS bus, NULL::VARCHAR AS carrier, NULL::DOUBLE AS value, t.w
-FROM t
-WHERE false`,
-    },
-    sql: `
-WITH t AS (
-    ${SNAPSHOTS}
-)
-SELECT t.period, t.snapshot, bl.location AS bus, bl.carrier, s.value / 1e3 AS value, t.w
-FROM attributes.p_shed s
-JOIN manta.bus_location bl ON bl.bus = s.bus
-JOIN t ON t.snapshot = s.snapshot
-WHERE NOT bl.virtual`,
   }),
   builtIn({
     name: "prices",
@@ -522,6 +566,8 @@ GROUP BY t.period, l.bus, l.bus_carrier`,
       "One-port components (generators, storage units, stores, loads) enter the bus as sign × p, so generators are positive and loads negative.",
       "Every port of a link, line, transformer or process enters its bus as −p, as in PyPSA's energy_balance: a link's input is negative, its output positive.",
       "Virtual buses (such as a gas bus at EU) are kept, so their rows have no region on a map.",
+      SHED_AS_SUPPLY,
+      "p_shed has the component Bus.",
       PER_YEAR,
       LOCATION,
     ],
@@ -568,6 +614,7 @@ WHERE p.connection.port = 0 AND b.scope = 'between'`,
       "Renewable share: generators, hydro reservoirs and conversion links, of which the variable carriers (a project setting: wind, solar and run of river by default), hydro and biomass are renewable. DC links and storage are left out.",
       "Storage reliance: electricity delivered by storage units (hydro reservoirs excepted) and by links with a port on a storage bus carrier, as a share of generator output.",
       "A storage bus carrier is one where only Stores are attached, such as battery or H2 in an electricity-only model; the rule looks at every Store, before any carrier filter.",
+      `${SHED_AS_SUPPLY} It is generator output in both shares, and not renewable.`,
     ],
     sql: `
 WITH e AS (
@@ -583,14 +630,14 @@ SELECT period, 'Renewable share' AS measure,
         / nullif(sum(value), 0) AS value
 FROM e
 WHERE bus_carrier = 'AC' AND value > 0
-    AND (component = 'Generator'
+    AND (component IN ('Generator', 'Bus')
         OR (component = 'StorageUnit' AND carrier = 'hydro')
         OR (component = 'Link' AND carrier <> 'DC' AND carrier NOT IN (SELECT carrier FROM st)))
 GROUP BY period
 UNION ALL
 SELECT period, 'Storage reliance',
     100 * coalesce(sum(value) FILTER (WHERE (component = 'StorageUnit' AND carrier <> 'hydro') OR carrier IN (SELECT carrier FROM st)), 0)
-        / nullif(sum(value) FILTER (WHERE component = 'Generator'), 0)
+        / nullif(sum(value) FILTER (WHERE component IN ('Generator', 'Bus')), 0)
 FROM e
 WHERE bus_carrier = 'AC' AND value > 0
 GROUP BY period`,
@@ -607,6 +654,7 @@ GROUP BY period`,
     weighted: true,
     assumptions: [
       "Generators and storage units while they supply (p > 0), at AC buses, at that bus's marginal price; links that deliver electricity are not counted yet.",
+      NOT_SOLD,
       "`w` is the energy delivered (MWh), so an average over buses weights each by its output.",
       "No snapshot column, so the time filter does not narrow it.",
       LOCATION,
@@ -624,7 +672,7 @@ SELECT t.period, g.bus, g.carrier,
 FROM g
 JOIN t ON t.snapshot = g.snapshot
 JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
-WHERE g.p > 0 AND g.bus_carrier = 'AC'
+WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
 GROUP BY t.period, g.bus, g.carrier`,
   }),
   builtIn({
@@ -639,6 +687,7 @@ GROUP BY t.period, g.bus, g.carrier`,
     weighted: false,
     assumptions: [
       "Generators and storage units while they supply (p > 0), at AC buses, at that bus's marginal price.",
+      NOT_SOLD,
       PER_YEAR,
       LOCATION,
     ],
@@ -654,7 +703,7 @@ SELECT t.period, g.bus, g.carrier, sum(pr.value * g.p * t.w) / 1e6 AS value
 FROM g
 JOIN t ON t.snapshot = g.snapshot
 JOIN pr ON pr.snapshot = g.snapshot AND pr.bus_id = g.bus_id
-WHERE g.p > 0 AND g.bus_carrier = 'AC'
+WHERE g.p > 0 AND g.bus_carrier = 'AC' AND NOT ${isShedding("g")}
 GROUP BY t.period, g.bus, g.carrier`,
   }),
   builtIn({
@@ -670,6 +719,7 @@ GROUP BY t.period, g.bus, g.carrier`,
     assumptions: [
       "Costs of generators as in carrier_costs, over the output of the carrier's generators, so it reflects the capacity factor the model chose.",
       "Storage and conversion are not included: only carriers with generators have a value here.",
+      NOT_SOLD,
       ACTIVE_RULE,
     ],
     sql: `
@@ -680,6 +730,7 @@ WITH g AS (
 ), out AS (
     SELECT t.period, g.carrier, sum(g.p * t.w) AS mwh
     FROM g JOIN t ON t.snapshot = g.snapshot
+    WHERE NOT ${isShedding("g")}
     GROUP BY ALL
 ), c AS (
     SELECT period, carrier, cost_type, sum(value) AS eur
@@ -765,14 +816,14 @@ FROM d CROSS JOIN (VALUES ('Demand'), ('Demand × price')) AS q(quantity)`,
     name: "unserved_energy",
     label: "Unserved energy",
     description:
-      "The energy generators of the shedding carrier supplied at each load bus and snapshot: the shedding of PyPSA-Eur models. A row of 0 for every load bus when there is none.",
+      "The load shed at each load bus and snapshot, as energy. A row of 0 for every load bus when there is none.",
     unit: "GWh",
     valueLabel: "Unserved energy",
     kind: "energy",
     columns: ["period", "snapshot", "bus"],
     weighted: true,
     assumptions: [
-      "Load shedding is the output of generators whose carrier is the project's shedding carrier, `load` by default (the PyPSA-Eur convention).",
+      SHED_RULE,
       "Every bus with a load has a row, so a run that sheds nothing reads 0 and not 'no data'.",
       PER_YEAR,
       LOCATION,
@@ -786,8 +837,8 @@ WITH t AS (
     ) GROUP BY ALL
 ), s AS (
     SELECT snapshot, bus, sum(p) AS mw FROM (
-        ${flows(["Generator"])}
-    ) WHERE carrier = @shedding_carrier GROUP BY ALL
+        ${SHED}
+    ) GROUP BY ALL
 )
 SELECT t.period, t.snapshot, l.bus, coalesce(s.mw, 0) * t.w / 1e3 AS value, t.w
 FROM l
@@ -871,6 +922,8 @@ SELECT * FROM su`,
     assumptions: [
       "The rows of energy_balance as power, so its height does not depend on how many hours a snapshot stands for.",
       "Every port of a link, line, transformer or process enters its bus as −p, as in PyPSA: a link's input is negative, its output positive.",
+      SHED_AS_SUPPLY,
+      "p_shed has the component Bus.",
       LOCATION,
     ],
     sql: balance("1 / 1e3"),
@@ -1075,6 +1128,7 @@ JOIN (
     assumptions: [
       "Capex = capital_cost (annualised) × optimised capacity (p_nom_opt, s_nom_opt, e_nom_opt) of what is active in the period.",
       "Opex = marginal_cost × power × hours, for generators, stores and links (at their input), and for storage units over their discharge (p_dispatch) only.",
+      SHED_COST,
       ACTIVE_RULE,
     ],
     sql: `
@@ -1096,6 +1150,7 @@ GROUP BY ALL`,
     assumptions: [
       "Capex = capital_cost (annualised) × optimised capacity (p_nom_opt, s_nom_opt, e_nom_opt) of what is active in the period.",
       "Opex = marginal_cost × power × hours, for generators, stores and links (at their input), and for storage units over their discharge (p_dispatch) only.",
+      SHED_COST,
       ACTIVE_RULE,
     ],
     sql: `
@@ -1116,6 +1171,7 @@ GROUP BY ALL`,
     weighted: false,
     assumptions: [
       "The whole system: costs as in carrier_costs, over the energy of all loads, across sectors.",
+      SHED_COST,
       "No bus, carrier or sector column, so those filters do not narrow it.",
       ACTIVE_RULE,
     ],
@@ -1294,7 +1350,8 @@ WHERE l.value > 0`,
     weighted: true,
     assumptions: [
       `\`quantity\` is ${SHEDDING_QUANTITIES.residual} (load minus what the variable carriers could have produced, as in residual_load), ${SHEDDING_QUANTITIES.firm} or ${SHEDDING_QUANTITIES.shed}.`,
-      "Firm capacity is the optimised capacity (p_nom_opt) of generators and storage units that are neither variable nor the shedding carrier, at the same bus carrier, so it is the same at every snapshot.",
+      "Firm capacity is the optimised capacity (p_nom_opt) of generators and storage units that are neither variable nor shedding generators, at the same bus carrier, so it is the same at every snapshot.",
+      SHED_RULE,
       "Both carrier sets are project settings: the variable carriers and the shedding carrier.",
       ACTIVE_RULE,
       LOCATION,
@@ -1313,15 +1370,14 @@ WITH ${LOAD_AND_AVAILABLE}, f AS (
         GROUP BY 1
     ) l ON l.entity = n.entity
     WHERE e.ctype IN ('Generator', 'StorageUnit')
-        AND e.carrier NOT IN @variable_carriers AND e.carrier IS DISTINCT FROM @shedding_carrier
+        AND e.carrier NOT IN @variable_carriers AND NOT ${isShedding("e")}
     GROUP BY ALL
 ), s AS (
     SELECT t.period, g.snapshot, g.bus, g.bus_carrier, sum(g.p) / 1e3 AS gw
     FROM (
-        ${flows(["Generator"])}
+        ${SHED}
     ) g
     JOIN t ON t.snapshot = g.snapshot
-    WHERE g.carrier = @shedding_carrier
     GROUP BY ALL
 )
 SELECT b.period, b.snapshot, b.bus, b.bus_carrier, q.quantity,
@@ -1338,8 +1394,7 @@ LEFT JOIN s ON s.period = b.period AND s.snapshot = b.snapshot AND s.bus = b.bus
   builtIn({
     name: "unserved_share",
     label: "Unserved share of demand",
-    description:
-      "The share of each load bus's demand that the shedding generators supplied, at each snapshot.",
+    description: "The share of each load bus's demand that was shed, at each snapshot.",
     unit: "%",
     valueLabel: "Share of demand",
     kind: "static",
@@ -1360,8 +1415,8 @@ WITH t AS (
     ) GROUP BY ALL
 ), s AS (
     SELECT snapshot, bus, sum(p) AS mw FROM (
-        ${flows(["Generator"])}
-    ) WHERE carrier = @shedding_carrier GROUP BY ALL
+        ${SHED}
+    ) GROUP BY ALL
 )
 SELECT t.period, t.snapshot, l.bus, 100 * coalesce(s.mw, 0) / nullif(l.mw, 0) AS value, l.mw * t.w AS w
 FROM l
@@ -1426,6 +1481,7 @@ FROM (
       "Lines, transformers and every link between locations are left out: they move energy between places, not between carriers.",
       "A bus carrier with only stores attached (a storage bus, such as a battery) is left out with every technology that has a port on it.",
       "A technology named like its bus carrier becomes `<carrier> supply` or `<carrier> demand`, so it does not point at itself.",
+      SHED_AS_SUPPLY,
       "One-ports (generators, storage units, stores, loads) count at sign × p, every port of other components at −p, as in PyPSA's energy balance.",
       PER_YEAR,
       LOCATION,
@@ -1434,7 +1490,7 @@ FROM (
 WITH t AS (
     ${SNAPSHOTS}
 ), ports AS (
-    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, e.carrier,
+    SELECT pc.connection, pc.connection.entity AS entity, e.ctype, ${shownCarrier("e")} AS carrier,
         e.sign, bl.location, bl.carrier AS bus_carrier
     FROM properties.connection pc
     JOIN properties.entity e ON e.entity = pc.connection.entity
@@ -1460,6 +1516,12 @@ WITH t AS (
     JOIN t ON t.snapshot = p.snapshot
     WHERE x.entity NOT IN (SELECT entity FROM left_out)
     GROUP BY ALL
+    UNION ALL
+    SELECT t.period, bl.location, bl.carrier, 'Bus', '${LOAD_SHEDDING}', sum(s.value * t.w) / 1e6
+    FROM @p_shed s
+    JOIN manta.bus_location bl ON bl.bus = s.bus
+    JOIN t ON t.snapshot = s.snapshot
+    GROUP BY ALL
 )
 SELECT period, bus, carrier,
     CASE WHEN value > 0 THEN CASE WHEN carrier = bus_carrier THEN carrier || ' supply' ELSE carrier END ELSE bus_carrier END AS source,
@@ -1469,18 +1531,6 @@ FROM net
 WHERE abs(value) > 1e-9`,
   }),
 ];
-
-/** Whether a result declaring `declared` has every raw table the query reads. */
-export function isAvailable(query: BuiltInQuery, declared: ReadonlySet<string>): boolean {
-  return !query.needs || declared.has(query.needs.attribute);
-}
-
-/** The built-in queries for a result declaring `declared`: one missing its raw table reads no rows. */
-export function queriesFor(declared: ReadonlySet<string>): BuiltInQuery[] {
-  return BUILT_IN_QUERIES.map((query) =>
-    isAvailable(query, declared) ? query : { ...query, sql: query.needs!.empty.trim() },
-  );
-}
 
 export function builtInQuery(name: string): BuiltInQuery | undefined {
   return BUILT_IN_QUERIES.find((query) => query.name === name);
@@ -1565,25 +1615,29 @@ function referencedQueries(sql: string, queries: ResultQuery[]): ResultQuery[] {
 /**
  * The SQL ready to run for one result: computed tables it reads by name
  * become CTEs before it, and every record view is qualified with the
- * result's prefix. (Computed tables read only the record, never each other.)
+ * result's prefix. `declared` names the attributes the result has; an optional
+ * one it lacks reads no rows. (Computed tables read only the record, never each other.)
  */
 export function compileQuerySql(
   sql: string,
   prefix: string,
-  queries: ResultQuery[] = BUILT_IN_QUERIES,
+  declared: ReadonlySet<string>,
   hasPeriods = true,
   roles: CarrierRoles = DEFAULT_CARRIER_ROLES,
 ): string {
   const resolve = (text: string) =>
-    resolveCarrierRoles(resolveSnapshotParts(text, hasPeriods), roles);
+    resolveCarrierRoles(
+      resolveSnapshotParts(qualify(resolveOptionalAttributes(text, declared), prefix), hasPeriods),
+      roles,
+    );
   const body = sql.trim().replace(/;\s*$/, "");
-  const used = referencedQueries(body, queries);
-  if (used.length === 0) return resolve(qualify(body, prefix));
+  const used = referencedQueries(body, BUILT_IN_QUERIES);
+  if (used.length === 0) return resolve(body);
   // Inlined, not materialised, so an element's filters reach into each table.
   const ctes = used.map(
     (query) => `${query.name} AS NOT MATERIALIZED (\n${query.sql.trim().replace(/;\s*$/, "")}\n)`,
   );
-  return resolve(qualify(`WITH ${ctes.join(",\n")}\n${body}`, prefix));
+  return resolve(`WITH ${ctes.join(",\n")}\n${body}`);
 }
 
 // ------------------------------------------------------------ The output contract

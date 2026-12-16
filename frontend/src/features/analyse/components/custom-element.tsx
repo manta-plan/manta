@@ -405,6 +405,7 @@ function useChartOption(
                 stack: isStacked ? "total" : undefined,
                 symbol: kind === "marks" || xLabels.length <= 1 ? "circle" : "none",
                 symbolSize: kind === "marks" ? 8 : 6,
+                showAllSymbol: kind === "marks" ? true : ("auto" as const),
                 lineStyle: {
                   width: chart === "area" || kind === "marks" ? 0 : 1.5,
                   color,

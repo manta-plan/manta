@@ -5,16 +5,17 @@
 """Load shedding: demand a PyPSA network may leave unmet at each bus with a load, at a cost.
 
 The shed load is the linopy variable `Bus-p_shed`, which PyPSA writes to the bus series
-`p_shed`. PyPSA's datarecord converter only knows PyPSA's own attributes, so
-`with_load_shed` declares `p_shed` on the record a network is written as.
+`p_shed`, and its cost is the bus column `marginal_cost_shed`. PyPSA's datarecord converter
+only knows PyPSA's own attributes, so `with_load_shed` declares both on the record a network
+is written as.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 import pandas as pd
 import pypsa
 import xarray as xr
-from datarecord import Flags, LazyRelations, RecordLike
+from datarecord import Flags, LazyRelations, RecordLike, Selection, select
 from datarecord.schema.schema import AttributeSpec
 from duckdb import DuckDBPyRelation
 
@@ -31,7 +32,19 @@ P_SHED_SPEC = AttributeSpec(
     description="Load shed at a bus",
 )
 
-P_SHED_FLAGS = Flags(varies=frozenset({"snapshot", "bus"}), broadcast=frozenset({"scenario"}))
+MARGINAL_COST_SHED = "marginal_cost_shed"
+"""The bus attribute of the cost of shedding load, per MWh, in each investment period."""
+
+MARGINAL_COST_SHED_SPEC = AttributeSpec(
+    dtype="float",
+    dims=frozenset({"period", "bus", "scenario"}),
+    default=0.0,
+    unit="currency/MWh",
+    description="Marginal cost of shedding load at a bus",
+)
+
+SHEDDING = {P_SHED: P_SHED_SPEC, MARGINAL_COST_SHED: MARGINAL_COST_SHED_SPEC}
+"""The attributes `with_load_shed` declares."""
 
 SHED_ATOL = 1e-6
 """The most load, in MW, a merged bus without demand may shed and still count as shedding none."""
@@ -45,6 +58,11 @@ def _is_nodal_balance(constraint: str) -> bool:
 def load_buses(n: pypsa.Network) -> pd.Index:
     """Return the buses of `n` with a load, the only buses that `p_shed` holds rows at."""
     return pd.Index(n.c.loads.static["bus"].unique(), name="bus")
+
+
+def price_shed_load(n: pypsa.Network, marginal_cost: float) -> None:
+    """Set the cost of shedding load at each bus of `n` with a load to `marginal_cost` per MWh."""
+    n.c.buses.static.loc[load_buses(n), MARGINAL_COST_SHED] = marginal_cost
 
 
 def bus_demand(n: pypsa.Network, loads: pd.Index) -> pd.DataFrame:
@@ -109,36 +127,65 @@ def split_shed(shed: pd.DataFrame, buses: pd.Series, demand: pd.DataFrame) -> pd
 
 
 class _WithLoadShed(Overlay):
-    """`source` with the attribute `p_shed`, whose rows are `rows`."""
+    """`source` with the attributes of `SHEDDING` in `added`, each with its rows."""
 
-    def __init__(self, source: RecordLike, rows: DuckDBPyRelation) -> None:
+    def __init__(self, source: RecordLike, added: Mapping[str, DuckDBPyRelation]) -> None:
+        specs = {name: SHEDDING[name] for name in added}
         schema = source.schema.model_copy(
-            update={"attributes": {**source.schema.attributes, P_SHED: P_SHED_SPEC}}
+            update={"attributes": {**source.schema.attributes, **specs}}
         )
         attributes = LazyRelations(
-            tuple(dict.fromkeys((*source.attributes, P_SHED))),
-            lambda name: rows if name == P_SHED else source.attributes[name],
+            tuple(dict.fromkeys((*source.attributes, *added))),
+            lambda name: added[name] if name in added else source.attributes[name],
         )
         super().__init__(source, schema, attributes=attributes)
+        self.added = added
 
     def flags(self, **categories: str | Sequence[str]) -> dict[str, Flags]:
         if categories:
-            raise NotImplementedError(f"Flags of {P_SHED} by category")
-        return {**self.source.flags(), P_SHED: P_SHED_FLAGS}
+            raise NotImplementedError(f"Flags of {list(self.added)} by category")
+        broadcast = {"scenario"}
+        if "period" not in self.source.schema.over("snapshot"):
+            broadcast.add("period")
+        added = {
+            name: Flags(varies=dims - broadcast, broadcast=dims & broadcast)
+            for name, dims in ((name, SHEDDING[name].dims) for name in self.added)
+        }
+        return {**self.source.flags(), **added}
 
 
-def with_load_shed(source: RecordLike, rows: DuckDBPyRelation) -> RecordLike:
-    """Return `source` with the attribute `p_shed`, whose `snapshot`, `bus` and `value` are `rows`.
+def with_load_shed(source: RecordLike, added: Mapping[str, DuckDBPyRelation]) -> RecordLike:
+    """Return `source` with the attributes of `SHEDDING` in `added`, whose rows are its values.
 
-    The snapshots of `rows` are as `source` stores them. A record over one with `p_shed`
-    declares it too, and `rows` replace its own. Raises `ValueError` if `source` declares
-    `p_shed` otherwise.
+    Rows have the column `value` after their labels: `snapshot`, as `source` stores it, and
+    `bus` for `p_shed`, `period` and `bus` for `marginal_cost_shed`. A `period` is NULL only
+    without investment periods. A record over one with either attribute declares it too, and
+    the rows replace its own. Raises `ValueError` if `source` declares one otherwise.
     """
-    declared = source.schema.attributes.get(P_SHED, P_SHED_SPEC)
-    if declared != P_SHED_SPEC:
-        raise ValueError(f"The record declares {P_SHED} otherwise: {declared}")
-    long = rows.project(
-        "snapshot, NULL::VARCHAR AS scenario, bus, "
-        f"'{P_SHED}' AS attribute, NULL::DOUBLE AS breakpoint, value::DOUBLE AS value"
+    for name in added:
+        declared = source.schema.attributes.get(name, SHEDDING[name])
+        if declared != SHEDDING[name]:
+            raise ValueError(f"The record declares {name} otherwise: {declared}")
+    return _WithLoadShed(source, {name: _long(name, rows) for name, rows in added.items()})
+
+
+def _long(name: str, rows: DuckDBPyRelation) -> DuckDBPyRelation:
+    """Return `rows` of `name`, a time label, `bus` and `value`, in the column order of a record."""
+    [time] = set(rows.columns) - {"bus", "value"}
+    return rows.project(
+        f"{time}, NULL::VARCHAR AS scenario, bus, "
+        f"'{name}' AS attribute, NULL::DOUBLE AS breakpoint, value::DOUBLE AS value"
     )
-    return _WithLoadShed(source, long)
+
+
+def without_shed_cost(record: RecordLike) -> RecordLike:
+    """Return `record` without `marginal_cost_shed`, which PyPSA cannot build if periods differ."""
+    if isinstance(record, Selection):
+        return select(without_shed_cost(record.base), **record.labels)
+    if MARGINAL_COST_SHED not in record.schema.attributes:
+        return record
+    specs = {k: v for k, v in record.schema.attributes.items() if k != MARGINAL_COST_SHED}
+    names = tuple(name for name in record.attributes if name != MARGINAL_COST_SHED)
+    attributes = LazyRelations(names, lambda name: record.attributes[name])
+    schema = record.schema.model_copy(update={"attributes": specs})
+    return Overlay(record, schema, attributes=attributes)
